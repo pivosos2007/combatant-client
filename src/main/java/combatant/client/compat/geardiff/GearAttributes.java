@@ -19,9 +19,19 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 public final class GearAttributes {
     private GearAttributes() { }
+
+    public static double current(LivingEntity entity, Holder<Attribute> attribute) {
+        AttributeInstance instance = entity.getAttribute(attribute);
+        if (instance == null) return attribute.value().getDefaultValue();
+        Map<Identifier, AttributeMath.Mod> active = new LinkedHashMap<>();
+        for (AttributeModifier modifier : instance.getModifiers()) active.put(modifier.id(), toMod(modifier));
+        return attribute.value().sanitizeValue(GearAttributeMath.afterSwap(instance.getBaseValue(), active,
+                Set.of(), Map.of()));
+    }
 
     public static double afterSwap(LivingEntity entity, EquipmentSlot slot, ItemStack replacement,
                                    Holder<Attribute> attribute) {

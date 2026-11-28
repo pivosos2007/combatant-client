@@ -30,6 +30,7 @@ import combatant.client.features.theme.Theme;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.RenderWarpStack;
+import combatant.client.render.engine.logo.LogoRenderer;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
@@ -44,6 +45,7 @@ public final class MenuScreen {
     private static final float MENU_W = 800f;
     private static final float MENU_H = 500f;
     private static final float CATEGORY_TRANSITION_DURATION_MS = 180f;
+    private final LogoRenderer logo = new LogoRenderer("settings");
     private final BackgroundComponent backgroundComponent = new BackgroundComponent();
     private final CategoryContainerComponent categoryContainer = new CategoryContainerComponent();
     private final SearchComponent searchComponent = new SearchComponent();
@@ -131,7 +133,6 @@ public final class MenuScreen {
     }
 
     public void render(float areaX, float areaY, float areaW, float areaH, float mx, float my) {
-        SettingsGuiPalette palette = SettingsGuiPalette.current();
         float dt = AnimationUtility.deltaTime();
         if (openTarget && prismProgress < 1f) {
             prismProgress = Math.min(1f, prismProgress + dt / 0.28f);
@@ -141,6 +142,7 @@ public final class MenuScreen {
         if (screenAnim <= 0.001f && !openTarget) return;
 
         layout(areaX, areaY, areaW, areaH);
+        SettingsGuiPalette palette = SettingsGuiPalette.at(shellX + shellW * 0.5f, shellY + shellH * 0.5f);
         boolean hudPanelActive = settingsPanel.shouldMaskMenu();
         float maskTarget = hudPanelActive ? 1f : 0f;
         menuMaskAnim = AnimationUtility.approach(menuMaskAnim, maskTarget, dt, 10f);
@@ -161,6 +163,7 @@ public final class MenuScreen {
 
                 backgroundComponent.render(shellX, shellY, shellW, shellH, prismProgress);
                 renderShellChrome(palette);
+                logo.render(shellX + 1f, shellY + 3f, 84f, 52f, mx, my, dt, isInteractive() && !settingsPanel.isActive());
 
                 categoryContainer.render(categoryX, categoryY, mx, my, category);
                 if (category != Category.CONFIGS || configProfilesComponent.usesGlobalSearch()) {
@@ -305,6 +308,13 @@ public final class MenuScreen {
                     && my >= shellY && my <= shellY + shellH);
         }
 
+        if (button == combatant.client.input.InputKeys.MOUSE_LEFT
+                && mx >= shellX + 1f && mx <= shellX + 85f && my >= shellY + 3f && my <= shellY + 55f) {
+            logo.animation().skipIntro();
+            logo.animation().activate();
+            return true;
+        }
+
         if (category == Category.CONFIGS) configProfilesComponent.pointerFocus(mx, my);
         if ((category != Category.CONFIGS || configProfilesComponent.usesGlobalSearch())
                 && searchComponent.click(searchX, searchY, 160f, 30f, mx, my, button)) {
@@ -332,7 +342,7 @@ public final class MenuScreen {
             ThemeComponent.ThemeAction action = themeComponent.click(mx, my, button);
             if (action == null) return false;
             if (action.type() == ThemeComponent.ThemeActionType.SELECT && action.themeId() != null) {
-                Theme.setTheme(action.themeId());
+                Theme.setTheme(action.themeId(), mx, my);
                 GuiSound.CHANGE_MODE.feedback(0.70);
             } else if (action.type() == ThemeComponent.ThemeActionType.ADD) {
                 openThemeEditor(EditableClickGuiTheme.createFromCurrent());

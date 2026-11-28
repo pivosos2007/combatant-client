@@ -43,7 +43,7 @@ public final class EditableClickGuiTheme implements SettingOwner {
     private final GradientValues strokeGradient;
 
     private EditableClickGuiTheme(String id, Themes.ThemeEntry entry) {
-        Themes.ThemeEntry src = entry != null ? entry : Theme.currentEntry();
+        Themes.ThemeEntry src = entry != null ? entry : Theme.targetEntry();
         if (src == null) src = Themes.presetEntry(Themes.THEME_CLASSIC);
         this.id = normalizeId(id == null || id.isBlank() ? src.getId() : id);
         Themes.Theme theme = src.theme();
@@ -77,7 +77,7 @@ public final class EditableClickGuiTheme implements SettingOwner {
 
     public static EditableClickGuiTheme createFromCurrent() {
         String name = "Custom Theme";
-        Themes.ThemeEntry created = Theme.createCustomTheme(name, Theme.currentEntry(), true);
+        Themes.ThemeEntry created = Theme.createCustomTheme(name, Theme.targetEntry(), true);
         return created == null ? null : new EditableClickGuiTheme(created.getId(), created);
     }
 

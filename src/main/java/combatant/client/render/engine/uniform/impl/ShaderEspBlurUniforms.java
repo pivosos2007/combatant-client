@@ -8,6 +8,7 @@
 package combatant.client.render.engine.uniform.impl;
 
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.postprocess.impl.MaskBlurPlan;
 
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.buffers.Std140Builder;
@@ -25,19 +26,15 @@ public enum ShaderEspBlurUniforms {
     private static final String UNIFORM_NAME = "Combatant - ShaderESP Blur UBO";
     private static final int EXPECTED_WRITES_PER_FRAME = 64;
 
-    public static void update(float screenW, float screenH, float radius, float directionX, float directionY) {
-        float safeW = Math.max(1.0f, screenW);
-        float safeH = Math.max(1.0f, screenH);
-        float safeRadius = Math.max(0.0f, Math.min(63.0f, radius));
-
-        DATA.texelRadius[0] = 1.0f / safeW;
-        DATA.texelRadius[1] = 1.0f / safeH;
-        DATA.texelRadius[2] = safeRadius;
+    public static void update(MaskBlurPlan plan, MaskBlurPlan.Pass pass) {
+        DATA.texelRadius[0] = 1.0f / plan.width();
+        DATA.texelRadius[1] = 1.0f / plan.height();
+        DATA.texelRadius[2] = pass.radius();
         DATA.texelRadius[3] = 0.0f;
 
-        DATA.direction[0] = directionX;
-        DATA.direction[1] = directionY;
-        DATA.direction[2] = 0.0f;
+        DATA.direction[0] = pass.stage().dx();
+        DATA.direction[1] = pass.stage().dy();
+        DATA.direction[2] = pass.stage().shaderId();
         DATA.direction[3] = 0.0f;
 
         CombatantRenderSystem.uniforms().write(UNIFORM_NAME, SIZE, EXPECTED_WRITES_PER_FRAME, DATA);

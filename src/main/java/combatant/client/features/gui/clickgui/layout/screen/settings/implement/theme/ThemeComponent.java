@@ -227,7 +227,7 @@ public final class ThemeComponent {
                 continue;
             }
             boolean custom = !entry.builtin();
-            drawThemeCard(entry, x, y, cardW, cardH, mx, my, palette, selectedAnim(entry.getId()), labels);
+            drawThemeCard(entry, x, y, cardW, cardH, mx, my, SettingsGuiPalette.at(x + cardW * 0.5f, y + cardH * 0.5f), selectedAnim(entry.getId()), labels);
             if (custom) {
                 float deleteSize = deleteButtonSize();
                 hits.add(new Hit(deleteButtonX(x, cardW), deleteButtonY(y), deleteSize, deleteSize, entry.getId(), false, true, true));
@@ -242,7 +242,7 @@ public final class ThemeComponent {
             float x = areaX + col * (cardW + gap);
             float y = areaY + row * stepY + smoothedScroll;
             if (!(y + cardH < areaY || y > areaY + areaH)) {
-                drawAddCard(x, y, cardW, cardH, palette);
+                drawAddCard(x, y, cardW, cardH, SettingsGuiPalette.at(x + cardW * 0.5f, y + cardH * 0.5f));
                 hits.add(new Hit(x, y, cardW, cardH, null, true, false, false));
             }
         }

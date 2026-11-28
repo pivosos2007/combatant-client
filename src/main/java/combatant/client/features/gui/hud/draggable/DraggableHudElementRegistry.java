@@ -237,7 +237,9 @@ public enum DraggableHudElementRegistry {
 
         for (DraggableHudElement w : renderList) {
             noteRendered(w);
-            try (ProfilerPhase.Scope widgetScope =
+            try (var themeScope = combatant.client.features.theme.Theme.atNormalized(
+                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH);
+                 ProfilerPhase.Scope widgetScope =
                          ProfilerPhase.scope("2d:widget:" + w.getId());
                  RenderProfiler2D.Section ignored = RenderProfiler2D.section("widget:" + w.getId());
                  combatant.client.features.gui.preview.PreviewFontBoundary fontBoundary =
@@ -289,7 +291,9 @@ public enum DraggableHudElementRegistry {
             if (allowOnlyModuleList && !"module_list".equals(w.getId())) {
                 continue;
             }
-            try (ProfilerPhase.Scope widgetScope =
+            try (var themeScope = combatant.client.features.theme.Theme.atNormalized(
+                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH);
+                 ProfilerPhase.Scope widgetScope =
                          ProfilerPhase.scope("2d:widget_fg:" + w.getId());
                  RenderProfiler2D.Section ignored = RenderProfiler2D.section("widget_fg:" + w.getId())) {
                 w.renderEngineForegroundSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
@@ -321,7 +325,10 @@ public enum DraggableHudElementRegistry {
             if (w.getHudPhase() != phase || w.getRenderSpace() != HudRenderSpace.UNSCALED_LOGICAL) {
                 continue;
             }
-            w.renderNativeHudOverlaySafely(ctx, screenW, screenH);
+            try (var themeScope = combatant.client.features.theme.Theme.atNormalized(
+                    (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH)) {
+                w.renderNativeHudOverlaySafely(ctx, screenW, screenH);
+            }
         }
     }
 
@@ -375,14 +382,18 @@ public enum DraggableHudElementRegistry {
         }
 
         noteRendered(w);
-        try (ProfilerPhase.Scope widgetScope =
+        try (var themeScope = combatant.client.features.theme.Theme.atNormalized(
+                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH);
+                 ProfilerPhase.Scope widgetScope =
                      ProfilerPhase.scope("2d:widget:" + w.getId());
              RenderProfiler2D.Section ignored = RenderProfiler2D.section("widget:" + w.getId())) {
             combatant.client.features.gui.hud.HudClimateSurface.withEnabled(
                     w.environmentalEffectsEnabled(),
                     () -> w.renderEngineSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH));
         }
-        try (ProfilerPhase.Scope widgetScope =
+        try (var themeScope = combatant.client.features.theme.Theme.atNormalized(
+                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH);
+                 ProfilerPhase.Scope widgetScope =
                      ProfilerPhase.scope("2d:widget_fg:" + w.getId());
              RenderProfiler2D.Section ignored = RenderProfiler2D.section("widget_fg:" + w.getId())) {
             w.renderEngineForegroundSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);

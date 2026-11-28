@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui.primitive.impl;
 
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiDrawOperation;
+import combatant.client.render.engine.ui.material.UiGlowSpec;
 
 public final class UiGlowOperations {
     private UiGlowOperations() {}
@@ -23,6 +24,20 @@ public final class UiGlowOperations {
                                 float radius, float softness, float glow, int argb) implements UiDrawOperation {
         @Override public void encode(UiDrawContext context) {
             context.glow().roundedRectGlow(x, y, w, h, radius, softness, glow, argb);
+        }
+    }
+
+    public record ProfiledRoundedRectGlow(double x, double y, double w, double h,
+                                           float radius, UiGlowSpec spec, int argb) implements UiDrawOperation {
+        @Override public void encode(UiDrawContext context) {
+            context.glow().roundedRectGlow(x, y, w, h, radius, spec, argb);
+        }
+    }
+
+    public record SquircleGlow(double x, double y, double w, double h,
+                               float exponent, UiGlowSpec spec, int argb) implements UiDrawOperation {
+        @Override public void encode(UiDrawContext context) {
+            context.glow().squircleGlow(x, y, w, h, exponent, spec, argb);
         }
     }
 

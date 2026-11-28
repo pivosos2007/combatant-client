@@ -335,6 +335,23 @@ public class CustomTextRenderer implements TextRenderer {
     }
 
     @Override
+    public double renderGlow(String text, double x, double y, RenderColor color, float radius, float strength) {
+        if (text == null || text.isEmpty()) return x;
+        if (!Float.isFinite(radius) || radius <= 0.0f || !Float.isFinite(strength)
+                || strength <= 0.001f || color.a <= 0) return x + getWidth(text, false);
+        if (!supportsFastGlyphEffects()) return TextRenderer.super.renderGlow(text, x, y, color, radius, strength);
+        return renderGlyphEffectQuadGradient(text, x, y,
+                (index, cp, x0, y0, x1, y1, colors) -> java.util.Arrays.fill(colors, color.argb()),
+                radius, Math.min(1.0f, strength), true);
+    }
+
+    private static boolean supportsFastGlyphEffects() {
+        ViewportContext.ProjectionMode projection = ViewportContext.activeMode();
+        return !RenderWarpStack.active() && (projection == ViewportContext.ProjectionMode.LOGICAL
+                || projection == ViewportContext.ProjectionMode.SCALED);
+    }
+
+    @Override
     public double renderOutlined(String text, double x, double y, RenderColor color, float radius, float opacity) {
         return renderOutlinedQuadGradient(text, x, y,
                 (index, cp, x0, y0, x1, y1, colors) -> java.util.Arrays.fill(colors, color.argb()), radius, opacity);
@@ -346,14 +363,17 @@ public class CustomTextRenderer implements TextRenderer {
         return renderGlyphEffectQuadGradient(text, x, y, gradient, radius, opacity);
     }
 
-    /** One quad per glyph for both outline and directional shadow. */
     private double renderGlyphEffectQuadGradient(String text, double x, double y,
                                                   Font.GlyphQuadGradient gradient,
                                                   float radius, float signedOpacity) {
+        return renderGlyphEffectQuadGradient(text, x, y, gradient, radius, signedOpacity, false);
+    }
+
+    private double renderGlyphEffectQuadGradient(String text, double x, double y,
+                                                  Font.GlyphQuadGradient gradient,
+                                                  float radius, float signedOpacity, boolean glow) {
         if (text == null || text.isEmpty() || gradient == null) return x;
-        ViewportContext.ProjectionMode projection = ViewportContext.activeMode();
-        if (RenderWarpStack.active() || (projection != ViewportContext.ProjectionMode.LOGICAL
-                && projection != ViewportContext.ProjectionMode.SCALED)) {
+        if (!supportsFastGlyphEffects()) {
             // Non-axis-aligned warp cannot use the fast screen-space effect quad.
             // Preserve the legacy path only for this exceptional projection.
             boolean implicitBegin = !building;
@@ -382,7 +402,8 @@ public class CustomTextRenderer implements TextRenderer {
             }
             float effectRadius = radius < 0.0f ? (float) (fontScale * scale / 1.5)
                     : Float.isFinite(radius) ? Math.max(0.0f, radius) : 0.0f;
-            float effectOpacity = Float.isFinite(signedOpacity)
+            // The existing effect vertex layout reserves z > 1 for glow-only coverage.
+            float effectOpacity = glow ? 1.0f + signedOpacity : Float.isFinite(signedOpacity)
                     ? Math.copySign(Math.min(1.0f, Math.abs(signedOpacity)), signedOpacity) : 0.0f;
             float mode = font instanceof GlyphMaskFont ? -1 : font.isMsdf() ? font.getPxRange() : 0;
             int[] colors = new int[4];

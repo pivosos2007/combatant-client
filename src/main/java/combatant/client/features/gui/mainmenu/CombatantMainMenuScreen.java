@@ -19,10 +19,10 @@ import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
+import combatant.client.render.engine.logo.LogoRenderer;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent;
-import combatant.client.render.engine.renderer.ui.primitive.UiMaterialComponent;
-import combatant.client.render.engine.renderer.ui.primitive.UiPathMeshComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
@@ -30,10 +30,10 @@ import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.geometry.UiShape;
 import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
 import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.ui.material.UiStroke;
-import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
 import combatant.client.render.helpers.PlayerHeadRenderer;
 import combatant.client.runtime.CombatantBuild;
 import combatant.client.runtime.RuntimeGate;
@@ -58,7 +58,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 
-/** Image-backed main menu built around a pointy-hex material matrix. */
 public final class CombatantMainMenuScreen extends Screen {
     private UiGeometryComponent<UiPrimitive, UiPaint> polygonComponent;
     private final UiDrawContext commands = CombatantRenderSystem.ui().drawContext();
@@ -68,9 +67,7 @@ public final class CombatantMainMenuScreen extends Screen {
     private static final UiTextRenderer LED_TEXT_RENDERER = new UiTextRenderer();
 
     private static final long MENU_APPEAR_DURATION_MS = 520L;
-    private static final float CELL_GAP = MainMenuBackdrop.CELL_GAP;
     private static final float BUTTON_ROUNDING = 1.15f * MENU_SCALE;
-    private static final float BUTTON_ELEVATION = 7.5f * MENU_SCALE;
     private static final String[] BUTTON_ICONS = {"a", "b", "x", "", "", "s", "i"};
     private static final String[] BUTTON_SVGS = {null, null, null, "folder-pen", "layout-dashboard", null, null};
     private static final String[] BUTTON_LABEL_KEYS = {
@@ -110,11 +107,15 @@ public final class CombatantMainMenuScreen extends Screen {
     private float cachedGridWidth = -1f;
     private float cachedGridHeight = -1f;
     private MainMenuBackdrop.GridLayout gridLayout;
+    private MainMenuShowroomLayout showroom;
+    private MainMenuShowroomScene showroomScene;
+    private final LogoRenderer logo = new LogoRenderer("main-menu");
     private final MainMenuVisualPanel visualPanel = new MainMenuVisualPanel();
     private boolean fluidPointerDown;
 
     public CombatantMainMenuScreen() {
         super(Component.literal("Combatant"));
+        logo.presentation(LogoRenderer.Presentation.SHOWROOM);
     }
 
     public static boolean shouldUseVanillaTitleScreen() {
@@ -148,6 +149,7 @@ public final class CombatantMainMenuScreen extends Screen {
         fluidPointerDown = false;
         visualPanel.close();
         MainMenuBackdrop.release();
+        logo.animation().seek(0);
         super.removed();
     }
 
@@ -189,9 +191,10 @@ public final class CombatantMainMenuScreen extends Screen {
         float opacity = easeOutCubic(getMenuProgress(now));
         float fixedMouseX = toFixedX(mouseX);
         float fixedMouseY = toFixedY(mouseY);
-        hoveredButton = canInteract(opacity) ? getHoveredButton(fixedMouseX, fixedMouseY, opacity) : -1;
+        hoveredButton = canInteract(opacity) && !visualPanel.open() ? getHoveredButton(fixedMouseX, fixedMouseY, opacity) : -1;
         Bounds warningBounds = authWarningBounds();
         authWarningHovered = canInteract(opacity)
+                && !visualPanel.open()
                 && getAuthWarningAccount() != null
                 && warningBounds.contains(fixedMouseX, fixedMouseY);
         updateAnimations(deltaTime);
@@ -202,9 +205,10 @@ public final class CombatantMainMenuScreen extends Screen {
             CombatantRenderSystem.ui().drawContext().beginLayer();
             MainMenuBackdrop.renderBase(fixedWidth, fixedHeight);
             if (opacity > 0.005f) {
-                MainMenuBackdrop.renderCrystal(fixedWidth, fixedHeight, opacity, fixedMouseX, fixedMouseY, gridLayout, null);
-                MainMenuBackdrop.renderSmoke(fixedWidth, fixedHeight, opacity, fixedMouseX, fixedMouseY, fluidPointerDown);
-                renderHoneycombMatrix(opacity, fixedMouseX, fixedMouseY);
+                MainMenuBackdrop.renderCrystal(fixedWidth, fixedHeight, opacity * .18f, fixedMouseX, fixedMouseY, gridLayout, null);
+                MainMenuBackdrop.renderSmoke(fixedWidth, fixedHeight, opacity * .13f, fixedMouseX, fixedMouseY, fluidPointerDown);
+                renderHoneycombMatrix(opacity * .23f, fixedMouseX, fixedMouseY);
+                renderShowroom(opacity, fixedMouseX, fixedMouseY, deltaTime);
                 renderButtons(opacity);
                 renderStaticClock(opacity);
                 renderAuthWarning(context, opacity);
@@ -247,6 +251,10 @@ public final class CombatantMainMenuScreen extends Screen {
         int index = canInteract(opacity) ? getHoveredButton(mx, my, opacity) : -1;
         if (index >= 0) {
             handleButton(index);
+            return true;
+        }
+        if (canInteract(opacity) && showroom.containsHero(mx, my)) {
+            logo.animation().activate();
             return true;
         }
         fluidPointerDown = true;
@@ -304,114 +312,86 @@ public final class CombatantMainMenuScreen extends Screen {
         MainMenuBackdrop.renderHoneycomb(fixedWidth, fixedHeight, opacity, mouseX, mouseY, gridLayout, null);
     }
 
+    private void renderShowroom(float opacity, float mouseX, float mouseY, float dt) {
+        float x = showroom.heroX(), y = showroom.heroY();
+        float w = showroom.heroWidth(), h = showroom.heroHeight();
+        boolean interactive = canInteract(opacity) && !visualPanel.open();
+        var frame = logo.prepareFrame(x, y, w, h, mouseX, mouseY, dt, interactive);
+        if (x > showroom.navX()) {
+            commands.submit(UiRectComponent.fill(0, 0, fixedWidth * .62f, fixedHeight,
+                    0xDA080B10, 0x00080B10, 0x00080B10, 0xDA080B10).opacity(opacity));
+        }
+        showroomScene.render(commands, opacity, Theme.theme().accent(), frame.emission() * frame.reveal());
+        logo.render(x, y, w, h, mouseX, mouseY, dt, interactive);
+    }
+
     private void renderButtons(float opacity) {
+        TextRenderer font = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRenderer.get());
         for (int index = 0; index < BUTTON_ICONS.length; index++) {
             float delayed = Mth.clamp((opacity - index * 0.035f) / 0.84f, 0f, 1f);
-            if (delayed <= 0.001f) continue;
-            renderHexButton(index, easeOutCubic(delayed) * opacity);
-        }
-
-        if (hoveredButton >= 0) {
-            float hover = easeOutCubic(buttonHoverProgress[hoveredButton]);
-            TextRenderer labelFont = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRenderer.get());
-            String label = tr(BUTTON_LABEL_KEYS[hoveredButton]);
-            float labelY = gridLayout.originY() + gridLayout.radius() + 13f * MENU_SCALE;
-            drawCenteredText(labelFont, label, fixedWidth * 0.5f, labelY,
-                    0.70f * MENU_SCALE, withAlpha(Theme.theme().textPrimary(), Math.round(opacity * hover * 236f)));
+            if (delayed > 0.001f) renderNavigationRow(index, easeOutCubic(delayed) * opacity, font);
         }
     }
 
-    private void renderHexButton(int index, float opacity) {
+    private void renderNavigationRow(int index, float opacity, TextRenderer font) {
         float hover = easeOutCubic(buttonHoverProgress[index]);
-        float centerX = buttonCenterX(index);
-        float planeY = gridLayout.originY();
-        float elevation = BUTTON_ELEVATION * opacity * (1f - hover);
-        float topY = planeY - elevation;
-        float radius = gridLayout.radius() - CELL_GAP * 0.48f;
+        float x = showroom.navX(), y = showroom.rowY(index);
+        float w = showroom.navWidth(), h = showroom.rowHeight();
+        float unit = showroom.unit();
         Themes.Theme theme = Theme.theme();
-
-        boolean quit = index == BUTTON_ICONS.length - 1;
-        int accent = quit
-                ? HudRenderUtil.mixColor(theme.accent(), 0xFFFF384E, hover * 0.82f)
-                : theme.accent();
-        int accentSoft = HudRenderUtil.mixColor(theme.accentSoft(), accent, 0.62f);
-
-        UiPrimitive well = pointyHex(centerX, planeY, radius, 0.0f);
+        int accent = index == BUTTON_ICONS.length - 1
+                ? HudRenderUtil.mixColor(theme.accent(), 0xFFFF384E, hover * .82f) : theme.accent();
+        UiPrimitive row = UiPrimitive.builder(x, y, w, h)
+                .preset(UiPrimitive.Preset.DIRECTIONAL_RIGHT).cut(9f * unit).rounding(2f * unit).build();
         if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
-        commands.submit(polygonComponent.set(well, UiPaint.linear(withAlpha(HudRenderUtil.mixColor(theme.windowBg(), 0xFF000000, 0.65f), Math.round(opacity * 116f)),
-                        withAlpha(accentSoft, Math.round(opacity * 66f)), 90f, 0f))
+        commands.submit(polygonComponent.set(row, UiPaint.linear(
+                withAlpha(HudRenderUtil.mixColor(theme.windowBg(), accent, .10f + hover * .36f),
+                        Math.round(opacity * (108f + hover * 100f))),
+                withAlpha(theme.windowBg(), Math.round(opacity * (45f + hover * 70f))), 0f, 0f))
                 .style(UiStroke.NONE, true));
-        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
-        commands.submit(polygonComponent.set(well, UiPaint.solid(withAlpha(accent, Math.round(opacity * (78f + hover * 46f)))))
-                .style(UiStroke.of(1.05f * MENU_SCALE), false));
-
-        if (elevation > 0.08f) {
-            renderButtonExtrusion(centerX, topY, radius, elevation, accent, opacity);
+        float stripWidth = (2f + hover * 2f) * unit;
+        float clipPadding = 4f * unit;
+        try {
+            commands.submit(polygonComponent.set(row, UiPaint.solid(withAlpha(accent,
+                            Math.round(opacity * (85f + hover * 170f)))))
+                    .style(UiStroke.NONE, true)
+                    .clip(UiShape.rect(x - clipPadding, y - clipPadding,
+                            stripWidth + clipPadding, h + 2f * clipPadding)));
+        } finally {
+            polygonComponent.clip(null);
         }
+        commands.submit(polygonComponent.set(row, UiPaint.solid(withAlpha(accent,
+                        Math.round(opacity * (28f + hover * 124f)))))
+                .style(UiStroke.of(unit), false));
 
-        UiPrimitive top = pointyHex(centerX, topY, radius, BUTTON_ROUNDING);
-        int denseTint = HudRenderUtil.mixColor(accentSoft, 0xFFEAF5FF, 0.14f + hover * 0.05f);
-        CombatantRenderSystem.ui().drawContext().submit(UiMaterialComponent.materialPrimitive(
-                top,
-                UiPaint.linear(
-                        withAlpha(HudRenderUtil.mixColor(denseTint, 0xFF111923, 0.50f), Math.round(opacity * 242f)),
-                        withAlpha(HudRenderUtil.mixColor(denseTint, 0xFF05080D, 0.68f), Math.round(opacity * 244f)),
-                        105f,
-                        -4.0f * MENU_SCALE
-                ),
-                UiSurfaceMaterialSpec.SATIN_TITANIUM
-                        .withAccent(accent)
-                        .withParameters(0.22f, 0.48f, 0.62f, hover)
-        ));
-
-        int outerRim = withAlpha(accent, Math.round(opacity * (178f + hover * 52f)));
-        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
-        commands.submit(polygonComponent.set(top, UiPaint.solid(outerRim))
-                .style(UiStroke.of(1.35f * MENU_SCALE), false));
-
-        int iconColor = withAlpha(0xFFFFFFFF, Math.round(opacity * 252f));
-        int iconShadow = withAlpha(0xFF020408, Math.round(opacity * 150f));
+        float centerX = x + 34f * unit, centerY = y + h * .5f;
+        float radius = Math.min(22f * unit, h * .40f);
+        UiPrimitive hex = pointyHex(centerX, centerY, radius, BUTTON_ROUNDING * unit);
+        commands.submit(polygonComponent.set(hex, UiPaint.solid(withAlpha(accent,
+                        Math.round(opacity * (32f + hover * 66f)))))
+                .style(UiStroke.NONE, true));
+        commands.submit(polygonComponent.set(hex, UiPaint.solid(withAlpha(accent,
+                        Math.round(opacity * (105f + hover * 115f)))))
+                .style(UiStroke.of(unit), false));
+        int iconColor = withAlpha(0xFFFFFFFF, Math.round(opacity * 242f));
         String svg = BUTTON_SVGS[index];
         if (svg != null && !svg.isBlank()) {
-            float iconSize = 20.0f * MENU_SCALE;
-            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svg,
-                    centerX - iconSize * 0.5f + 0.7f * MENU_SCALE,
-                    topY - iconSize * 0.5f + 0.7f * MENU_SCALE,
-                    iconSize, iconSize, SvgRenderOptions.overrideColor(iconShadow)));
-            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svg, centerX - iconSize * 0.5f, topY - iconSize * 0.5f,
-                    iconSize, iconSize, SvgRenderOptions.overrideColor(iconColor)));
+            float size = 21f * unit;
+            commands.submit(UiSvgComponent.of(svg, centerX - size * .5f, centerY - size * .5f,
+                    size, size, SvgRenderOptions.overrideColor(iconColor)));
         } else {
             TextRenderer icons = BuiltinFontCatalog.MAIN_MENU_ICONS.renderer(TextRenderer.get());
+            float size = ICON_FONT * .87f * unit;
             String glyph = BUTTON_ICONS[index];
-            float iconW = measureWidth(icons, glyph, ICON_FONT);
-            float iconH = measureHeight(icons, ICON_FONT);
-            float iconX = centerX - iconW * 0.5f + 0.35f * MENU_SCALE;
-            float iconY = topY - iconH * 0.5f - 0.5f * MENU_SCALE;
-            drawText(icons, glyph, iconX + 0.8f * MENU_SCALE, iconY + 0.8f * MENU_SCALE, ICON_FONT, iconShadow);
-            drawText(icons, glyph, iconX, iconY, ICON_FONT, iconColor);
+            drawText(icons, glyph, centerX - measureWidth(icons, glyph, size) * .5f,
+                    centerY - measureHeight(icons, size) * .5f, size, iconColor);
         }
-    }
-
-    private void renderButtonExtrusion(float centerX, float topY, float radius, float elevation,
-                                       int accent, float opacity) {
-        double[][] top = hexPoints(centerX, topY, radius);
-        int right = withAlpha(HudRenderUtil.mixColor(accent, 0xFF05080D, 0.73f), Math.round(opacity * 205f));
-        int lowerRight = withAlpha(HudRenderUtil.mixColor(accent, 0xFF020408, 0.59f), Math.round(opacity * 224f));
-        int lowerLeft = withAlpha(HudRenderUtil.mixColor(accent, 0xFF020408, 0.78f), Math.round(opacity * 218f));
-        drawExtrudedEdge(top, 1, 2, elevation, right);
-        drawExtrudedEdge(top, 2, 3, elevation, lowerRight);
-        drawExtrudedEdge(top, 3, 4, elevation, lowerLeft);
-        drawExtrudedEdge(top, 4, 5, elevation, withAlpha(lowerLeft, Math.round(opacity * 166f)));
-    }
-
-    private void drawExtrudedEdge(double[][] points, int first, int second, float elevation, int color) {
-        double[] face = {
-                points[first][0], points[first][1],
-                points[first][0], points[first][1] + elevation,
-                points[second][0], points[second][1] + elevation,
-                points[second][0], points[second][1]
-        };
-        CombatantRenderSystem.ui().drawContext().submit(UiPathMeshComponent.polygon(face, 4, color));
+        float labelX = x + 73f * unit;
+        float fontSize = 1.36f * MENU_SCALE * unit;
+        String label = ellipsize(font, tr(BUTTON_LABEL_KEYS[index]), fontSize, Math.max(1f, x + w - labelX - 14f * unit));
+        int labelColor = HudRenderUtil.mixColor(theme.textPrimary(), 0xFFFFFFFF, hover * .8f);
+        drawText(font, label, labelX, centerY - measureHeight(font, fontSize) * .5f,
+                fontSize, withAlpha(labelColor, Math.round(opacity * 245f)));
     }
 
     private void renderStaticClock(float opacity) {
@@ -422,25 +402,27 @@ public final class CombatantMainMenuScreen extends Screen {
 
         TextRenderer clock = BuiltinFontCatalog.MATRIX_SANS_PRINT.renderer(TextRenderer.get());
         TextRenderer dateFont = BuiltinFontCatalog.ONEST_BOLD.renderer(clock);
-        float timeHeight = measureHeight(clock, TIME_FONT);
-        float centerY = gridLayout.originY() - gridLayout.radius() * 3.45f;
-        float timeX = fixedWidth * 0.5f - measureWidth(clock, time, TIME_FONT) * 0.5f;
-        float timeY = centerY - timeHeight * 0.5f;
+        float unit = showroom.unit();
+        float timeSize = TIME_FONT * 1.30f * unit;
+        float dateSize = DATE_FONT * 1.15f * unit;
+        float timeHeight = measureHeight(clock, timeSize);
+        float timeX = showroom.navX();
+        float timeY = showroom.clockY() + 30f * unit;
         int phosphor = HudRenderUtil.mixColor(Theme.theme().accent(), 0xFFFFFFFF, 0.22f);
-        int glowColor = withAlpha(phosphor, Math.round(opacity * 248f));
+        int glowColor = withAlpha(phosphor, Math.round(opacity * 220f));
         int coreColor = withAlpha(HudRenderUtil.mixColor(phosphor, 0xFFFFFFFF, 0.30f),
                 Math.round(opacity * 252f));
         UiStyle clockStyle = UiStyle.builder()
                 .font("MatrixSansPrint", FontInfo.Type.Regular)
-                .textScale(TIME_FONT)
+                .textScale(timeSize)
                 .textColor(coreColor)
                 .build();
         LED_TEXT_RENDERER.renderGlow(clock, time, timeX, timeY, clockStyle,
-                glowColor, 2.4f * MENU_SCALE, 0.34f, "auto");
+                glowColor, 2.4f * MENU_SCALE, 0.26f, "auto");
         LED_TEXT_RENDERER.render(clock, time, timeX, timeY, clockStyle, coreColor);
-        drawCenteredText(dateFont, date.toUpperCase(Locale.ROOT), fixedWidth * 0.5f,
-                centerY + timeHeight * 0.5f + 4.5f * MENU_SCALE,
-                DATE_FONT, withAlpha(Theme.theme().textPrimary(), Math.round(opacity * 200f)));
+        drawText(dateFont, ellipsize(dateFont, date.toUpperCase(Locale.ROOT), dateSize, showroom.navWidth()),
+                timeX, timeY + timeHeight + 7f * unit,
+                dateSize, withAlpha(Theme.theme().textPrimary(), Math.round(opacity * 200f)));
     }
 
     private void renderAuthWarning(GuiGraphicsExtractor context, float opacity) {
@@ -516,6 +498,8 @@ public final class CombatantMainMenuScreen extends Screen {
         cachedGridWidth = fixedWidth;
         cachedGridHeight = fixedHeight;
         gridLayout = MainMenuBackdrop.layout(fixedWidth, fixedHeight);
+        showroom = MainMenuShowroomLayout.of(fixedWidth, fixedHeight, BUTTON_ICONS.length);
+        showroomScene = new MainMenuShowroomScene(showroom, fixedWidth, fixedHeight);
     }
 
     private static UiPrimitive pointyHex(float centerX, float centerY, float radius, float rounding) {
@@ -533,34 +517,9 @@ public final class CombatantMainMenuScreen extends Screen {
                 .build();
     }
 
-    private static double[][] hexPoints(float centerX, float centerY, float radius) {
-        float halfWidth = SQRT_3 * radius * 0.5f;
-        return new double[][]{
-                {centerX, centerY - radius},
-                {centerX + halfWidth, centerY - radius * 0.5f},
-                {centerX + halfWidth, centerY + radius * 0.5f},
-                {centerX, centerY + radius},
-                {centerX - halfWidth, centerY + radius * 0.5f},
-                {centerX - halfWidth, centerY - radius * 0.5f}
-        };
-    }
-
-    private float buttonCenterX(int index) {
-        return gridLayout.originX() + (index - (BUTTON_ICONS.length - 1) * 0.5f + 0.5f) * gridLayout.stepX();
-    }
-
     private int getHoveredButton(float mouseX, float mouseY, float opacity) {
-        if (!canInteract(opacity) || gridLayout == null) return -1;
-        float radius = gridLayout.radius() - CELL_GAP * 0.48f;
-        for (int index = 0; index < BUTTON_ICONS.length; index++) {
-            float hover = easeOutCubic(buttonHoverProgress[index]);
-            float elevation = BUTTON_ELEVATION * opacity * (1f - hover);
-            float dx = Math.abs(mouseX - buttonCenterX(index));
-            float dy = Math.abs(mouseY - (gridLayout.originY() - elevation));
-            if (dx <= SQRT_3 * radius * 0.5f
-                    && dx / SQRT_3 + dy <= radius) return index;
-        }
-        return -1;
+        return canInteract(opacity) && showroom != null
+                ? showroom.hoveredRow(mouseX, mouseY, BUTTON_ICONS.length) : -1;
     }
 
     private void updateAnimations(float deltaTime) {
@@ -582,11 +541,8 @@ public final class CombatantMainMenuScreen extends Screen {
     }
 
     private Bounds authWarningBounds() {
-        float y = gridLayout != null
-                ? gridLayout.originY() + gridLayout.radius() + 35f * MENU_SCALE
-                : fixedHeight * 0.72f;
-        y = Math.min(y, fixedHeight - AUTH_WARNING_H - 13f * MENU_SCALE);
-        return new Bounds((fixedWidth - AUTH_WARNING_W) * 0.5f, y, AUTH_WARNING_W, AUTH_WARNING_H);
+        float y = Math.min(showroom.warningY(), fixedHeight - AUTH_WARNING_H - 60f * showroom.unit());
+        return new Bounds(showroom.navX(), y, Math.min(AUTH_WARNING_W, showroom.navWidth()), AUTH_WARNING_H);
     }
 
     private void updateUiMetrics() {
@@ -653,10 +609,6 @@ public final class CombatantMainMenuScreen extends Screen {
         renderer.begin(size, false, false);
         renderer.render(text, x, y, new RenderColor(argb), false);
         renderer.end();
-    }
-
-    private void drawCenteredText(TextRenderer renderer, String text, float centerX, float y, float size, int argb) {
-        drawText(renderer, text, centerX - measureWidth(renderer, text, size) * 0.5f, y, size, argb);
     }
 
     private float measureWidth(TextRenderer renderer, String text, float size) {

@@ -288,6 +288,7 @@ public class ExtendedRenderPipelineBuilder {
         String path = location != null ? location.getPath() : "";
         PipelineDomain domain = metadataDomain != null ? metadataDomain : inferDomain(path);
         TransformPolicy transforms = transformPolicy != null ? transformPolicy : switch (contract) {
+            case LOCAL -> TransformPolicy.NONE;
             case UI_FAST -> TransformPolicy.FRAME;
             case UI_WARPED, UI_EXTENDED -> TransformPolicy.EXTENDED;
             case EXTENDED -> domain == PipelineDomain.FULLSCREEN ? TransformPolicy.NONE : TransformPolicy.OBJECT;

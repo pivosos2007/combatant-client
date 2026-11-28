@@ -13,18 +13,22 @@ import combatant.client.features.theme.Themes;
 
 public final class SettingsGuiPalette {
     private final Themes.Theme theme;
+    private final float legacyWeight;
 
     private SettingsGuiPalette(Themes.Theme theme) {
         this.theme = theme;
+        this.legacyWeight = Theme.legacyWeight();
     }
 
     public static SettingsGuiPalette current() {
         return new SettingsGuiPalette(Theme.theme());
     }
 
-    private static boolean isLegacy() {
-        return Themes.THEME_LEGACY.equals(Theme.currentId());
+    public static SettingsGuiPalette at(float x, float y) {
+        try (var ignored = Theme.at(x, y)) { return current(); }
     }
+
+    private int withLegacy(int normal, int legacy) { return mix(normal, legacy, legacyWeight); }
 
     public static int withAlpha(int color, int alpha) {
         int a = clamp(alpha);
@@ -55,28 +59,23 @@ public final class SettingsGuiPalette {
     }
 
     public int menuMaskLeft() {
-        if (isLegacy()) return 0xF5030406;
-        return withAlpha(darken(theme.windowBg(), 0.82f), 245);
+        return withLegacy(withAlpha(darken(theme.windowBg(), 0.82f), 245), 0xF5030406);
     }
 
     public int menuMaskRight() {
-        if (isLegacy()) return 0xF5050609;
-        return withAlpha(darken(theme.windowBg(), 0.76f), 245);
+        return withLegacy(withAlpha(darken(theme.windowBg(), 0.76f), 245), 0xF5050609);
     }
 
     public int menuWindowBgLeft() {
-        if (isLegacy()) return 0xCD121314;
-        return withAlpha(mix(theme.windowBg(), theme.surface(), 0.18f), 205);
+        return withLegacy(withAlpha(mix(theme.windowBg(), theme.surface(), 0.18f), 205), 0xCD121314);
     }
 
     public int menuWindowBgRight() {
-        if (isLegacy()) return 0xCD000205;
-        return withAlpha(darken(mix(theme.windowBg(), theme.windowHeader(), 0.30f), 0.18f), 205);
+        return withLegacy(withAlpha(darken(mix(theme.windowBg(), theme.windowHeader(), 0.30f), 0.18f), 205), 0xCD000205);
     }
 
     public int menuWindowStroke() {
-        if (isLegacy()) return 0xE1121314;
-        return withAlpha(mix(theme.windowStroke(), theme.surface(), 0.25f), 225);
+        return withLegacy(withAlpha(mix(theme.windowStroke(), theme.surface(), 0.25f), 225), 0xE1121314);
     }
 
     public int workspaceGlassTint() {
@@ -84,282 +83,226 @@ public final class SettingsGuiPalette {
     }
 
     public int workspaceWashLeft() {
-        if (isLegacy()) return 0x68141619;
-        return withAlpha(mix(theme.windowBg(), theme.surface(), 0.22f), 104);
+        return withLegacy(withAlpha(mix(theme.windowBg(), theme.surface(), 0.22f), 104), 0x68141619);
     }
 
     public int workspaceWashRight() {
-        if (isLegacy()) return 0x74101217;
-        return withAlpha(darken(mix(theme.windowBg(), theme.windowHeader(), 0.32f), 0.10f), 116);
+        return withLegacy(withAlpha(darken(mix(theme.windowBg(), theme.windowHeader(), 0.32f), 0.10f), 116), 0x74101217);
     }
 
     public int glassEdgeStrong() {
-        if (isLegacy()) return 0x75969CAA;
-        return withAlpha(mix(theme.textMuted(), theme.strokeSoft(), 0.52f), 117);
+        return withLegacy(withAlpha(mix(theme.textMuted(), theme.strokeSoft(), 0.52f), 117), 0x75969CAA);
     }
 
     public int glassEdgeSoft() {
-        if (isLegacy()) return 0x342F343D;
-        return withAlpha(mix(theme.windowStroke(), theme.strokeSoft(), 0.42f), 52);
+        return withLegacy(withAlpha(mix(theme.windowStroke(), theme.strokeSoft(), 0.42f), 52), 0x342F343D);
     }
 
     public int navigationPlaneTop() {
-        if (isLegacy()) return 0xB20B0D11;
-        return withAlpha(darken(mix(theme.windowBg(), theme.surface(), 0.18f), 0.22f), 178);
+        return withLegacy(withAlpha(darken(mix(theme.windowBg(), theme.surface(), 0.18f), 0.22f), 178), 0xB20B0D11);
     }
 
     public int navigationPlaneBottom() {
-        if (isLegacy()) return 0xC407090D;
-        return withAlpha(darken(mix(theme.windowBg(), theme.windowHeader(), 0.20f), 0.32f), 196);
+        return withLegacy(withAlpha(darken(mix(theme.windowBg(), theme.windowHeader(), 0.20f), 0.32f), 196), 0xC407090D);
     }
 
     public int contentPlaneTop() {
-        if (isLegacy()) return 0x8217191D;
-        return withAlpha(mix(theme.windowBg(), theme.surface(), 0.26f), 130);
+        return withLegacy(withAlpha(mix(theme.windowBg(), theme.surface(), 0.26f), 130), 0x8217191D);
     }
 
     public int contentPlaneBottom() {
-        if (isLegacy()) return 0x96101216;
-        return withAlpha(darken(mix(theme.windowBg(), theme.surface(), 0.18f), 0.17f), 150);
+        return withLegacy(withAlpha(darken(mix(theme.windowBg(), theme.surface(), 0.18f), 0.17f), 150), 0x96101216);
     }
 
     public int controlSurface() {
-        if (isLegacy()) return 0x7A202329;
-        return withAlpha(mix(theme.surface(), theme.windowHeader(), 0.24f), 122);
+        return withLegacy(withAlpha(mix(theme.surface(), theme.windowHeader(), 0.24f), 122), 0x7A202329);
     }
 
     public int controlSurfaceHover() {
-        if (isLegacy()) return 0xA02A2E36;
-        return withAlpha(mix(theme.surfaceHover(), theme.accentSoft(), 0.10f), 160);
+        return withLegacy(withAlpha(mix(theme.surfaceHover(), theme.accentSoft(), 0.10f), 160), 0xA02A2E36);
     }
 
     public int menuLineLow() {
-        if (isLegacy()) return 0x0F373746;
-        return withAlpha(mix(theme.strokeSoft(), theme.windowStroke(), 0.55f), 15);
+        return withLegacy(withAlpha(mix(theme.strokeSoft(), theme.windowStroke(), 0.55f), 15), 0x0F373746);
     }
 
     public int menuLineMid() {
-        if (isLegacy()) return 0x32373746;
-        return withAlpha(mix(theme.strokeSoft(), theme.windowStroke(), 0.55f), 50);
+        return withLegacy(withAlpha(mix(theme.strokeSoft(), theme.windowStroke(), 0.55f), 50), 0x32373746);
     }
 
     public int menuLineStrong() {
-        if (isLegacy()) return 0xFA373746;
-        return withAlpha(mix(theme.strokeSoft(), theme.windowStroke(), 0.55f), 250);
+        return withLegacy(withAlpha(mix(theme.strokeSoft(), theme.windowStroke(), 0.55f), 250), 0xFA373746);
     }
 
     public int menuSweepStart() {
-        if (isLegacy()) return 0x235C6276;
-        return withAlpha(mix(theme.textMuted(), theme.strokeSoft(), 0.35f), 35);
+        return withLegacy(withAlpha(mix(theme.textMuted(), theme.strokeSoft(), 0.35f), 35), 0x235C6276);
     }
 
     public int menuSweepEnd() {
-        if (isLegacy()) return 0x8C767C94;
-        return withAlpha(mix(theme.textPrimary(), theme.strokeSoft(), 0.28f), 140);
+        return withLegacy(withAlpha(mix(theme.textPrimary(), theme.strokeSoft(), 0.28f), 140), 0x8C767C94);
     }
 
     public int menuHeaderText() {
-        if (isLegacy()) return 0xFFF5F5FF;
-        return withAlpha(theme.textPrimary(), 245);
+        return withLegacy(withAlpha(theme.textPrimary(), 245), 0xFFF5F5FF);
     }
 
     public int menuCategoryHoverLeft() {
-        if (isLegacy()) return 0x64373737;
-        return withAlpha(mix(theme.surface(), theme.strokeSoft(), 0.32f), 100);
+        return withLegacy(withAlpha(mix(theme.surface(), theme.strokeSoft(), 0.32f), 100), 0x64373737);
     }
 
     public int menuCategoryHoverRight() {
-        if (isLegacy()) return 0x64555564;
-        return withAlpha(mix(theme.surfaceHover(), theme.accentSoft(), 0.12f), 100);
+        return withLegacy(withAlpha(mix(theme.surfaceHover(), theme.accentSoft(), 0.12f), 100), 0x64555564);
     }
 
     public int menuCategorySelectedLeft() {
-        if (isLegacy()) return 0x87151515;
-        return withAlpha(mix(theme.surface(), theme.windowHeader(), 0.34f), 135);
+        return withLegacy(withAlpha(mix(theme.surface(), theme.windowHeader(), 0.34f), 135), 0x87151515);
     }
 
     public int menuCategorySelectedRight() {
-        if (isLegacy()) return 0x873D3D3D;
-        return withAlpha(mix(theme.surfaceHover(), theme.strokeSoft(), 0.22f), 135);
+        return withLegacy(withAlpha(mix(theme.surfaceHover(), theme.strokeSoft(), 0.22f), 135), 0x873D3D3D);
     }
 
     public int menuCategoryText() {
-        if (isLegacy()) return 0xE0FFFFFF;
-        return withAlpha(theme.textPrimary(), 224);
+        return withLegacy(withAlpha(theme.textPrimary(), 224), 0xE0FFFFFF);
     }
 
     public int menuShadow() {
-        if (isLegacy()) return 0x5F000000;
-        return withAlpha(0xFF000000, 95);
+        return withLegacy(withAlpha(0xFF000000, 95), 0x5F000000);
     }
 
     public int panelBgLeft() {
-        if (isLegacy()) return 0xAF121314;
-        return withAlpha(mix(theme.windowBg(), theme.surface(), 0.30f), 175);
+        return withLegacy(withAlpha(mix(theme.windowBg(), theme.surface(), 0.30f), 175), 0xAF121314);
     }
 
     public int panelBgRight() {
-        if (isLegacy()) return 0xAF000205;
-        return withAlpha(darken(mix(theme.windowBg(), theme.windowHeader(), 0.42f), 0.25f), 175);
+        return withLegacy(withAlpha(darken(mix(theme.windowBg(), theme.windowHeader(), 0.42f), 0.25f), 175), 0xAF000205);
     }
 
     public int panelStroke() {
-        if (isLegacy()) return 0xE1121314;
-        return withAlpha(mix(theme.windowStroke(), theme.strokeSoft(), 0.40f), 225);
+        return withLegacy(withAlpha(mix(theme.windowStroke(), theme.strokeSoft(), 0.40f), 225), 0xE1121314);
     }
 
     public int panelDivider() {
-        if (isLegacy()) return 0xFF303030;
-        return withAlpha(mix(theme.strokeSoft(), theme.windowStroke(), 0.50f), 255);
+        return withLegacy(withAlpha(mix(theme.strokeSoft(), theme.windowStroke(), 0.50f), 255), 0xFF303030);
     }
 
     public int panelText() {
-        if (isLegacy()) return 0xF5F5F5FF;
-        return withAlpha(theme.textPrimary(), 245);
+        return withLegacy(withAlpha(theme.textPrimary(), 245), 0xF5F5F5FF);
     }
 
     public int panelMuted() {
-        if (isLegacy()) return 0xA0A5A5A5;
-        return withAlpha(mix(theme.textMuted(), theme.textPrimary(), 0.12f), 160);
+        return withLegacy(withAlpha(mix(theme.textMuted(), theme.textPrimary(), 0.12f), 160), 0xA0A5A5A5);
     }
 
     public int panelShadow() {
-        if (isLegacy()) return 0x5F000000;
-        return withAlpha(0xFF000000, 95);
+        return withLegacy(withAlpha(0xFF000000, 95), 0x5F000000);
     }
 
     public int panelBlurTint() {
-        if (isLegacy()) return 0xFF000000;
-        return darken(theme.windowBg(), 0.70f);
+        return withLegacy(darken(theme.windowBg(), 0.70f), 0xFF000000);
     }
 
     public int panelPillBase() {
-        if (isLegacy()) return 0x4B1F1B23;
-        return withAlpha(mix(theme.surface(), theme.windowHeader(), 0.45f), 75);
+        return withLegacy(withAlpha(mix(theme.surface(), theme.windowHeader(), 0.45f), 75), 0x4B1F1B23);
     }
 
     public int panelPillActive() {
-        if (isLegacy()) return 0xFF414141;
-        return withAlpha(mix(theme.surfaceHover(), theme.accentSoft(), 0.28f), 255);
+        return withLegacy(withAlpha(mix(theme.surfaceHover(), theme.accentSoft(), 0.28f), 255), 0xFF414141);
     }
 
     public int panelScrollTrackA() {
-        if (isLegacy()) return 0x4B232323;
-        return withAlpha(mix(theme.surface(), theme.windowBg(), 0.35f), 75);
+        return withLegacy(withAlpha(mix(theme.surface(), theme.windowBg(), 0.35f), 75), 0x4B232323);
     }
 
     public int panelScrollTrackB() {
-        if (isLegacy()) return 0x5F2D2D2D;
-        return withAlpha(mix(theme.surfaceHover(), theme.windowBg(), 0.35f), 95);
+        return withLegacy(withAlpha(mix(theme.surfaceHover(), theme.windowBg(), 0.35f), 95), 0x5F2D2D2D);
     }
 
     public int panelScrollHandleA() {
-        if (isLegacy()) return 0x4B2C2C2C;
-        return withAlpha(mix(theme.strokeSoft(), theme.surfaceHover(), 0.20f), 75);
+        return withLegacy(withAlpha(mix(theme.strokeSoft(), theme.surfaceHover(), 0.20f), 75), 0x4B2C2C2C);
     }
 
     public int panelScrollHandleB() {
-        if (isLegacy()) return 0x5F656565;
-        return withAlpha(mix(theme.accentSoft(), theme.strokeSoft(), 0.45f), 95);
+        return withLegacy(withAlpha(mix(theme.accentSoft(), theme.strokeSoft(), 0.45f), 95), 0x5F656565);
     }
 
     public int moduleCardTop() {
-        if (isLegacy()) return 0x91171819;
-        return withAlpha(mix(theme.surface(), theme.windowHeader(), 0.30f), 145);
+        return withLegacy(withAlpha(mix(theme.surface(), theme.windowHeader(), 0.30f), 145), 0x91171819);
     }
 
     public int moduleCardTopStrong() {
-        if (isLegacy()) return 0xFF131315;
-        return withAlpha(mix(theme.surface(), theme.surfaceHover(), 0.52f), 255);
+        return withLegacy(withAlpha(mix(theme.surface(), theme.surfaceHover(), 0.52f), 255), 0xFF131315);
     }
 
     public int moduleCardBottom() {
-        if (isLegacy()) return 0x910A0C0F;
-        return withAlpha(darken(mix(theme.windowBg(), theme.surface(), 0.20f), 0.40f), 145);
+        return withLegacy(withAlpha(darken(mix(theme.windowBg(), theme.surface(), 0.20f), 0.40f), 145), 0x910A0C0F);
     }
 
     public int moduleCardBottomStrong() {
-        if (isLegacy()) return 0xFF131315;
-        return withAlpha(mix(theme.surface(), theme.windowHeader(), 0.46f), 255);
+        return withLegacy(withAlpha(mix(theme.surface(), theme.windowHeader(), 0.46f), 255), 0xFF131315);
     }
 
     public int moduleDividerStart() {
-        if (isLegacy()) return 0xB9191928;
-        return withAlpha(mix(theme.windowStroke(), theme.strokeSoft(), 0.35f), 185);
+        return withLegacy(withAlpha(mix(theme.windowStroke(), theme.strokeSoft(), 0.35f), 185), 0xB9191928);
     }
 
     public int moduleDividerEnd() {
-        if (isLegacy()) return 0xB937373C;
-        return withAlpha(mix(theme.strokeSoft(), theme.accentSoft(), 0.22f), 185);
+        return withLegacy(withAlpha(mix(theme.strokeSoft(), theme.accentSoft(), 0.22f), 185), 0xB937373C);
     }
 
     public int moduleTitleText() {
-        if (isLegacy()) return 0xFFFFFFFF;
-        return withAlpha(theme.textPrimary(), 255);
+        return withLegacy(withAlpha(theme.textPrimary(), 255), 0xFFFFFFFF);
     }
 
     public int moduleDescriptionText() {
-        if (isLegacy()) return 0xBA808080;
-        return withAlpha(theme.textMuted(), 186);
+        return withLegacy(withAlpha(theme.textMuted(), 186), 0xBA808080);
     }
 
     public int moduleDescriptionIcon() {
-        if (isLegacy()) return 0xAA808080;
-        return withAlpha(mix(theme.textMuted(), theme.textPrimary(), 0.10f), 170);
+        return withLegacy(withAlpha(mix(theme.textMuted(), theme.textPrimary(), 0.10f), 170), 0xAA808080);
     }
 
     public int moduleBindBg0() {
-        if (isLegacy()) return 0x503D4347;
-        return withAlpha(mix(theme.surface(), theme.windowHeader(), 0.20f), 80);
+        return withLegacy(withAlpha(mix(theme.surface(), theme.windowHeader(), 0.20f), 80), 0x503D4347);
     }
 
     public int moduleBindBg1() {
-        if (isLegacy()) return 0x50474D51;
-        return withAlpha(mix(theme.surfaceHover(), theme.windowHeader(), 0.22f), 80);
+        return withLegacy(withAlpha(mix(theme.surfaceHover(), theme.windowHeader(), 0.22f), 80), 0x50474D51);
     }
 
     public int moduleBindBg2() {
-        if (isLegacy()) return 0x5051575B;
-        return withAlpha(mix(theme.surfaceHover(), theme.accentSoft(), 0.12f), 80);
+        return withLegacy(withAlpha(mix(theme.surfaceHover(), theme.accentSoft(), 0.12f), 80), 0x5051575B);
     }
 
     public int moduleBindBg3() {
-        if (isLegacy()) return 0x505B6165;
-        return withAlpha(mix(theme.surface(), theme.accentSoft(), 0.18f), 80);
+        return withLegacy(withAlpha(mix(theme.surface(), theme.accentSoft(), 0.18f), 80), 0x505B6165);
     }
 
     public int moduleBindStroke() {
-        if (isLegacy()) return 0xFF9B9BA5;
-        return withAlpha(mix(theme.strokeSoft(), theme.textMuted(), 0.42f), 255);
+        return withLegacy(withAlpha(mix(theme.strokeSoft(), theme.textMuted(), 0.42f), 255), 0xFF9B9BA5);
     }
 
     public int moduleBindText() {
-        if (isLegacy()) return 0xFF878894;
-        return withAlpha(mix(theme.textMuted(), theme.textPrimary(), 0.28f), 255);
+        return withLegacy(withAlpha(mix(theme.textMuted(), theme.textPrimary(), 0.28f), 255), 0xFF878894);
     }
 
     public int moduleNoSettingsText() {
-        if (isLegacy()) return 0x966E707A;
-        return withAlpha(mix(theme.textMuted(), theme.textPrimary(), 0.15f), 150);
+        return withLegacy(withAlpha(mix(theme.textMuted(), theme.textPrimary(), 0.15f), 150), 0x966E707A);
     }
 
     public int moduleScrollTrackA() {
-        if (isLegacy()) return 0x4B232323;
         return panelScrollTrackA();
     }
 
     public int moduleScrollTrackB() {
-        if (isLegacy()) return 0x5F2D2D2D;
         return panelScrollTrackB();
     }
 
     public int moduleScrollHandleA() {
-        if (isLegacy()) return 0x4B2C2C2C;
         return panelScrollHandleA();
     }
 
     public int moduleScrollHandleB() {
-        if (isLegacy()) return 0x5F656565;
         return panelScrollHandleB();
     }
 }

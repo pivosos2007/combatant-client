@@ -14,8 +14,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.textures.AddressMode;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.common.CommonSettingSchemas;
@@ -44,6 +42,7 @@ import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.impl.SeparableMaskBlurComputeBackend;
+import combatant.client.render.engine.postprocess.impl.MaskBlurPlan;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.GlowSurfaces;
 import combatant.client.render.engine.renderer.MeshRenderer;
@@ -113,7 +112,6 @@ public class ESP extends Module {
     private static final double SHADER_MAX_DISTANCE = 128.0;
     private static final float BOX_3D_GRADIENT_SPEED = 0.00115f;
     private static ProjectionMatrixBuffer shaderEspProjection;
-    private static GpuSampler shaderEspSampler;
     private final Minecraft mc = Minecraft.getInstance();
     private final BooleanValue renderEntities =
             bool("espRenderEntities", "render_entities", false);
@@ -239,8 +237,8 @@ public class ESP extends Module {
     private final PostProcessPass shaderEspPass = new ShaderEspPass();
     private final SubmitNodeStorage shaderEspCommandQueue = new SubmitNodeStorage();
     private TextureTarget shaderMask;
-    private TextureTarget shaderBlurBuffer;
-    private TextureTarget shaderEffectBuffer;
+    private final MaskBlurScratch shaderGlowScratch = new MaskBlurScratch();
+    private final MaskBlurScratch shaderOutlineScratch = new MaskBlurScratch();
     private final SeparableMaskBlurComputeBackend shaderEspComputeBlur = new SeparableMaskBlurComputeBackend();
     private FeatureRenderDispatcher shaderEspRenderDispatcher;
     private RenderBuffers shaderEspRenderBuffers;
@@ -282,25 +280,7 @@ public class ESP extends Module {
             new java.util.IdentityHashMap<>();
 
     private static GpuSampler getShaderEspSampler() {
-        if (shaderEspSampler != null) {
-            return shaderEspSampler;
-        }
-        shaderEspSampler = RenderSystem.getDevice().createSampler(
-                AddressMode.CLAMP_TO_EDGE,
-                AddressMode.CLAMP_TO_EDGE,
-                FilterMode.LINEAR,
-                FilterMode.LINEAR,
-                1,
-                OptionalDouble.empty()
-        );
-        return shaderEspSampler;
-    }
-
-    private static void clearFramebuffer(RenderTarget framebuffer) {
-        if (framebuffer == null || framebuffer.getColorTexture() == null) {
-            return;
-        }
-        RenderSystem.getDevice().createCommandEncoder().clearColorTexture(framebuffer.getColorTexture(), new org.joml.Vector4f(0.0f, 0.0f, 0.0f, 0.0f));
+        return PostProcessManager.getSampler();
     }
 
     private static String formatHealth(float health) {
@@ -643,8 +623,11 @@ public class ESP extends Module {
             return false;
         }
 
-        ensureShaderBuffers();
-        if (shaderMask == null || shaderBlurBuffer == null || shaderEffectBuffer == null) {
+        if (dst == null || dst.getWidth(0) <= 0 || dst.getHeight(0) <= 0) return false;
+        int width = dst.getWidth(0);
+        int height = dst.getHeight(0);
+        ensureShaderBuffers(width, height);
+        if (shaderMask == null) {
             return false;
         }
 
@@ -654,8 +637,6 @@ public class ESP extends Module {
 
         PostProcessManager.copy(src, dst);
 
-        int width = mc.getWindow().getWidth();
-        int height = mc.getWindow().getHeight();
         return renderShaderColorPass(dst, width, height);
     }
 
@@ -767,11 +748,11 @@ public class ESP extends Module {
 
         if (shaderGlow.get()) {
             float glowRadius = Math.max(1.0f, shaderGlowStrength.get());
-            GpuTextureView glowMask = blurShaderMask(shaderMask, shaderEffectBuffer, glowRadius, width, height);
+            GpuTextureView glowMask = blurShaderMask(shaderMask, glowRadius, width, height, false);
             drawShaderGradient(glowMask, dst, width, height,
                     alpha255(shaderGlowAlpha.get()),
                     darkMultiplier,
-                    shaderGlowIntensity.get());
+                    shaderGlowIntensity.get(), true);
             rendered = true;
         }
 
@@ -782,57 +763,53 @@ public class ESP extends Module {
                 drawShaderGradient(shaderMask.getColorTextureView(), dst, width, height,
                         alpha255(shaderFillAlpha.get()),
                         darkMultiplier,
-                        1.0f);
+                        1.0f, false);
             }
             rendered = true;
         }
 
         if (shaderOutline.get()) {
             float outlineRadius = Math.max(0.5f, shaderOutlineWidth.get());
-            GpuTextureView outlineMask = blurShaderMask(shaderMask, shaderEffectBuffer, outlineRadius, width, height);
+            GpuTextureView outlineMask = blurShaderMask(shaderMask, outlineRadius, width, height, true);
             drawShaderGradient(outlineMask, dst, width, height,
                     alpha255(shaderOutlineAlpha.get()),
                     darkMultiplier,
-                    shaderOutlineIntensity.get());
+                    shaderOutlineIntensity.get(), true);
             rendered = true;
         }
 
         return rendered;
     }
 
-    private GpuTextureView blurShaderMask(RenderTarget input, RenderTarget output, float radius, int width, int height) {
+    private GpuTextureView blurShaderMask(RenderTarget input, float radius, int width, int height, boolean outline) {
         GpuTextureView inputView = input != null ? input.getColorTextureView() : null;
         if (inputView == null) return null;
 
+        MaskBlurPlan plan = MaskBlurPlan.create(width, height, radius, outline);
         GpuTextureView compute = shaderEspComputeBlur.blur(
-                CombatantRenderSystem.rhi(), inputView, inputView, getShaderEspSampler(),
-                width, height, Math.min(radius, 63.0f));
+                CombatantRenderSystem.rhi(), inputView, getShaderEspSampler(), plan);
         if (compute != null) return compute;
 
-        clearFramebuffer(shaderBlurBuffer);
-        ShaderEspBlurUniforms.update(width, height, Math.min(radius, 63.0f), 1.0f, 0.0f);
-        FullScreenRenderer.begin("Combatant Fullscreen Pass")
-                .attachment(shaderBlurBuffer.getColorTextureView())
-                .pipeline(ShaderEspPipelines.SHADER_ESP_SHADOW)
-                .uniform("ShaderEspBlur", ShaderEspBlurUniforms.get())
-                .sampler("u_Texture", inputView, getShaderEspSampler())
-                .sampler("u_Mask", inputView, getShaderEspSampler())
-                .end();
-
-        clearFramebuffer(output);
-        ShaderEspBlurUniforms.update(width, height, Math.min(radius, 63.0f), 0.0f, 1.0f);
-        FullScreenRenderer.begin("Combatant Fullscreen Pass")
-                .attachment(output.getColorTextureView())
-                .pipeline(ShaderEspPipelines.SHADER_ESP_SHADOW)
-                .uniform("ShaderEspBlur", ShaderEspBlurUniforms.get())
-                .sampler("u_Texture", shaderBlurBuffer.getColorTextureView(), getShaderEspSampler())
-                .sampler("u_Mask", inputView, getShaderEspSampler())
-                .end();
-        return output.getColorTextureView();
+        MaskBlurScratch scratch = outline ? shaderOutlineScratch : shaderGlowScratch;
+        scratch.ensure(plan.width(), plan.height());
+        GpuTextureView current = inputView;
+        for (int i = 0; i < plan.passes().size(); i++) {
+            TextureTarget output = scratch.targets[i & 1];
+            ShaderEspBlurUniforms.update(plan, plan.passes().get(i));
+            FullScreenRenderer.begin("Combatant Mask Blur " + plan.passes().get(i).stage().name())
+                    .attachment(output.getColorTextureView())
+                    .pipeline(output.getColorTexture().getFormat() == GpuFormat.RGBA16_FLOAT
+                            ? ShaderEspPipelines.SHADER_ESP_SHADOW_FP16 : ShaderEspPipelines.SHADER_ESP_SHADOW)
+                    .uniform("ShaderEspBlur", ShaderEspBlurUniforms.get())
+                    .sampler("u_Texture", current, getShaderEspSampler())
+                    .end();
+            current = output.getColorTextureView();
+        }
+        return current;
     }
 
     private void drawShaderGradient(GpuTextureView input, GpuTextureView dst, int width, int height, int alpha,
-                                    float darkMultiplier, float intensity) {
+                                    float darkMultiplier, float intensity, boolean exteriorEffect) {
         if (input == null || dst == null) return;
         boolean overrideColor = usesCustomFrameColors();
         ShaderEspGradientUniforms.update(
@@ -849,13 +826,16 @@ public class ESP extends Module {
                 darkMultiplier,
                 overrideColor ? 1.0f : 0.0f,
                 Math.max(0.0f, Math.min(4.0f, intensity)),
-                alpha / 255.0f
+                alpha / 255.0f,
+                exteriorEffect
         );
         FullScreenRenderer.begin("Combatant Fullscreen Pass")
                 .attachment(dst)
-                .pipeline(ShaderEspPipelines.SHADER_ESP_GRADIENT)
+                .pipeline(dst.texture().getFormat() == GpuFormat.RGBA16_FLOAT
+                        ? ShaderEspPipelines.SHADER_ESP_GRADIENT_HDR : ShaderEspPipelines.SHADER_ESP_GRADIENT)
                 .uniform("ShaderEspGradient", ShaderEspGradientUniforms.get())
                 .sampler("u_Texture", input, getShaderEspSampler())
+                .sampler("u_Mask", shaderMask.getColorTextureView(), getShaderEspSampler())
                 .end();
     }
 
@@ -883,66 +863,66 @@ public class ESP extends Module {
         );
         FullScreenRenderer.begin("Combatant Fullscreen Pass")
                 .attachment(dst)
-                .pipeline(ShaderEspPipelines.SHADER_ESP_SMOKE)
+                .pipeline(dst.texture().getFormat() == GpuFormat.RGBA16_FLOAT
+                        ? ShaderEspPipelines.SHADER_ESP_SMOKE_HDR : ShaderEspPipelines.SHADER_ESP_SMOKE)
                 .uniform("ShaderEspSmoke", ShaderEspSmokeUniforms.get())
                 .sampler("u_Texture", input.getColorTextureView(), getShaderEspSampler())
                 .end();
     }
 
-    private void ensureShaderBuffers() {
-        int width = mc.getWindow().getWidth();
-        int height = mc.getWindow().getHeight();
-        if (width <= 0 || height <= 0) {
-            return;
-        }
-
-        boolean sizeChanged = width != shaderBufferW || height != shaderBufferH;
-        if (shaderMask == null || shaderBlurBuffer == null || shaderEffectBuffer == null) {
-            destroyShaderBuffers();
-            TextureTarget mask = null;
-            TextureTarget blur = null;
-            TextureTarget effect = null;
-            try {
-                mask = new TextureTarget("combatant-shader-esp-mask", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
-                blur = createShaderBuffer("combatant-shader-esp-blur", width, height);
-                effect = createShaderBuffer("combatant-shader-esp-effect", width, height);
-            } catch (RuntimeException e) {
-                if (mask != null) mask.destroyBuffers();
-                if (blur != null) blur.destroyBuffers();
-                if (effect != null) effect.destroyBuffers();
-                throw e;
-            }
-            shaderMask = mask;
-            shaderBlurBuffer = blur;
-            shaderEffectBuffer = effect;
-            shaderBufferW = width;
-            shaderBufferH = height;
-        } else if (sizeChanged) {
+    private void ensureShaderBuffers(int width, int height) {
+        if (shaderMask == null) {
+            shaderMask = new TextureTarget("combatant-shader-esp-mask", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+        } else if (width != shaderBufferW || height != shaderBufferH) {
             shaderMask.resize(width, height);
-            shaderBlurBuffer.resize(width, height);
-            shaderEffectBuffer.resize(width, height);
-            shaderBufferW = width;
-            shaderBufferH = height;
+            shaderGlowScratch.close();
+            shaderOutlineScratch.close();
         }
+        shaderBufferW = width;
+        shaderBufferH = height;
     }
 
     private void destroyShaderBuffers() {
         if (shaderMask != null) shaderMask.destroyBuffers();
-        if (shaderBlurBuffer != null) shaderBlurBuffer.destroyBuffers();
-        if (shaderEffectBuffer != null) shaderEffectBuffer.destroyBuffers();
+        shaderGlowScratch.close();
+        shaderOutlineScratch.close();
         shaderMask = null;
-        shaderBlurBuffer = null;
-        shaderEffectBuffer = null;
         shaderBufferW = 0;
         shaderBufferH = 0;
     }
 
-    /** Half-float target so blurs and glow gradients do not band; falls back to 8-bit if the device refuses it. */
-    private static TextureTarget createShaderBuffer(String name, int width, int height) {
-        try {
-            return new TextureTarget(name, width, height, GpuFormat.RGBA16_FLOAT, null);
-        } catch (Throwable t) {
-            return new TextureTarget(name, width, height, GpuFormat.RGBA8_UNORM, null);
+    private static final class MaskBlurScratch {
+        private final TextureTarget[] targets = new TextureTarget[2];
+        private int width;
+        private int height;
+
+        private void ensure(int w, int h) {
+            if (targets[0] != null && targets[1] != null && width == w && height == h) return;
+            close();
+            try {
+                for (int i = 0; i < targets.length; i++) {
+                    String name = "combatant-shader-esp-blur-" + i;
+                    try {
+                        targets[i] = new TextureTarget(name, w, h, GpuFormat.RGBA16_FLOAT, null);
+                    } catch (RuntimeException ex) {
+                        targets[i] = new TextureTarget(name, w, h, GpuFormat.RGBA8_UNORM, null);
+                    }
+                }
+                width = w;
+                height = h;
+            } catch (RuntimeException ex) {
+                close();
+                throw ex;
+            }
+        }
+
+        private void close() {
+            for (int i = 0; i < targets.length; i++) {
+                if (targets[i] != null) targets[i].destroyBuffers();
+                targets[i] = null;
+            }
+            width = 0;
+            height = 0;
         }
     }
 
@@ -1588,6 +1568,7 @@ public class ESP extends Module {
         @Override
         public void releaseBackendResources(CombatantRhi owner) {
             shaderEspComputeBlur.release(owner);
+            destroyShaderBuffers();
         }
     }
 }

@@ -22,6 +22,7 @@ import combatant.client.addon.AddonRenderPipelineManager;
 import combatant.client.api.v0.render.CombatantRenderStage;
 import combatant.client.config.MainConfig;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
+import combatant.client.features.theme.ThemeShockwaveRenderer;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterButtons;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
@@ -1051,6 +1052,9 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         }
 
         UiDeferredScheduler.drain(UiLayer.SCREEN_ABSOLUTE_TOP);
+        if (mc != null && mc.gameRenderer != null) {
+            ThemeShockwaveRenderer.render(mc.gameRenderer.mainRenderTarget());
+        }
     }
 
     @Inject(

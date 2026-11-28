@@ -38,13 +38,20 @@ public final class HudMaterialChoice {
 
     public static boolean draw(UiDrawContext renderer, String option, double x, double y,
                         double width, double height, float radius, int top, int bottom) {
+        return draw(renderer, option, x, y, width, height, radius, top, bottom,
+                combatant.client.features.theme.Theme.theme().accent());
+    }
+
+    /** Uses a caller-sampled accent for material layers without changing the global theme. */
+    public static boolean draw(UiDrawContext renderer, String option, double x, double y,
+                               double width, double height, float radius, int top, int bottom, int accent) {
         UiSurfaceMaterialSpec material = UiMaterialCatalog.solid(shaderMode(option));
         if (width <= 0.0 || height <= 0.0) return false;
         if ("Voronoi".equals(option)) {
             renderer.submit(UiBoxComponent.roundedRectGradient(x, y, width, height, radius, top, bottom, 90f));
             renderer.submit(UiMaterialComponent.cellularPrimitive(UiPrimitive.builder(x, y, width, height)
                             .roundedCorners(radius, radius, radius, radius).build(),
-                    UiPaint.solid(combatant.client.features.theme.Theme.theme().accent()),
+                    UiPaint.solid(accent),
                     combatant.client.render.engine.ui.material.UiCellularStructureSpec.CELLS
                             .withCellSize(32f).withOpacity(0.14f)));
             combatant.client.features.gui.hud.HudClimateSurface.drawMaterialClimate(renderer,
@@ -56,7 +63,7 @@ public final class HudMaterialChoice {
         renderer.submit(UiMaterialComponent.materialPrimitive(UiPrimitive.builder(x, y, width, height)
                         .roundedCorners(radius, radius, radius, radius).build(),
                 UiPaint.linear(top, bottom, 90f, 0f),
-                material.withAccent(combatant.client.features.theme.Theme.theme().accent())));
+                material.withAccent(accent)));
         combatant.client.features.gui.hud.HudClimateSurface.drawMaterialClimate(renderer,
                 UiPrimitive.builder(x, y, width, height)
                         .roundedCorners(radius, radius, radius, radius).build(), 0.85f);

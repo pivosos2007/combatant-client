@@ -22,6 +22,7 @@ public enum ShaderEspGradientUniforms {
             .putVec4()
             .putVec4()
             .putVec4()
+            .putVec4()
             .get();
 
     private static final Data DATA = new Data();
@@ -31,7 +32,8 @@ public enum ShaderEspGradientUniforms {
     public static void update(float x, float y, float width, float height,
                               int primaryColor, int secondaryColor,
                               int colorMode, float baseAngleDeg, float spatialSpreadDeg, float gradientAngleDeg,
-                              float darkMultiplier, float overrideColor, float intensity, float passAlpha) {
+                              float darkMultiplier, float overrideColor, float intensity, float passAlpha,
+                              boolean exteriorEffect) {
         DATA.rect[0] = x;
         DATA.rect[1] = y;
         DATA.rect[2] = Math.max(1.0f, width);
@@ -49,6 +51,8 @@ public enum ShaderEspGradientUniforms {
         DATA.passParams[1] = Math.max(0.0f, Math.min(1.0f, overrideColor));
         DATA.passParams[2] = Math.max(0.0f, Math.min(4.0f, intensity));
         DATA.passParams[3] = Math.max(0.0f, Math.min(1.0f, passAlpha));
+
+        DATA.maskParams[0] = exteriorEffect ? 1.0f : 0.0f;
 
         CombatantRenderSystem.uniforms().write(UNIFORM_NAME, SIZE, EXPECTED_WRITES_PER_FRAME, DATA);
     }
@@ -70,6 +74,7 @@ public enum ShaderEspGradientUniforms {
         private final float[] secondaryColor = new float[4];
         private final float[] colorParams = new float[4];
         private final float[] passParams = new float[4];
+        private final float[] maskParams = new float[4];
 
         @Override
         public void write(java.nio.ByteBuffer buffer) {
@@ -78,7 +83,8 @@ public enum ShaderEspGradientUniforms {
                     .putFloat(primaryColor[0]).putFloat(primaryColor[1]).putFloat(primaryColor[2]).putFloat(primaryColor[3])
                     .putFloat(secondaryColor[0]).putFloat(secondaryColor[1]).putFloat(secondaryColor[2]).putFloat(secondaryColor[3])
                     .putFloat(colorParams[0]).putFloat(colorParams[1]).putFloat(colorParams[2]).putFloat(colorParams[3])
-                    .putFloat(passParams[0]).putFloat(passParams[1]).putFloat(passParams[2]).putFloat(passParams[3]);
+                    .putFloat(passParams[0]).putFloat(passParams[1]).putFloat(passParams[2]).putFloat(passParams[3])
+                    .putFloat(maskParams[0]).putFloat(maskParams[1]).putFloat(maskParams[2]).putFloat(maskParams[3]);
         }
 
         @Override

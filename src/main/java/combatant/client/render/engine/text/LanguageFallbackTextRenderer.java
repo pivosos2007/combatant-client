@@ -226,6 +226,30 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
     }
 
     @Override
+    public double renderGlow(String text, double x, double y, RenderColor color, float radius, float strength) {
+        String displayText = NameProtect.applyDisplay(text);
+        if (displayText == null || displayText.isEmpty()) return x;
+        boolean implicitBegin = !building;
+        if (implicitBegin) begin();
+        try {
+            final double[] cursor = {x};
+            visitRuns(displayText, displayText.length(), (renderer, start, finish) -> {
+                String run = displayText.substring(start, finish);
+                withRenderer(renderer, () -> {
+                    double advance = renderer.getWidth(run, false);
+                    renderer.renderGlow(run, cursor[0], y, color, radius, strength);
+                    cursor[0] += advance;
+                    return 0.0;
+                });
+                return 0.0;
+            });
+            return cursor[0];
+        } finally {
+            if (implicitBegin) end();
+        }
+    }
+
+    @Override
     public double renderOutlined(String text, double x, double y, RenderColor color, float radius, float opacity) {
         String displayText = NameProtect.applyDisplay(text);
         if (displayText == null || displayText.isEmpty()) return x;

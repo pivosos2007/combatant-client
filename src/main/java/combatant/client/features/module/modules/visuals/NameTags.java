@@ -24,12 +24,15 @@ import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.LanguageFallbackTextRenderer;
 import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.WorldTextRenderer;
@@ -42,6 +45,7 @@ import combatant.client.util.item.EnchantUtil;
 import combatant.client.util.item.IllegalItemUtil;
 import combatant.client.util.item.RarityColorUtil;
 import combatant.client.util.item.TopEnchantUtil;
+import combatant.client.util.player.HealthColor;
 import combatant.client.util.player.PlayerHealthResolver;
 import combatant.client.util.player.PlayerSkinResolver;
 import combatant.client.util.player.effect.StatusEffectTracker;
@@ -137,10 +141,8 @@ public class NameTags extends Module {
             WorldUiPresentationService.Policy.defaults();
     private static final int DIST_TEXT_GAP = 5;
     private static final int PING_TEXT_GAP = 5;
-    private static final int HP_TEXT_GAP = 5;
-    private static final int HP_GREEN = 0xFF55FF55;
-    private static final int HP_CYAN = 0xFF55FFFF;
-    private static final int HP_RED = 0xFFFF5555;
+    private static final int STATIC_HP_COLOR = 0xFFFF5555;
+    private static final int HEALTH_LAYOUT_CACHE_LIMIT = 256;
     private static final int INFO_COLOR_DEFAULT = 0xFFFF8A8A;
     private static final int EFFECT_LEVEL_STACK_COLOR = 0xFFFF4444;
     private static final int EFFECT_TIME_COLOR = 0xFFCCCCCC;
@@ -221,11 +223,13 @@ public class NameTags extends Module {
     private final Map<UUID, EffectCache> effectCache = new HashMap<>();
     private final Map<UUID, EnchantCache> enchantCache = new HashMap<>();
     private final Map<UUID, LabelCacheEntry> labelCache = new HashMap<>();
+    private final Map<HealthLayoutKey, NameTagHealthLayout> healthLayoutCache = new HashMap<>();
     private final Map<UUID, Float> totemPopAnimations = new HashMap<>();
     private final Map<UUID, Integer> totemPopLastCounts = new HashMap<>();
     private final HashSet<UUID> seenIds = new HashSet<>();
     private final BooleanMapValue toggles = group("nameTagsToggles", SETTING_TOGGLES, Map.of(
             "Show nameplate", true,
+            "Show health", true,
             "Show distance", true,
             "Show armor row", true,
             "Show main hand", true,
@@ -346,12 +350,13 @@ public class NameTags extends Module {
             visibleWhen(colorNoAlpha("nameTagsPvpPrefixColor", SETTING_PVP_PREFIX_COLOR, "#FF0000"), pvpPrefix::get);
     private final BooleanValue hpDecimals =
             visibleWhen(bool("nameTagsHpDecimals", SETTING_HP_DECIMALS, false),
-                    () -> toggles.get("Show nameplate"));
+                    () -> toggles.get("Show nameplate") && toggles.get("Show health"));
     private final ModeValue hpColorMode =
-            visibleWhen(modeSetting("nameTagsHpColorMode", SETTING_HP_COLOR_MODE, "Static", "Static", "Gradient"),
-                    () -> toggles.get("Show nameplate"));
+            visibleWhen(modeSetting("nameTagsHpColorMode", SETTING_HP_COLOR_MODE, "Gradient", "Static", "Gradient"),
+                    () -> toggles.get("Show nameplate") && toggles.get("Show health"));
     private transient TextRenderer cachedNameTr;
     private transient TextRenderer cachedHpTr;
+    private transient TextRenderer cachedHeartTr;
     private transient TextRenderer cachedLevelTr;
     private transient TextRenderer cachedTimeTr;
     private transient float foregroundAlpha = 1.0f;
@@ -369,10 +374,6 @@ public class NameTags extends Module {
 
     private static int withAlpha(int argb, int alpha) {
         return (argb & 0x00FFFFFF) | (alpha << 24);
-    }
-
-    private static String formatNameplateHp(String hp) {
-        return hp == null || hp.isEmpty() ? "" : "[" + hp + "]";
     }
 
     private static int clampAlpha(int a) {
@@ -458,26 +459,6 @@ public class NameTags extends Module {
     private static void endTextRenderer(TextRenderer textRenderer, boolean started) {
         if (!started || textRenderer == null || !textRenderer.isBuilding()) return;
         textRenderer.end();
-    }
-
-    private static int lerpColor(int a, int b, float t) {
-        int aA = (a >>> 24) & 0xFF;
-        int aR = (a >>> 16) & 0xFF;
-        int aG = (a >>> 8) & 0xFF;
-        int aB = a & 0xFF;
-        int bA = (b >>> 24) & 0xFF;
-        int bR = (b >>> 16) & 0xFF;
-        int bG = (b >>> 8) & 0xFF;
-        int bB = b & 0xFF;
-        int oA = Math.round(lerp(aA, bA, t));
-        int oR = Math.round(lerp(aR, bR, t));
-        int oG = Math.round(lerp(aG, bG, t));
-        int oB = Math.round(lerp(aB, bB, t));
-        return (oA << 24) | (oR << 16) | (oG << 8) | oB;
-    }
-
-    private static float lerp(float a, float b, float t) {
-        return a + (b - a) * t;
     }
 
     private static boolean hasOpponentCooldowns(UUID playerId) {
@@ -924,13 +905,12 @@ public class NameTags extends Module {
                             CategoryService.getColor(player), entry.alpha());
                 }
 
-                String hp = formatNameplateHp(info.hp());
-                if (!hp.isEmpty()) {
+                if (!info.hp().isEmpty()) {
                     double hpX = layout.nameX()
                             + layout.pingWidth() + layout.pingGap()
                             + layout.nameWidth() + layout.hpGap();
-                    drawWorldHealthTag(renderer, basis, hpRenderer, info.hp(), entry.anchor(),
-                            hpX, layout.nameY(), NAMEPLATE_SCALE, entry.worldScale(),
+                    drawWorldHealthTag(renderer, basis, hpRenderer, cachedHeartTr, info.hp(), entry.anchor(),
+                            hpX, layout.nameY(), layout.healthTag(), entry.worldScale(),
                             info.infoColor(), entry.alpha());
                 }
 
@@ -938,7 +918,7 @@ public class NameTags extends Module {
                     double distX = layout.nameX()
                             + layout.pingWidth() + layout.pingGap()
                             + layout.nameWidth() + layout.hpGap() + layout.hpWidth()
-                            + (layout.hpWidth() > 0 ? DIST_TEXT_GAP : 0);
+                            + DIST_TEXT_GAP;
                     drawWorldText(renderer, basis, nameRenderer, layout.distText(), entry.anchor(),
                             distX, layout.nameY(), NAMEPLATE_SCALE, entry.worldScale(),
                             0xFFD0D0D0, entry.alpha());
@@ -1335,7 +1315,6 @@ public class NameTags extends Module {
         float labelScale = NAMEPLATE_SCALE;
         String prefix = info.pvpPrefix();
         String name = info.name();
-        String hp = formatNameplateHp(info.hp());
         String pingText = info.pingText();
         int pingWidth = pingText.isEmpty() ? 0 : (int) Math.ceil(layoutTextWidth(nameRenderer, pingText, labelScale, worldText));
         int pingGap = pingWidth > 0 ? PING_TEXT_GAP : 0;
@@ -1344,15 +1323,15 @@ public class NameTags extends Module {
                 ? layoutStyledTextWidth(nameRenderer, info.styledName(), labelScale, CategoryService.getColor(player), worldText)
                 : layoutTextWidth(nameRenderer, name, labelScale, worldText);
         int nameWidth = (int) Math.ceil(prefixWidth + rawNameWidth);
-        int hpWidth = hp == null || hp.isEmpty() ? 0 : (int) Math.ceil(layoutTextWidth(hpRenderer, hp, labelScale, worldText));
-        int hpGap = hpWidth > 0 ? HP_TEXT_GAP : 0;
+        double nameLineHeight = layoutTextHeight(nameRenderer, labelScale, worldText);
+        NameTagHealthLayout healthTag = healthTagLayout(hpRenderer, info, labelScale, nameLineHeight, worldText);
+        int hpWidth = (int) Math.ceil(healthTag.width());
+        int hpGap = (int) Math.ceil(healthTag.nameGap());
         boolean showDist = shouldShowDistanceText(player);
         String distText = showDist ? (int) Math.round(dist) + "m" : "";
         int distWidth = showDist ? (int) Math.ceil(layoutTextWidth(nameRenderer, distText, labelScale, worldText)) : 0;
         int distGap = distWidth > 0 ? DIST_TEXT_GAP : 0;
-        float measuredNameHeight = (float) Math.max(
-                layoutTextHeight(nameRenderer, labelScale, worldText),
-                layoutTextHeight(hpRenderer, labelScale, worldText));
+        float measuredNameHeight = (float) Math.max(nameLineHeight, healthTag.lineHeight());
         float visualTextHeight = Math.max(RICH_TEXT_LOGICAL_HEIGHT, measuredNameHeight);
         int nameHeight = Math.max(1, Math.round(visualTextHeight));
         int centeredTextY = Math.round(nameY + (visualTextHeight - measuredNameHeight) * 0.5f);
@@ -1400,7 +1379,7 @@ public class NameTags extends Module {
         float totemBadgeY = renderTotemBadge ? nameY : 0.0f;
 
         return new NameplateLayout(nameX, centeredTextY, scaledWidth, scaledHeight, labelScale, pingText, distText, bgX, bgY, bgW, bgH,
-                pingWidth, pingGap, nameWidth, hpWidth, hpGap, renderHead, headX, headY, headSize,
+                pingWidth, pingGap, nameWidth, hpWidth, hpGap, healthTag, renderHead, headX, headY, headSize,
                 dividerX, dividerY, MATTE_HEAD_DIVIDER_WIDTH, dividerH,
                 renderTotemBadge, totemDividerX, totemDividerY, TOTEM_BADGE_DIVIDER_WIDTH, totemDividerH,
                 totemBadgeX, totemBadgeY, totemBadgeWidth, totemBadgeHeight, totemIconSize);
@@ -1565,17 +1544,12 @@ public class NameTags extends Module {
 
                 if (!info.hp().isEmpty()) {
                     double hpX = nameX + layout.pingWidth() + layout.pingGap() + layout.nameWidth() + layout.hpGap();
-                    boolean startedHp = beginTextRenderer(hpTr, scale);
-                    try {
-                        renderHealthTag(hpTr, info.hp(), hpX, nameTextY, entry.infoColor());
-                    } finally {
-                        endTextRenderer(hpTr, startedHp);
-                    }
+                    renderHealthTag(hpTr, cachedHeartTr, info.hp(), hpX, nameTextY, layout.healthTag(), entry.infoColor());
                 }
 
                 if (!layout.distText().isEmpty()) {
                     double distX = nameX + layout.pingWidth() + layout.pingGap() + layout.nameWidth() + layout.hpGap() + layout.hpWidth()
-                            + (layout.hpWidth() > 0 ? DIST_TEXT_GAP : 0);
+                            + DIST_TEXT_GAP;
                     boolean startedDist = beginTextRenderer(nameTr, scale);
                     try {
                         renderNameplateText(nameTr, layout.distText(), distX, nameTextY, 0xFFD0D0D0);
@@ -1682,8 +1656,14 @@ public class NameTags extends Module {
     }
 
     private void ensureFontCache(TextRenderer fallback) {
-        cachedNameTr = BuiltinFontCatalog.INTER_MEDIUM.renderer(fallback);
-        cachedHpTr = BuiltinFontCatalog.INTER_MEDIUM.renderer(cachedNameTr);
+        TextRenderer name = BuiltinFontCatalog.INTER_MEDIUM.renderer(fallback);
+        TextRenderer hp = BuiltinFontCatalog.INTER_MEDIUM.renderer(name);
+        TextRenderer heart = Fonts.renderer(NameTagFontAssets.HEART_INFO, name);
+        if (heart == name || !heart.hasGlyph(NameTagHealthLayout.HEART_GLYPH.codePointAt(0))) heart = null;
+        if (cachedNameTr != name || cachedHpTr != hp || cachedHeartTr != heart) healthLayoutCache.clear();
+        cachedNameTr = name;
+        cachedHpTr = hp;
+        cachedHeartTr = heart;
         cachedLevelTr = BuiltinFontCatalog.INTER_MEDIUM.renderer(fallback);
         cachedTimeTr = BuiltinFontCatalog.INTER_MEDIUM.renderer(fallback);
     }
@@ -1692,6 +1672,9 @@ public class NameTags extends Module {
         clearAgCache();
         cachedNameTr = null;
         cachedHpTr = null;
+        cachedHeartTr = null;
+        healthLayoutCache.clear();
+        labelCache.clear();
         cachedLevelTr = null;
         cachedTimeTr = null;
         enchantCache.clear();
@@ -1926,32 +1909,84 @@ public class NameTags extends Module {
         textRenderer.render(text, x, y, new RenderColor(foregroundColor(color)), false);
     }
 
-    private void renderHealthTag(TextRenderer textRenderer, String value, double x, double y, int valueColor) {
-        if (value == null || value.isEmpty()) return;
-        renderNameplateText(textRenderer, "[", x, y, 0xFFFFFFFF);
-        double cursor = x + textRenderer.getWidth("[");
-        renderNameplateText(textRenderer, value, cursor, y, valueColor);
-        cursor += textRenderer.getWidth(value);
-        renderNameplateText(textRenderer, "]", cursor, y, 0xFFFFFFFF);
+    private NameTagHealthLayout healthTagLayout(TextRenderer hpRenderer, LabelInfo info, float nameScale,
+                                                double nameLineHeight, boolean worldText) {
+        if (info.hp().isEmpty()) return NameTagHealthLayout.EMPTY;
+        boolean showHeart = info.healthValue() && cachedHeartTr != null;
+        double numberScale = info.healthValue() ? nameScale * NameTagHealthLayout.HEALTH_SCALE : nameScale;
+        HealthLayoutKey key = new HealthLayoutKey(info.hp(), info.healthValue(), showHeart, worldText,
+                nameScale, nameLineHeight, Fonts.generation(), worldText ? null : ViewportContext.current(),
+                !worldText && RenderWarpStack.active());
+        NameTagHealthLayout cached = healthLayoutCache.get(key);
+        if (cached != null) return cached;
+        double numberWidth = healthTextWidth(hpRenderer, info.hp(), numberScale, worldText);
+        if (numberWidth <= 0.0) return NameTagHealthLayout.EMPTY;
+        double numberHeight = layoutTextHeight(hpRenderer, numberScale, worldText);
+        double heartWidth = showHeart
+                ? healthTextWidth(cachedHeartTr, NameTagHealthLayout.HEART_GLYPH, numberScale, worldText) : 0.0;
+        NameTagHealthLayout layout = NameTagHealthLayout.measure(nameLineHeight, numberScale, numberWidth,
+                numberHeight, heartWidth);
+        if (healthLayoutCache.size() >= HEALTH_LAYOUT_CACHE_LIMIT) healthLayoutCache.clear();
+        healthLayoutCache.put(key, layout);
+        return layout;
+    }
+
+    // Literal health values and icon glyphs must bypass player-name substitution.
+    private static TextRenderer healthTextSource(TextRenderer renderer) {
+        TextRenderer primary = LanguageFallbackTextRenderer.customPrimary(renderer);
+        return primary != null ? primary : renderer;
+    }
+
+    private static double healthTextWidth(TextRenderer renderer, String text, double scale, boolean worldText) {
+        if (worldText) return worldTextWidth(renderer, text, scale);
+        boolean started = !renderer.isBuilding();
+        if (started) renderer.begin(scale, true, false);
+        try {
+            return healthTextSource(renderer).getWidth(text);
+        } finally {
+            endTextRenderer(renderer, started);
+        }
+    }
+
+    private void renderHealthTag(TextRenderer textRenderer, TextRenderer heartRenderer, String value,
+                                 double x, double y, NameTagHealthLayout layout, int valueColor) {
+        if (value == null || value.isEmpty() || layout.width() <= 0.0) return;
+        if (layout.hasHeart() && heartRenderer != null) {
+            boolean startedHeart = beginTextRenderer(heartRenderer, layout.scale());
+            try {
+                renderNameplateText(healthTextSource(heartRenderer), NameTagHealthLayout.HEART_GLYPH, x, y + layout.heartY(),
+                        NameTagHealthLayout.HEART_COLOR);
+            } finally {
+                endTextRenderer(heartRenderer, startedHeart);
+            }
+        }
+        boolean startedHp = beginTextRenderer(textRenderer, layout.scale());
+        try {
+            renderNameplateText(healthTextSource(textRenderer), value, x + layout.numberX(), y + layout.numberY(), valueColor);
+        } finally {
+            endTextRenderer(textRenderer, startedHp);
+        }
     }
 
     private static void drawWorldHealthTag(Renderer3D renderer,
                                            WorldBillboardRenderer.Basis basis,
                                            TextRenderer textRenderer,
+                                           TextRenderer heartRenderer,
                                            String value,
                                            Vec3 anchor,
                                            double x,
                                            double y,
-                                           double textScale,
+                                           NameTagHealthLayout layout,
                                            double worldScale,
                                            int valueColor,
                                            float alpha) {
-        if (value == null || value.isEmpty()) return;
-        drawWorldText(renderer, basis, textRenderer, "[", anchor, x, y, textScale, worldScale, 0xFFFFFFFF, alpha);
-        double cursor = x + worldTextWidth(textRenderer, "[", textScale);
-        drawWorldText(renderer, basis, textRenderer, value, anchor, cursor, y, textScale, worldScale, valueColor, alpha);
-        cursor += worldTextWidth(textRenderer, value, textScale);
-        drawWorldText(renderer, basis, textRenderer, "]", anchor, cursor, y, textScale, worldScale, 0xFFFFFFFF, alpha);
+        if (value == null || value.isEmpty() || layout.width() <= 0.0) return;
+        if (layout.hasHeart() && heartRenderer != null) {
+            drawWorldText(renderer, basis, heartRenderer, NameTagHealthLayout.HEART_GLYPH, anchor,
+                    x, y + layout.heartY(), layout.scale(), worldScale, NameTagHealthLayout.HEART_COLOR, alpha);
+        }
+        drawWorldText(renderer, basis, textRenderer, value, anchor, x + layout.numberX(), y + layout.numberY(),
+                layout.scale(), worldScale, valueColor, alpha);
     }
 
     private void renderNameplateText(TextRenderer textRenderer, String text, double x, double y, int color) {
@@ -2143,29 +2178,37 @@ public class NameTags extends Module {
         return 6 + maxLines * lineHeight;
     }
 
-    /**
-     * Name, prefix, ping and health only change with game state, which advances per tick, but the label was
-     * rebuilt (display-name component conversion, health snapshot, string joins) for every player on every
-     * frame, and twice per frame in HYBRID presentation. Cached per player for the current game tick and
-     * for the settings that shape it.
-     */
     private LabelInfo buildLabelInfo(Player player) {
         long tick = mc.level != null ? mc.level.getGameTime() : Long.MIN_VALUE;
+        boolean showHealth = toggles.get("Show health");
+        boolean creative = isCreative(player);
+        boolean gradient = "Gradient".equalsIgnoreCase(hpColorMode.get());
         int signature = (shouldUseTabNames() ? 1 : 0)
                 | (pvpPrefix.get() ? 2 : 0)
                 | (shouldShowPingText() ? 4 : 0)
-                | (hpDecimals.get() ? 8 : 0);
+                | (hpDecimals.get() ? 8 : 0)
+                | (showHealth ? 16 : 0)
+                | (gradient ? 32 : 0)
+                | (creative ? 64 : 0);
+        var frame = CombatantRenderSystem.currentContext();
+        long frameId = frame != null ? frame.frameId() : Long.MIN_VALUE;
         UUID id = player.getUUID();
         LabelCacheEntry cached = labelCache.get(id);
-        if (cached != null && cached.tick == tick && cached.signature == signature && cached.player == player) {
+        boolean sameLabel = cached != null && cached.tick == tick && cached.signature == signature && cached.player == player;
+        if (sameLabel && frame != null && cached.frameId == frameId) return cached.info;
+        PlayerHealthResolver.HealthSnapshot health = showHealth && !creative ? PlayerHealthResolver.resolve(player) : null;
+        float entityMax = health != null ? player.getMaxHealth() : 0.0f;
+        if (sameLabel && Objects.equals(cached.health, health) && Float.compare(cached.entityMax, entityMax) == 0) {
+            cached.frameId = frameId;
             return cached.info;
         }
-        LabelInfo info = computeLabelInfo(player);
-        labelCache.put(id, new LabelCacheEntry(tick, signature, player, info));
+        LabelInfo info = computeLabelInfo(player, creative, health, entityMax, gradient);
+        labelCache.put(id, new LabelCacheEntry(tick, signature, player, health, entityMax, info, frameId));
         return info;
     }
 
-    private LabelInfo computeLabelInfo(Player player) {
+    private LabelInfo computeLabelInfo(Player player, boolean creative, PlayerHealthResolver.HealthSnapshot health,
+                                       float entityMax, boolean gradient) {
         Component styledName = resolveNameplateText(player);
         String name = styledName == null ? "" : styledName.getString();
         String prefix = "";
@@ -2174,13 +2217,17 @@ public class NameTags extends Module {
         }
         int ping = getPlayerPing(player);
         String pingText = shouldShowPingText() && ping >= 0 ? ping + "ms" : "";
-        if (isCreative(player)) {
-            return new LabelInfo(prefix, styledName, name, ping, pingText, "GM", PlayerRelations.get().colorStaff());
+        if (creative) {
+            return new LabelInfo(prefix, styledName, name, ping, pingText, "GM", PlayerRelations.get().colorStaff(), false);
         }
-        PlayerHealthResolver.HealthSnapshot health = PlayerHealthResolver.resolve(player);
-        String hp = formatHealth(health.totalHealth());
-        int color = HP_RED;
-        return new LabelInfo(prefix, styledName, name, ping, pingText, hp, color);
+        if (health == null) {
+            return new LabelInfo(prefix, styledName, name, ping, pingText, "", INFO_COLOR_DEFAULT, false);
+        }
+        String hp = Float.isFinite(health.totalHealth()) && health.totalHealth() >= 0.0f
+                ? formatHealth(health.totalHealth()) : "?";
+        int color = gradient ? HealthColor.gradientArgb(HealthColor.sample(health.totalHealth(), health.maxHealth(),
+                health.absorption(), health.fromTabList(), entityMax)) : STATIC_HP_COLOR;
+        return new LabelInfo(prefix, styledName, name, ping, pingText, hp, color, true);
     }
 
     private Component resolveNameplateText(Player player) {
@@ -2219,42 +2266,11 @@ public class NameTags extends Module {
         return String.valueOf(value);
     }
 
-    private float totalHealth(Player player) {
-        return PlayerHealthResolver.resolve(player).totalHealth();
-    }
-
-    private float maxTotalHealth(Player player) {
-        return PlayerHealthResolver.resolve(player).maxHealth();
-    }
-
     private String formatTenths(float value) {
         int tenth = Math.round(value * 10f);
         int whole = tenth / 10;
         int frac = Math.abs(tenth % 10);
         return whole + "." + frac;
-    }
-
-    private int resolveHealthColor(float current, float max) {
-        if (current > max) return HP_CYAN;
-        if ("Static".equalsIgnoreCase(hpColorMode.get())) {
-            return HP_GREEN;
-        }
-        return gradientHealthColor(current, max);
-    }
-
-    private int gradientHealthColor(float current, float max) {
-        if (max <= 0f) return HP_RED;
-        float clamped = Mth.clamp(current, 0f, max);
-        if (max <= 20f) {
-            float t = clamped / max;
-            return lerpColor(HP_RED, HP_GREEN, t);
-        }
-        if (clamped <= 20f) {
-            float t = clamped / 20f;
-            return lerpColor(HP_RED, HP_GREEN, t);
-        }
-        float t = (clamped - 20f) / (max - 20f);
-        return lerpColor(HP_GREEN, HP_CYAN, Mth.clamp(t, 0f, 1f));
     }
 
     private boolean isCreative(Player player) {
@@ -2508,7 +2524,7 @@ public class NameTags extends Module {
     private record NameplateLayout(int nameX, int nameY, int width, int height, float labelScale,
                                    String pingText, String distText, float bgX, float bgY, float bgW, float bgH,
                                    int pingWidth, int pingGap, int nameWidth, int hpWidth, int hpGap,
-                                   boolean renderHead, float headX, float headY, float headSize,
+                                   NameTagHealthLayout healthTag, boolean renderHead, float headX, float headY, float headSize,
                                    float dividerX, float dividerY, float dividerW, float dividerH,
                                    boolean renderTotemBadge, float totemDividerX, float totemDividerY,
                                    float totemDividerW, float totemDividerH, float totemBadgeX, float totemBadgeY,
@@ -2559,9 +2575,32 @@ public class NameTags extends Module {
     }
 
     private record LabelInfo(String pvpPrefix, Component styledName, String name, int ping, String pingText, String hp,
-                             int infoColor) {
+                             int infoColor, boolean healthValue) {
     }
 
-    private record LabelCacheEntry(long tick, int signature, Player player, LabelInfo info) {
+    private static final class LabelCacheEntry {
+        final long tick;
+        final int signature;
+        final Player player;
+        final PlayerHealthResolver.HealthSnapshot health;
+        final float entityMax;
+        final LabelInfo info;
+        long frameId;
+
+        LabelCacheEntry(long tick, int signature, Player player, PlayerHealthResolver.HealthSnapshot health,
+                        float entityMax, LabelInfo info, long frameId) {
+            this.tick = tick;
+            this.signature = signature;
+            this.player = player;
+            this.health = health;
+            this.entityMax = entityMax;
+            this.info = info;
+            this.frameId = frameId;
+        }
+    }
+
+    private record HealthLayoutKey(String text, boolean healthValue, boolean showHeart, boolean worldText,
+                                   float nameScale, double nameLineHeight, long fontGeneration,
+                                   ViewportContext viewport, boolean warped) {
     }
 }

@@ -31,6 +31,27 @@ public final class ScreenEffectPipelines {
     private ScreenEffectPipelines() {}
 
     @PipelineRegister
+    public static final RenderPipeline THEME_SHOCKWAVE = themeShockwave(GpuFormat.RGBA8_UNORM, "theme_shockwave");
+    @PipelineRegister
+    public static final RenderPipeline THEME_SHOCKWAVE_HDR = themeShockwave(GpuFormat.RGBA16_FLOAT, "theme_shockwave_hdr");
+
+    private static RenderPipeline themeShockwave(GpuFormat format, String id) {
+        return new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+                .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/" + id))
+                .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+                .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+                .withFragmentShader(shader("postprocess/distortion/theme_shockwave.frag"))
+                .withSampler("u_Texture")
+                .withUniform("ThemeShockwave", UniformType.UNIFORM_BUFFER)
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(false)
+                .withoutBlend()
+                .withColorTarget(0, format)
+                .withCull(false)
+                .build();
+    }
+
+    @PipelineRegister
     public static final RenderPipeline PORTAL_RIFT = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/portal_rift"))
             .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)

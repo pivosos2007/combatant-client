@@ -15,6 +15,7 @@ import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiScreen;
 import combatant.client.features.gui.hud.nondraggable.impl.CustomBar;
+import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.features.gui.hud.nondraggable.impl.DebugHudReplacement;
 import combatant.client.features.gui.hud.nondraggable.impl.DynamicIsland;
 import combatant.client.features.gui.preview.VisualPreviewRenderer;
@@ -133,5 +134,6 @@ public abstract class GuiMixin {
             ClickGuiRenderer.renderTopLayer(drawContext, tickCounter.getGameTimeDeltaTicks());
         }
         DebugHudReplacement.renderTopLayer(drawContext);
+        BetterTooltips.extractFoodTooltip(drawContext);
     }
 }

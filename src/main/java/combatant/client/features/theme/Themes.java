@@ -8,6 +8,8 @@
 package combatant.client.features.theme;
 
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.config.subsystem.VisualConfig;
 import net.minecraft.util.Util;
 import combatant.client.render.engine.animation.AnimationUtility;
 
@@ -321,15 +323,7 @@ public enum Themes {
             flatGradient(CLASSIC.cardEnabled()),
             flatGradient(CLASSIC.windowStroke())
     );
-    private static ThemeEntry currentEntry = CLASSIC_ENTRY;
-    private static ThemeEntry transitionFromEntry = CLASSIC_ENTRY;
-    private static ThemeEntry animatedEntryCache = CLASSIC_ENTRY;
-    private static GradientSpec transitionFromHudAccentGradient = resolveHudAccentGradient(CLASSIC_ENTRY, CLASSIC);
-    private static GradientSpec transitionFromHudForegroundGradient = resolveHudForegroundGradient(CLASSIC_ENTRY, CLASSIC);
-    private static GradientSpec transitionFromHudSelectionGradient = resolveHudSelectionGradient(CLASSIC_ENTRY, CLASSIC);
-    private static GradientSpec transitionFromHudPanelGradient = resolveHudPanelGradient(CLASSIC_ENTRY, CLASSIC);
-    private static GradientSpec transitionFromHudBackgroundGradient = resolveHudBackgroundGradient(CLASSIC_ENTRY, CLASSIC);
-    private static GradientSpec transitionFromHudShadowGradient = resolveHudShadowGradient(CLASSIC_ENTRY, CLASSIC);
+    private static volatile ThemeEntry currentEntry = CLASSIC_ENTRY;
     private static final ThemeEntry LEGACY_ENTRY = new ThemeEntry(
             THEME_LEGACY,
             "Legacy",
@@ -641,82 +635,104 @@ public enum Themes {
 
     private static final ThemeStore STORE = ThemeStore.get();
 
-    private static final long THEME_TRANSITION_MS = 340L;
-
-    private static Theme current = CLASSIC;
-    private static String currentId = THEME_CLASSIC;
-    private static Theme transitionFromTheme = CLASSIC;
-    private static long transitionStartMs = 0L;
-    private static boolean transitionActive = false;
-    private static Theme animatedThemeCache = CLASSIC;
-    private static int animatedCacheKey = -1;
+    private static volatile String currentId = THEME_CLASSIC;
+    private static ThemeWave<Palette> wave = new ThemeWave<>(Palette.of(CLASSIC_ENTRY));
+    private static final ThreadLocal<Palette> SCOPED = new ThreadLocal<>();
+    private static long sampledFrame = Long.MIN_VALUE;
+    private static long sampledMillis;
+    private static ThemeWave<Palette> sampledWave;
+    private static Palette globalSample;
 
     static {
         applyThemeFromStore();
     }
 
-    static Theme theme() {
-        return animatedTheme();
+    static Theme theme() { return displayed().entry().theme(); }
+
+    static ThemeEntry currentEntry() { return displayed().entry(); }
+
+    static ThemeEntry targetEntry() { return currentEntry; }
+
+    public static GradientSpec hudAccentGradient() { return displayed().accent(); }
+    public static GradientSpec hudForegroundGradient() { return displayed().foreground(); }
+    public static GradientSpec hudSelectionGradient() { return displayed().selection(); }
+    public static GradientSpec hudPanelGradient() { return displayed().panel(); }
+    public static GradientSpec hudBackgroundGradient() { return displayed().background(); }
+    public static GradientSpec hudShadowGradient() { return displayed().shadow(); }
+    static float legacyWeight() { return displayed().legacyWeight(); }
+
+    private record Palette(ThemeEntry entry, GradientSpec accent, GradientSpec foreground,
+                           GradientSpec selection, GradientSpec panel, GradientSpec background,
+                           GradientSpec shadow, float legacyWeight) {
+        static Palette of(ThemeEntry entry) {
+            Theme theme = entry.theme();
+            return new Palette(entry, resolveHudAccentGradient(entry, theme),
+                    resolveHudForegroundGradient(entry, theme), resolveHudSelectionGradient(entry, theme),
+                    resolveHudPanelGradient(entry, theme), resolveHudBackgroundGradient(entry, theme),
+                    resolveHudShadowGradient(entry, theme), THEME_LEGACY.equals(entry.getId()) ? 1f : 0f);
+        }
     }
 
-    static ThemeEntry currentEntry() {
-        return animatedEntry();
+    private static Palette blendPalette(Palette from, Palette to, float t) {
+        ThemeEntry a = from.entry(), b = to.entry();
+        Theme theme = blendTheme(a.theme(), b.theme(), t);
+        ThemeEntry entry = new ThemeEntry(b.getId(), b.name(), b.builtin(), theme,
+                blendSlot(a.windowGradient(), b.windowGradient(), a.theme().windowBg(), b.theme().windowBg(), t),
+                blendSlot(a.headerGradient(), b.headerGradient(), a.theme().windowHeader(), b.theme().windowHeader(), t),
+                blendSlot(a.surfaceGradient(), b.surfaceGradient(), a.theme().surface(), b.theme().surface(), t),
+                blendSlot(a.cardGradient(), b.cardGradient(), a.theme().cardEnabled(), b.theme().cardEnabled(), t),
+                blendSlot(a.strokeGradient(), b.strokeGradient(), a.theme().windowStroke(), b.theme().windowStroke(), t));
+        return new Palette(entry, blendVisibleGradient(from.accent(), to.accent(), t),
+                blendVisibleGradient(from.foreground(), to.foreground(), t), blendVisibleGradient(from.selection(), to.selection(), t),
+                blendVisibleGradient(from.panel(), to.panel(), t), blendVisibleGradient(from.background(), to.background(), t),
+                blendVisibleGradient(from.shadow(), to.shadow(), t), from.legacyWeight() + (to.legacyWeight() - from.legacyWeight()) * t);
     }
 
-    /**
-     * HUD accent/stroke gradient with transition-safe semantics.
-     * <p>
-     * Raw theme gradients cannot be blended directly when one theme has the gradient
-     * disabled: the disabled slot contains its semantic surface/stroke color, while HUD
-     * code falls back to accent colors. Switching the slot to enabled at transition start
-     * therefore creates a dark flash. These accessors blend the colors that are actually
-     * rendered by HUD consumers instead.
-     */
-    public static GradientSpec hudAccentGradient() {
-        return animatedHudGradient(
-                transitionFromHudAccentGradient,
-                resolveHudAccentGradient(currentEntry, current)
-        );
+    private static GradientSpec blendSlot(GradientSpec a, GradientSpec b, int flatA, int flatB, float t) {
+        if (a == null) a = flatGradient(flatA);
+        if (b == null) b = flatGradient(flatB);
+        if (!a.enabled() && !b.enabled()) return flatGradient(mixArgb(flatA, flatB, t));
+        if (!a.enabled()) a = new GradientSpec(true, flatA, flatA, b.angleDeg());
+        if (!b.enabled()) b = new GradientSpec(true, flatB, flatB, a.angleDeg());
+        return blendVisibleGradient(a, b, t);
     }
 
-    /** Theme foreground/card accent gradient used by HUD icons and selectors. */
-    public static GradientSpec hudForegroundGradient() {
-        return animatedHudGradient(
-                transitionFromHudForegroundGradient,
-                resolveHudForegroundGradient(currentEntry, current)
-        );
+    private static void captureFrame() {
+        var context = CombatantRenderSystem.currentContext();
+        long frame = context == null ? Long.MIN_VALUE : context.frameId();
+        if (context != null && sampledWave != null && sampledFrame == frame) return;
+        long now = Util.getMillis();
+        if (sampledWave != wave || frame != sampledFrame || now != sampledMillis) {
+            wave = !wave.settled(now) && !VisualConfig.get().isThemeWaveEnabled()
+                    ? new ThemeWave<>(wave.target()) : wave.prune(now);
+            sampledWave = wave;
+            sampledFrame = frame;
+            sampledMillis = now;
+            globalSample = null;
+        }
     }
 
-    /** Returns the HUD selection gradient, including its configured fallback. */
-    public static GradientSpec hudSelectionGradient() {
-        return animatedHudGradient(
-                transitionFromHudSelectionGradient,
-                resolveHudSelectionGradient(currentEntry, current)
-        );
+    static synchronized List<ThemeWave.Impulse> shockwaveImpulses() {
+        if (!VisualConfig.get().isThemeWaveEnabled()) return List.of();
+        captureFrame();
+        return sampledWave.impulses(sampledMillis);
     }
 
-    /** Theme panel gradient used by HUD surfaces. */
-    public static GradientSpec hudPanelGradient() {
-        return animatedHudGradient(
-                transitionFromHudPanelGradient,
-                resolveHudPanelGradient(currentEntry, current)
-        );
+    private static Palette displayed() {
+        Palette scoped = SCOPED.get();
+        if (scoped != null) return scoped;
+        synchronized (Themes.class) {
+            captureFrame();
+            if (globalSample == null) globalSample = sampledWave.sample(sampledMillis, Float.NaN, Float.NaN, Themes::blendPalette);
+            return globalSample;
+        }
     }
 
-    /** Subtle window background gradient used by generic HUD panel fills. */
-    public static GradientSpec hudBackgroundGradient() {
-        return animatedHudGradient(
-                transitionFromHudBackgroundGradient,
-                resolveHudBackgroundGradient(currentEntry, current)
-        );
-    }
-
-    /** Theme shadow gradient; a non-gradient theme resolves to a solid accent pair. */
-    public static GradientSpec hudShadowGradient() {
-        return animatedHudGradient(
-                transitionFromHudShadowGradient,
-                resolveHudShadowGradient(currentEntry, current)
-        );
+    static synchronized combatant.client.features.theme.Theme.Scope scope(float x, float y) {
+        captureFrame();
+        Palette previous = SCOPED.get();
+        SCOPED.set(sampledWave.sample(sampledMillis, x, y, Themes::blendPalette));
+        return () -> { if (previous == null) SCOPED.remove(); else SCOPED.set(previous); };
     }
 
     static String currentId() {
@@ -808,7 +824,7 @@ public enum Themes {
     }
 
     static ThemeEntry createCustomTheme(String name, ThemeEntry base, boolean select) {
-        ThemeEntry src = base != null ? base : currentEntry();
+        ThemeEntry src = base != null ? base : targetEntry();
         if (src == null) src = CLASSIC_ENTRY;
         String displayName = name == null || name.isBlank() ? "Custom Theme" : name.trim();
         String id = STORE.uniqueCustomId(displayName);
@@ -940,160 +956,43 @@ public enum Themes {
     }
 
     static void setTheme(String id) {
-        if (id == null || id.isBlank()) {
-            boolean animate = !THEME_CLASSIC.equals(currentId) || transitionActive;
-            applyThemeFromEntry(CLASSIC_ENTRY, animate);
-            STORE.setCurrentId(THEME_CLASSIC);
-            return;
-        }
-        String key = id.toLowerCase();
+        setTheme(id, 0.5f, 0.5f, combatant.client.features.theme.Theme.viewportAspect());
+    }
+
+    static void setTheme(String id, float x, float y, float aspect) {
+        String key = id == null || id.isBlank() ? THEME_CLASSIC : id.toLowerCase(java.util.Locale.ROOT);
         ThemeEntry entry = STORE.getById(key);
         if (entry == null) entry = PRESET_ENTRIES.get(key);
         if (entry == null) entry = CLASSIC_ENTRY;
-        boolean animate = !entry.getId().equals(currentId) || transitionActive;
-        applyThemeFromEntry(entry, animate);
+        applyThemeFromEntry(entry, true, x, y, aspect);
         STORE.setCurrentId(entry.getId());
     }
 
     static void setTheme(Theme t) {
-        if (t == null) {
-            setTheme(THEME_CLASSIC);
-            return;
-        }
+        if (t == null) { setTheme(THEME_CLASSIC); return; }
         for (ThemeEntry entry : PRESET_ENTRIES.values()) {
-            if (entry.theme() == t) {
-                setTheme(entry.getId());
-                return;
-            }
+            if (entry.theme() == t) { setTheme(entry.getId()); return; }
         }
-        Theme from = displayedThemeRaw();
-        ThemeEntry fromEntry = displayedEntryRaw();
-        ThemeEntry targetEntry = new ThemeEntry(
-                THEME_CLASSIC,
-                "Custom",
-                false,
-                t,
-                flatGradient(t.windowBg()),
-                subtleHeaderGradient(t.windowHeader()),
-                flatGradient(t.surface()),
-                flatGradient(t.cardEnabled()),
-                flatGradient(t.windowStroke())
-        );
-        beginThemeTransition(from, fromEntry);
-        current = t;
-        currentId = THEME_CLASSIC;
-        currentEntry = targetEntry;
+        ThemeEntry targetEntry = new ThemeEntry(THEME_CLASSIC, "Custom", false, t,
+                flatGradient(t.windowBg()), subtleHeaderGradient(t.windowHeader()),
+                flatGradient(t.surface()), flatGradient(t.cardEnabled()), flatGradient(t.windowStroke()));
+        applyThemeFromEntry(targetEntry, true, 0.5f, 0.5f, combatant.client.features.theme.Theme.viewportAspect());
     }
 
-    static Theme classic() {
-        return CLASSIC;
-    }
+    static Theme classic() { return CLASSIC; }
 
     private static void applyThemeFromStore() {
-        String id = STORE.getCurrentId();
-        ThemeEntry entry = STORE.getById(id);
-        if (entry == null) entry = PRESET_ENTRIES.get(THEME_CLASSIC);
-        if (entry == null) entry = CLASSIC_ENTRY;
-        applyThemeFromEntry(entry, false);
+        ThemeEntry entry = STORE.getById(STORE.getCurrentId());
+        applyThemeFromEntry(entry == null ? CLASSIC_ENTRY : entry, false, 0.5f, 0.5f, 1f);
     }
 
-    private static void applyThemeFromEntry(ThemeEntry entry, boolean animate) {
-        if (entry == null) entry = CLASSIC_ENTRY;
-        if (animate) {
-            beginThemeTransition(displayedThemeRaw(), displayedEntryRaw());
-        } else {
-            transitionActive = false;
-            animatedCacheKey = -1;
-        }
-        current = entry.theme();
+    private static synchronized void applyThemeFromEntry(ThemeEntry entry, boolean animate, float x, float y, float aspect) {
+        if (animate && entry.equals(currentEntry)) return;
+        Palette target = Palette.of(entry);
+        wave = animate && VisualConfig.get().isThemeWaveEnabled()
+                ? wave.retarget(target, Util.getMillis(), x, y, aspect) : new ThemeWave<>(target);
         currentId = entry.getId();
         currentEntry = entry;
-        if (!animate) {
-            animatedThemeCache = current;
-            animatedEntryCache = currentEntry;
-            syncHudTransitionSources();
-        }
-    }
-
-    private static void beginThemeTransition(Theme fromTheme, ThemeEntry fromEntry) {
-        GradientSpec displayedHudAccent = hudAccentGradient();
-        GradientSpec displayedHudForeground = hudForegroundGradient();
-        GradientSpec displayedHudSelection = hudSelectionGradient();
-        GradientSpec displayedHudPanel = hudPanelGradient();
-        GradientSpec displayedHudBackground = hudBackgroundGradient();
-        GradientSpec displayedHudShadow = hudShadowGradient();
-
-        transitionFromTheme = fromTheme != null ? fromTheme : current;
-        transitionFromEntry = fromEntry != null ? fromEntry : currentEntry;
-        transitionFromHudAccentGradient = displayedHudAccent;
-        transitionFromHudForegroundGradient = displayedHudForeground;
-        transitionFromHudSelectionGradient = displayedHudSelection;
-        transitionFromHudPanelGradient = displayedHudPanel;
-        transitionFromHudBackgroundGradient = displayedHudBackground;
-        transitionFromHudShadowGradient = displayedHudShadow;
-        transitionStartMs = Util.getMillis();
-        transitionActive = true;
-        animatedCacheKey = -1;
-    }
-
-    private static Theme displayedThemeRaw() {
-        if (!transitionActive) return current;
-        return animatedTheme();
-    }
-
-    private static ThemeEntry displayedEntryRaw() {
-        if (!transitionActive) return currentEntry;
-        return animatedEntry();
-    }
-
-    private static Theme animatedTheme() {
-        if (!transitionActive) return current;
-        float progress = transitionProgress();
-        if (!transitionActive) return current;
-        int key = Math.round(progress * 1024.0f);
-        if (key == animatedCacheKey && animatedThemeCache != null) return animatedThemeCache;
-        animatedThemeCache = blendTheme(transitionFromTheme, current, progress);
-        animatedEntryCache = null;
-        animatedCacheKey = key;
-        return animatedThemeCache;
-    }
-
-    private static ThemeEntry animatedEntry() {
-        if (!transitionActive) return currentEntry;
-        float progress = transitionProgress();
-        if (!transitionActive) return currentEntry;
-        int key = Math.round(progress * 1024.0f);
-        if (key != animatedCacheKey || animatedThemeCache == null) {
-            animatedThemeCache = blendTheme(transitionFromTheme, current, progress);
-            animatedEntryCache = null;
-            animatedCacheKey = key;
-        }
-        if (animatedEntryCache != null) return animatedEntryCache;
-        animatedEntryCache = new ThemeEntry(
-                currentEntry.getId(),
-                currentEntry.name(),
-                currentEntry.builtin(),
-                animatedThemeCache,
-                blendGradient(transitionFromEntry.windowGradient(), currentEntry.windowGradient(), progress),
-                blendGradient(transitionFromEntry.headerGradient(), currentEntry.headerGradient(), progress),
-                blendGradient(transitionFromEntry.surfaceGradient(), currentEntry.surfaceGradient(), progress),
-                blendGradient(transitionFromEntry.cardGradient(), currentEntry.cardGradient(), progress),
-                blendGradient(transitionFromEntry.strokeGradient(), currentEntry.strokeGradient(), progress)
-        );
-        return animatedEntryCache;
-    }
-
-    private static float transitionProgress() {
-        long elapsed = Math.max(0L, Util.getMillis() - transitionStartMs);
-        if (elapsed >= THEME_TRANSITION_MS) {
-            transitionActive = false;
-            animatedThemeCache = current;
-            animatedEntryCache = currentEntry;
-            animatedCacheKey = -1;
-            return 1.0f;
-        }
-        float linear = THEME_TRANSITION_MS <= 0L ? 1.0f : (float) elapsed / (float) THEME_TRANSITION_MS;
-        return AnimationUtility.easeOutCubic(AnimationUtility.clamp01(linear));
     }
 
     private static Theme blendTheme(Theme from, Theme to, float t) {
@@ -1113,23 +1012,6 @@ public enum Themes {
                 mixArgb(from.accentSoft(), to.accentSoft(), t),
                 mixArgb(from.strokeSoft(), to.strokeSoft(), t)
         );
-    }
-
-    private static GradientSpec blendGradient(GradientSpec from, GradientSpec to, float t) {
-        if (from == null) from = flatGradient(CLASSIC.accent());
-        if (to == null) to = flatGradient(CLASSIC.accent());
-        boolean enabled = from.enabled() || to.enabled();
-        int start = mixArgb(from.start(), to.start(), t);
-        int end = mixArgb(from.end(), to.end(), t);
-        float angle = mixAngle(from.angleDeg(), to.angleDeg(), t);
-        return new GradientSpec(enabled, start, end, angle);
-    }
-
-    private static GradientSpec animatedHudGradient(GradientSpec from, GradientSpec to) {
-        if (!transitionActive) return to;
-        float progress = transitionProgress();
-        if (!transitionActive) return to;
-        return blendVisibleGradient(from, to, progress);
     }
 
     private static GradientSpec blendVisibleGradient(GradientSpec from, GradientSpec to, float t) {
@@ -1211,15 +1093,6 @@ public enum Themes {
         }
         int accent = resolvedTheme.accent();
         return new GradientSpec(true, accent, accent, 45.0f);
-    }
-
-    private static void syncHudTransitionSources() {
-        transitionFromHudAccentGradient = resolveHudAccentGradient(currentEntry, current);
-        transitionFromHudForegroundGradient = resolveHudForegroundGradient(currentEntry, current);
-        transitionFromHudSelectionGradient = resolveHudSelectionGradient(currentEntry, current);
-        transitionFromHudPanelGradient = resolveHudPanelGradient(currentEntry, current);
-        transitionFromHudBackgroundGradient = resolveHudBackgroundGradient(currentEntry, current);
-        transitionFromHudShadowGradient = resolveHudShadowGradient(currentEntry, current);
     }
 
     private static int mixArgb(int from, int to, float t) {

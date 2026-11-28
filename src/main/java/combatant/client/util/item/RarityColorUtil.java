@@ -27,12 +27,7 @@ public final class RarityColorUtil implements ItemRarityColorProvider {
             return white();
         }
 
-        Rarity rarity = stack.get(DataComponents.RARITY);
-        if (rarity == null) rarity = Rarity.COMMON;
-
-        if (stack.isEnchanted()) {
-            rarity = forceAtLeastRarity(rarity, Rarity.RARE);
-        }
+        Rarity rarity = effectiveRarity(stack);
 
         int argb = RarityColorConfig.INSTANCE.getColor(rarity);
         int rgb = argb & 0x00FFFFFF;
@@ -41,6 +36,12 @@ public final class RarityColorUtil implements ItemRarityColorProvider {
         float b = (rgb & 0xFF) / 255f;
 
         return new float[]{r, g, b, 1f};
+    }
+
+    public Rarity effectiveRarity(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return Rarity.COMMON;
+        Rarity rarity = stack.getOrDefault(DataComponents.RARITY, Rarity.COMMON);
+        return stack.isEnchanted() ? forceAtLeastRarity(rarity, Rarity.RARE) : rarity;
     }
 
     private Rarity forceAtLeastRarity(Rarity current, Rarity min) {

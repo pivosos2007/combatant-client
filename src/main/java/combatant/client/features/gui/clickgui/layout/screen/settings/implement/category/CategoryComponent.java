@@ -35,7 +35,7 @@ public final class CategoryComponent {
     }
 
     public void render(float x, float y, float mx, float my, MenuScreen.Category selected) {
-        SettingsGuiPalette palette = SettingsGuiPalette.current();
+        SettingsGuiPalette palette = SettingsGuiPalette.at(x + 30.5f, y + 20f);
         float baseX = x + 10.5f;
         float baseY = y;
         float tile = 40f;

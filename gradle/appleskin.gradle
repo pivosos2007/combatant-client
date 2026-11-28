@@ -53,7 +53,6 @@ dependencies {
 
 tasks.named("jar") {
     from(appleSkinJar) { into "META-INF/jars" }
-    from("THIRD_PARTY_LICENSES/Lucide-ISC.txt") { into "THIRD_PARTY_LICENSES" }
 }
 
 tasks.register("verifyBundledAppleSkin") {

@@ -76,6 +76,14 @@ public final class UiSdfMeshWriter {
     public static int appendGlowVertex(MeshBuilder mesh, double x, double y, int argb, UiRect bounds,
                                         float kind, float radius, float softness, float glowRadius,
                                         float centerX, float centerY) {
+        return appendGlowVertex(mesh, x, y, argb, bounds, kind, radius, softness, glowRadius,
+                kind < 1.5f ? 0f : centerX, kind < 1.5f ? 0f : centerY, kind < 1.5f ? 1f : 0f, 0f);
+    }
+
+    /** Params2 is (falloff id, core width, intensity, 0) for exterior glow; (center x, center y, 0, 0) for masked effects. */
+    public static int appendGlowVertex(MeshBuilder mesh, double x, double y, int argb, UiRect bounds,
+                                       float kind, float radius, float softness, float glowRadius,
+                                       float p0, float p1, float p2, float p3) {
         int a = (argb >>> 24) & 0xFF;
         int r = (argb >>> 16) & 0xFF;
         int g = (argb >>> 8) & 0xFF;
@@ -83,7 +91,7 @@ public final class UiSdfMeshWriter {
         return mesh.vec2(x, y).rawLocal2(x, y).color(r, g, b, a)
                 .vec4(bounds.x(), bounds.y(), bounds.width(), bounds.height())
                 .vec4(kind, radius, softness, glowRadius)
-                .vec4(centerX, centerY, 0f, 0f).next();
+                .vec4(p0, p1, p2, p3).next();
     }
 
     public void appendProjectedSdfQuad(MeshBuilder mesh, double x, double y, double width, double height,

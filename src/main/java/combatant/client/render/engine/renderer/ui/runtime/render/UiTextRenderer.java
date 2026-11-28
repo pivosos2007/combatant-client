@@ -359,10 +359,7 @@ public final class UiTextRenderer {
         }
     }
 
-    /**
-     * Draws a compact two-ring phosphor bloom behind the sharp text pass.
-     * The spread stays small so display text remains legible at HUD scale.
-     */
+    /** Submits the glow layer only; width is in logical UI units before renderScale. */
     public void renderGlow(TextRenderer fallback,
                            String text,
                            float x,
@@ -386,6 +383,7 @@ public final class UiTextRenderer {
                            String backend,
                            float renderScale) {
         text = RuntimeTextLayout.singleLine(text);
+        if (!Float.isFinite(width) || !Float.isFinite(strength) || !Float.isFinite(renderScale)) return;
         float scale = Math.max(0.0001f, renderScale);
         float spread = Math.max(0.0f, Math.min(4.0f * scale, width * scale));
         float power = Math.max(0.0f, Math.min(1.0f, strength));
@@ -393,41 +391,15 @@ public final class UiTextRenderer {
 
         TextRenderer renderer = resolve(fallback, style, backend);
         float fontSize = style.fontSize() * scale;
-        String renderText;
         renderer.beginSize(fontSize, false, false);
         try {
-            renderText = style.ellipsizesText() && style.maxTextWidth() > 0.0f
-                    ? ellipsize(renderer, text, style.maxTextWidth() * scale, false)
+            String renderText = style.ellipsizesText() && style.maxTextWidth() > 0.0f
+                    ? ellipsize(renderer, text, style.maxTextWidth() * scale, style.textShadow())
                     : text;
-            float inner = Math.max(0.45f, spread * 0.48f);
-            int outerColor = multiplyAlpha(color, power * 0.22f);
-            int innerColor = multiplyAlpha(color, power * 0.46f);
-            renderRing(renderer, renderText, x, y, spread, outerColor);
-            renderRing(renderer, renderText, x, y, inner, innerColor);
-            renderer.render(renderText, x, y, new RenderColor(multiplyAlpha(color, power * 0.20f)), false);
+            renderer.renderGlow(renderText, x, y, new RenderColor(color), spread, power);
         } finally {
             renderer.end();
         }
-    }
-
-    private static void renderRing(TextRenderer renderer, String text, float x, float y, float radius, int color) {
-        if ((color >>> 24) == 0) return;
-        RenderColor glow = new RenderColor(color);
-        float diagonal = radius * 0.70710677f;
-        renderer.render(text, x - radius, y, glow, false);
-        renderer.render(text, x + radius, y, glow, false);
-        renderer.render(text, x, y - radius, glow, false);
-        renderer.render(text, x, y + radius, glow, false);
-        renderer.render(text, x - diagonal, y - diagonal, glow, false);
-        renderer.render(text, x + diagonal, y - diagonal, glow, false);
-        renderer.render(text, x - diagonal, y + diagonal, glow, false);
-        renderer.render(text, x + diagonal, y + diagonal, glow, false);
-    }
-
-    private static int multiplyAlpha(int color, float amount) {
-        int alpha = (color >>> 24) & 0xFF;
-        int scaled = Math.max(0, Math.min(255, Math.round(alpha * Math.max(0.0f, Math.min(1.0f, amount)))));
-        return (color & 0x00FFFFFF) | (scaled << 24);
     }
 
     public void renderLinearGradient(TextRenderer fallback,

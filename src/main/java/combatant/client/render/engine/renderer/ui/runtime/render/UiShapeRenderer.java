@@ -31,6 +31,7 @@ import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
 import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 import combatant.client.render.engine.ui.material.UiCellularStructureSpec;
 import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
+import combatant.client.render.engine.ui.material.UiGlowSpec;
 import combatant.client.render.engine.ui.material.UiMaterialCatalog;
 import combatant.client.render.engine.ui.material.UiMaterialLightingSpec;
 import combatant.client.render.engine.ui.material.UiMaterialTextureSpec;
@@ -506,13 +507,22 @@ public final class UiShapeRenderer {
                 }
                 return true;
             }
-            case "rounded-glow", "rounded_glow", "glow" -> {
+            case "rounded-glow", "rounded_glow", "glow", "squircle-glow", "squircle_glow" -> {
                 float radius = context.renderLength(props.number("radius", style.radius()));
-                float softness = context.renderLength(props.number("softness", 0.0f));
-                float glow = context.renderLength(props.number("glow", props.number("spread", 8.0f)));
+                UiGlowSpec spec = new UiGlowSpec(
+                        context.renderLength(props.number("softness", 0.0f)),
+                        context.renderLength(props.number("coreWidth", 0.0f)),
+                        context.renderLength(props.number("haloRadius", props.number("glow", props.number("spread", 8.0f)))),
+                        props.number("glowIntensity", 1.0f),
+                        UiGlowSpec.Falloff.parse(props.string("glowFalloff", "linear")));
                 int color = resolveColor(props.get("color"), fill, alpha);
-                if ((color >>> 24) > 0 && glow > 0.0f) {
-                    renderer.submit(UiGlowComponent.roundedRectGlow(x, y, w, h, radius, softness, glow, color));
+                if ((color >>> 24) > 0 && (spec.coreWidth() > 0.0f || spec.haloRadius() > 0.0f)) {
+                    if (shape.equals("squircle-glow") || shape.equals("squircle_glow")) {
+                        renderer.submit(UiGlowComponent.squircleGlow(x, y, w, h,
+                                props.number("exponent", UiSquircleProfile.STANDARD.exponent()), spec, color));
+                    } else {
+                        renderer.submit(UiGlowComponent.roundedRectGlow(x, y, w, h, radius, spec, color));
+                    }
                 }
                 return true;
             }

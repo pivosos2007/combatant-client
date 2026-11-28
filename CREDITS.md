@@ -56,6 +56,7 @@ The original copyright and license are retained verbatim in
 
 ## Other acknowledged upstream work
 
+- **Lucide** by Lucide Contributors, including Feather-derived icons by Cole Bemis: SVG icons used throughout the client interface. ISC and MIT notices are retained in `THIRD_PARTY_LICENSES/Lucide-ISC-and-Feather-MIT.txt`.
 - **MediaPlayerInfo** by Redstonecrafter0: modified Java/native port under AGPL-3.0-only in `java/combatant/client/util/media/**`.
 - **In-Game Account Switcher**: Microsoft authentication backend flow under LGPL-3.0-or-later.
 - **InvMove** by PieKing1215: inventory movement behavior/screen classification under LGPL-3.0.

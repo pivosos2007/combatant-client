@@ -1,0 +1,9 @@
+<!--
+ This file is part of the Combatant Client distribution.
+ Copyright (c) 2026 pivosos2007.
+
+ Licensed under the GNU General Public License v3.0.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <path fill="currentColor" d="M12 2C10 6 4 11 4 15a8 8 0 0 0 16 0c0-4-6-9-8-13Z"/>
+</svg>

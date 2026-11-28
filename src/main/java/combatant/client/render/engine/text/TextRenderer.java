@@ -125,6 +125,43 @@ public interface TextRenderer {
 
     double render(String text, double x, double y, RenderColor color, boolean shadow);
 
+    /**
+     * Submits glow only, before the foreground text. Radius is in the active render
+     * coordinate space; strength is in [0, 1]. Returns the unmodified text advance plus x.
+     */
+    default double renderGlow(String text, double x, double y, RenderColor color, float radius, float strength) {
+        if (text == null || text.isEmpty()) return x;
+        if (!Float.isFinite(radius) || radius <= 0.0f || !Float.isFinite(strength)
+                || strength <= 0.001f || color.a <= 0) return x + getWidth(text, false);
+        boolean implicitBegin = !isBuilding();
+        if (implicitBegin) begin();
+        try {
+            float power = Math.min(1.0f, strength);
+            int argb = color.argb();
+            glowRing(text, x, y, radius, scaleArgbAlpha(argb, power * 0.22f));
+            glowRing(text, x, y, Math.max(0.45f, radius * 0.48f), scaleArgbAlpha(argb, power * 0.46f));
+            int center = scaleArgbAlpha(argb, power * 0.20f);
+            if ((center >>> 24) != 0) render(text, x, y, new RenderColor(center), false);
+            return x + getWidth(text, false);
+        } finally {
+            if (implicitBegin) end();
+        }
+    }
+
+    private void glowRing(String text, double x, double y, float radius, int argb) {
+        if ((argb >>> 24) == 0) return;
+        RenderColor glow = new RenderColor(argb);
+        double diagonal = radius * 0.7071067811865476;
+        render(text, x - radius, y, glow, false);
+        render(text, x + radius, y, glow, false);
+        render(text, x, y - radius, glow, false);
+        render(text, x, y + radius, glow, false);
+        render(text, x - diagonal, y - diagonal, glow, false);
+        render(text, x + diagonal, y - diagonal, glow, false);
+        render(text, x - diagonal, y + diagonal, glow, false);
+        render(text, x + diagonal, y + diagonal, glow, false);
+    }
+
     default double renderOutlined(String text, double x, double y, RenderColor color, float radius, float opacity) {
         return render(text, x, y, color, true);
     }

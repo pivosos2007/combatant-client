@@ -8,11 +8,13 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+#include <combatant:shaders/ui/includes/ui_glow.glsl>
+
 layout(location = 1) in vec4 v_Local;
 layout(location = 2) in vec4 v_Color;
 layout(location = 3) in vec4 v_Rect;
 layout(location = 4) in vec4 v_Params;  // kind, radius, softness, glow radius
-layout(location = 5) in vec4 v_Params2; // glow center xy
+layout(location = 5) in vec4 v_Params2; // exterior: profile, core width, intensity; masked: center xy
 
 layout(location = 0) out vec4 fragColor;
 
@@ -30,12 +32,6 @@ vec2 warpedLocal(vec4 local) {
     return local.xy / invW;
 }
 
-float glowRoundedBoxSdf(vec2 p, vec2 halfSize, float radius) {
-    float r = clamp(radius, 0.0, min(halfSize.x, halfSize.y));
-    vec2 q = abs(p) - halfSize + r;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
-}
-
 void main() {
     vec2 frag = warpedLocal(v_Local);
     vec2 halfSize = v_Rect.zw * 0.5;
@@ -44,12 +40,21 @@ void main() {
     float radius = v_Params.y;
     float softness = max(v_Params.z, 0.0001);
     float glowRadius = max(v_Params.w, 0.0001);
-    float d = glowRoundedBoxSdf(frag - center, halfSize, radius);
+    vec2 p = frag - center;
+    float d;
+    if (kind < 1.5 && radius < 0.0) {
+        vec2 box = abs(p) - halfSize;
+        // The approximate superellipse distance must not extend beyond the encoded support bounds.
+        d = max(squircleSdf(p, halfSize, -radius), max(box.x, box.y));
+    } else {
+        d = roundedBoxSdf(p, halfSize, radius);
+    }
 
     float alpha;
     if (kind < 1.5) {
-        float outside = step(0.0, d);
-        alpha = clamp(1.0 - max(d, 0.0) / glowRadius, 0.0, 1.0) * outside;
+        vec2 logicalScale = uScreen.zw / max(uScreen.xy, vec2(1.0));
+        alpha = exteriorGlowCoverage(d, logicalScale, v_Params.z, v_Params2.y,
+                max(v_Params.w, 0.0), v_Params2.x) * clamp(v_Params2.z, 0.0, 1.0);
     } else if (kind < 2.5) {
         float mask = 1.0 - smoothstep(0.0, softness, d);
         float radial = 1.0 - smoothstep(0.0, glowRadius, length(frag - v_Params2.xy));

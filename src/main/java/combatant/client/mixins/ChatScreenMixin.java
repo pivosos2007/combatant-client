@@ -7,28 +7,82 @@
 
 package combatant.client.mixins;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ActiveTextCollector;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.components.ChatComponent.DisplayMode;
 import net.minecraft.client.gui.components.CommandSuggestions;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.util.Util;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.input.KeyEvent;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArgs;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import combatant.client.features.command.CommandManager;
 import combatant.client.features.gui.chat.BetterChatRenderer;
+import combatant.client.features.gui.chat.VanillaChatMotion;
+import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.misc.BetterMinecraft;
 import combatant.client.features.gui.hud.draggable.impl.BetterChat;
 import combatant.client.mixins.accessors.ChatScreenSuggestorAccessor;
 import combatant.client.runtime.RuntimeGate;
 
 @Mixin(ChatScreen.class)
 public class ChatScreenMixin {
+    @Shadow protected EditBox input;
+    @Unique private long combatant$vanillaInputOpened = -1L;
+    @Unique private int combatant$vanillaInputBaseY;
+    @Unique private int combatant$vanillaInputOffset;
+
+    @Inject(method = "init", at = @At("TAIL"))
+    private void combatant$vanillaInputInit(CallbackInfo ci) {
+        if (combatant$vanillaInputOpened < 0L) combatant$vanillaInputOpened = Util.getMillis();
+        combatant$vanillaInputBaseY = input.getY();
+        combatant$vanillaInputOffset = 0;
+    }
+
+    @WrapMethod(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V")
+    private void combatant$vanillaInputExtract(GuiGraphicsExtractor context, int mouseX, int mouseY,
+                                              float delta, Operation<Void> original) {
+        BetterMinecraft module = Modules.get(BetterMinecraft.class);
+        boolean animate = RuntimeGate.canRunHud() && !BetterChat.isActive()
+                && module != null && module.isChatAnimationEnabled();
+        var player = Minecraft.getInstance().player;
+        int offset = animate && player != null && !player.isSleeping() && input.getValue().isEmpty()
+                ? VanillaChatMotion.inputOffset(Util.getMillis() - combatant$vanillaInputOpened) : 0;
+        if (offset != combatant$vanillaInputOffset) {
+            input.setY(combatant$vanillaInputBaseY + offset);
+            combatant$vanillaInputOffset = offset;
+        }
+        original.call(context, mouseX, mouseY, delta);
+    }
+
+    @Inject(method = "removed", at = @At("HEAD"))
+    private void combatant$vanillaInputRemoved(CallbackInfo ci) {
+        if (combatant$vanillaInputOffset != 0 && input != null) input.setY(combatant$vanillaInputBaseY);
+        combatant$vanillaInputOffset = 0;
+        combatant$vanillaInputOpened = -1L;
+    }
+
+    @ModifyArgs(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;fill(IIIII)V"))
+    private void combatant$vanillaInputBackground(Args args) {
+        if (combatant$vanillaInputOffset == 0) return;
+        args.set(1, (int) args.get(1) + combatant$vanillaInputOffset);
+        args.set(3, (int) args.get(3) + combatant$vanillaInputOffset);
+    }
+
 
     @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("HEAD"), cancellable = true)
     private void combatant$betterChat$render(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta, CallbackInfo ci) {

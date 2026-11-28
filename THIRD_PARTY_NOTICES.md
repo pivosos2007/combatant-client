@@ -21,11 +21,16 @@ Source: https://github.com/squeek502/AppleSkin
 Artifact: https://cdn.modrinth.com/data/EsAfCjCV/versions/PHjDtQay/appleskin-fabric-mc26.3-3.0.10.jar
 Upstream SHA-1: `3d19e40c5f97186857db98e622c01c2cd0030497`.
 
-## Lucide apple icon
+## Lucide icons
 
-`assets/combatant/svg/apple.svg` is from Lucide 0.468.0, under the ISC license.
-Source: https://github.com/lucide-icons/lucide/blob/0.468.0/icons/apple.svg
-License: `THIRD_PARTY_LICENSES/Lucide-ISC.txt`.
+Combatant uses Lucide SVG icons throughout its interface, bundled under
+`assets/combatant/svg/`. Lucide is licensed under ISC, with Feather-derived
+icons retaining their MIT notice.
+Source: https://github.com/lucide-icons/lucide
+Licenses: `THIRD_PARTY_LICENSES/Lucide-ISC-and-Feather-MIT.txt`.
+The added `apple.svg` is from Lucide 0.468.0:
+https://github.com/lucide-icons/lucide/blob/0.468.0/icons/apple.svg
+Its release notice is retained in `THIRD_PARTY_LICENSES/Lucide-ISC.txt`.
 
 ## ambientCG UI material textures
 

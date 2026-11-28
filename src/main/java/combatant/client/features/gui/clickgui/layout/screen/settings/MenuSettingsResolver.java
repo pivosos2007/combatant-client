@@ -37,7 +37,6 @@ import java.util.Set;
 public enum MenuSettingsResolver {
     ;
     private static final String UI_HOTBAR = "ui_hotbar";
-    private static final String UI_HEALTH = "ui_health";
     private static final String UI_DYNAMIC_ISLAND = "ui_dynamic_island";
     private static final String UI_TAB_LIST = "ui_tab_list";
     private static final String UI_BAR = "ui_bar";
@@ -53,7 +52,7 @@ public enum MenuSettingsResolver {
             new StaticHudCard("swap_tooltip", "Swap Tooltip"),
             new StaticHudCard("vanilla_hotbar", "Hotbar"),
             new StaticHudCard("vanilla_bar", "Bar"),
-            new StaticHudCard("vanilla_health", "Health"),
+            new StaticHudCard("survival_bars", "Survival Bars"),
             new StaticHudCard("dynamic_island", "Dynamic Island"),
             new StaticHudCard("tab_list", "Tab List")
     );
@@ -186,7 +185,6 @@ public enum MenuSettingsResolver {
         return switch (id) {
             case UI_HOTBAR -> "vanilla_hotbar";
             case UI_BAR -> "vanilla_bar";
-            case UI_HEALTH -> "vanilla_health";
             case UI_DYNAMIC_ISLAND -> "dynamic_island";
             case UI_TAB_LIST -> "tab_list";
             case UI_BUTTONS -> "vanilla_buttons";
@@ -282,7 +280,7 @@ public enum MenuSettingsResolver {
             case "swap_tooltip", UI_SWAP_TOOLTIP -> "Swap Tooltip";
             case "vanilla_hotbar", UI_HOTBAR -> "Hotbar";
             case "vanilla_bar", UI_BAR -> "Bar";
-            case "vanilla_health", UI_HEALTH -> "Health";
+            case "survival_bars" -> "Survival Bars";
             case "dynamic_island", UI_DYNAMIC_ISLAND -> "Dynamic Island";
             case "tab_list", UI_TAB_LIST -> "Tab List";
             default -> id;

@@ -156,7 +156,7 @@ public final class ModuleComponent {
             float h = componentHeight - 18f;
 
             if (y + h > scissorY + 2f && scissorBottom - 2f > y) {
-                CardHit hit = drawCard(entry, x, y, w, h, palette);
+                CardHit hit = drawCard(entry, x, y, w, h, SettingsGuiPalette.at(x + w * 0.5f, y + h * 0.5f));
                 hits.add(hit);
             }
 

@@ -25,6 +25,7 @@ import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiGlowSpec;
 import combatant.client.render.helpers.ScissorFunction;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -590,10 +591,15 @@ public enum LayoutRender2D {
 
     public static void drawRoundedRectGlow(float x, float y, float w, float h,
                                            float radius, float glow, int argb) {
+        drawRoundedRectGlow(x, y, w, h, radius, UiGlowSpec.linear(1.1f, glow), argb);
+    }
+
+    public static void drawRoundedRectGlow(float x, float y, float w, float h,
+                                           float radius, UiGlowSpec spec, int argb) {
         if (!CombatantRenderSystem.ui().isInitialized()) return;
         argb = applyAlpha(argb);
         if (((argb >>> 24) & 0xFF) <= 0) return;
-        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectGlow(x, y, w, h, radius, 1.1f, glow, argb));
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectGlow(x, y, w, h, radius, spec, argb));
     }
 
     public static void drawRoundedRectShadow(float x, float y, float w, float h,

@@ -11,9 +11,11 @@ import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiFastShapeParams;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiProjectedRaster;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.material.UiGlowSpec;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.clampRoundedRadius;
@@ -39,172 +41,86 @@ public final class UiGlowEncoder {
 
     public void roundedRectGlow(double x, double y, double w, double h,
                                 float radius, float softness, float glow, int argb) {
-        boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.GLOW, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
+        roundedRectGlow(x, y, w, h, radius, UiGlowSpec.linear(softness, glow), argb);
+    }
 
-        mesh.ensureQuadCapacity();
+    public void roundedRectGlow(double x, double y, double w, double h,
+                                float radius, UiGlowSpec spec, int argb) {
+        if (!validBounds(x, y, w, h) || !Float.isFinite(radius)) return;
+        appendExteriorGlow(x, y, w, h, clampRoundedRadius(radius, w, h), spec, argb);
+    }
 
-        int a = (argb >>> 24) & 0xFF;
-        int r = (argb >>> 16) & 0xFF;
-        int g = (argb >>> 8) & 0xFF;
-        int b = argb & 0xFF;
-        float clampedRadius = clampRoundedRadius(radius, w, h);
+    public void squircleGlow(double x, double y, double w, double h,
+                             float exponent, UiGlowSpec spec, int argb) {
+        if (!validBounds(x, y, w, h) || !Float.isFinite(exponent)) return;
+        appendExteriorGlow(x, y, w, h, -UiBoxShape.squircle(x, y, w, h, exponent).squircleExponent(), spec, argb);
+    }
 
-        double expand = glow;
-        double gx = x - expand;
-        double gy = y - expand;
-        double gw = w + expand * 2.0f;
-        double gh = h + expand * 2.0f;
-
+    private void appendExteriorGlow(double x, double y, double w, double h,
+                                    float shape, UiGlowSpec spec, int argb) {
+        if (spec == null || spec.intensity() <= 0.0f || (argb >>> 24) == 0) return;
+        double reach = (double) spec.coreWidth() + spec.haloRadius();
+        if (reach <= 0.0 || !validBounds(x - reach, y - reach, w + 2.0 * reach, h + 2.0 * reach)) return;
         UiRect bounds = UiRect.of(x, y, w, h);
-        int i1 = UiSdfMeshWriter.appendGlowVertex(mesh, gx, gy, argb, bounds, 1f, clampedRadius, softness, glow, 0f, 0f);
-        int i2 = UiSdfMeshWriter.appendGlowVertex(mesh, gx, gy + gh, argb, bounds, 1f, clampedRadius, softness, glow, 0f, 0f);
-        int i3 = UiSdfMeshWriter.appendGlowVertex(mesh, gx + gw, gy + gh, argb, bounds, 1f, clampedRadius, softness, glow, 0f, 0f);
-        int i4 = UiSdfMeshWriter.appendGlowVertex(mesh, gx + gw, gy, argb, bounds, 1f, clampedRadius, softness, glow, 0f, 0f);
-        mesh.quad(i1, i2, i3, i4);
+        UiRect support = UiRect.of(x - reach, y - reach, w + 2.0 * reach, h + 2.0 * reach);
+        UiRect raster = UiProjectedRaster.padded(support, 0.0f);
+        if (!validBounds(raster.x(), raster.y(), raster.width(), raster.height())) return;
+        appendGlowQuad(bounds, raster, 1f, shape, spec.softness(), spec.haloRadius(),
+                spec.falloff().shaderId(), spec.coreWidth(), spec.intensity(), argb);
+    }
 
-        context.endAutoBatch(auto);
+    private void appendGlowQuad(UiRect bounds, UiRect raster, float kind, float shape, float softness,
+                                float radius, float p0, float p1, float p2, int argb) {
+        boolean auto = context.beginAutoBatch();
+        try {
+            DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.GLOW, null, null);
+            if (batch == null) return;
+            MeshBuilder mesh = batch.mesh;
+            mesh.alpha = drawOpacity();
+            mesh.ensureQuadCapacity();
+            double x = raster.x(), y = raster.y();
+            double right = x + raster.width(), bottom = y + raster.height();
+            int i1 = UiSdfMeshWriter.appendGlowVertex(mesh, x, y, argb, bounds, kind, shape, softness, radius, p0, p1, p2, 0f);
+            int i2 = UiSdfMeshWriter.appendGlowVertex(mesh, x, bottom, argb, bounds, kind, shape, softness, radius, p0, p1, p2, 0f);
+            int i3 = UiSdfMeshWriter.appendGlowVertex(mesh, right, bottom, argb, bounds, kind, shape, softness, radius, p0, p1, p2, 0f);
+            int i4 = UiSdfMeshWriter.appendGlowVertex(mesh, right, y, argb, bounds, kind, shape, softness, radius, p0, p1, p2, 0f);
+            mesh.quad(i1, i2, i3, i4);
+        } finally {
+            context.endAutoBatch(auto);
+        }
     }
 
     public void roundedRectShadow(double x, double y, double w, double h,
                                   float radius, float softness, float spread, int argb) {
-        boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
-        mesh.ensureQuadCapacity();
-
-        int a = (argb >>> 24) & 0xFF;
-        int r = (argb >>> 16) & 0xFF;
-        int g = (argb >>> 8) & 0xFF;
-        int b = argb & 0xFF;
-        float clampedRadius = clampRoundedRadius(radius, w, h);
-
-        double expandX = 2.0f;
-        double expandY = spread + 2.0f;
-        double gx = x - expandX;
-        double gw = w + expandX * 2.0f;
-        double gy = y;
-        double gh = h + expandY;
-
+        if (!validBounds(x, y, w, h) || !Float.isFinite(radius)
+                || !Float.isFinite(softness) || !Float.isFinite(spread) || spread <= 0.0f
+                || !Float.isFinite((float) (y + h + spread)) || !Float.isFinite((float) (h + spread))) return;
         UiRect bounds = UiRect.of(x, y, w, h);
-        int i1 = UiSdfMeshWriter.appendGeometryVertex(mesh, gx, gy, argb, bounds,
-                UiFastShapeParams.KIND_SHADOW, clampedRadius, softness, spread);
-        int i2 = UiSdfMeshWriter.appendGeometryVertex(mesh, gx, gy + gh, argb, bounds,
-                UiFastShapeParams.KIND_SHADOW, clampedRadius, softness, spread);
-        int i3 = UiSdfMeshWriter.appendGeometryVertex(mesh, gx + gw, gy + gh, argb, bounds,
-                UiFastShapeParams.KIND_SHADOW, clampedRadius, softness, spread);
-        int i4 = UiSdfMeshWriter.appendGeometryVertex(mesh, gx + gw, gy, argb, bounds,
-                UiFastShapeParams.KIND_SHADOW, clampedRadius, softness, spread);
-        mesh.quad(i1, i2, i3, i4);
-
-        context.endAutoBatch(auto);
+        UiRect raster = UiProjectedRaster.padded(UiRect.of(x, y, w, h + spread), 0.0f);
+        float clampedRadius = clampRoundedRadius(radius, w, h);
+        appendShadowQuad(bounds, raster, UiFastShapeParams.KIND_SHADOW, clampedRadius,
+                Math.max(0.0f, softness), spread, argb, argb, argb, argb);
     }
 
     public void roundedRectSoftShadow(double x, double y, double w, double h,
                                       float radius, float blur, float innerAlpha, int argb) {
-        boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
-        mesh.ensureQuadCapacity();
-
-        int a = (argb >>> 24) & 0xFF;
-        int r = (argb >>> 16) & 0xFF;
-        int g = (argb >>> 8) & 0xFF;
-        int b = argb & 0xFF;
-
-        double expand = blur * 2.0;
-        double sx = x - expand;
-        double sy = y - expand;
-        double sw = w + expand * 2.0;
-        double sh = h + expand * 2.0;
-
+        if (!validSoftShadow(x, y, w, h, radius, blur, innerAlpha)) return;
         UiRect bounds = UiRect.of(x, y, w, h);
-        int i1 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx, sy, argb, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, radius, blur, innerAlpha);
-        int i2 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx, sy + sh, argb, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, radius, blur, innerAlpha);
-        int i3 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx + sw, sy + sh, argb, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, radius, blur, innerAlpha);
-        int i4 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx + sw, sy, argb, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, radius, blur, innerAlpha);
-        mesh.quad(i1, i2, i3, i4);
-
-        context.endAutoBatch(auto);
+        appendShadowQuad(bounds, softShadowRaster(bounds, blur), UiFastShapeParams.KIND_SOFT_SHADOW,
+                clampRoundedRadius(radius, w, h), Math.max(0.0f, blur), innerAlpha,
+                argb, argb, argb, argb);
     }
 
     public void roundedRectSoftShadowGradient(double x, double y, double w, double h,
                                               float radius, float blur, float innerAlpha,
                                               int startArgb, int endArgb, float angleDeg) {
-        boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
-        mesh.ensureQuadCapacity();
-
-        double expand = blur * 2.0;
-        double sx = x - expand;
-        double sy = y - expand;
-        double sw = w + expand * 2.0;
-        double sh = h + expand * 2.0;
-
-        computeLinearGradientColors((float) sw, (float) sh, startArgb, endArgb, angleDeg, 0.0f, gradientTmp);
-        int topLeft = gradientTmp[0];
-        int topRight = gradientTmp[1];
-        int bottomRight = gradientTmp[2];
-        int bottomLeft = gradientTmp[3];
-
-        int tlA = (topLeft >>> 24) & 0xFF;
-        int tlR = (topLeft >>> 16) & 0xFF;
-        int tlG = (topLeft >>> 8) & 0xFF;
-        int tlB = topLeft & 0xFF;
-        int trA = (topRight >>> 24) & 0xFF;
-        int trR = (topRight >>> 16) & 0xFF;
-        int trG = (topRight >>> 8) & 0xFF;
-        int trB = topRight & 0xFF;
-        int brA = (bottomRight >>> 24) & 0xFF;
-        int brR = (bottomRight >>> 16) & 0xFF;
-        int brG = (bottomRight >>> 8) & 0xFF;
-        int brB = bottomRight & 0xFF;
-        int blA = (bottomLeft >>> 24) & 0xFF;
-        int blR = (bottomLeft >>> 16) & 0xFF;
-        int blG = (bottomLeft >>> 8) & 0xFF;
-        int blB = bottomLeft & 0xFF;
-
+        if (!validSoftShadow(x, y, w, h, radius, blur, innerAlpha) || !Float.isFinite(angleDeg)) return;
         UiRect bounds = UiRect.of(x, y, w, h);
-        int i1 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx, sy, topLeft, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, radius, blur, innerAlpha);
-        int i2 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx, sy + sh, bottomLeft, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, radius, blur, innerAlpha);
-        int i3 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx + sw, sy + sh, bottomRight, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, radius, blur, innerAlpha);
-        int i4 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx + sw, sy, topRight, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, radius, blur, innerAlpha);
-        mesh.quad(i1, i2, i3, i4);
-
-        context.endAutoBatch(auto);
+        UiRect raster = softShadowRaster(bounds, blur);
+        computeLinearGradientColors(raster.width(), raster.height(), startArgb, endArgb, angleDeg, 0.0f, gradientTmp);
+        appendShadowQuad(bounds, raster, UiFastShapeParams.KIND_SOFT_SHADOW,
+                clampRoundedRadius(radius, w, h), Math.max(0.0f, blur), innerAlpha,
+                gradientTmp[0], gradientTmp[3], gradientTmp[2], gradientTmp[1]);
     }
 
     private void squircleSoftShadow(double x, double y, double w, double h,
@@ -215,7 +131,36 @@ public final class UiGlowEncoder {
 
     private void squircleSoftShadow(double x, double y, double w, double h,
                                    float exponent, float blur, float innerAlpha, int argb) {
+        if (!validSoftShadow(x, y, w, h, exponent, blur, innerAlpha)) return;
         UiBoxShape shape = UiBoxShape.squircle(x, y, w, h, exponent);
+        UiRect bounds = UiRect.of(x, y, w, h);
+        appendShadowQuad(bounds, softShadowRaster(bounds, blur), UiFastShapeParams.KIND_SOFT_SHADOW,
+                -shape.squircleExponent(), Math.max(0.0f, blur), innerAlpha, argb, argb, argb, argb);
+    }
+
+    private static boolean validBounds(double x, double y, double w, double h) {
+        return w > 0.0 && h > 0.0 && Float.isFinite((float) x) && Float.isFinite((float) y)
+                && Float.isFinite((float) w) && Float.isFinite((float) h)
+                && Float.isFinite((float) (x + w)) && Float.isFinite((float) (y + h));
+    }
+
+    private static boolean validSoftShadow(double x, double y, double w, double h,
+                                           float shape, float blur, float innerAlpha) {
+        if (!validBounds(x, y, w, h) || !Float.isFinite(shape)
+                || !Float.isFinite(blur) || !Float.isFinite(innerAlpha)) return false;
+        double expand = Math.max(0.0, blur) * 2.0;
+        return validBounds(x - expand, y - expand, w + 2.0 * expand, h + 2.0 * expand);
+    }
+
+    private static UiRect softShadowRaster(UiRect bounds, float blur) {
+        double expand = Math.max(0.0, blur) * 2.0;
+        UiRect support = UiRect.of(bounds.x() - expand, bounds.y() - expand,
+                bounds.width() + expand * 2.0, bounds.height() + expand * 2.0);
+        return UiProjectedRaster.padded(support, 0.0f);
+    }
+
+    private void appendShadowQuad(UiRect bounds, UiRect raster, float kind, float shape, float softness,
+                                  float amount, int topLeft, int bottomLeft, int bottomRight, int topRight) {
         boolean auto = context.beginAutoBatch();
         DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
         if (batch == null) {
@@ -225,27 +170,12 @@ public final class UiGlowEncoder {
         MeshBuilder mesh = batch.mesh;
         mesh.alpha = drawOpacity();
         mesh.ensureQuadCapacity();
-
-        int a = (argb >>> 24) & 0xFF;
-        int r = (argb >>> 16) & 0xFF;
-        int g = (argb >>> 8) & 0xFF;
-        int b = argb & 0xFF;
-        double expand = blur * 2.0;
-        double sx = x - expand;
-        double sy = y - expand;
-        double sw = w + expand * 2.0;
-        double sh = h + expand * 2.0;
-        float encodedShape = -shape.squircleExponent();
-
-        UiRect bounds = UiRect.of(x, y, w, h);
-        int i1 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx, sy, argb, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, encodedShape, blur, innerAlpha);
-        int i2 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx, sy + sh, argb, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, encodedShape, blur, innerAlpha);
-        int i3 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx + sw, sy + sh, argb, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, encodedShape, blur, innerAlpha);
-        int i4 = UiSdfMeshWriter.appendGeometryVertex(mesh, sx + sw, sy, argb, bounds,
-                UiFastShapeParams.KIND_SOFT_SHADOW, encodedShape, blur, innerAlpha);
+        double x = raster.x(), y = raster.y();
+        double right = x + raster.width(), bottom = y + raster.height();
+        int i1 = UiSdfMeshWriter.appendGeometryVertex(mesh, x, y, topLeft, bounds, kind, shape, softness, amount);
+        int i2 = UiSdfMeshWriter.appendGeometryVertex(mesh, x, bottom, bottomLeft, bounds, kind, shape, softness, amount);
+        int i3 = UiSdfMeshWriter.appendGeometryVertex(mesh, right, bottom, bottomRight, bounds, kind, shape, softness, amount);
+        int i4 = UiSdfMeshWriter.appendGeometryVertex(mesh, right, y, topRight, bounds, kind, shape, softness, amount);
         mesh.quad(i1, i2, i3, i4);
         context.endAutoBatch(auto);
     }
@@ -254,51 +184,22 @@ public final class UiGlowEncoder {
                                  float radius, float softness,
                                  float glowRadius, float cx, float cy,
                                  int argb) {
-        boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.GLOW, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
-        mesh.ensureQuadCapacity();
-
-        int a = (argb >>> 24) & 0xFF;
-        int r = (argb >>> 16) & 0xFF;
-        int g = (argb >>> 8) & 0xFF;
-        int b = argb & 0xFF;
-        float clampedRadius = clampRoundedRadius(radius, w, h);
-
+        if (!validBounds(x, y, w, h) || !Float.isFinite(radius) || !Float.isFinite(softness)
+                || !Float.isFinite(glowRadius) || glowRadius <= 0f || !Float.isFinite(cx)
+                || !Float.isFinite(cy) || (argb >>> 24) == 0) return;
         UiRect bounds = UiRect.of(x, y, w, h);
-        int i1 = UiSdfMeshWriter.appendGlowVertex(mesh, x, y, argb, bounds, 2f, clampedRadius, softness, glowRadius, cx, cy);
-        int i2 = UiSdfMeshWriter.appendGlowVertex(mesh, x, y + h, argb, bounds, 2f, clampedRadius, softness, glowRadius, cx, cy);
-        int i3 = UiSdfMeshWriter.appendGlowVertex(mesh, x + w, y + h, argb, bounds, 2f, clampedRadius, softness, glowRadius, cx, cy);
-        int i4 = UiSdfMeshWriter.appendGlowVertex(mesh, x + w, y, argb, bounds, 2f, clampedRadius, softness, glowRadius, cx, cy);
-        mesh.quad(i1, i2, i3, i4);
-
-        context.endAutoBatch(auto);
+        appendGlowQuad(bounds, bounds, 2f, clampRoundedRadius(radius, w, h),
+                Math.max(0f, softness), glowRadius, cx, cy, 0f, argb);
     }
 
     public void rippleMasked(double x, double y, double w, double h,
                              float cornerRadius, float aaPx, float diskRadius,
                              float cx, float cy, int argb) {
-        if (diskRadius <= 0f || ((argb >>> 24) & 0xFF) == 0) return;
-        boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.GLOW, null, null);
-        if (batch == null) { context.endAutoBatch(auto); return; }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-        mesh.ensureQuadCapacity();
+        if (!validBounds(x, y, w, h) || !Float.isFinite(cornerRadius) || !Float.isFinite(aaPx)
+                || !Float.isFinite(diskRadius) || diskRadius <= 0f || !Float.isFinite(cx)
+                || !Float.isFinite(cy) || (argb >>> 24) == 0) return;
         UiRect bounds = UiRect.of(x, y, w, h);
-        float corner = clampRoundedRadius(cornerRadius, w, h);
-        float aa = Math.max(.5f, aaPx);
-        int i1 = UiSdfMeshWriter.appendGlowVertex(mesh,x,y,argb,bounds,3f,corner,aa,diskRadius,cx,cy);
-        int i2 = UiSdfMeshWriter.appendGlowVertex(mesh,x,y+h,argb,bounds,3f,corner,aa,diskRadius,cx,cy);
-        int i3 = UiSdfMeshWriter.appendGlowVertex(mesh,x+w,y+h,argb,bounds,3f,corner,aa,diskRadius,cx,cy);
-        int i4 = UiSdfMeshWriter.appendGlowVertex(mesh,x+w,y,argb,bounds,3f,corner,aa,diskRadius,cx,cy);
-        mesh.quad(i1,i2,i3,i4);
-        context.endAutoBatch(auto);
+        appendGlowQuad(bounds, bounds, 3f, clampRoundedRadius(cornerRadius, w, h),
+                Math.max(.5f, aaPx), diskRadius, cx, cy, 0f, argb);
     }
 }

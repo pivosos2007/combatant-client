@@ -245,9 +245,10 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
         panelW = baseW;
         panelH = panelHeight;
         limitedHeight = panelH >= (DROPDOWN_PANEL_H * panelScale - 0.25f * panelScale);
-        SettingsGuiPalette palette = SettingsGuiPalette.current();
+        SettingsGuiPalette palette = SettingsGuiPalette.at(panelX + panelW * 0.5f, panelY + panelH * 0.5f);
 
-        try (RenderWarpStack.Scope lifecycleScope = pushLifecycleWarp(distanceProgress)) {
+        try (RenderWarpStack.Scope lifecycleScope = pushLifecycleWarp(distanceProgress);
+             var themeScope = Theme.at(panelX + panelW * 0.5f, panelY + panelH * 0.5f)) {
             closeW = 14f * panelScale;
             closeH = 12f * panelScale;
             closeX = panelX + panelW - closeW - 5.5f * panelScale;

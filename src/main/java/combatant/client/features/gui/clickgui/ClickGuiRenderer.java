@@ -1554,6 +1554,7 @@ public enum ClickGuiRenderer {
         BuiltinFontCatalog.ONEST_MEDIUM.renderer();
         BuiltinFontCatalog.ONEST_BOLD.renderer();
         BuiltinFontCatalog.MONSTERRAT.renderer();
+        combatant.client.render.engine.logo.LogoRenderer.prewarm();
     }
     public static void openClickGuiScreen() {
         if (MC == null) return;

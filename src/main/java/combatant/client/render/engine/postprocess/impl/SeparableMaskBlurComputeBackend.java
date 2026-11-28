@@ -16,7 +16,7 @@ import java.util.List;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
-/** Constant-cost separable mask blur for glow/outline effects. Raster remains the capability/runtime fallback. */
+/** Returns a borrowed premultiplied linear mask, valid until the next blur of the same profile or release. */
 public final class SeparableMaskBlurComputeBackend implements AutoCloseable {
     private static final int LOCAL_SIZE = 8;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("combatant", "postprocess/blur/mask_blur");
@@ -26,62 +26,44 @@ public final class SeparableMaskBlurComputeBackend implements AutoCloseable {
             .build();
     private static final ShaderResourceLayout LAYOUT = new ShaderResourceLayout(List.of(
             new ShaderResourceSlot(0, ShaderResourceKind.SAMPLED_TEXTURE, StorageAccess.READ_ONLY),
-            new ShaderResourceSlot(1, ShaderResourceKind.SAMPLED_TEXTURE, StorageAccess.READ_ONLY),
-            new ShaderResourceSlot(2, ShaderResourceKind.STORAGE_IMAGE, StorageAccess.WRITE_ONLY),
+            new ShaderResourceSlot(2, ShaderResourceKind.STORAGE_IMAGE, StorageAccess.WRITE_ONLY, GpuFormat.RGBA16_FLOAT),
             new ShaderResourceSlot(3, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY)
     ));
 
+    private final Scratch glow = new Scratch();
+    private final Scratch outline = new Scratch();
     private CombatantRhi owner;
     private RhiComputePipeline pipeline;
-    private RhiStorageBuffer horizontalParams;
-    private RhiStorageBuffer verticalParams;
-    private RhiStorageImage ping;
-    private RhiStorageImage output;
-    private int width = -1;
-    private int height = -1;
     private boolean disabledForSession;
 
     public boolean supported(CombatantRhi rhi) {
-        return !disabledForSession && PostProcessExecutionPolicy.useCompute(rhi);
+        return rhi != null && (owner != rhi || !disabledForSession) && PostProcessExecutionPolicy.useCompute(rhi);
     }
 
-    /**
-     * Performs the same horizontal+vertical fixed-kernel mask blur as Shader ESP. The second pass
-     * rejects pixels covered by {@code originalMask}, matching the raster shader's discard path.
-     */
-    public @Nullable GpuTextureView blur(CombatantRhi rhi,
-                                         GpuTextureView source,
-                                         GpuTextureView originalMask,
-                                         GpuSampler sampler,
-                                         int width,
-                                         int height,
-                                         float radius) {
-        if (!supported(rhi) || source == null || originalMask == null || sampler == null) return null;
-        if (width <= 0 || height <= 0) return null;
-
+    public @Nullable GpuTextureView blur(CombatantRhi rhi, GpuTextureView source,
+                                         GpuSampler sampler, MaskBlurPlan plan) {
+        if (!supported(rhi) || source == null || sampler == null) return null;
         try {
             ensureOwner(rhi);
-            ensureImages(width, height);
-
-            // Source/mask can have just been written by graphics/MSAA resolve.
+            Scratch scratch = plan.outline() ? outline : glow;
+            scratch.ensureImages(owner, plan.width(), plan.height());
             owner.advancedShaders().barrier(new RhiResourceBarrier(
-                    RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.WRITE,
-                    RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.READ,
+                    RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.READ_WRITE,
+                    RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.READ_WRITE,
                     List.of(), List.of()));
 
-            dispatch(source, originalMask, sampler, ping, params(false), width, height, radius, 1.0f, 0.0f, false);
-            owner.advancedShaders().barrier(new RhiResourceBarrier(
-                    RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.WRITE,
-                    RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.READ,
-                    List.of(), List.of(ping)));
-
-            dispatch(ping.view(), originalMask, sampler, output, params(true), width, height, radius, 0.0f, 1.0f, true);
-            owner.advancedShaders().barrier(new RhiResourceBarrier(
-                    RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.WRITE,
-                    RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.READ,
-                    List.of(), List.of(output)));
+            GpuTextureView current = source;
+            for (int i = 0; i < plan.passes().size(); i++) {
+                RhiStorageImage destination = scratch.images[i & 1];
+                dispatch(current, sampler, destination, scratch.params(owner, i), plan, plan.passes().get(i));
+                owner.advancedShaders().barrier(new RhiResourceBarrier(
+                        RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.READ_WRITE,
+                        i + 1 == plan.passes().size() ? RhiResourceBarrier.Stage.GRAPHICS : RhiResourceBarrier.Stage.COMPUTE,
+                        RhiResourceBarrier.Access.READ_WRITE, List.of(), List.of(destination)));
+                current = destination.view();
+            }
             PostProcessExecutionPolicy.logComputeActive("shader-esp-blur", "Shader ESP blur");
-            return output.view();
+            return current;
         } catch (Throwable t) {
             if (PostProcessExecutionPolicy.isTransientBackendResourceMismatch(t)) {
                 PostProcessExecutionPolicy.warnTransientResourceFallback("shader-esp-blur", "Shader ESP blur", t);
@@ -94,52 +76,18 @@ public final class SeparableMaskBlurComputeBackend implements AutoCloseable {
         }
     }
 
-    private void dispatch(GpuTextureView source,
-                          GpuTextureView mask,
-                          GpuSampler sampler,
-                          RhiStorageImage destination,
-                          RhiStorageBuffer paramsBuffer,
-                          int width,
-                          int height,
-                          float radius,
-                          float dx,
-                          float dy,
-                          boolean rejectMask) {
-        float safeRadius = Math.max(0.0f, Math.min(radius, 63.0f));
+    private void dispatch(GpuTextureView source, GpuSampler sampler, RhiStorageImage destination,
+                          RhiStorageBuffer paramsBuffer, MaskBlurPlan plan, MaskBlurPlan.Pass pass) {
+        MaskBlurPlan.Stage stage = pass.stage();
         Std430Writer writer = new Std430Writer(PARAMS_LAYOUT, 1)
-                .putVec4(0, "texelRadius", 1.0f / Math.max(1, width), 1.0f / Math.max(1, height),
-                        safeRadius, 0.0f)
-                .putVec4(0, "direction", dx, dy, rejectMask ? 1.0f : 0.0f, 0.0f);
+                .putVec4(0, "texelRadius", 1.0f / plan.width(), 1.0f / plan.height(), pass.radius(), 0.0f)
+                .putVec4(0, "direction", stage.dx(), stage.dy(), stage.shaderId(), 0.0f);
         paramsBuffer.upload(writer.buffer(), 0L);
-
         owner.advancedShaders().dispatch(new ComputeDispatchCommand(
-                rejectMask ? "Combatant Mask Blur Vertical" : "Combatant Mask Blur Horizontal",
-                pipeline(), groups(width), groups(height), 1,
+                "Combatant Mask Blur " + stage.name(), pipeline(), groups(plan.width()), groups(plan.height()), 1,
                 List.of(new StorageBinding(3, paramsBuffer, 0L, writer.byteSize(), StorageAccess.READ_ONLY)),
-                List.of(
-                        new SampledTextureBinding(0, source, sampler),
-                        new SampledTextureBinding(1, mask, sampler)
-                ),
-                List.of(new StorageImageBinding(2, destination, StorageAccess.WRITE_ONLY))
-        ));
-    }
-
-    private void ensureImages(int width, int height) {
-        if (ping != null && output != null && this.width == width && this.height == height) return;
-        closeImages();
-        this.width = width;
-        this.height = height;
-        ping = owner.advancedShaders().createStorageImage(new StorageImageDescriptor(
-                "combatant-mask-blur-compute-ping", width, height, GpuFormat.RGBA8_UNORM,
-                StorageAccess.READ_WRITE, true, false));
-        try {
-            output = owner.advancedShaders().createStorageImage(new StorageImageDescriptor(
-                    "combatant-mask-blur-compute-output", width, height, GpuFormat.RGBA8_UNORM,
-                    StorageAccess.READ_WRITE, true, false));
-        } catch (Throwable t) {
-            closeImages();
-            throw t;
-        }
+                List.of(new SampledTextureBinding(0, source, sampler)),
+                List.of(new StorageImageBinding(2, destination, StorageAccess.WRITE_ONLY))));
     }
 
     private RhiComputePipeline pipeline() {
@@ -150,21 +98,6 @@ public final class SeparableMaskBlurComputeBackend implements AutoCloseable {
         return pipeline;
     }
 
-    private RhiStorageBuffer params(boolean vertical) {
-        if (vertical) {
-            if (verticalParams == null) {
-                verticalParams = owner.advancedShaders().createStorageBuffer(new StorageBufferDescriptor(
-                        "combatant-mask-blur-vertical-params", PARAMS_LAYOUT, 1, StorageAccess.READ_ONLY, false));
-            }
-            return verticalParams;
-        }
-        if (horizontalParams == null) {
-            horizontalParams = owner.advancedShaders().createStorageBuffer(new StorageBufferDescriptor(
-                    "combatant-mask-blur-horizontal-params", PARAMS_LAYOUT, 1, StorageAccess.READ_ONLY, false));
-        }
-        return horizontalParams;
-    }
-
     private void ensureOwner(CombatantRhi rhi) {
         if (owner == rhi) return;
         closeOwned();
@@ -173,39 +106,15 @@ public final class SeparableMaskBlurComputeBackend implements AutoCloseable {
     }
 
     public void release(CombatantRhi rhi) {
-        if (owner == null || rhi == null || owner == rhi) {
-            closeOwned();
-            owner = null;
-            disabledForSession = false;
-        }
-    }
-
-    private void closeImages() {
-        if (ping != null) {
-            try { ping.close(); } catch (Throwable ignored) { }
-            ping = null;
-        }
-        if (output != null) {
-            try { output.close(); } catch (Throwable ignored) { }
-            output = null;
-        }
-        width = -1;
-        height = -1;
+        if (owner == null || rhi == null || owner == rhi) close();
     }
 
     private void closeOwned() {
-        closeImages();
+        glow.close();
+        outline.close();
         if (pipeline != null) {
             try { pipeline.close(); } catch (Throwable ignored) { }
             pipeline = null;
-        }
-        if (horizontalParams != null) {
-            try { horizontalParams.close(); } catch (Throwable ignored) { }
-            horizontalParams = null;
-        }
-        if (verticalParams != null) {
-            try { verticalParams.close(); } catch (Throwable ignored) { }
-            verticalParams = null;
         }
     }
 
@@ -217,6 +126,59 @@ public final class SeparableMaskBlurComputeBackend implements AutoCloseable {
     }
 
     private static int groups(int extent) {
-        return Math.max(1, (Math.max(1, extent) + LOCAL_SIZE - 1) / LOCAL_SIZE);
+        return 1 + (extent - 1) / LOCAL_SIZE;
+    }
+
+    private static final class Scratch {
+        private final RhiStorageImage[] images = new RhiStorageImage[2];
+        private final RhiStorageBuffer[] parameters = new RhiStorageBuffer[3];
+        private int width;
+        private int height;
+
+        private void ensureImages(CombatantRhi owner, int w, int h) {
+            if (images[0] != null && images[1] != null && width == w && height == h) return;
+            closeImages();
+            try {
+                for (int i = 0; i < images.length; i++) {
+                    images[i] = owner.advancedShaders().createStorageImage(new StorageImageDescriptor(
+                            "combatant-mask-blur-compute-" + i, w, h, GpuFormat.RGBA16_FLOAT,
+                            StorageAccess.READ_WRITE, true, false));
+                }
+                width = w;
+                height = h;
+            } catch (Throwable t) {
+                closeImages();
+                throw t;
+            }
+        }
+
+        private RhiStorageBuffer params(CombatantRhi owner, int index) {
+            if (parameters[index] == null) {
+                parameters[index] = owner.advancedShaders().createStorageBuffer(new StorageBufferDescriptor(
+                        "combatant-mask-blur-params-" + index, PARAMS_LAYOUT, 1, StorageAccess.READ_ONLY, false));
+            }
+            return parameters[index];
+        }
+
+        private void closeImages() {
+            for (int i = 0; i < images.length; i++) {
+                if (images[i] != null) {
+                    try { images[i].close(); } catch (Throwable ignored) { }
+                    images[i] = null;
+                }
+            }
+            width = 0;
+            height = 0;
+        }
+
+        private void close() {
+            closeImages();
+            for (int i = 0; i < parameters.length; i++) {
+                if (parameters[i] != null) {
+                    try { parameters[i].close(); } catch (Throwable ignored) { }
+                    parameters[i] = null;
+                }
+            }
+        }
     }
 }

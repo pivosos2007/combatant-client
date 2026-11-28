@@ -22,6 +22,7 @@ import java.util.ArrayList;
 public final class VisualConfig extends SubsystemConfig {
     public static final VisualConfig INSTANCE = new VisualConfig();
 
+    private final BooleanValue themeWave = bool("themeWave", true);
     private final BooleanValue combatantMainMenu = bool("combatantMainMenu", true);
     private final BooleanValue menuClockShowSeconds = bool("menuClockShowSeconds", false);
     private final ModeValue menuHoneycombPalette = mode("menuHoneycombPalette", "theme", "theme", "custom");
@@ -67,6 +68,8 @@ public final class VisualConfig extends SubsystemConfig {
     public static VisualConfig get() {
         return INSTANCE;
     }
+
+    public boolean isThemeWaveEnabled() { return themeWave.get(); }
 
     public boolean isCombatantMainMenuEnabled() {
         return combatantMainMenu.get();
@@ -216,6 +219,7 @@ public final class VisualConfig extends SubsystemConfig {
                 SettingDef.bool(taaSharpen).visibleWhen(this::isTaaSelected),
                 SettingDef.number(taaSharpeningIntensity)
                         .visibleWhen(() -> isTaaSelected() && taaSharpen.get()),
+                SettingDef.bool(themeWave),
                 SettingDef.bool(combatantMainMenu),
                 SettingDef.bool(menuClockShowSeconds),
                 SettingDef.bool(modernSodiumGui),

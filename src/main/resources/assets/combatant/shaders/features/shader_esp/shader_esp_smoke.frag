@@ -9,6 +9,7 @@
  */
 
 #include <combatant:shaders/features/shader_esp/includes/shader_esp_palette.glsl>
+#include <combatant:shaders/include/shared/scene_color.glsl>
 
 layout(location = 0) out vec4 color;
 
@@ -114,8 +115,14 @@ void main() {
 
     vec3 smoke = mix(c2, c1, clamp(length(q), 0.0, 1.0));
     smoke = mix(smoke, c0, clamp(length(r) * 0.72 + filament * 0.22, 0.0, 1.0));
-    smoke *= (0.58 + soft * 0.72) * intensity;
 
     float alphaShape = mix(0.52, 1.0, filament);
+#ifdef COMBATANT_SCENE_LINEAR_COLOR
+    smoke *= 0.58 + soft * 0.72;
+    vec4 material = combatantMaterial(vec4(clamp(smoke, vec3(0.0), vec3(1.0)), passAlpha));
+    color = vec4(combatantMaterialOutput(material.rgb * intensity), mask.a * material.a * alphaShape);
+#else
+    smoke *= (0.58 + soft * 0.72) * intensity;
     color = vec4(smoke, mask.a * passAlpha * alphaShape);
+#endif
 }

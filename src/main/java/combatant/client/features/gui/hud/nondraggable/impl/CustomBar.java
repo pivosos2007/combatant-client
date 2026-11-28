@@ -15,6 +15,8 @@ import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudGlassSettings;
 import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.hud.survival.SurvivalHudFrame;
+import combatant.client.features.gui.hud.survival.SurvivalHudSnapshot;
 import combatant.client.features.gui.preview.api.HudPreviewCanvas;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.map.location.PlayerLocationService;
@@ -212,8 +214,7 @@ public final class CustomBar extends AbstractHudElement {
 
     public static boolean shouldUseJumpBar(Minecraft mc) {
         if (mc == null || mc.player == null) return false;
-        var mount = mc.player.jumpableVehicle();
-        return mount != null && (mc.player.getJumpRidingScale() > 0.0f || mount.getJumpCooldown() > 0);
+        return SurvivalHudFrame.current(mc.player).contextual().jumpActive();
     }
 
     public static void renderXpBarBackground(UiDrawContext r2d, Minecraft mc) {
@@ -221,7 +222,7 @@ public final class CustomBar extends AbstractHudElement {
         CustomBar bm = CustomBar.get();
         if (bm == null || !bm.isHudBarEnabled() || !bm.isHotbarXpBarEnabled()) return;
 
-        float progress = Mth.clamp(mc.player.experienceProgress, 0.0f, 1.0f);
+        float progress = SurvivalHudFrame.current(mc.player).contextual().experienceProgress();
         float scale = (float) mc.getWindow().getGuiScale();
         float screenW = mc.getWindow().getGuiScaledWidth();
         float screenH = mc.getWindow().getGuiScaledHeight();
@@ -250,7 +251,7 @@ public final class CustomBar extends AbstractHudElement {
         BarColors colors = colors(bm);
         ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, XP_BACKGROUND, x, y, 182, 5,
                 applyBarAlpha(colors.trackTexture(), bm));
-        int progress = (int) (Mth.clamp(mc.player.experienceProgress, 0.0f, 1.0f) * 183.0f);
+        int progress = (int) (SurvivalHudFrame.current(mc.player).contextual().experienceProgress() * 183.0f);
         if (progress > 0) {
             ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, XP_PROGRESS, 182, 5, 0, 0, x, y, progress, 5,
                     applyBarAlpha(colors.fillTexture(), bm));
@@ -261,9 +262,8 @@ public final class CustomBar extends AbstractHudElement {
         if (mc == null || mc.player == null) return;
         CustomBar bm = CustomBar.get();
         if (bm == null || !bm.isHudBarEnabled() || !bm.isHotbarXpBarEnabled()) return;
-        float progress = mc.player.jumpableVehicle() != null && mc.player.jumpableVehicle().getJumpCooldown() <= 0
-                ? Mth.clamp(mc.player.getJumpRidingScale(), 0.0f, 1.0f)
-                : 1.0f;
+        SurvivalHudSnapshot.Contextual state = SurvivalHudFrame.current(mc.player).contextual();
+        float progress = state.jumpable() && state.jumpCooldown() <= 0 ? state.jumpCharge() : 1.0f;
         float scale = (float) mc.getWindow().getGuiScale();
         float x = (mc.getWindow().getGuiScaledWidth() - XP_BAR_WIDTH) * 0.5f;
         float y = mc.getWindow().getGuiScaledHeight() - 22f - XP_BAR_OFFSET - XP_BAR_HEIGHT;
@@ -274,20 +274,20 @@ public final class CustomBar extends AbstractHudElement {
         if (ctx == null || mc == null || mc.player == null) return;
         CustomBar bm = CustomBar.get();
         if (bm == null || !bm.isHudBarEnabled() || !bm.isHotbarXpBarEnabled()) return;
-        var mount = mc.player.jumpableVehicle();
-        if (mount == null) return;
+        SurvivalHudSnapshot.Contextual state = SurvivalHudFrame.current(mc.player).contextual();
+        if (!state.jumpable()) return;
 
         int x = Mth.floor((mc.getWindow().getGuiScaledWidth() - XP_BAR_WIDTH) * 0.5f);
         int y = Mth.floor(mc.getWindow().getGuiScaledHeight() - 22f - XP_BAR_OFFSET - XP_BAR_HEIGHT);
         BarColors colors = colors(bm);
         ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, JUMP_BACKGROUND, x, y, 182, 5,
                 applyBarAlpha(colors.trackTexture(), bm));
-        if (mount.getJumpCooldown() > 0) {
+        if (state.jumpCooldown() > 0) {
             ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, JUMP_COOLDOWN, x, y, 182, 5,
                     applyBarAlpha(colors.fillTexture(), bm));
             return;
         }
-        int progress = Mth.lerpDiscrete(mc.player.getJumpRidingScale(), 0, 182);
+        int progress = Mth.lerpDiscrete(state.jumpCharge(), 0, 182);
         if (progress > 0) {
             ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, JUMP_PROGRESS, 182, 5, 0, 0, x, y, progress, 5,
                     applyBarAlpha(colors.fillTexture(), bm));
@@ -901,9 +901,10 @@ public final class CustomBar extends AbstractHudElement {
         if (mc == null || mc.player == null || ctx == null) return;
         CustomBar bm = CustomBar.get();
         if (bm == null || !bm.isHudBarEnabled() || !bm.isHotbarXpBarEnabled() || !bm.isHotbarXpBarShowLevel()) return;
-        if (mc.player.experienceLevel <= 0) return;
+        int level = SurvivalHudFrame.current(mc.player).contextual().experienceLevel();
+        if (level <= 0) return;
 
-        Component text = Component.translatable("gui.experience.level", mc.player.experienceLevel);
+        Component text = Component.translatable("gui.experience.level", level);
         int x = (ctx.guiWidth() - mc.font.width(text)) / 2 + XP_TEXT_OFFSET;
         int y = ctx.guiHeight() - 24 - 9 - 2 + XP_TEXT_OFFSET;
 

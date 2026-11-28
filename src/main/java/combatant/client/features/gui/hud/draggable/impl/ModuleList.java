@@ -18,6 +18,9 @@ import combatant.client.config.values.RGBColorValue;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudGlobalConfig;
+import combatant.client.features.gui.hud.HudAnchorX;
+import combatant.client.features.gui.hud.HudAnchorY;
+import combatant.client.features.gui.hud.WidgetAnchorSide;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
@@ -33,9 +36,15 @@ import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.features.theme.Themes;
+import net.minecraft.client.multiplayer.ClientLevel;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Util;
@@ -60,7 +69,7 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
     private final NumberValue<Double> scaleValue =
             new NumberValue<>("module_list_scale", 3.67, 0.5, 5.0);
     private final EnumValue<ColorMode> colorMode =
-            new EnumValue<>("module_list_color_mode", ColorMode.CUSTOM, ColorMode.THEME, ColorMode.CUSTOM);
+            new EnumValue<>("module_list_color_mode", ColorMode.THEME, ColorMode.THEME, ColorMode.CUSTOM);
     private final EnumValue<BgEffect> bgEffect =
             new EnumValue<>("module_list_bg_effect", BgEffect.BLUR, BgEffect.NONE, BgEffect.BLUR);
     private final NumberValue<Integer> bgAlpha =
@@ -85,7 +94,7 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
             new RGBColorValue("module_list_info_secondary", "#B3C0D0");
     private final EnumValue<AnimatedRenderColors.Mode> textGradientMode =
             new EnumValue<>("module_list_text_gradient_mode",
-                    AnimatedRenderColors.Mode.RAINBOW,
+                    AnimatedRenderColors.Mode.THEME,
                     AnimatedRenderColors.Mode.STATIC,
                     AnimatedRenderColors.Mode.RAINBOW,
                     AnimatedRenderColors.Mode.LIGHT_RAINBOW,
@@ -101,14 +110,22 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
     private final NumberValue<Integer> textEffectSpeed =
             new NumberValue<>("module_list_text_effect_speed", 30, 1, 60);
     private final List<Row> rows = new ArrayList<>();
-    private final List<String> enabledLabels = new ArrayList<>();
-    private final List<String> enabledDetails = new ArrayList<>();
+    private final Map<Object, Row> rowIndex = new IdentityHashMap<>();
+    private final Object previewKey = new Object();
     private float renderX;
     private float renderY;
-    private int cachedModulesHash;
-    private int cachedModulesCount;
     private float cachedTextScale = -1f;
     private int cachedScreenWidth = -1;
+    private int cachedScreenHeight = -1;
+    private long cachedFontGeneration = -1L;
+    private TextRenderer cachedRenderer;
+    private ClientLevel lastLevel;
+    private boolean lastPreview;
+    private long lastFrame = -1L;
+    private long waveElapsed;
+    private double wavePhase;
+    private long nextOrder;
+
     public ModuleList() {
         super("module_list", "ModuleList", "hud.draggable.module_list.description", false);
     }
@@ -172,18 +189,30 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
                              int screenW,
                              int screenH) {
         boolean editorPreview = DraggableHudElementRegistry.isForceVisible();
-        if (!isEnabled() || mc == null || (mc.player == null && !editorPreview)) {
-            rows.clear();
-            width = 0f;
-            height = 0f;
+        if ((!isEnabled() && !editorPreview) || mc == null || (mc.player == null && !editorPreview)) {
+            resetRows();
             return;
         }
 
+        long now = Util.getMillis();
+        boolean resumed = lastFrame < 0L || now - lastFrame > 500L
+                || now < lastFrame || lastLevel != mc.level || lastPreview != editorPreview;
+        long delta = resumed ? 0L : now - lastFrame;
+        if (resumed) {
+            rows.clear();
+            rowIndex.clear();
+            nextOrder = 0L;
+        }
+        lastFrame = now;
+        lastLevel = mc.level;
+        lastPreview = editorPreview;
+        waveElapsed += delta;
+        wavePhase = ModuleListMotion.advanceWave(wavePhase, delta, textGradientSpeed.get());
+
         TextRenderer listRenderer = BuiltinFontCatalog.COMFORTAA_SEMIBOLD.renderer(
                 BuiltinFontCatalog.COMFORTAA.renderer(TextRenderer.get()));
-        if (listRenderer == null) {
-            listRenderer = textRenderer;
-        }
+        if (listRenderer == null) listRenderer = textRenderer;
+        if (listRenderer == null) return;
 
         float baseScale = HudScale.scale(screenW, screenH) * scaleValue.get().floatValue();
         float lineH = BASE_LINE_H * baseScale;
@@ -200,235 +229,306 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
         float fontHeight = Math.max(1.0f, (float) listRenderer.getHeight(false));
         float targetTextHeight = Math.max(4.4f * baseScale, lineH - 4.2f * baseScale);
         float textScale = Math.max(0.2f, targetTextHeight / fontHeight);
+        long fontGeneration = Fonts.generation();
+        boolean metricsChanged = cachedTextScale != textScale || cachedScreenWidth != screenW
+                || cachedScreenHeight != screenH || cachedFontGeneration != fontGeneration
+                || cachedRenderer != listRenderer;
+        cachedTextScale = textScale;
+        cachedScreenWidth = screenW;
+        cachedScreenHeight = screenH;
+        cachedFontGeneration = fontGeneration;
+        cachedRenderer = listRenderer;
 
-        enabledLabels.clear();
-        enabledDetails.clear();
-        int modulesHash = 1;
+        for (Row row : rows) row.active = false;
+        boolean any = false;
         for (Module module : ModuleManager.getModules()) {
-            if (module != null && module.isEnabled() && module.isShownInModuleList()) {
-                String label = module.getDisplayName();
-                String detail = ModuleListInfoResolver.query(module);
-                if (detail != null && detail.isEmpty()) detail = null;
-                enabledLabels.add(label != null ? label : "");
-                enabledDetails.add(detail);
-                modulesHash = 31 * modulesHash + System.identityHashCode(module);
-                modulesHash = 31 * modulesHash + (label != null ? label.hashCode() : 0);
-                modulesHash = 31 * modulesHash + (detail != null ? detail.hashCode() : 0);
-            }
+            if (module == null || !module.isEnabled() || !module.isShownInModuleList()) continue;
+            observe(module, module.getDisplayName(), ModuleListInfoResolver.query(module));
+            any = true;
         }
-
-        // In the main menu there may be no active world modules. Preview a few
-        // registered module names instead of hiding ModuleList or enabling modules.
-        if (enabledLabels.isEmpty() && editorPreview) {
+        if (!any && editorPreview) {
+            int count = 0;
             for (Module module : ModuleManager.getModules()) {
                 if (module == null || !module.isShownInModuleList()) continue;
                 String label = module.getDisplayName();
                 if (label == null || label.isBlank()) continue;
-                enabledLabels.add(label);
-                enabledDetails.add(null);
-                modulesHash = 31 * modulesHash + System.identityHashCode(module);
-                modulesHash = 31 * modulesHash + label.hashCode();
-                if (enabledLabels.size() >= 3) break;
+                observe(module, label, null);
+                if (++count >= 3) break;
             }
-            if (enabledLabels.isEmpty()) {
-                String label = getTitle();
-                enabledLabels.add(label);
-                enabledDetails.add(null);
-                modulesHash = 31 * modulesHash + label.hashCode();
-            }
+            if (count == 0) observe(previewKey, getTitle(), null);
         }
 
-        if (enabledLabels.isEmpty()) {
-            rows.clear();
-            width = 0f;
-            height = 0f;
-            return;
-        }
-
-        boolean layoutChanged = modulesHash != cachedModulesHash
-                || enabledLabels.size() != cachedModulesCount
-                || Math.abs(textScale - cachedTextScale) > 0.0001f
-                || cachedScreenWidth != screenW;
-
-        if (layoutChanged) {
-            rows.clear();
-            listRenderer.begin(textScale, false, false);
-            float openWidth = (float) listRenderer.getWidth("[", false);
-            float closeWidth = (float) listRenderer.getWidth("]", false);
-            for (int i = 0; i < enabledLabels.size(); i++) {
-                String label = enabledLabels.get(i);
-                float labelWidth = (float) listRenderer.getWidth(label, false);
-                String detail = enabledDetails.get(i);
-                float detailWidth = 0f;
-                if (detail != null) {
-                    float detailBudget = Math.max(0f, screenW - labelWidth - detailGap
-                            - openWidth - closeWidth - 2f * bracketInset
-                            - stringPad - rectExtra - 5f * baseScale);
-                    String fitted = fitDetail(listRenderer, detail, detailBudget);
-                    if (fitted.isEmpty()) {
-                        detail = null;
-                    } else {
-                        detail = fitted;
-                        detailWidth = (float) listRenderer.getWidth(detail, false);
+        boolean measuring = false;
+        try {
+            for (Row row : rows) {
+                if (row.active || row.measured) {
+                    if (metricsChanged || !row.measured || !Objects.equals(row.label, row.pendingLabel)
+                            || !Objects.equals(row.rawDetail, row.pendingDetail)) {
+                        if (!measuring) {
+                            listRenderer.begin(textScale, false, false);
+                            measuring = true;
+                        }
+                        measure(row, listRenderer, screenW, baseScale, detailGap, bracketInset, stringPad, rectExtra);
+                        if (!row.measured || metricsChanged) row.widthMotion.snap(row.naturalWidth, now);
+                        else row.widthMotion.retarget(row.naturalWidth, now, ModuleListMotion.WIDTH_MS);
+                        row.measured = true;
                     }
                 }
-                Row row = new Row(label, detail);
-                row.labelWidth = labelWidth;
-                if (detail != null) {
-                    row.detailWidth = detailWidth;
-                    row.detailStart = labelWidth + detailGap + openWidth + bracketInset;
-                    row.closeBracketStart = row.detailStart + detailWidth + bracketInset;
-                    row.textWidth = row.closeBracketStart + closeWidth;
+                if (resumed || editorPreview && !row.initialized) {
+                    row.reveal.snap(row.active ? 1f : 0f, now);
                 } else {
-                    row.textWidth = labelWidth;
+                    row.reveal.retarget(row.active ? 1f : 0f, now,
+                            row.active ? ModuleListMotion.ENTER_MS : ModuleListMotion.EXIT_MS);
                 }
-                rows.add(row);
+                row.initialized = true;
+                row.progress = row.reveal.sample(now);
+                row.w = Math.min(screenW, row.widthMotion.sample(now) * (0.82f + 0.18f * row.progress));
+                row.h = lineH * row.progress;
             }
-            listRenderer.end();
-            rows.sort(Comparator.comparingDouble((Row row) -> row.textWidth).reversed());
-            cachedModulesHash = modulesHash;
-            cachedModulesCount = enabledLabels.size();
-            cachedTextScale = textScale;
-            cachedScreenWidth = screenW;
+        } finally {
+            if (measuring) listRenderer.end();
         }
-
-        float maxWidth = 0f;
+        rows.removeIf(row -> {
+            if (row.active || row.progress > 0f) return false;
+            rowIndex.remove(row.key);
+            return true;
+        });
+        if (rows.isEmpty()) {
+            width = height = 0f;
+            return;
+        }
+        float previousPacked = 0f;
         for (Row row : rows) {
-            maxWidth = Math.max(maxWidth, row.textWidth + stringPad + rectExtra);
+            row.previousPacked = previousPacked;
+            previousPacked += row.h;
         }
+        rows.sort(Comparator.comparingDouble((Row row) -> row.naturalWidth).reversed()
+                .thenComparingLong(row -> row.order));
 
-        // Changing live detail must not move the right edge of a right-docked list.
-        if (x > screenW * 0.5f && width > 0f && Math.abs(width - maxWidth) > 0.001f) {
-            x += width - maxWidth;
+        boolean reverse = getAnchorX() == HudAnchorX.RIGHT
+                || getAnchorX() == HudAnchorX.FREE && x + width * 0.5f > screenW * 0.5f;
+        boolean bottom = getAnchorY() == HudAnchorY.BOTTOM;
+        float packed = 0f;
+        float maxWidth = 0f;
+        float listHeight = 0f;
+        for (Row row : rows) {
+            if (!row.positioned || metricsChanged || resumed) row.reorder.snap(0f, now);
+            else ModuleListMotion.reorder(row.reorder, row.previousPacked, packed, now);
+            row.offset = Math.max(0f, packed + row.reorder.sample(now));
+            row.positioned = true;
+            if (row.progress > 0f) {
+                maxWidth = Math.max(maxWidth, row.w);
+                listHeight = Math.max(listHeight, row.offset + row.h);
+            }
+            packed += row.h;
         }
-        float maxX = Math.max(0f, screenW - maxWidth);
-        if (x > maxX) x = maxX;
-        if (x < 0f) x = 0f;
-
-        boolean reverse = x > (screenW * 0.5f);
-        float reversedX = x;
-        float drawBaseX = reverse ? (reversedX + maxWidth) : x;
-        float listHeight = rows.size() * lineH;
-
-        renderX = reverse ? (drawBaseX - maxWidth) : drawBaseX;
-        renderY = y;
+        if (maxWidth <= 0f || listHeight <= 0f) {
+            width = height = 0f;
+            return;
+        }
+        // Registry resolves anchors using the previous frame's bounds.
+        if (getParentId() == null || getParentSide() == WidgetAnchorSide.NONE) {
+            if (getAnchorX() == HudAnchorX.RIGHT) x += width - maxWidth;
+            else if (getAnchorX() == HudAnchorX.CENTER) x += (width - maxWidth) * 0.5f;
+            if (bottom) y += height - listHeight;
+            else if (getAnchorY() == HudAnchorY.CENTER) y += (height - listHeight) * 0.5f;
+        } else {
+            if (getParentSide() == WidgetAnchorSide.LEFT) x += width - maxWidth;
+            if (getParentSide() == WidgetAnchorSide.TOP) y += height - listHeight;
+        }
+        renderX = Math.max(0f, Math.min(x, screenW - maxWidth));
+        renderY = Math.max(0f, Math.min(y, screenH - listHeight));
+        x = renderX;
+        y = renderY;
         width = maxWidth;
         height = listHeight;
+        float drawBaseX = reverse ? renderX + width : renderX;
 
-        int bgTop = resolveBgTop();
-        int bgBottom = resolveBgBottom();
-        int textTop = resolveTextTop();
-        int textBottom = resolveTextBottom();
+        Themes.Theme currentTheme = theme();
+        ModuleListMotion.Palette palette = new ModuleListMotion.Palette(currentTheme.windowBg(),
+                currentTheme.windowHeader(), currentTheme.accent(), currentTheme.accentSoft());
+        boolean themeMode = isThemeMode();
         boolean blur = isBlurEffect();
         boolean shimmer = textEffect.get() == TextEffect.SHIMMER;
-        float time = (float) (Util.getMillis() / 1000.0);
+        boolean topRainbow = !themeMode && textTopColor.isRainbow();
+        boolean bottomRainbow = !themeMode && textBottomColor.isRainbow();
+        AnimatedRenderColors.Mode gradientMode = textGradientMode.get();
+        int gradientSpeed = hasAnimatedTextGradient() ? textGradientSpeed.get() : Math.max(1, textEffectSpeed.get());
+        float time = waveElapsed / 1000f;
         float blurQuality = hud != null ? hud.getBlurRadius() : 12.0f;
+        for (int i = 0; i < rows.size(); i++) {
+            Row row = rows.get(i);
+            row.x = reverse ? drawBaseX - row.w : drawBaseX;
+            row.y = renderY + (bottom ? height - row.offset - row.h : row.offset);
+            row.palette = row.colors.update(palette, now, bottom ? rows.size() - i - 1 : i);
+            float wave = ModuleListMotion.wave(row.y + row.h * 0.5f - renderY, baseScale, wavePhase);
+            row.waveSecondary = ModuleListMotion.secondary(row.palette.accent(), row.palette.soft());
+            row.accent = HudRenderUtil.mixColor(row.palette.accent(), row.waveSecondary, wave);
+            int bgTop = themeMode ? HudRenderUtil.setAlpha(HudRenderUtil.mixColor(row.palette.background(), 0xFF000000, 0.38f), bgAlpha.get()) : bgTopColor.getArgb();
+            int bgBottom = themeMode ? HudRenderUtil.setAlpha(HudRenderUtil.mixColor(row.palette.header(), 0xFF000000, 0.48f), bgAlpha.get()) : bgBottomColor.getArgb();
+            float tint = 0.03f + 0.07f * wave;
+            row.fillTop = themeMode ? HudRenderUtil.mixRgb(bgTop, row.accent, tint) : bgTop;
+            row.fillBottom = themeMode ? HudRenderUtil.mixRgb(bgBottom, row.accent, tint) : bgBottom;
+            row.gradientTop = themeMode ? HudRenderUtil.mixColor(row.palette.soft(), row.palette.accent(), 0.18f)
+                    : resolveCustomGradient(textTopColor);
+            row.gradientBottom = themeMode ? row.palette.accent() : resolveCustomGradient(textBottomColor);
+        }
+
         boolean autoBatch = !CombatantRenderSystem.ui().batcher().isActive();
         if (autoBatch) renderer.beginLayer();
         try {
-            for (int i = 0; i < rows.size(); i++) {
-                Row row = rows.get(i);
-                float offsetY = y + i * lineH;
-                float stringWidth = row.textWidth + stringPad;
-                float rowX = reverse ? (drawBaseX - stringWidth) : drawBaseX;
-                float rowW = stringWidth + rectExtra;
-
-                row.x = rowX;
-                row.y = offsetY;
-                row.w = rowW;
-                row.fillTop = rowFill(bgTop, i, rows.size());
-                row.fillBottom = rowFill(bgBottom, i, rows.size());
-            }
-
             if (blur) {
                 renderer.submit(UiBlurComponent.blurComposite(composite -> {
-                    for (int i = 0; i < rows.size(); i++) {
-                        Row row = rows.get(i);
+                    for (Row row : rows) {
+                        if (!row.drawable()) continue;
                         int tint = HudRenderUtil.mixColor(row.fillTop, row.fillBottom, 0.5f) & 0x00FFFFFF;
-                        composite.roundedRect(row.x, row.y, row.w, lineH, radius, blurQuality, 1.0f,
-                                blurAlpha.get() / 255f, tint);
+                        composite.roundedRect(row.x, row.y, row.w, row.h, Math.min(radius, Math.min(row.w, row.h) * 0.5f),
+                                blurQuality, 1.0f, blurAlpha.get() / 255f * row.progress, tint);
                     }
                 }));
             }
-
-            for (int i = 0; i < rows.size(); i++) {
-                Row row = rows.get(i);
-                int drawTop = blur ? HudRenderUtil.scaleAlpha(row.fillTop, 0.42f) : row.fillTop;
-                int drawBottom = blur ? HudRenderUtil.scaleAlpha(row.fillBottom, 0.42f) : row.fillBottom;
-                if (!HudMaterialChoice.draw(renderer, surfaceMaterial.get(), row.x, row.y,
-                        row.w, lineH, radius, drawTop, drawBottom)) {
-                    renderer.submit(UiBoxComponent.roundedRectGradientQuad(row.x, row.y, row.w, lineH, radius, softness,
-                            drawTop, drawTop, drawBottom, drawBottom));
+            double oldOpacity = renderer.colorOpacity();
+            try {
+                for (Row row : rows) {
+                    if (!row.drawable()) continue;
+                    renderer.colorOpacity(oldOpacity * row.progress);
+                    int drawTop = blur ? HudRenderUtil.scaleAlpha(row.fillTop, 0.42f) : row.fillTop;
+                    int drawBottom = blur ? HudRenderUtil.scaleAlpha(row.fillBottom, 0.42f) : row.fillBottom;
+                    float rowRadius = Math.min(radius, Math.min(row.w, row.h) * 0.5f);
+                    if (!HudMaterialChoice.draw(renderer, surfaceMaterial.get(), row.x, row.y,
+                            row.w, row.h, rowRadius, drawTop, drawBottom,
+                            themeMode || gradientMode == AnimatedRenderColors.Mode.THEME ? row.accent : row.palette.accent())) {
+                        renderer.submit(UiBoxComponent.roundedRectGradientQuad(row.x, row.y, row.w, row.h,
+                                rowRadius, softness, drawTop, drawTop, drawBottom, drawBottom));
+                    }
+                    HudMaterialChoice.drawDefaultClimate(renderer, surfaceMaterial.get(), row.x, row.y,
+                            row.w, row.h, rowRadius);
                 }
-                HudMaterialChoice.drawDefaultClimate(renderer, surfaceMaterial.get(),
-                        row.x, row.y, row.w, lineH, radius);
+            } finally {
+                renderer.colorOpacity(oldOpacity);
             }
         } finally {
             if (autoBatch) renderer.endLayer();
         }
 
-        int gradientTop = resolveTextGradientTop();
-        int gradientBottom = resolveTextGradientBottom();
-        int infoTop = isCustomInfoColors()
-                ? infoTopColor.getArgb()
-                : HudRenderUtil.mixColor(gradientTop, 0xFFE1E8F0, 0.73f);
-        int infoBottom = isCustomInfoColors()
-                ? infoBottomColor.getArgb()
-                : HudRenderUtil.mixColor(gradientBottom, 0xFFB3C0D0, 0.72f);
-        boolean topRainbow = isCustomMode() && textTopColor.isRainbow();
-        boolean bottomRainbow = isCustomMode() && textBottomColor.isRainbow();
-        AnimatedRenderColors.Mode gradientMode = textGradientMode.get();
-        int gradientSpeed = hasAnimatedTextGradient() ? textGradientSpeed.get() : Math.max(1, textEffectSpeed.get());
-
-        listRenderer.begin(textScale, false, false);
-        float textHeight = (float) listRenderer.getHeight(false);
-        float blockTop = renderY;
-        float blockBottom = renderY + height;
-        for (Row row : rows) {
-            float textX = reverse ? (drawBaseX - (row.textWidth + stringPad) + textOffsetXRev) : (drawBaseX + textOffsetX);
-            float textY = row.y + textOffsetY + (lineH - textHeight - textOffsetY) * 0.08f;
-            listRenderer.renderQuadGradient(row.label, textX, textY, (idx, cp, x0, y0, x1, y1, out) ->
-                    AnimatedRenderColors.moduleListBlockGlyphGradient(
-                            gradientTop,
-                            gradientBottom,
-                            gradientMode,
-                            gradientSpeed,
-                            y0,
-                            y1,
-                            blockTop,
-                            blockBottom,
-                            idx,
-                            time,
-                            topRainbow,
-                            bottomRainbow,
-                            shimmer,
-                            out
-                    ), false);
-
-            if (row.detail != null) {
-                float detailX = textX + row.detailStart;
-                float bracketX = textX + row.labelWidth + detailGap;
-                float closeX = textX + row.closeBracketStart;
-                int bracketColor = HudRenderUtil.mixColor(
-                        HudRenderUtil.mixColor(gradientTop, gradientBottom, 0.5f),
-                        0xFFA5AFBB, 0.78f);
-                listRenderer.render("[", bracketX, textY, new RenderColor(bracketColor), false);
-
-                listRenderer.renderQuadGradient(row.detail, detailX, textY, (idx, cp, x0, y0, x1, y1, out) -> {
-                    out[0] = infoTop;
-                    out[1] = infoBottom;
-                    out[2] = infoBottom;
-                    out[3] = infoTop;
+        float activeTextScale = -1f;
+        try {
+            for (Row row : rows) {
+                if (!row.drawable()) continue;
+                float fit = ModuleListMotion.fit(row.w, row.naturalWidth, row.h, lineH);
+                if (fit < 0.12f) continue;
+                float rowScale = textScale * fit;
+                if (Float.compare(activeTextScale, rowScale) != 0) {
+                    if (activeTextScale >= 0f) listRenderer.end();
+                    activeTextScale = -1f;
+                    listRenderer.begin(rowScale, false, false);
+                    activeTextScale = rowScale;
+                }
+                float textHeight = (float) listRenderer.getHeight(false);
+                float textX = reverse ? row.x + row.w - (row.textWidth + stringPad + rectExtra - textOffsetXRev) * fit
+                        : row.x + textOffsetX * fit;
+                float textY = row.y + textOffsetY * fit + (row.h - textHeight - textOffsetY * fit) * 0.08f;
+                listRenderer.renderQuadGradient(row.label, textX, textY, (idx, cp, x0, y0, x1, y1, out) -> {
+                    if (gradientMode == AnimatedRenderColors.Mode.THEME) {
+                        int top = waveColor(row, (float) y0, baseScale);
+                        int bottomColor = waveColor(row, (float) y1, baseScale);
+                        if (!themeMode) {
+                            AnimatedRenderColors.moduleListBlockGlyphGradient(row.gradientTop, row.gradientBottom,
+                                    AnimatedRenderColors.Mode.STATIC, gradientSpeed, y0, y1, renderY, renderY + height,
+                                    idx, time, topRainbow, bottomRainbow, false, out);
+                            top = HudRenderUtil.mixColor(out[0], top, 0.86f);
+                            bottomColor = HudRenderUtil.mixColor(out[1], bottomColor, 0.86f);
+                        }
+                        if (shimmer) {
+                            AnimatedRenderColors.moduleListBlockGlyphGradient(top, bottomColor,
+                                    AnimatedRenderColors.Mode.STATIC, textEffectSpeed.get(), y0, y1, y0, y1,
+                                    idx, time, false, false, true, out);
+                        } else {
+                            out[0] = out[3] = top;
+                            out[1] = out[2] = bottomColor;
+                        }
+                    } else {
+                        AnimatedRenderColors.moduleListBlockGlyphGradient(row.gradientTop, row.gradientBottom,
+                                gradientMode, gradientSpeed, y0, y1, renderY, renderY + height, idx, time,
+                                topRainbow, bottomRainbow, shimmer, out);
+                    }
+                    for (int i = 0; i < 4; i++) out[i] = HudRenderUtil.scaleAlpha(out[i], row.progress);
                 }, false);
-                listRenderer.render("]", closeX, textY, new RenderColor(bracketColor), false);
+
+                if (row.detail != null) {
+                    int infoBaseTop = gradientMode == AnimatedRenderColors.Mode.THEME ? row.accent : row.gradientTop;
+                    int infoBaseBottom = gradientMode == AnimatedRenderColors.Mode.THEME ? row.accent : row.gradientBottom;
+                    int infoTop = isCustomInfoColors() ? infoTopColor.getArgb()
+                            : HudRenderUtil.mixColor(infoBaseTop, 0xFFE1E8F0, 0.73f);
+                    int infoBottom = isCustomInfoColors() ? infoBottomColor.getArgb()
+                            : HudRenderUtil.mixColor(infoBaseBottom, 0xFFB3C0D0, 0.72f);
+                    int bracket = HudRenderUtil.scaleAlpha(HudRenderUtil.mixColor(
+                            HudRenderUtil.mixColor(infoBaseTop, infoBaseBottom, 0.5f), 0xFFA5AFBB, 0.78f), row.progress);
+                    listRenderer.render("[", textX + (row.labelWidth + detailGap) * fit, textY, new RenderColor(bracket), false);
+                    listRenderer.renderQuadGradient(row.detail, textX + row.detailStart * fit, textY,
+                            (idx, cp, x0, y0, x1, y1, out) -> {
+                                out[0] = out[3] = HudRenderUtil.scaleAlpha(infoTop, row.progress);
+                                out[1] = out[2] = HudRenderUtil.scaleAlpha(infoBottom, row.progress);
+                            }, false);
+                    listRenderer.render("]", textX + row.closeBracketStart * fit, textY, new RenderColor(bracket), false);
+                }
+            }
+        } finally {
+            if (activeTextScale >= 0f) listRenderer.end();
+        }
+    }
+
+    private int waveColor(Row row, float y, float baseScale) {
+        return HudRenderUtil.mixColor(row.palette.accent(), row.waveSecondary,
+                ModuleListMotion.wave(y - renderY, baseScale, wavePhase));
+    }
+
+    private void resetRows() {
+        rows.clear();
+        rowIndex.clear();
+        lastFrame = -1L;
+        nextOrder = 0L;
+        width = height = 0f;
+    }
+
+    private void observe(Object key, String label, String detail) {
+        Row row = rowIndex.get(key);
+        if (row == null) {
+            row = new Row(key, nextOrder++);
+            rowIndex.put(key, row);
+            rows.add(row);
+        }
+        row.active = true;
+        row.pendingLabel = label == null ? "" : label;
+        row.pendingDetail = detail == null || detail.isEmpty() ? null : detail;
+    }
+
+    private static void measure(Row row, TextRenderer renderer, int screenW, float baseScale,
+                                float detailGap, float bracketInset, float stringPad, float rectExtra) {
+        row.label = row.pendingLabel;
+        row.rawDetail = row.pendingDetail;
+        row.detail = row.rawDetail;
+        row.labelWidth = (float) renderer.getWidth(row.label, false);
+        row.textWidth = row.labelWidth;
+        if (row.detail != null) {
+            float open = (float) renderer.getWidth("[", false);
+            float close = (float) renderer.getWidth("]", false);
+            float budget = Math.max(0f, screenW - row.labelWidth - detailGap - open - close
+                    - 2f * bracketInset - stringPad - rectExtra - 5f * baseScale);
+            row.detail = fitDetail(renderer, row.detail, budget);
+            if (row.detail.isEmpty()) row.detail = null;
+            else {
+                row.detailStart = row.labelWidth + detailGap + open + bracketInset;
+                row.closeBracketStart = row.detailStart + (float) renderer.getWidth(row.detail, false) + bracketInset;
+                row.textWidth = row.closeBracketStart + close;
             }
         }
-        listRenderer.end();
+        row.naturalWidth = row.textWidth + stringPad + rectExtra;
     }
 
     @Override
     public boolean contains(float mx, float my) {
-        return mx >= renderX && mx <= renderX + width
+        return width > 0f && height > 0f && mx >= renderX && mx <= renderX + width
                 && my >= renderY && my <= renderY + height;
     }
 
@@ -453,48 +553,8 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
         return detail.substring(0, detail.offsetByCodePoints(0, low)) + ellipsis;
     }
 
-    private int resolveBgTop() {
-        if (isThemeMode()) {
-            int base = HudRenderUtil.mixColor(theme().windowBg(), 0xFF000000, 0.38f);
-            return HudRenderUtil.setAlpha(base, bgAlpha.get());
-        }
-        return bgTopColor.getArgb();
-    }
-
-    private int resolveBgBottom() {
-        if (isThemeMode()) {
-            int base = HudRenderUtil.mixColor(theme().windowHeader(), 0xFF000000, 0.48f);
-            return HudRenderUtil.setAlpha(base, bgAlpha.get());
-        }
-        return bgBottomColor.getArgb();
-    }
-
-    private int resolveTextTop() {
-        if (isThemeMode()) {
-            return HudRenderUtil.mixColor(theme().accentSoft(), theme().accent(), 0.18f);
-        }
-        return textTopColor.getArgb();
-    }
-
-    private int resolveTextBottom() {
-        if (isThemeMode()) {
-            return theme().accent();
-        }
-        return textBottomColor.getArgb();
-    }
-
-    private int resolveTextGradientTop() {
-        if (isThemeMode()) {
-            return resolveTextTop();
-        }
-        return textTopColor.isRainbow() ? parseRgbFallback(textTopColor.rainbowFallbackHex()) : textTopColor.getArgb();
-    }
-
-    private int resolveTextGradientBottom() {
-        if (isThemeMode()) {
-            return resolveTextBottom();
-        }
-        return textBottomColor.isRainbow() ? parseRgbFallback(textBottomColor.rainbowFallbackHex()) : textBottomColor.getArgb();
+    private int resolveCustomGradient(RGBColorValue color) {
+        return color.isRainbow() ? parseRgbFallback(color.rainbowFallbackHex()) : color.getArgb();
     }
 
     private int parseRgbFallback(String hex) {
@@ -509,16 +569,6 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
         } catch (NumberFormatException ignored) {
             return 0xFFFFFFFF;
         }
-    }
-
-    private int rowFill(int argb, int index, int total) {
-        if (!isThemeMode() || total <= 1) {
-            return argb;
-        }
-        float progress = (float) index / (float) (total - 1);
-        int alpha = (argb >>> 24) & 0xFF;
-        int rgb = HudRenderUtil.mixColor(argb, resolveTextBottom(), 0.03f + 0.07f * progress);
-        return (rgb & 0x00FFFFFF) | (alpha << 24);
     }
 
     private boolean isThemeMode() {
@@ -607,22 +657,48 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
     }
 
     private static final class Row {
-        private final String label;
-        private final String detail;
+        private final Object key;
+        private final long order;
+        private final ModuleListMotion.Value reveal = new ModuleListMotion.Value();
+        private final ModuleListMotion.Value widthMotion = new ModuleListMotion.Value();
+        private final ModuleListMotion.Value reorder = new ModuleListMotion.Value();
+        private final ModuleListMotion.PaletteTransition colors = new ModuleListMotion.PaletteTransition();
+        private String pendingLabel;
+        private String pendingDetail;
+        private String label;
+        private String rawDetail;
+        private String detail;
+        private boolean active;
+        private boolean measured;
+        private boolean initialized;
+        private boolean positioned;
         private float labelWidth;
-        private float detailWidth;
         private float detailStart;
         private float closeBracketStart;
         private float textWidth;
+        private float naturalWidth;
+        private float progress;
+        private float offset;
+        private float previousPacked;
         private float x;
         private float y;
         private float w;
+        private float h;
         private int fillTop;
         private int fillBottom;
+        private int gradientTop;
+        private int gradientBottom;
+        private int accent;
+        private int waveSecondary;
+        private ModuleListMotion.Palette palette;
 
-        private Row(String label, String detail) {
-            this.label = label;
-            this.detail = detail;
+        private Row(Object key, long order) {
+            this.key = key;
+            this.order = order;
+        }
+
+        private boolean drawable() {
+            return progress > 0.004f && w > 0.01f && h > 0.01f;
         }
     }
 }

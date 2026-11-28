@@ -449,11 +449,11 @@ export type UiTextNode = Omit<UiNode, "align"> & {
   textOverflow?: UiInlineStyle["textOverflow"];
   /** Enables clipping mode for scrolling/fading text behavior. */
   marquee?: boolean;
-  /** Color of the compact phosphor bloom rendered behind the sharp glyphs. */
+  /** Glow color (ARGB or color string), independent of the foreground glyph color. */
   textGlowColor?: string | number;
-  /** Bloom spread in logical pixels; intended range is 1.5 to 2.5. */
+  /** Glow radius in logical UI units, clamped to 0..4 before render scaling. */
   textGlowWidth?: number;
-  /** Bloom strength in the 0..1 range. */
+  /** Glow strength in the 0..1 range. */
   textGlowStrength?: number;
 };
 
@@ -551,6 +551,7 @@ export type UiShapeNode = UiNode & {
     | "rounded-soft-shadow"
     | "rounded-shadow"
     | "rounded-glow"
+    | "squircle-glow"
     | "radial-glow-masked"
     | "rounded-rect-gradient"
     | "rounded-corners"
@@ -664,11 +665,24 @@ export type UiShapeNode = UiNode & {
   fill?: string | number;
   stroke?: string | number;
   strokeWidth?: number;
+  /** For exterior glow, additional source-edge feather width in logical pixels. */
   softness?: number;
+  /** For rounded-shadow, maximum downward reach in logical pixels. */
   spread?: number;
+  /** Legacy exterior halo reach, in logical pixels. Overridden by haloRadius. */
   glow?: number;
+  /** Superellipse exponent for squircle-glow. Defaults to 4. */
+  exponent?: number;
+  /** Exterior glow core width in logical pixels; defaults to zero. */
+  coreWidth?: number;
+  /** Exterior halo reach beyond the core, in logical pixels. */
+  haloRadius?: number;
+  /** Exterior glow alpha multiplier in [0, 1]. */
+  glowIntensity?: number;
+  glowFalloff?: "linear" | "smooth" | "gaussian" | "exponential" | "core-halo";
   glowRadius?: number;
   blur?: number;
+  /** Deep-interior soft-shadow coverage multiplier in [0, 1]. */
   innerAlpha?: number;
   /** Smooth-min radius used by IslandBlob and smooth-box-union. */
   smoothing?: number;

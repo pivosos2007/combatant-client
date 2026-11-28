@@ -9,6 +9,7 @@ package combatant.client.render.engine.pipeline;
 
 /** Explicit uniform/transform cost contract for a render pipeline. */
 public enum RenderPipelineContract {
+    LOCAL(false, false),
     EXTENDED(true, false),
     UI_FAST(false, true),
     UI_WARPED(false, true),

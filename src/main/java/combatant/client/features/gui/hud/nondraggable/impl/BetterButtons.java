@@ -15,6 +15,7 @@ import combatant.client.config.values.RGBAColorValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.inventory.VanillaContainerMotion;
 import combatant.client.features.gui.preview.api.HudPreviewCanvas;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.theme.Themes;
@@ -86,8 +87,9 @@ public final class BetterButtons extends AbstractHudElement {
     private static final Map<AbstractWidget, Long> LAST_TICK = new WeakHashMap<>();
     private static final Map<AbstractWidget, Float> MOUSE_X = new WeakHashMap<>();
     private static final Map<AbstractWidget, Float> MOUSE_Y = new WeakHashMap<>();
-    private static final List<RenderCall> QUEUE = new ArrayList<>();
+    private static final List<QueuedCall> QUEUE = new ArrayList<>();
     private static final Deque<ScissorRect> SCISSOR_STACK = new ArrayDeque<>();
+    private static int deferredOffsetY;
     private static GuiGraphicsExtractor LAST_CTX;
     private static Screen LAST_SCREEN;
     private final EnumValue<Style> style =
@@ -186,15 +188,27 @@ public final class BetterButtons extends AbstractHudElement {
             QUEUE.clear();
             return;
         }
-        for (RenderCall call : QUEUE) {
-            ScissorRect scissor = extractScissor(call);
-            boolean pushed = pushScissor(scissor);
-            call.render(ctx);
-            if (pushed) {
-                popScissor();
+        try {
+            for (QueuedCall queued : QUEUE) {
+                int previousOffset = deferredOffsetY;
+                deferredOffsetY = queued.offsetY();
+                ScissorRect scissor = extractScissor(queued.call());
+                if (scissor != null && deferredOffsetY != 0) {
+                    scissor = new ScissorRect(scissor.x1(), scissor.y1() + deferredOffsetY,
+                            scissor.x2(), scissor.y2() + deferredOffsetY);
+                }
+                boolean pushed = false;
+                try {
+                    pushed = pushScissor(scissor);
+                    queued.call().render(ctx);
+                } finally {
+                    deferredOffsetY = previousOffset;
+                    if (pushed) popScissor();
+                }
             }
+        } finally {
+            QUEUE.clear();
         }
-        QUEUE.clear();
     }
 
     private static ScissorRect extractScissor(RenderCall call) {
@@ -219,19 +233,27 @@ public final class BetterButtons extends AbstractHudElement {
         return !QUEUE.isEmpty();
     }
 
+    private static float renderY(AbstractWidget widget) {
+        return widget.getY() + deferredOffsetY;
+    }
+
+    private static void enqueue(RenderCall call) {
+        QUEUE.add(new QueuedCall(call, VanillaContainerMotion.extractionOffset()));
+    }
+
     public static void enqueueButton(AbstractWidget widget,
                                      Component text,
                                      float hover,
                                      boolean enabled,
                                      boolean focused) {
-        QUEUE.add(new ButtonCall(widget, text, hover, enabled, focused, currentScissor()));
+        enqueue(new ButtonCall(widget, text, hover, enabled, focused, currentScissor()));
     }
 
     public static void enqueueSlider(AbstractWidget widget,
                                      float value,
                                      boolean dragging,
                                      float hover) {
-        QUEUE.add(new SliderCall(widget, value, dragging, hover, currentScissor()));
+        enqueue(new SliderCall(widget, value, dragging, hover, currentScissor()));
     }
 
     public static void enqueueTextIconButton(SpriteIconButton widget,
@@ -239,7 +261,7 @@ public final class BetterButtons extends AbstractHudElement {
                                              float hover,
                                              boolean enabled,
                                              boolean focused) {
-        QUEUE.add(new TextIconCall(widget, iconOnly, hover, enabled, focused, currentScissor()));
+        enqueue(new TextIconCall(widget, iconOnly, hover, enabled, focused, currentScissor()));
     }
 
     public static void enqueueCyclingButton(CycleButton<?> widget,
@@ -248,7 +270,7 @@ public final class BetterButtons extends AbstractHudElement {
                                             float hover,
                                             boolean enabled,
                                             boolean focused) {
-        QUEUE.add(new CyclingCall(widget, icon, showLabel, hover, enabled, focused, currentScissor()));
+        enqueue(new CyclingCall(widget, icon, showLabel, hover, enabled, focused, currentScissor()));
     }
 
     public static float updateHover(AbstractWidget widget, boolean hovered) {
@@ -354,7 +376,7 @@ public final class BetterButtons extends AbstractHudElement {
         if (ctx == null || widget == null) return;
 
         float x = widget.getX();
-        float y = widget.getY();
+        float y = renderY(widget);
         float w = widget.getWidth();
         float h = widget.getHeight();
         float alpha = widget.getAlpha();
@@ -369,7 +391,7 @@ public final class BetterButtons extends AbstractHudElement {
         float wb = w * scale;
         float hb = h * scale;
         float mx = MOUSE_X.getOrDefault(widget, x + w * 0.5f) * scale;
-        float my = MOUSE_Y.getOrDefault(widget, y + h * 0.5f) * scale;
+        float my = (MOUSE_Y.getOrDefault(widget, widget.getY() + h * 0.5f) + deferredOffsetY) * scale;
         float now = Util.getMillis() * 0.001f;
 
         if (manageProjection) ViewportContext.beginUnscaled(null);
@@ -489,7 +511,7 @@ public final class BetterButtons extends AbstractHudElement {
         if (ctx == null || widget == null) return;
 
         float x = widget.getX();
-        float y = widget.getY();
+        float y = renderY(widget);
         float w = widget.getWidth();
         float h = widget.getHeight();
         float scale = ViewportContext.getScaleFactor();
@@ -505,7 +527,7 @@ public final class BetterButtons extends AbstractHudElement {
         float wb = w * scale;
         float hb = h * scale;
         float mx = MOUSE_X.getOrDefault(widget, x + w * 0.5f) * scale;
-        float my = MOUSE_Y.getOrDefault(widget, y + h * 0.5f) * scale;
+        float my = (MOUSE_Y.getOrDefault(widget, widget.getY() + h * 0.5f) + deferredOffsetY) * scale;
 
         ViewportContext.beginUnscaled(null);
         try (RenderWarpStack.Scope ignored = pushParallaxWarp(parallax, xb, yb, wb, hb)) {
@@ -552,18 +574,18 @@ public final class BetterButtons extends AbstractHudElement {
         float iconX = iconOnly
                 ? widget.getX() + (widget.getWidth() - texW) * 0.5f
                 : widget.getX() + widget.getWidth() - texW - 2.0f;
-        float iconY = widget.getY() + (widget.getHeight() - texH) * 0.5f;
+        float iconY = renderY(widget) + (widget.getHeight() - texH) * 0.5f;
         boolean hoverState = widget.isActive() && (widget.isHoveredOrFocused() || focused || hover > 0.001f);
         Identifier spriteId = accessor.combatant$getTexture().get(widget.isActive(), hoverState);
         ButtonParallax parallax = computeParallax(widget, hover);
         drawGuiSpriteWarped(spriteId, iconX, iconY, texW, texH, widget.getAlpha(), parallax,
-                widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight());
+                widget.getX(), renderY(widget), widget.getWidth(), widget.getHeight());
 
         if (!iconOnly) {
             float left = widget.getX() + 2f;
             float right = widget.getX() + widget.getWidth() - texW - 4f;
-            try (RenderWarpStack.Scope ignored = pushParallaxWarp(parallax, widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight())) {
-                renderLeftAlignedText(widget.getMessage(), left, widget.getY(), right, widget.getY() + widget.getHeight(),
+            try (RenderWarpStack.Scope ignored = pushParallaxWarp(parallax, widget.getX(), renderY(widget), widget.getWidth(), widget.getHeight())) {
+                renderLeftAlignedText(widget.getMessage(), left, renderY(widget), right, renderY(widget) + widget.getHeight(),
                         widget.getAlpha(), enabled, hover, false);
             }
         }
@@ -583,14 +605,14 @@ public final class BetterButtons extends AbstractHudElement {
         if (icon != null) {
             float size = Math.min(widget.getWidth(), widget.getHeight()) - 6.0f;
             float ix = widget.getX() + (widget.getWidth() - size) * 0.5f;
-            float iy = widget.getY() + (widget.getHeight() - size) * 0.5f;
+            float iy = renderY(widget) + (widget.getHeight() - size) * 0.5f;
             drawGuiSpriteWarped(icon, ix, iy, size, size, widget.getAlpha(), parallax,
-                    widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight());
+                    widget.getX(), renderY(widget), widget.getWidth(), widget.getHeight());
         }
 
         if (showLabel) {
-            try (RenderWarpStack.Scope ignored = pushParallaxWarp(parallax, widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight())) {
-                renderCenteredText(widget.getMessage(), widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight(),
+            try (RenderWarpStack.Scope ignored = pushParallaxWarp(parallax, widget.getX(), renderY(widget), widget.getWidth(), widget.getHeight())) {
+                renderCenteredText(widget.getMessage(), widget.getX(), renderY(widget), widget.getWidth(), widget.getHeight(),
                         widget.getAlpha(), enabled, hover, false);
             }
         }
@@ -897,6 +919,8 @@ public final class BetterButtons extends AbstractHudElement {
             return id;
         }
     }
+
+    private record QueuedCall(RenderCall call, int offsetY) { }
 
     private interface RenderCall {
         void render(GuiGraphicsExtractor ctx);

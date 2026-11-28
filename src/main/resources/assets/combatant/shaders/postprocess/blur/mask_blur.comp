@@ -6,63 +6,20 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+#include <combatant:shaders/include/shared/mask_blur.glsl>
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
-
 layout(binding = 0) uniform sampler2D u_Texture;
-layout(binding = 1) uniform sampler2D u_Mask;
-layout(binding = 2, rgba8) writeonly uniform image2D u_Output;
+layout(binding = 2, rgba16f) writeonly uniform image2D u_Output;
 
 layout(std430, binding = 3) readonly buffer MaskBlurParams {
-    vec4 u_TexelRadius; // xy = texel size, z = visual radius, w = reserved sigma
-    vec4 u_Direction;   // xy = direction, z = reject original mask
+    vec4 u_TexelRadius; // xy = inverse destination extent, z = radius in destination texels
+    vec4 u_Direction;   // xy = axis, z = stage
 };
-
-/*
- * Five bilinear samples approximate a nine-tap Gaussian kernel. The previous implementation
- * evaluated exp() in a radius-sized loop for every output pixel, so a large ESP glow scaled
- * linearly up to 127 taps per pixel. This kernel has constant cost independent of radius.
- */
-const float CENTER_WEIGHT = 0.2270270270;
-const float INNER_WEIGHT = 0.3162162162;
-const float OUTER_WEIGHT = 0.0702702703;
-const float INNER_OFFSET = 1.3846153846;
-const float OUTER_OFFSET = 3.2307692308;
-
-vec4 samplePremultiplied(vec2 uv) {
-    vec4 value = texture(u_Texture, clamp(uv, vec2(0.0), vec2(1.0)));
-    value.rgb *= value.a;
-    return value;
-}
 
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     ivec2 outputSize = imageSize(u_Output);
     if (any(greaterThanEqual(pixel, outputSize))) return;
-
-    vec2 uv = (vec2(pixel) + vec2(0.5)) / vec2(outputSize);
-    if (u_Direction.z > 0.5 && texture(u_Mask, uv).a > 0.0) {
-        imageStore(u_Output, pixel, vec4(0.0));
-        return;
-    }
-
-    float radius = clamp(u_TexelRadius.z, 0.0, 63.0);
-    if (radius <= 0.01) {
-        vec4 value = texture(u_Texture, uv);
-        imageStore(u_Output, pixel, value);
-        return;
-    }
-
-    // Scale the fixed kernel so its outer sample lands near the requested visual radius.
-    float kernelScale = max(radius / 3.2307692308, 0.25);
-    vec2 stepUv = u_TexelRadius.xy * u_Direction.xy * kernelScale;
-
-    vec4 accum = samplePremultiplied(uv) * CENTER_WEIGHT;
-    accum += (samplePremultiplied(uv - stepUv * INNER_OFFSET)
-            + samplePremultiplied(uv + stepUv * INNER_OFFSET)) * INNER_WEIGHT;
-    accum += (samplePremultiplied(uv - stepUv * OUTER_OFFSET)
-            + samplePremultiplied(uv + stepUv * OUTER_OFFSET)) * OUTER_WEIGHT;
-
-    vec3 rgb = accum.a > 0.0001 ? accum.rgb / accum.a : vec3(0.0);
-    imageStore(u_Output, pixel, vec4(rgb, accum.a));
+    imageStore(u_Output, pixel, maskBlurPass(u_Texture, pixel, outputSize, u_TexelRadius, u_Direction));
 }

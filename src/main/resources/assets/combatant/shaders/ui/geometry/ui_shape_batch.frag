@@ -190,33 +190,46 @@ vec3 arcHistoryColor(vec3 base, vec2 frag, vec2 center) {
 }
 
 
-float bottomShadowCoverage(vec2 frag, vec2 center, vec2 halfSize) {
+float bottomShadowCoverage(vec2 p, vec2 halfSize, vec2 logicalScale) {
     float radius = min(max(v_Params.y, 0.0), min(halfSize.x, halfSize.y));
-    float spread = max(v_Params.w, 0.0001);
-    vec2 p = frag - center;
+    float softness = max(v_Params.z, 0.0);
+    float spread = max(v_Params.w, 0.0);
+    if (spread <= 0.0) return 0.0;
+
+    // The vertically swept silhouette minus the source silhouette is the bottom-only support.
     float dBase = roundedBoxSdf(p, halfSize, radius);
-    float outside = step(0.0, dBase);
-    float falloff = 1.0 - smoothstep(0.0, max(fwidth(dBase), 0.0001), dBase);
-    float rawDx = abs(p.x) - (halfSize.x - radius);
-    float dx = max(rawDx, 0.0);
-    float arc = sqrt(max(radius * radius - dx * dx, 0.0));
-    float bottomEdge = mix(v_Rect.y + v_Rect.w, v_Rect.y + v_Rect.w - radius + arc, step(0.0, rawDx));
-    float down = frag.y - bottomEdge;
-    float bottomMask = step(0.0, down) * (1.0 - smoothstep(0.0, spread, down));
-    return falloff * outside * bottomMask * step(abs(p.x), halfSize.x);
+    vec2 sweep = vec2(0.0, spread * 0.5);
+    float dSwept = roundedBoxSdf(p - sweep, halfSize + sweep, radius);
+    float aa = analyticAa(dBase, logicalScale);
+    float outside = clamp(coverage(dSwept, analyticAa(dSwept, logicalScale))
+            - coverage(dBase, aa), 0.0, 1.0);
+
+    float dx = max(abs(p.x) - (halfSize.x - radius), 0.0);
+    float bottomEdge = halfSize.y - radius + sqrt(max(radius * radius - dx * dx, 0.0));
+    float down = max(p.y - bottomEdge, 0.0);
+    float tail = 1.0 - smoothstep(0.0, spread, down);
+    float contact = 1.0 - smoothstep(0.0, max(softness, aa), down);
+    return outside * tail * mix(0.5, 1.0, contact);
 }
 
-float softShadowCoverage(vec2 p, vec2 halfSize) {
+float softShadowCoverage(vec2 p, vec2 halfSize, vec2 logicalScale) {
     bool squircle = v_Params.y < 0.0;
     float radius = min(max(v_Params.y, 0.0), min(halfSize.x, halfSize.y));
-    float blur = max(v_Params.z, 0.0001);
+    float blur = max(v_Params.z, 0.0);
     float innerAlpha = clamp(v_Params.w, 0.0, 1.0);
     float d = squircle
-            ? squircleSdf(p, halfSize, -v_Params.y)
+            ? max(squircleSdf(p, halfSize, -v_Params.y), roundedBoxSdf(p, halfSize, 0.0))
             : roundedBoxSdf(p, halfSize, radius);
-    float outside = exp(-pow(max(d, 0.0) / blur, 2.0) * 1.35);
-    float inside = innerAlpha * (1.0 - smoothstep(-blur * 0.55, 0.0, d));
-    return max(inside, outside * (1.0 - inside));
+    float aa = analyticAa(d, logicalScale);
+    float solid = innerAlpha * coverage(d, aa);
+    if (blur <= 0.0) return solid;
+
+    float t = clamp(max(d, 0.0) / max(blur, 0.0001), 0.0, 2.0);
+    float outside = exp(-1.35 * t * t) * (1.0 - smoothstep(1.8, 2.0, t));
+    float innerDepth = max(aa, min(blur * 0.55, min(halfSize.x, halfSize.y)));
+    float inside = mix(innerAlpha, 1.0, smoothstep(-innerDepth, 0.0, d));
+    float profile = d < 0.0 ? inside : outside;
+    return mix(solid, profile, smoothstep(0.0, aa, blur));
 }
 
 void emitShapeColor(vec4 value, vec2 logicalScale) {
@@ -251,11 +264,11 @@ void main() {
         return;
     }
     if (abs(kind - KIND_SHADOW) < 0.25) {
-        emitShapeColor(vec4(v_Color.rgb, v_Color.a * bottomShadowCoverage(frag, center, halfSize)), logicalScale);
+        emitShapeColor(vec4(v_Color.rgb, v_Color.a * bottomShadowCoverage(p, halfSize, logicalScale)), logicalScale);
         return;
     }
     if (abs(kind - KIND_SOFT_SHADOW) < 0.25) {
-        emitShapeColor(vec4(v_Color.rgb, v_Color.a * softShadowCoverage(p, halfSize)), logicalScale);
+        emitShapeColor(vec4(v_Color.rgb, v_Color.a * softShadowCoverage(p, halfSize, logicalScale)), logicalScale);
         return;
     }
 

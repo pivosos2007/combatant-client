@@ -25,6 +25,11 @@ layout(std430, binding = 2) readonly buffer MenuSmokeParams {
     vec4 sourceProps[64];
 } u_Smoke;
 
+// Preserve the calibrated menu brightness independently of filter weights.
+const float BLOOM_BRIGHTNESS_GAIN = 3.68097696;
+const float BLOOM_RADIANCE_SCALE = 0.52;
+const float BLOOM_COVERAGE_SCALE = 0.12;
+
 const float HEX_SQRT3 = 1.7320508075688772;
 const float HEX_COS30 = 0.8660254037844386;
 const float HEX_PI = 3.141592653589793;
@@ -90,8 +95,13 @@ void main() {
     float coverage = clamp(body * (0.68 + core * 0.26), 0.0, 0.94);
     vec3 tint = clamp(sampleDye.rgb / max(density, 0.005), vec3(0.0), vec3(1.55));
     vec3 radiance = tint * (0.66 + 0.42 * core);
-    vec3 halo = max(texture(u_Bloom, uv).rgb, vec3(0.0));
-    radiance += halo * (0.52 * u_Smoke.mouse.x);
+    float bloomIntensity = max(u_Smoke.mouse.x, 0.0);
+    vec3 halo = vec3(0.0);
+    if (bloomIntensity > 0.0) {
+        halo = max(textureLod(u_Bloom, uv, 0.0).rgb, vec3(0.0))
+             * (BLOOM_BRIGHTNESS_GAIN * bloomIntensity);
+    }
+    radiance += halo * BLOOM_RADIANCE_SCALE;
     if ((u_Smoke.hexGrid.w > 0.5 || u_Smoke.motion.x > 0.5) && density > 0.025) {
         float radius;
         vec2 local = hexLocal((vec2(pixel) + 0.5), extent, radius);
@@ -107,7 +117,7 @@ void main() {
     }
     radiance = radiance / (1.0 + radiance * 0.22);
     float opacity = clamp(u_Smoke.motion.y, 0.0, 1.0);
-    float bloomCover = clamp(max(max(halo.r, halo.g), halo.b) * u_Smoke.mouse.x * 0.12, 0.0, 0.22);
+    float bloomCover = clamp(max(max(halo.r, halo.g), halo.b) * BLOOM_COVERAGE_SCALE, 0.0, 0.22);
     float alpha = clamp(coverage + bloomCover * (1.0 - coverage), 0.0, 0.96) * opacity;
     imageStore(u_Output, pixel, vec4(clamp(radiance, vec3(0.0), vec3(1.0)), alpha));
 }

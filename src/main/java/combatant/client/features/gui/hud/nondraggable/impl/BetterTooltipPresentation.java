@@ -13,6 +13,7 @@ import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
@@ -213,8 +214,9 @@ final class BetterTooltipPresentation {
                 float modelCy = y + layout.headerHeight * 0.5f;
                 float fbScale = ViewportContext.getScaleFactor();
                 float rotation = (now / 1_000_000_000.0f * Math.max(0f, rotationSpeed) * 34.0f) % 360.0f;
-                VisualPreviewItemRenderer.renderTooltipModel(snapshot.stack(),
-                        modelCx * fbScale, modelCy * fbScale, 20.0f * s * fbScale, rotation);
+                ItemStack modelStack = snapshot.stack();
+                UiDeferredScheduler.deferAction(() -> VisualPreviewItemRenderer.renderTooltipModel(modelStack,
+                        modelCx * fbScale, modelCy * fbScale, 20.0f * s * fbScale, rotation));
             }
         } finally {
             if (specimen) {

@@ -15,12 +15,12 @@ import combatant.client.features.gui.clickgui.layout.screen.settings.render.Sett
 public final class BackgroundComponent {
 
     public void render(float x, float y, float w, float h) {
-        SettingsGuiPalette palette = SettingsGuiPalette.current();
+        SettingsGuiPalette palette = SettingsGuiPalette.at(x + w * 0.5f, y + h * 0.5f);
         SettingsGlassMaterial.workspace(x, y, w, h, palette);
     }
 
     public void render(float x, float y, float w, float h, float prismProgress) {
-        SettingsGuiPalette palette = SettingsGuiPalette.current();
+        SettingsGuiPalette palette = SettingsGuiPalette.at(x + w * 0.5f, y + h * 0.5f);
         SettingsGlassMaterial.workspace(x, y, w, h, palette, prismProgress);
     }
 }

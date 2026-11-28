@@ -79,7 +79,7 @@ final class UiBoxRenderer {
                         bounds.height(),
                         radius,
                         context.renderLength(style.shadowBlur()),
-                        style.shadowInnerAlpha() * lifecycleAlpha,
+                        style.shadowInnerAlpha(),
                         UiColor.multiplyAlpha(shadow, lifecycleAlpha)
                 ));
             }

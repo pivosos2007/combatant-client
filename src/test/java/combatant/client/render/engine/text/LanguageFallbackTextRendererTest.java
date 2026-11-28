@@ -121,6 +121,43 @@ final class LanguageFallbackTextRendererTest {
         assertEquals(0xFFFFFFFD, primary.quadGradientColors.get(1)[3]);
     }
 
+    @Test
+    void routesGlowOncePerFontRunAndKeepsForegroundAdvance() {
+        FakeRenderer primary = new FakeRenderer(cp -> cp < 0x80, 1.0, 10.0);
+        FakeRenderer fallback = new FakeRenderer(cp -> true, 2.0, 12.0);
+        primary.nativeGlow = true;
+        fallback.nativeGlow = true;
+        LanguageFallbackTextRenderer renderer = new LanguageFallbackTextRenderer(primary, fallback);
+
+        renderer.begin(1.0, false, false);
+        assertEquals(10.0, renderer.renderGlow("A中文B", 4.0, 7.0, new RenderColor(0x80FF8040), 2.0f, 0.6f));
+        assertEquals(10.0, renderer.render("A中文B", 4.0, 7.0, new RenderColor(0xFFFFFFFF), false));
+        renderer.end();
+
+        assertEquals(List.of("A", "B"), primary.glowRuns);
+        assertEquals(List.of(4.0, 9.0), primary.glowOrigins);
+        assertEquals(List.of("中文"), fallback.glowRuns);
+        assertEquals(List.of(5.0), fallback.glowOrigins);
+        assertEquals(List.of("A", "B"), primary.rendered);
+        assertEquals(List.of("中文"), fallback.rendered);
+        assertFalse(primary.isBuilding());
+        assertFalse(fallback.isBuilding());
+    }
+
+    @Test
+    void keepsLegacyGlowForRenderersWithoutGlyphEffects() {
+        FakeRenderer renderer = new FakeRenderer(cp -> true, 2.0, 12.0);
+        RenderColor color = new RenderColor(0xFFFFFFFF);
+        renderer.begin(1.0, false, false);
+        assertEquals(8.0, renderer.renderGlow("中文", 4.0, 7.0, color, 2.0f, 1.0f));
+        assertEquals(17, renderer.rendered.size());
+        assertEquals(8.0, renderer.renderGlow("中文", 4.0, 7.0, color, Float.NaN, 1.0f));
+        assertEquals(8.0, renderer.renderGlow("中文", 4.0, 7.0, color, 2.0f, 0.0f));
+        assertEquals(8.0, renderer.renderGlow("中文", 4.0, 7.0, color, 2.0f, Float.MIN_VALUE));
+        assertEquals(17, renderer.rendered.size());
+        renderer.end();
+    }
+
     private static final class FakeRenderer implements TextRenderer {
         private final IntPredicate coverage;
         private final double advance;
@@ -129,6 +166,9 @@ final class LanguageFallbackTextRendererTest {
         private final List<Integer> quadGradientIndices = new ArrayList<>();
         private final List<int[]> quadGradientColors = new ArrayList<>();
         private boolean building;
+        private boolean nativeGlow;
+        private final List<String> glowRuns = new ArrayList<>();
+        private final List<Double> glowOrigins = new ArrayList<>();
 
         private FakeRenderer(IntPredicate coverage, double advance, double height) {
             this.coverage = coverage;
@@ -165,6 +205,17 @@ final class LanguageFallbackTextRendererTest {
         @Override
         public double render(String text, double x, double y, RenderColor color, boolean shadow) {
             rendered.add(text);
+            return x + getWidth(text, false);
+        }
+
+        @Override
+        public double renderGlow(String text, double x, double y, RenderColor color, float radius, float strength) {
+            if (!nativeGlow) return TextRenderer.super.renderGlow(text, x, y, color, radius, strength);
+            assertEquals(0x80FF8040, color.argb());
+            assertEquals(2.0f, radius);
+            assertEquals(0.6f, strength);
+            glowRuns.add(text);
+            glowOrigins.add(x);
             return x + getWidth(text, false);
         }
 

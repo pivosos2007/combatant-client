@@ -8,6 +8,12 @@
 package combatant.client.features.gui.hud.nondraggable.impl;
 
 import combatant.client.config.SettingDef;
+import combatant.client.compat.appleskin.AppleSkinIntegration;
+import combatant.client.mixininterface.IGuiGraphics;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import squeek.appleskin.client.TooltipOverlayHandler.FoodOverlay;
+import squeek.appleskin.client.TooltipOverlayHandler.FoodOverlayTextComponent;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementRegister;
@@ -67,6 +73,8 @@ public final class BetterTooltips extends AbstractHudElement {
     private static int TOOLTIP_MOUSE_X;
     private static int TOOLTIP_MOUSE_Y;
     private static ItemStack TOOLTIP_STACK;
+    private static FoodOverlay FOOD_OVERLAY;
+    private static boolean foodTooltipExtracted;
     private static ItemStack LAST_TOOLTIP_STACK;
     private static GuiGraphicsExtractor TOOLTIP_CTX;
     private static float TOOLTIP_SCALE_OVERRIDE = 1.0f;
@@ -157,6 +165,8 @@ public final class BetterTooltips extends AbstractHudElement {
 
     public static void beginTooltipFrame() {
         TOOLTIP_LINES = null;
+        FOOD_OVERLAY = null;
+        foodTooltipExtracted = false;
         TOOLTIP_POSITIONER = null;
         TOOLTIP_STACK = null;
         TOOLTIP_CTX = null;
@@ -178,6 +188,7 @@ public final class BetterTooltips extends AbstractHudElement {
                                              int mouseX, int mouseY) {
         if (lines == null || lines.isEmpty()) return;
         flatPresentation = false;
+        FOOD_OVERLAY = null;
         TOOLTIP_LINES = convertOrdered(lines);
         TOOLTIP_POSITIONER = positioner != null ? positioner : DefaultTooltipPositioner.INSTANCE;
         TOOLTIP_MOUSE_X = mouseX;
@@ -192,6 +203,7 @@ public final class BetterTooltips extends AbstractHudElement {
                                                  GuiGraphicsExtractor ctx) {
         if (lines == null || lines.isEmpty()) return;
         flatPresentation = false;
+        FOOD_OVERLAY = null;
         TOOLTIP_LINES = convertOrdered(lines);
         TOOLTIP_POSITIONER = positioner != null ? positioner : DefaultTooltipPositioner.INSTANCE;
         TOOLTIP_MOUSE_X = mouseX;
@@ -207,29 +219,40 @@ public final class BetterTooltips extends AbstractHudElement {
                                                    GuiGraphicsExtractor ctx,
                                                    boolean replaceExisting) {
         BetterTooltips tooltips = INSTANCE;
-        boolean item = stack != null && !stack.isEmpty();
-        if (item ? !tooltips.useCustomItemTooltips() : !tooltips.useCustomGuiTooltips()) {
-            return false;
-        }
         if (components == null || components.isEmpty()) return false;
-        if (hasTooltip() && !replaceExisting) return true;
-
+        FoodOverlay foodOverlay = null;
         List<FormattedCharSequence> lines = new ArrayList<>(components.size());
-        boolean hasNonText = false;
         for (ClientTooltipComponent component : components) {
-            if (component instanceof ClientTextTooltip text) {
+            if (component instanceof FoodOverlay food && foodOverlay == null) {
+                foodOverlay = food;
+            } else if (component instanceof ClientTextTooltip text) {
                 FormattedCharSequence sequence = ((ClientTextTooltipAccessor) (Object) text).combatant$getText();
-                if (sequence != null) lines.add(sequence);
+                if (sequence instanceof FoodOverlayTextComponent nativeFood && foodOverlay == null) {
+                    foodOverlay = nativeFood.foodOverlay;
+                } else if (sequence != null) {
+                    lines.add(sequence);
+                }
             } else {
-                hasNonText = true;
+                if (replaceExisting) {
+                    TOOLTIP_LINES = null;
+                    FOOD_OVERLAY = null;
+                    INSTANCE.presentation.clear();
+                }
+                return false;
             }
         }
+        boolean item = foodOverlay != null || (stack != null && !stack.isEmpty());
+        if (item ? !tooltips.useCustomItemTooltips() : !tooltips.useCustomGuiTooltips()) return false;
         if (lines.isEmpty()) return false;
-        if (hasNonText) return false;
+        if (foodOverlay != null && (!UiDeferredScheduler.shouldDefer() || !(ctx instanceof IGuiGraphics))) {
+            return false;
+        }
+        if (hasTooltip() && !replaceExisting) return true;
 
         setDrawContext(ctx);
         if (item) {
-            captureItemTooltipOrdered(lines, positioner, mouseX, mouseY, stack, ctx);
+            captureItemTooltipOrdered(lines, positioner, mouseX, mouseY, stack == null ? ItemStack.EMPTY : stack, ctx);
+            FOOD_OVERLAY = foodOverlay;
         } else {
             captureTooltipOrdered(lines, positioner, mouseX, mouseY);
         }
@@ -267,7 +290,19 @@ public final class BetterTooltips extends AbstractHudElement {
         return false;
     }
 
+    /** Native food sprites must be extracted before GuiRenderer prepares its draw ranges. */
+    public static void extractFoodTooltip(GuiGraphicsExtractor ctx) {
+        if (FOOD_OVERLAY == null || foodTooltipExtracted || !hasTooltip() || ctx == null
+                || !UiDeferredScheduler.shouldDefer() || RuntimeGate.isPanic()) return;
+        foodTooltipExtracted = true;
+        TOOLTIP_CTX = ctx;
+        tooltipRenderedFrameId = UiBlurResources.currentFrameId();
+        UiDeferredScheduler.withLayer(UiLayer.SCREEN_ABSOLUTE_TOP, () -> renderTooltipInternal(
+                TOOLTIP_LINES, TOOLTIP_POSITIONER, TOOLTIP_MOUSE_X, TOOLTIP_MOUSE_Y));
+    }
+
     public static void renderTooltip() {
+        if (foodTooltipExtracted) return;
         long frameId = UiBlurResources.currentFrameId();
         if (frameId != Long.MIN_VALUE && tooltipRenderedFrameId == frameId) return;
         tooltipRenderedFrameId = frameId;
@@ -304,10 +339,15 @@ public final class BetterTooltips extends AbstractHudElement {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
         Screen currentScreen = ClientScreen.current(mc);
-        PreviewLayout preview = hasTooltip() ? buildShulkerPreviewLayout() : null;
+        FoodOverlay food = foodTooltipExtracted && AppleSkinIntegration.isEnabled() ? FOOD_OVERLAY : null;
+        PreviewLayout preview = hasTooltip() && food == null ? buildShulkerPreviewLayout() : null;
+        BetterTooltips module = INSTANCE;
+        float foodScale = Math.clamp(module.itemScale.get() * TOOLTIP_SCALE_OVERRIDE, 0.5f, 1.6f);
+        float footerWidth = preview != null ? preview.width : food != null ? food.getWidth(mc.font) * foodScale : 0f;
+        float footerHeight = preview != null ? preview.height : food != null ? food.getHeight(mc.font) * foodScale : 0f;
         BetterTooltipPresentation.Input input = null;
         if (lines != null && !lines.isEmpty()) {
-            boolean item = TOOLTIP_STACK != null && !TOOLTIP_STACK.isEmpty();
+            boolean item = food != null || (TOOLTIP_STACK != null && !TOOLTIP_STACK.isEmpty());
             List<TooltipLine> finalLines = prepareTooltipLines(lines, preview != null);
             ArrayList<BetterTooltipPresentation.Line> converted = new ArrayList<>(finalLines.size());
             for (TooltipLine line : finalLines) {
@@ -320,11 +360,9 @@ public final class BetterTooltips extends AbstractHudElement {
             input = new BetterTooltipPresentation.Input(converted,
                     item ? TOOLTIP_STACK : ItemStack.EMPTY,
                     item, anchorX, anchorY, anchorKey,
-                    preview != null ? preview.width : 0.0f,
-                    preview != null ? preview.height : 0.0f,
+                    footerWidth, footerHeight,
                     currentScreen, flatPresentation);
         }
-        BetterTooltips module = INSTANCE;
         if (input != null) module.lastPresentedItem = input.item();
         boolean itemStyle = module.lastPresentedItem;
         float scale = (itemStyle ? module.itemScale.get() : module.genericScale.get()) * TOOLTIP_SCALE_OVERRIDE;
@@ -337,6 +375,28 @@ public final class BetterTooltips extends AbstractHudElement {
                         .apply(BetterTooltipPresentation.defaultGlassOptics()));
         if (preview != null && rendered.footerVisible()) {
             renderShulkerPreview(preview, Math.round(rendered.footerX()), Math.round(rendered.footerY()));
+        } else if (food != null && rendered.footerVisible()) {
+            extractNativeFoodFooter(mc, food, rendered, foodScale);
+        }
+    }
+
+    private static void extractNativeFoodFooter(Minecraft mc, FoodOverlay food,
+                                                BetterTooltipPresentation.Result bounds, float scale) {
+        GuiGraphicsExtractor ctx = TOOLTIP_CTX;
+        if (!(ctx instanceof IGuiGraphics graphics)) return;
+        ctx.nextStratum();
+        if (UiDeferredScheduler.markNewHudWork(UiLayer.SCREEN_ABSOLUTE_TOP)) {
+            graphics.combatant$addDeferredHudMarker(UiLayer.SCREEN_ABSOLUTE_TOP);
+        }
+        ctx.nextStratum();
+        var pose = ctx.pose();
+        pose.pushMatrix();
+        try {
+            pose.translate(bounds.footerX(), bounds.footerY());
+            pose.scale(scale, scale);
+            food.extractImage(mc.font, 0, 0, food.getWidth(mc.font), food.getHeight(mc.font), ctx);
+        } finally {
+            pose.popMatrix();
         }
     }
 

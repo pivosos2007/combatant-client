@@ -13,12 +13,14 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.draggable.impl.Potions;
 import combatant.client.features.gui.hud.draggable.impl.Scoreboard;
 import combatant.client.features.gui.hud.nondraggable.impl.CustomBar;
-import combatant.client.features.gui.hud.nondraggable.impl.CustomHealthBar;
+import combatant.client.features.gui.hud.nondraggable.impl.SurvivalBars;
+import combatant.client.compat.appleskin.AppleSkinIntegration;
 import combatant.client.features.gui.hud.nondraggable.impl.CustomHotbar;
 import combatant.client.features.gui.hud.nondraggable.impl.SwapTooltip;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.misc.MessageFilter;
 import combatant.client.features.module.modules.visuals.Crosshair;
+import combatant.client.features.module.modules.visuals.ItemHighlight;
 import combatant.client.features.module.modules.visuals.NoRender;
 import combatant.client.mixininterface.IGuiGraphics;
 import combatant.client.render.engine.core.CombatantRenderSystem;
@@ -70,11 +72,11 @@ public abstract class HudMixin {
                                                       DeltaTracker tickCounter,
                                                       Minecraft mc,
                                                       CustomBar bar) {
+        CombatantRenderSystem.ensureFrameContext();
         boolean useJump = CustomBar.shouldUseJumpBar(mc);
         boolean useLocator = !useJump && CustomBar.shouldUseLocator(mc, bar);
         boolean drawXp = !useJump && !useLocator;
 
-        CombatantRenderSystem.ensureFrameContext();
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:hud:custom_bar")) {
             UiDeferredScheduler.withLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
                 ViewportContext.beginUnscaled(ctx);
@@ -192,6 +194,15 @@ public abstract class HudMixin {
         ci.cancel();
     }
 
+    @Inject(method = "extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/client/DeltaTracker;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;I)V",
+            at = @At("HEAD"))
+    private void combatant$vanillaHotbarHighlight(GuiGraphicsExtractor graphics, int x, int y,
+                                                 DeltaTracker delta, Player player,
+                                                 net.minecraft.world.item.ItemStack stack, int seed, CallbackInfo ci) {
+        int color = ItemHighlight.color(stack, ItemHighlight.Surface.HOTBAR);
+        if (color != 0) graphics.fill(x, y, x + 16, y + 16, color);
+    }
+
     // Render the lock in the actual offhand location, never based on an item seed.
     @Inject(method = "extractItemHotbar", at = @At("TAIL"))
     private void combatant$offhandSlotLockOverlay(GuiGraphicsExtractor ctx, DeltaTracker delta, CallbackInfo ci) {
@@ -236,11 +247,11 @@ public abstract class HudMixin {
         if (!hotbarEnabled && !barEnabled) return;
         if (!hotbarEnabled) return;
 
+        CombatantRenderSystem.ensureFrameContext();
         boolean useJump = barEnabled && CustomBar.shouldUseJumpBar(mc);
         boolean useLocator = barEnabled && !useJump && CustomBar.shouldUseLocator(mc, bar);
         boolean drawXp = barEnabled && !useJump && !useLocator;
 
-        CombatantRenderSystem.ensureFrameContext();
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:hud:custom_hotbar")) {
             UiDeferredScheduler.withLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
                 ViewportContext.beginUnscaled(ctx);
@@ -330,29 +341,40 @@ public abstract class HudMixin {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
 
-        if (!CustomHealthBar.shouldRenderHealthBar(mc, clientPlayer, maxHealth)) return;
+        if (!SurvivalBars.active(mc, clientPlayer)) return;
+        if (!SurvivalBars.replacesHealth(mc, clientPlayer)
+                && !SurvivalBars.replacesArmor(mc, clientPlayer)) return;
+        var healthPreview = SurvivalBars.replacesHealth(mc, clientPlayer)
+                ? AppleSkinIntegration.healthPreview(context, player, x, y, lines, regeneratingHeartIndex,
+                        maxHealth, lastHealth, health, absorption, blinking)
+                : AppleSkinIntegration.HealthPreview.NONE;
 
         CombatantRenderSystem.ensureFrameContext();
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:hud:custom_health")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:hud:survival_bars")) {
             UiDeferredScheduler.withLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
                 ViewportContext.beginUnscaled(context);
-                CombatantRenderSystem.ui().drawContext().beginLayer();
-                CustomHealthBar.HealthTextInfo textInfo =
-                        CustomHealthBar.renderHealthBarBackground(
-                                CombatantRenderSystem.ui().drawContext(),
-                                mc,
-                                clientPlayer,
-                                x,
-                                y,
-                                maxHealth
-                        );
-                CustomHealthBar.renderHealthBarText(textInfo);
-                CombatantRenderSystem.ui().drawContext().endLayer();
-                ViewportContext.end(context);
+                try {
+                    var draw = CombatantRenderSystem.ui().drawContext();
+                    draw.beginLayer();
+                    try {
+                        SurvivalBars.INSTANCE.render(draw, mc, clientPlayer, x, y, lines, maxHealth, absorption, healthPreview);
+                    } finally {
+                        draw.endLayer();
+                    }
+                } finally {
+                    ViewportContext.end(context);
+                }
             });
             combatant$appendVanillaHudReplacementMarker(context);
-            ci.cancel();
+            if (SurvivalBars.replacesHealth(mc, clientPlayer)) ci.cancel();
         }
+    }
+
+    @Inject(method = "extractArmor(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/world/entity/player/Player;IIII)V",
+            at = @At("HEAD"), cancellable = true)
+    private static void combatant$replaceArmorRow(GuiGraphicsExtractor context, Player player,
+                                                   int y, int rows, int rowSpacing, int x, CallbackInfo ci) {
+        if (player instanceof LocalPlayer local && SurvivalBars.replacesArmor(Minecraft.getInstance(), local)) ci.cancel();
     }
 
     @Inject(method = "extractSelectedItemName", at = @At("HEAD"), cancellable = true)
@@ -408,8 +430,7 @@ public abstract class HudMixin {
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && player instanceof LocalPlayer clientPlayer) {
-            float actualMaxHealth = (float) player.getAttributeValue(Attributes.MAX_HEALTH);
-            if (CustomHealthBar.shouldRenderHealthBar(mc, clientPlayer, actualMaxHealth)) {
+            if (SurvivalBars.replacesHealth(mc, clientPlayer)) {
                 return 0.0f;
             }
         }
@@ -430,8 +451,7 @@ public abstract class HudMixin {
         if (attribute == Attributes.MAX_HEALTH) {
             Minecraft mc = Minecraft.getInstance();
             if (mc != null && player instanceof LocalPlayer clientPlayer) {
-                float actualMaxHealth = (float) player.getAttributes().getValue(attribute);
-                if (CustomHealthBar.shouldRenderHealthBar(mc, clientPlayer, actualMaxHealth)) {
+                if (SurvivalBars.replacesHealth(mc, clientPlayer)) {
                     return 20.0;
                 }
             }

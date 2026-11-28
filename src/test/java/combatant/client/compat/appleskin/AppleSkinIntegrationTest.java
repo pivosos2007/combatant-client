@@ -24,6 +24,18 @@ class AppleSkinIntegrationTest {
     }
 
     @Test
+    void healthPreviewUsesAbsoluteTargetAndNativeFlashOpacity() {
+        var preview = new AppleSkinIntegration.HealthPreview(18f, 0.65f);
+        assertEquals(8f, preview.restoredHealth(10f, 20f), 1e-6f);
+        assertEquals(2f, preview.restoredHealth(10f, 12f), 1e-6f);
+        assertEquals(0f, preview.restoredHealth(19f, 20f), 1e-6f);
+        assertEquals(0.65f, preview.alpha(), 1e-6f);
+        assertEquals(0f, new AppleSkinIntegration.HealthPreview(Float.NaN, Float.NaN).alpha());
+        assertEquals(1f, new AppleSkinIntegration.HealthPreview(20f, 2f).alpha());
+        assertEquals(0f, AppleSkinIntegration.HealthPreview.NONE.restoredHealth(10f, 20f));
+    }
+
+    @Test
     void apiCancelsEveryOverlayWhileRuntimeIsInactive() {
         new CombatantAppleSkinApi().registerEvents();
 
