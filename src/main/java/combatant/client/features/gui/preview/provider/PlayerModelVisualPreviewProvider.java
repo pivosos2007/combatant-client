@@ -8,21 +8,20 @@ package combatant.client.features.gui.preview.provider;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.gui.preview.*;
 import combatant.client.features.gui.preview.render.VisualPreviewItemRenderer;
-import combatant.client.features.playeranimator.PlayerRigInstance;
 import combatant.client.features.module.modules.visuals.PlayerModel;
-import combatant.client.features.playermodel.PlayerModels;
-import combatant.client.features.playermodel.PlayerModelRenderState;
 import combatant.client.features.playeranimator.PlayerAnimator;
+import combatant.client.features.playeranimator.PlayerRigInstance;
 import combatant.client.features.playeranimator.PlayerRigRenderState;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.features.playermodel.PlayerModelRenderState;
+import combatant.client.features.playermodel.PlayerModels;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.helpers.TickDelta;
+import java.util.List;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
-
-import java.util.List;
 
 public final class PlayerModelVisualPreviewProvider implements VisualPreviewProvider {
     private final PlayerModel module;
@@ -105,7 +104,7 @@ public final class PlayerModelVisualPreviewProvider implements VisualPreviewProv
     }
 
     @Override
-    public void renderOverlay(VisualPreviewSceneContext context, Renderer2D renderer) {
+    public void renderOverlay(VisualPreviewSceneContext context, UiDrawContext renderer) {
         selector.render(context);
     }
 }

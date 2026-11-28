@@ -15,6 +15,24 @@ import combatant.client.events.impl.ProjectileRaycastBoxEvent;
 import combatant.client.events.impl.ProjectileRaycastCandidatesEvent;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
+import combatant.client.features.module.modules.visuals.ESP;
+import combatant.client.features.relations.CategoryRules;
+import combatant.client.features.relations.CategoryType;
+import combatant.client.features.relations.EntityFilters;
+import combatant.client.mixininterface.IEntity;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.depth.PreTranslucentDepth;
+import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.util.combat.StandingBox;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
@@ -24,26 +42,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
-import combatant.client.features.module.modules.visuals.ESP;
-import combatant.client.features.relations.CategoryRules;
-import combatant.client.features.relations.CategoryType;
-import combatant.client.features.relations.EntityFilters;
-import combatant.client.mixininterface.IEntity;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.depth.PreTranslucentDepth;
-import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.uniform.MeshBuilder;
-import combatant.client.util.combat.StandingBox;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-
 
 @ModuleInfo(
         id = "hitbox",

@@ -8,7 +8,6 @@ package combatant.client.features.gui.schematic;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -20,22 +19,20 @@ import combatant.client.features.gui.schematic.view3d.OrbitCamera;
 import combatant.client.features.gui.schematic.view3d.VoxelVolume;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.pipeline.ui.SchematicPipelines;
+import combatant.client.render.engine.renderer.ui.primitive.UiQuadStreamComponent;
 import combatant.client.render.engine.rhi.CombatantRhi;
-import combatant.client.render.engine.rhi.pipeline.VertexLayoutSpec;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.rhi.shader.*;
 import combatant.client.render.engine.rhi.upload.PersistentGpuMesh;
 import combatant.client.render.engine.uniform.MeshBuilder;
-import net.minecraft.resources.Identifier;
-import org.joml.Vector4f;
-import org.lwjgl.system.MemoryUtil;
-
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.HashMap;
+import org.joml.Vector4f;
+import org.lwjgl.system.MemoryUtil;
 
 /**
  * GPU-driven schematic viewport: the CPU uploads one instance per meshed face, never one per block-atlas tile.
@@ -51,10 +48,6 @@ final class SchematicGpuRenderer implements AutoCloseable {
     private static final int FACE_BYTES = 144; // 8 vec4 attributes + one uvec4 = 9 * 16
     private static final int CHUNK_BYTES = 64; // bounds, shared tile centre, range + LOD mask
     private static final int CAMERA_BYTES = 128; // view, projection, depth, eye, LOD vec4
-    private static final Identifier RESET = Identifier.fromNamespaceAndPath("combatant", "schematic_indirect_reset");
-    private static final Identifier COMPACT = Identifier.fromNamespaceAndPath("combatant", "schematic_indirect_compact");
-    private static final Identifier VERTEX = Identifier.fromNamespaceAndPath("combatant", "schematic_instanced.vert");
-    private static final Identifier FRAGMENT = Identifier.fromNamespaceAndPath("combatant", "schematic_instanced.frag");
 
     private static final Std430StructLayout CAMERA_LAYOUT = Std430StructLayout.builder()
             .member("view", Std430Type.MAT4).member("projection", Std430Type.VEC4)
@@ -75,18 +68,6 @@ final class SchematicGpuRenderer implements AutoCloseable {
             .member("indexCount", Std430Type.UINT).member("instanceCount", Std430Type.UINT)
             .member("firstIndex", Std430Type.UINT).member("vertexOffset", Std430Type.UINT)
             .member("firstInstance", Std430Type.UINT).build();
-    private static final ShaderResourceLayout RESET_LAYOUT = new ShaderResourceLayout(List.of(
-            new ShaderResourceSlot(5, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_WRITE)));
-    private static final ShaderResourceLayout CULL_LAYOUT = new ShaderResourceLayout(List.of(
-            new ShaderResourceSlot(2, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY),
-            new ShaderResourceSlot(4, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY),
-            new ShaderResourceSlot(5, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_WRITE),
-            new ShaderResourceSlot(6, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.WRITE_ONLY)));
-    private static final ShaderResourceLayout DRAW_RESOURCES = new ShaderResourceLayout(List.of(
-            new ShaderResourceSlot(0, ShaderResourceKind.SAMPLED_TEXTURE, StorageAccess.READ_ONLY),
-            new ShaderResourceSlot(2, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY),
-            new ShaderResourceSlot(3, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY),
-            new ShaderResourceSlot(6, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY)));
 
     private final float[] view = new float[16];
     private final float[] projection = new float[4];
@@ -174,7 +155,7 @@ final class SchematicGpuRenderer implements AutoCloseable {
                     List.of(new SampledTextureBinding(0, atlas, atlasSampler)), List.of(), List.of(),
                     commandBuffer, 0L, 1, 20));
 
-            // The only Renderer2D submission for the entire 3D scene is this composited texture.
+            // The only UI renderer submission for the entire 3D scene is this composited texture.
             GpuSampler composite = RenderSystem.getSamplerCache().getSampler(
                     AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
                     FilterMode.LINEAR, FilterMode.LINEAR, false);
@@ -184,8 +165,8 @@ final class SchematicGpuRenderer implements AutoCloseable {
             // The rasterized Y axis and the UI's top-down quad UVs have opposite orientation
             // on both OpenGL and Vulkan. Without flipping V here the 3D preview is upside down,
             // while the CPU ray casting / hover projection stays right-side up.
-            Renderer2D.COLOR.texturedQuadBatch(target.getColorTextureView(), composite,
-                    batch -> batch.quad(x, y, w, h, 0f, 1f, 1f, 0f, tint));
+            CombatantRenderSystem.ui().drawContext().submit(UiQuadStreamComponent.texturedQuadBatch(target.getColorTextureView(), composite,
+                    batch -> batch.quad(x, y, w, h, 0f, 1f, 1f, 0f, tint)));
             return true;
         } catch (RuntimeException | LinkageError failure) {
             // A broken native shader/backend should not take down the Schematics screen.
@@ -216,15 +197,9 @@ final class SchematicGpuRenderer implements AutoCloseable {
         }
         if (cameraBuffer == null) cameraBuffer = advanced.createStorageBuffer(new StorageBufferDescriptor(
                 "Schematic camera", CAMERA_LAYOUT, 1, StorageAccess.READ_ONLY, false));
-        if (resetPipeline == null) resetPipeline = advanced.createComputePipeline(new ComputePipelineDescriptor(
-                "Schematic reset indirect", RESET, RESET_LAYOUT));
-        if (compactPipeline == null) compactPipeline = advanced.createComputePipeline(new ComputePipelineDescriptor(
-                "Schematic compact visible chunks", COMPACT, CULL_LAYOUT));
-        if (meshPipeline == null) meshPipeline = advanced.createMeshPipeline(new MeshPipelineDescriptor(
-                "Schematic depth-tested instancing", VERTEX, FRAGMENT,
-                VertexLayoutSpec.of("schematic-unit-quad", DefaultVertexFormat.POSITION, PrimitiveTopology.TRIANGLES),
-                DRAW_RESOURCES, AdvancedBlendMode.OPAQUE, AdvancedDepthMode.READ_WRITE_GREATER_EQUAL,
-                AdvancedCullMode.NONE, List.of(GpuFormat.RGBA8_UNORM), GpuFormat.D32_FLOAT, 1));
+        if (resetPipeline == null) resetPipeline = advanced.createComputePipeline(SchematicPipelines.RESET_INDIRECT);
+        if (compactPipeline == null) compactPipeline = advanced.createComputePipeline(SchematicPipelines.COMPACT_VISIBLE);
+        if (meshPipeline == null) meshPipeline = advanced.createMeshPipeline(SchematicPipelines.INSTANCED_MESH);
     }
 
     /** Stable spatial buckets prevent LOD decisions from depending on face emission order. */

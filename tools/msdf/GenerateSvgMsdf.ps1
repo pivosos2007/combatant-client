@@ -12,6 +12,8 @@ param(
     [string]$Type = "mtsdf",
     [string]$PreprocessorClasspath = "build/classes/java/main",
     [string]$JavaExe = "java",
+    [string]$PreprocessorClassesRoot = "build/classes/java/svgMsdfTool",
+    [string]$CacheRoot = ".gradle/combatant/msdf",
     [switch]$Strict
 )
 
@@ -33,6 +35,9 @@ $outRootPath = Resolve-RepoPath $OutRoot
 $toolDir = Join-Path $repoRoot "tools/msdf"
 $msdfgenPath = Join-Path $toolDir "msdfgen.exe"
 $workRoot = Join-Path $repoRoot "build/tmp/svg-msdf"
+. (Join-Path $PSScriptRoot "MsdfCache.ps1")
+$cacheRootPath = Resolve-RepoPath $CacheRoot
+$manifestRoot = Join-Path $cacheRootPath "svg"
 
 function Get-Msdfgen {
     if (Test-Path $msdfgenPath) { return $msdfgenPath }
@@ -122,53 +127,106 @@ try {
     exit 0
 }
 
-if (Test-Path $outRootPath) {
-    Remove-Item -LiteralPath $outRootPath -Recurse -Force
-}
 New-Item -ItemType Directory -Force -Path $outRootPath | Out-Null
 New-Item -ItemType Directory -Force -Path $workRoot | Out-Null
 
-$svgs = Get-ChildItem -Path $inputRootPath -Filter "*.svg" -Recurse
-$inputRootFull = [System.IO.Path]::GetFullPath($inputRootPath).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
-$generated = 0
-$skipped = 0
+$lock = Enter-MsdfCacheLock -CacheRoot $cacheRootPath
+try {
+    $generatorHash = Get-MsdfFileHash $msdfgen
+    $scriptHash = Get-MsdfFileHash $PSCommandPath
+    $helperHash = Get-MsdfFileHash (Join-Path $PSScriptRoot "MsdfCache.ps1")
+    $preprocessorHash = Get-MsdfClassFingerprint (Resolve-RepoPath $PreprocessorClassesRoot)
 
-foreach ($svg in $svgs) {
-    $fileFull = [System.IO.Path]::GetFullPath($svg.FullName)
-    $relative = $fileFull.Substring($inputRootFull.Length).Replace('\', '/')
-    if ($relative.StartsWith("msdf/")) { continue }
+    $svgs = @(Get-ChildItem -LiteralPath $inputRootPath -Filter "*.svg" -Recurse -File)
+    $inputRootFull = [System.IO.Path]::GetFullPath($inputRootPath).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $outputRootFull = [System.IO.Path]::GetFullPath($outRootPath).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $manifestRootFull = [System.IO.Path]::GetFullPath($manifestRoot).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $expected = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $generated = 0
+    $reused = 0
+    $skipped = 0
 
-    $relativeNoExt = $relative.Substring(0, $relative.Length - 4)
-    $outPng = Join-Path $outRootPath ($relativeNoExt + ".png")
-    $outJson = Join-Path $outRootPath ($relativeNoExt + ".json")
-    $outlineSvg = Join-Path $workRoot ($relativeNoExt.Replace("/", "_") + ".outline.svg")
+    foreach ($svg in $svgs) {
+        $relative = $svg.FullName.Substring($inputRootFull.Length).Replace('\', '/')
+        if ($relative.StartsWith("msdf/", [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        $relativeNoExt = $relative.Substring(0, $relative.Length - 4)
+        $expected.Add($relativeNoExt) | Out-Null
+        $outPng = Join-Path $outRootPath ($relativeNoExt + ".png")
+        $outJson = Join-Path $outRootPath ($relativeNoExt + ".json")
+        $marker = Join-Path $manifestRoot ($relativeNoExt + ".sha256")
+        $fingerprint = Get-MsdfFingerprint -Parts @(
+            'svg-msdf-v2', $relative, (Get-MsdfFileHash $svg.FullName),
+            $scriptHash, $helperHash, $generatorHash, $preprocessorHash,
+            [string]$Dimension, [string]$PxRange, $Type
+        )
 
-    New-Item -ItemType Directory -Force -Path ([System.IO.Path]::GetDirectoryName($outPng)) | Out-Null
-    New-Item -ItemType Directory -Force -Path ([System.IO.Path]::GetDirectoryName($outlineSvg)) | Out-Null
+        if (Test-MsdfCacheEntry -Marker $marker -Fingerprint $fingerprint -Png $outPng -Json $outJson) {
+            $reused++
+            continue
+        }
 
-    try {
-        $viewBox = Read-ViewBox $svg.FullName
-        if ($viewBox.W -le 0 -or $viewBox.H -le 0) { throw "invalid viewBox" }
+        $jobDir = Join-Path $workRoot ([System.Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force -Path $jobDir | Out-Null
+        $outlineSvg = Join-Path $jobDir "outline.svg"
+        $stagedPng = Join-Path $jobDir "atlas.png"
+        $stagedJson = Join-Path $jobDir "atlas.json"
+        try {
+            $viewBox = Read-ViewBox $svg.FullName
+            if ($viewBox.W -le 0 -or $viewBox.H -le 0) { throw "invalid viewBox" }
 
-        $preprocessOutput = & $JavaExe -cp $PreprocessorClasspath combatant.client.render.engine.svg.SvgMsdfPreprocessor $svg.FullName $outlineSvg 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "svg preprocessor failed: $preprocessOutput" }
-        if (-not (Test-Path $outlineSvg)) { throw "outline svg was not produced" }
+            $preprocessOutput = & $JavaExe -cp $PreprocessorClasspath combatant.client.render.engine.svg.SvgMsdfPreprocessor $svg.FullName $outlineSvg 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "svg preprocessor failed: $preprocessOutput" }
+            if (-not (Test-Path -LiteralPath $outlineSvg)) { throw "outline svg was not produced" }
 
-        $scale = [Math]::Min($Dimension / $viewBox.W, $Dimension / $viewBox.H)
-        $translateX = -$viewBox.X
-        $translateY = -$viewBox.Y
+            $scale = [Math]::Min($Dimension / $viewBox.W, $Dimension / $viewBox.H)
+            $translateX = -$viewBox.X
+            $translateY = -$viewBox.Y
 
-        $msdfgenOutput = & $msdfgen $Type -svg $outlineSvg -o $outPng -dimensions $Dimension $Dimension -pxrange $PxRange -scale $scale -translate $translateX $translateY 2>&1
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $outPng)) { throw "msdfgen failed: $msdfgenOutput" }
+            $msdfgenOutput = & $msdfgen $Type -svg $outlineSvg -o $stagedPng -dimensions $Dimension $Dimension -pxrange $PxRange -scale $scale -translate $translateX $translateY 2>&1
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $stagedPng)) { throw "msdfgen failed: $msdfgenOutput" }
 
-        Write-Metadata $outJson $relative ($relativeNoExt + ".png") $viewBox
-        $generated++
-    } catch {
-        $skipped++
-        $message = "Skipped ${relative}: $($_.Exception.Message)"
-        if ($Strict) { throw $message }
-        Write-Host $message -ForegroundColor Yellow
+            Write-Metadata $stagedJson $relative ($relativeNoExt + ".png") $viewBox
+            New-Item -ItemType Directory -Force -Path ([System.IO.Path]::GetDirectoryName($outPng)) | Out-Null
+            Copy-Item -LiteralPath $stagedPng -Destination $outPng -Force
+            Copy-Item -LiteralPath $stagedJson -Destination $outJson -Force
+            Save-MsdfCacheEntry -Marker $marker -Fingerprint $fingerprint -Png $outPng -Json $outJson
+            $generated++
+        } catch {
+            $skipped++
+            foreach ($path in @($marker, $outPng, $outJson)) {
+                if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+            }
+            $message = "Skipped ${relative}: $($_.Exception.Message)"
+            if ($Strict) { throw $message }
+            Write-Host $message -ForegroundColor Yellow
+        } finally {
+            Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
-}
 
-Write-Host "Generated $generated SVG MSDF assets, skipped $skipped." -ForegroundColor Green
+    # Removed SVGs must not leave resources or cache records in the next JAR.
+    foreach ($png in @(Get-ChildItem -LiteralPath $outRootPath -Filter "*.png" -Recurse -File)) {
+        $relative = $png.FullName.Substring($outputRootFull.Length).Replace('\', '/')
+        $name = $relative.Substring(0, $relative.Length - 4)
+        if (-not $expected.Contains($name)) {
+            Remove-Item -LiteralPath $png.FullName -Force
+            $json = Join-Path $outRootPath ($name + ".json")
+            if (Test-Path -LiteralPath $json) { Remove-Item -LiteralPath $json -Force }
+        }
+    }
+    foreach ($jsonFile in @(Get-ChildItem -LiteralPath $outRootPath -Filter "*.json" -Recurse -File)) {
+        $relative = $jsonFile.FullName.Substring($outputRootFull.Length).Replace('\', '/')
+        $name = $relative.Substring(0, $relative.Length - 5)
+        if (-not $expected.Contains($name)) { Remove-Item -LiteralPath $jsonFile.FullName -Force }
+    }
+    if (Test-Path -LiteralPath $manifestRoot) {
+        foreach ($markerFile in @(Get-ChildItem -LiteralPath $manifestRoot -Filter "*.sha256" -Recurse -File)) {
+            $relative = $markerFile.FullName.Substring($manifestRootFull.Length).Replace('\', '/')
+            $name = $relative.Substring(0, $relative.Length - 7)
+            if (-not $expected.Contains($name)) { Remove-Item -LiteralPath $markerFile.FullName -Force }
+        }
+    }
+    Write-Host "SVG MSDF: generated $generated, cache hits $reused, skipped $skipped." -ForegroundColor Green
+} finally {
+    $lock.Dispose()
+}

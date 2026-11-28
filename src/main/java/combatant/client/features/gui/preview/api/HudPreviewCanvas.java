@@ -5,13 +5,13 @@
  */
 package combatant.client.features.gui.preview.api;
 
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** Typed render target for HUD preview participants; contains no fake game objects. */
-public record HudPreviewCanvas(Renderer2D renderer, TextRenderer text,
+public record HudPreviewCanvas(UiDrawContext renderer, TextRenderer text,
                                GuiGraphicsExtractor graphics, float tickDelta,
                                int virtualWidth, int virtualHeight) {
     /** Exact vanilla GUI-scaled dimensions for screen/UI presenters. */

@@ -7,10 +7,15 @@
 
 package combatant.client.render.iris;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.mixins.iris.IrisHandRendererAccessor;
+import combatant.client.render.CombatantEntityRenderTypes;
+import combatant.client.render.engine.pipeline.iris.IrisImportedGeometryPipelines;
+import combatant.client.render.iris.geometry.IrisImportedGeometryRenderer;
+import combatant.client.render.iris.geometry.IrisImportedGeometryResidency;
+import combatant.client.render.iris.patch.ShaderPatchEngine;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.api.v0.IrisProgram;
@@ -20,11 +25,6 @@ import net.irisshaders.iris.vertices.ImmediateState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.world.item.ItemStack;
-import combatant.client.render.CombatantEntityRenderTypes;
-import combatant.client.render.iris.geometry.IrisImportedGeometryPipelines;
-import combatant.client.render.iris.geometry.IrisImportedGeometryRenderer;
-import combatant.client.render.iris.geometry.IrisImportedGeometryResidency;
-import combatant.client.render.iris.patch.ShaderPatchEngine;
 
 enum IrisRuntimeBridge {
     ;

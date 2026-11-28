@@ -6,31 +6,30 @@
  */
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.config;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
 import combatant.client.config.profile.ConfigProfileDiff;
 import combatant.client.config.profile.ConfigProfileMeta;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
 import combatant.client.input.InputKeys;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.util.text.SingleLineTextInput;
-
-import java.util.List;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
-import java.util.Map;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** Side-by-side comparison of the live settings and a saved profile. */
 public final class ConfigDiffPanelComponent {
@@ -177,8 +176,8 @@ public final class ConfigDiffPanelComponent {
         LayoutRender2D.roundedStroke(x, y, w, h, 8f, 1f,
                 SettingsGuiPalette.withAlpha(searchFocused ? palette.menuCategorySelectedRight() : palette.panelStroke(),
                         Math.round((searchFocused ? 175f : 105f) * openAnim)));
-        Renderer2D.COLOR.svg("search", x + 8f, y + 8f, 18f, 18f,
-                SvgRenderOptions.overrideColor(LayoutRender2D.alpha(palette.panelMuted(), openAnim)));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("search", x + 8f, y + 8f, 18f, 18f,
+                SvgRenderOptions.overrideColor(LayoutRender2D.alpha(palette.panelMuted(), openAnim))));
 
         float fontSize = 16.6f;
         float textX = x + 34f;
@@ -196,9 +195,9 @@ public final class ConfigDiffPanelComponent {
                 LayoutRender2D.alpha(palette.panelText(), openAnim),
                 SettingsGuiPalette.withAlpha(palette.menuCategorySelectedRight(), Math.round(125f * openAnim)), searchFocused);
         if (!searchInput.text().isEmpty()) {
-            Renderer2D.COLOR.svg("x", clearX + 6f, y + 8f,
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("x", clearX + 6f, y + 8f,
                     18f, 18f,
-                    SvgRenderOptions.overrideColor(LayoutRender2D.alpha(palette.panelMuted(), openAnim)));
+                    SvgRenderOptions.overrideColor(LayoutRender2D.alpha(palette.panelMuted(), openAnim))));
         }
     }
 
@@ -242,8 +241,8 @@ public final class ConfigDiffPanelComponent {
 
     private void drawHeaderIcon(float x, float y, float size, String icon, float hover, SettingsGuiPalette palette) {
         int color = LayoutRender2D.alpha(SettingsGuiPalette.mix(palette.panelMuted(), palette.panelText(), 0.65f + hover * 0.35f), openAnim);
-        Renderer2D.COLOR.svg(icon, x + 10.4f, y + 10.4f,
-                size - 20.8f, size - 20.8f, SvgRenderOptions.overrideColor(color));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, x + 10.4f, y + 10.4f,
+                size - 20.8f, size - 20.8f, SvgRenderOptions.overrideColor(color)));
     }
 
     /** Called before card hit testing; consumes any click within this floating window. */

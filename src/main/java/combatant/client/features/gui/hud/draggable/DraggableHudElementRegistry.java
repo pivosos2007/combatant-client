@@ -7,30 +7,31 @@
 
 package combatant.client.features.gui.hud.draggable;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.features.theme.Theme;
+import combatant.client.features.gui.chat.BetterChatRenderer;
 import combatant.client.features.gui.hud.*;
 import combatant.client.features.module.HudPhase;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.util.screen.ClientScreen;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ChatScreen;
-import combatant.client.features.gui.chat.BetterChatRenderer;
+import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.profiler.RenderProfiler2D;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.runtime.RuntimeGate;
-import combatant.client.runtime.error.ErrorHandler;
-import combatant.client.render.helpers.SystemCursor;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.math.HudScale;
+import combatant.client.render.engine.profiler.ProfilerPhase;
+import combatant.client.render.engine.profiler.RenderProfiler2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiLineComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiPathMeshComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.helpers.SystemCursor;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.util.logging.DebugLog;
-
+import combatant.client.util.screen.ClientScreen;
 import java.util.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
 
 /**
  * Registry of HUD elements with drag support when chat is open.
@@ -177,7 +178,7 @@ public enum DraggableHudElementRegistry {
     }
 
     public static void renderAllEngine(HudPhase phase,
-                                       Renderer2D renderer,
+                                       UiDrawContext renderer,
                                        TextRenderer textRenderer,
                                        net.minecraft.client.gui.GuiGraphicsExtractor ctx,
                                        float tickDelta) {
@@ -249,7 +250,7 @@ public enum DraggableHudElementRegistry {
     }
 
     public static void renderAllEngineForeground(HudPhase phase,
-                                                 Renderer2D renderer,
+                                                 UiDrawContext renderer,
                                                  TextRenderer textRenderer,
                                                  net.minecraft.client.gui.GuiGraphicsExtractor ctx,
                                                  float tickDelta) {
@@ -325,7 +326,7 @@ public enum DraggableHudElementRegistry {
     }
 
     public static void renderEngineWidget(String id,
-                                          Renderer2D renderer,
+                                          UiDrawContext renderer,
                                           TextRenderer textRenderer,
                                           net.minecraft.client.gui.GuiGraphicsExtractor ctx,
                                           float tickDelta) {
@@ -493,7 +494,7 @@ public enum DraggableHudElementRegistry {
         hudCursorActive = true;
     }
 
-    public static void renderEditorOverlay(Renderer2D renderer, TextRenderer text,
+    public static void renderEditorOverlay(UiDrawContext renderer, TextRenderer text,
                                            int screenW, int screenH) {
         if (!forceVisible || dragging == null) return;
         renderDragOverlay(renderer, text, screenW, screenH);
@@ -1251,7 +1252,7 @@ public enum DraggableHudElementRegistry {
         snapPreviewHasY = false;
     }
 
-    private static void renderDragOverlay(Renderer2D renderer,
+    private static void renderDragOverlay(UiDrawContext renderer,
                                           TextRenderer fallbackTextRenderer,
                                           int screenW,
                                           int screenH) {
@@ -1259,10 +1260,10 @@ public enum DraggableHudElementRegistry {
 
         if (snapPreviewActive) {
             if (snapPreviewHasX) {
-                renderer.line(snapPreviewLineX, 0f, snapPreviewLineX, screenH, SNAP_PREVIEW_LINE);
+                CombatantRenderSystem.ui().drawContext().submit(UiLineComponent.between(snapPreviewLineX, 0f, snapPreviewLineX, screenH, SNAP_PREVIEW_LINE));
             }
             if (snapPreviewHasY) {
-                renderer.line(0f, snapPreviewLineY, screenW, snapPreviewLineY, SNAP_PREVIEW_LINE);
+                CombatantRenderSystem.ui().drawContext().submit(UiLineComponent.between(0f, snapPreviewLineY, screenW, snapPreviewLineY, SNAP_PREVIEW_LINE));
             }
         }
 
@@ -1289,7 +1290,7 @@ public enum DraggableHudElementRegistry {
         }
     }
 
-    private static void renderLinkWires(Renderer2D renderer,
+    private static void renderLinkWires(UiDrawContext renderer,
                                         int screenW,
                                         int screenH) {
         Minecraft mc = Minecraft.getInstance();
@@ -1342,7 +1343,7 @@ public enum DraggableHudElementRegistry {
         return cachedLinkColors;
     }
 
-    private static void renderLinkWire(Renderer2D renderer,
+    private static void renderLinkWire(UiDrawContext renderer,
                                        DraggableHudElement parent,
                                        DraggableHudElement child,
                                        WidgetAnchorSide side,
@@ -1413,8 +1414,8 @@ public enum DraggableHudElementRegistry {
             }
         }
 
-        renderer.bezierConnectorGradient(childX, childY, childCx, childCy, parentCx, parentCy, parentX, parentY,
-                thickness, startArgb, endArgb);
+        renderer.submit(UiPathMeshComponent.bezierConnectorGradient(childX, childY, childCx, childCy, parentCx, parentCy, parentX, parentY,
+                thickness, startArgb, endArgb));
     }
 
     private static double linkHandleLength(double parentX, double parentY, double childX, double childY, boolean vertical) {

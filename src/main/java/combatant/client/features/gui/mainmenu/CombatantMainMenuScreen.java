@@ -7,33 +7,42 @@
 
 package combatant.client.features.gui.mainmenu;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.config.MainConfig;
 import combatant.client.features.account.AccountConfig;
 import combatant.client.features.account.AccountEntry;
 import combatant.client.features.account.SkinManager;
-import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
+import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiPaint;
-import combatant.client.render.engine.renderer.ui.draw.UiPrimitive;
-import combatant.client.render.engine.renderer.ui.draw.UiStroke;
-import combatant.client.render.engine.renderer.ui.draw.UiSurfaceMaterialSpec;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiMaterialComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiPathMeshComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.UiPaint;
+import combatant.client.render.engine.ui.material.UiStroke;
+import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
 import combatant.client.render.helpers.PlayerHeadRenderer;
 import combatant.client.runtime.CombatantBuild;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.screen.ClientScreen;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -41,21 +50,19 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
-
 /** Image-backed main menu built around a pointy-hex material matrix. */
 public final class CombatantMainMenuScreen extends Screen {
+    private UiGeometryComponent<UiPrimitive, UiPaint> polygonComponent;
+    private final UiDrawContext commands = CombatantRenderSystem.ui().drawContext();
+
     private static final float MENU_SCALE = MainMenuBackdrop.MENU_SCALE;
     private static final float SQRT_3 = MainMenuBackdrop.SQRT_3;
     private static final UiTextRenderer LED_TEXT_RENDERER = new UiTextRenderer();
@@ -192,7 +199,7 @@ public final class CombatantMainMenuScreen extends Screen {
         try {
             ViewportContext.beginUnscaledLogical(context);
 
-            Renderer2D.COLOR.begin();
+            CombatantRenderSystem.ui().drawContext().beginLayer();
             MainMenuBackdrop.renderBase(fixedWidth, fixedHeight);
             if (opacity > 0.005f) {
                 MainMenuBackdrop.renderCrystal(fixedWidth, fixedHeight, opacity, fixedMouseX, fixedMouseY, gridLayout, null);
@@ -204,7 +211,7 @@ public final class CombatantMainMenuScreen extends Screen {
                 renderFooter(opacity);
                 visualPanel.render(fixedWidth, fixedHeight, opacity, fixedMouseX, fixedMouseY, gridLayout, deltaTime);
             }
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
         } catch (RuntimeException throwable) {
             switchToVanillaTitleScreen(throwable);
         } finally {
@@ -330,12 +337,13 @@ public final class CombatantMainMenuScreen extends Screen {
         int accentSoft = HudRenderUtil.mixColor(theme.accentSoft(), accent, 0.62f);
 
         UiPrimitive well = pointyHex(centerX, planeY, radius, 0.0f);
-        Renderer2D.COLOR.primitive(well,
-                UiPaint.linear(withAlpha(HudRenderUtil.mixColor(theme.windowBg(), 0xFF000000, 0.65f), Math.round(opacity * 116f)),
-                        withAlpha(accentSoft, Math.round(opacity * 66f)), 90f, 0f));
-        Renderer2D.COLOR.primitiveStroke(well,
-                UiPaint.solid(withAlpha(accent, Math.round(opacity * (78f + hover * 46f)))),
-                UiStroke.of(1.05f * MENU_SCALE));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(well, UiPaint.linear(withAlpha(HudRenderUtil.mixColor(theme.windowBg(), 0xFF000000, 0.65f), Math.round(opacity * 116f)),
+                        withAlpha(accentSoft, Math.round(opacity * 66f)), 90f, 0f))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(well, UiPaint.solid(withAlpha(accent, Math.round(opacity * (78f + hover * 46f)))))
+                .style(UiStroke.of(1.05f * MENU_SCALE), false));
 
         if (elevation > 0.08f) {
             renderButtonExtrusion(centerX, topY, radius, elevation, accent, opacity);
@@ -343,7 +351,7 @@ public final class CombatantMainMenuScreen extends Screen {
 
         UiPrimitive top = pointyHex(centerX, topY, radius, BUTTON_ROUNDING);
         int denseTint = HudRenderUtil.mixColor(accentSoft, 0xFFEAF5FF, 0.14f + hover * 0.05f);
-        Renderer2D.COLOR.materialPrimitive(
+        CombatantRenderSystem.ui().drawContext().submit(UiMaterialComponent.materialPrimitive(
                 top,
                 UiPaint.linear(
                         withAlpha(HudRenderUtil.mixColor(denseTint, 0xFF111923, 0.50f), Math.round(opacity * 242f)),
@@ -354,22 +362,24 @@ public final class CombatantMainMenuScreen extends Screen {
                 UiSurfaceMaterialSpec.SATIN_TITANIUM
                         .withAccent(accent)
                         .withParameters(0.22f, 0.48f, 0.62f, hover)
-        );
+        ));
 
         int outerRim = withAlpha(accent, Math.round(opacity * (178f + hover * 52f)));
-        Renderer2D.COLOR.primitiveStroke(top, UiPaint.solid(outerRim), UiStroke.of(1.35f * MENU_SCALE));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.solid(outerRim))
+                .style(UiStroke.of(1.35f * MENU_SCALE), false));
 
         int iconColor = withAlpha(0xFFFFFFFF, Math.round(opacity * 252f));
         int iconShadow = withAlpha(0xFF020408, Math.round(opacity * 150f));
         String svg = BUTTON_SVGS[index];
         if (svg != null && !svg.isBlank()) {
             float iconSize = 20.0f * MENU_SCALE;
-            Renderer2D.COLOR.svg(svg,
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svg,
                     centerX - iconSize * 0.5f + 0.7f * MENU_SCALE,
                     topY - iconSize * 0.5f + 0.7f * MENU_SCALE,
-                    iconSize, iconSize, SvgRenderOptions.overrideColor(iconShadow));
-            Renderer2D.COLOR.svg(svg, centerX - iconSize * 0.5f, topY - iconSize * 0.5f,
-                    iconSize, iconSize, SvgRenderOptions.overrideColor(iconColor));
+                    iconSize, iconSize, SvgRenderOptions.overrideColor(iconShadow)));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svg, centerX - iconSize * 0.5f, topY - iconSize * 0.5f,
+                    iconSize, iconSize, SvgRenderOptions.overrideColor(iconColor)));
         } else {
             TextRenderer icons = BuiltinFontCatalog.MAIN_MENU_ICONS.renderer(TextRenderer.get());
             String glyph = BUTTON_ICONS[index];
@@ -401,7 +411,7 @@ public final class CombatantMainMenuScreen extends Screen {
                 points[second][0], points[second][1] + elevation,
                 points[second][0], points[second][1]
         };
-        Renderer2D.COLOR.polygon(face, 4, color);
+        CombatantRenderSystem.ui().drawContext().submit(UiPathMeshComponent.polygon(face, 4, color));
     }
 
     private void renderStaticClock(float opacity) {
@@ -446,13 +456,14 @@ public final class CombatantMainMenuScreen extends Screen {
                 .cut(10f * MENU_SCALE)
                 .rounding(1.2f * MENU_SCALE)
                 .build();
-        Renderer2D.COLOR.primitive(panel,
-                UiPaint.linear(withAlpha(HudRenderUtil.mixColor(theme.windowBg(), 0xFF000000, 0.55f), Math.round(opacity * 208f)),
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(panel, UiPaint.linear(withAlpha(HudRenderUtil.mixColor(theme.windowBg(), 0xFF000000, 0.55f), Math.round(opacity * 208f)),
                         withAlpha(HudRenderUtil.mixColor(HudRenderUtil.mixColor(theme.windowBg(), theme.surface(), 0.5f), accent, 0.26f + hover * 0.10f),
-                                Math.round(opacity * 224f)), 0f, 0f));
-        Renderer2D.COLOR.primitiveStroke(panel,
-                UiPaint.solid(withAlpha(accent, Math.round(opacity * (116f + hover * 72f)))),
-                UiStroke.of(MENU_SCALE));
+                                Math.round(opacity * 224f)), 0f, 0f))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(panel, UiPaint.solid(withAlpha(accent, Math.round(opacity * (116f + hover * 72f)))))
+                .style(UiStroke.of(MENU_SCALE), false));
 
         float headX = bounds.x + 8f * MENU_SCALE;
         float headY = bounds.y + (bounds.h - AUTH_WARNING_HEAD) * 0.5f;
@@ -489,8 +500,8 @@ public final class CombatantMainMenuScreen extends Screen {
         float groupX = (fixedWidth - groupWidth) * 0.5f;
         float iconY = textY + (textHeight - FOOTER_ICON) * 0.5f;
 
-        Renderer2D.COLOR.svg("copyleft", groupX, iconY, FOOTER_ICON, FOOTER_ICON,
-                SvgRenderOptions.overrideColor(color));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("copyleft", groupX, iconY, FOOTER_ICON, FOOTER_ICON,
+                SvgRenderOptions.overrideColor(color)));
         drawText(font, openSource, groupX + FOOTER_ICON + FOOTER_GAP, textY, FOOTER_FONT, color);
 
         float versionWidth = measureWidth(font, version, FOOTER_FONT);

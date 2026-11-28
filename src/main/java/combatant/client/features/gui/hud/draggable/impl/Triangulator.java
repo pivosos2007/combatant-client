@@ -7,24 +7,26 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-
-
-import combatant.client.render.engine.text.TextSizing;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementInfo;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.HudTextEffects;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.TextSizing;
 import combatant.client.util.text.ClipboardUtil;
+import java.util.*;
+import java.util.LinkedHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
@@ -34,8 +36,6 @@ import net.minecraft.world.entity.projectile.EyeOfEnder;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import java.util.LinkedHashMap;
-import java.util.*;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -453,7 +453,7 @@ public final class Triangulator extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -909,7 +909,7 @@ public final class Triangulator extends DraggableHudElement {
         int blurTint = uiBlurTint & 0x00FFFFFF;
         float blurQuality = hud.getBlurRadius();
 
-        Renderer2D.COLOR.blurComposite(composite -> {
+        CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurComposite(composite -> {
             composite.roundedRectCorners(
                     px, headerY, width, headerHeight,
                     radius, 0.0f, radius, 0.0f,
@@ -922,7 +922,7 @@ public final class Triangulator extends DraggableHudElement {
                         blurQuality, 1.0f, blurStrength, blurTint
                 );
             }
-        });
+        }));
     }
 
     private void updatePalette() {

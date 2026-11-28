@@ -7,17 +7,9 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.features.theme.Theme;
 import combatant.client.config.MainConfig;
-import combatant.client.render.engine.renderer.RenderWarpStack;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiSearch;
-import combatant.client.features.gui.clickgui.sound.GuiSound;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.config.ConfigProfilesComponent;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.main.MainSettingsComponent;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.module.ModuleComponent;
@@ -28,14 +20,21 @@ import combatant.client.features.gui.clickgui.layout.screen.settings.implement.o
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.relations.RelationsComponent;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.theme.ThemeComponent;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.theme.ThemeEditorPreviewComponent;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.features.gui.clickgui.layout.screen.settings.render.SettingsCardTransition;
+import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.util.ClickGuiHintOverlay;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
+import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.theme.EditableClickGuiTheme;
+import combatant.client.features.theme.Theme;
 import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.RenderWarpStack;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
-
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -155,7 +154,7 @@ public final class MenuScreen {
         float distanceProgress = easeOutQuint(screenAnim);
         float fadeProgress = smootherStep(screenAnim);
         float previousAlpha = LayoutRender2D.setRenderAlphaMultiplier(fadeProgress);
-        Renderer2D.COLOR.setAlpha(fadeProgress);
+        CombatantRenderSystem.ui().drawContext().colorOpacity(fadeProgress);
         try (RenderWarpStack.Scope ignored = pushLifecycleWarp(distanceProgress)) {
             if (renderMain) {
                 renderPanelShadow(palette);
@@ -205,7 +204,7 @@ public final class MenuScreen {
                         410f, shellH - 16f);
             }
         } finally {
-            Renderer2D.COLOR.setAlpha(1.0f);
+            CombatantRenderSystem.ui().drawContext().colorOpacity(1.0f);
             LayoutRender2D.restoreRenderAlphaMultiplier(previousAlpha);
         }
 
@@ -213,7 +212,6 @@ public final class MenuScreen {
             renderContextHints(areaX, areaY, areaW, areaH, fadeProgress);
         }
     }
-
 
     private void renderContextHints(float areaX, float areaY, float areaW, float areaH, float alpha) {
         MainConfig config = MainConfig.get();
@@ -507,7 +505,7 @@ public final class MenuScreen {
         // Opening/closing is alpha-only now. Perspective scale during the lifecycle
         // made text and clip boundaries drift for a few frames and added more motion
         // than the Settings surface needs.
-        return Renderer2D.pushWarp(null);
+        return RenderWarpStack.push(null);
     }
 
     private void renderShellChrome(SettingsGuiPalette palette) {
@@ -553,14 +551,14 @@ public final class MenuScreen {
             float textSize = 23f;
             float baseX = shellX + 100f;
             float baseY = shellY + 27f;
-            Renderer2D.COLOR.svg(
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
                     category.token(),
                     baseX,
                     baseY + 1f,
                     iconSize,
                     iconSize,
                     SvgRenderOptions.overrideColor(palette.menuHeaderText())
-            );
+            ));
             LayoutRender2D.drawText(
                     BuiltinFontCatalog.ONEST_REGULAR.renderer(),
                     " " + category.title(),

@@ -9,22 +9,24 @@ package combatant.client.render.helpers;
 
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.mixininterface.IGuiGraphics;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRoundedTextureComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiTexturedQuadComponent;
+import combatant.client.util.player.PlayerSkinResolver;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
-import combatant.client.mixininterface.IGuiGraphics;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.util.player.PlayerSkinResolver;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.UUID;
-import java.util.Locale;
-
 
 public enum PlayerHeadRenderer {
     ;
@@ -102,12 +104,12 @@ public enum PlayerHeadRenderer {
                                             RenderColor outlineColor,
                                             float outlineThickness) {
         if (outlineColor != null && outlineThickness > 0f) {
-            Renderer2D.COLOR.roundedRectStroke(
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStroke(
                     x, y, size, size,
                     radius, SOFTNESS,
                     outlineThickness,
                     outlineColor.argb()
-            );
+            ));
         }
 
         float inset = size * INSET_FACTOR;
@@ -118,20 +120,20 @@ public enum PlayerHeadRenderer {
 
         int argb = color.argb();
 
-        Renderer2D.TEXTURE.roundedTexRect(
+        CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(
                 innerX, innerY, innerS, innerS,
                 innerRadius, SOFTNESS,
                 FACE_U1, FACE_V1, FACE_U2, FACE_V2,
                 argb, skin
-        );
+        ));
 
         if (secondLayer) {
-            Renderer2D.TEXTURE.roundedTexRect(
+            CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(
                     innerX, innerY, innerS, innerS,
                     innerRadius, SOFTNESS,
                     HAT_U1, HAT_V1, HAT_U2, HAT_V2,
                     argb, skin
-            );
+            ));
         }
     }
 
@@ -180,10 +182,10 @@ public enum PlayerHeadRenderer {
         if (outlineColor != null && outlineThickness > 0f) {
             float t = Math.min(outlineThickness, size * 0.5f);
             int outlineArgb = outlineColor.argb();
-            Renderer2D.COLOR.quad(x, y, size, t, outlineArgb);
-            Renderer2D.COLOR.quad(x, y + size - t, size, t, outlineArgb);
-            Renderer2D.COLOR.quad(x, y + t, t, Math.max(0f, size - t * 2f), outlineArgb);
-            Renderer2D.COLOR.quad(x + size - t, y + t, t, Math.max(0f, size - t * 2f), outlineArgb);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, size, t, outlineArgb));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y + size - t, size, t, outlineArgb));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y + t, t, Math.max(0f, size - t * 2f), outlineArgb));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x + size - t, y + t, t, Math.max(0f, size - t * 2f), outlineArgb));
         }
 
         float inset = size * INSET_FACTOR;
@@ -200,20 +202,20 @@ public enum PlayerHeadRenderer {
         if (view == null || sampler == null) return;
 
         int argb = color.argb();
-        Renderer2D.COLOR.textureQuad(
+        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.uv(
                 view, sampler,
                 innerX, innerY, innerS, innerS,
                 FACE_U1, FACE_V1, FACE_U2, FACE_V2,
                 argb
-        );
+        ));
 
         if (secondLayer) {
-            Renderer2D.COLOR.textureQuad(
+            CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.uv(
                     view, sampler,
                     innerX, innerY, innerS, innerS,
                     HAT_U1, HAT_V1, HAT_U2, HAT_V2,
                     argb
-            );
+            ));
         }
     }
 

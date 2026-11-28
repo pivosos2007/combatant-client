@@ -8,20 +8,21 @@
 package combatant.client.features.gui.schematic;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.primitive.UiQuadStreamComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.util.schematic.RedstoneRules;
 import combatant.client.util.schematic.Schematic;
 import combatant.client.util.schematic.SchematicAttention;
 import combatant.client.util.schematic.SchematicDiff;
 import combatant.client.util.schematic.SchematicPlacement;
 import combatant.client.util.schematic.SchematicState;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
-
-import java.util.function.Consumer;
 
 /**
  * Top-down picture of one schematic layer. Cells of the same colour on a row are merged into runs and the runs
@@ -68,7 +69,7 @@ final class SchematicLayerGrid {
     private int[] cellColor = new int[256];
     private int cellCount;
     private float drawAlpha;
-    private final Consumer<Renderer2D.TexturedQuadBatch> drawCells = this::drawCells;
+    private final Consumer<UiQuadStreamComponent.TexturedQuadBatch> drawCells = this::drawCells;
 
     float originX;
     float originY;
@@ -93,19 +94,19 @@ final class SchematicLayerGrid {
         ensurePalette(schematic);
         ensureRuns(schematic, layer, diff);
         float cs = cellSize;
-        Renderer2D.COLOR.quad(originX, originY, cs * schematic.sizeX(), cs * schematic.sizeZ(),
-                SchematicUi.withAlpha(SchematicUi.WELL, Math.round(alpha * 200f)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(originX, originY, cs * schematic.sizeX(), cs * schematic.sizeZ(),
+                SchematicUi.withAlpha(SchematicUi.WELL, Math.round(alpha * 200f))));
         for (int i = 0; i < runCount; i++) {
             float x = originX + runX[i] * cs;
             float y = originY + runZ[i] * cs;
             float w = Math.min(runLength[i], schematic.sizeX() - runX[i]) * cs;
             float h = Math.min(step, schematic.sizeZ() - runZ[i]) * cs;
-            Renderer2D.COLOR.quad(x, y, w, h, SchematicUi.scaleAlpha(runColor[i], alpha));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, h, SchematicUi.scaleAlpha(runColor[i], alpha)));
         }
         GpuTextureView view = SchematicTextures.view();
         if (cellCount > 0 && view != null && SchematicTextures.sampler() != null) {
             drawAlpha = alpha;
-            Renderer2D.COLOR.texturedQuadBatch(view, SchematicTextures.sampler(), drawCells);
+            CombatantRenderSystem.ui().drawContext().submit(UiQuadStreamComponent.texturedQuadBatch(view, SchematicTextures.sampler(), drawCells));
         }
         if (cs >= 9f) drawGridLines(schematic, alpha);
     }
@@ -115,10 +116,10 @@ final class SchematicLayerGrid {
         float w = cellSize * schematic.sizeX();
         float h = cellSize * schematic.sizeZ();
         for (int x = 1; x < schematic.sizeX(); x++) {
-            Renderer2D.COLOR.quad(originX + x * cellSize, originY, 1f, h, line);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(originX + x * cellSize, originY, 1f, h, line));
         }
         for (int z = 1; z < schematic.sizeZ(); z++) {
-            Renderer2D.COLOR.quad(originX, originY + z * cellSize, w, 1f, line);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(originX, originY + z * cellSize, w, 1f, line));
         }
     }
 
@@ -310,7 +311,7 @@ final class SchematicLayerGrid {
         cellCount++;
     }
 
-    private void drawCells(Renderer2D.TexturedQuadBatch batch) {
+    private void drawCells(UiQuadStreamComponent.TexturedQuadBatch batch) {
         float cs = cellSize;
         for (int i = 0; i < cellCount; i++) {
             batch.quad(originX + cellX[i] * cs, originY + cellZ[i] * cs, cs, cs,

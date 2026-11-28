@@ -12,12 +12,11 @@ import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.gui.preview.api.PreviewFrame;
 import combatant.client.features.module.HudPhase;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-
-import java.util.Map;
 
 /**
  * Executes preview participants in the same draw context as the ordinary HUD.
@@ -28,7 +27,7 @@ import java.util.Map;
 public final class HudPreviewHost {
     private HudPreviewHost() { }
 
-    public static void render(Renderer2D renderer, TextRenderer text, GuiGraphicsExtractor graphics,
+    public static void render(UiDrawContext renderer, TextRenderer text, GuiGraphicsExtractor graphics,
                               float tickDelta, int virtualWidth, int virtualHeight) {
         if (!DraggableHudElementRegistry.isForceVisible()) return;
         Minecraft minecraft = Minecraft.getInstance();

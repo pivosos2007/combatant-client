@@ -7,10 +7,11 @@
 
 package combatant.client.render.engine.renderer.ui.clip;
 
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
-import combatant.client.render.engine.renderer.ui.draw.UiShape;
-import combatant.client.render.engine.renderer.ui.draw.UiShapeKind;
-
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.geometry.impl.UiCircle;
+import combatant.client.render.engine.ui.geometry.impl.UiPolyline;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -103,8 +104,8 @@ public final class UiClipStack {
     }
 
     private static UiClipStrategy strategyFor(UiShape shape) {
-        UiShapeKind kind = shape.kind();
-        return kind == UiShapeKind.RECT || kind == UiShapeKind.CIRCLE
+        return shape instanceof UiCircle || shape instanceof UiBoxShape box && box.supportsAnalyticClip()
+                || shape instanceof UiPolyline polygon && polygon.supportsAnalyticClip()
                 ? UiClipStrategy.ANALYTIC
                 : UiClipStrategy.MSAA_STENCIL;
     }

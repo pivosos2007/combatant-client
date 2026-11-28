@@ -8,16 +8,34 @@
 package combatant.client.render.engine.renderer.ui;
 
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.ScissorState;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.mixins.accessors.GameRendererAccessor;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
+import combatant.client.render.engine.pipeline.ui.UiEffectPipelines;
+import combatant.client.render.engine.pipeline.ui.UiGeometryPipelines;
+import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
+import combatant.client.render.engine.profiler.RenderCostProfiler;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.renderer.RenderWarpStack;
+import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
+import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.GuiItemAtlas;
 import net.minecraft.client.player.LocalPlayer;
@@ -28,33 +46,16 @@ import net.minecraft.client.renderer.item.TrackingItemStackRenderState;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.CommonColors;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
-import combatant.client.render.engine.RenderState;
-import combatant.client.mixins.accessors.GameRendererAccessor;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
-import combatant.client.render.engine.pipeline.UiRenderPipelines;
-import combatant.client.render.engine.pipeline.UiBatchRenderPipelines;
-import combatant.client.render.engine.profiler.RenderCostProfiler;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.engine.uniform.MeshBuilder;
-import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-import combatant.client.render.engine.uniform.impl.UiClipUniforms;
-import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import static combatant.client.render.engine.renderer.Renderer2D.ITEM_OVERLAY_COOLDOWN;
-import static combatant.client.render.engine.renderer.Renderer2D.ITEM_OVERLAY_COUNT;
-import static combatant.client.render.engine.renderer.Renderer2D.ITEM_OVERLAY_DURABILITY;
-import static combatant.client.render.engine.renderer.Renderer2D.ITEM_OVERLAY_DURABILITY_TEXT;
+import static combatant.client.render.engine.renderer.ui.primitive.UiItemComponent.ITEM_OVERLAY_COOLDOWN;
+import static combatant.client.render.engine.renderer.ui.primitive.UiItemComponent.ITEM_OVERLAY_COUNT;
+import static combatant.client.render.engine.renderer.ui.primitive.UiItemComponent.ITEM_OVERLAY_DURABILITY;
+import static combatant.client.render.engine.renderer.ui.primitive.UiItemComponent.ITEM_OVERLAY_DURABILITY_TEXT;
 
 public final class ItemBatchRenderer {
     private static final int ITEM_DURABILITY_TRACK_COLOR = 0x72000000;
@@ -397,10 +398,10 @@ public final class ItemBatchRenderer {
     }
 
     public static void init() {
-        itemBlitMesh = createItemOverlayMesh(UiRenderPipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA, 1);
-        itemDurabilityGlowMesh = createItemOverlayMesh(UiBatchRenderPipelines.UI_ROUNDED_GLOW_BATCH, 1);
-        itemDurabilityRoundedMesh = createItemOverlayMesh(UiBatchRenderPipelines.UI_ROUNDED_BATCH, 3);
-        itemCooldownMesh = createItemOverlayMesh(UiRenderPipelines.UI_COLORED, 1);
+        itemBlitMesh = createItemOverlayMesh(UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA, 1);
+        itemDurabilityGlowMesh = createItemOverlayMesh(UiEffectPipelines.UI_ROUNDED_GLOW_BATCH, 1);
+        itemDurabilityRoundedMesh = createItemOverlayMesh(UiGeometryPipelines.UI_ROUNDED_BATCH, 3);
+        itemCooldownMesh = createItemOverlayMesh(UiGeometryPipelines.UI_COLORED, 1);
     }
 
     private static MeshBuilder createItemOverlayMesh(RenderPipeline pipeline, int quadsPerItem) {
@@ -421,28 +422,28 @@ public final class ItemBatchRenderer {
 
     private static MeshBuilder beginItemBlitMesh(int commandCount) {
         if (itemBlitMesh == null) {
-            itemBlitMesh = createItemOverlayMesh(UiRenderPipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA, 1);
+            itemBlitMesh = createItemOverlayMesh(UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA, 1);
         }
         return beginItemOverlayMesh(itemBlitMesh, commandCount, 1);
     }
 
     private static MeshBuilder beginItemDurabilityGlowMesh(int commandCount) {
         if (itemDurabilityGlowMesh == null) {
-            itemDurabilityGlowMesh = createItemOverlayMesh(UiBatchRenderPipelines.UI_ROUNDED_GLOW_BATCH, 1);
+            itemDurabilityGlowMesh = createItemOverlayMesh(UiEffectPipelines.UI_ROUNDED_GLOW_BATCH, 1);
         }
         return beginItemOverlayMesh(itemDurabilityGlowMesh, commandCount, 1);
     }
 
     private static MeshBuilder beginItemDurabilityRoundedMesh(int commandCount) {
         if (itemDurabilityRoundedMesh == null) {
-            itemDurabilityRoundedMesh = createItemOverlayMesh(UiBatchRenderPipelines.UI_ROUNDED_BATCH, 3);
+            itemDurabilityRoundedMesh = createItemOverlayMesh(UiGeometryPipelines.UI_ROUNDED_BATCH, 3);
         }
         return beginItemOverlayMesh(itemDurabilityRoundedMesh, commandCount, 3);
     }
 
     private static MeshBuilder beginItemCooldownMesh(int commandCount) {
         if (itemCooldownMesh == null) {
-            itemCooldownMesh = createItemOverlayMesh(UiRenderPipelines.UI_COLORED, 1);
+            itemCooldownMesh = createItemOverlayMesh(UiGeometryPipelines.UI_COLORED, 1);
         }
         return beginItemOverlayMesh(itemCooldownMesh, commandCount, 1);
     }
@@ -568,7 +569,9 @@ public final class ItemBatchRenderer {
                     itemMesh = beginItemBlitMesh(batch.commands.size());
                 }
                 itemAtlasTextureView = slot.textureView();
-                appendItemAtlasBlit(itemMesh, command, slot);
+                try (var ignoredWarp = RenderWarpStack.push(command.warp)) {
+                    appendItemAtlasBlit(itemMesh, command, slot);
+                }
             }
 
             GpuSampler itemSampler = itemMesh != null
@@ -601,15 +604,15 @@ public final class ItemBatchRenderer {
                 }
             }
 
-            if (submitItemOverlayMesh(mc, UiBatchRenderPipelines.UI_ROUNDED_GLOW_BATCH,
+            if (submitItemOverlayMesh(mc, UiEffectPipelines.UI_ROUNDED_GLOW_BATCH,
                     durabilityGlowMesh, true, uiUnderlayView)) {
                 drawCalls++;
             }
-            if (submitItemOverlayMesh(mc, UiBatchRenderPipelines.UI_ROUNDED_BATCH,
+            if (submitItemOverlayMesh(mc, UiGeometryPipelines.UI_ROUNDED_BATCH,
                     durabilityRoundedMesh, true, uiUnderlayView)) {
                 drawCalls++;
             }
-            if (submitItemOverlayMesh(mc, UiRenderPipelines.UI_COLORED,
+            if (submitItemOverlayMesh(mc, UiGeometryPipelines.UI_COLORED,
                     cooldownMesh, false, uiUnderlayView)) {
                 drawCalls++;
             }
@@ -969,7 +972,7 @@ public final class ItemBatchRenderer {
         }
 
         UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
-        RenderPipeline pipeline = UiRenderPipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA;
+        RenderPipeline pipeline = UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA;
         if (clip.usesAnalyticPipeline()) {
             pipeline = CombatantRenderPipelines.analyticClipTexturedPipeline(pipeline);
         }

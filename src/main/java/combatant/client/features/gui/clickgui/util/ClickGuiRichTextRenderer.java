@@ -7,24 +7,23 @@
 
 package combatant.client.features.gui.clickgui.util;
 
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
-import combatant.client.features.module.modules.misc.NameProtect;
-
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
+import combatant.client.features.module.modules.misc.NameProtect;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextGlyphFallback;
 import combatant.client.render.engine.text.TextRenderer;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.Style;
-import net.minecraft.network.chat.TextColor;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
 
 public final class ClickGuiRichTextRenderer {
     private static final RenderColor TMP = new RenderColor(255, 255, 255, 255);
@@ -162,7 +161,7 @@ public final class ClickGuiRichTextRenderer {
         }
     }
 
-    private static void drawString(Renderer2D renderer, TextRenderer font, String text, float x, float y, float size, int argb, boolean shadow) {
+    private static void drawString(UiDrawContext renderer, TextRenderer font, String text, float x, float y, float size, int argb, boolean shadow) {
         if (font == null || text == null || text.isEmpty() || ((argb >>> 24) & 0xFF) <= 0) return;
         float scale = LayoutRender2D.scaleForSize(size);
         float svgSize = svgGlyphSize(font, size);
@@ -183,8 +182,8 @@ public final class ClickGuiRichTextRenderer {
                     }
                     String svgName = TextGlyphFallback.vanillaSvgName(cp);
                     if (renderer != null && svgName != null) {
-                        renderer.svg(svgName, cursorX, svgY, svgSize, svgSize,
-                                SvgRenderOptions.fromFile().withAlpha(((argb >>> 24) & 0xFF) / 255f));
+                        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svgName, cursorX, svgY, svgSize, svgSize,
+                                SvgRenderOptions.fromFile().withAlpha(((argb >>> 24) & 0xFF) / 255f)));
                     }
                     cursorX += svgSize;
                     i += Character.charCount(cp);

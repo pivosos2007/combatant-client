@@ -7,23 +7,24 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.features.theme.Theme;
+import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.runtime.RuntimeGate;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-
 import java.util.ArrayList;
-
-import combatant.client.features.theme.Theme;
-import combatant.client.features.theme.Themes;
 import java.util.Collections;
 import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Combatant-owned presentation for the vanilla debug text columns.
@@ -69,7 +70,7 @@ public enum DebugHudReplacement {
         if (captured.isEmpty()) return;
 
         CombatantRenderSystem.ensureFrameContext();
-        Renderer2D.withDeferredLayer(Renderer2D.Deferred2DLayer.SCREEN_ABSOLUTE_TOP, () -> {
+        UiDeferredScheduler.withLayer(UiLayer.SCREEN_ABSOLUTE_TOP, () -> {
             ViewportContext.beginUnscaledLogical(ctx);
             try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "2d:debug_hud")) {
                 render(captured);
@@ -100,11 +101,11 @@ public enum DebugHudReplacement {
             text.end();
         }
 
-        Renderer2D renderer = Renderer2D.COLOR;
-        renderer.begin();
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
+        renderer.beginLayer();
         drawBackgrounds(renderer, left, true, screenWidth, lineHeight);
         drawBackgrounds(renderer, right, false, screenWidth, lineHeight);
-        renderer.render();
+        renderer.endLayer();
 
         text.begin(FONT_SCALE, false, false);
         try {
@@ -127,7 +128,7 @@ public enum DebugHudReplacement {
         return measured;
     }
 
-    private static void drawBackgrounds(Renderer2D renderer,
+    private static void drawBackgrounds(UiDrawContext renderer,
                                         List<MeasuredLine> lines,
                                         boolean leftAligned,
                                         float screenWidth,
@@ -140,13 +141,13 @@ public enum DebugHudReplacement {
                     ? MARGIN_X
                     : screenWidth - MARGIN_X - line.width();
             double y = MARGIN_Y + i * lineHeight;
-            renderer.quad(
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                     x - BACKGROUND_PAD_X,
                     y - BACKGROUND_PAD_Y,
                     line.width() + BACKGROUND_PAD_X * 2.0,
                     Math.max(1.0, lineHeight),
                     themeBackground()
-            );
+            ));
         }
     }
 

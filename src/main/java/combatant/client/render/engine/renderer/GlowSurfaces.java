@@ -8,7 +8,7 @@ package combatant.client.render.engine.renderer;
 
 import combatant.client.config.values.EnumValue;
 import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import net.minecraft.world.phys.AABB;
 

@@ -16,19 +16,18 @@ import combatant.client.features.module.modules.visuals.ReimaginedVisual;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.depth.PreTranslucentDepth;
-import combatant.client.render.engine.pipeline.EffectRenderPipelines;
-import combatant.client.render.iris.IrisRuntime;
+import combatant.client.render.engine.pipeline.world.EnvironmentPipelines;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.shader.*;
+import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-
-import java.util.List;
 
 /**
  * A view-frustum froxel renderer, deliberately independent of the deferred rendering pipeline.
@@ -41,12 +40,12 @@ import java.util.List;
  * Only active with compute, SSBO, image-load/store and descriptor-supported sampled 3D volumes.
  */
 public final class DreamFroxelCloudRenderer implements AutoCloseable {
-    private static final Identifier DENSITY_SHADER = Identifier.fromNamespaceAndPath("combatant", "dream_cloud_density");
-    private static final Identifier INTEGRATE_SHADER = Identifier.fromNamespaceAndPath("combatant", "dream_cloud_integrate");
-    private static final Identifier MERGE_SHADER = Identifier.fromNamespaceAndPath("combatant", "dream_cloud_merge");
-    private static final Identifier TEMPORAL_SHADER = Identifier.fromNamespaceAndPath("combatant", "dream_cloud_temporal");
-    private static final Identifier NOISE_SHADER = Identifier.fromNamespaceAndPath("combatant", "dream_cloud_noise");
-    private static final Identifier FAR_SHADER = Identifier.fromNamespaceAndPath("combatant", "dream_far_clouds");
+    private static final Identifier DENSITY_SHADER = Identifier.fromNamespaceAndPath("combatant", "world/environment/dream_cloud_density");
+    private static final Identifier INTEGRATE_SHADER = Identifier.fromNamespaceAndPath("combatant", "world/environment/dream_cloud_integrate");
+    private static final Identifier MERGE_SHADER = Identifier.fromNamespaceAndPath("combatant", "world/environment/dream_cloud_merge");
+    private static final Identifier TEMPORAL_SHADER = Identifier.fromNamespaceAndPath("combatant", "world/environment/dream_cloud_temporal");
+    private static final Identifier NOISE_SHADER = Identifier.fromNamespaceAndPath("combatant", "world/environment/dream_cloud_noise");
+    private static final Identifier FAR_SHADER = Identifier.fromNamespaceAndPath("combatant", "world/environment/dream_far_clouds");
     private static final GpuFormat NOISE_FORMAT = GpuFormat.RGBA8_UNORM;
     private static final int NOISE_SIZE = 96;
     private static final GpuFormat FORMAT = GpuFormat.RGBA16_FLOAT;
@@ -409,8 +408,8 @@ public final class DreamFroxelCloudRenderer implements AutoCloseable {
             FullScreenRenderer.begin("Dreamcore Clouds Before Translucency")
                     .attachment(framebuffer)
                     .pipeline(framebuffer.getColorTextureView().texture().getFormat() == GpuFormat.RGBA16_FLOAT
-                            ? EffectRenderPipelines.DREAM_CLOUD_COMPOSITE_HDR
-                            : EffectRenderPipelines.DREAM_CLOUD_COMPOSITE)
+                            ? EnvironmentPipelines.DREAM_CLOUD_COMPOSITE_HDR
+                            : EnvironmentPipelines.DREAM_CLOUD_COMPOSITE)
                     .sampler("u_Clouds", writeColor.view(), linear)
                     .end();
             historyAIsRead = !historyAIsRead;

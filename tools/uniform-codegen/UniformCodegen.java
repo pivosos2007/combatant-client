@@ -5,9 +5,18 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.concurrent.TimeUnit;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -22,9 +31,10 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Build-time GLSL -> Java std140 / std430 binding generator. Standalone JDK source launcher:
+ * Build-time GLSL -> Java std140 / std430 binding generator. Runs as a compiled Gradle worker
+ * or as a standalone JDK program:
  * java tools/uniform-codegen/UniformCodegen.java generate <shader-root> <manifest> <java-output-root> [metadata-output-root]
- * java tools/uniform-codegen/UniformCodegen.java discover <shader-root> <metadata-output-root>
+ * java tools/uniform-codegen/UniformCodegen.java discover <shader-root> <metadata-output-root> [<cache-root> <codegen-source>]
  * java tools/uniform-codegen/UniformCodegen.java test
  *
  * The manifest contains one shader path per line. Add #BlockName only when that shader has
@@ -51,16 +61,31 @@ public final class UniformCodegen {
         if (args.length == 1 && args[0].equals("test")) {
             selfTest();
             System.out.println("UniformCodegen: all layout tests passed");
-        } else if (args.length == 3 && args[0].equals("discover")) {
-            discover(Path.of(args[1]), Path.of(args[2]));
-        } else if (args.length == 3 && args[0].equals("verify")) {
-            verifyBindings(Path.of(args[1]), Path.of(args[2]));
+        } else if ((args.length == 3 || args.length >= 5) && args[0].equals("discover")) {
+            discover(Path.of(args[1]), Path.of(args[2]), args.length >= 5
+                    ? new ShaderLayoutCache(Path.of(args[3]), Path.of(args[4])) : null, changedFiles(args));
+        } else if ((args.length == 3 || args.length >= 5) && args[0].equals("verify")) {
+            verifyBindings(Path.of(args[1]), Path.of(args[2]), args.length >= 5
+                    ? new VerificationCache(Path.of(args[3]), Path.of(args[4]), changedFiles(args)) : null);
         } else if ((args.length == 4 || args.length == 5) && args[0].equals("generate")) {
             generate(Path.of(args[1]), Path.of(args[2]), Path.of(args[3]),
                     args.length == 5 ? Path.of(args[4]) : null);
         } else {
-            throw new IllegalArgumentException("Usage: discover <shaders-dir> <metadata-output-dir> | verify <metadata-file> <java-source-root> | generate <shaders-dir> <manifest> <generated-java-dir> [metadata-output-dir] | test");
+            throw new IllegalArgumentException("Usage: discover <shaders-dir> <metadata-output-dir> [<cache-dir> <codegen-source>] | verify <metadata-file> <java-source-root> [<cache-dir> <codegen-source>] | generate <shaders-dir> <manifest> <generated-java-dir> [metadata-output-dir] | test");
         }
+    }
+
+    private record ChangedFiles(boolean all, Set<Path> paths) {
+        boolean includes(Path path) { return all || paths.contains(path.toAbsolutePath().normalize()); }
+    }
+
+    private static ChangedFiles changedFiles(String[] args) {
+        if (args.length <= 5) return new ChangedFiles(false, Set.of());
+        if (!args[5].equals("--changed")) throw new IllegalArgumentException("Expected --changed after cache paths");
+        if (args.length == 7 && args[6].equals("--all")) return new ChangedFiles(true, Set.of());
+        Set<Path> paths = new HashSet<>();
+        for (int i = 6; i < args.length; i++) paths.add(Path.of(args[i]).toAbsolutePath().normalize());
+        return new ChangedFiles(false, paths);
     }
 
     private static void generate(Path root, Path manifest, Path output, Path metadataOutput) throws IOException {
@@ -120,17 +145,21 @@ public final class UniformCodegen {
                 bindings.stream().map(binding -> new MetadataBinding(binding.blockName, binding)).toList());
     }
 
-    private static void discover(Path root, Path metadataOutput) throws IOException {
+    private static void discover(Path root, Path metadataOutput, ShaderLayoutCache cache,
+                                 ChangedFiles changes) throws IOException {
         if (!Files.isDirectory(root)) throw new IllegalArgumentException("Missing shader directory " + root);
         Path absoluteRoot = root.toAbsolutePath().normalize();
         Map<String, Binding> byName = new LinkedHashMap<>();
         Map<String, String> origins = new LinkedHashMap<>();
+        SourceGraph graph = cache == null ? null : new SourceGraph(absoluteRoot, cache.directory, cache.generatorHash, changes);
         try (Stream<Path> paths = Files.walk(absoluteRoot)) {
             for (Path shader : paths.filter(Files::isRegularFile)
                     .filter(UniformCodegen::isShaderSource).sorted().toList()) {
                 String relative = absoluteRoot.relativize(shader).toString().replace('\\', '/');
-                String source = readShader(shader, absoluteRoot, new HashSet<>());
-                for (Binding binding : parseAll(source, shader.toString())) {
+                List<Binding> parsed = cache == null
+                        ? parseAll(readShader(shader, absoluteRoot, new HashSet<>()), shader.toString())
+                        : cache.readOrParse(shader, relative, graph);
+                for (Binding binding : parsed) {
                     String schemaKey = binding.blockName + "@" + binding.standard.name().toLowerCase(Locale.ROOT);
                     Binding previous = byName.putIfAbsent(schemaKey, binding);
                     if (previous != null && !signature(previous).equals(signature(binding))) {
@@ -157,7 +186,364 @@ public final class UniformCodegen {
             metadata.add(new MetadataBinding(key, binding));
         }
         writeMetadata(metadataOutput, metadata);
+        if (cache != null) {
+            graph.save();
+            cache.prune();
+            System.out.println("UniformCodegen cache: " + cache.hits + " hits, " + cache.misses + " misses"
+                    + "; source graph: " + graph.statHits + " stat hits, " + graph.reads + " reads, "
+                    + graph.expansions + " expansions");
+        }
         System.out.println("Discovered " + byName.size() + " uniform layouts");
+    }
+
+    /**
+     * Persistent per-shader parse cache keyed by the transitive source dependency fingerprint
+     * and generator source, so included-file edits invalidate only dependent layouts.
+     * The cache is an optimization only: invalid entries are reparsed, and discovery still
+     * validates cross-shader layouts on every invocation.
+     */
+    private static final class ShaderLayoutCache {
+        private static final int MAGIC = 0x55434c31; // UCL1
+        private static final int FORMAT_VERSION = 2;
+        private static final int MAX_BINDINGS = 1024;
+        private static final int MAX_MEMBERS = 4096;
+        private final Path directory;
+        private final String generatorHash;
+        private final Set<Path> active = new HashSet<>();
+        int hits;
+        int misses;
+
+        ShaderLayoutCache(Path directory, Path generatorSource) throws IOException {
+            if (!Files.isRegularFile(generatorSource)) {
+                throw new IllegalArgumentException("Missing UniformCodegen source for cache invalidation: " + generatorSource);
+            }
+            this.directory = directory.toAbsolutePath().normalize();
+            this.generatorHash = sha256(Files.readAllBytes(generatorSource));
+        }
+
+        List<Binding> readOrParse(Path shader, String relative, SourceGraph graph) throws IOException {
+            Path entry = directory.resolve(sha256(relative.getBytes(StandardCharsets.UTF_8)) + ".bin");
+            active.add(entry);
+            String sourceHash = graph.fingerprint(relative);
+            if (Files.isRegularFile(entry)) {
+                try (DataInputStream in = new DataInputStream(Files.newInputStream(entry))) {
+                    if (in.readInt() == MAGIC && in.readInt() == FORMAT_VERSION
+                            && in.readUTF().equals(generatorHash)
+                            && in.readUTF().equals(relative)
+                            && in.readUTF().equals(sourceHash)) {
+                        int count = checkedCount(in.readInt(), MAX_BINDINGS);
+                        List<Binding> cached = new ArrayList<>(count);
+                        for (int i = 0; i < count; i++) {
+                            String className = in.readUTF();
+                            String blockName = in.readUTF();
+                            Standard standard = Standard.valueOf(in.readUTF());
+                            Layout layout = readLayout(in, 0);
+                            cached.add(new Binding(className, blockName, standard, layout, Map.of(), shader.toString()));
+                        }
+                        if (in.read() != -1) throw new IOException("Trailing bytes in uniform cache");
+                        hits++;
+                        return cached;
+                    }
+                } catch (IOException | IllegalArgumentException ignored) {
+                    // Cache is stale/corrupted: use the authoritative GLSL parser.
+                }
+            }
+            misses++;
+            List<Binding> parsed = parseAll(graph.expand(relative), shader.toString());
+            write(entry, relative, sourceHash, parsed);
+            return parsed;
+        }
+
+        private void write(Path entry, String relative, String sourceHash, List<Binding> parsed) {
+            Path temporary = null;
+            try {
+                Files.createDirectories(directory);
+                temporary = Files.createTempFile(directory, "uniform-", ".tmp");
+                try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(temporary))) {
+                    out.writeInt(MAGIC);
+                    out.writeInt(FORMAT_VERSION);
+                    out.writeUTF(generatorHash);
+                    out.writeUTF(relative);
+                    out.writeUTF(sourceHash);
+                    out.writeInt(parsed.size());
+                    for (Binding binding : parsed) {
+                        out.writeUTF(binding.className);
+                        out.writeUTF(binding.blockName);
+                        out.writeUTF(binding.standard.name());
+                        writeLayout(out, binding.layout);
+                    }
+                }
+                try {
+                    Files.move(temporary, entry, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException unsupported) {
+                    Files.move(temporary, entry, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (IOException ignored) {
+                // A read-only or unavailable cache must not break code generation.
+            } finally {
+                if (temporary != null) {
+                    try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+                }
+            }
+        }
+
+        void prune() {
+            if (!Files.isDirectory(directory)) return;
+            try (Stream<Path> paths = Files.list(directory)) {
+                for (Path path : paths.filter(p -> p.getFileName().toString().endsWith(".bin")).toList()) {
+                    if (!active.contains(path)) Files.deleteIfExists(path);
+                }
+            } catch (IOException ignored) {
+                // Cache maintenance is best-effort, like cache writes.
+            }
+        }
+
+        private static void writeLayout(DataOutputStream out, Layout layout) throws IOException {
+            out.writeInt(layout.alignment);
+            out.writeInt(layout.size);
+            out.writeInt(layout.members.size());
+            for (Member member : layout.members) {
+                out.writeUTF(member.type);
+                out.writeUTF(member.name);
+                out.writeBoolean(member.array);
+                out.writeInt(member.count);
+                out.writeInt(member.offset);
+                out.writeInt(member.stride);
+                out.writeInt(member.occupied);
+                out.writeBoolean(member.nested != null);
+                if (member.nested != null) writeLayout(out, member.nested);
+            }
+        }
+
+        private static Layout readLayout(DataInputStream in, int depth) throws IOException {
+            if (depth > 32) throw new IOException("Uniform cache nesting too deep");
+            int alignment = in.readInt();
+            int size = in.readInt();
+            int count = checkedCount(in.readInt(), MAX_MEMBERS);
+            if (alignment <= 0 || size < 0) throw new IOException("Invalid cached layout");
+            List<Member> members = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                String type = in.readUTF();
+                String name = in.readUTF();
+                boolean array = in.readBoolean();
+                int arrayCount = in.readInt();
+                Member member = new Member(type, name, array, arrayCount);
+                member.offset = in.readInt();
+                member.stride = in.readInt();
+                member.occupied = in.readInt();
+                if (arrayCount < 0 || member.offset < 0 || member.stride < 0 || member.occupied < 0)
+                    throw new IOException("Invalid cached member");
+                if (in.readBoolean()) member.nested = readLayout(in, depth + 1);
+                members.add(member);
+            }
+            return new Layout(members, alignment, size);
+        }
+
+        private static int checkedCount(int value, int limit) throws IOException {
+            if (value < 0 || value > limit) throw new IOException("Invalid uniform cache item count: " + value);
+            return value;
+        }
+
+        private static String sha256(byte[] bytes) {
+            try {
+                return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+            } catch (NoSuchAlgorithmException impossible) {
+                throw new IllegalStateException("SHA-256 is unavailable", impossible);
+            }
+        }
+    }
+
+    /** Cached dependency graph. A file is read only when its metadata changes or its text is needed for parsing. */
+    private static final class SourceGraph {
+        private static final int MAGIC = 0x55434732;
+        private static final int VERSION = 1;
+        private final Path root;
+        private final Path index;
+        private final String generatorHash;
+        private final ChangedFiles changes;
+        private final Map<String, GraphNode> previous = new HashMap<>();
+        private final Map<String, GraphNode> current = new HashMap<>();
+        private final Map<String, String> fingerprints = new HashMap<>();
+        private final Map<String, String> contents = new HashMap<>();
+        private final Map<String, String> expanded = new HashMap<>();
+        int statHits;
+        int reads;
+        int expansions;
+
+        private record GraphNode(long size, long mtimeNanos, String fileKey, String contentHash,
+                                 List<String> includes) { }
+
+        SourceGraph(Path root, Path directory, String generatorHash, ChangedFiles changes) {
+            this.root = root;
+            this.index = directory.resolve("source-graph.idx");
+            this.generatorHash = generatorHash;
+            this.changes = changes;
+            if (!Files.isRegularFile(index)) return;
+            try (DataInputStream in = new DataInputStream(Files.newInputStream(index))) {
+                if (in.readInt() != MAGIC || in.readInt() != VERSION || !in.readUTF().equals(generatorHash)) return;
+                int count = ShaderLayoutCache.checkedCount(in.readInt(), 100000);
+                for (int i = 0; i < count; i++) {
+                    String relative = in.readUTF();
+                    long size = in.readLong(), modified = in.readLong();
+                    String key = in.readUTF(), hash = in.readUTF();
+                    int deps = ShaderLayoutCache.checkedCount(in.readInt(), 4096);
+                    List<String> imports = new ArrayList<>(deps);
+                    for (int j = 0; j < deps; j++) imports.add(in.readUTF());
+                    if (size < 0 || !hash.matches("[0-9a-f]{64}") || !valid(relative))
+                        throw new IOException("Invalid source graph entry");
+                    previous.put(relative, new GraphNode(size, modified, key, hash, imports));
+                }
+                if (in.read() != -1) throw new IOException("Trailing source graph data");
+            } catch (IOException | IllegalArgumentException error) {
+                previous.clear();
+            }
+        }
+
+        private boolean valid(String relative) {
+            Path path = root.resolve(relative).normalize();
+            return !Path.of(relative).isAbsolute() && path.startsWith(root) && !path.equals(root);
+        }
+
+        private Path resolve(String relative) {
+            if (!valid(relative)) throw new IllegalArgumentException("Shader import outside root: " + relative);
+            Path path = root.resolve(relative).normalize();
+            if (!Files.isRegularFile(path))
+                throw new IllegalArgumentException("Shader import is missing or outside shader root: " + path);
+            return path;
+        }
+
+        private String relative(Path path) {
+            Path normalized = path.normalize();
+            if (!normalized.startsWith(root))
+                throw new IllegalArgumentException("Shader import outside shader root: " + normalized);
+            return root.relativize(normalized).toString().replace('\\', '/');
+        }
+
+        private String includedPath(String name) {
+            Path path = name.startsWith("shaders/")
+                    ? root.resolve(name.substring("shaders/".length()))
+                    : root.resolve("include").resolve(name);
+            return relative(path);
+        }
+
+        private GraphNode node(String relative) throws IOException {
+            GraphNode existing = current.get(relative);
+            if (existing != null) return existing;
+            Path path = resolve(relative);
+            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
+            long size = attributes.size();
+            long modified = attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS);
+            String fileKey = String.valueOf(attributes.fileKey());
+            GraphNode old = previous.get(relative);
+            if (old != null && !changes.includes(path) && old.size == size
+                    && old.mtimeNanos == modified && old.fileKey.equals(fileKey)) {
+                statHits++;
+                current.put(relative, old);
+                return old;
+            }
+            String source = Files.readString(path, StandardCharsets.UTF_8);
+            reads++;
+            contents.put(relative, source);
+            Matcher matcher = LOCAL_IMPORT.matcher(source);
+            List<String> includes = new ArrayList<>();
+            while (matcher.find()) includes.add(includedPath(matcher.group(1)));
+            GraphNode fresh = new GraphNode(size, modified, fileKey,
+                    ShaderLayoutCache.sha256(source.getBytes(StandardCharsets.UTF_8)), List.copyOf(includes));
+            current.put(relative, fresh);
+            return fresh;
+        }
+
+        String fingerprint(String relative) throws IOException {
+            return fingerprint(relative, new HashSet<>());
+        }
+
+        private String fingerprint(String relative, Set<String> visiting) throws IOException {
+            if (!visiting.add(relative)) throw new IllegalArgumentException("Recursive GLSL import: " + root.resolve(relative));
+            try {
+                String result = fingerprints.get(relative);
+                if (result != null) return result;
+                GraphNode file = node(relative);
+                StringBuilder signature = new StringBuilder(file.contentHash);
+                for (String included : file.includes) {
+                    signature.append('\n').append(included).append(':')
+                            .append(fingerprint(included, visiting));
+                }
+                result = ShaderLayoutCache.sha256(signature.toString().getBytes(StandardCharsets.UTF_8));
+                fingerprints.put(relative, result);
+                return result;
+            } finally {
+                visiting.remove(relative);
+            }
+        }
+
+        String expand(String relative) throws IOException {
+            return expand(relative, new HashSet<>());
+        }
+
+        private String expand(String relative, Set<String> visiting) throws IOException {
+            if (!visiting.add(relative)) throw new IllegalArgumentException("Recursive GLSL import: " + root.resolve(relative));
+            try {
+                String cached = expanded.get(relative);
+                if (cached != null) return cached;
+                node(relative);
+                String source = contents.get(relative);
+                if (source == null) {
+                    source = Files.readString(resolve(relative), StandardCharsets.UTF_8);
+                    reads++;
+                    contents.put(relative, source);
+                }
+                Matcher matcher = LOCAL_IMPORT.matcher(source);
+                StringBuilder target = new StringBuilder();
+                while (matcher.find()) {
+                    String included = includedPath(matcher.group(1));
+                    matcher.appendReplacement(target, Matcher.quoteReplacement("\n" + expand(included, visiting) + "\n"));
+                }
+                matcher.appendTail(target);
+                String result = target.toString();
+                expanded.put(relative, result);
+                expansions++;
+                return result;
+            } finally {
+                visiting.remove(relative);
+            }
+        }
+
+        void save() {
+            Path temp = null;
+            try {
+                Files.createDirectories(index.getParent());
+                temp = Files.createTempFile(index.getParent(), "uniform-graph-", ".tmp");
+                try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(temp))) {
+                    out.writeInt(MAGIC);
+                    out.writeInt(VERSION);
+                    out.writeUTF(generatorHash);
+                    out.writeInt(current.size());
+                    for (String relative : current.keySet().stream().sorted().toList()) {
+                        GraphNode node = current.get(relative);
+                        out.writeUTF(relative);
+                        out.writeLong(node.size);
+                        out.writeLong(node.mtimeNanos);
+                        out.writeUTF(node.fileKey);
+                        out.writeUTF(node.contentHash);
+                        out.writeInt(node.includes.size());
+                        for (String included : node.includes) out.writeUTF(included);
+                    }
+                }
+                replaceAtomically(temp, index);
+            } catch (IOException ignored) {
+                // No dependency on writable local cache state.
+            } finally {
+                if (temp != null) try { Files.deleteIfExists(temp); } catch (IOException ignored) { }
+            }
+        }
+    }
+
+    private static void replaceAtomically(Path source, Path destination) throws IOException {
+        try {
+            Files.move(source, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(source, destination, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     /** Expands Combatant GLSL #include directives for declaration analysis, including array constants. */
@@ -172,7 +558,10 @@ public final class UniformCodegen {
             Matcher matcher = LOCAL_IMPORT.matcher(contents);
             StringBuilder expanded = new StringBuilder();
             while (matcher.find()) {
-                Path imported = root.resolve("include").resolve(matcher.group(1)).normalize();
+                String name = matcher.group(1);
+                Path imported = (name.startsWith("shaders/")
+                        ? root.resolve(name.substring("shaders/".length()))
+                        : root.resolve("include").resolve(name)).normalize();
                 matcher.appendReplacement(expanded, Matcher.quoteReplacement("\n" + readShader(imported, root, visiting) + "\n"));
             }
             matcher.appendTail(expanded);
@@ -182,8 +571,17 @@ public final class UniformCodegen {
         }
     }
 
-    /** Fails the Java build when a constant CPU binding references a GLSL-absent field. */
-    private static void verifyBindings(Path metadataFile, Path sourceRoot) throws IOException {
+    private static final Pattern DECLARED_BLOCK = Pattern.compile("\\b([A-Za-z_]\\w*)\\s*=\\s*ShaderUniformBindings\\.block\\(\\s*\"([^\"]+)\"\\s*\\)");
+    private static final Pattern DECLARED_WRITER = Pattern.compile("\\b([A-Za-z_]\\w*)\\s*=\\s*([A-Za-z_]\\w*)\\.writer\\([^;]*?\\)");
+    private static final Pattern SELECTED_WRITER = Pattern.compile("\\b([A-Za-z_]\\w*)\\s*=\\s*[^;]*?\\?\\s*([A-Za-z_]\\w*)\\s*:\\s*([A-Za-z_]\\w*)\\s*;");
+    private static final Pattern WRITES = Pattern.compile("\\.(vec4|mat4|floats|ints)\\s*\\(\\s*\"([^\"]+)\"");
+    private static final Pattern MEMBER_READ = Pattern.compile("\\b([A-Za-z_]\\w*)\\.member\\(\\s*\"([^\"]+)\"");
+
+    private record Reference(int kind, String block, String field, String operation) { }
+    private record ScannedJava(List<Reference> references) { }
+
+    /** Fails the build if a Java uniform reference no longer matches a GLSL block contract. */
+    private static void verifyBindings(Path metadataFile, Path sourceRoot, VerificationCache cache) throws IOException {
         if (!Files.isRegularFile(metadataFile)) throw new IllegalArgumentException("Missing generated metadata " + metadataFile);
         if (!Files.isDirectory(sourceRoot)) throw new IllegalArgumentException("Missing Java source root " + sourceRoot);
         Map<String, Map<String, String>> contracts = new LinkedHashMap<>();
@@ -209,83 +607,204 @@ public final class UniformCodegen {
             }
         }
         if (block != null || contracts.isEmpty()) throw new IllegalArgumentException("Incomplete or empty generated uniform metadata");
-        Pattern declaredBlock = Pattern.compile("\\b([A-Za-z_]\\w*)\\s*=\\s*ShaderUniformBindings\\.block\\(\\s*\"([^\"]+)\"\\s*\\)");
-        Pattern declaredWriter = Pattern.compile("\\b([A-Za-z_]\\w*)\\s*=\\s*([A-Za-z_]\\w*)\\.writer\\([^;]*?\\)");
-        Pattern selectedWriter = Pattern.compile("\\b([A-Za-z_]\\w*)\\s*=\\s*[^;]*?\\?\\s*([A-Za-z_]\\w*)\\s*:\\s*([A-Za-z_]\\w*)\\s*;");
-        Pattern write = Pattern.compile("\\.(vec4|mat4|floats|ints)\\s*\\(\\s*\"([^\"]+)\"");
-        Pattern memberRead = Pattern.compile("\\b([A-Za-z_]\\w*)\\.member\\(\\s*\"([^\"]+)\"");
+        String metadataHash = ShaderLayoutCache.sha256(Files.readAllBytes(metadataFile));
+        boolean reuseVerified = cache != null && metadataHash.equals(cache.previousMetadataHash);
         int checked = 0;
+        int skipped = 0;
         try (Stream<Path> paths = Files.walk(sourceRoot)) {
             for (Path java : paths.filter(Files::isRegularFile).filter(f -> f.toString().endsWith(".java")).sorted().toList()) {
-                String source = stripComments(Files.readString(java, StandardCharsets.UTF_8));
-                if (!source.contains("ShaderUniformBindings")) continue;
-                Map<String, String> blocks = new LinkedHashMap<>();
-                Matcher matcher = declaredBlock.matcher(source);
-                while (matcher.find()) {
-                    if (!contracts.containsKey(matcher.group(2))) {
-                        throw new IllegalArgumentException(java + ": unknown shader block " + matcher.group(2));
-                    }
-                    blocks.put(matcher.group(1), matcher.group(2));
-                    checked++;
+                String relative = sourceRoot.relativize(java).toString().replace('\\', '/');
+                ScannedJava scan = cache == null ? scanJava(java) : cache.readOrScan(java, relative);
+                if (cache != null && reuseVerified && cache.wasHit(relative)) {
+                    checked += scan.references.size();
+                    skipped += scan.references.size();
+                    continue;
                 }
-                Map<String, String> writers = new LinkedHashMap<>();
-                matcher = declaredWriter.matcher(source);
-                while (matcher.find()) {
-                    String owner = blocks.get(matcher.group(2));
-                    if (owner == null) throw new IllegalArgumentException(java + ": cannot resolve writer " + matcher.group(1));
-                    writers.put(matcher.group(1), owner);
-                }
-                matcher = selectedWriter.matcher(source);
-                while (matcher.find()) {
-                    String left = writers.get(matcher.group(2)), right = writers.get(matcher.group(3));
-                    if (left != null && left.equals(right)) writers.put(matcher.group(1), left);
-                }
-                matcher = memberRead.matcher(source);
-                while (matcher.find()) {
-                    String contract = blocks.get(matcher.group(1));
-                    if (contract != null) {
-                        if (!contracts.get(contract).containsKey(matcher.group(2))) {
-                            throw new IllegalArgumentException(java + ": " + contract + "." + matcher.group(2) + " is missing");
-                        }
-                        checked++;
-                    }
-                }
-                matcher = write.matcher(source);
-                while (matcher.find()) {
-                    int start = matcher.start();
-                    int afterBoundary = expressionStart(source, start);
-                    String expression = source.substring(afterBoundary, start);
-                    String binding = null;
-                    int lastPosition = -1;
-                    for (Map.Entry<String, String> writer : writers.entrySet()) {
-                        Matcher reference = Pattern.compile("\\b" + Pattern.quote(writer.getKey()) + "\\b").matcher(expression);
-                        while (reference.find()) {
-                            if (reference.start() >= lastPosition) {
-                                binding = writer.getValue();
-                                lastPosition = reference.start();
-                            }
-                        }
-                    }
-                    if (binding == null) {
-                        throw new IllegalArgumentException(java + ": cannot resolve generated writer for ."
-                                + matcher.group(1) + "(\"" + matcher.group(2) + "\")");
-                    }
-                    String actual = contracts.get(binding).get(matcher.group(2));
-                    boolean compatible = actual != null && switch (matcher.group(1)) {
-                        case "floats" -> actual.matches("float|vec[234]|mat[234](x[234])?");
-                        case "ints" -> actual.matches("int|uint|bool|[iub]vec[234]");
-                        default -> matcher.group(1).equals(actual);
-                    };
-                    if (!compatible) {
-                        throw new IllegalArgumentException(java + ": " + binding + "." + matcher.group(2)
-                                + " is " + (actual == null ? "missing" : actual) + ", but written as " + matcher.group(1));
+                for (Reference reference : scan.references) {
+                    Map<String, String> members = contracts.get(reference.block);
+                    if (reference.kind == 0) {
+                        if (members == null)
+                            throw new IllegalArgumentException(java + ": unknown shader block " + reference.block);
+                    } else if (reference.kind == 1) {
+                        if (members == null || !members.containsKey(reference.field))
+                            throw new IllegalArgumentException(java + ": " + reference.block + "." + reference.field + " is missing");
+                    } else {
+                        String actual = members == null ? null : members.get(reference.field);
+                        boolean compatible = actual != null && switch (reference.operation) {
+                            case "floats" -> actual.matches("float|vec[234]|mat[234](x[234])?");
+                            case "ints" -> actual.matches("int|uint|bool|[iub]vec[234]");
+                            default -> reference.operation.equals(actual);
+                        };
+                        if (!compatible)
+                            throw new IllegalArgumentException(java + ": " + reference.block + "." + reference.field
+                                    + " is " + (actual == null ? "missing" : actual) + ", but written as " + reference.operation);
                     }
                     checked++;
                 }
             }
         }
         if (checked == 0) throw new IllegalArgumentException("No Java uniform bindings were verified");
+        if (cache != null) {
+            cache.save(metadataHash);
+            System.out.println("Uniform verifier cache: " + cache.hits + " hits, " + cache.misses + " misses, "
+                    + skipped + " previously validated references reused");
+        }
         System.out.println("Verified " + checked + " static Java GLSL binding references");
+    }
+
+    private static ScannedJava scanJava(Path java) throws IOException {
+        String source = stripComments(Files.readString(java, StandardCharsets.UTF_8));
+        if (!source.contains("ShaderUniformBindings")) return new ScannedJava(List.of());
+        List<Reference> references = new ArrayList<>();
+        Map<String, String> blocks = new LinkedHashMap<>();
+        Matcher matcher = DECLARED_BLOCK.matcher(source);
+        while (matcher.find()) {
+            blocks.put(matcher.group(1), matcher.group(2));
+            references.add(new Reference(0, matcher.group(2), "", ""));
+        }
+        Map<String, String> writers = new LinkedHashMap<>();
+        matcher = DECLARED_WRITER.matcher(source);
+        while (matcher.find()) {
+            String owner = blocks.get(matcher.group(2));
+            if (owner == null) throw new IllegalArgumentException(java + ": cannot resolve writer " + matcher.group(1));
+            writers.put(matcher.group(1), owner);
+        }
+        matcher = SELECTED_WRITER.matcher(source);
+        while (matcher.find()) {
+            String left = writers.get(matcher.group(2)), right = writers.get(matcher.group(3));
+            if (left != null && left.equals(right)) writers.put(matcher.group(1), left);
+        }
+        matcher = MEMBER_READ.matcher(source);
+        while (matcher.find()) {
+            String owner = blocks.get(matcher.group(1));
+            if (owner != null) references.add(new Reference(1, owner, matcher.group(2), ""));
+        }
+        matcher = WRITES.matcher(source);
+        while (matcher.find()) {
+            String expression = source.substring(expressionStart(source, matcher.start()), matcher.start());
+            String binding = null;
+            int lastPosition = -1;
+            for (Map.Entry<String, String> writer : writers.entrySet()) {
+                Matcher reference = Pattern.compile("\\b" + Pattern.quote(writer.getKey()) + "\\b").matcher(expression);
+                while (reference.find()) {
+                    if (reference.start() >= lastPosition) {
+                        binding = writer.getValue();
+                        lastPosition = reference.start();
+                    }
+                }
+            }
+            if (binding == null)
+                throw new IllegalArgumentException(java + ": cannot resolve generated writer for ."
+                        + matcher.group(1) + "(\"" + matcher.group(2) + "\")");
+            references.add(new Reference(2, binding, matcher.group(2), matcher.group(1)));
+        }
+        return new ScannedJava(List.copyOf(references));
+    }
+
+    /** Persistent reference extraction cache; every invocation revalidates references against current metadata. */
+    private static final class VerificationCache {
+        private static final int MAGIC = 0x55435631;
+        private static final int VERSION = 2;
+        private final Path index;
+        private final String generatorHash;
+        private final ChangedFiles changes;
+        private String previousMetadataHash;
+        private final Set<String> hitFiles = new HashSet<>();
+        private final Map<String, FileEntry> previous = new HashMap<>();
+        private final Map<String, FileEntry> current = new HashMap<>();
+        int hits;
+        int misses;
+
+        private record FileEntry(long size, long modified, String key, ScannedJava scan) { }
+
+        VerificationCache(Path directory, Path generatorSource, ChangedFiles changes) throws IOException {
+            if (!Files.isRegularFile(generatorSource))
+                throw new IllegalArgumentException("Missing UniformCodegen source for cache invalidation: " + generatorSource);
+            this.generatorHash = ShaderLayoutCache.sha256(Files.readAllBytes(generatorSource));
+            this.changes = changes;
+            this.index = directory.toAbsolutePath().normalize().resolve("java-references.idx");
+            if (!Files.isRegularFile(index)) return;
+            try (DataInputStream in = new DataInputStream(Files.newInputStream(index))) {
+                if (in.readInt() != MAGIC || in.readInt() != VERSION || !in.readUTF().equals(generatorHash)) return;
+                previousMetadataHash = in.readUTF();
+                int count = ShaderLayoutCache.checkedCount(in.readInt(), 150000);
+                for (int i = 0; i < count; i++) {
+                    String path = in.readUTF();
+                    long size = in.readLong(), modified = in.readLong();
+                    String key = in.readUTF();
+                    int refs = ShaderLayoutCache.checkedCount(in.readInt(), 200000);
+                    List<Reference> references = new ArrayList<>(refs);
+                    for (int j = 0; j < refs; j++) {
+                        int kind = in.readInt();
+                        String block = in.readUTF(), field = in.readUTF(), op = in.readUTF();
+                        if (kind < 0 || kind > 2) throw new IOException("Invalid cached Java reference kind");
+                        references.add(new Reference(kind, block, field, op));
+                    }
+                    if (size < 0) throw new IOException("Invalid cached Java reference entry");
+                    previous.put(path, new FileEntry(size, modified, key, new ScannedJava(List.copyOf(references))));
+                }
+                if (in.read() != -1) throw new IOException("Trailing Java reference cache data");
+            } catch (IOException | IllegalArgumentException failure) {
+                previous.clear();
+                previousMetadataHash = null;
+            }
+        }
+
+        boolean wasHit(String relative) {
+            return hitFiles.contains(relative);
+        }
+
+        ScannedJava readOrScan(Path java, String relative) throws IOException {
+            BasicFileAttributes attributes = Files.readAttributes(java, BasicFileAttributes.class);
+            long modified = attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS);
+            String key = String.valueOf(attributes.fileKey());
+            FileEntry previousEntry = previous.get(relative);
+            if (previousEntry != null && !changes.includes(java) && previousEntry.size == attributes.size()
+                    && previousEntry.modified == modified && previousEntry.key.equals(key)) {
+                hits++;
+                hitFiles.add(relative);
+                current.put(relative, previousEntry);
+                return previousEntry.scan;
+            }
+            misses++;
+            ScannedJava scan = scanJava(java);
+            current.put(relative, new FileEntry(attributes.size(), modified, key, scan));
+            return scan;
+        }
+
+        void save(String metadataHash) {
+            Path temp = null;
+            try {
+                Files.createDirectories(index.getParent());
+                temp = Files.createTempFile(index.getParent(), "uniform-references-", ".tmp");
+                try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(temp))) {
+                    out.writeInt(MAGIC);
+                    out.writeInt(VERSION);
+                    out.writeUTF(generatorHash);
+                    out.writeUTF(metadataHash);
+                    out.writeInt(current.size());
+                    for (String path : current.keySet().stream().sorted().toList()) {
+                        FileEntry entry = current.get(path);
+                        out.writeUTF(path);
+                        out.writeLong(entry.size);
+                        out.writeLong(entry.modified);
+                        out.writeUTF(entry.key);
+                        out.writeInt(entry.scan.references.size());
+                        for (Reference ref : entry.scan.references) {
+                            out.writeInt(ref.kind);
+                            out.writeUTF(ref.block);
+                            out.writeUTF(ref.field);
+                            out.writeUTF(ref.operation);
+                        }
+                    }
+                }
+                replaceAtomically(temp, index);
+            } catch (IOException ignored) {
+                // Verification never depends on the cache being writable.
+            } finally {
+                if (temp != null) try { Files.deleteIfExists(temp); } catch (IOException ignored) { }
+            }
+        }
     }
 
     private static int expressionStart(String source, int end) {

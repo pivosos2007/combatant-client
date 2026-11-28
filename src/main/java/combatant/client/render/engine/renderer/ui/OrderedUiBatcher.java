@@ -7,21 +7,61 @@
 
 package combatant.client.render.engine.renderer.ui;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import combatant.client.render.engine.pipeline.UiGlassVisualPipelines;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassVisual;
-import combatant.client.render.engine.renderer.ui.draw.UiSurfaceMaterialSpec;
-import combatant.client.render.engine.uniform.impl.UiGlassVisualUniforms;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.helpers.ScissorFunction;
+import combatant.client.render.engine.pipeline.ui.UiBlurPipelines;
+import combatant.client.render.engine.pipeline.ui.UiGlassPipelines;
+import combatant.client.render.engine.pipeline.ui.UiGlassVisualPipelines;
+import combatant.client.render.engine.pipeline.ui.UiMaterialPipelines;
+import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
+import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
+import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.profiler.ProfilerPhase;
+import combatant.client.render.engine.profiler.TracyGpuProfiler;
+import combatant.client.render.engine.profiler.UiPipelineTelemetry;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
+import combatant.client.render.engine.renderer.ui.batch.UiRenderDescriptor;
+import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
+import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
+import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiGlassStackRegions;
+import combatant.client.render.engine.renderer.ui.impl.UiClimateField;
+import combatant.client.render.engine.renderer.ui.impl.UiComputeBlurBackend;
+import combatant.client.render.engine.rhi.RhiDrawCommand;
+import combatant.client.render.engine.text.GlyphFont;
+import combatant.client.render.engine.text.TextRenderSystem;
+import combatant.client.render.engine.text.backend.TextPlacementMode;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
+import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
+import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.render.engine.uniform.ShaderUniformBindings;
+import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
+import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
+import combatant.client.render.engine.uniform.impl.UiClipUniforms;
+import combatant.client.render.engine.uniform.impl.UiGlassFrameUniforms;
+import combatant.client.render.engine.uniform.impl.UiGlassStackUniforms;
+import combatant.client.render.engine.uniform.impl.UiGlassVisualUniforms;
 import combatant.client.render.helpers.ClipFunction;
+import combatant.client.render.helpers.ScissorFunction;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -29,42 +69,6 @@ import net.minecraft.client.renderer.Projection;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
-import combatant.client.render.engine.core.RenderPhase;
-import combatant.client.render.engine.pipeline.UiRenderPipelines;
-import combatant.client.render.engine.pipeline.UiBatchRenderPipelines;
-import combatant.client.render.engine.pipeline.PostProcessRenderPipelines;
-import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.UiPipelineTelemetry;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.text.GlyphFont;
-import combatant.client.render.engine.text.TextRenderSystem;
-import combatant.client.render.engine.text.backend.TextPlacementMode;
-import combatant.client.render.engine.uniform.MeshBuilder;
-import combatant.client.render.engine.uniform.ShaderUniformBindings;
-import combatant.client.render.engine.uniform.impl.UiGlassFrameUniforms;
-import combatant.client.render.engine.uniform.impl.UiGlassStackUniforms;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassStackRegions;
-import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
-import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-import combatant.client.render.engine.uniform.impl.UiClipUniforms;
-import combatant.client.render.engine.rhi.RhiDrawCommand;
-import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
-import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-
 
 /** Records UI drawing operations in submission order. */
 public final class OrderedUiBatcher {
@@ -84,15 +88,28 @@ public final class OrderedUiBatcher {
     private static final int PREWARM_SMALL_INDICES = Math.max(96,
             Integer.getInteger("combatant.render.prewarm.smallBatchIndices", 512));
     final ObjectArrayList<Object> order = new ObjectArrayList<>(128);
-    @SuppressWarnings("unchecked")
-    final ObjectArrayList<DrawBatch>[] pools = new ObjectArrayList[UiBatchType.values().length];
+    private final java.util.IdentityHashMap<UiRenderDescriptor, DrawPool> poolByDescriptor = new java.util.IdentityHashMap<>();
+    private final ObjectArrayList<DrawPool> pools = new ObjectArrayList<>();
+
+    private static final class DrawPool extends ObjectArrayList<DrawBatch> {
+        int cursor;
+    }
+
+    private DrawPool poolFor(UiRenderDescriptor descriptor) {
+        DrawPool pool = poolByDescriptor.get(descriptor);
+        if (pool == null) {
+            pool = new DrawPool();
+            poolByDescriptor.put(descriptor, pool);
+            pools.add(pool);
+        }
+        return pool;
+    }
     final ObjectArrayList<ItemBatch> itemPool = new ObjectArrayList<>(32);
     final ObjectArrayList<TextBatch> textPool = new ObjectArrayList<>(32);
     final ObjectArrayList<ItemBatch> itemPreparationScratch = new ObjectArrayList<>(16);
     // Text must remain in the exact draw order. Chat, nametags, layered HUD widgets and
     // marquee/clip stacks rely on text being interleaved with shapes/items. Only adjacent
     // compatible text runs are merged; text is never moved across another draw entry.
-    final int[] poolCursor = new int[UiBatchType.values().length];
     int itemPoolCursor;
     int textPoolCursor;
     boolean active;
@@ -101,16 +118,31 @@ public final class OrderedUiBatcher {
     @Nullable GpuSampler sharedBlurSourceSampler;
     @Nullable GpuTextureView sharedBlurredView;
     @Nullable GpuSampler sharedBlurredSampler;
-    Renderer2D.BlurQuality sharedBlurQuality = Renderer2D.DEFAULT_BLUR_QUALITY;
-    float sharedBlurOffsetPx = Renderer2D.DEFAULT_KAWASE_OFFSET_PX;
+    UiBlurQuality sharedBlurQuality = UiBlurQuality.DEFAULT;
+    float sharedBlurOffsetPx = UiBlurQuality.DEFAULT_OFFSET_PX;
     @Nullable UiBlurRegion sharedBlurRegion;
-    Renderer2D.Deferred2DLayer replayLayer;
+    UiLayer replayLayer;
     boolean hudBackdropContribution;
 
-    public OrderedUiBatcher() {
-        for (int i = 0; i < pools.length; i++) {
-            pools[i] = new ObjectArrayList<>();
-        }
+    private final UiRendererSubsystem owner;
+    private final UiBatchStats stats;
+
+    private OrderedUiBatcher() {
+        owner = null;
+        stats = new UiBatchStats();
+    }
+
+    public OrderedUiBatcher(UiRendererSubsystem owner) {
+        this.owner = java.util.Objects.requireNonNull(owner, "owner");
+        this.stats = owner.batchStats();
+    }
+
+    UiBatchStats stats() {
+        return stats;
+    }
+
+    public void recycleAfterDeferred() {
+        owner.recycle(this);
     }
 
     public static void prewarmLiquidGlassBlur(Minecraft mc,
@@ -129,8 +161,8 @@ public final class OrderedUiBatcher {
                 screenW,
                 screenH,
                 uiScale,
-                Renderer2D.DEFAULT_LIQUID_GLASS_BLUR_QUALITY,
-                Renderer2D.LIQUID_GLASS_KAWASE_OFFSET_PX,
+                UiBlurQuality.GLASS,
+                UiBlurQuality.GLASS_OFFSET_PX,
                 blurBounds
         );
         LIQUID_GLASS_PREWARMER.resetSharedBlur();
@@ -138,8 +170,8 @@ public final class OrderedUiBatcher {
 
     public int prewarmMeshPools() {
         int warmed = 0;
-        for (UiBatchType type : UiBatchType.values()) {
-            ObjectArrayList<DrawBatch> pool = pools[type.ordinal()];
+        for (UiRenderDescriptor type : UiBatchDescriptors.PREWARM) {
+            ObjectArrayList<DrawBatch> pool = poolFor(type);
             while (pool.size() < PREWARM_BATCHES_PER_TYPE) {
                 pool.add(new DrawBatch(type));
             }
@@ -153,7 +185,7 @@ public final class OrderedUiBatcher {
 
         while (textPool.size() < PREWARM_TEXT_BATCHES) {
             TextBatch batch = new TextBatch();
-            batch.mesh = new MeshBuilder(UiRenderPipelines.UI_TEXT_MSDF_FAST);
+            batch.mesh = new MeshBuilder(UiTextPipelines.UI_TEXT_MSDF_FAST);
             batch.mesh.reserve(512, 768);
             textPool.add(batch);
             warmed++;
@@ -167,9 +199,9 @@ public final class OrderedUiBatcher {
     public void begin() {
         resetOrder();
         resetSharedBlur();
-        hudBackdropContribution = Renderer2D.isHudBackdropContributionRecording();
+        hudBackdropContribution = owner != null && owner.isHudBackdropContributionRecording();
         active = true;
-        Renderer2D.BATCH_STATS.setActive(true);
+        stats.setActive(true);
     }
 
     public boolean isActive() {
@@ -185,7 +217,7 @@ public final class OrderedUiBatcher {
     }
 
     /** Classify a failed adjacency merge without allocating a diagnostic object. */
-    private static void recordDrawBreak(Object previous, UiBatchType type, GpuTextureView view,
+    private static void recordDrawBreak(Object previous, UiRenderDescriptor type, GpuTextureView view,
                                         GpuSampler sampler, UiScissorSnapshot scissor, UiClipSnapshot clip) {
         UiPipelineTelemetry.BatchBreakCause cause;
         if (!(previous instanceof DrawBatch batch)) {
@@ -221,10 +253,10 @@ public final class OrderedUiBatcher {
         UiPipelineTelemetry.recordBatchBreak(cause);
     }
 
-    public DrawBatch getOrCreateMaterial(UiBatchType type,
-            combatant.client.render.engine.renderer.ui.draw.UiSurfaceMaterialSpec.Mode mode,
-            combatant.client.render.engine.renderer.ui.draw.UiMaterialLightingSpec.Source source,
-            combatant.client.render.engine.renderer.ui.draw.UiRect bounds) {
+    public DrawBatch getOrCreateMaterial(UiRenderDescriptor type,
+            combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec.Mode mode,
+            combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source source,
+            combatant.client.render.engine.ui.geometry.UiRect bounds) {
         if (!active) return null;
         UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
@@ -247,13 +279,13 @@ public final class OrderedUiBatcher {
         return batch;
     }
 
-    private static boolean overlaps(combatant.client.render.engine.renderer.ui.draw.UiRect a,
-                                    combatant.client.render.engine.renderer.ui.draw.UiRect b) {
+    private static boolean overlaps(combatant.client.render.engine.ui.geometry.UiRect a,
+                                    combatant.client.render.engine.ui.geometry.UiRect b) {
         return a != null && b != null && a.x() < b.x() + b.width() && b.x() < a.x() + a.width()
                 && a.y() < b.y() + b.height() && b.y() < a.y() + a.height();
     }
 
-    public DrawBatch getOrCreate(UiBatchType type, GpuTextureView view, GpuSampler sampler) {
+    public DrawBatch getOrCreate(UiRenderDescriptor type, GpuTextureView view, GpuSampler sampler) {
         if (!active) return null;
         UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
@@ -268,36 +300,36 @@ public final class OrderedUiBatcher {
         return batch;
     }
 
-    public DrawBatch getOrCreateBlur(UiBatchType type, GpuTextureView view, GpuSampler sampler,
-                                     Renderer2D.BlurQuality quality, float offsetPx) {
+    public DrawBatch getOrCreateBlur(UiRenderDescriptor type, GpuTextureView view, GpuSampler sampler,
+                                     UiBlurQuality quality, float offsetPx) {
         UiBackdropRequest backdropRequest = type.usesPreparedGlass()
-                ? UiBackdropRequest.capturedSceneGlass(null, UiBlurQuality.fromRenderer(quality), offsetPx)
-                : UiBackdropRequest.currentTargetBlur(null, UiBlurQuality.fromRenderer(quality), offsetPx);
+                ? UiBackdropRequest.capturedSceneGlass(null, quality, offsetPx)
+                : UiBackdropRequest.currentTargetBlur(null, quality, offsetPx);
         return getOrCreateBlur(type, view, sampler, quality, offsetPx, backdropRequest);
     }
 
-    public DrawBatch getOrCreateBlur(UiBatchType type, GpuTextureView view, GpuSampler sampler,
-                                     Renderer2D.BlurQuality quality, float offsetPx,
+    public DrawBatch getOrCreateBlur(UiRenderDescriptor type, GpuTextureView view, GpuSampler sampler,
+                                     UiBlurQuality quality, float offsetPx,
                                      UiBackdropRequest backdropRequest) {
         return getOrCreateBlur(type, view, sampler, quality, offsetPx, backdropRequest,
                 UiBackdropBlendSpec.NORMAL);
     }
 
-    public DrawBatch getOrCreateBlur(UiBatchType type, GpuTextureView view, GpuSampler sampler,
-                                     Renderer2D.BlurQuality quality, float offsetPx,
+    public DrawBatch getOrCreateBlur(UiRenderDescriptor type, GpuTextureView view, GpuSampler sampler,
+                                     UiBlurQuality quality, float offsetPx,
                                      UiBackdropRequest backdropRequest,
                                      UiBackdropBlendSpec backdropBlend) {
         return getOrCreateBlur(type, view, sampler, quality, offsetPx, backdropRequest,
                 backdropBlend, UiGlassVisual.DEFAULT);
     }
 
-    public DrawBatch getOrCreateBlur(UiBatchType type, GpuTextureView view, GpuSampler sampler,
-                                     Renderer2D.BlurQuality quality, float offsetPx,
+    public DrawBatch getOrCreateBlur(UiRenderDescriptor type, GpuTextureView view, GpuSampler sampler,
+                                     UiBlurQuality quality, float offsetPx,
                                      UiBackdropRequest backdropRequest,
                                      UiBackdropBlendSpec backdropBlend, UiGlassVisual visual) {
         if (!active) return null;
         UiGlassVisual normalizedVisual = visual != null ? visual : UiGlassVisual.DEFAULT;
-        if (type != UiBatchType.LIQUID_GLASS && normalizedVisual.custom()) {
+        if (type != UiBatchDescriptors.LIQUID_GLASS && normalizedVisual.custom()) {
             throw new IllegalArgumentException("Custom glass visuals require LIQUID_GLASS geometry");
         }
         UiBackdropRequest normalizedBackdrop = backdropRequest != null
@@ -309,14 +341,14 @@ public final class OrderedUiBatcher {
         if (normalizedBackdrop.requiresCapturedScene()) {
             UiBlurResources.noteWorldSourceDemand();
         }
-        if (type == UiBatchType.LIQUID_GLASS
+        if (type == UiBatchDescriptors.LIQUID_GLASS
                 && normalizedBackdrop.requiresUiUnderlayCapture()) {
             UiBlurResources.requestUiUnderlay(UiDeferredScheduler.layerForCurrentPhase(false));
         }
         UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
-        Renderer2D.BlurQuality normalizedQuality = quality != null ? quality : Renderer2D.DEFAULT_BLUR_QUALITY;
-        float normalizedOffset = Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : Renderer2D.DEFAULT_KAWASE_OFFSET_PX;
+        UiBlurQuality normalizedQuality = quality != null ? quality : UiBlurQuality.DEFAULT;
+        float normalizedOffset = Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : UiBlurQuality.DEFAULT_OFFSET_PX;
         if (!order.isEmpty()) {
             Object last = order.get(order.size() - 1);
             if (last instanceof DrawBatch drawBatch
@@ -344,9 +376,9 @@ public final class OrderedUiBatcher {
             if (last instanceof DrawBatch drawBatch && drawBatch.canMergeMsdf(view, sampler, pxRange, atlasWidth, atlasHeight, scissor, clip)) {
                 return drawBatch;
             }
-            recordDrawBreak(last, UiBatchType.SVG_MSDF, view, sampler, scissor, clip);
+            recordDrawBreak(last, UiBatchDescriptors.SVG_MSDF, view, sampler, scissor, clip);
         }
-        DrawBatch batch = obtain(UiBatchType.SVG_MSDF);
+        DrawBatch batch = obtain(UiBatchDescriptors.SVG_MSDF);
         batch.beginMsdf(view, sampler, pxRange, atlasWidth, atlasHeight, scissor, clip);
         order.add(batch);
         return batch;
@@ -402,7 +434,7 @@ public final class OrderedUiBatcher {
         return getOrCreateLiquidGlassTextBatch(
                 label, font, pipeline, placement, bounds, null,
                 UiBackdropRequest.capturedSceneGlass(bounds, UiBlurQuality.LIQUID_GLASS,
-                        Renderer2D.LIQUID_GLASS_KAWASE_OFFSET_PX));
+                        UiBlurQuality.GLASS_OFFSET_PX));
     }
 
     public TextBatch getOrCreateLiquidGlassTextBatch(String label,
@@ -417,7 +449,7 @@ public final class OrderedUiBatcher {
         UiBackdropRequest normalizedBackdrop = backdropRequest != null
                 ? backdropRequest.withCaptureBounds(bounds)
                 : UiBackdropRequest.capturedSceneGlass(bounds, UiBlurQuality.LIQUID_GLASS,
-                Renderer2D.LIQUID_GLASS_KAWASE_OFFSET_PX);
+                UiBlurQuality.GLASS_OFFSET_PX);
         if (normalizedBackdrop.requiresCapturedScene()) {
             UiBlurResources.noteWorldSourceDemand();
         }
@@ -445,10 +477,9 @@ public final class OrderedUiBatcher {
         return batch;
     }
 
-    DrawBatch obtain(UiBatchType type) {
-        int idx = type.ordinal();
-        ObjectArrayList<DrawBatch> pool = pools[idx];
-        int cursor = poolCursor[idx];
+    DrawBatch obtain(UiRenderDescriptor type) {
+        DrawPool pool = poolFor(type);
+        int cursor = pool.cursor;
         DrawBatch batch;
         if (cursor < pool.size()) {
             batch = pool.get(cursor);
@@ -456,7 +487,7 @@ public final class OrderedUiBatcher {
             batch = new DrawBatch(type);
             pool.add(batch);
         }
-        poolCursor[idx] = cursor + 1;
+        pool.cursor = cursor + 1;
         return batch;
     }
 
@@ -492,11 +523,11 @@ public final class OrderedUiBatcher {
 
     public void flush(boolean finish) {
         if (!active) return;
-        if (this == Renderer2D.UI_BATCHER && UiDeferredScheduler.shouldDefer()) {
+        if (this == owner.batcher() && UiDeferredScheduler.shouldDefer()) {
             deferCurrent(finish);
             return;
         }
-        UiRenderDispatcher.submitOrderedBatcher(this, finish);
+        owner.submitOrdered(this, finish);
     }
 
     /** Executes a compiler-owned capture-dependent ordered sequence. Never call directly from facade code. */
@@ -506,45 +537,45 @@ public final class OrderedUiBatcher {
         List<RhiDrawCommand> pendingDraws = new ArrayList<>(order.size());
         try {
             if (order.isEmpty()) {
-                Renderer2D.BATCH_STATS.noteEmpty(active, poolTotal());
+                stats.noteEmpty(active, poolTotal());
                 if (finish) {
                     resetSharedBlur();
                     active = false;
-                    Renderer2D.BATCH_STATS.setActive(false);
+                    stats.setActive(false);
                 }
                 return;
             }
 
             Minecraft mc = Minecraft.getInstance();
             if (mc == null) {
-                Renderer2D.BATCH_STATS.noteFailure("mc null");
+                stats.noteFailure("mc null");
                 resetOrder();
                 resetSharedBlur();
                 if (finish) {
                     active = false;
-                    Renderer2D.BATCH_STATS.setActive(false);
+                    stats.setActive(false);
                 }
                 return;
             }
             RenderTarget fb = mc.gameRenderer.mainRenderTarget();
             if (fb == null) {
-                Renderer2D.BATCH_STATS.noteFailure("framebuffer null");
+                stats.noteFailure("framebuffer null");
                 resetOrder();
                 resetSharedBlur();
                 if (finish) {
                     active = false;
-                    Renderer2D.BATCH_STATS.setActive(false);
+                    stats.setActive(false);
                 }
                 return;
             }
             GpuTextureView mainColorView = UiMsaaClipLayer.currentColorAttachment(fb.getColorTextureView());
             if (mainColorView == null) {
-                Renderer2D.BATCH_STATS.noteFailure("framebuffer color view null");
+                stats.noteFailure("framebuffer color view null");
                 resetOrder();
                 resetSharedBlur();
                 if (finish) {
                     active = false;
-                    Renderer2D.BATCH_STATS.setActive(false);
+                    stats.setActive(false);
                 }
                 return;
             }
@@ -611,7 +642,7 @@ public final class OrderedUiBatcher {
                 if (orderedEntry instanceof DrawBatch orderedBatch
                         && (orderedBatch.backdropRequest.requiresCapturedScene()
                         || (orderedBatch.type.requiresMaterialScene() && orderedBatch.materialLightingSource ==
-                        combatant.client.render.engine.renderer.ui.draw.UiMaterialLightingSpec.Source.CAPTURED_SCENE))) {
+                        combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.CAPTURED_SCENE))) {
                     hasCapturedSceneBackdrop = true;
                     break;
                 }
@@ -667,7 +698,7 @@ public final class OrderedUiBatcher {
                                     : UiBackdropRequest.capturedSceneGlass(
                                     textBatch.glassBounds,
                                     UiBlurQuality.LIQUID_GLASS,
-                                    Renderer2D.LIQUID_GLASS_KAWASE_OFFSET_PX);
+                                    UiBlurQuality.GLASS_OFFSET_PX);
                             boolean capturedScene = textBackdrop.requiresCapturedScene();
                             boolean uiUnderlayScene = textBackdrop.usesUiUnderlayAsScene();
                             boolean currentTargetScene =
@@ -768,7 +799,7 @@ public final class OrderedUiBatcher {
                                     textBatch.label,
                                     textBatch.font,
                                     textBatch.mesh,
-                                    UiRenderPipelines.UI_TEXT_MSDF_FAST,
+                                    UiTextPipelines.UI_TEXT_MSDF_FAST,
                                     textBatch.placement,
                                     textBatch.clipSnapshot
                             );
@@ -799,7 +830,7 @@ public final class OrderedUiBatcher {
                     // Rendering samples ONLY the read snapshot; its output uses a separate transient.
                     flushPendingDraws(pendingDraws);
                     boolean current = batch.materialLightingSource ==
-                            combatant.client.render.engine.renderer.ui.draw.UiMaterialLightingSpec.Source.CURRENT_TARGET;
+                            combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.CURRENT_TARGET;
                     GpuTextureView readView = current
                             ? UiBlurResources.captureCurrentTarget(mc, mainColorView)
                             : (UiBlurResources.isWorldSourceReady() ? liquidSourceView : null);
@@ -840,7 +871,7 @@ public final class OrderedUiBatcher {
                         int mirrorStart = pendingDraws.size();
                         MeshRenderer.begin()
                                 .attachments(mainColorView, null)
-                                .pipeline(UiRenderPipelines.UI_MATERIAL_COMPOSITE)
+                                .pipeline(UiMaterialPipelines.UI_MATERIAL_COMPOSITE)
                                 .mesh(materialComposite)
                                 .sampler("u_Texture", materialWrite, materialSampler)
                                 .endTo(pendingDraws);
@@ -851,8 +882,8 @@ public final class OrderedUiBatcher {
                         // Preserve the texture and all PBR controls when the scene snapshot is
                         // unavailable. Scene-lighting is optional; the material itself is not.
                         // Both fallback pipelines have the same POS2_LOCAL_COLOR_RECT_PARAMS10 layout.
-                        UiBatchType fallbackType = batch.type.usesMaterialTexture()
-                                ? UiBatchType.MATERIAL_TEXTURED_PRIMITIVE : UiBatchType.MATERIAL_PRIMITIVE;
+                        UiRenderDescriptor fallbackType = batch.type.usesMaterialTexture()
+                                ? UiBatchDescriptors.MATERIAL_TEXTURED_PRIMITIVE : UiBatchDescriptors.MATERIAL_PRIMITIVE;
                         UiPbrTextureSets.Binding fallbackTextures = batch.type.usesMaterialTexture()
                                 ? UiPbrTextureSets.resolve(batch.materialMode) : null;
                         if (uiBatch == null) {
@@ -873,7 +904,7 @@ public final class OrderedUiBatcher {
                     continue;
                 }
 
-                if (batch.type == UiBatchType.BLUR || batch.type == UiBatchType.BLUR_CORNERS) {
+                if (batch.type.usesBlur()) {
                     flushPendingDraws(pendingDraws);
                     boolean capturedScene = batch.backdropRequest.requiresCapturedScene();
                     boolean uiUnderlayScene = batch.backdropRequest.usesUiUnderlayAsScene();
@@ -1074,7 +1105,7 @@ public final class OrderedUiBatcher {
                     }
                     // Register only submitted glass. Upper lenses must never see themselves,
                     // and unrelated generic blur/text/HUD geometry is not a lower lens.
-                    if (batch.type == UiBatchType.LIQUID_GLASS) {
+                    if (batch.type.usesPreparedGlass()) {
                         if (overlayContributors.contains(batch) && glassOverlayView != null
                                 && !batch.clipSnapshot.usesMsaaStencil()) {
                             for (UiRect bound : batch.glassRegions) {
@@ -1085,7 +1116,7 @@ public final class OrderedUiBatcher {
                     continue;
                 }
 
-                boolean isFx = batch.type == UiBatchType.BLUR || batch.type == UiBatchType.BLUR_CORNERS;
+                boolean isFx = batch.type.usesBlur();
                 if (isFx) {
                     if (fxBuffer == null) {
                         fxBuffer = UiBlurResources.ensureEffects(mc);
@@ -1131,7 +1162,7 @@ public final class OrderedUiBatcher {
 
                         MeshRenderer.begin()
                                 .attachments(mainColorView, null)
-                                .pipeline(UiRenderPipelines.UI_TEXTURED)
+                                .pipeline(UiTexturePipelines.UI_TEXTURED)
                                 .mesh(fxCompositeMesh)
                                 .sampler("u_Texture", fxView, fxSampler)
                                 .end();
@@ -1151,7 +1182,7 @@ public final class OrderedUiBatcher {
                     }
                 }
 
-                if ((batch.type == UiBatchType.BLUR || batch.type == UiBatchType.BLUR_CORNERS || batch.type.usesPreparedGlass())
+                if ((batch.type.usesBlur() || batch.type.usesPreparedGlass())
                         && batch.type.usesSampler
                         && batch.view == mainColorView
                         && !(batch.type.usesPreparedGlass()
@@ -1164,7 +1195,7 @@ public final class OrderedUiBatcher {
                 // them. Capture at this painter-order boundary, never sample the
                 // currently bound main attachment while writing into it.
                 GpuTextureView climateBackdrop = null;
-                if (batch.type == UiBatchType.CLIMATE_PRIMITIVE) {
+                if (batch.type.usesClimate()) {
                     flushPendingDraws(pendingDraws);
                     climateBackdrop = UiBlurResources.captureCurrentTarget(mc, mainColorView, false);
                     if (climateBackdrop == null || climateBackdrop == mainColorView) {
@@ -1187,12 +1218,12 @@ public final class OrderedUiBatcher {
                     }
                     builder.uniform("UIBatch", uiBatch);
                 }
-                if (batch.type == UiBatchType.CLIMATE_PRIMITIVE
-                        || batch.type == UiBatchType.MATERIAL_PRIMITIVE
-                        || batch.type == UiBatchType.MATERIAL_TEXTURED_PRIMITIVE) {
+                if (batch.type.usesClimate()
+                        || batch.type == UiBatchDescriptors.MATERIAL_PRIMITIVE
+                        || batch.type == UiBatchDescriptors.MATERIAL_TEXTURED_PRIMITIVE) {
                     builder.uniform(UiGlassFrameUniforms.BLOCK_NAME,
                             UiGlassFrameUniforms.update(mc, screenW, screenH));
-                    if (batch.type == UiBatchType.CLIMATE_PRIMITIVE) {
+                    if (batch.type.usesClimate()) {
                         builder.sampler("u_ClimateField", requireClimateField(climateFieldView), PostProcessManager.getSampler());
                         builder.sampler("u_ClimateBackdrop", climateBackdrop, PostProcessManager.getSampler());
                     }
@@ -1209,7 +1240,7 @@ public final class OrderedUiBatcher {
                     GpuSampler sourceSampler = capturedScene && liquidSourceSampler != null ? liquidSourceSampler : batch.sampler;
                     builder.sampler("u_Texture", sourceView, sourceSampler);
                 }
-                if (batch.type == UiBatchType.SVG_MSDF) {
+                if (batch.type.usesMsdf()) {
                     MsdfTextUniforms.update(batch.msdfPxRange, batch.msdfAtlasWidth, batch.msdfAtlasHeight);
                     builder.uniform("MsdfText", MsdfTextUniforms.get());
                 }
@@ -1225,7 +1256,7 @@ public final class OrderedUiBatcher {
                 builder.endTo(pendingDraws);
                 mirrorNewDraws(pendingDraws, mirrorStart,
                         batch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
-                if (batch.type == UiBatchType.CLIMATE_PRIMITIVE) {
+                if (batch.type.usesClimate()) {
                     flushPendingDraws(pendingDraws);
                 }
             }
@@ -1236,14 +1267,14 @@ public final class OrderedUiBatcher {
             }
 
             int batches = order.size();
-            Renderer2D.BATCH_STATS.update(active, batches, drawCalls, vertices, indices, poolTotal());
-            Renderer2D.BATCH_STATS.addFrame(batches, drawCalls, vertices, indices);
+            stats.update(active, batches, drawCalls, vertices, indices, poolTotal());
+            stats.addFrame(batches, drawCalls, vertices, indices);
 
             resetOrder();
             if (finish) {
                 resetSharedBlur();
                 active = false;
-                Renderer2D.BATCH_STATS.setActive(false);
+                stats.setActive(false);
             }
         } finally {
             for (RhiDrawCommand command : pendingDraws) {
@@ -1262,14 +1293,14 @@ public final class OrderedUiBatcher {
         try {
             Minecraft mc = Minecraft.getInstance();
             if (mc == null || mc.gameRenderer == null) {
-                Renderer2D.BATCH_STATS.noteFailure("mixed item pass: mc null");
+                stats.noteFailure("mixed item pass: mc null");
                 return;
             }
             RenderTarget framebuffer = mc.gameRenderer.mainRenderTarget();
             GpuTextureView mainColorView = UiMsaaClipLayer.currentColorAttachment(
                     framebuffer != null ? framebuffer.getColorTextureView() : null);
             if (mainColorView == null) {
-                Renderer2D.BATCH_STATS.noteFailure("mixed item pass: framebuffer color view null");
+                stats.noteFailure("mixed item pass: framebuffer color view null");
                 return;
             }
 
@@ -1329,8 +1360,8 @@ public final class OrderedUiBatcher {
                 }
 
                 DrawBatch batch = (DrawBatch) entry;
-                if (batch.type == UiBatchType.BLUR || batch.type == UiBatchType.BLUR_CORNERS
-                        || batch.type.usesPreparedGlass() || batch.type == UiBatchType.CLIMATE_PRIMITIVE) {
+                if (batch.type.usesBlur()
+                        || batch.type.usesPreparedGlass() || batch.type.usesClimate()) {
                     throw new IllegalStateException("Capture-dependent batch entered mixed item pass: " + batch.type);
                 }
                 if (batch.mesh.isBuilding()) batch.mesh.end();
@@ -1354,12 +1385,12 @@ public final class OrderedUiBatcher {
                     }
                     builder.uniform("UIBatch", uiBatch);
                 }
-                if (batch.type == UiBatchType.CLIMATE_PRIMITIVE
-                        || batch.type == UiBatchType.MATERIAL_PRIMITIVE
-                        || batch.type == UiBatchType.MATERIAL_TEXTURED_PRIMITIVE) {
+                if (batch.type.usesClimate()
+                        || batch.type == UiBatchDescriptors.MATERIAL_PRIMITIVE
+                        || batch.type == UiBatchDescriptors.MATERIAL_TEXTURED_PRIMITIVE) {
                     builder.uniform(UiGlassFrameUniforms.BLOCK_NAME,
                             UiGlassFrameUniforms.update(mc, screenW, screenH));
-                    if (batch.type == UiBatchType.CLIMATE_PRIMITIVE) {
+                    if (batch.type.usesClimate()) {
                         builder.sampler("u_ClimateField", requireClimateField(climateFieldView), PostProcessManager.getSampler());
                     }
                     if (batch.type.usesMaterialTexture()) {
@@ -1371,7 +1402,7 @@ public final class OrderedUiBatcher {
                 if (batch.type.usesSampler) {
                     builder.sampler("u_Texture", batch.view, batch.sampler);
                 }
-                if (batch.type == UiBatchType.SVG_MSDF) {
+                if (batch.type.usesMsdf()) {
                     MsdfTextUniforms.update(batch.msdfPxRange, batch.msdfAtlasWidth, batch.msdfAtlasHeight);
                     builder.uniform("MsdfText", MsdfTextUniforms.get());
                 }
@@ -1386,10 +1417,10 @@ public final class OrderedUiBatcher {
                 UiBlurResources.backdropContributionsSubmitted();
             }
             int batches = order.size();
-            Renderer2D.BATCH_STATS.update(active, batches, drawCalls, vertices, indices, poolTotal());
-            Renderer2D.BATCH_STATS.addFrame(batches, drawCalls, vertices, indices);
+            stats.update(active, batches, drawCalls, vertices, indices, poolTotal());
+            stats.addFrame(batches, drawCalls, vertices, indices);
         } catch (RuntimeException | Error failure) {
-            Renderer2D.BATCH_STATS.noteFailure("compiled mixed item pass failed: "
+            stats.noteFailure("compiled mixed item pass failed: "
                     + failure.getClass().getSimpleName());
             throw failure;
         } finally {
@@ -1401,7 +1432,7 @@ public final class OrderedUiBatcher {
             if (finish) {
                 resetSharedBlur();
                 active = false;
-                Renderer2D.BATCH_STATS.setActive(false);
+                stats.setActive(false);
             }
             flushing = false;
         }
@@ -1448,18 +1479,18 @@ public final class OrderedUiBatcher {
             }
 
             int batches = order.size();
-            Renderer2D.BATCH_STATS.update(active, batches, drawCalls, 0, 0, poolTotal());
-            Renderer2D.BATCH_STATS.addFrame(batches, drawCalls, 0, 0);
+            stats.update(active, batches, drawCalls, 0, 0, poolTotal());
+            stats.addFrame(batches, drawCalls, 0, 0);
             completed = true;
         } finally {
             resetOrder();
             if (finish) {
                 resetSharedBlur();
                 active = false;
-                Renderer2D.BATCH_STATS.setActive(false);
+                stats.setActive(false);
             }
             if (!completed) {
-                Renderer2D.BATCH_STATS.noteFailure("compiled item pass failed");
+                stats.noteFailure("compiled item pass failed");
             }
             flushing = false;
         }
@@ -1503,7 +1534,7 @@ public final class OrderedUiBatcher {
     }
 
     @Nullable GpuTextureView resolveUiUnderlayView(Minecraft minecraft) {
-        Renderer2D.Deferred2DLayer layer = replayLayer != null
+        UiLayer layer = replayLayer != null
                 ? replayLayer
                 : UiDeferredScheduler.layerForCurrentPhase(false);
         TextureTarget target = UiBlurResources.uiUnderlayTarget(minecraft, layer);
@@ -1542,7 +1573,7 @@ public final class OrderedUiBatcher {
     private boolean hasClimateBatches() {
         for (Object entry : order) {
             if (entry instanceof DrawBatch batch
-                    && (batch.type == UiBatchType.CLIMATE_PRIMITIVE || isClimateGlass(batch))) {
+                    && (batch.type.usesClimate() || isClimateGlass(batch))) {
                 return true;
             }
         }
@@ -1550,9 +1581,9 @@ public final class OrderedUiBatcher {
     }
 
     private static boolean isClimateGlass(DrawBatch batch) {
-        return batch != null && batch.type == UiBatchType.LIQUID_GLASS
+        return batch != null && batch.type.usesPreparedGlass()
                 && batch.glassVisual != null && batch.glassVisual.shader() != null
-                && batch.glassVisual.shader().getPath().endsWith("ui_glass_climate.frag");
+                && batch.glassVisual.shader().getPath().endsWith("ui/glass/ui_glass_climate.frag");
     }
 
     private static GpuTextureView requireClimateField(GpuTextureView view) {
@@ -1561,7 +1592,7 @@ public final class OrderedUiBatcher {
     }
 
     private static boolean isGlassLens(DrawBatch batch) {
-        return batch != null && batch.type == UiBatchType.LIQUID_GLASS;
+        return batch != null && batch.type.usesPreparedGlass();
     }
 
     private static RenderPipeline pipelineForGlass(DrawBatch batch, boolean uiUnderlay) {
@@ -1571,18 +1602,18 @@ public final class OrderedUiBatcher {
         }
         if (!uiUnderlay) return pipelineFor(batch);
         if (batch.clipSnapshot.usesAnalyticPipeline()) {
-            return UiBatchRenderPipelines.UI_LIQUID_GLASS_BATCH_UI_UNDERLAY_ANALYTIC_CLIP;
+            return UiGlassPipelines.UI_LIQUID_GLASS_BATCH_UI_UNDERLAY_ANALYTIC_CLIP;
         }
-        return UiBatchRenderPipelines.UI_LIQUID_GLASS_BATCH_UI_UNDERLAY;
+        return UiGlassPipelines.UI_LIQUID_GLASS_BATCH_UI_UNDERLAY;
     }
 
-    private static Renderer2D.BlurQuality rendererQuality(UiBlurQuality quality) {
+    private static UiBlurQuality rendererQuality(UiBlurQuality quality) {
         return switch (quality != null ? quality : UiBlurQuality.LOW) {
-            case LOW -> Renderer2D.BlurQuality.LOW;
-            case MEDIUM -> Renderer2D.BlurQuality.MEDIUM;
-            case HIGH -> Renderer2D.BlurQuality.HIGH;
-            case ULTRA -> Renderer2D.BlurQuality.ULTRA;
-            case LIQUID_GLASS -> Renderer2D.BlurQuality.LIQUID_GLASS;
+            case LOW -> UiBlurQuality.LOW;
+            case MEDIUM -> UiBlurQuality.MEDIUM;
+            case HIGH -> UiBlurQuality.HIGH;
+            case ULTRA -> UiBlurQuality.ULTRA;
+            case LIQUID_GLASS -> UiBlurQuality.LIQUID_GLASS;
         };
     }
 
@@ -1614,11 +1645,11 @@ public final class OrderedUiBatcher {
 
     void deferCurrent(boolean finish) {
         if (order.isEmpty()) {
-            Renderer2D.BATCH_STATS.noteEmpty(active, poolTotal());
+            stats.noteEmpty(active, poolTotal());
             if (finish) {
                 resetSharedBlur();
                 active = false;
-                Renderer2D.BATCH_STATS.setActive(false);
+                stats.setActive(false);
             }
             return;
         }
@@ -1649,12 +1680,10 @@ public final class OrderedUiBatcher {
                 submitted
         ));
 
-        OrderedUiBatcher replacement = UiDeferredScheduler.obtainBatcher();
-        replacement.prepareAsReplacement(!finish);
-        Renderer2D.UI_BATCHER = replacement;
+        owner.detachRecordingQueue(this, !finish);
 
-        Renderer2D.BATCH_STATS.update(active, batches, 0, vertices, indices, poolTotal());
-        Renderer2D.BATCH_STATS.setActive(!finish);
+        stats.update(active, batches, 0, vertices, indices, poolTotal());
+        stats.setActive(!finish);
     }
 
     void prepareAsReplacement(boolean active) {
@@ -1679,14 +1708,14 @@ public final class OrderedUiBatcher {
                                         float screenW,
                                         float screenH,
                                         float uiScale,
-                                        Renderer2D.BlurQuality quality,
+                                        UiBlurQuality quality,
                                         float offsetPx,
                                         @Nullable UiRect blurBounds) {
         if (sourceView == null || sourceSampler == null) return false;
-        Renderer2D.BlurQuality normalizedQuality = quality != null ? quality : Renderer2D.DEFAULT_BLUR_QUALITY;
+        UiBlurQuality normalizedQuality = quality != null ? quality : UiBlurQuality.DEFAULT;
         int sourceW = Math.max(1, Math.round(screenW));
         int sourceH = Math.max(1, Math.round(screenH));
-        float normalizedOffset = Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : Renderer2D.DEFAULT_KAWASE_OFFSET_PX;
+        float normalizedOffset = Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : UiBlurQuality.DEFAULT_OFFSET_PX;
         UiBlurRegion requestedRegion = UiBlurResources.blurRegion(blurBounds, sourceW, sourceH,
                 Math.max(1, normalizedQuality.iterations), normalizedOffset);
         FrameBlurCacheEntry cachedBlur = UiBlurResources.findReusable(
@@ -1735,7 +1764,7 @@ public final class OrderedUiBatcher {
                                   float screenH,
                                   float uiScale) {
         return prepareSharedBlur(mc, sourceView, sourceSampler, screenW, screenH, uiScale,
-                Renderer2D.DEFAULT_BLUR_QUALITY, Renderer2D.DEFAULT_KAWASE_OFFSET_PX, null);
+                UiBlurQuality.DEFAULT, UiBlurQuality.DEFAULT_OFFSET_PX, null);
     }
 
     int prepareSharedBlur(Minecraft mc,
@@ -1744,7 +1773,7 @@ public final class OrderedUiBatcher {
                           float screenW,
                           float screenH,
                           float uiScale,
-                          Renderer2D.BlurQuality blurQuality,
+                          UiBlurQuality blurQuality,
                           float offsetPx,
                           @Nullable UiRect blurBounds) {
         if (CombatantRenderSystem.rhi().shapeClip().isActive()
@@ -1765,16 +1794,16 @@ public final class OrderedUiBatcher {
                                           float screenW,
                                           float screenH,
                                           float uiScale,
-                                          Renderer2D.BlurQuality blurQuality,
+                                          UiBlurQuality blurQuality,
                                           float offsetPx,
                                           @Nullable UiRect blurBounds) {
         if (sourceView == null || sourceSampler == null
                 || sourceView.isClosed() || sourceView.texture().isClosed()) {
             return 0;
         }
-        Renderer2D.BlurQuality quality = blurQuality != null ? blurQuality : Renderer2D.DEFAULT_BLUR_QUALITY;
+        UiBlurQuality quality = blurQuality != null ? blurQuality : UiBlurQuality.DEFAULT;
         int iterations = Math.max(1, quality.iterations);
-        float passOffset = Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : Renderer2D.DEFAULT_KAWASE_OFFSET_PX;
+        float passOffset = Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : UiBlurQuality.DEFAULT_OFFSET_PX;
         int fullWidth = Math.max(1, Math.round(screenW));
         int fullHeight = Math.max(1, Math.round(screenH));
         if (UiBlurResources.isCapturedWorldSource(sourceView)) {
@@ -1818,7 +1847,7 @@ public final class OrderedUiBatcher {
         resetSharedBlur();
 
         int blurProfileSource = blurProfileSource(sourceView);
-        int blurProfileLevel = (quality != null ? quality : Renderer2D.DEFAULT_BLUR_QUALITY).ordinal();
+        int blurProfileLevel = (quality != null ? quality : UiBlurQuality.DEFAULT).ordinal();
         try (ProfilerPhase.Scope ignoredCpu = ProfilerPhase.scope(BLUR_CPU_LABELS[blurProfileSource][blurProfileLevel]);
              TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone(BLUR_GPU_LABELS[blurProfileSource][blurProfileLevel])) {
             GpuSampler blurSampler = PostProcessManager.getSampler();
@@ -1897,15 +1926,14 @@ public final class OrderedUiBatcher {
         }
     }
 
-
     void collectCapturedBlurDemand(UiBlurPlan plan) {
         if (hudBackdropContribution) return;
         for (Object entry : order) {
             if (!(entry instanceof DrawBatch batch) || batch.backdropRequest == null) continue;
             if (batch.backdropRequest.sceneSource() != UiBackdropRequest.SceneSource.CAPTURED_SCENE
                     || !batch.backdropRequest.sceneBlur().enabled()) continue;
-            Renderer2D.BlurQuality quality = batch.blurQuality != null
-                    ? batch.blurQuality : Renderer2D.DEFAULT_BLUR_QUALITY;
+            UiBlurQuality quality = batch.blurQuality != null
+                    ? batch.blurQuality : UiBlurQuality.DEFAULT;
             plan.add(quality.id, batch.blurOffsetPx, batch.backdropRequest.captureBounds());
         }
     }
@@ -1924,7 +1952,7 @@ public final class OrderedUiBatcher {
         UiRect union = own;
         for (Object entry : order) {
             if (!(entry instanceof DrawBatch other) || other == batch) continue;
-            if (!(other.type == UiBatchType.BLUR || other.type == UiBatchType.BLUR_CORNERS
+            if (!(other.type.usesBlur()
                     || other.type.usesPreparedGlass())) continue;
             if (other.backdropRequest.sceneSource() != UiBackdropRequest.SceneSource.CAPTURED_SCENE
                     || !other.backdropRequest.sceneBlur().enabled()
@@ -1951,10 +1979,10 @@ public final class OrderedUiBatcher {
     private static final String[][] BLUR_GPU_LABELS = blurLabels("2d:ui_blur_");
 
     private static String[][] blurLabels(String prefix) {
-        Renderer2D.BlurQuality[] qualities = Renderer2D.BlurQuality.values();
+        UiBlurQuality[] qualities = UiBlurQuality.values();
         String[][] labels = new String[BLUR_PROFILE_SOURCES.length][qualities.length];
         for (int s = 0; s < BLUR_PROFILE_SOURCES.length; s++) {
-            for (Renderer2D.BlurQuality quality : qualities) {
+            for (UiBlurQuality quality : qualities) {
                 String level = switch (quality) {
                     case LOW -> "low";
                     case MEDIUM -> "medium";
@@ -2013,7 +2041,7 @@ public final class OrderedUiBatcher {
             MeshRenderer.begin()
                     .attachments(target)
                     .clearColor(0x00000000)
-                    .pipeline(PostProcessRenderPipelines.UI_BLUR)
+                    .pipeline(UiBlurPipelines.UI_BLUR)
                     .mesh(compositeMesh)
                     .uniform(UI_BLUR_BLOCK.name(), blurUniform)
                     .sampler("u_Texture", sourceView, sourceSampler)
@@ -2064,20 +2092,17 @@ public final class OrderedUiBatcher {
         sharedBlurSourceSampler = null;
         sharedBlurredView = null;
         sharedBlurredSampler = null;
-        sharedBlurQuality = Renderer2D.DEFAULT_BLUR_QUALITY;
-        sharedBlurOffsetPx = Renderer2D.DEFAULT_KAWASE_OFFSET_PX;
+        sharedBlurQuality = UiBlurQuality.DEFAULT;
+        sharedBlurOffsetPx = UiBlurQuality.DEFAULT_OFFSET_PX;
         sharedBlurRegion = null;
     }
 
     void resetOrder() {
         order.clear();
-        for (int i = 0; i < poolCursor.length; i++) {
-            poolCursor[i] = 0;
-        }
+        for (int i = 0; i < pools.size(); i++) pools.get(i).cursor = 0;
         itemPoolCursor = 0;
         textPoolCursor = 0;
     }
-
 
     public void closeRetainedBuffers() {
         resetOrder();

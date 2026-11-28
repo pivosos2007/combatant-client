@@ -6,12 +6,12 @@
  */
 
 package combatant.client.mixins;
-
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.ui.HudDeferredGuiElement;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Minecraft;
@@ -29,7 +29,6 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -242,19 +241,19 @@ public abstract class GuiRendererMixin {
     private void combatant$drainHudMarker(QueuedHudMarker marker) {
         if (marker == null || marker.drained) return;
         marker.drained = true;
-        Renderer2D.drainDeferred2D(marker.layer);
+        UiDeferredScheduler.drain(marker.layer);
     }
 
     @Unique
     private static final class QueuedHudMarker {
         private final int drawIndex;
         private final GuiRenderState.TraverseRange range;
-        private final Renderer2D.Deferred2DLayer layer;
+        private final UiLayer layer;
         private boolean drained;
 
         private QueuedHudMarker(int drawIndex,
                                 GuiRenderState.TraverseRange range,
-                                Renderer2D.Deferred2DLayer layer) {
+                                UiLayer layer) {
             this.drawIndex = drawIndex;
             this.range = range;
             this.layer = layer;

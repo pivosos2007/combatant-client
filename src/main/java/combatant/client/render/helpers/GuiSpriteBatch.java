@@ -7,12 +7,12 @@
 
 package combatant.client.render.helpers;
 
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.resources.Identifier;
-import combatant.client.render.engine.renderer.Renderer2D;
 
 /**
  * Batches GUI atlas sprites in framebuffer coordinates.
@@ -31,7 +31,7 @@ public enum GuiSpriteBatch {
         if (atlas == null) return;
         atlasId = atlas.location();
         if (atlasId == null) return;
-        Renderer2D.TEXTURE.begin();
+        CombatantRenderSystem.ui().directTextureBatch().begin();
         active = true;
     }
 
@@ -45,7 +45,7 @@ public enum GuiSpriteBatch {
         if (!active || atlas == null) return;
         TextureAtlasSprite sprite = atlas.getSprite(spriteId);
         if (sprite == null) return;
-        Renderer2D.TEXTURE.texQuad(x, y, w, h,
+        CombatantRenderSystem.ui().directTextureBatch().texQuad(x, y, w, h,
                 sprite.getU0(), sprite.getV0(),
                 sprite.getU1(), sprite.getV1(),
                 argb);
@@ -56,8 +56,8 @@ public enum GuiSpriteBatch {
 
     public static void end() {
         if (!active) return;
-        Renderer2D.TEXTURE.end();
-        Renderer2D.TEXTURE.render(atlasId);
+        CombatantRenderSystem.ui().directTextureBatch().end();
+        CombatantRenderSystem.ui().directTextureBatch().render(atlasId);
         active = false;
     }
 }

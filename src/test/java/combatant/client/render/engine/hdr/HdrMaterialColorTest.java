@@ -7,7 +7,6 @@
 package combatant.client.render.engine.hdr;
 
 import org.junit.jupiter.api.Test;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,7 +15,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Arrays;
 import java.util.regex.Pattern;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.util.shaderc.Shaderc.*;
 
@@ -56,7 +54,7 @@ final class HdrMaterialColorTest {
 
     // Literal inputs produce straight-line SPIR-V; evaluating it requires no GPU context.
     private static float[] material(float[] color, float alpha, boolean displayOpacity) throws Exception {
-        String functions = Files.readString(Path.of("src/main/resources/assets/combatant/shaders/include/scene_color.glsl"));
+        String functions = Files.readString(Path.of("src/main/resources/assets/combatant/shaders/include/shared/scene_color.glsl"));
         String source = "#version 450\n#define COMBATANT_SCENE_LINEAR_COLOR\n"
                 + (displayOpacity ? "#define COMBATANT_HDR_DISPLAY_OPACITY\n" : "") + functions
                 + "\nlayout(location=0) out vec4 resultColor;\nvoid main() { resultColor = combatantMaterial(vec4("

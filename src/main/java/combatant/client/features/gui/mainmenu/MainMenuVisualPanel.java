@@ -7,10 +7,6 @@
 
 package combatant.client.features.gui.mainmenu;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.config.subsystem.VisualConfig;
 import combatant.client.features.gui.clickgui.settings.BooleanSetting;
 import combatant.client.features.gui.clickgui.settings.ColorSettingNoAlpha;
@@ -21,17 +17,25 @@ import combatant.client.features.gui.clickgui.settings.SettingRenderContext;
 import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
 import combatant.client.features.gui.clickgui.settings.SliderSetting;
 import combatant.client.features.theme.Theme;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-import combatant.client.render.engine.renderer.ui.draw.UiPrimitive;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
-import net.minecraft.client.resources.language.I18n;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.resources.language.I18n;
 
 final class MainMenuVisualPanel {
     private static final float TIP = 13f;
@@ -144,13 +148,13 @@ final class MainMenuVisualPanel {
     }
 
     private void glass(UiPrimitive primitive, int tint, float alpha) {
-        Renderer2D renderer = Renderer2D.COLOR;
-        renderer.withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.CURRENT_TARGET,
-                () -> renderer.withLiquidGlassBlurProfile(Renderer2D.BlurQuality.LIQUID_GLASS, 0.68f,
-                        () -> renderer.withLiquidGlassMaterial(UiLiquidGlassMaterial.DEFAULT,
-                                () -> renderer.liquidGlassPrimitive(primitive, tint,
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
+        renderer.backdrop().withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.CURRENT_TARGET,
+                () -> renderer.backdrop().withLiquidGlassBlurProfile(UiBlurQuality.LIQUID_GLASS, 0.68f,
+                        () -> renderer.backdrop().withLiquidGlassMaterial(UiLiquidGlassMaterial.DEFAULT,
+                                () -> renderer.submit(UiGlassComponent.liquidGlassPrimitive(primitive, tint,
                                         Math.min(1f, alpha), Math.min(1f, alpha),
-                                        Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE))));
+                                        LiquidGlassPreset.HUD_SURFACE_LARGE)))));
     }
 
     private void drawButton(float opacity) {
@@ -165,9 +169,9 @@ final class MainMenuVisualPanel {
         glass(hex, tint, opacity);
         float icon = buttonRadius * 0.55f;
         int color = Theme.theme().textPrimary();
-        Renderer2D.COLOR.svg("paintbrush", buttonX - icon * 0.5f, buttonY - icon * 0.5f,
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("paintbrush", buttonX - icon * 0.5f, buttonY - icon * 0.5f,
                 icon, icon, SvgRenderOptions.overrideColor(
-                        (color & 0x00FFFFFF) | (Math.round(opacity * 255f) << 24)));
+                        (color & 0x00FFFFFF) | (Math.round(opacity * 255f) << 24))));
         if (hover > 0.5f) SystemCursor.set(SystemCursor.CursorType.HAND);
     }
 
@@ -184,25 +188,25 @@ final class MainMenuVisualPanel {
         int tint = Theme.theme().windowBg() & 0x00FFFFFF;
         tint |= Math.round(135f * opacity * k) << 24;
         glass(primitive, tint, opacity * k);
-        double originalAlpha = Renderer2D.COLOR.getAlpha();
+        double originalAlpha = CombatantRenderSystem.ui().drawContext().colorOpacity();
         float originalTextAlpha = LayoutRender2D.getRenderAlphaMultiplier();
         float contentAlpha = Math.max(0f, Math.min(1f, opacity * k));
-        Renderer2D.COLOR.setAlpha(originalAlpha * contentAlpha);
+        CombatantRenderSystem.ui().drawContext().colorOpacity(originalAlpha * contentAlpha);
         LayoutRender2D.setRenderAlphaMultiplier(originalTextAlpha * contentAlpha);
         try {
         int title = Theme.theme().textPrimary();
         int muted = Theme.theme().textMuted();
         float titleY = panelY + 19f;
-        Renderer2D.COLOR.svg("paintbrush", contentX, titleY, 19f, 19f,
-                SvgRenderOptions.overrideColor(title));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("paintbrush", contentX, titleY, 19f, 19f,
+                SvgRenderOptions.overrideColor(title)));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_BOLD.renderer(),
                 I18n.get("screen.combatant.menu_visual.title"), contentX + 27f,
                 titleY + 1f, 15f, title, false);
-        Renderer2D.COLOR.quad(contentX, panelY + 54f, contentW, 1f,
-                (muted & 0x00FFFFFF) | 0x43000000);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(contentX, panelY + 54f, contentW, 1f,
+                (muted & 0x00FFFFFF) | 0x43000000));
         if (!MainMenuBackdrop.computeSupported()) {
-            Renderer2D.COLOR.svg("triangle-alert", contentX, panelY + 68f, 17f, 17f,
-                    SvgRenderOptions.overrideColor(0xFFF4C65A));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("triangle-alert", contentX, panelY + 68f, 17f, 17f,
+                    SvgRenderOptions.overrideColor(0xFFF4C65A)));
             LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
                     I18n.get("screen.combatant.menu_visual.compute_warning"), contentX + 23f,
                     panelY + 67f, 12.5f, 0xFFF4C65A, false);
@@ -247,8 +251,8 @@ final class MainMenuVisualPanel {
         if (maxScroll > 0.2f) {
             float barH = Math.max(28f, contentH * contentH / (contentH + maxScroll));
             float by = contentY + (-scroll / maxScroll) * (contentH - barH);
-            Renderer2D.COLOR.roundedRect(panelX + panelW - 10f, by, 3f, barH, 1.5f, 1f,
-                    (Theme.theme().accent() & 0x00FFFFFF) | 0xAA000000);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(panelX + panelW - 10f, by, 3f, barH, 1.5f, 1f,
+                    (Theme.theme().accent() & 0x00FFFFFF) | 0xAA000000));
         }
         try (SettingRenderContext.Scope ignored = SettingRenderContext.push(
                 SettingRenderSurface.MAP_SETTINGS, settingScale, overlays)) {
@@ -256,7 +260,7 @@ final class MainMenuVisualPanel {
         }
         } finally {
             LayoutRender2D.restoreRenderAlphaMultiplier(originalTextAlpha);
-            Renderer2D.COLOR.setAlpha(originalAlpha);
+            CombatantRenderSystem.ui().drawContext().colorOpacity(originalAlpha);
         }
     }
 
@@ -264,9 +268,9 @@ final class MainMenuVisualPanel {
                            float fullHeight, float animatedHeight, float visibility,
                            float mx, float my) {
         float fade = smoothstep(visibility);
-        double originalAlpha = Renderer2D.COLOR.getAlpha();
+        double originalAlpha = CombatantRenderSystem.ui().drawContext().colorOpacity();
         float originalTextAlpha = LayoutRender2D.getRenderAlphaMultiplier();
-        Renderer2D.COLOR.setAlpha(originalAlpha * fade);
+        CombatantRenderSystem.ui().drawContext().colorOpacity(originalAlpha * fade);
         LayoutRender2D.setRenderAlphaMultiplier(originalTextAlpha * fade);
         boolean clipped = visibility < 0.985f && animatedHeight < fullHeight - 0.75f
                 && ScissorFunction.pushRaw(x - 2f, y - 2f, width + 4f, animatedHeight + 4f);
@@ -275,7 +279,7 @@ final class MainMenuVisualPanel {
         } finally {
             if (clipped) ScissorFunction.pop();
             LayoutRender2D.restoreRenderAlphaMultiplier(originalTextAlpha);
-            Renderer2D.COLOR.setAlpha(originalAlpha);
+            CombatantRenderSystem.ui().drawContext().colorOpacity(originalAlpha);
         }
     }
 

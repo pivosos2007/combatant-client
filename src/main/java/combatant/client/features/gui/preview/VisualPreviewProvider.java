@@ -8,8 +8,7 @@
 package combatant.client.features.gui.preview;
 
 import combatant.client.features.gui.clickgui.settings.Setting;
-import combatant.client.render.engine.renderer.Renderer2D;
-
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import java.util.List;
 
 public interface VisualPreviewProvider {
@@ -40,7 +39,7 @@ public interface VisualPreviewProvider {
 
     void renderSubject(VisualPreviewSceneContext context);
 
-    default void renderOverlay(VisualPreviewSceneContext context, Renderer2D renderer) {
+    default void renderOverlay(VisualPreviewSceneContext context, UiDrawContext renderer) {
     }
 
     default float leftPanelWidth(float viewportWidth) { return 0f; }

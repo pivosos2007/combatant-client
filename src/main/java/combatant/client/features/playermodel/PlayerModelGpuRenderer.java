@@ -7,35 +7,34 @@ package combatant.client.features.playermodel;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.core.CombatantWorldMatrices;
-import combatant.client.render.engine.core.policy.VanillaWorldFogProvider;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
-import combatant.client.render.ShaderEspRenderContext;
-import combatant.client.util.logging.DebugLog;
-import combatant.client.render.engine.pipeline.RigRenderPipelines;
-import combatant.client.render.engine.rhi.RhiDrawCommand;
-import combatant.client.render.engine.rig.gpu.RigGpuMeshCache;
-import combatant.client.render.engine.rig.shader.RigBonesUniforms;
-import combatant.client.render.engine.rig.shader.PlayerRigLightingUniforms;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.Chams;
+import combatant.client.render.ShaderEspRenderContext;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.core.policy.VanillaWorldFogProvider;
+import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
+import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.rhi.RhiDrawCommand;
+import combatant.client.render.engine.rig.gpu.RigGpuMeshCache;
+import combatant.client.render.engine.rig.shader.PlayerRigLightingUniforms;
+import combatant.client.render.engine.rig.shader.RigBonesUniforms;
 import combatant.client.render.iris.IrisRuntime;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.fog.FogRenderer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.renderer.rendertype.RenderType;
-import org.joml.Matrix4f;
-
+import combatant.client.util.logging.DebugLog;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.fog.FogRenderer;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import org.joml.Matrix4f;
 
 /**
  * World entity GPU skinning, with the same indexed rig vertex ABI used by the general 3D engine.

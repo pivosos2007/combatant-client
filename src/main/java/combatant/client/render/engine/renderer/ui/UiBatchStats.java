@@ -7,17 +7,16 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import combatant.client.render.engine.profiler.DevProfilerBridge;
-import combatant.client.render.engine.renderer.Renderer2D;
-
 import java.util.EnumMap;
 import java.util.Map;
 
 /** Runtime diagnostics for the ordered UI batcher. */
 public class UiBatchStats {
     private static final boolean METRICS_ENABLED = DevProfilerBridge.available("RenderProfiler2D");
-    private final EnumMap<Renderer2D.FlushReason, Integer> frameFlushReasons =
-            METRICS_ENABLED ? new EnumMap<>(Renderer2D.FlushReason.class) : null;
+    private final EnumMap<UiFlushReason, Integer> frameFlushReasons =
+            METRICS_ENABLED ? new EnumMap<>(UiFlushReason.class) : null;
     private volatile boolean active;
     private volatile int lastOrder;
     private volatile int lastDraws;
@@ -29,7 +28,7 @@ public class UiBatchStats {
     private volatile int frameVertices;
     private volatile int frameIndices;
     private volatile String lastError = "";
-    private volatile Renderer2D.FlushReason lastFlushReason = Renderer2D.FlushReason.UNKNOWN;
+    private volatile UiFlushReason lastFlushReason = UiFlushReason.UNKNOWN;
 
     public void update(boolean active, int order, int draws, int vertices, int indices, int poolTotal) {
         if (!METRICS_ENABLED) return;
@@ -53,9 +52,9 @@ public class UiBatchStats {
         this.lastError = reason != null ? reason : "";
     }
 
-    public synchronized void noteFlushReason(Renderer2D.FlushReason reason) {
+    public synchronized void noteFlushReason(UiFlushReason reason) {
         if (!METRICS_ENABLED) return;
-        Renderer2D.FlushReason safeReason = reason != null ? reason : Renderer2D.FlushReason.UNKNOWN;
+        UiFlushReason safeReason = reason != null ? reason : UiFlushReason.UNKNOWN;
         this.lastFlushReason = safeReason;
         frameFlushReasons.merge(safeReason, 1, Integer::sum);
     }
@@ -74,7 +73,7 @@ public class UiBatchStats {
         frameDraws = 0;
         frameVertices = 0;
         frameIndices = 0;
-        lastFlushReason = Renderer2D.FlushReason.UNKNOWN;
+        lastFlushReason = UiFlushReason.UNKNOWN;
         frameFlushReasons.clear();
     }
 
@@ -126,11 +125,11 @@ public class UiBatchStats {
         return lastError;
     }
 
-    public Renderer2D.FlushReason getLastFlushReason() {
+    public UiFlushReason getLastFlushReason() {
         return lastFlushReason;
     }
 
-    public synchronized Map<Renderer2D.FlushReason, Integer> getFrameFlushReasons() {
+    public synchronized Map<UiFlushReason, Integer> getFrameFlushReasons() {
         if (!METRICS_ENABLED || frameFlushReasons == null || frameFlushReasons.isEmpty()) return Map.of();
         return new EnumMap<>(frameFlushReasons);
     }

@@ -7,23 +7,22 @@
 
 package combatant.client.features.gui.hud.nondraggable;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import combatant.client.features.gui.hud.AbstractHudElement;
-import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.gui.hud.HudRenderSpace;
+import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.module.HudPhase;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.ErrorHandler;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Registry for non-draggable (vanilla/static) HUD elements.
@@ -96,7 +95,7 @@ public enum StaticHudElementRegistry {
 
     public static void renderAllEngine(HudPhase phase,
                                        HudRenderSpace space,
-                                       Renderer2D renderer,
+                                       UiDrawContext renderer,
                                        TextRenderer textRenderer,
                                        GuiGraphicsExtractor ctx,
                                        float tickDelta) {
@@ -105,7 +104,7 @@ public enum StaticHudElementRegistry {
 
     public static void renderAllEngineForeground(HudPhase phase,
                                                  HudRenderSpace space,
-                                                 Renderer2D renderer,
+                                                 UiDrawContext renderer,
                                                  TextRenderer textRenderer,
                                                  GuiGraphicsExtractor ctx,
                                                  float tickDelta) {
@@ -167,7 +166,7 @@ public enum StaticHudElementRegistry {
 
     private static void renderAllEngineInternal(HudPhase phase,
                                                 HudRenderSpace space,
-                                                Renderer2D renderer,
+                                                UiDrawContext renderer,
                                                 TextRenderer textRenderer,
                                                 GuiGraphicsExtractor ctx,
                                                 float tickDelta,

@@ -5,22 +5,20 @@
  */
 package combatant.client.render.engine.asset.model;
 
+import combatant.client.render.engine.asset.model.data.ModelAsset;
 import combatant.client.render.engine.asset.model.io.MinecraftModelResolver;
 import combatant.client.render.engine.asset.model.io.ModelImporters;
 import combatant.client.render.engine.asset.model.material.ModelMaterialBridge;
-import combatant.client.render.engine.asset.model.ModelRuntimeAsset;
-import combatant.client.render.engine.asset.model.data.ModelAsset;
 import combatant.client.util.resources.ResourceAccess;
 import combatant.client.util.resources.asset.AssetLoad;
 import combatant.client.util.resources.asset.AssetLoadPhase;
-import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.resources.ResourceManager;
-
 import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.resources.ResourceManager;
 
 /**
  * Resource-pack scoped format-independent CPU asset cache. GPU handles do not live here: a resource

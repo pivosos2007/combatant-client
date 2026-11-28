@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.renderer.ui.draw;
 
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

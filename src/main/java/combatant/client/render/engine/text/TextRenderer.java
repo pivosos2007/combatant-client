@@ -16,7 +16,7 @@ package combatant.client.render.engine.text;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.svg.SvgInlineText;
@@ -288,16 +288,16 @@ public interface TextRenderer {
         }
     }
 
-    default double renderInlineSvg(Renderer2D renderer,
+    default double renderInlineSvg(UiDrawContext context,
                                    String text,
                                    double x,
                                    double y,
                                    RenderColor color,
                                    boolean shadow) {
-        return SvgInlineText.render(renderer, this, text, x, y, color, shadow);
+        return SvgInlineText.render(context, this, text, x, y, color, shadow);
     }
 
-    default double renderInlineSvg(Renderer2D renderer,
+    default double renderInlineSvg(UiDrawContext context,
                                    String text,
                                    double x,
                                    double y,
@@ -306,7 +306,7 @@ public interface TextRenderer {
                                    SvgRenderOptions svgOptions,
                                    double iconScale,
                                    double iconYOffsetPx) {
-        return SvgInlineText.render(renderer, this, text, x, y, color, shadow, svgOptions, iconScale, iconYOffsetPx);
+        return SvgInlineText.render(context, this, text, x, y, color, shadow, svgOptions, iconScale, iconYOffsetPx);
     }
 
     boolean isBuilding();

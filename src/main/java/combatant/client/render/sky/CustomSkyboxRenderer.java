@@ -6,26 +6,24 @@
 package combatant.client.render.sky;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.ReimaginedVisual;
 import combatant.client.features.module.modules.visuals.WorldTweaks;
 import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.pipeline.EffectRenderPipelines;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.pipeline.world.EnvironmentPipelines;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.iris.IrisRuntime;
 import combatant.client.render.engine.uniform.impl.SkyboxShaderUniforms;
+import combatant.client.render.iris.IrisRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 
@@ -103,14 +101,14 @@ public enum CustomSkyboxRenderer {
                     "dreamcore-sky-hdr", framebuffer.width, framebuffer.height, false, "dreamcore-sky");
             FullScreenRenderer.begin("Combatant Dreamcore HDR Sky")
                     .attachment(skyTarget)
-                    .pipeline(EffectRenderPipelines.WORLD_REIMAGINED_SKYBOX_HDR)
+                    .pipeline(EnvironmentPipelines.WORLD_REIMAGINED_SKYBOX_HDR)
                     .uniform("Fog", fog)
                     .uniform("SkyboxShader", SkyboxShaderUniforms.get())
                     .end();
             if (!hdrWorld) {
                 FullScreenRenderer.begin("Combatant Dreamcore Sky Presentation")
                         .attachment(framebuffer)
-                        .pipeline(EffectRenderPipelines.WORLD_REIMAGINED_SKY_PRESENT)
+                        .pipeline(EnvironmentPipelines.WORLD_REIMAGINED_SKY_PRESENT)
                         .sampler("u_SkyHDR", skyTarget.getColorTextureView(),
                                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR))
                         .end();

@@ -7,6 +7,28 @@
 
 package combatant.client.mixins;
 
+import combatant.client.features.command.CommandManager;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.hud.nondraggable.impl.BetterButtons;
+import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
+import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.player.PortalScreens;
+import combatant.client.features.module.modules.visuals.NoRender;
+import combatant.client.features.theme.Theme;
+import combatant.client.features.theme.Themes;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.RenderPhase;
+import combatant.client.render.engine.core.RenderPhaseScope;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.util.NarratorBlocker;
+import combatant.client.util.proxy.ProxyBackend;
+import combatant.client.util.proxy.ProxyEntry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -19,26 +41,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import combatant.client.features.command.CommandManager;
-import combatant.client.features.theme.Theme;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.theme.Themes;
-import combatant.client.features.gui.hud.nondraggable.impl.BetterButtons;
-import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
-import combatant.client.features.module.Modules;
-import combatant.client.features.module.modules.player.PortalScreens;
-import combatant.client.features.module.modules.visuals.NoRender;
-import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.svg.SvgRenderOptions;
-import combatant.client.render.engine.core.RenderPhase;
-import combatant.client.render.engine.core.RenderPhaseScope;
-import combatant.client.runtime.RuntimeGate;
-import combatant.client.util.NarratorBlocker;
-import combatant.client.util.proxy.ProxyBackend;
-import combatant.client.util.proxy.ProxyEntry;
 
 @Mixin(Screen.class)
 public abstract class ScreenMixin {
@@ -131,11 +133,11 @@ public abstract class ScreenMixin {
         combatant$proxyPress = combatant$animate(combatant$proxyPress, 0f, dt, 8f);
 
         ViewportContext.beginScaled(context);
-        Renderer2D.COLOR.begin();
+        CombatantRenderSystem.ui().drawContext().beginLayer();
         try {
             combatant$drawProxyButton();
         } finally {
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
             ViewportContext.end(context);
         }
     }
@@ -165,13 +167,13 @@ public abstract class ScreenMixin {
                 ? HudRenderUtil.mixColor(combatant$withAlpha(0xFFFFFF, 245), combatant$withAlpha(theme.accent(), 255), 0.18f)
                 : combatant$withAlpha(0xC5CCD6, 235);
 
-        Renderer2D.COLOR.roundedRectSoftShadow(x, y + 0.8f, size, size, radius,
-                7.5f, 0.026f + hover * 0.012f, combatant$withAlpha(0x060810, 96));
-        Renderer2D.COLOR.roundedRectGradientQuad(x, y, size, size, radius, 1f,
-                fillTop, fillTop, fillBottom, fillBottom);
-        Renderer2D.COLOR.roundedRectStrokeGradient(x + 0.5f, y + 0.5f, size - 1.0f, size - 1.0f,
-                radius - 0.5f, 1f, 0.55f, HudRenderUtil.mixColor(stroke, 0xFFFFFFFF, 0.08f), stroke, 90f);
-        Renderer2D.COLOR.svg("shield-user", centerX - 5.6f, centerY - 5.6f, 11.2f, 11.2f, SvgRenderOptions.overrideColor(iconColor));
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectSoftShadow(x, y + 0.8f, size, size, radius,
+                7.5f, 0.026f + hover * 0.012f, combatant$withAlpha(0x060810, 96)));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(x, y, size, size, radius, 1f,
+                fillTop, fillTop, fillBottom, fillBottom));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(x + 0.5f, y + 0.5f, size - 1.0f, size - 1.0f,
+                radius - 0.5f, 1f, 0.55f, HudRenderUtil.mixColor(stroke, 0xFFFFFFFF, 0.08f), stroke, 90f));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("shield-user", centerX - 5.6f, centerY - 5.6f, 11.2f, 11.2f, SvgRenderOptions.overrideColor(iconColor)));
     }
 
     @Unique

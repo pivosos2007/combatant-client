@@ -1088,7 +1088,7 @@ export interface UiFactory {
   polyline(init?: PathInit): UiPathNode;
   spline(init?: PathInit): UiPathNode;
   area(init?: PathInit): UiPathNode;
-  item(init?: NodeInit & { /** Multiplies Renderer2D item alpha for this node. */ alpha?: number }): UiNode;
+  item(init?: NodeInit & { /** Multiplies item alpha for this node. */ alpha?: number }): UiNode;
   button(init?: NodeInit, ...children: UiChildInput[]): UiNode;
   scroll(init?: NodeInit, ...children: UiChildInput[]): UiNode;
   spacer(init?: NodeInit): UiNode;

@@ -5,17 +5,14 @@
  */
 package combatant.client.features.gui.preview;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.config.ConfigSerializer;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.module.modules.visuals.PlayerModel;
 import combatant.client.features.playermodel.ModelCatalog;
 import combatant.client.features.playermodel.PlayerModels;
 import combatant.client.features.theme.Theme;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiPointerEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiScrollEvent;
@@ -23,10 +20,10 @@ import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMod
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.util.resources.asset.UiScriptAsset;
-import net.minecraft.client.resources.language.I18n;
-
 import java.util.*;
+import net.minecraft.client.resources.language.I18n;
 
 @UiScriptAsset("combatant:modules/preview/player_models")
 public final class PlayerModelSelector {
@@ -113,7 +110,7 @@ public final class PlayerModelSelector {
             return true;
         });
         LayoutRender2D.flushRenderer();
-        runtime.render(new UiRenderContext(Renderer2D.COLOR, BuiltinFontCatalog.ONEST_MEDIUM.renderer(), null,
+        runtime.render(new UiRenderContext(CombatantRenderSystem.ui().drawContext(), BuiltinFontCatalog.ONEST_MEDIUM.renderer(), null,
                 0f, UiProjectionMode.CURRENT, 1f), () -> runtime.input().updateHover(runtime.root(),
                 scene.screen().mouseXVirtual(), scene.screen().mouseYVirtual()));
         LayoutRender2D.flushRenderer();

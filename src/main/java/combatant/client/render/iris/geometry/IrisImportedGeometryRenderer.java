@@ -5,15 +5,16 @@
  */
 package combatant.client.render.iris.geometry;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
-import combatant.client.render.engine.asset.model.material.ModelMaterialBinding;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.asset.model.data.AlphaMode;
+import combatant.client.render.engine.asset.model.material.ModelMaterialBinding;
 import combatant.client.render.engine.asset.model.runtime.ModelPrimitivePlacement;
 import combatant.client.render.engine.asset.model.runtime.ModelSceneInstanceAsset;
-import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.pipeline.iris.IrisImportedGeometryPipelines;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.scene.SceneDrawClass;
@@ -26,6 +27,11 @@ import combatant.client.render.iris.IrisRuntimeSnapshot;
 import combatant.client.render.iris.IrisSceneDepth;
 import combatant.client.render.iris.patch.ShaderPatchEngine;
 import combatant.client.util.logging.DebugLog;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.irisshaders.iris.vertices.ImmediateState;
 import net.minecraft.client.Minecraft;
@@ -37,12 +43,6 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL20C;
-
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /** Generic Iris geometry submission; shaderpack interpretation is supplied only by patch manifests. */
 public final class IrisImportedGeometryRenderer {

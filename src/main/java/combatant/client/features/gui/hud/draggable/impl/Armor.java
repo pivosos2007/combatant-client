@@ -7,13 +7,11 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-
-import combatant.client.config.values.ModeValue;
-
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
+import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementInfo;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
@@ -21,18 +19,17 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.screen.ClientScreen;
+import java.util.LinkedHashMap;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-
-import java.util.LinkedHashMap;
-import java.util.List;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -114,7 +111,7 @@ public final class Armor extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,

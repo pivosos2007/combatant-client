@@ -8,10 +8,11 @@
 package combatant.client.features.gui.mainmenu;
 
 import combatant.client.config.subsystem.VisualConfig;
-import combatant.client.render.engine.postprocess.PostProcessExecutionPolicy;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.postprocess.PostProcessExecutionPolicy;
+import combatant.client.render.engine.renderer.ui.impl.MainMenuSmokeComputeBackend;
 
 final class MainMenuSmoke {
     private final MainMenuSmokeComputeBackend compute = new MainMenuSmokeComputeBackend();
@@ -63,7 +64,8 @@ final class MainMenuSmoke {
         }
         float time = (float) ((now * 1e-9) % 2048.0);
         compute.render(CombatantRenderSystem.rhi(), width, height,
-                hex, grid, delta, time, opacity, accent, soft, cold, warm, latticeGlow, reset);
+                hex, grid.originX(), grid.originY(), grid.radius(),
+                delta, time, opacity, accent, soft, cold, warm, latticeGlow, reset);
     }
 
     void close() {

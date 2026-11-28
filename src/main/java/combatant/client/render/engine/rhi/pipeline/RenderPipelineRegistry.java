@@ -13,7 +13,6 @@ import com.mojang.renderpearl.api.vertex.VertexFormat;
 import combatant.client.mixininterface.IRenderPipeline;
 import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
 import net.minecraft.resources.Identifier;
-
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -32,7 +31,7 @@ public final class RenderPipelineRegistry {
         return GLOBAL;
     }
 
-    private static RenderPipelineSpec specFromNative(RenderPipeline pipeline) {
+    private static RenderPipelineSpec specFromNative(RenderPipeline pipeline, PipelineMetadata declaredMetadata) {
         PipelineKey key = PipelineKey.of(pipeline);
         com.mojang.renderpearl.api.pipeline.PrimitiveTopology primitive = pipeline != null
                 ? pipeline.getPrimitiveTopology()
@@ -41,9 +40,9 @@ public final class RenderPipelineRegistry {
         boolean lineMode = primitive == com.mojang.renderpearl.api.pipeline.PrimitiveTopology.LINES
                 || primitive == com.mojang.renderpearl.api.pipeline.PrimitiveTopology.DEBUG_LINES
                 || primitive == com.mojang.renderpearl.api.pipeline.PrimitiveTopology.DEBUG_LINE_STRIP;
-        PipelineMetadata metadata = pipeline instanceof IRenderPipeline combatantPipeline
-                ? combatantPipeline.combatant$getMetadata()
-                : PipelineMetadata.builder(PipelineDomain.UNKNOWN).build();
+        PipelineMetadata metadata = declaredMetadata != null ? declaredMetadata
+                : pipeline instanceof IRenderPipeline combatantPipeline
+                ? combatantPipeline.combatant$getMetadata() : null;
         if (metadata == null) metadata = PipelineMetadata.builder(PipelineDomain.UNKNOWN).build();
         boolean clipSupport = pipeline instanceof IRenderPipeline combatantPipeline
                 && combatantPipeline.combatant$getShapeClipContract() != ShapeClipRenderPassContract.NONE;
@@ -96,7 +95,13 @@ public final class RenderPipelineRegistry {
     }
 
     public void registerNative(RenderPipeline pipeline) {
-        register(pipeline, specFromNative(pipeline));
+        RenderPipelineSpec existing = byNativePipeline.get(pipeline);
+        register(pipeline, specFromNative(pipeline, pipeline instanceof IRenderPipeline || existing == null
+                ? null : existing.metadata()));
+    }
+
+    public void registerNative(RenderPipeline pipeline, PipelineMetadata metadata) {
+        register(pipeline, specFromNative(pipeline, metadata));
     }
 
     public RenderPipelineSpec get(String id) {

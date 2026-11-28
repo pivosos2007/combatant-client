@@ -8,22 +8,21 @@
 package combatant.client.features.gui.hud;
 
 import combatant.client.config.*;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.config.values.*;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.module.HudPhase;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.TextRenderer;
-import net.minecraft.client.resources.language.I18n;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
-
 import java.util.*;
 import java.util.function.Supplier;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.resources.language.I18n;
 
 public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProvider, SettingOwner, SettingDefProvider {
 
@@ -322,7 +321,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         }
     }
 
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -330,7 +329,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
                              int screenH) {
     }
 
-    public final void renderEngineSafely(Renderer2D renderer,
+    public final void renderEngineSafely(UiDrawContext renderer,
                                          TextRenderer textRenderer,
                                          GuiGraphicsExtractor ctx,
                                          float tickDelta,
@@ -344,7 +343,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         }
     }
 
-    public void renderEngineForeground(Renderer2D renderer,
+    public void renderEngineForeground(UiDrawContext renderer,
                                        TextRenderer textRenderer,
                                        GuiGraphicsExtractor ctx,
                                        float tickDelta,
@@ -352,7 +351,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
                                        int screenH) {
     }
 
-    public final void renderEngineForegroundSafely(Renderer2D renderer,
+    public final void renderEngineForegroundSafely(UiDrawContext renderer,
                                                    TextRenderer textRenderer,
                                                    GuiGraphicsExtractor ctx,
                                                    float tickDelta,

@@ -8,26 +8,26 @@
 package combatant.client.features.gui.hud.nondraggable.impl.tab;
 
 import combatant.client.features.module.modules.misc.NameProtect;
-
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextGlyphFallback;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.render.helpers.ScissorFunction;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.Style;
-import net.minecraft.network.chat.TextColor;
-import net.minecraft.util.Util;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.util.Util;
 
 final class TabRichTextRenderer {
     private static final RenderColor TMP = new RenderColor(255, 255, 255, 255);
@@ -42,7 +42,7 @@ final class TabRichTextRenderer {
     private TabRichTextRenderer() {
     }
 
-    static void draw(Renderer2D renderer,
+    static void draw(UiDrawContext renderer,
                      Component component,
                      float x,
                      float y,
@@ -71,7 +71,7 @@ final class TabRichTextRenderer {
         return width(font(Style.EMPTY), NameProtect.applyDisplay(text), size);
     }
 
-    static void drawPlain(Renderer2D renderer,
+    static void drawPlain(UiDrawContext renderer,
                           String text,
                           float x,
                           float y,
@@ -137,7 +137,7 @@ final class TabRichTextRenderer {
         return (a << 24) | rgb;
     }
 
-    private static void drawComponentAt(Renderer2D renderer,
+    private static void drawComponentAt(UiDrawContext renderer,
                                         Component component,
                                         float x,
                                         float y,
@@ -155,7 +155,7 @@ final class TabRichTextRenderer {
         }
     }
 
-    private static void drawComponentMarquee(Renderer2D renderer,
+    private static void drawComponentMarquee(UiDrawContext renderer,
                                              Component component,
                                              float x,
                                              float y,
@@ -182,7 +182,7 @@ final class TabRichTextRenderer {
         }
     }
 
-    private static void drawPlainMarquee(Renderer2D renderer,
+    private static void drawPlainMarquee(UiDrawContext renderer,
                                          TextRenderer font,
                                          String text,
                                          float x,
@@ -213,7 +213,7 @@ final class TabRichTextRenderer {
         return Math.min(viewWidth * 0.24f, MARQUEE_FADE * marqueeScale(size));
     }
 
-    private static void drawComponentAtFaded(Renderer2D renderer,
+    private static void drawComponentAtFaded(UiDrawContext renderer,
                                              Component component,
                                              float x,
                                              float y,
@@ -320,7 +320,7 @@ final class TabRichTextRenderer {
         return out;
     }
 
-    private static void drawString(Renderer2D renderer, TextRenderer font, String text, float x, float y, float size, int argb, boolean shadow) {
+    private static void drawString(UiDrawContext renderer, TextRenderer font, String text, float x, float y, float size, int argb, boolean shadow) {
         if (font == null || text == null || text.isEmpty() || ((argb >>> 24) & 0xFF) <= 0) return;
         float scale = TextSizing.scaleForSize(size);
         float svgSize = svgGlyphSize(font, size);
@@ -342,8 +342,8 @@ final class TabRichTextRenderer {
                 runStart = nextIndex;
                 String svgName = TextGlyphFallback.vanillaSvgName(cp);
                 if (renderer != null && svgName != null) {
-                    renderer.svg(svgName, cursorX, svgY, svgSize, svgSize,
-                            SvgRenderOptions.fromFile().withAlpha(((argb >>> 24) & 0xFF) / 255f));
+                    CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svgName, cursorX, svgY, svgSize, svgSize,
+                            SvgRenderOptions.fromFile().withAlpha(((argb >>> 24) & 0xFF) / 255f)));
                 }
                 cursorX += svgSize;
                 i = nextIndex;
@@ -365,7 +365,7 @@ final class TabRichTextRenderer {
 
     }
 
-    private static void drawStringFadeClipped(Renderer2D renderer,
+    private static void drawStringFadeClipped(UiDrawContext renderer,
                                               TextRenderer font,
                                               String text,
                                               float x,
@@ -401,8 +401,8 @@ final class TabRichTextRenderer {
                     float fadeAlpha = fadeAlphaAt(cursorX + svgSize * 0.5f, clipLeft, clipRight, fade);
                     float baseAlpha = ((argb >>> 24) & 0xFF) / 255f;
                     if (fadeAlpha > 0.001f) {
-                        renderer.svg(svgName, cursorX, svgY, svgSize, svgSize,
-                                SvgRenderOptions.fromFile().withAlpha(baseAlpha * fadeAlpha));
+                        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svgName, cursorX, svgY, svgSize, svgSize,
+                                SvgRenderOptions.fromFile().withAlpha(baseAlpha * fadeAlpha)));
                     }
                 }
                 cursorX += svgSize;

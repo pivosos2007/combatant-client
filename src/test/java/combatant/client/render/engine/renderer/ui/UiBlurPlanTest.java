@@ -7,8 +7,9 @@
 
 package combatant.client.render.engine.renderer.ui;
 
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
+import combatant.client.render.engine.ui.geometry.UiRect;
 import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class UiBlurPlanTest {

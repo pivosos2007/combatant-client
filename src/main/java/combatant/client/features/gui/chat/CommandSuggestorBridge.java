@@ -9,22 +9,21 @@ package combatant.client.features.gui.chat;
 
 import com.mojang.brigadier.context.StringRange;
 import com.mojang.brigadier.suggestion.Suggestion;
+import combatant.client.mixins.accessors.ChatInputSuggestorAccessor;
+import combatant.client.mixins.accessors.ChatScreenAccessor;
+import combatant.client.mixins.accessors.ChatScreenSuggestorAccessor;
+import combatant.client.mixins.accessors.SuggestionWindowAccessor;
 import combatant.client.util.logging.DebugLog;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.renderer.Rect2i;
-import combatant.client.mixins.accessors.ChatInputSuggestorAccessor;
-import combatant.client.mixins.accessors.ChatScreenAccessor;
-import combatant.client.mixins.accessors.ChatScreenSuggestorAccessor;
-import combatant.client.mixins.accessors.SuggestionWindowAccessor;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
 
 /**
  * Reflection helpers for vanilla ChatInputSuggestor; lets us draw suggestions in custom style.
@@ -63,6 +62,7 @@ public enum CommandSuggestorBridge {
             List<Suggestion> manual = buildTellLikeSuggestions(ctx);
 
             if (window == null) {
+                lastWindow = null;
                 if (manual.isEmpty()) {
                     note("no window");
                     return null;

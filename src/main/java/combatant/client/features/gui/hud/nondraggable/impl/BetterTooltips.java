@@ -7,43 +7,43 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-
-import combatant.client.features.theme.Theme;
+import combatant.client.config.SettingDef;
 import combatant.client.config.values.*;
+import combatant.client.features.gui.hud.AbstractHudElement;
+import combatant.client.features.gui.hud.HudElementRegister;
+import combatant.client.features.gui.hud.HudGlassSettings;
+import combatant.client.features.gui.preview.api.HudPreviewCanvas;
+import combatant.client.features.gui.preview.api.PreviewCatalog;
+import combatant.client.features.theme.Theme;
+import combatant.client.input.CombatantInput;
+import combatant.client.input.InputScope;
+import combatant.client.mixins.accessors.ClientTextTooltipAccessor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.profiler.ProfilerPhase;
+import combatant.client.render.engine.renderer.ui.UiBlurResources;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.util.screen.ClientScreen;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
-import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
-import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTextTooltip;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
-import combatant.client.util.screen.ClientScreen;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
-import combatant.client.config.SettingDef;
-import combatant.client.features.gui.hud.AbstractHudElement;
-import combatant.client.features.gui.hud.HudGlassSettings;
-import combatant.client.features.gui.preview.api.PreviewCatalog;
-import combatant.client.features.gui.preview.api.HudPreviewCanvas;
-import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.UiBlurResources;
-import combatant.client.runtime.RuntimeGate;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
-import combatant.client.mixins.accessors.ClientTextTooltipAccessor;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 
 @HudElementRegister(order = 20)
 public final class BetterTooltips extends AbstractHudElement {
@@ -70,6 +70,7 @@ public final class BetterTooltips extends AbstractHudElement {
     private static ItemStack LAST_TOOLTIP_STACK;
     private static GuiGraphicsExtractor TOOLTIP_CTX;
     private static float TOOLTIP_SCALE_OVERRIDE = 1.0f;
+    private static boolean flatPresentation;
     private static long tooltipRenderedFrameId = Long.MIN_VALUE;
     private static PreviewLayout SHULKER_CACHE;
     private static int SHULKER_CACHE_SIGNATURE;
@@ -128,11 +129,11 @@ public final class BetterTooltips extends AbstractHudElement {
                                     new BetterTooltipPresentation.Line("Settings are applied live", 0xFFB8C5D6));
                     BetterTooltipPresentation.Input example = new BetterTooltipPresentation.Input(
                             lines, ItemStack.EMPTY, item, scaleX, scaleY,
-                            item ? 0xF02A111L : 0xF02A110L, 0f, 0f, ClientScreen.current(mc));
+                            item ? 0xF02A111L : 0xF02A110L, 0f, 0f, ClientScreen.current(mc), false);
                     float selectedScale = item ? itemScale.get() : genericScale.get();
                     // The production presenter manages its own render batch. Flush the
                     // preview host's preceding primitives before letting it take ownership.
-                    canvas.renderer().render();
+                    canvas.renderer().endLayer();
                     try {
                         previewPresentation.render(mc, canvas.graphics(), example, selectedScale,
                             item ? itemBlur.get() : guiBlur.get(),
@@ -141,7 +142,7 @@ public final class BetterTooltips extends AbstractHudElement {
                             (item ? itemGlassSettings : guiGlassSettings)
                                     .apply(BetterTooltipPresentation.defaultGlassOptics()));
                     } finally {
-                        canvas.renderer().begin();
+                        canvas.renderer().beginLayer();
                     }
                 }, PreviewCatalog.PreviewSpace.VANILLA_GUI);
     }
@@ -161,6 +162,11 @@ public final class BetterTooltips extends AbstractHudElement {
         TOOLTIP_CTX = null;
         LAST_TOOLTIP_STACK = null;
         TOOLTIP_SCALE_OVERRIDE = 1.0f;
+        flatPresentation = false;
+    }
+
+    public static void useFlatPresentation() {
+        flatPresentation = true;
     }
 
     public static boolean hasTooltip() {
@@ -171,6 +177,7 @@ public final class BetterTooltips extends AbstractHudElement {
                                              ClientTooltipPositioner positioner,
                                              int mouseX, int mouseY) {
         if (lines == null || lines.isEmpty()) return;
+        flatPresentation = false;
         TOOLTIP_LINES = convertOrdered(lines);
         TOOLTIP_POSITIONER = positioner != null ? positioner : DefaultTooltipPositioner.INSTANCE;
         TOOLTIP_MOUSE_X = mouseX;
@@ -184,6 +191,7 @@ public final class BetterTooltips extends AbstractHudElement {
                                                  ItemStack stack,
                                                  GuiGraphicsExtractor ctx) {
         if (lines == null || lines.isEmpty()) return;
+        flatPresentation = false;
         TOOLTIP_LINES = convertOrdered(lines);
         TOOLTIP_POSITIONER = positioner != null ? positioner : DefaultTooltipPositioner.INSTANCE;
         TOOLTIP_MOUSE_X = mouseX;
@@ -314,7 +322,7 @@ public final class BetterTooltips extends AbstractHudElement {
                     item, anchorX, anchorY, anchorKey,
                     preview != null ? preview.width : 0.0f,
                     preview != null ? preview.height : 0.0f,
-                    currentScreen);
+                    currentScreen, flatPresentation);
         }
         BetterTooltips module = INSTANCE;
         if (input != null) module.lastPresentedItem = input.item();
@@ -530,7 +538,7 @@ public final class BetterTooltips extends AbstractHudElement {
         ViewportContext.ProjectionMode previousProjection = ViewportContext.activeMode();
 
         ViewportContext.beginUnscaled(TOOLTIP_CTX);
-        Renderer2D.COLOR.begin();
+        CombatantRenderSystem.ui().drawContext().beginLayer();
 
         float slotStroke = 0.35f * scale;
 
@@ -543,23 +551,23 @@ public final class BetterTooltips extends AbstractHudElement {
                 float swb = preview.slotSize * scale;
                 float shb = preview.slotSize * scale;
 
-                Renderer2D.COLOR.roundedRect(sxb, syb, swb, shb,
+                CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(sxb, syb, swb, shb,
                         SHULKER_SLOT_RADIUS * scale,
                         SHULKER_SLOT_SOFTNESS * scale,
-                        slotBg);
-                Renderer2D.COLOR.roundedRectStroke(sxb, syb, swb, shb,
+                        slotBg));
+                CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStroke(sxb, syb, swb, shb,
                         SHULKER_SLOT_RADIUS * scale,
                         SHULKER_SLOT_SOFTNESS * scale,
                         slotStroke,
-                        border);
+                        border));
             }
         }
-        Renderer2D.COLOR.render();
+        CombatantRenderSystem.ui().drawContext().endLayer();
         restoreTooltipProjection(previousProjection);
 
         if (TOOLTIP_CTX == null) return;
         ViewportContext.beginUnscaled(TOOLTIP_CTX);
-        Renderer2D.COLOR.begin();
+        CombatantRenderSystem.ui().drawContext().beginLayer();
         float offset = (preview.slotSize - 16f) * 0.5f;
         try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("2d:tooltip:shulker_preview")) {
             int seed = 1;
@@ -567,7 +575,7 @@ public final class BetterTooltips extends AbstractHudElement {
             for (int row = 0; row < preview.rows; row++) {
                 for (int col = 0; col < preview.cols; col++) {
                     if (index >= preview.stacks.size()) {
-                        Renderer2D.COLOR.render();
+                        CombatantRenderSystem.ui().drawContext().endLayer();
                         restoreTooltipProjection(previousProjection);
                         return;
                     }
@@ -579,11 +587,11 @@ public final class BetterTooltips extends AbstractHudElement {
 
                     float sx = (baseX + preview.pad + col * (preview.slotSize + preview.slotGap) + offset) * scale;
                     float sy = (baseY + preview.pad + row * (preview.slotSize + preview.slotGap) + offset) * scale;
-                    Renderer2D.COLOR.item(stack, sx, sy, scale, seed++, Renderer2D.ITEM_OVERLAY_ALL, null);
+                    CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(stack, sx, sy, scale, seed++, UiItemComponent.ITEM_OVERLAY_ALL, null));
                     index++;
                 }
             }
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
             restoreTooltipProjection(previousProjection);
         }
     }

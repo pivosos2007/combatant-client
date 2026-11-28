@@ -8,8 +8,8 @@
 package combatant.client.api.v0.module;
 
 import combatant.client.features.module.Module;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -47,7 +47,7 @@ public interface CombatantModuleExtension {
     }
 
     default boolean beforeHudRender(Module module,
-                                    Renderer2D renderer,
+                                    UiDrawContext renderer,
                                     TextRenderer textRenderer,
                                     GuiGraphicsExtractor ctx,
                                     float tickDelta) {
@@ -55,7 +55,7 @@ public interface CombatantModuleExtension {
     }
 
     default void afterHudRender(Module module,
-                                Renderer2D renderer,
+                                UiDrawContext renderer,
                                 TextRenderer textRenderer,
                                 GuiGraphicsExtractor ctx,
                                 float tickDelta) {

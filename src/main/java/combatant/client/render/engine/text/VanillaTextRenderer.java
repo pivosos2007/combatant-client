@@ -14,7 +14,14 @@
 package combatant.client.render.engine.text;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.renderer.FeatureTargetRenderer;
+import combatant.client.render.engine.renderer.RenderWarp;
+import combatant.client.render.engine.renderer.RenderWarpStack;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
+import combatant.client.render.helpers.ScissorFunction;
 import net.minecraft.client.gui.Font.DisplayMode;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -22,8 +29,7 @@ import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.helpers.ScissorFunction;
+import org.joml.Matrix4f;
 
 import static net.minecraft.client.Minecraft.getInstance;
 
@@ -128,7 +134,22 @@ public class VanillaTextRenderer implements TextRenderer {
 
         int packed = (color.a << 24) | (color.r << 16) | (color.g << 8) | color.b;
         matrices.pushPose();
-        matrices.scale((float) scale, (float) scale, 1.0f);
+        RenderWarp warp = RenderWarpStack.current();
+        if (warp.active()) {
+            double[] origin = new double[2];
+            double[] right = new double[2];
+            double[] bottom = new double[2];
+            warp.map(x, y, origin);
+            warp.map(x + scale, y, right);
+            warp.map(x, y + scale, bottom);
+            Matrix4f pose = matrices.last().pose();
+            pose.translate((float) origin[0], (float) origin[1], 0f);
+            pose.mul(new Matrix4f().m00((float) (right[0] - origin[0])).m01((float) (right[1] - origin[1]))
+                    .m10((float) (bottom[0] - origin[0])).m11((float) (bottom[1] - origin[1])));
+            x = y = 0;
+        } else {
+            matrices.scale((float) scale, (float) scale, 1.0f);
+        }
         FormattedCharSequence sequence = unicodeSequence(text);
         textSubmits.submitText(
                 matrices,
@@ -242,9 +263,9 @@ public class VanillaTextRenderer implements TextRenderer {
         if (drawing) {
             return;
         }
-        if (!Renderer2D.isFlushingBatch()) {
-            Renderer2D.flushBatch(
-                    Renderer2D.FlushReason.VANILLA_TEXT
+        if (!UiRenderDispatcher.isFlushingBatch()) {
+            UiRenderDispatcher.flushBatch(
+                    UiFlushReason.VANILLA_TEXT
             );
         }
         drawing = true;
@@ -255,12 +276,15 @@ public class VanillaTextRenderer implements TextRenderer {
             return;
         }
         if (!textSubmits.getSubmitsPerOrder().isEmpty()) {
-            var target = getInstance().gameRenderer.mainRenderTarget();
-            combatant.client.render.engine.renderer.FeatureTargetRenderer.render(
-                    "combatant:vanilla-text", getFeatureDispatcher(), textSubmits,
-                    target.getColorTextureView(), target.getDepthTextureView(),
-                    combatant.client.render.engine.renderer.FeatureTargetRenderer.Selection.ALL);
+            SubmitNodeStorage submitted = textSubmits;
             textSubmits = new SubmitNodeStorage();
+            Runnable draw = () -> {
+                var target = getInstance().gameRenderer.mainRenderTarget();
+                FeatureTargetRenderer.render("combatant:vanilla-text", getFeatureDispatcher(), submitted,
+                        target.getColorTextureView(), target.getDepthTextureView(), FeatureTargetRenderer.Selection.ALL);
+            };
+            if (RenderWarpStack.active() && UiDeferredScheduler.shouldDefer()) UiDeferredScheduler.deferAction(draw);
+            else draw.run();
         }
         drawing = false;
     }

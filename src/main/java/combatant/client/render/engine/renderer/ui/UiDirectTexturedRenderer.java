@@ -7,27 +7,28 @@
 
 package combatant.client.render.engine.renderer.ui;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
-import combatant.client.render.engine.pipeline.UiRenderPipelines;
+import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.UiClipUniforms;
-import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
-import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.ClipFunction;
-import net.minecraft.client.Minecraft;
-
+import combatant.client.render.helpers.ScissorFunction;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.Minecraft;
 
 /** Submits textured UI meshes. */
 public final class UiDirectTexturedRenderer {
@@ -39,7 +40,7 @@ public final class UiDirectTexturedRenderer {
             String samplerName,
             GpuTextureView samplerView,
             GpuSampler sampler) {
-        submit(mesh, UiRenderPipelines.UI_TEXTURED, samplerName, samplerView, sampler);
+        submit(mesh, UiTexturePipelines.UI_TEXTURED, samplerName, samplerView, sampler);
     }
 
     public static void submit(
@@ -54,9 +55,9 @@ public final class UiDirectTexturedRenderer {
             if (mesh.getIndicesCount() <= 0) return;
 
             if (UiDeferredScheduler.shouldDefer()) {
-                OrderedUiBatcher batcher = Renderer2D.UI_BATCHER;
+                OrderedUiBatcher batcher = CombatantRenderSystem.ui().batcher();
                 if (batcher.isActive() && (batcher.hasPendingWork() || UiRenderDispatcher.hasPendingCommands())) {
-                    Renderer2D.BATCH_STATS.noteFlushReason(Renderer2D.FlushReason.TEXTURED_DIRECT);
+                    CombatantRenderSystem.ui().batchStats().noteFlushReason(UiFlushReason.TEXTURED_DIRECT);
                     batcher.flush(false);
                 }
                 MeshBuilder copy = copyMesh(mesh, pipeline);
@@ -76,19 +77,19 @@ public final class UiDirectTexturedRenderer {
                 return;
             }
 
-            OrderedUiBatcher batcher = Renderer2D.UI_BATCHER;
+            OrderedUiBatcher batcher = CombatantRenderSystem.ui().batcher();
             if (batcher.isActive()) {
                 if (batcher.hasPendingWork() || UiRenderDispatcher.hasPendingCommands()) {
-                    Renderer2D.BATCH_STATS.noteFlushReason(Renderer2D.FlushReason.TEXTURED_DIRECT);
+                    CombatantRenderSystem.ui().batchStats().noteFlushReason(UiFlushReason.TEXTURED_DIRECT);
                 }
                 batcher.flush(false);
             }
 
             UiClipSnapshot clip = ClipFunction.currentSnapshot();
-            Renderer2D.Deferred2DLayer layer = UiDeferredScheduler.layerForCurrentPhase(false);
+            UiLayer layer = UiDeferredScheduler.layerForCurrentPhase(false);
             String resolvedSamplerName = samplerName != null ? samplerName : "u_Texture";
             UiRenderDispatcher.submitImmediate(
-                    "Renderer2D.TEXTURE",
+                    "CombatantRenderSystem.ui().directTextureBatch()",
                     1,
                     (context, rhi) -> draw(
                             mesh, pipeline, resolvedSamplerName, samplerView, sampler, clip, layer, rhi)
@@ -104,7 +105,7 @@ public final class UiDirectTexturedRenderer {
                      GpuTextureView samplerView,
                      GpuSampler sampler,
                      UiClipSnapshot clip,
-                     Renderer2D.Deferred2DLayer layer,
+                     UiLayer layer,
                      CombatantRhi rhi) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.gameRenderer == null || rhi == null) return;
@@ -114,8 +115,8 @@ public final class UiDirectTexturedRenderer {
         UiClipSnapshot resolvedClip = clip != null ? clip : UiClipSnapshot.NONE;
         RenderPipeline pipeline = requestedPipeline != null
                 ? requestedPipeline
-                : UiRenderPipelines.UI_TEXTURED;
-        boolean analyticClip = pipeline == UiRenderPipelines.UI_TEXTURED
+                : UiTexturePipelines.UI_TEXTURED;
+        boolean analyticClip = pipeline == UiTexturePipelines.UI_TEXTURED
                 && resolvedClip.usesAnalyticPipeline();
         if (analyticClip) {
             pipeline = CombatantRenderPipelines.analyticClipTexturedPipeline(pipeline);
@@ -145,7 +146,7 @@ public final class UiDirectTexturedRenderer {
 
     private static void appendUiUnderlayReplay(List<RhiDrawCommand> commands,
                                                 Minecraft minecraft,
-                                                Renderer2D.Deferred2DLayer layer,
+                                                UiLayer layer,
                                                 UiClipSnapshot clip) {
         if (commands == null || commands.isEmpty() || minecraft == null || layer == null) return;
         if (clip != null && clip.usesMsaaStencil()) return;

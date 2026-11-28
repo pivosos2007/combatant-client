@@ -19,17 +19,20 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
+import java.util.ArrayDeque;
+import java.util.Locale;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-
-import java.util.ArrayDeque;
-import java.util.Locale;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -108,7 +111,7 @@ public final class KeyStrokes extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -232,7 +235,7 @@ public final class KeyStrokes extends DraggableHudElement {
         }
     }
 
-    private void drawCell(Renderer2D renderer, KeyVisual cell,
+    private void drawCell(UiDrawContext renderer, KeyVisual cell,
                           int backgroundStart, int backgroundEnd,
                           HudRenderUtil.ThemeGradient accent, float radius, float angle,
                           boolean gradientEnabled, float strength, float s, float phase, String style) {
@@ -253,22 +256,22 @@ public final class KeyStrokes extends DraggableHudElement {
         // Shadow is a single soft-shadow SDF quad, only for an active Pulse key.
         if (PULSE.equals(style) && p > 0.035f && strength > 0.01f) {
             int glowAlpha = Math.round(96f * p * strength);
-            renderer.roundedRectSoftShadowGradient(cell.drawX, cell.drawY, cell.drawW, cell.drawH,
+            renderer.submit(UiGlowComponent.roundedRectSoftShadowGradient(cell.drawX, cell.drawY, cell.drawW, cell.drawH,
                     r, 3.2f * s, 0.045f,
                     HudRenderUtil.setAlpha(accent.start(), glowAlpha),
-                    HudRenderUtil.setAlpha(accent.end(), glowAlpha), accent.angleDeg());
+                    HudRenderUtil.setAlpha(accent.end(), glowAlpha), accent.angleDeg()));
         }
         if (blur.get()) {
-            Renderer2D.COLOR.blurRect(cell.x, cell.y, cell.w, cell.h,
+            CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurRect(cell.x, cell.y, cell.w, cell.h,
                     Math.min(radius, Math.min(cell.w, cell.h) * 0.5f),
-                    hud.getBlurRadius(), 1f, blurAlpha.get() / 255f, 0xFFFFFF);
+                    hud.getBlurRadius(), 1f, blurAlpha.get() / 255f, 0xFFFFFF));
         }
         if (gradientEnabled || (p > 0.005f && accent.start() != accent.end())) {
-            renderer.roundedRectGradient(cell.drawX, cell.drawY, cell.drawW, cell.drawH,
-                    r, 0.7f * s, start, end, angle);
+            renderer.submit(UiBoxComponent.roundedRectGradient(cell.drawX, cell.drawY, cell.drawW, cell.drawH,
+                    r, 0.7f * s, start, end, angle));
         } else {
-            renderer.roundedRect(cell.drawX, cell.drawY, cell.drawW, cell.drawH,
-                    r, 0.7f * s, start);
+            renderer.submit(UiBoxComponent.roundedRect(cell.drawX, cell.drawY, cell.drawW, cell.drawH,
+                    r, 0.7f * s, start));
         }
 
         if (MINIMAL.equals(style) || strength <= 0.005f) return;
@@ -286,10 +289,10 @@ public final class KeyStrokes extends DraggableHudElement {
                 float rh = cell.drawH - inset * 2f;
                 if (rw > 2f * s && rh > 2f * s) {
                     int a = Math.round(150f * (1f - progress) * (1f - progress) * strength);
-                    renderer.roundedRectStrokeGradient(cell.drawX + inset, cell.drawY + inset, rw, rh,
+                    renderer.submit(UiBoxComponent.roundedRectStrokeGradient(cell.drawX + inset, cell.drawY + inset, rw, rh,
                             Math.max(0f, r - inset * 0.7f), 1.1f * s,
                             HudRenderUtil.setAlpha(accent.start(), a),
-                            HudRenderUtil.setAlpha(accent.end(), a), accent.angleDeg());
+                            HudRenderUtil.setAlpha(accent.end(), a), accent.angleDeg()));
                 }
             }
         } else if (ORBIT.equals(style)) {
@@ -301,20 +304,20 @@ public final class KeyStrokes extends DraggableHudElement {
         } else if (outline > 0.025f) { // Pulse: elastic rim follows the key's press/rebound.
             float extra = kick * 1.5f * s * strength;
             int a = Math.round((125f * p + 110f * kick) * strength);
-            renderer.roundedRectStrokeGradient(cell.drawX - extra, cell.drawY - extra,
+            renderer.submit(UiBoxComponent.roundedRectStrokeGradient(cell.drawX - extra, cell.drawY - extra,
                     cell.drawW + extra * 2f, cell.drawH + extra * 2f,
                     r + extra, (0.9f + 0.35f * kick) * s,
                     HudRenderUtil.setAlpha(accent.start(), a),
-                    HudRenderUtil.setAlpha(accent.end(), a), accent.angleDeg());
+                    HudRenderUtil.setAlpha(accent.end(), a), accent.angleDeg()));
         }
     }
 
-    private static void drawStroke(Renderer2D renderer, KeyVisual cell, float radius, float thickness,
+    private static void drawStroke(UiDrawContext renderer, KeyVisual cell, float radius, float thickness,
                                    HudRenderUtil.ThemeGradient accent, int alpha, float angle) {
-        renderer.roundedRectStrokeGradient(cell.drawX, cell.drawY, cell.drawW, cell.drawH,
+        renderer.submit(UiBoxComponent.roundedRectStrokeGradient(cell.drawX, cell.drawY, cell.drawW, cell.drawH,
                 radius, thickness,
                 HudRenderUtil.setAlpha(accent.start(), alpha),
-                HudRenderUtil.setAlpha(accent.end(), alpha), angle);
+                HudRenderUtil.setAlpha(accent.end(), alpha), angle));
     }
 
     private static String shortLabel(KeyMapping binding) {

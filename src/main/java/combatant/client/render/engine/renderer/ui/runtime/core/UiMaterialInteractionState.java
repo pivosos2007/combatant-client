@@ -6,7 +6,7 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.core;
 
-import combatant.client.render.engine.renderer.ui.draw.UiGlassInteraction;
+import combatant.client.render.engine.ui.material.UiGlassInteraction;
 
 /**
  * Per reconciled UI-node interaction, adapted from liquidGL 3.0's _updateInteraction.

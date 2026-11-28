@@ -7,33 +7,32 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.main;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
 import combatant.client.config.SettingDef;
 import combatant.client.config.SettingOwner;
-import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.features.gui.clickgui.layout.screen.settings.subsystem.MainSettingsContributor;
 import combatant.client.features.gui.clickgui.layout.screen.settings.subsystem.MainSettingsRegistry;
 import combatant.client.features.gui.clickgui.settings.Setting;
-import combatant.client.features.gui.clickgui.settings.SettingFactory;
 import combatant.client.features.gui.clickgui.settings.SettingErrorView;
+import combatant.client.features.gui.clickgui.settings.SettingFactory;
 import combatant.client.features.gui.clickgui.settings.SettingOverlayHost;
 import combatant.client.features.gui.clickgui.settings.SettingRenderContext;
 import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
+import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
-import combatant.client.render.helpers.ScissorFunction;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.helpers.ClipFunction;
+import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -274,14 +273,14 @@ public final class MainSettingsComponent {
             float iconX = x + 26f;
             float iconY = rowY + (rowH - iconSize) * 0.5f;
             String iconId = section.contributor().icon();
-            Renderer2D.COLOR.svg(
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
                     iconId,
                     iconX,
                     iconY,
                     iconSize,
                     iconSize,
                     SvgRenderOptions.overrideColor(text)
-            );
+            ));
             LayoutRender2D.drawText(
                     BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
                     section.title(),
@@ -339,8 +338,8 @@ public final class MainSettingsComponent {
         if (selected != null) {
             float icon = 18f;
             String iconId = selected.contributor().icon();
-            Renderer2D.COLOR.svg(iconId, headerTextX, titleY - 1f, icon, icon,
-                    SvgRenderOptions.overrideColor(LayoutRender2D.alpha(text, 0.92f)));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(iconId, headerTextX, titleY - 1f, icon, icon,
+                    SvgRenderOptions.overrideColor(LayoutRender2D.alpha(text, 0.92f))));
             headerTextX += icon + 10f;
         }
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), title, headerTextX, titleY, titleSize, text, false);

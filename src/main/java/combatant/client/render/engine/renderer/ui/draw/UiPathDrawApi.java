@@ -9,8 +9,14 @@ package combatant.client.render.engine.renderer.ui.draw;
 
 import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.OrderedUiBatcher;
-import combatant.client.render.engine.renderer.ui.UiBatchType;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiPathRenderer;
+import combatant.client.render.engine.ui.geometry.UiPathCap;
+import combatant.client.render.engine.ui.geometry.UiPathCurve;
+import combatant.client.render.engine.ui.geometry.UiPathJoin;
+import combatant.client.render.engine.ui.material.UiPathAreaFill;
+import combatant.client.render.engine.ui.material.UiPathStrokeLayer;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
 /**
@@ -74,7 +80,7 @@ public final class UiPathDrawApi {
         if (count < 2) return;
         boolean auto = UiRenderDispatcher.beginAutoBatch();
         try {
-            DrawBatch batch = batcher.getOrCreate(UiBatchType.PATH, null, null);
+            DrawBatch batch = batcher.getOrCreate(UiBatchDescriptors.PATH, null, null);
             if (batch == null) return;
             MeshBuilder mesh = batch.mesh;
             mesh.alpha = alpha;
@@ -102,7 +108,7 @@ public final class UiPathDrawApi {
 
         boolean auto = UiRenderDispatcher.beginAutoBatch();
         try {
-            DrawBatch batch = batcher.getOrCreate(UiBatchType.PATH, null, null);
+            DrawBatch batch = batcher.getOrCreate(UiBatchDescriptors.PATH, null, null);
             if (batch == null) return;
             MeshBuilder mesh = batch.mesh;
             mesh.alpha = alpha;

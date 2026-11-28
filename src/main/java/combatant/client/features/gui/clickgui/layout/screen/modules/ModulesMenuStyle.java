@@ -7,15 +7,14 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.modules;
 
-
 import combatant.client.features.theme.Theme;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassInteraction;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiIceMaterialSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
+import combatant.client.render.engine.ui.material.UiGlassInteraction;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 
 enum ModulesMenuStyle {
     ;
@@ -166,7 +165,6 @@ enum ModulesMenuStyle {
         };
         return withAlpha(mix(semantic, themeAccentSoft, 0.08f), alpha);
     }
-
 
     static int scrollTrackA(float alpha) {
         return withAlpha(SettingsGuiPalette.current().moduleScrollTrackA(), alpha);

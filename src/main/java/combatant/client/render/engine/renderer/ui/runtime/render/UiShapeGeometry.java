@@ -7,10 +7,16 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
-import combatant.client.render.engine.renderer.ui.draw.*;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
-
+import combatant.client.render.engine.ui.geometry.UiCornerKind;
+import combatant.client.render.engine.ui.geometry.UiCornerSpec;
+import combatant.client.render.engine.ui.geometry.UiEdgeSpec;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.geometry.impl.UiCompoundSdf;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
 import java.util.Locale;
 import java.util.Map;
 

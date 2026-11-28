@@ -7,14 +7,40 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-
-
-import combatant.client.util.text.FastFormat;
-import combatant.client.render.engine.text.TextSizing;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.config.SettingDef;
+import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
+import combatant.client.features.gui.hud.HudElementRegister;
+import combatant.client.features.gui.hud.HudGlobalConfig;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.hud.HudTextEffects;
+import combatant.client.features.gui.hud.draggable.DraggableHudElement;
+import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
+import combatant.client.features.relations.StaffData;
+import combatant.client.features.relations.StaffTracker;
+import combatant.client.features.relations.VanishProbe;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.math.HudScale;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.TextSizing;
+import combatant.client.render.helpers.PlayerHeadRenderer;
+import combatant.client.util.player.PlayerSkinResolver;
 import combatant.client.util.screen.ClientScreen;
+import combatant.client.util.text.FastFormat;
+import combatant.client.util.text.LegacyTextUtil;
+import combatant.client.util.text.TextRenderUtil;
+import combatant.client.util.text.TextRenderUtil.Part;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -24,32 +50,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.player.Player;
-import combatant.client.config.SettingDef;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.HudGlobalConfig;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.hud.HudTextEffects;
-import combatant.client.features.gui.hud.draggable.DraggableHudElement;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.relations.StaffData;
-import combatant.client.features.relations.StaffTracker;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.helpers.PlayerHeadRenderer;
-import combatant.client.util.player.PlayerSkinResolver;
-import combatant.client.util.text.LegacyTextUtil;
-import combatant.client.util.text.TextRenderUtil;
-import combatant.client.util.text.TextRenderUtil.Part;
-import combatant.client.features.relations.VanishProbe;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -216,7 +216,7 @@ public final class Admins extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -446,7 +446,7 @@ public final class Admins extends DraggableHudElement {
         return super.isDraggable();
     }
 
-    private void renderExampleRow(Renderer2D renderer,
+    private void renderExampleRow(UiDrawContext renderer,
                                   TextRenderer rowTextRenderer,
                                   float fontScale,
                                   float rowTextH,
@@ -470,13 +470,13 @@ public final class Admins extends DraggableHudElement {
                 baseScale
         );
 
-        renderer.quad(
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                 renderX + (ROW_DIVIDER_X * baseScale),
                 rowContentCenterY - ((ROW_DIVIDER_H * baseScale) * 0.5f),
                 Math.max(0.5f, 0.5f * baseScale),
                 ROW_DIVIDER_H * baseScale,
                 dividerColor
-        );
+        ));
 
         rowTextRenderer.begin(fontScale, false, false);
         float textY = rowContentCenterY - (rowTextH * 0.5f);
@@ -522,12 +522,12 @@ public final class Admins extends DraggableHudElement {
 
         int fill = withAlpha(uiText & 0x00FFFFFF, Math.max(28, alpha / 5));
         int strokeColor = withAlpha(uiMuted & 0x00FFFFFF, Math.max(80, alpha));
-        Renderer2D.COLOR.roundedRect(headX, headY, size, size, radius, 1.0f, fill);
-        Renderer2D.COLOR.roundedRectStroke(
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(headX, headY, size, size, radius, 1.0f, fill));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStroke(
                 headX, headY, size, size, radius, 1.0f,
                 Math.max(0.45f, 0.55f * baseScale),
                 strokeColor
-        );
+        ));
     }
 
     private Identifier resolvePreviewSkin() {

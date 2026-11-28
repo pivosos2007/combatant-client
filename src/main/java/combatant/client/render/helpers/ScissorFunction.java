@@ -6,15 +6,14 @@
  */
 
 package combatant.client.render.helpers;
-
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import combatant.client.mixininterface.IGpuDevice;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
-
 import java.util.ArrayDeque;
 import java.util.Deque;
 
@@ -81,14 +80,13 @@ public enum ScissorFunction {
             return false;
         }
 
-        Renderer2D.flushBatch(Renderer2D.FlushReason.SCISSOR);
+        UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
         STACK.push(new ScissorState(clipped, new UiScissorSnapshot(
                 allocateSnapshotId(), clipped.x, clipped.y, clipped.w, clipped.h
         )));
         applyTop();
         return true;
     }
-
 
     /**
      * Push scissor in scaled UI space.
@@ -141,7 +139,6 @@ public enum ScissorFunction {
         );
     }
 
-
     public static int[] currentFramebufferScissor() {
         return currentSnapshot().framebufferRect();
     }
@@ -183,7 +180,7 @@ public enum ScissorFunction {
     public static void pop() {
         if (STACK.isEmpty()) return;
         // Preserve the closing scissor in deferred submit metadata.
-        Renderer2D.flushBatch(Renderer2D.FlushReason.SCISSOR);
+        UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
         STACK.pop();
         applyTop();
     }

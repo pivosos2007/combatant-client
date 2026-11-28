@@ -6,32 +6,33 @@
  */
 package combatant.client.features.gui.clickgui.sections;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.config.subsystem.MapUiConfig;
-import combatant.client.features.map.info.MapInfoSource;
 import combatant.client.features.map.info.MapInfoChunkColors;
+import combatant.client.features.map.info.MapInfoSource;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
-import combatant.client.runtime.RuntimeGate;
 import combatant.client.features.theme.Theme;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.helpers.ScissorFunction;
-import combatant.client.render.map.MapRect;
 import combatant.client.render.map.MapChunkAreaRenderer;
+import combatant.client.render.map.MapRect;
 import combatant.client.render.map.MapScreenPoint;
 import combatant.client.render.map.MapViewport;
-import net.minecraft.client.resources.language.I18n;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-
+import combatant.client.runtime.RuntimeGate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Map-owned presentation layer. ESP modules expose existing detections through MapInfoSource;
@@ -194,14 +195,14 @@ final class MapInfoOverlay {
     }
 
     private void drawCard(Card card, float mouseX, float mouseY, MapUiConfig config) {
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         boolean hovered = inputEnabled && card.contains(mouseX, mouseY);
         // DropESP's Matte presentation: dark translucent compact label, 3.6 px radius.
         int alpha = Math.round((hovered ? 170.0f : 148.0f) * config.mapInfoBackground() / 100.0f);
-        renderer.roundedRect(card.x, card.y, card.width, card.height, 3.6f, 0.0f,
-                (alpha << 24) | 0x00080A0E);
-        renderer.quad(card.x + PAD, card.y + HEADER - 1.0f,
-                card.width - PAD * 2.0f, 1.0f, 0x38FFFFFF);
+        renderer.submit(UiBoxComponent.roundedRect(card.x, card.y, card.width, card.height, 3.6f, 0.0f,
+                (alpha << 24) | 0x00080A0E));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(card.x + PAD, card.y + HEADER - 1.0f,
+                card.width - PAD * 2.0f, 1.0f, 0x38FFFFFF));
         String title = card.cell.size == 1
                 ? tr("gui.combatant.map.info.chunk", "Chunk") + " " + card.cell.x + ", " + card.cell.z
                 : card.cell.size + "×" + card.cell.size + " " + tr("gui.combatant.map.info.chunks", "chunks");
@@ -219,12 +220,12 @@ final class MapInfoOverlay {
             for (int i = 0; i < card.visibleRows; i++) {
                 RowData row = card.rows.get(i + offset);
                 float rowY = card.y + HEADER + i * ROW;
-                renderer.roundedRect(card.x + PAD, rowY + 7.0f, 2.0f, 8.0f,
-                        1.0f, 0.0f, 0xFF000000 | (row.color & 0xFFFFFF));
+                renderer.submit(UiBoxComponent.roundedRect(card.x + PAD, rowY + 7.0f, 2.0f, 8.0f,
+                        1.0f, 0.0f, 0xFF000000 | (row.color & 0xFFFFFF)));
                 float textX = card.x + PAD + 7.0f;
                 if (config.mapInfoIcons() && row.icon != null) {
-                    renderer.item(new ItemStack(row.icon), textX, rowY + 2.0f,
-                            0.9375f, 0, Renderer2D.ITEM_OVERLAY_NONE, null);
+                    CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(new ItemStack(row.icon), textX, rowY + 2.0f,
+                            0.9375f, 0, UiItemComponent.ITEM_OVERLAY_NONE, null));
                     textX += ICON_SIZE + 2.0f;
                 }
                 String countText = "×" + row.count;
@@ -241,8 +242,8 @@ final class MapInfoOverlay {
                 float thumb = Math.max(8.0f, track * card.visibleRows / card.rows.size());
                 float y = card.y + HEADER + 2.0f
                         + (track - thumb) * offset / (card.rows.size() - card.visibleRows);
-                renderer.roundedRect(card.x + card.width - 3.5f, y, 2.0f, thumb,
-                        1.0f, 0.0f, 0xAAFFFFFF);
+                renderer.submit(UiBoxComponent.roundedRect(card.x + card.width - 3.5f, y, 2.0f, thumb,
+                        1.0f, 0.0f, 0xAAFFFFFF));
             }
         } finally {
             ScissorFunction.pop();

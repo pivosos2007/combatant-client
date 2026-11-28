@@ -7,6 +7,8 @@
 
 package combatant.client.mixininterface;
 
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
+
 public interface IGuiGraphics {
     /**
      * Runs a task without vanilla UI scaling applied to {@code net.minecraft.client.gui.GuiGraphicsExtractor} matrix stack.
@@ -23,6 +25,6 @@ public interface IGuiGraphics {
 
     void combatant$drawCooldownProgress(net.minecraft.world.item.ItemStack stack, int x, int y);
 
-    void combatant$addDeferredHudMarker(combatant.client.render.engine.renderer.Renderer2D.Deferred2DLayer layer);
+    void combatant$addDeferredHudMarker(UiLayer layer);
 }
 

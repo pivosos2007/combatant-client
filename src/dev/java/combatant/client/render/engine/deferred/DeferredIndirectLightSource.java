@@ -29,11 +29,9 @@ import combatant.client.render.engine.rhi.shader.StorageAccess;
 import combatant.client.render.engine.rhi.shader.StorageBinding;
 import combatant.client.render.engine.rhi.shader.StorageBufferDescriptor;
 import combatant.client.render.engine.rhi.shader.StorageImageBinding;
-import net.minecraft.resources.Identifier;
-
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import net.minecraft.resources.Identifier;
 
 /**
  * Neutral one-bounce screen-space radiance source.

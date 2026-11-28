@@ -6,14 +6,12 @@
  */
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-
-import combatant.client.config.values.ModeValue;
-
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudAnchorX;
 import combatant.client.features.gui.hud.HudAnchorY;
 import combatant.client.features.gui.hud.HudElementRegister;
@@ -26,10 +24,12 @@ import combatant.client.features.module.HudPhase;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
@@ -40,18 +40,17 @@ import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.resources.asset.UiScriptAsset;
 import combatant.client.util.screen.ClientScreen;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 @HudElementRegister(order = 200)
 @UiScriptAsset("combatant:modules/hud/draggable/itemizer")
@@ -157,7 +156,7 @@ public final class Itemizer extends DraggableHudElement {
     @Override public int getRenderOrder() { return 82; }
 
     @Override
-    public void renderEngine(Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor graphics,
+    public void renderEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor graphics,
                              float tickDelta, int screenW, int screenH) {
         foregroundReady = false;
         foregroundItems.clear();
@@ -311,17 +310,17 @@ public final class Itemizer extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngineForeground(Renderer2D renderer, TextRenderer font, GuiGraphicsExtractor graphics,
+    public void renderEngineForeground(UiDrawContext renderer, TextRenderer font, GuiGraphicsExtractor graphics,
                                        float tickDelta, int screenW, int screenH) {
         if (foregroundReady) {
             int seed = 0;
             for (ItemTask task : foregroundItems) {
-                double prior = renderer.getAlpha();
-                renderer.setAlpha(prior * task.alpha());
+                double prior = renderer.colorOpacity();
+                renderer.colorOpacity(prior * task.alpha());
                 try {
-                    renderer.item(task.stack(), task.x(), task.y(), task.scale(), seed++, Renderer2D.ITEM_OVERLAY_NONE, null);
+                    CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(task.stack(), task.x(), task.y(), task.scale(), seed++, UiItemComponent.ITEM_OVERLAY_NONE, null));
                 } finally {
-                    renderer.setAlpha(prior);
+                    renderer.colorOpacity(prior);
                 }
             }
         }

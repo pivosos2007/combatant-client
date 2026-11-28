@@ -7,11 +7,46 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.util.text.FastFormat;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import com.mojang.authlib.GameProfile;
+import combatant.client.config.SettingDef;
 import combatant.client.config.subsystem.MapTriangulationConfig;
 import combatant.client.config.values.*;
+import combatant.client.features.gui.hud.AbstractHudElement;
+import combatant.client.features.gui.hud.HudElementRegister;
+import combatant.client.features.gui.hud.HudGlassSettings;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.preview.api.HudPreviewCanvas;
+import combatant.client.features.gui.preview.api.PreviewCatalog;
+import combatant.client.features.map.location.PlayerLocationService;
+import combatant.client.features.map.location.PlayerLocationSnapshot;
+import combatant.client.features.map.location.PlayerLocationSource;
+import combatant.client.features.map.locator.LocatorObservation;
+import combatant.client.features.map.locator.LocatorRuntime;
+import combatant.client.input.CombatantInput;
+import combatant.client.input.InputScope;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.math.ColorMath;
+import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
+import combatant.client.render.helpers.MatteHudStyle;
+import combatant.client.render.helpers.PlayerHeadRenderer;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.util.player.PlayerSkinResolver;
+import combatant.client.util.text.FastFormat;
+import java.awt.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.List;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -26,38 +61,6 @@ import net.minecraft.util.Util;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.waypoints.PartialTickSupplier;
 import net.minecraft.world.waypoints.TrackedWaypoint;
-import combatant.client.config.SettingDef;
-import combatant.client.features.gui.hud.AbstractHudElement;
-import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.hud.HudGlassSettings;
-import combatant.client.features.gui.preview.api.HudPreviewCanvas;
-import combatant.client.features.gui.preview.api.PreviewCatalog;
-import combatant.client.features.map.location.PlayerLocationService;
-import combatant.client.features.map.location.PlayerLocationSnapshot;
-import combatant.client.features.map.location.PlayerLocationSource;
-import combatant.client.features.map.locator.LocatorObservation;
-import combatant.client.features.map.locator.LocatorRuntime;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.math.ColorMath;
-import combatant.client.render.engine.pipeline.UiRenderPipelines;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.helpers.MatteHudStyle;
-import combatant.client.render.helpers.PlayerHeadRenderer;
-import combatant.client.runtime.RuntimeGate;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
-import combatant.client.util.player.PlayerSkinResolver;
-
-import java.awt.*;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
-import java.util.List;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -213,7 +216,7 @@ public final class CustomBar extends AbstractHudElement {
         return mount != null && (mc.player.getJumpRidingScale() > 0.0f || mount.getJumpCooldown() > 0);
     }
 
-    public static void renderXpBarBackground(Renderer2D r2d, Minecraft mc) {
+    public static void renderXpBarBackground(UiDrawContext r2d, Minecraft mc) {
         if (mc == null || mc.player == null) return;
         CustomBar bm = CustomBar.get();
         if (bm == null || !bm.isHudBarEnabled() || !bm.isHotbarXpBarEnabled()) return;
@@ -230,7 +233,7 @@ public final class CustomBar extends AbstractHudElement {
         drawVanillaGlassTrack(r2d, x, y, scale, progress, bm, false);
     }
 
-    private static void drawXpBar(Renderer2D r2d, float barX, float barY, float scale, float progress, CustomBar bm) {
+    private static void drawXpBar(UiDrawContext r2d, float barX, float barY, float scale, float progress, CustomBar bm) {
         if (r2d == null || bm == null) return;
         drawVanillaGlassTrack(r2d, barX, barY, scale, progress, bm, false);
     }
@@ -245,16 +248,16 @@ public final class CustomBar extends AbstractHudElement {
         int x = Mth.floor((mc.getWindow().getGuiScaledWidth() - XP_BAR_WIDTH) * 0.5f);
         int y = Mth.floor(mc.getWindow().getGuiScaledHeight() - 22f - XP_BAR_OFFSET - XP_BAR_HEIGHT);
         BarColors colors = colors(bm);
-        ctx.blitSprite(UiRenderPipelines.GUI_TEXTURE_LOOKUP, XP_BACKGROUND, x, y, 182, 5,
+        ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, XP_BACKGROUND, x, y, 182, 5,
                 applyBarAlpha(colors.trackTexture(), bm));
         int progress = (int) (Mth.clamp(mc.player.experienceProgress, 0.0f, 1.0f) * 183.0f);
         if (progress > 0) {
-            ctx.blitSprite(UiRenderPipelines.GUI_TEXTURE_LOOKUP, XP_PROGRESS, 182, 5, 0, 0, x, y, progress, 5,
+            ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, XP_PROGRESS, 182, 5, 0, 0, x, y, progress, 5,
                     applyBarAlpha(colors.fillTexture(), bm));
         }
     }
 
-    public static void renderJumpBarBackground(Renderer2D r2d, Minecraft mc) {
+    public static void renderJumpBarBackground(UiDrawContext r2d, Minecraft mc) {
         if (mc == null || mc.player == null) return;
         CustomBar bm = CustomBar.get();
         if (bm == null || !bm.isHudBarEnabled() || !bm.isHotbarXpBarEnabled()) return;
@@ -277,21 +280,21 @@ public final class CustomBar extends AbstractHudElement {
         int x = Mth.floor((mc.getWindow().getGuiScaledWidth() - XP_BAR_WIDTH) * 0.5f);
         int y = Mth.floor(mc.getWindow().getGuiScaledHeight() - 22f - XP_BAR_OFFSET - XP_BAR_HEIGHT);
         BarColors colors = colors(bm);
-        ctx.blitSprite(UiRenderPipelines.GUI_TEXTURE_LOOKUP, JUMP_BACKGROUND, x, y, 182, 5,
+        ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, JUMP_BACKGROUND, x, y, 182, 5,
                 applyBarAlpha(colors.trackTexture(), bm));
         if (mount.getJumpCooldown() > 0) {
-            ctx.blitSprite(UiRenderPipelines.GUI_TEXTURE_LOOKUP, JUMP_COOLDOWN, x, y, 182, 5,
+            ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, JUMP_COOLDOWN, x, y, 182, 5,
                     applyBarAlpha(colors.fillTexture(), bm));
             return;
         }
         int progress = Mth.lerpDiscrete(mc.player.getJumpRidingScale(), 0, 182);
         if (progress > 0) {
-            ctx.blitSprite(UiRenderPipelines.GUI_TEXTURE_LOOKUP, JUMP_PROGRESS, 182, 5, 0, 0, x, y, progress, 5,
+            ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, JUMP_PROGRESS, 182, 5, 0, 0, x, y, progress, 5,
                     applyBarAlpha(colors.fillTexture(), bm));
         }
     }
 
-    private static void drawVanillaGlassTrack(Renderer2D r2d,
+    private static void drawVanillaGlassTrack(UiDrawContext r2d,
                                               float barX,
                                               float barY,
                                               float scale,
@@ -314,12 +317,12 @@ public final class CustomBar extends AbstractHudElement {
             int locatorTop = applyBarAlpha(HudRenderUtil.mixColor(theme().windowBg(), theme().surface(), 0.34f), bm);
             int locatorBottom = applyBarAlpha(HudRenderUtil.mixColor(theme().windowBg(), theme().surface(), 0.52f), bm);
             int locatorStroke = applyBarAlpha(HudRenderUtil.mixColor(theme().windowStroke(), theme().accent(), 0.12f), bm);
-            r2d.roundedRectShadow(x, y, w, h, radius, scale, 3.5f * scale,
-                    HudRenderUtil.scaleAlpha(0xFF000000, 0.16f * overlay));
-            r2d.roundedRectGradient(x, y, w, h, radius, BAR_SOFTNESS * scale,
-                    locatorTop, locatorBottom, 90.0f);
-            r2d.roundedRectStroke(x, y, w, h, radius, BAR_SOFTNESS * scale,
-                    Math.max(0.55f, 0.62f * scale), locatorStroke);
+            r2d.submit(UiGlowComponent.roundedRectShadow(x, y, w, h, radius, scale, 3.5f * scale,
+                    HudRenderUtil.scaleAlpha(0xFF000000, 0.16f * overlay)));
+            r2d.submit(UiBoxComponent.roundedRectGradient(x, y, w, h, radius, BAR_SOFTNESS * scale,
+                    locatorTop, locatorBottom, 90.0f));
+            r2d.submit(UiBoxComponent.roundedRectStroke(x, y, w, h, radius, BAR_SOFTNESS * scale,
+                    Math.max(0.55f, 0.62f * scale), locatorStroke));
         } else {
             // The narrow inner pill needs an explicit scene blur just like CustomHotbar.
             // Liquid-glass refraction alone is not enough on a 5px-high element.
@@ -327,31 +330,31 @@ public final class CustomBar extends AbstractHudElement {
             // The liquid-glass pipeline already builds a Kawase scene blur. An
             // additional independent blurRect here would bake blur into the sharp
             // source and make viscosity/clean reveal unable to restore clarity.
-            r2d.withLiquidGlassMaterial(UiLiquidGlassMaterial.DEFAULT
+            r2d.backdrop().withLiquidGlassMaterial(UiLiquidGlassMaterial.DEFAULT
                             .withOptics(bm.glassSettings.apply(UiGlassOpticsSpec.LIQUID)),
                     () -> HudRenderUtil.drawLiquidGlass(x, y, w, h, radius, scale, false,
                             blurAlpha, BAR_GLASS_ALPHA * overlay));
 
             int trackA = applyBarAlpha(colors.track(), bm);
-            r2d.roundedRectGradient(x, y, w, h, radius, BAR_SOFTNESS * scale, trackA,
-                    HudRenderUtil.scaleAlpha(trackA, 0.76f), 0.0f);
+            r2d.submit(UiBoxComponent.roundedRectGradient(x, y, w, h, radius, BAR_SOFTNESS * scale, trackA,
+                    HudRenderUtil.scaleAlpha(trackA, 0.76f), 0.0f));
         }
 
         float fillW = XP_BAR_WIDTH * Mth.clamp(progress, 0.0f, 1.0f) * scale;
         if (fillW > 0.0f && !locator) {
             int fillStart = applyBarAlpha(colors.fillStart(), bm);
             int fillEnd = applyBarAlpha(colors.fillEnd(), bm);
-            r2d.roundedRectMaskedQuad(
+            r2d.submit(UiBoxComponent.roundedRectMaskedQuad(
                     x, y, fillW, h,
                     x, y, w, h,
                     radius, BAR_SOFTNESS * scale,
                     fillStart, fillEnd, fillEnd, fillStart
-            );
+            ));
 
             // Highlight is clipped by the OUTER pill. Previously it was another rounded
             // capsule with its own left cap, which produced the stray blob on the XP fill.
             float highlightH = Math.max(scale, h * 0.42f);
-            r2d.roundedRectMaskedQuad(
+            r2d.submit(UiBoxComponent.roundedRectMaskedQuad(
                     x, y, fillW, highlightH,
                     x, y, w, h,
                     radius, BAR_SOFTNESS * scale,
@@ -359,7 +362,7 @@ public final class CustomBar extends AbstractHudElement {
                     HudRenderUtil.scaleAlpha(0xFFFFFFFF, 0.035f * overlay),
                     HudRenderUtil.scaleAlpha(0xFFFFFFFF, 0.015f * overlay),
                     HudRenderUtil.scaleAlpha(0xFFFFFFFF, 0.045f * overlay)
-            );
+            ));
         }
 
         if (LOCATOR_TICK_COUNT > 0 && locator) {
@@ -368,18 +371,18 @@ public final class CustomBar extends AbstractHudElement {
             int tickColor = applyBarAlpha(HudRenderUtil.scaleAlpha(colors.locatorTexture(), 0.25f), bm);
             for (int i = 1; i <= LOCATOR_TICK_COUNT; i++) {
                 float lx = x + step * i - lineW * 0.5f;
-                r2d.quad(lx, y + 1.15f * scale, lineW, Math.max(scale, h - 2.3f * scale), tickColor);
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(lx, y + 1.15f * scale, lineW, Math.max(scale, h - 2.3f * scale), tickColor));
             }
         }
 
         if (!locator) {
             int stroke = applyBarAlpha(colors.stroke(), bm);
-            r2d.roundedRectStroke(x, y, w, h, radius, BAR_SOFTNESS * scale,
-                    Math.max(0.65f, 0.72f * scale), stroke);
+            r2d.submit(UiBoxComponent.roundedRectStroke(x, y, w, h, radius, BAR_SOFTNESS * scale,
+                    Math.max(0.65f, 0.72f * scale), stroke));
         }
     }
 
-    public static void renderLocatorBackground(Renderer2D r2d, Minecraft mc) {
+    public static void renderLocatorBackground(UiDrawContext r2d, Minecraft mc) {
         if (mc == null || mc.player == null) return;
         CustomBar bm = CustomBar.get();
         if (bm == null || !bm.isHudBarEnabled() || !bm.isHotbarXpBarEnabled()) return;
@@ -399,7 +402,7 @@ public final class CustomBar extends AbstractHudElement {
         if (bm == null || !bm.isHudBarEnabled() || !bm.isHotbarXpBarEnabled()) return;
         int x = Mth.floor((mc.getWindow().getGuiScaledWidth() - XP_BAR_WIDTH) * 0.5f);
         int y = Mth.floor(mc.getWindow().getGuiScaledHeight() - 22f - XP_BAR_OFFSET - LOCATOR_BAR_HEIGHT);
-        ctx.blitSprite(UiRenderPipelines.GUI_TEXTURE_LOOKUP, LOCATOR_BACKGROUND, x, y, 182, 5,
+        ctx.blitSprite(UiTexturePipelines.GUI_TEXTURE_LOOKUP, LOCATOR_BACKGROUND, x, y, 182, 5,
                 applyBarAlpha(colors(bm).locatorTexture(), bm));
     }
 
@@ -594,7 +597,7 @@ public final class CustomBar extends AbstractHudElement {
                         ? Mth.floor(headY + headSize + LOCATOR_ARROW_GAP)
                         : Mth.floor(headY - LOCATOR_ARROW_H - LOCATOR_ARROW_GAP);
                 ctx.blitSprite(
-                        UiRenderPipelines.GUI_TEXTURE_LOOKUP,
+                        UiTexturePipelines.GUI_TEXTURE_LOOKUP,
                         arrow,
                         xOffset,
                         yOffset,
@@ -658,7 +661,7 @@ public final class CustomBar extends AbstractHudElement {
                         float headOutline = head.outlineThickness * scale;
                         if (head.target) {
                             int glow = applyBarAlpha(HudRenderUtil.scaleAlpha(locatorTargetColor(), 0.28f), bm);
-                            Renderer2D.COLOR.roundedRect(
+                            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(
                                     headX - 1.9f * scale,
                                     headYScaled - 1.9f * scale,
                                     headSize + 3.8f * scale,
@@ -666,7 +669,7 @@ public final class CustomBar extends AbstractHudElement {
                                     headRadius + 2.4f * scale,
                                     scale,
                                     glow
-                            );
+                            ));
                         }
                         if (head.player != null) {
                             PlayerHeadRenderer.drawRounded(
@@ -701,7 +704,7 @@ public final class CustomBar extends AbstractHudElement {
 
             if (labelsEnabled && labels != null && !labels.isEmpty()) {
                 TextRenderer tr = BuiltinFontCatalog.IOSEVKA_REGULAR.renderer();
-                Renderer2D r2d = Renderer2D.COLOR;
+                UiDrawContext r2d = CombatantRenderSystem.ui().drawContext();
                 float labelScale = LOCATOR_LABEL_SCALE * scale;
                 float rowH = LOCATOR_LABEL_ROW_HEIGHT * scale;
                 float rowGap = LOCATOR_LABEL_ROW_GAP * scale;
@@ -824,7 +827,6 @@ public final class CustomBar extends AbstractHudElement {
         }
     }
 
-
     private static float locatorLabelRowWidth(TextRenderer tr, LocatorLabel label, float distanceTextWidth, float scale) {
         if (tr == null || label == null) return LOCATOR_LABEL_ROW_MIN_WIDTH * scale;
 
@@ -843,7 +845,7 @@ public final class CustomBar extends AbstractHudElement {
                 LOCATOR_LABEL_ROW_MAX_WIDTH * scale);
     }
 
-    private static void drawLocatorLabelRow(Renderer2D r2d,
+    private static void drawLocatorLabelRow(UiDrawContext r2d,
                                             CustomBar bm,
                                             LocatorLabel label,
                                             float x,
@@ -875,23 +877,23 @@ public final class CustomBar extends AbstractHudElement {
             int pillStroke = applyBarAlpha(ColorMath.scaleAlpha(
                     label.target() ? theme().accentSoft() : theme().strokeSoft(),
                     alpha * (label.target() ? 0.34f : 0.24f)), bm);
-            r2d.roundedRect(pillX, pillY, pillW, pillH, pillRadius, 0.0f, pillFill);
-            r2d.roundedRectStroke(pillX, pillY, pillW, pillH, pillRadius, 0.0f,
-                    Math.max(0.45f, 0.50f * scale), pillStroke);
+            r2d.submit(UiBoxComponent.roundedRect(pillX, pillY, pillW, pillH, pillRadius, 0.0f, pillFill));
+            r2d.submit(UiBoxComponent.roundedRectStroke(pillX, pillY, pillW, pillH, pillRadius, 0.0f,
+                    Math.max(0.45f, 0.50f * scale), pillStroke));
         }
     }
 
     private static boolean beginOwnedColorBatch() {
-        if (Renderer2D.UI_BATCHER.isActive()) {
+        if (CombatantRenderSystem.ui().batcher().isActive()) {
             return false;
         }
-        Renderer2D.COLOR.begin();
+        CombatantRenderSystem.ui().drawContext().beginLayer();
         return true;
     }
 
     private static void renderOwnedColorBatch(boolean owned) {
         if (owned) {
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
         }
     }
 
@@ -913,7 +915,7 @@ public final class CustomBar extends AbstractHudElement {
         ctx.text(mc.font, text, x, y, color, false);
     }
 
-    public static void renderPreview(Renderer2D r2d, float x, float y, float scale, float progress) {
+    public static void renderPreview(UiDrawContext r2d, float x, float y, float scale, float progress) {
         CustomBar bm = CustomBar.get();
         if (bm == null) return;
         drawXpBar(r2d, x, y, scale, progress, bm);
@@ -940,7 +942,7 @@ public final class CustomBar extends AbstractHudElement {
         return new XpTextInfo(text, tx, ty, color, textScale);
     }
 
-    private static void drawRainbowFill(Renderer2D r2d, float x, float y, float w, float h, int segments, CustomBar bm) {
+    private static void drawRainbowFill(UiDrawContext r2d, float x, float y, float w, float h, int segments, CustomBar bm) {
         if (segments <= 0 || w <= 0f || h <= 0f) return;
         float segW = w / segments;
         for (int i = 0; i < segments; i++) {
@@ -948,11 +950,11 @@ public final class CustomBar extends AbstractHudElement {
             float t1 = (float) (i + 1) / (float) segments;
             int c0 = rainbowColor(t0, bm);
             int c1 = rainbowColor(t1, bm);
-            r2d.quad(x + segW * i, y, segW, h, c0, c1, c1, c0);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x + segW * i, y, segW, h, c0, c1, c1, c0));
         }
     }
 
-    private static void drawRoundedRainbowFill(Renderer2D r2d, float x, float y, float w, float h,
+    private static void drawRoundedRainbowFill(UiDrawContext r2d, float x, float y, float w, float h,
                                                float maskX, float maskY, float maskW, float maskH,
                                                float radius, float softness, int segments, CustomBar bm) {
         if (r2d == null || w <= 0f || h <= 0f) return;
@@ -968,12 +970,12 @@ public final class CustomBar extends AbstractHudElement {
             int left = rainbowColor(t0, bm);
             int right = rainbowColor(t1, bm);
 
-            r2d.roundedRectMaskedQuad(
+            r2d.submit(UiBoxComponent.roundedRectMaskedQuad(
                     x0, y, x1 - x0, h,
                     maskX, maskY, maskW, maskH,
                     radius, softness,
                     left, right, right, left
-            );
+            ));
         }
     }
 

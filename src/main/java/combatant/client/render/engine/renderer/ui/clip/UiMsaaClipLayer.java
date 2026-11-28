@@ -7,23 +7,23 @@
 
 package combatant.client.render.engine.renderer.ui.clip;
 
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.msaa.MsaaFramebuffer;
-import combatant.client.render.engine.pipeline.UiRenderPipelines;
+import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.profiler.UiPipelineTelemetry;
 import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
-import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
+import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
+import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
 import combatant.client.render.engine.vertex.CombatantVertexFormats;
@@ -309,7 +309,7 @@ public final class UiMsaaClipLayer {
         UIBatchUniforms.update(viewport.framebufferWidth(), viewport.framebufferHeight());
         MeshRenderer.begin()
                 .attachments(layer.parentColor(), null)
-                .pipeline(UiRenderPipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA)
+                .pipeline(UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA)
                 .mesh(compositeMesh)
                 .uniform("UIBatch", UIBatchUniforms.get())
                 .sampler("u_Texture", resolveTarget.getColorTextureView(), sampler)
@@ -322,7 +322,7 @@ public final class UiMsaaClipLayer {
                 && underlayView != layer.parentColor()) {
             MeshRenderer.begin()
                     .attachments(underlayView, null)
-                    .pipeline(UiRenderPipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA)
+                    .pipeline(UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA)
                     .mesh(compositeMesh)
                     .uniform("UIBatch", UIBatchUniforms.get())
                     .sampler("u_Texture", resolveTarget.getColorTextureView(), sampler)

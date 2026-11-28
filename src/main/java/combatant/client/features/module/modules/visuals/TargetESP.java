@@ -7,15 +7,6 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.Vec3;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -29,21 +20,29 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
 import combatant.client.features.relations.CategoryService;
 import combatant.client.mixininterface.IEntity;
+import combatant.client.render.effects.orbit.WorldOrbitGravity;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
-import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
+import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.math.RenderMath;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.WorldSpriteEffects;
-import combatant.client.render.effects.orbit.WorldOrbitGravity;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.util.target.TargetingUtil;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntFunction;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 @ModuleInfo(id = "targetesp", displayName = "TargetESP", aliases = {"targetrender"}, category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.targetesp.description")
@@ -354,7 +353,6 @@ public class TargetESP extends Module {
         return mesh.next();
     }
 
-
     private void renderClassicGhosts(Renderer3D renderer, Entity target, float tickDelta,
                                      IntFunction<Integer> palette) {
         if (renderer == null || target == null || palette == null) return;
@@ -517,7 +515,6 @@ public class TargetESP extends Module {
                 .vec4(normal.x, normal.y, normal.z, pathId);
         return mesh.next();
     }
-
 
     private void renderCaptureMark(Renderer3D renderer,
                                    Entity target,
@@ -999,7 +996,6 @@ public class TargetESP extends Module {
         );
     }
 
-
     @Override
     public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderTarget == null || targetAlpha <= 0.001f) return;
@@ -1096,11 +1092,6 @@ public class TargetESP extends Module {
         }
     }
 
-
-
-
-
-
     private void renderOrbitRibbons(Renderer3D renderer,
                                     LivingEntity target,
                                     float tickDelta,
@@ -1167,7 +1158,6 @@ public class TargetESP extends Module {
             mesh.quad(v0, v1, v2, v3);
         }
     }
-
 
     private static Vector3f orbitDiskPoint(Quaternionf rotation, float radius, float angle, Vec3 center) {
         Vector3f point = new Vector3f(Mth.cos(angle) * radius, 0.0f, Mth.sin(angle) * radius).rotate(rotation);
@@ -1236,30 +1226,6 @@ public class TargetESP extends Module {
                 .vec4(normal.x, normal.y, normal.z, track);
         return mesh.next();
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     private void renderCrystals(Renderer3D renderer, LivingEntity target, float tickDelta) {
         if (renderer == null || target == null) return;
@@ -1378,8 +1344,6 @@ public class TargetESP extends Module {
     private boolean isOrbitMode() {
         return "orbit".equals(espMode.get());
     }
-
-
 
     private boolean usesSecondaryColor() {
         return AnimatedRenderColors.usesSecondary(animatedColorMode());

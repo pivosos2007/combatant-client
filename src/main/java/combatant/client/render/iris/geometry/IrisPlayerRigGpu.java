@@ -6,12 +6,15 @@
 package combatant.client.render.iris.geometry;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.pipeline.IndexType;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.backend.opengl.GlBuffer;
-import combatant.client.features.playermodel.PlayerModels;
-import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.features.playermodel.PlayerModelRenderDiagnostics;
+import combatant.client.features.playermodel.PlayerModels;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.pipeline.iris.IrisImportedGeometryPipelines;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
@@ -19,10 +22,12 @@ import combatant.client.render.engine.rhi.upload.PersistentGpuMesh;
 import combatant.client.render.engine.rig.mesh.RigMeshData;
 import combatant.client.render.engine.rig.mesh.RigVertex;
 import combatant.client.render.engine.rig.shader.RigShaderLimits;
-import combatant.client.render.iris.IrisSceneDepth;
 import combatant.client.render.iris.IrisRuntime;
-import combatant.client.render.engine.core.CombatantWorldMatrices;
-import combatant.client.render.engine.RenderState;
+import combatant.client.render.iris.IrisSceneDepth;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.IdentityHashMap;
+import java.util.List;
 import net.irisshaders.iris.vertices.ImmediateState;
 import net.irisshaders.iris.vertices.IrisVertexFormats;
 import net.minecraft.client.Minecraft;
@@ -34,11 +39,6 @@ import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL43C;
-
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.util.IdentityHashMap;
-import java.util.List;
 
 /**
  * Iris-compatible indexed skinned geometry. Compute writes *canonical Iris ENTITY vertices*, not

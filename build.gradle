@@ -12,10 +12,65 @@ import org.objectweb.asm.Type
 import org.objectweb.asm.tree.AnnotationNode
 import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.MethodNode
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.tasks.Classpath
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import org.gradle.work.Incremental
+import org.gradle.work.InputChanges
 
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.17.12'
     id 'maven-publish'
+}
+
+abstract class UniformCodegenTask extends DefaultTask {
+    @Classpath
+    abstract ConfigurableFileCollection getGeneratorClasspath()
+
+    @Input
+    abstract ListProperty<String> getGeneratorArguments()
+
+    @Incremental
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getTrackedFiles()
+
+    @TaskAction
+    void runGenerator(InputChanges changes) {
+        List<String> args = new ArrayList<>(generatorArguments.get())
+        if (args[0] == 'discover' || args[0] == 'verify') {
+            args.add('--changed')
+            if (!changes.incremental) {
+                args.add('--all')
+            } else {
+                changes.getFileChanges(trackedFiles).each { change ->
+                    args.add(change.file.absolutePath)
+                }
+            }
+        }
+
+        // UniformCodegen uses only JDK APIs. Load the compiled class directly in
+        // the Gradle daemon, but isolate it from Gradle's own classloader.
+        // This avoids both source-file launching and WorkerExecutor injection.
+        java.net.URL[] urls = generatorClasspath.files.collect { it.toURI().toURL() } as java.net.URL[]
+        def loader = new java.net.URLClassLoader(urls, ClassLoader.getPlatformClassLoader())
+        try {
+            def main = loader.loadClass('UniformCodegen').getMethod('main', String[].class)
+            def handle = java.lang.invoke.MethodHandles.publicLookup().unreflect(main)
+            // invokeWithArguments(List) keeps the String[] as ONE argument.
+            // Unlike Method.invoke(Object...), Groovy cannot spread its elements.
+            List<Object> invocation = new ArrayList<>(1)
+            invocation.add(args.toArray(new String[0]))
+            handle.invokeWithArguments(invocation)
+        } finally {
+            loader.close()
+        }
+    }
 }
 
 repositories {
@@ -96,10 +151,12 @@ def combatantDevEnabled = providers.gradleProperty("combatantDev")
         .orElse(combatantDevTaskRequested ? "true" : "false")
         .map { it.toBoolean() }
         .orElse(false)
-def svgMsdfGeneratedResources = layout.buildDirectory.dir("generated/resources/svgMsdf")
+// This output survives `clean` and Gradle daemon shutdown; only changed SVGs are regenerated.
+def svgMsdfGeneratedResources = layout.projectDirectory.dir(".gradle/combatant/generated/svgMsdf")
 // GLSL block declarations are the sole source of truth for generated UBO/SSBO layouts.
-// The generator uses the JDK source-file launcher; no Python/Groovy plugin or runtime reflection.
+// The generator is compiled independently and runs via an isolated Gradle worker.
 def generatedUniformResources = layout.buildDirectory.dir("generated/resources/combatantUniforms")
+def generatedUniformCache = layout.buildDirectory.dir("cache/uniform-codegen")
 def javetNativeGeneratedResources = layout.buildDirectory.dir("generated/resources/javetNatives")
 def javetVersion = "6.0.3"
 def targetJavaVersion = 25
@@ -110,6 +167,14 @@ sourceSets {
         resources.srcDir(generatedUniformResources)
         // processResources adds the resolved natives separately; local debug copies may be stale.
         resources.exclude("javet/natives/**/*.dll", "javet/natives/**/*.so", "javet/natives/**/*.dylib")
+    }
+    uniformCodegen {
+        java.srcDir("tools/uniform-codegen")
+        java.include("UniformCodegen.java")
+    }
+    codegenSmoke {
+        java.srcDir("tools/uniform-codegen")
+        java.include("CodegenSmoke.java")
     }
     svgMsdfTool {
         java.srcDir("src/svgMsdfTool/java")
@@ -424,15 +489,15 @@ tasks.register("verifyUiApiContract") {
     }
 }
 
-tasks.register("verifyUniformCodegen", Exec) {
+tasks.register("verifyUniformCodegen", UniformCodegenTask) {
     group = "verification"
     description = "Checks GLSL std140/std430 packing, arrays, matrix strides and malformed layouts."
-    inputs.file(file("tools/uniform-codegen/UniformCodegen.java"))
-    commandLine "${System.getProperty('java.home')}/bin/java",
-            file("tools/uniform-codegen/UniformCodegen.java"), "test"
+    dependsOn tasks.named("compileUniformCodegenJava")
+    generatorClasspath.from(sourceSets.uniformCodegen.output.classesDirs)
+    generatorArguments.set(["test"])
 }
 
-tasks.register("verifyGeneratedUniformPacking", Exec) {
+tasks.register("verifyGeneratedUniformPacking", JavaExec) {
     group = "verification"
     description = "Compiles generated std140/std430 classes and verifies actual byte-level layouts."
     dependsOn tasks.named("verifyUniformCodegen")
@@ -441,8 +506,10 @@ tasks.register("verifyGeneratedUniformPacking", Exec) {
             file("src/main/java/combatant/client/render/engine/uniform/ShaderUniformBindings.java"),
             file("src/main/java/combatant/client/render/engine/rhi/shader/Std430Type.java"),
             file("src/main/java/combatant/client/render/engine/rhi/shader/Std430StructLayout.java"))
-    commandLine "${System.getProperty('java.home')}/bin/java",
-            file("tools/uniform-codegen/CodegenSmoke.java")
+    // CodegenSmoke invokes compiled generator subprocesses to test persistent cache state.
+    dependsOn tasks.named("compileCodegenSmokeJava")
+    classpath = files(sourceSets.codegenSmoke.runtimeClasspath, sourceSets.uniformCodegen.output.classesDirs)
+    mainClass.set("CodegenSmoke")
 }
 
 tasks.register("verifyUniformSourceBoundary") {
@@ -460,31 +527,53 @@ tasks.register("verifyUniformSourceBoundary") {
     }
 }
 
-tasks.register("generateUniformBindings", Exec) {
+tasks.register("generateUniformBindings", UniformCodegenTask) {
     group = "build"
     description = "Discovers GLSL UBO/SSBO declarations and generates runtime layout metadata."
-    inputs.file(file("tools/uniform-codegen/UniformCodegen.java"))
-    inputs.files(fileTree("src/main/resources/assets/combatant/shaders") {
+    dependsOn tasks.named("compileUniformCodegenJava")
+    generatorClasspath.from(sourceSets.uniformCodegen.output.classesDirs)
+    trackedFiles.from(fileTree("src/main/resources/assets/combatant/shaders") {
         include "**/*.vert", "**/*.frag", "**/*.geom", "**/*.comp", "**/*.glsl"
     })
     outputs.dir(generatedUniformResources)
-    commandLine "${System.getProperty('java.home')}/bin/java",
-            file("tools/uniform-codegen/UniformCodegen.java"), "discover",
-            file("src/main/resources/assets/combatant/shaders"),
-            generatedUniformResources.get().asFile
+    localState.register(generatedUniformCache)
+    generatorArguments.set([
+            "discover",
+            file("src/main/resources/assets/combatant/shaders").absolutePath,
+            generatedUniformResources.get().asFile.absolutePath,
+            generatedUniformCache.get().asFile.absolutePath,
+            file("tools/uniform-codegen/UniformCodegen.java").absolutePath
+    ])
 }
 
-tasks.register("verifyUniformBindingContracts", Exec) {
+// Persist successful verification as a Gradle output. Without an output, Gradle
+// cannot preserve the incremental input history and supplies --all on every run.
+def verifiedUniformBindingsStamp = layout.buildDirectory.file("generated/verification/uniformBindings.ok")
+
+tasks.register("verifyUniformBindingContracts", UniformCodegenTask) {
     group = "verification"
-    description = "Checks Java uniform writers and blocks against every discovered GLSL layout before compilation."
+    description = "Checks Java uniform writers against GLSL layouts before compilation."
+    outputs.file(verifiedUniformBindingsStamp)
     dependsOn tasks.named("generateUniformBindings")
-    inputs.file(file("tools/uniform-codegen/UniformCodegen.java"))
-    inputs.dir(file("src/main/java"))
-    inputs.dir(generatedUniformResources)
-    commandLine "${System.getProperty('java.home')}/bin/java",
-            file("tools/uniform-codegen/UniformCodegen.java"), "verify",
-            generatedUniformResources.get().file("combatant/uniform-bindings-v3.tsv").asFile,
-            file("src/main/java")
+    generatorClasspath.from(sourceSets.uniformCodegen.output.classesDirs)
+    trackedFiles.from(fileTree("src/main/java") { include "**/*.java" })
+    trackedFiles.from(generatedUniformResources.map { dir ->
+        new File(dir.asFile, "combatant/uniform-bindings-v3.tsv")
+    })
+    localState.register(layout.buildDirectory.dir("cache/uniform-verification"))
+    generatorArguments.set([
+            "verify",
+            generatedUniformResources.get().file("combatant/uniform-bindings-v3.tsv").asFile.absolutePath,
+            file("src/main/java").absolutePath,
+            layout.buildDirectory.dir("cache/uniform-verification").get().asFile.absolutePath,
+            file("tools/uniform-codegen/UniformCodegen.java").absolutePath
+    ])
+    // Do not mark verification successful until the worker has finished without errors.
+    doLast {
+        File stamp = verifiedUniformBindingsStamp.get().asFile
+        stamp.parentFile.mkdirs()
+        stamp.setText("verified\n", "UTF-8")
+    }
 }
 
 tasks.named("compileJava") {
@@ -635,7 +724,7 @@ def validateMixinStructure = tasks.register("validateMixinStructure") {
                             new ClassReader(bytes).accept(new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
                                 @Override
                                 org.objectweb.asm.MethodVisitor visitMethod(int methodAccess, String name, String descriptor,
-                                                                           String signature, String[] exceptions) {
+                                                                            String signature, String[] exceptions) {
                                     if (name == targetMethod) methodAccesses.add(methodAccess)
                                     return null
                                 }
@@ -942,18 +1031,18 @@ def validateMixinSignatures = tasks.register("validateMixinSignatures") {
                                 boolean argumentsMatch = capturedArguments.length == 0 ||
                                         (capturedArguments.length == targetArguments.length
                                                 && capturedArguments.indices.every { argumentIndex ->
-                                                    boolean coerced = handler.invisibleParameterAnnotations != null
-                                                            && argumentIndex < handler.invisibleParameterAnnotations.length
-                                                            && handler.invisibleParameterAnnotations[argumentIndex]?.any {
-                                                                it.desc == "Lorg/spongepowered/asm/mixin/injection/Coerce;"
-                                                            }
-                                                    coerced = coerced || (handler.visibleParameterAnnotations != null
-                                                            && argumentIndex < handler.visibleParameterAnnotations.length
-                                                            && handler.visibleParameterAnnotations[argumentIndex]?.any {
-                                                                it.desc == "Lorg/spongepowered/asm/mixin/injection/Coerce;"
-                                                            })
-                                                    coerced || capturedArguments[argumentIndex] == targetArguments[argumentIndex]
-                                                })
+                                            boolean coerced = handler.invisibleParameterAnnotations != null
+                                                    && argumentIndex < handler.invisibleParameterAnnotations.length
+                                                    && handler.invisibleParameterAnnotations[argumentIndex]?.any {
+                                                it.desc == "Lorg/spongepowered/asm/mixin/injection/Coerce;"
+                                            }
+                                            coerced = coerced || (handler.visibleParameterAnnotations != null
+                                                    && argumentIndex < handler.visibleParameterAnnotations.length
+                                                    && handler.visibleParameterAnnotations[argumentIndex]?.any {
+                                                it.desc == "Lorg/spongepowered/asm/mixin/injection/Coerce;"
+                                            })
+                                            coerced || capturedArguments[argumentIndex] == targetArguments[argumentIndex]
+                                        })
                                 boolean callbackMatches = Type.getReturnType(targetMethod.desc).sort == Type.VOID
                                         ? handlerArguments[callbackIndex].internalName == "org/spongepowered/asm/mixin/injection/callback/CallbackInfo"
                                         : handlerArguments[callbackIndex].internalName == "org/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable"
@@ -1049,8 +1138,10 @@ tasks.register("generateSvgMsdf", Exec) {
     dependsOn tasks.named("compileSvgMsdfToolJava")
 
     def inputDir = file("src/main/resources/assets/combatant/svg")
-    def outputDir = svgMsdfGeneratedResources.map { it.dir("assets/combatant/svg/msdf") }
+    def outputDir = svgMsdfGeneratedResources.dir("assets/combatant/svg/msdf")
     def script = file("tools/msdf/GenerateSvgMsdf.ps1")
+    def cacheHelper = file("tools/msdf/MsdfCache.ps1")
+    def preprocessorClassesRoot = sourceSets.svgMsdfTool.output.classesDirs.singleFile
     def preprocessorClasspath = sourceSets.svgMsdfTool.output.classesDirs.asPath +
             File.pathSeparator + sourceSets.main.output.classesDirs.asPath +
             File.pathSeparator + sourceSets.main.compileClasspath.asPath
@@ -1062,6 +1153,12 @@ tasks.register("generateSvgMsdf", Exec) {
         exclude "msdf/**"
     })
     inputs.file(script)
+    inputs.file(cacheHelper)
+    inputs.files(fileTree("tools/msdf") { include "msdfgen.exe" })
+    inputs.files(sourceSets.svgMsdfTool.output.classesDirs).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("msdfDimension", 64)
+    inputs.property("msdfPxRange", 4)
+    inputs.property("msdfType", "mtsdf")
     outputs.dir(outputDir)
     onlyIf {
         if (!script.isFile()) {
@@ -1071,14 +1168,15 @@ tasks.register("generateSvgMsdf", Exec) {
         return true
     }
     doFirst {
-        outputDir.get().asFile.mkdirs()
+        outputDir.asFile.mkdirs()
     }
     commandLine "powershell",
             "-NoProfile",
             "-ExecutionPolicy", "Bypass",
             "-File", script.absolutePath,
             "-InputRoot", inputDir.path,
-            "-OutRoot", outputDir.get().asFile.path,
+            "-OutRoot", outputDir.asFile.path,
+            "-PreprocessorClassesRoot", preprocessorClassesRoot.absolutePath,
             "-PreprocessorClasspath", preprocessorClasspath,
             "-JavaExe", generatorJava.get().executablePath.asFile.absolutePath
 }
@@ -1092,6 +1190,8 @@ tasks.register("generateFontMsdf", Exec) {
         include "matrix_sans_print.ttf", "icons.ttf", "iconsnur.ttf", "mediaplayer.ttf", "vanilla_symbols.ttf", "weather_icons.ttf"
     })
     inputs.file(script)
+    inputs.file(file("tools/msdf/MsdfCache.ps1"))
+    inputs.files(fileTree("tools/msdf") { include "msdf-atlas-gen.exe" })
     def atlasBases = ["matrix_sans_print", "icons", "iconsnur", "mediaplayer", "vanilla_symbols", "weather_icons"]
     outputs.files(atlasBases.collectMany { base -> [
             file("src/main/resources/assets/combatant/font/msdf/${base}.json"),
@@ -1210,9 +1310,9 @@ tasks.register("prepareDevUiFonts") {
         outputDir.mkdirs()
         def upstream = "https://raw.githubusercontent.com/googlefonts/roboto-2/v2.138/"
         [
-            "roboto_regular.ttf": "src/hinted/Roboto-Regular.ttf",
-            "roboto_medium.ttf": "src/hinted/Roboto-Medium.ttf",
-            "Roboto-LICENSE.txt": "LICENSE"
+                "roboto_regular.ttf": "src/hinted/Roboto-Regular.ttf",
+                "roboto_medium.ttf": "src/hinted/Roboto-Medium.ttf",
+                "Roboto-LICENSE.txt": "LICENSE"
         ].each { String filename, String upstreamPath ->
             File targetFile = new File(outputDir, filename)
             if (targetFile.isFile() && targetFile.length() > 1000) return
@@ -1267,6 +1367,16 @@ tasks.withType(JavaCompile).configureEach {
     }
 }
 
+tasks.named("compileUniformCodegenJava", JavaCompile) {
+    options.release.set(21)
+    options.compilerArgs.add("-proc:none")
+}
+
+tasks.named("compileCodegenSmokeJava", JavaCompile) {
+    options.release.set(21)
+    options.compilerArgs.add("-proc:none")
+}
+
 tasks.named("compileJava", JavaCompile) {
     options.compilerArgs.add("-Acombatant.indexName=main")
 }
@@ -1313,7 +1423,7 @@ java {
     // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
     // if it is present.
     // If you remove this line, sources will not be generated.
-   // withSourcesJar()
+    // withSourcesJar()
 }
 
 tasks.matching { it.name == "sourcesJar" }.configureEach {

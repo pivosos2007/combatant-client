@@ -13,7 +13,7 @@ public interface SettingsImplementation {
     /** A provider can replace the entire Settings tab, not just individual setting widgets. */
     default SettingsPage page() { return NativeSettingsPage.INSTANCE; }
 
-    /** Called inside an active settings render context and Renderer2D batch. */
+    /** Called inside an active settings render context and UI renderer batch. */
     void render(Setting setting, float x, float y, float width, float mouseX, float mouseY);
 
     float height(Setting setting);

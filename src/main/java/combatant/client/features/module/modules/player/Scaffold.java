@@ -13,47 +13,27 @@
 
 package combatant.client.features.module.modules.player;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
+import combatant.client.events.EventHandler;
 import combatant.client.events.impl.*;
+import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
-import combatant.client.util.block.scaffold.*;
-import combatant.client.util.block.interaction.BlockInteractionPipeline;
-import combatant.client.util.screen.ClientScreen;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
-import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
-import net.minecraft.util.Mth;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.player.Input;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.CollisionContext;
-import combatant.client.config.SettingDef;
-import combatant.client.events.EventHandler;
-import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.mixins.accessors.LocalPlayerAccessor;
 import combatant.client.mixins.accessors.ServerboundMovePlayerPacketAccessor;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.helpers.PlacementPreviewRenderer;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.helpers.PlacementPreviewRenderer;
 import combatant.client.render.helpers.TickDelta;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationUtil;
@@ -65,13 +45,35 @@ import combatant.client.util.aiming.features.processors.anglesmooth.impl.Acceler
 import combatant.client.util.aiming.features.processors.anglesmooth.impl.InterpolationAngleSmooth;
 import combatant.client.util.aiming.features.processors.anglesmooth.impl.LinearAngleSmooth;
 import combatant.client.util.aiming.features.processors.anglesmooth.impl.SigmoidAngleSmooth;
+import combatant.client.util.block.interaction.BlockInteractionPipeline;
+import combatant.client.util.block.scaffold.*;
 import combatant.client.util.entity.EagleUtil;
 import combatant.client.util.player.MovementUtil;
 import combatant.client.util.player.inventory.InventorySwap;
-
+import combatant.client.util.screen.ClientScreen;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 
 @ModuleInfo(id = "scaffold", displayName = "Scaffold", aliases = {"bridge", "autobridge"}, category = ModuleCategory.PLAYER, subcategory = ModuleSubcategory.AUTOMATION,
         description = "module.scaffold.description")
@@ -703,7 +705,7 @@ public class Scaffold extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         indicatorVisible = false;
         indicatorCountText = "";
         indicatorCountValue = 0;
@@ -777,13 +779,13 @@ public class Scaffold extends Module {
 
             if (placementIndicatorBackground.get()) {
                 if (pill) {
-                    renderer.roundedRect(x, y, bodyWidth, bodyHeight, bodyRadius, 0.0f, 0xD0101010);
+                    renderer.submit(UiBoxComponent.roundedRect(x, y, bodyWidth, bodyHeight, bodyRadius, 0.0f, 0xD0101010));
                 } else {
                     int slotRgb = tooltips != null ? tooltips.shulkerPreviewSlotBgRgb() : 0x202020;
                     int borderRgb = tooltips != null ? tooltips.shulkerPreviewSlotBorderRgb() : 0x2F2F2F;
                     int borderAlpha = tooltips != null ? tooltips.shulkerPreviewSlotBorderAlpha() : 160;
-                    renderer.roundedRect(x, y, bodyWidth, bodyHeight, bodyRadius, slotSoftness, colorWithAlpha(slotRgb, 0xFF));
-                    renderer.roundedRectStroke(x, y, bodyWidth, bodyHeight, bodyRadius, slotSoftness, stroke, colorWithAlpha(borderRgb, borderAlpha));
+                    renderer.submit(UiBoxComponent.roundedRect(x, y, bodyWidth, bodyHeight, bodyRadius, slotSoftness, colorWithAlpha(slotRgb, 0xFF)));
+                    renderer.submit(UiBoxComponent.roundedRectStroke(x, y, bodyWidth, bodyHeight, bodyRadius, slotSoftness, stroke, colorWithAlpha(borderRgb, borderAlpha)));
                 }
             }
 
@@ -813,7 +815,7 @@ public class Scaffold extends Module {
     }
 
     @Override
-    public void onRenderHudEngineForeground(Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!indicatorVisible || ctx == null) return;
 
         ViewportContext.beginUnscaledLogical(ctx);
@@ -821,19 +823,19 @@ public class Scaffold extends Module {
             if (indicatorRenderItem && !indicatorStack.isEmpty()) {
                 float iconSize = 16.0f * indicatorScaleFactor;
                 float offset = (indicatorSize - iconSize) * 0.5f;
-                renderer.item(
+                CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(
                         indicatorStack,
                         indicatorX + offset,
                         indicatorY + offset,
                         indicatorScaleFactor,
                         0,
-                        Renderer2D.ITEM_OVERLAY_ALL,
+                        UiItemComponent.ITEM_OVERLAY_ALL,
                         null
-                );
+                ));
             }
 
             if (!indicatorCountText.isEmpty() && indicatorRenderItem) {
-                float ratio = Renderer2D.getUnscaledItemRatio();
+                float ratio = ViewportContext.getUnscaledItemRatio();
                 TextRenderer countRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(textRenderer);
                 countRenderer.begin(indicatorTextScale * ratio);
                 double textX = indicatorCountX * ratio;

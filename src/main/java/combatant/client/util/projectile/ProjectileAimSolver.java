@@ -10,12 +10,14 @@ package combatant.client.util.projectile;
 
 import combatant.client.util.aiming.data.Rotation;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -122,6 +124,65 @@ public final class ProjectileAimSolver {
         return info != null && simulate(level, player,
                 info.withHitboxRadius(livingContactRadius(target)), rotation,
                 ProjectileTarget.forEntity(target), target, false) != null;
+    }
+
+    public record FlightTrace(List<Vec3> points, BlockPos block) { }
+
+    public static FlightTrace traceBow(ClientLevel level, Player shooter, int chargeTicks, Rotation rotation) {
+        if (level == null || shooter == null || rotation == null) return null;
+        TrajectoryInfo info = TrajectoryInfo.bowWithUsageDuration(shooter, chargeTicks);
+        return info == null ? null : trace(level, shooter, info, rotation, null);
+    }
+
+    public static FlightTrace traceCrossbow(ClientLevel level, Player shooter, ItemStack weapon,
+                                            Rotation rotation, Entity intended) {
+        if (level == null || shooter == null || rotation == null || weapon == null || !weapon.is(Items.CROSSBOW)) return null;
+        var trajectory = TrajectoryData.getRenderedTrajectoryInfo(shooter, weapon, false);
+        return trajectory == null || trajectory.type() != TrajectoryType.ARROW ? null
+                : trace(level, shooter, trajectory.info(), rotation, intended);
+    }
+
+    private static FlightTrace trace(ClientLevel level, Player shooter, TrajectoryInfo info,
+                                     Rotation rotation, Entity intended) {
+        Vec3 origin = shooter.getEyePosition().add(0, -0.1, 0);
+        Vec3 velocity = rotation.directionVector().scale(info.initialVelocity()).add(inheritedVelocity(shooter, info));
+        SimulatedArrow arrow = new SimulatedArrow(level, origin, velocity, false,
+                info.gravity(), info.drag(), info.dragInWater());
+        List<Vec3> points = new ArrayList<>();
+        points.add(origin);
+        for (int i = 0; i < 40; i++) {
+            Vec3 from = arrow.getPos();
+            HitResult hit = arrow.tick();
+            Vec3 end = arrow.getPos();
+            if (interveningEntity(level, shooter, intended, from, end)) return new FlightTrace(List.copyOf(points), null);
+            points.add(end);
+            if (hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK)
+                return new FlightTrace(List.copyOf(points), block.getBlockPos().immutable());
+            if (end.y < level.getMinY() - 1) break;
+        }
+        return new FlightTrace(List.copyOf(points), null);
+    }
+
+    public static Solution forCrossbowBox(ClientLevel level, Player shooter, ItemStack weapon,
+                                          AABB box, Entity cart, Rotation preferred) {
+        if (level == null || shooter == null || box == null || weapon == null || !weapon.is(Items.CROSSBOW)) return null;
+        var trajectory = TrajectoryData.getRenderedTrajectoryInfo(shooter, weapon, false);
+        if (trajectory == null || trajectory.type() != TrajectoryType.ARROW) return null;
+        var info = trajectory.info().withHitboxRadius(CART_CONTACT_MARGIN);
+        AABB interior = box.deflate(CART_INTERIOR_INSET);
+        return solve(level, shooter, info, ProjectileTarget.constant(interior.getCenter(), interior),
+                cart, true, 1, preferred);
+    }
+
+    public static Solution validateCrossbowBox(ClientLevel level, Player shooter, ItemStack weapon,
+                                               AABB box, Entity cart, Rotation rotation) {
+        if (level == null || shooter == null || box == null || weapon == null || rotation == null
+                || !weapon.is(Items.CROSSBOW)) return null;
+        var trajectory = TrajectoryData.getRenderedTrajectoryInfo(shooter, weapon, false);
+        if (trajectory == null || trajectory.type() != TrajectoryType.ARROW) return null;
+        AABB interior = box.deflate(CART_INTERIOR_INSET);
+        return simulate(level, shooter, trajectory.info().withHitboxRadius(CART_CONTACT_MARGIN), rotation,
+                ProjectileTarget.constant(interior.getCenter(), interior), cart, true);
     }
 
     private static Solution solve(ClientLevel level, Player shooter, TrajectoryInfo info,

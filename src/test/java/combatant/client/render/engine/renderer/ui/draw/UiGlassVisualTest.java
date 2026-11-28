@@ -7,10 +7,13 @@
 
 package combatant.client.render.engine.renderer.ui.draw;
 
-import org.junit.jupiter.api.Test;
-
+import combatant.client.render.engine.ui.material.UiGlassInteraction;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 

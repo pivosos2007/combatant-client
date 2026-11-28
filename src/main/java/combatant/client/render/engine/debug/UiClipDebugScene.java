@@ -7,10 +7,7 @@
 
 package combatant.client.render.engine.debug;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.color.RenderColor;
@@ -18,16 +15,25 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiTexturedQuadComponent;
+import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
-import combatant.client.render.engine.svg.SvgRenderOptions;
-import combatant.client.render.engine.renderer.ui.draw.UiShape;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 import combatant.client.render.helpers.ClipFunction;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.util.logging.DebugLog;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 
 /**
  * Manual hybrid clip acceptance overlay. Ordinary clip calls prefer the 2x MSAA fallback while
@@ -55,7 +61,7 @@ public enum UiClipDebugScene {
         if (!enabled()) return;
 
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.gameRenderer == null || Renderer2D.COLOR == null) return;
+        if (mc == null || mc.gameRenderer == null || !CombatantRenderSystem.ui().isInitialized()) return;
 
         ViewportContext previousViewport = ViewportContext.current();
         boolean previousRendering3D = RenderState.rendering3D;
@@ -82,7 +88,7 @@ public enum UiClipDebugScene {
     }
 
     private static void draw(ViewportContext viewport, Minecraft mc) {
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         float availableW = Math.max(1.0f, viewport.width());
         float availableH = Math.max(1.0f, viewport.height());
         float panelW = Math.min(720.0f, availableW - 16.0f);
@@ -95,9 +101,9 @@ public enum UiClipDebugScene {
         float innerY = y + 28.0f;
         float innerW = panelW - 24.0f;
 
-        renderer.begin();
-        renderer.roundedRect(x, y, panelW, panelH, 14.0f, 0xF20A0D14);
-        renderer.roundedRectStroke(x, y, panelW, panelH, 14.0f, 1.0f, 0xAA78A8FF);
+        renderer.beginLayer();
+        renderer.submit(UiBoxComponent.roundedRect(x, y, panelW, panelH, 14.0f, 0xF20A0D14));
+        renderer.submit(UiBoxComponent.roundedRectStroke(x, y, panelW, panelH, 14.0f, 1.0f, 0xAA78A8FF));
         drawLabel("HYBRID CLIP ACCEPTANCE  |  DEFAULT=2x  |  phase " + (frame % 120L), x + 12.0f, y + 8.0f, 11.0f, 0xFFEAF2FF);
 
         drawRadiusRow(renderer, innerX, innerY, innerW);
@@ -106,10 +112,10 @@ public enum UiClipDebugScene {
         drawFractionalText(renderer, innerX, innerY + 230.0f, innerW);
         drawExplicitScissorAndMsaa(renderer, viewport, mc, innerX, innerY + 286.0f, innerW);
 
-        renderer.render();
+        renderer.endLayer();
     }
 
-    private static void drawRadiusRow(Renderer2D renderer, float x, float y, float width) {
+    private static void drawRadiusRow(UiDrawContext renderer, float x, float y, float width) {
         float[] radii = {1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 24.0f, 48.0f};
         float gap = 5.0f;
         float cellW = (width - gap * (radii.length - 1)) / radii.length;
@@ -117,15 +123,15 @@ public enum UiClipDebugScene {
             float cx = x + i * (cellW + gap);
             float radius = Math.min(radii[i], Math.min(cellW, 42.0f) * 0.5f);
             boolean clipped = ClipFunction.pushRoundedRect(cx, y, cellW, 42.0f, radius);
-            renderer.quad(cx - 8.0f, y - 5.0f, cellW + 16.0f, 52.0f, 0xFF18243A);
-            renderer.quad(cx - 6.0f, y + 17.0f, cellW + 12.0f, 12.0f, 0xFFD84E78);
-            renderer.quad(cx + cellW * 0.52f, y - 4.0f, 12.0f, 50.0f, 0xFF4EC9B0);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(cx - 8.0f, y - 5.0f, cellW + 16.0f, 52.0f, 0xFF18243A));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(cx - 6.0f, y + 17.0f, cellW + 12.0f, 12.0f, 0xFFD84E78));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(cx + cellW * 0.52f, y - 4.0f, 12.0f, 50.0f, 0xFF4EC9B0));
             if (clipped) ClipFunction.pop();
             drawLabel(Integer.toString((int) radii[i]), cx + 3.0f, y + 14.0f, 8.0f, 0xFFFFFFFF);
         }
     }
 
-    private static void drawShapeMatrix(Renderer2D renderer, Minecraft mc, float x, float y, float width) {
+    private static void drawShapeMatrix(UiDrawContext renderer, Minecraft mc, float x, float y, float width) {
         float gap = 8.0f;
         float cellW = (width - gap * 3.0f) / 4.0f;
 
@@ -145,13 +151,13 @@ public enum UiClipDebugScene {
 
         float x3 = x2 + cellW + gap;
         boolean rounded = ClipFunction.pushRoundedRect(x3, y, cellW, 52.0f, 18.0f);
-        renderer.svg("brain-cog", x3 - 5.0f, y - 5.0f, 62.0f, 62.0f,
-                SvgRenderOptions.fromFile().withAlpha(0.92f));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("brain-cog", x3 - 5.0f, y - 5.0f, 62.0f, 62.0f,
+                SvgRenderOptions.fromFile().withAlpha(0.92f)));
         drawLabel("SVG MSDF CLIP", x3 + 8.0f, y + 20.0f, 8.5f, 0xFFFFFFFF);
         if (rounded) ClipFunction.pop();
     }
 
-    private static void drawNestedAndMaterialMatrix(Renderer2D renderer, Minecraft mc,
+    private static void drawNestedAndMaterialMatrix(UiDrawContext renderer, Minecraft mc,
                                                      float x, float y, float width) {
         float gap = 10.0f;
         float cellW = (width - gap * 2.0f) / 3.0f;
@@ -159,8 +165,8 @@ public enum UiClipDebugScene {
 
         boolean outer = ClipFunction.pushRoundedRect(x, y, cellW, h, 22.0f);
         boolean inner = ClipFunction.pushCircle(x + cellW * 0.62f, y + h * 0.48f, 38.0f);
-        renderer.quad(x - 10.0f, y - 8.0f, cellW + 20.0f, h + 16.0f, 0xFF243A5A);
-        renderer.quad(x - 8.0f, y + 34.0f, cellW + 18.0f, 24.0f, 0xFFD84E78);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - 10.0f, y - 8.0f, cellW + 20.0f, h + 16.0f, 0xFF243A5A));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - 8.0f, y + 34.0f, cellW + 18.0f, 24.0f, 0xFFD84E78));
         drawLabel("NESTED 2x", x + 9.0f, y + 36.0f, 10.0f, 0xFFFFFFFF);
         if (inner) ClipFunction.pop();
         if (outer) ClipFunction.pop();
@@ -175,32 +181,32 @@ public enum UiClipDebugScene {
         UiBlurResources.requestBeforeNextShapeClip(
                 new UiRect(gx - 24.0f, y + 8.0f, cellW + 48.0f, 70.0f));
         boolean glassClip = ClipFunction.pushRoundedRectAnalyticRequired(gx, y, cellW, h, 22.0f);
-        renderer.liquidGlassRect(gx - 24.0f, y + 8.0f, cellW + 48.0f, 70.0f,
-                24.0f, 0xFF8AB4FF, 0.92f, Renderer2D.LiquidGlassPreset.BALANCED);
+        renderer.submit(UiGlassComponent.liquidGlassRect(gx - 24.0f, y + 8.0f, cellW + 48.0f, 70.0f,
+                24.0f, 0xFF8AB4FF, 0.92f, LiquidGlassPreset.BALANCED));
         drawLabel("VISIBLE GLASS EDGE", gx + 8.0f, y + 38.0f, 9.0f, 0xFFFFFFFF);
         if (glassClip) ClipFunction.pop();
     }
 
-    private static void drawFractionalText(Renderer2D renderer, float x, float y, float width) {
+    private static void drawFractionalText(UiDrawContext renderer, float x, float y, float width) {
         float phase = 0.5f + (float) Math.sin(frame * 0.055) * 0.35f;
         float clipY = y + phase;
         boolean clipped = ClipFunction.pushRoundedRect(x + 0.5f, clipY, width, 42.0f, 16.0f);
-        renderer.quad(x - 12.0f, clipY - 8.0f, width + 24.0f, 58.0f, 0xFF172033);
-        renderer.quad(x - 8.0f, clipY + 28.5f, width + 16.0f, 7.0f, 0xFF44D6B3);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - 12.0f, clipY - 8.0f, width + 24.0f, 58.0f, 0xFF172033));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - 8.0f, clipY + 28.5f, width + 16.0f, 7.0f, 0xFF44D6B3));
         drawLabel("FRACTIONAL SCROLL — bitmap/MSDF text crosses both rounded corners",
                 x - 7.25f, clipY + 11.25f, 12.0f, 0xFFFFFFFF);
         if (clipped) ClipFunction.pop();
     }
 
-    private static void drawExplicitScissorAndMsaa(Renderer2D renderer, ViewportContext viewport,
+    private static void drawExplicitScissorAndMsaa(UiDrawContext renderer, ViewportContext viewport,
                                                     Minecraft mc, float x, float y, float width) {
         float gap = 10.0f;
         float scissorW = width * 0.58f;
         float scale = Math.max(1.0f, viewport.scaleFactor());
         boolean scissored = ScissorFunction.pushScaled(x, y, scissorW, 32.0f, scale);
         try {
-            renderer.quad(x - 40.0f, y, scissorW + 80.0f, 32.0f,
-                    0xFF55336F, 0xFF31567A, 0xFF1E8A76, 0xFF7D3F58);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - 40.0f, y, scissorW + 80.0f, 32.0f,
+                    0xFF55336F, 0xFF31567A, 0xFF1E8A76, 0xFF7D3F58));
             drawLabel("RECT SCISSOR — independent",
                     x + 8.0f, y + 9.0f, 9.0f, 0xFFFFFFFF);
         } finally {
@@ -219,26 +225,26 @@ public enum UiClipDebugScene {
         };
         boolean analyticParent = ClipFunction.pushRoundedRectAnalyticRequired(px, y, pw, 32.0f, 9.0f);
         boolean clipped = ClipFunction.pushMsaaStencil(UiShape.polyline(polygon, 6, true));
-        renderer.quad(px - 10.0f, y - 7.0f, pw + 20.0f, 46.0f, 0xFF18304A);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(px - 10.0f, y - 7.0f, pw + 20.0f, 46.0f, 0xFF18304A));
         drawTexture(renderer, mc, px + pw - 42.0f, y - 8.0f, 50.0f, 50.0f);
         drawLabel("ANALYTIC > 2x", px + 8.0f, y + 9.0f, 8.5f, 0xFFFFFFFF);
         if (clipped) ClipFunction.pop();
         if (analyticParent) ClipFunction.pop();
     }
 
-    private static void drawCrossingContent(Renderer2D renderer, Minecraft mc,
+    private static void drawCrossingContent(UiDrawContext renderer, Minecraft mc,
                                             float x, float y, float w, float h, String label) {
-        renderer.quad(x - 8.0f, y - 6.0f, w + 16.0f, h + 12.0f, 0xFF1B2940);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - 8.0f, y - 6.0f, w + 16.0f, h + 12.0f, 0xFF1B2940));
         drawTexture(renderer, mc, x + w - 42.0f, y - 8.0f, 54.0f, 54.0f);
-        renderer.quad(x - 5.0f, y + h - 16.0f, w + 10.0f, 20.0f, 0xBBD84E78);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - 5.0f, y + h - 16.0f, w + 10.0f, 20.0f, 0xBBD84E78));
         drawLabel(label, x + 7.0f, y + 19.0f, 9.0f, 0xFFFFFFFF);
     }
 
-    private static void drawTexture(Renderer2D renderer, Minecraft mc,
+    private static void drawTexture(UiDrawContext renderer, Minecraft mc,
                                     float x, float y, float w, float h) {
         AbstractTexture texture = mc.getTextureManager().getTexture(TextureStorage.DEFAULT_CIRCLE);
         if (texture == null || texture.getTextureView() == null || texture.getSampler() == null) return;
-        renderer.textureQuad(texture.getTextureView(), texture.getSampler(), x, y, w, h, 0xEFFFFFFF);
+        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.quad(texture.getTextureView(), texture.getSampler(), x, y, w, h, 0xEFFFFFFF));
     }
 
     private static void drawLabel(String value, float x, float y, float size, int argb) {

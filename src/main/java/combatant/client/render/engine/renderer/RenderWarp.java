@@ -366,6 +366,32 @@ public final class RenderWarp {
         mapProjective(px, py, out);
     }
 
+    public boolean inverse(double screenX, double screenY, double[] out) {
+        if (out == null || out.length < 2 || !Double.isFinite(screenX) || !Double.isFinite(screenY)) return false;
+        if (!active) {
+            out[0] = screenX;
+            out[1] = screenY;
+            return true;
+        }
+        double a = h00 - screenX * h20;
+        double b = h01 - screenX * h21;
+        double c = h10 - screenY * h20;
+        double d = h11 - screenY * h21;
+        double e = screenX - h02;
+        double f = screenY - h12;
+        double det = a * d - b * c;
+        if (!Double.isFinite(det) || Math.abs(det) < 1e-10) return false;
+        double u = (e * d - b * f) / det;
+        double v = (a * f - e * c) / det;
+        double denom = h20 * u + h21 * v + 1.0;
+        double px = x + u * width;
+        double py = y + v * height;
+        if (!Double.isFinite(px) || !Double.isFinite(py) || !Double.isFinite(denom) || Math.abs(denom) < 1e-6) return false;
+        out[0] = px;
+        out[1] = py;
+        return true;
+    }
+
     public void originalCorner(int corner, double[] out) {
         if (out == null || out.length < 2) return;
         switch (corner) {

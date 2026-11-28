@@ -7,28 +7,14 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
-import combatant.client.util.text.FastFormat;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.util.resources.asset.UiScriptAsset;
-import combatant.client.util.screen.ClientScreen;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.BossHealthOverlay;
-import net.minecraft.client.gui.components.LerpingBossEvent;
-import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.resources.Identifier;
-import net.minecraft.util.Util;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.ModeValue;
+import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
 import combatant.client.config.values.RGBColorValue;
-import combatant.client.features.gui.clickgui.ClickGuiScreen;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
+import combatant.client.features.gui.clickgui.ClickGuiScreen;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudRenderSpace;
@@ -45,7 +31,11 @@ import combatant.client.render.engine.core.RenderPhaseScope;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
@@ -53,22 +43,33 @@ import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiBoundsPatchSet;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptColor;
-import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptPatchSet;
-import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptProps;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
+import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptPatchSet;
+import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptProps;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.media.MediaSessionService;
 import combatant.client.util.media.RepeatMode;
 import combatant.client.util.pvp.PvpState;
-
+import combatant.client.util.resources.asset.UiScriptAsset;
+import combatant.client.util.screen.ClientScreen;
+import combatant.client.util.text.FastFormat;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.BossHealthOverlay;
+import net.minecraft.client.gui.components.LerpingBossEvent;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Util;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -192,7 +193,7 @@ public final class DynamicIsland extends AbstractHudElement {
         INSTANCE.renderScreenOverlayInternal(ctx, tickDelta);
     }
 
-    public static void renderClickGuiShell(Renderer2D renderer,
+    public static void renderClickGuiShell(UiDrawContext renderer,
                                            TextRenderer textRenderer,
                                            GuiGraphicsExtractor ctx,
                                            float tickDelta,
@@ -538,7 +539,7 @@ public final class DynamicIsland extends AbstractHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -570,15 +571,15 @@ public final class DynamicIsland extends AbstractHudElement {
         CombatantRenderSystem.updateFrameTiming(tickDelta, tickDelta, tickDelta);
         ViewportContext.beginUnscaledLogical(ctx);
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "2d:screen:dynamic_island")) {
-            Renderer2D.COLOR.begin();
-            renderEngineInternal(Renderer2D.COLOR, TextRenderer.get(), ctx, tickDelta, screenW, screenH, true);
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().beginLayer();
+            renderEngineInternal(CombatantRenderSystem.ui().drawContext(), TextRenderer.get(), ctx, tickDelta, screenW, screenH, true);
+            CombatantRenderSystem.ui().drawContext().endLayer();
         } finally {
             ViewportContext.end(ctx);
         }
     }
 
-    private void renderEngineInternal(Renderer2D renderer,
+    private void renderEngineInternal(UiDrawContext renderer,
                                       TextRenderer textRenderer,
                                       GuiGraphicsExtractor ctx,
                                       float tickDelta,
@@ -702,7 +703,7 @@ public final class DynamicIsland extends AbstractHudElement {
         }
     }
 
-    private boolean renderScripted(Renderer2D renderer,
+    private boolean renderScripted(UiDrawContext renderer,
                                    TextRenderer textRenderer,
                                    TextRenderer titleRenderer,
                                    TextRenderer metaRenderer,
@@ -1318,7 +1319,7 @@ public final class DynamicIsland extends AbstractHudElement {
         return Math.max(0f, Math.min(logicalScreenH * 0.30f, bossBottomLogical) - TOP_Y);
     }
 
-    private void drawFallback(Renderer2D renderer,
+    private void drawFallback(UiDrawContext renderer,
                               float drawX,
                               float drawY,
                               float drawWidth,
@@ -1326,16 +1327,16 @@ public final class DynamicIsland extends AbstractHudElement {
                               float chamfer,
                               float alpha) {
         if (blur.get()) {
-            renderer.blurChamferedRect(drawX, drawY, drawWidth, drawHeight, chamfer, 8.0f, 1.0f,
-                    (blurAlpha.get() / 255.0f) * alpha, 0xFFFFFF);
+            renderer.submit(UiBlurComponent.blurChamferedRect(drawX, drawY, drawWidth, drawHeight, chamfer, 8.0f, 1.0f,
+                    (blurAlpha.get() / 255.0f) * alpha, 0xFFFFFF));
         }
         int start = HudRenderUtil.scaleAlpha(uiDisplayBgStart, alpha);
         int end = HudRenderUtil.scaleAlpha(uiDisplayBgEnd, alpha);
         if (start == end) {
-            renderer.chamferedRect(drawX, drawY, drawWidth, drawHeight, chamfer, start);
+            renderer.submit(UiBoxComponent.chamferedRect(drawX, drawY, drawWidth, drawHeight, chamfer, start));
         } else {
-            renderer.chamferedRectGradient(drawX, drawY, drawWidth, drawHeight, chamfer,
-                    start, end, uiDisplayBgAngle, 0.0f);
+            renderer.submit(UiBoxComponent.chamferedRectGradient(drawX, drawY, drawWidth, drawHeight, chamfer,
+                    start, end, uiDisplayBgAngle, 0.0f));
         }
         if (currentMode == IslandMode.CLICKGUI) {
             ClickGuiRenderer.ClickGuiIslandState state = ClickGuiRenderer.islandState();
@@ -1346,8 +1347,8 @@ public final class DynamicIsland extends AbstractHudElement {
             float activeH = Math.max(1.0f, drawHeight - activePad * 2.0f);
             int activeStart = HudRenderUtil.scaleAlpha(uiPhosphorDim, alpha * 0.82f);
             int activeEnd = HudRenderUtil.scaleAlpha(uiPhosphor, alpha * 0.30f);
-            renderer.roundedRectGradient(activeX, drawY + activePad, activeW, activeH, activeH * 0.5f, 1.0f,
-                    activeStart, activeEnd, 0.0f);
+            renderer.submit(UiBoxComponent.roundedRectGradient(activeX, drawY + activePad, activeW, activeH, activeH * 0.5f, 1.0f,
+                    activeStart, activeEnd, 0.0f));
 
             int index = 0;
             for (ClickGuiRenderer.ClickGuiIslandTab tab : state.tabs()) {
@@ -1357,8 +1358,8 @@ public final class DynamicIsland extends AbstractHudElement {
                 float textWidth = LayoutRender2D.textWidth(tabFont, tab.label(), textSize);
                 if (index > 0) {
                     float sepH = Math.max(1.0f, drawHeight - 13.6f);
-                    renderer.quad(tabX, drawY + (drawHeight - sepH) * 0.5f, 0.75f, sepH,
-                            HudRenderUtil.scaleAlpha(uiMatrixOff, alpha * 0.34f));
+                    CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(tabX, drawY + (drawHeight - sepH) * 0.5f, 0.75f, sepH,
+                            HudRenderUtil.scaleAlpha(uiMatrixOff, alpha * 0.34f)));
                 }
                 float textAlpha = tab.active() ? 1.0f : (tab.hovered() ? 0.88f : 0.62f);
                 int color = tab.active() || tab.hovered() ? uiTextPrimary : uiTextSecondary;

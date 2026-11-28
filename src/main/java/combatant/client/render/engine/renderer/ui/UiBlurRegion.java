@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui;
 
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
+import combatant.client.render.engine.ui.geometry.UiRect;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -17,8 +17,8 @@ import org.jetbrains.annotations.Nullable;
  * region keeps every existing screen-UV consumer valid while avoiding fragment/compute work for
  * pixels that no glass/blur surface can sample.</p>
  */
-record UiBlurRegion(int x, int y, int width, int height) {
-    UiBlurRegion {
+public record UiBlurRegion(int x, int y, int width, int height) {
+    public UiBlurRegion {
         x = Math.max(0, x);
         y = Math.max(0, y);
         width = Math.max(1, width);
@@ -62,7 +62,7 @@ record UiBlurRegion(int x, int y, int width, int height) {
         return new UiBlurRegion(left, textureY, right - left, bottom - top);
     }
 
-    UiBlurRegion scaleTo(int fullWidth, int fullHeight, int targetWidth, int targetHeight) {
+    public UiBlurRegion scaleTo(int fullWidth, int fullHeight, int targetWidth, int targetHeight) {
         int srcW = Math.max(1, fullWidth);
         int srcH = Math.max(1, fullHeight);
         int dstW = Math.max(1, targetWidth);

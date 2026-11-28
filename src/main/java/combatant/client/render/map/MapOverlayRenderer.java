@@ -8,7 +8,10 @@
 package combatant.client.render.map;
 
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.primitive.UiPathMeshComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ClipFunction;
 
@@ -26,9 +29,9 @@ public final class MapOverlayRenderer {
                 drawEllipse(ellipse);
             }
             for (MapOverlayDrawList.Circle circle : drawList.circles()) {
-                Renderer2D.COLOR.circle(circle.centerX(), circle.centerY(), circle.radius(), circle.fillArgb());
+                CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circle(circle.centerX(), circle.centerY(), circle.radius(), circle.fillArgb()));
                 if (((circle.strokeArgb() >>> 24) & 0xFF) != 0) {
-                    Renderer2D.COLOR.circleStroke(circle.centerX(), circle.centerY(), circle.radius(), 1.0, circle.strokeArgb());
+                    CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circleStroke(circle.centerX(), circle.centerY(), circle.radius(), 1.0, circle.strokeArgb()));
                 }
             }
             for (MapOverlayDrawList.Player player : drawList.players()) {
@@ -36,7 +39,7 @@ public final class MapOverlayRenderer {
                         player.accentArgb(), player.sourceGlyph(), player.sizePixels(), player.alpha());
             }
             if (!drawList.players().isEmpty()) {
-                Renderer2D.flushBatch();
+                UiRenderDispatcher.flushBatch();
                 for (MapOverlayDrawList.Player player : drawList.players()) {
                     MapPlayerMarkerRenderer.drawLabel((float) player.x(), (float) player.y(), player.playerUuid(), player.playerName(),
                             player.accentArgb(), player.sizePixels(), player.alpha());
@@ -71,12 +74,6 @@ public final class MapOverlayRenderer {
         );
     }
 
-    /**
-     * Map overlays render under an analytic ClipFunction snapshot. UiBatchType.LINES intentionally
-     * has no analytic-clip pipeline, so using Renderer2D.COLOR.line() here is invalid and crashes
-     * UiPassCompiler. Emit the stroke as a thin SHAPE quad instead; SHAPE has an analytic-clip
-     * variant and therefore obeys the same map viewport clip as the other overlay primitives.
-     */
     private static void drawClippableSegment(double x1, double y1,
                                               double x2, double y2,
                                               double thickness, int argb) {
@@ -101,12 +98,12 @@ public final class MapOverlayRenderer {
         double bx = x2 + ex;
         double by = y2 + ey;
 
-        Renderer2D.COLOR.polygon(new double[]{
+        CombatantRenderSystem.ui().drawContext().submit(UiPathMeshComponent.polygon(new double[]{
                 ax + nx, ay + ny,
                 ax - nx, ay - ny,
                 bx - nx, by - ny,
                 bx + nx, by + ny
-        }, 4, argb);
+        }, 4, argb));
     }
 
     private static void drawEllipse(MapOverlayDrawList.Ellipse ellipse) {
@@ -123,7 +120,7 @@ public final class MapOverlayRenderer {
             points[i * 2 + 1] = ellipse.centerY() + lx * sinR + ly * cosR;
         }
         if (((ellipse.fillArgb() >>> 24) & 0xFF) != 0) {
-            Renderer2D.COLOR.polygon(points, ELLIPSE_SEGMENTS, ellipse.fillArgb());
+            CombatantRenderSystem.ui().drawContext().submit(UiPathMeshComponent.polygon(points, ELLIPSE_SEGMENTS, ellipse.fillArgb()));
         }
         if (((ellipse.strokeArgb() >>> 24) & 0xFF) != 0) {
             for (int i = 0; i < ELLIPSE_SEGMENTS; i++) {

@@ -12,8 +12,7 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.PrecisionNumberValue;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
 import java.text.DecimalFormat;
 import java.util.List;
 

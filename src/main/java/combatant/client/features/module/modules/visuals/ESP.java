@@ -7,23 +7,62 @@
 
 package combatant.client.features.module.modules.visuals;
 
-
-import combatant.client.util.text.FastFormat;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.blaze3d.vertex.PoseStack;
+import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
+import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.HudRenderSpace;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
+import combatant.client.features.module.modules.combat.Hitbox;
+import combatant.client.features.playermodel.PlayerModelGpuRenderer;
+import combatant.client.features.relations.CategoryService;
+import combatant.client.features.relations.CategoryType;
+import combatant.client.mixins.accessors.EntityRenderManagerAccessor;
+import combatant.client.mixins.accessors.EntityRendererAccessor;
+import combatant.client.mixins.accessors.LevelRendererAccessor;
+import combatant.client.render.ShaderEspRenderContext;
+import combatant.client.render.compat.EntityCullingCompat;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.animation.AnimatedRenderColors;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.pipeline.postprocess.ShaderEspPipelines;
+import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
+import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
+import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.impl.SeparableMaskBlurComputeBackend;
+import combatant.client.render.engine.renderer.FullScreenRenderer;
+import combatant.client.render.engine.renderer.GlowSurfaces;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.rhi.CombatantRhi;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.uniform.impl.ShaderEspBlurUniforms;
+import combatant.client.render.engine.uniform.impl.ShaderEspGradientUniforms;
+import combatant.client.render.engine.uniform.impl.ShaderEspSmokeUniforms;
+import combatant.client.render.helpers.MatteHudStyle;
+import combatant.client.render.helpers.ScreenSpaceOverlay2D;
+import combatant.client.render.iris.IrisCombatantFrameHooks;
+import combatant.client.util.player.PlayerHealthResolver;
+import combatant.client.util.text.FastFormat;
+import java.util.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
@@ -43,44 +82,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
-import combatant.client.features.module.modules.combat.Hitbox;
-import combatant.client.features.relations.CategoryService;
-import combatant.client.features.relations.CategoryType;
-import combatant.client.mixins.accessors.EntityRenderManagerAccessor;
-import combatant.client.mixins.accessors.EntityRendererAccessor;
-import combatant.client.features.playermodel.PlayerModelGpuRenderer;
-import combatant.client.mixins.accessors.LevelRendererAccessor;
-import combatant.client.render.ShaderEspRenderContext;
-import combatant.client.render.compat.EntityCullingCompat;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.core.CombatantWorldMatrices;
-import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.pipeline.EffectRenderPipelines;
-import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
-import combatant.client.render.engine.postprocess.PostProcessPass;
-import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
-import combatant.client.render.engine.postprocess.SeparableMaskBlurComputeBackend;
-import combatant.client.render.engine.rhi.CombatantRhi;
-import combatant.client.render.engine.renderer.FullScreenRenderer;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.renderer.GlowSurfaces;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.engine.uniform.impl.ShaderEspBlurUniforms;
-import combatant.client.render.engine.uniform.impl.ShaderEspGradientUniforms;
-import combatant.client.render.engine.uniform.impl.ShaderEspSmokeUniforms;
-import combatant.client.render.iris.IrisCombatantFrameHooks;
-import combatant.client.render.helpers.MatteHudStyle;
-import combatant.client.render.helpers.ScreenSpaceOverlay2D;
-import combatant.client.util.player.PlayerHealthResolver;
-
-import java.util.*;
 
 @ModuleInfo(id = "esp", displayName = "ESP", aliases = {"wallhack", "wh", "outline"}, category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.esp.description")
@@ -498,7 +499,7 @@ public class ESP extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(Renderer2D renderer, TextRenderer textRenderer, float tickDelta) {
+    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         Vec3 camPos = mc.gameRenderer.mainCamera().position();
@@ -812,7 +813,7 @@ public class ESP extends Module {
         ShaderEspBlurUniforms.update(width, height, Math.min(radius, 63.0f), 1.0f, 0.0f);
         FullScreenRenderer.begin("Combatant Fullscreen Pass")
                 .attachment(shaderBlurBuffer.getColorTextureView())
-                .pipeline(EffectRenderPipelines.SHADER_ESP_SHADOW)
+                .pipeline(ShaderEspPipelines.SHADER_ESP_SHADOW)
                 .uniform("ShaderEspBlur", ShaderEspBlurUniforms.get())
                 .sampler("u_Texture", inputView, getShaderEspSampler())
                 .sampler("u_Mask", inputView, getShaderEspSampler())
@@ -822,7 +823,7 @@ public class ESP extends Module {
         ShaderEspBlurUniforms.update(width, height, Math.min(radius, 63.0f), 0.0f, 1.0f);
         FullScreenRenderer.begin("Combatant Fullscreen Pass")
                 .attachment(output.getColorTextureView())
-                .pipeline(EffectRenderPipelines.SHADER_ESP_SHADOW)
+                .pipeline(ShaderEspPipelines.SHADER_ESP_SHADOW)
                 .uniform("ShaderEspBlur", ShaderEspBlurUniforms.get())
                 .sampler("u_Texture", shaderBlurBuffer.getColorTextureView(), getShaderEspSampler())
                 .sampler("u_Mask", inputView, getShaderEspSampler())
@@ -852,7 +853,7 @@ public class ESP extends Module {
         );
         FullScreenRenderer.begin("Combatant Fullscreen Pass")
                 .attachment(dst)
-                .pipeline(EffectRenderPipelines.SHADER_ESP_GRADIENT)
+                .pipeline(ShaderEspPipelines.SHADER_ESP_GRADIENT)
                 .uniform("ShaderEspGradient", ShaderEspGradientUniforms.get())
                 .sampler("u_Texture", input, getShaderEspSampler())
                 .end();
@@ -882,7 +883,7 @@ public class ESP extends Module {
         );
         FullScreenRenderer.begin("Combatant Fullscreen Pass")
                 .attachment(dst)
-                .pipeline(EffectRenderPipelines.SHADER_ESP_SMOKE)
+                .pipeline(ShaderEspPipelines.SHADER_ESP_SMOKE)
                 .uniform("ShaderEspSmoke", ShaderEspSmokeUniforms.get())
                 .sampler("u_Texture", input.getColorTextureView(), getShaderEspSampler())
                 .end();
@@ -978,7 +979,6 @@ public class ESP extends Module {
         Matrix4f prevMeshProjection = MeshRenderer.projection();
         Matrix4f prevWorldProjection = new Matrix4f(RenderState.worldProjection);
         boolean prevRendering3D = RenderState.rendering3D;
-
 
         if (shaderEspProjection == null) {
             shaderEspProjection = new ProjectionMatrixBuffer("combatant-shader-esp-projection");
@@ -1115,7 +1115,7 @@ public class ESP extends Module {
         return shaderEspRenderDispatcher;
     }
 
-    private void renderSearchEntityOverlay(Renderer2D renderer, TextRenderer fallbackTextRenderer, float tickDelta, Vec3 camPos) {
+    private void renderSearchEntityOverlay(UiDrawContext renderer, TextRenderer fallbackTextRenderer, float tickDelta, Vec3 camPos) {
         List<RenderEntry> entries = collectSearchEntityEntries(camPos);
         if (entries.isEmpty()) return;
 
@@ -1150,7 +1150,7 @@ public class ESP extends Module {
         }
     }
 
-    private void renderSearchEntityLabelPass(Renderer2D renderer,
+    private void renderSearchEntityLabelPass(UiDrawContext renderer,
                                              TextRenderer labelRenderer,
                                              SearchLabelEntry entry) {
         ScreenSpaceOverlay2D.ScreenRect rect = entry.rect();
@@ -1173,7 +1173,7 @@ public class ESP extends Module {
                 labelRenderer.end();
             }
         }
-        Renderer2D.flushBatch(Renderer2D.FlushReason.EXPLICIT);
+        UiRenderDispatcher.flushBatch(UiFlushReason.EXPLICIT);
     }
 
     private ScreenSpaceOverlay2D.LabelEntry createSearchEntityLabel(TextRenderer labelRenderer, Entity entity,
@@ -1198,7 +1198,7 @@ public class ESP extends Module {
         return ScreenSpaceOverlay2D.createCenteredLabel(labelRenderer, name, baseColor, rect);
     }
 
-    private void draw2DESP(Renderer2D renderer, Entity entity, float tickDelta, int baseColor, double distSq) {
+    private void draw2DESP(UiDrawContext renderer, Entity entity, float tickDelta, int baseColor, double distSq) {
         AABB box = resolveWorldBox(entity, tickDelta, false);
         ScreenBox screen = project(box, tickDelta);
         if (screen == null) return;
@@ -1230,7 +1230,7 @@ public class ESP extends Module {
         return r == null ? null : new ScreenBox(r.minX(), r.minY(), r.maxX(), r.maxY());
     }
 
-    private void drawBoxESP(Renderer2D renderer, double minX, double minY, double maxX, double maxY, int baseColor) {
+    private void drawBoxESP(UiDrawContext renderer, double minX, double minY, double maxX, double maxY, int baseColor) {
         ColorResolver gradient;
         if (usesCustomFrameColors()) {
             gradient = new AnimatedFrameGradient(COLOR_ALPHA);
@@ -1284,7 +1284,7 @@ public class ESP extends Module {
         return distSq <= maxDist * maxDist;
     }
 
-    private void drawHealthBar(Renderer2D renderer, double x1, double y1, double x2, double y2, Entity entity) {
+    private void drawHealthBar(UiDrawContext renderer, double x1, double y1, double x2, double y2, Entity entity) {
         if (!(entity instanceof LivingEntity living)) return;
         double height = y2 - y1;
         if (height <= 0.0) return;
@@ -1300,7 +1300,7 @@ public class ESP extends Module {
         double barX = x1 - HEALTH_BAR_GAP - HEALTH_BAR_WIDTH;
         double barY = y1;
 
-        renderer.quad(barX, barY, HEALTH_BAR_WIDTH, height, 0xFF000000);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(barX, barY, HEALTH_BAR_WIDTH, height, 0xFF000000));
 
         double inset = Math.min(HEALTH_BAR_INSET, Math.min(HEALTH_BAR_WIDTH * 0.45, height * 0.1));
         double innerX = barX + inset;
@@ -1315,16 +1315,16 @@ public class ESP extends Module {
             float topT = clamp01((float) (fillH / Math.max(0.0001, innerH)));
             int topRgb = mixRgb(0xFF0000, 0x00FF00, topT);
             int bottomRgb = 0xFF0000;
-            renderer.quad(
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                     innerX, fillY, innerW, fillH,
                     withAlpha(topRgb, HEALTH_ALPHA),
                     withAlpha(topRgb, HEALTH_ALPHA),
                     withAlpha(bottomRgb, HEALTH_ALPHA),
                     withAlpha(bottomRgb, HEALTH_ALPHA)
-            );
+            ));
         } else {
             int rgb = healthRgb(ratio);
-            renderer.quad(innerX, fillY, innerW, fillH, withAlpha(rgb, HEALTH_ALPHA));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(innerX, fillY, innerW, fillH, withAlpha(rgb, HEALTH_ALPHA)));
         }
 
         if (absorptionRatio > 0f) {
@@ -1332,12 +1332,12 @@ public class ESP extends Module {
             double absorbH = innerH * Math.min(absorptionRatio, totalRatio);
             if (absorbH > 0.0) {
                 double absorbY = innerY + (innerH - absorbH);
-                renderer.quad(innerX, absorbY, innerW, absorbH, withAlpha(ABSORB_RGB, HEALTH_ALPHA));
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(innerX, absorbY, innerW, absorbH, withAlpha(ABSORB_RGB, HEALTH_ALPHA)));
             }
         }
     }
 
-    private void drawOutline(Renderer2D renderer, double x1, double y1, double x2, double y2,
+    private void drawOutline(UiDrawContext renderer, double x1, double y1, double x2, double y2,
                              double thickness, ColorResolver colors) {
         double width = x2 - x1;
         double height = y2 - y1;
@@ -1354,7 +1354,7 @@ public class ESP extends Module {
         drawGradientQuad(renderer, x2 - thickness, y1, x2, y2, x1, y1, x2, y2, colors);
     }
 
-    private void drawOutlineCorners(Renderer2D renderer, double x1, double y1, double x2, double y2,
+    private void drawOutlineCorners(UiDrawContext renderer, double x1, double y1, double x2, double y2,
                                     double thickness, ColorResolver colors) {
         double width = x2 - x1;
         double height = y2 - y1;
@@ -1378,14 +1378,14 @@ public class ESP extends Module {
         drawCornerSegment(renderer, x2 - thickness, y2 - segY, x2, y2, x1, y1, x2, y2, colors);
     }
 
-    private void drawCornerSegment(Renderer2D renderer,
+    private void drawCornerSegment(UiDrawContext renderer,
                                    double sx1, double sy1, double sx2, double sy2,
                                    double boxX1, double boxY1, double boxX2, double boxY2,
                                    ColorResolver colors) {
         drawGradientQuad(renderer, sx1, sy1, sx2, sy2, boxX1, boxY1, boxX2, boxY2, colors);
     }
 
-    private void drawGradientQuad(Renderer2D renderer,
+    private void drawGradientQuad(UiDrawContext renderer,
                                   double sx1, double sy1, double sx2, double sy2,
                                   double boxX1, double boxY1, double boxX2, double boxY2,
                                   ColorResolver colors) {
@@ -1420,17 +1420,17 @@ public class ESP extends Module {
                 boxX1, boxY1, boxX2, boxY2, colors);
     }
 
-    private static void drawGradientQuadSingle(Renderer2D renderer,
+    private static void drawGradientQuadSingle(UiDrawContext renderer,
                                                double sx1, double sy1, double sx2, double sy2,
                                                double boxX1, double boxY1, double boxX2, double boxY2,
                                                ColorResolver colors) {
-        renderer.quad(
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                 sx1, sy1, sx2 - sx1, sy2 - sy1,
                 colors.colorAt(sx1, sy1, boxX1, boxY1, boxX2, boxY2),
                 colors.colorAt(sx2, sy1, boxX1, boxY1, boxX2, boxY2),
                 colors.colorAt(sx2, sy2, boxX1, boxY1, boxX2, boxY2),
                 colors.colorAt(sx1, sy2, boxX1, boxY1, boxX2, boxY2)
-        );
+        ));
     }
 
     /** The same phase across position interpolation, walking, teleports and changing AABB sizes. */

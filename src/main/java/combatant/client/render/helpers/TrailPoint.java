@@ -9,7 +9,7 @@ package combatant.client.render.helpers;
 
 import net.minecraft.world.phys.Vec3;
 
-/** Fixed history sample for Trails. The world position never moves after capture. */
+/** Fixed history sample for Trails.*/
 public final class TrailPoint {
     private final Vec3 position;
     private final int color;

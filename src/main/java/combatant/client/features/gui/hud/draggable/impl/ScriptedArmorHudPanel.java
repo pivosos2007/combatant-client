@@ -7,25 +7,24 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.util.resources.asset.UiScriptAsset;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiDynamicPatchBuffer;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.util.resources.asset.UiScriptAsset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
 
 @UiScriptAsset("combatant:modules/hud/draggable/armor")
 final class ScriptedArmorHudPanel {
@@ -39,7 +38,7 @@ final class ScriptedArmorHudPanel {
 
     private static final String[] ITEM_KEYS = {"armor:item:0", "armor:item:1", "armor:item:2", "armor:item:3"};
 
-    boolean render(Renderer2D renderer,
+    boolean render(UiDrawContext renderer,
                    TextRenderer textRenderer,
                    GuiGraphicsExtractor ctx,
                    float tickDelta,

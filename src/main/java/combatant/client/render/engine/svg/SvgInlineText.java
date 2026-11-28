@@ -8,7 +8,8 @@
 package combatant.client.render.engine.svg;
 
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.text.TextRenderer;
 
 public enum SvgInlineText {
@@ -64,17 +65,17 @@ public enum SvgInlineText {
         return cursor;
     }
 
-    public static double render(Renderer2D renderer,
+    public static double render(UiDrawContext context,
                                 TextRenderer textRenderer,
                                 String text,
                                 double x,
                                 double y,
                                 RenderColor color,
                                 boolean shadow) {
-        return render(renderer, textRenderer, text, x, y, color, shadow, SvgRenderOptions.fromFile(), 0.92, 0.0);
+        return render(context, textRenderer, text, x, y, color, shadow, SvgRenderOptions.fromFile(), 0.92, 0.0);
     }
 
-    public static double render(Renderer2D renderer,
+    public static double render(UiDrawContext context,
                                 TextRenderer textRenderer,
                                 String text,
                                 double x,
@@ -84,7 +85,7 @@ public enum SvgInlineText {
                                 SvgRenderOptions svgOptions,
                                 double iconScale,
                                 double iconYOffsetPx) {
-        if (renderer == null || textRenderer == null || text == null || text.isEmpty()) return 0.0;
+        if (context == null || textRenderer == null || text == null || text.isEmpty()) return 0.0;
 
         RenderColor c = color != null ? color : new RenderColor(0xFFFFFFFF);
         SvgRenderOptions baseOptions = svgOptions != null ? svgOptions : SvgRenderOptions.fromFile();
@@ -125,7 +126,7 @@ public enum SvgInlineText {
                 String raw = text.substring(open, close + CLOSE.length());
                 cursor += textRenderer.render(raw, cursor, y, c, shadow);
             } else {
-                renderer.svg(name, cursor, iconY, iconSize, iconSize, drawOptions);
+                context.submit(UiSvgComponent.of(name, cursor, iconY, iconSize, iconSize, drawOptions));
                 cursor += iconSize;
             }
 

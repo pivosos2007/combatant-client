@@ -6,7 +6,7 @@
  */
 
 package combatant.client.render.engine.renderer.ui.draw;
-
+import combatant.client.render.engine.ui.geometry.UiRect;
 import org.jetbrains.annotations.Nullable;
 
 /**

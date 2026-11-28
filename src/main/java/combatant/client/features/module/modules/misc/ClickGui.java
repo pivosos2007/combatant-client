@@ -16,7 +16,7 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.gui.hud.HudGlassSettings;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
 import combatant.client.features.gui.clickgui.settings.SettingsImplementations;
 import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
 import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
@@ -30,7 +30,6 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.util.screen.ClientScreen;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
 import net.minecraft.client.Minecraft;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;

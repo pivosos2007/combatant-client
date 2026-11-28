@@ -8,7 +8,6 @@
 package combatant.client.events.impl;
 
 import combatant.client.events.Event;
-import lombok.Getter;
 
 /** Slime-block step before vanilla processing; cancellation suppresses the step effect. */
 public final class SlimeStepEvent extends Event {

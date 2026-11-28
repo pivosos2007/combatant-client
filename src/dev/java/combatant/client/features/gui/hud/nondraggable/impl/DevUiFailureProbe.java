@@ -11,7 +11,7 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementInfo;
 import combatant.client.features.gui.hud.HudRenderSpace;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -37,7 +37,7 @@ public final class DevUiFailureProbe extends AbstractHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,

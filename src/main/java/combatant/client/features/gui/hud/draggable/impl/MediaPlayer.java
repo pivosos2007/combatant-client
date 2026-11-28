@@ -7,40 +7,42 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-
-import combatant.client.util.text.FastFormat;
-import combatant.client.render.engine.text.TextSizing;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.config.SettingDef;
 import combatant.client.config.values.*;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
+import combatant.client.features.gui.hud.HudElementRegister;
+import combatant.client.features.gui.hud.HudGlassSettings;
+import combatant.client.features.gui.hud.HudGlobalConfig;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.hud.draggable.DraggableHudElement;
+import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.math.HudScale;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRoundedTextureComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiMaterialInteractionState;
+import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.FontInfo;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.TextSizing;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
+import combatant.client.util.media.MediaInfo;
+import combatant.client.util.media.MediaSessionService;
+import combatant.client.util.media.RepeatMode;
 import combatant.client.util.screen.ClientScreen;
+import combatant.client.util.text.FastFormat;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
-import combatant.client.config.SettingDef;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.HudGlobalConfig;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.hud.HudGlassSettings;
-import combatant.client.features.gui.hud.draggable.DraggableHudElement;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassVisual;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiMaterialInteractionState;
-import combatant.client.render.engine.svg.SvgRenderOptions;
-import combatant.client.render.engine.text.FontInfo;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.util.media.MediaInfo;
-import combatant.client.util.media.MediaSessionService;
-import combatant.client.util.media.RepeatMode;
-
-import java.util.List;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -50,7 +52,6 @@ public final class MediaPlayer extends DraggableHudElement {
     {
         defaultLayout(12.0f, 82.30222f);
     }
-
 
     private static final float BASE_PADDING = 6f;
     private static final float BASE_GAP = 6f;
@@ -354,7 +355,7 @@ public final class MediaPlayer extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -503,8 +504,8 @@ public final class MediaPlayer extends DraggableHudElement {
             int bottom = HudRenderUtil.scaleAlpha(
                     HudRenderUtil.gradientSurface(bottomBase, themeGradient.end(), strength), scale
             );
-            renderer.roundedRectGradient(drawX, drawY, boxW * scale, boxH * scale, radius * scale, 1.0f,
-                    top, bottom, themeGradient.angleDeg());
+            renderer.submit(UiBoxComponent.roundedRectGradient(drawX, drawY, boxW * scale, boxH * scale, radius * scale, 1.0f,
+                    top, bottom, themeGradient.angleDeg()));
         } else if (!glassEnabled && accentPanel) {
             int top = HudRenderUtil.scaleAlpha(
                     HudRenderUtil.accentSurface(HudRenderUtil.setAlpha(theme().windowBg(), bgAlpha), 0.18f * themeBlend), scale
@@ -515,7 +516,7 @@ public final class MediaPlayer extends DraggableHudElement {
                             0.30f * themeBlend
                     ), scale
             );
-            renderer.roundedRectGradient(drawX, drawY, boxW * scale, boxH * scale, radius * scale, 1.0f, top, bottom, 90.0f);
+            renderer.submit(UiBoxComponent.roundedRectGradient(drawX, drawY, boxW * scale, boxH * scale, radius * scale, 1.0f, top, bottom, 90.0f));
         } else if (!glassEnabled) {
             HudRenderUtil.drawHudBackground(renderer, drawX, drawY, boxW * scale, boxH * scale, radius * scale, 1.0f, bgScaled, useGradient);
         }
@@ -569,13 +570,13 @@ public final class MediaPlayer extends DraggableHudElement {
 
         Identifier artworkTexture = snapshot.artworkTexture();
         if (artworkTexture != null) {
-            Renderer2D.TEXTURE.roundedTexRect(drawArtX, drawArtY, drawArtSize, drawArtSize, artRadius,
-                    1.0f, HudRenderUtil.scaleAlpha(0xFFFFFFFF, scale), artworkTexture);
+            CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(drawArtX, drawArtY, drawArtSize, drawArtSize, artRadius,
+                    1.0f, HudRenderUtil.scaleAlpha(0xFFFFFFFF, scale), artworkTexture));
         } else {
-            renderer.roundedRect(drawArtX, drawArtY, drawArtSize, drawArtSize, artRadius,
-                    1.0f, HudRenderUtil.scaleAlpha(0x44111111, scale));
-            renderer.roundedRectStroke(drawArtX, drawArtY, drawArtSize, drawArtSize, artRadius,
-                    1.0f, 0.9f * baseScale * scale, HudRenderUtil.scaleAlpha(uiAccentSoft, scale * 0.9f));
+            renderer.submit(UiBoxComponent.roundedRect(drawArtX, drawArtY, drawArtSize, drawArtSize, artRadius,
+                    1.0f, HudRenderUtil.scaleAlpha(0x44111111, scale)));
+            renderer.submit(UiBoxComponent.roundedRectStroke(drawArtX, drawArtY, drawArtSize, drawArtSize, artRadius,
+                    1.0f, 0.9f * baseScale * scale, HudRenderUtil.scaleAlpha(uiAccentSoft, scale * 0.9f)));
         }
 
         float titleRenderX = drawX + textX * scale;
@@ -652,15 +653,15 @@ public final class MediaPlayer extends DraggableHudElement {
         float barRadius = Math.max(1f, drawBarH * 0.5f);
         int barBg = HudRenderUtil.scaleAlpha(0x55000000, scale);
         int barFill = HudRenderUtil.scaleAlpha(uiAccent, scale);
-        renderer.roundedRect(barX, drawBarY, barW, drawBarH, barRadius, 1.0f, barBg);
-        renderer.roundedRect(barX, drawBarY, barW * progress, drawBarH, barRadius, 1.0f, barFill);
+        renderer.submit(UiBoxComponent.roundedRect(barX, drawBarY, barW, drawBarH, barRadius, 1.0f, barBg));
+        renderer.submit(UiBoxComponent.roundedRect(barX, drawBarY, barW * progress, drawBarH, barRadius, 1.0f, barFill));
 
         if (snapshot.supportsSeek() && progressFocus > 0.015f && barW > 0f) {
             float thumbSize = Math.max(5.2f * baseScale * scale, drawBarH + 2.0f * baseScale * scale);
             float thumbRadius = thumbSize * 0.5f;
             float thumbX = barX + barW * progress;
             float thumbY = drawBarY + drawBarH * 0.5f;
-            renderer.roundedRect(
+            renderer.submit(UiBoxComponent.roundedRect(
                     thumbX - thumbRadius,
                     thumbY - thumbRadius,
                     thumbSize,
@@ -668,7 +669,7 @@ public final class MediaPlayer extends DraggableHudElement {
                     thumbRadius,
                     1.0f,
                     HudRenderUtil.scaleAlpha(uiAccent, scale * progressFocus)
-            );
+            ));
         }
 
         float timeX = drawX + textX * scale;
@@ -736,7 +737,7 @@ public final class MediaPlayer extends DraggableHudElement {
         }
     }
 
-    private void drawControl(Renderer2D renderer,
+    private void drawControl(UiDrawContext renderer,
                              TextRenderer iconRenderer,
                              String icon,
                              float x,
@@ -756,7 +757,7 @@ public final class MediaPlayer extends DraggableHudElement {
                 drawHoverLens(x, y, size, hoverEase, alpha, lensFluid);
             } else {
                 int bg = HudRenderUtil.scaleAlpha(uiAccentSoft, hoverEase * 0.45f * alpha);
-                renderer.roundedRect(x, y, size, size, radius, 1.0f, bg);
+                renderer.submit(UiBoxComponent.roundedRect(x, y, size, size, radius, 1.0f, bg));
             }
         }
 
@@ -769,7 +770,7 @@ public final class MediaPlayer extends DraggableHudElement {
         iconRenderer.end();
     }
 
-    private void drawRepeatControl(Renderer2D renderer,
+    private void drawRepeatControl(UiDrawContext renderer,
                                    MediaSessionService.Snapshot snapshot,
                                    float x,
                                    float y,
@@ -786,7 +787,7 @@ public final class MediaPlayer extends DraggableHudElement {
                 drawHoverLens(x, y, size, hoverEase, alpha, lensFluid);
             } else {
                 int bg = HudRenderUtil.scaleAlpha(uiAccentSoft, hoverEase * 0.45f * alpha);
-                renderer.roundedRect(x, y, size, size, radius, 1.0f, bg);
+                renderer.submit(UiBoxComponent.roundedRect(x, y, size, size, radius, 1.0f, bg));
             }
         }
 
@@ -795,7 +796,7 @@ public final class MediaPlayer extends DraggableHudElement {
         float iconSize = size * 0.78f;
         float ix = x + (size - iconSize) * 0.5f;
         float iy = y + (size - iconSize) * 0.5f;
-        renderer.svg(icon, ix, iy, iconSize, iconSize, SvgRenderOptions.overrideColor(color));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, ix, iy, iconSize, iconSize, SvgRenderOptions.overrideColor(color)));
     }
 
     private void drawHoverLens(float x, float y, float size, float hover, float alpha,
@@ -982,17 +983,17 @@ public final class MediaPlayer extends DraggableHudElement {
         if (isGradientPanelStyle()) {
             float strength = (themeGradientStrength.get() / 100.0f) * (themeMix.get() / 100.0f);
             HudRenderUtil.ThemeGradient panelGradient = HudRenderUtil.themePanelGradient(Math.round(34.0f * strength * anim));
-            Renderer2D.COLOR.roundedRectGradient(
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradient(
                     x, y, w, h, radius, 1.0f,
                     panelGradient.start(), panelGradient.end(), panelGradient.angleDeg()
-            );
+            ));
         } else if (syncTheme.get() && HudRenderUtil.PANEL_STYLE_ACCENT.equals(panelStyle.get())) {
             HudRenderUtil.ThemeGradient accentGradient = HudRenderUtil.themeAccentGradient(
                     Math.round(24.0f * (themeMix.get() / 100.0f) * anim));
-            Renderer2D.COLOR.roundedRectGradient(
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradient(
                     x, y, w, h, radius, 1.0f,
                     accentGradient.start(), accentGradient.end(), accentGradient.angleDeg()
-            );
+            ));
         }
     }
 

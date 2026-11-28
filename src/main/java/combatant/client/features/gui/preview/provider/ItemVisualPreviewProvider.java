@@ -14,14 +14,13 @@ import combatant.client.features.gui.preview.VisualPreviewInteractionProfile;
 import combatant.client.features.gui.preview.VisualPreviewProvider;
 import combatant.client.features.gui.preview.VisualPreviewSceneContext;
 import combatant.client.features.gui.preview.render.VisualPreviewItemRenderer;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
 import combatant.client.render.engine.text.TextRenderer;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.item.ItemStack;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.ItemStack;
 
 public final class ItemVisualPreviewProvider implements VisualPreviewProvider {
     private final ItemStack stack;
@@ -62,7 +61,7 @@ public final class ItemVisualPreviewProvider implements VisualPreviewProvider {
     }
 
     @Override
-    public void renderOverlay(VisualPreviewSceneContext context, Renderer2D renderer) {
+    public void renderOverlay(VisualPreviewSceneContext context, UiDrawContext renderer) {
         if (stack.isEmpty()) return;
         ChatHoverUtil.HoverTip tip = ChatHoverUtil.buildItemTip(stack, context.minecraft(), false);
         if (tip == null || tip.lines().isEmpty()) return;

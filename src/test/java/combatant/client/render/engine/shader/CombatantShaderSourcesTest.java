@@ -9,16 +9,15 @@ package combatant.client.render.engine.shader;
 
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 final class CombatantShaderSourcesTest {
     @Test
     void analyticClipVariantIsAReversibleSingleAxisKey() {
-        Identifier base = Identifier.fromNamespaceAndPath("combatant", "shaders/ui_shape_batch.frag");
+        Identifier base = Identifier.fromNamespaceAndPath("combatant", "shaders/ui/geometry/ui_shape_batch.frag");
         Identifier variant = CombatantShaderSources.analyticClipVariantId(base);
 
-        assertEquals("shaders/ui_shape_batch__analytic_clip.frag", variant.getPath());
+        assertEquals("shaders/ui/geometry/ui_shape_batch__analytic_clip.frag", variant.getPath());
         assertTrue(CombatantShaderSources.isAnalyticClipVariant(variant));
         assertEquals(base, CombatantShaderSources.analyticClipBaseId(variant));
     }
@@ -35,11 +34,11 @@ final class CombatantShaderSourcesTest {
 
     @Test
     void underlayAndAnalyticClipAxesComposeAndRemainReversible() {
-        Identifier base = Identifier.fromNamespaceAndPath("combatant", "shaders/ui_liquid_glass_batch.frag");
+        Identifier base = Identifier.fromNamespaceAndPath("combatant", "shaders/ui/glass/ui_liquid_glass_batch.frag");
         Identifier combined = CombatantShaderSources.uiUnderlayVariantId(
                 CombatantShaderSources.analyticClipVariantId(base));
 
-        assertEquals("shaders/ui_liquid_glass_batch__analytic_clip__ui_underlay.frag", combined.getPath());
+        assertEquals("shaders/ui/glass/ui_liquid_glass_batch__analytic_clip__ui_underlay.frag", combined.getPath());
         assertTrue(CombatantShaderSources.isAnalyticClipVariant(combined));
         assertTrue(CombatantShaderSources.isUiUnderlayVariant(combined));
         assertEquals(base, CombatantShaderSources.uiUnderlayBaseId(

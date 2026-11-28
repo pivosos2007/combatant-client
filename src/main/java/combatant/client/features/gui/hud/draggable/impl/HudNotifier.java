@@ -7,51 +7,52 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-
-import combatant.client.render.engine.text.TextSizing;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.features.theme.Theme;
 import com.mojang.blaze3d.platform.Window;
-import combatant.client.util.screen.ClientScreen;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.ChatScreen;
 import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
+import combatant.client.features.gui.hud.HudGlassSettings;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.hud.HudGlassSettings;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.theme.Themes;
 import combatant.client.features.module.HudPhase;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.ModuleStateListener;
+import combatant.client.features.theme.Theme;
+import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiIceMaterialSpec;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.TextSizing;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import combatant.client.runtime.RuntimeGate;
+import combatant.client.util.screen.ClientScreen;
 import combatant.client.util.sound.SoundAsset;
 import combatant.client.util.sound.SoundCatalog;
 import combatant.client.util.sound.SoundKey;
 import combatant.client.util.sound.SoundOptions;
-
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.ChatScreen;
 
 @HudElementRegister(order = 80)
 public final class HudNotifier extends DraggableHudElement implements ModuleStateListener {
@@ -144,14 +145,14 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
     }
 
     public static void renderEngine(HudPhase phase,
-                                    Renderer2D renderer,
+                                    UiDrawContext renderer,
                                     TextRenderer textRenderer,
                                     GuiGraphicsExtractor ctx,
                                     float tickDelta) {
         INSTANCE.renderEngineInternal(renderer, textRenderer);
     }
 
-    public static void renderPreview(Renderer2D renderer,
+    public static void renderPreview(UiDrawContext renderer,
                                      TextRenderer textRenderer,
                                      float x,
                                      float y,
@@ -407,7 +408,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -416,7 +417,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         renderEngineInternal(renderer, textRenderer);
     }
 
-    private void renderEngineInternal(Renderer2D renderer,
+    private void renderEngineInternal(UiDrawContext renderer,
                                       TextRenderer textRenderer) {
         if (RuntimeGate.isPanic()) return;
         if (mc == null || mc.level == null || mc.player == null) return;
@@ -592,7 +593,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         return new Toast(PREVIEW_KEY, PREVIEW_LINE, NotifyType.INFO, Math.max(0L, now), ToastVisual.MODULE_TOGGLE, null);
     }
 
-    private void renderPreviewInternal(Renderer2D renderer,
+    private void renderPreviewInternal(UiDrawContext renderer,
                                        TextRenderer textRenderer,
                                        float originX,
                                        float originY,
@@ -731,7 +732,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         }
     }
 
-    private void drawToastCard(Renderer2D renderer,
+    private void drawToastCard(UiDrawContext renderer,
                                Toast toast,
                                TextRenderer lineRenderer,
                                TextRenderer iconRenderer,
@@ -768,7 +769,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         if ("Ice".equals(surfaceMaterial.get())) {
             glassMaterial = glassMaterial.withIce(UiIceMaterialSpec.LIGHT);
         }
-        renderer.withLiquidGlassMaterial(glassMaterial,
+        renderer.backdrop().withLiquidGlassMaterial(glassMaterial,
                 () -> drawGlassPill(renderer, x, y, metrics.boxW, metrics.boxH,
                         sideTopR, sideTopR, sideBottomR, sideBottomR, glassTint, anim));
 
@@ -777,11 +778,11 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         int bgSolid = HudRenderUtil.glassBackground(anim);
         // Preserve the original asymmetric toast silhouette and translucent
         // background. A selected material only modifies that existing glass.
-        renderer.roundedRectCornersQuad(
+        renderer.submit(UiBoxComponent.roundedRectCornersQuad(
                 x, y, metrics.boxW, metrics.boxH,
                 sideTopR, sideTopR, sideBottomR, sideBottomR,
                 1.0f, bgSolid, bgSolid, bgSolid, bgSolid
-        );
+        ));
         HudMaterialChoice.drawGlassOverlay(renderer, surfaceMaterial.get(), x, y,
                 metrics.boxW, metrics.boxH,
                 sideTopR, sideTopR, sideBottomR, sideBottomR, bgSolid, bgSolid);
@@ -795,7 +796,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         float progressW = Math.max(0f, progressAreaW * clamp01(remaining));
         float progressTopR = 0f;
         float progressBottomR = 0.02f * baseScale;
-        renderer.roundedRectCornersQuad(
+        renderer.submit(UiBoxComponent.roundedRectCornersQuad(
                 progressX,
                 progressY,
                 progressAreaW,
@@ -809,9 +810,9 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
                 progressTrack,
                 progressTrack,
                 progressTrack
-        );
+        ));
         if (progressW > 0f) {
-            renderer.roundedRectCornersQuad(
+            renderer.submit(UiBoxComponent.roundedRectCornersQuad(
                     progressX,
                     progressY,
                     progressW,
@@ -825,7 +826,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
                     progress,
                     progress,
                     progress
-            );
+            ));
         }
 
         if (toast.visual == ToastVisual.MODULE_TOGGLE) {
@@ -849,7 +850,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         lineRenderer.end();
     }
 
-    private void drawPreviewModuleVisual(Renderer2D renderer,
+    private void drawPreviewModuleVisual(UiDrawContext renderer,
                                          Toast toast,
                                          float x,
                                          float y,
@@ -864,11 +865,11 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         float side = Math.min(w, h);
         float iconX = x + (w - side) * 0.5f;
         float iconY = y + (h - side) * 0.5f;
-        renderer.svg(PREVIEW_ICON, iconX, iconY, side, side,
-                SvgRenderOptions.fromFile().withAlpha(clamp01(anim)));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(PREVIEW_ICON, iconX, iconY, side, side,
+                SvgRenderOptions.fromFile().withAlpha(clamp01(anim))));
     }
 
-    private void drawModuleToggle(Renderer2D renderer,
+    private void drawModuleToggle(UiDrawContext renderer,
                                   Toast toast,
                                   float x,
                                   float y,
@@ -888,19 +889,19 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         float svgY = y + (h - w) * 0.5f;
         SvgRenderOptions options = SvgRenderOptions.overrideColor(tint);
         if (progress <= 0.001f) {
-            renderer.svg("toggle-left", x, svgY, w, w, options);
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("toggle-left", x, svgY, w, w, options));
             return;
         }
         if (progress >= 0.999f) {
-            renderer.svg("toggle-right", x, svgY, w, w, options);
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("toggle-right", x, svgY, w, w, options));
             return;
         }
 
-        renderer.svg("toggle-track", x, svgY, w, w, options);
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("toggle-track", x, svgY, w, w, options));
 
         float thumbTravel = w * (3f / 24f);
         float thumbX = x + AnimationUtility.lerp(-thumbTravel, thumbTravel, progress);
-        renderer.svg("toggle-thumb", thumbX, svgY, w, w, options);
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("toggle-thumb", thumbX, svgY, w, w, options));
     }
 
     private void drawGlassBlurBatch(List<ToastDraw> draws, float baseScale) {
@@ -908,7 +909,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         HudGlobalConfig hud = HudGlobalConfig.get();
         if (hud == null) return;
 
-        Renderer2D.COLOR.blurComposite(composite -> {
+        CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurComposite(composite -> {
             for (ToastDraw draw : draws) {
                 if (draw == null || draw.metrics == null || draw.anim <= 0.001f) continue;
                 float a = clamp01(draw.anim);
@@ -928,10 +929,10 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
                         0xFFFFFF
                 );
             }
-        });
+        }));
     }
 
-    private void drawGlassPill(Renderer2D renderer,
+    private void drawGlassPill(UiDrawContext renderer,
                                float x,
                                float y,
                                float w,

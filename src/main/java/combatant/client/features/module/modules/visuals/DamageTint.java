@@ -8,12 +8,6 @@
 package combatant.client.features.module.modules.visuals;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
-import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
-import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
-import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
-import net.minecraft.util.Mth;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -24,12 +18,18 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.modules.visuals.damage.DamageFeedbackState;
-import combatant.client.render.engine.pipeline.PostProcessRenderPipelines;
-import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.uniform.impl.DamageTintUniforms;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
+import net.minecraft.util.Mth;
 
 @ModuleInfo(id = "damagetint", displayName = "DamageTint", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.damagetint.description")
@@ -210,7 +210,7 @@ public class DamageTint extends Module implements PostProcessPass {
 
         FullScreenRenderer.begin("Combatant Damage Feedback")
                 .attachment(dst)
-                .pipeline(PostProcessRenderPipelines.DAMAGE_TINT)
+                .pipeline(ScreenEffectPipelines.DAMAGE_TINT)
                 .uniform("DamageTint", DamageTintUniforms.get())
                 .sampler("u_Texture", src, PostProcessManager.getSampler())
                 .end();

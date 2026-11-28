@@ -7,24 +7,26 @@
 
 package combatant.client.features.gui.mainmenu;
 
-import combatant.client.util.text.SingleLineTextInput;
-import combatant.client.input.minecraft.MinecraftInputAdapter;
-
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.features.theme.Theme;
 import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
+import combatant.client.input.minecraft.MinecraftInputAdapter;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.proxy.ProxyBackend;
 import combatant.client.util.proxy.ProxyEntry;
 import combatant.client.util.proxy.ProxyType;
 import combatant.client.util.screen.ClientScreen;
+import combatant.client.util.text.SingleLineTextInput;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -118,14 +120,14 @@ public final class CombatantProxyManagerScreen extends Screen {
         updateAnimations(fx, fy);
 
         ViewportContext.beginUnscaledLogical(context);
-        Renderer2D.COLOR.begin();
+        CombatantRenderSystem.ui().drawContext().beginLayer();
         try {
             MainMenuBackdrop.GridLayout backdropGrid = MainMenuBackdrop.layout(fixedWidth, fixedHeight);
             MainMenuBackdrop.render(fixedWidth, fixedHeight, 1f, fx, fy, backdropGrid, null);
             renderDimmer();
             renderPanel(fx, fy);
         } finally {
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
             ViewportContext.end(context);
         }
     }
@@ -209,12 +211,12 @@ public final class CombatantProxyManagerScreen extends Screen {
         float open = AnimationUtility.easeOutCubic(openAnim);
         PanelColors c = colors(open);
 
-        Renderer2D.COLOR.blurRect(b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 15f, 1.0f, 0.30f, 0xFFFFFF);
-        Renderer2D.COLOR.roundedRectSoftShadow(b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 12f * SCALE, 0.022f + open * 0.012f, c.shadow);
-        Renderer2D.COLOR.roundedRectGradientQuad(b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 1f, c.bgTopLeft, c.bgTopRight, c.bgBottomRight, c.bgBottomLeft);
-        Renderer2D.COLOR.roundedRectMaskedQuad(b.x, b.y, PANEL_W, 22f * SCALE, b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 1f,
-                c.headerTopLeft, c.headerTopRight, c.headerBottomRight, c.headerBottomLeft);
-        Renderer2D.COLOR.roundedRectStrokeGradient(b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 1f, 1f, HudRenderUtil.mixColor(c.stroke, 0xFFFFFFFF, 0.04f), c.stroke, 90f);
+        CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurRect(b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 15f, 1.0f, 0.30f, 0xFFFFFF));
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectSoftShadow(b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 12f * SCALE, 0.022f + open * 0.012f, c.shadow));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 1f, c.bgTopLeft, c.bgTopRight, c.bgBottomRight, c.bgBottomLeft));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectMaskedQuad(b.x, b.y, PANEL_W, 22f * SCALE, b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 1f,
+                c.headerTopLeft, c.headerTopRight, c.headerBottomRight, c.headerBottomLeft));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 1f, 1f, HudRenderUtil.mixColor(c.stroke, 0xFFFFFFFF, 0.04f), c.stroke, 90f));
 
         drawCentered(titleRenderer, tr("screen.combatant.proxy_manager.header"), b.x + PANEL_W * 0.5f, b.y + 7f * SCALE, TITLE_FONT, c.title);
 
@@ -249,12 +251,12 @@ public final class CombatantProxyManagerScreen extends Screen {
         int fillTop = HudRenderUtil.mixColor(withAlpha(c.surface, 188), withAlpha(c.surfaceHover, 208), hoverAnim * 0.45f + focusAnim * 0.16f);
         int fillBottom = HudRenderUtil.mixColor(withAlpha(c.surface, 176), withAlpha(c.shadow, 196), 0.18f);
         int stroke = focused ? HudRenderUtil.mixColor(c.strokeSoft, c.accentSoft, 0.55f) : HudRenderUtil.mixColor(c.stroke, c.strokeSoft, hoverAnim * 0.72f);
-        Renderer2D.COLOR.roundedRectGradientQuad(x, fy, w, FIELD_H, 3f * SCALE, 1f, fillTop, fillTop, fillBottom, fillBottom);
-        Renderer2D.COLOR.roundedRectStrokeGradient(x, fy, w, FIELD_H, 3f * SCALE, 1f, 0.5f, HudRenderUtil.mixColor(stroke, 0xFFFFFFFF, 0.04f), stroke, 90f);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(x, fy, w, FIELD_H, 3f * SCALE, 1f, fillTop, fillTop, fillBottom, fillBottom));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(x, fy, w, FIELD_H, 3f * SCALE, 1f, 0.5f, HudRenderUtil.mixColor(stroke, 0xFFFFFFFF, 0.04f), stroke, 90f));
         if (focusAnim > 0.01f) {
-            Renderer2D.COLOR.roundedRectGradientQuad(x + 1.2f * SCALE, fy + FIELD_H - 1.6f * SCALE, w - 2.4f * SCALE, 1.1f * SCALE, 0.6f * SCALE, 1f,
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(x + 1.2f * SCALE, fy + FIELD_H - 1.6f * SCALE, w - 2.4f * SCALE, 1.1f * SCALE, 0.6f * SCALE, 1f,
                     withAlpha(c.accentSoft, Math.round(48f * focusAnim)), withAlpha(c.accent, Math.round(28f * focusAnim)),
-                    withAlpha(c.accent, Math.round(28f * focusAnim)), withAlpha(c.accentSoft, Math.round(48f * focusAnim)));
+                    withAlpha(c.accent, Math.round(28f * focusAnim)), withAlpha(c.accentSoft, Math.round(48f * focusAnim))));
         }
 
         if (editors[i].text().isEmpty() && !focused) {
@@ -285,8 +287,8 @@ public final class CombatantProxyManagerScreen extends Screen {
         int fillBottom = HudRenderUtil.mixColor(withAlpha(c.surface, 158), withAlpha(c.accentSoft, 210), active * 0.24f + hoverAnim * 0.16f);
         int stroke = HudRenderUtil.mixColor(c.stroke, selected ? c.accentSoft : c.strokeSoft, active * 0.70f + hoverAnim * 0.30f + pressAnim * 0.10f);
         int text = selected ? HudRenderUtil.mixColor(c.title, c.accent, 0.28f) : HudRenderUtil.mixColor(c.muted, c.title, hoverAnim * 0.35f);
-        Renderer2D.COLOR.roundedRectGradientQuad(x, y, w, h, 3f * SCALE, 1f, fillTop, fillTop, fillBottom, fillBottom);
-        Renderer2D.COLOR.roundedRectStrokeGradient(x, y, w, h, 3f * SCALE, 1f, 0.5f, HudRenderUtil.mixColor(stroke, 0xFFFFFFFF, 0.04f), stroke, 90f);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(x, y, w, h, 3f * SCALE, 1f, fillTop, fillTop, fillBottom, fillBottom));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(x, y, w, h, 3f * SCALE, 1f, 0.5f, HudRenderUtil.mixColor(stroke, 0xFFFFFFFF, 0.04f), stroke, 90f));
         drawCentered(bodyRenderer, label, x + w * 0.5f, y + 4.1f * SCALE - pressAnim * 0.35f * SCALE, BUTTON_FONT, text);
     }
 
@@ -308,9 +310,9 @@ public final class CombatantProxyManagerScreen extends Screen {
             stroke = HudRenderUtil.mixColor(c.stroke, withAlpha(c.strokeSoft, 228), 0.18f + hoverAnim * 0.50f + pressAnim * 0.10f);
             text = HudRenderUtil.mixColor(withAlpha(c.label, 255), withAlpha(c.title, 255), 0.18f + hoverAnim * 0.38f + pressAnim * 0.08f);
         }
-        Renderer2D.COLOR.roundedRectSoftShadow(x, y, w, h, 3f * SCALE, 7f * SCALE, 0.018f + hoverAnim * 0.015f, c.shadow);
-        Renderer2D.COLOR.roundedRectGradientQuad(x, y, w, h, 3f * SCALE, 1f, fillTop, fillTop, fillBottom, fillBottom);
-        Renderer2D.COLOR.roundedRectStrokeGradient(x, y, w, h, 3f * SCALE, 1f, 0.5f, HudRenderUtil.mixColor(stroke, 0xFFFFFFFF, 0.04f), stroke, 90f);
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectSoftShadow(x, y, w, h, 3f * SCALE, 7f * SCALE, 0.018f + hoverAnim * 0.015f, c.shadow));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(x, y, w, h, 3f * SCALE, 1f, fillTop, fillTop, fillBottom, fillBottom));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(x, y, w, h, 3f * SCALE, 1f, 0.5f, HudRenderUtil.mixColor(stroke, 0xFFFFFFFF, 0.04f), stroke, 90f));
         drawCentered(bodyRenderer, label, x + w * 0.5f, y + 5f * SCALE - (hoverAnim * 0.65f + pressAnim * 0.55f) * SCALE, BUTTON_FONT, text);
     }
 
@@ -510,7 +512,7 @@ public final class CombatantProxyManagerScreen extends Screen {
         Themes.Theme t = Theme.theme();
         int soft = withAlpha(HudRenderUtil.mixColor(t.windowBg(), 0xFF000000, 0.46f), 140);
         int deep = withAlpha(HudRenderUtil.mixColor(t.windowBg(), 0xFF000000, 0.68f), 180);
-        Renderer2D.COLOR.quad(0, 0, fixedWidth, fixedHeight, soft, soft, deep, deep);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(0, 0, fixedWidth, fixedHeight, soft, soft, deep, deep));
     }
 
     private void updateUiMetrics() {

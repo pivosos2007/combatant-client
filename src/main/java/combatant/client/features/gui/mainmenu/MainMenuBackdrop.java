@@ -6,12 +6,14 @@
  */
 package combatant.client.features.gui.mainmenu;
 
-import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.config.subsystem.VisualConfig;
+import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiHoneycombMaterialSpec;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.primitive.UiHoneycombComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.ui.material.UiHoneycombMaterialSpec;
 import java.awt.Color;
 
 final class MainMenuBackdrop {
@@ -50,7 +52,7 @@ final class MainMenuBackdrop {
         int base = theme != null ? theme.windowBg() : 0xFF10141B;
         int dark = HudRenderUtil.mixColor(base, 0xFF05070A, 0.75f) | 0xFF000000;
         int light = HudRenderUtil.mixColor(base, 0xFF080D16, 0.36f) | 0xFF000000;
-        Renderer2D.COLOR.quad(0, 0, width, height, dark, dark, light, light);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(0, 0, width, height, dark, dark, light, light));
     }
 
     static void renderSmoke(float width, float height, float opacity, float mouseX, float mouseY,
@@ -92,16 +94,16 @@ final class MainMenuBackdrop {
                 OPTIONS.menuCrystalIntensity(), OPTIONS.menuCrystalGloss());
         Cutout cutout = exclusion != null ? exclusion : Cutout.NONE;
         if (cutout.enabled) {
-            Renderer2D.COLOR.honeycombAreaCutout(0, 0, width, height,
+            CombatantRenderSystem.ui().drawContext().submit(UiHoneycombComponent.honeycombAreaCutout(0, 0, width, height,
                     grid.radius, HONEYCOMB_RIM_WIDTH, opacity,
                     mouseX, mouseY, grid.radius * 2.7f, grid.originX, grid.originY,
                     interiorColor, material,
-                    cutout.x, cutout.y, cutout.w, cutout.h, cutout.cut);
+                    cutout.x, cutout.y, cutout.w, cutout.h, cutout.cut));
         } else {
-            Renderer2D.COLOR.honeycombArea(0, 0, width, height,
+            CombatantRenderSystem.ui().drawContext().submit(UiHoneycombComponent.honeycombArea(0, 0, width, height,
                     grid.radius, HONEYCOMB_RIM_WIDTH, opacity,
                     mouseX, mouseY, grid.radius * 2.7f, grid.originX, grid.originY,
-                    accent, material);
+                    accent, material));
         }
     }
 
@@ -133,16 +135,16 @@ final class MainMenuBackdrop {
                     material.emission(), material.glow(), material.motionSpeed(),
                     0f, 0f);
             if (cutout.enabled) {
-                Renderer2D.COLOR.honeycombAreaCutout(0, 0, width, height,
+                CombatantRenderSystem.ui().drawContext().submit(UiHoneycombComponent.honeycombAreaCutout(0, 0, width, height,
                         grid.radius, HONEYCOMB_RIM_WIDTH, opacity,
                         -100000f, -100000f, 0f, grid.originX, grid.originY,
                         base, baseMaterial,
-                        cutout.x, cutout.y, cutout.w, cutout.h, cutout.cut);
+                        cutout.x, cutout.y, cutout.w, cutout.h, cutout.cut));
             } else {
-                Renderer2D.COLOR.honeycombArea(0, 0, width, height,
+                CombatantRenderSystem.ui().drawContext().submit(UiHoneycombComponent.honeycombArea(0, 0, width, height,
                         grid.radius, HONEYCOMB_RIM_WIDTH, opacity,
                         -100000f, -100000f, 0f, grid.originX, grid.originY,
-                        base, baseMaterial);
+                        base, baseMaterial));
             }
         }
         if (OPTIONS.menuAmbientGlowEnabled()) {
@@ -209,11 +211,11 @@ final class MainMenuBackdrop {
                 Cluster cluster = clusters[i];
                 float strength = cluster.strength(time) * opacity * 0.84f;
                 if (strength <= 0.001f) continue;
-                Renderer2D.COLOR.honeycombAmbient(width, height,
+                CombatantRenderSystem.ui().drawContext().submit(UiHoneycombComponent.honeycombAmbient(width, height,
                         grid.radius, HONEYCOMB_RIM_WIDTH, strength,
                         cluster.x, cluster.y, cluster.radius(grid.radius), cluster.phase(time),
                         grid.originX, grid.originY, hotColor, coldColor, material,
-                        cutout.x, cutout.y, cutout.w, cutout.h, cutout.cut);
+                        cutout.x, cutout.y, cutout.w, cutout.h, cutout.cut));
             }
         }
 

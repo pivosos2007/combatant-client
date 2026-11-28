@@ -7,27 +7,43 @@
 
 package combatant.client.features.gui.mainmenu;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.features.theme.Theme;
 import combatant.client.addon.AddonIssue;
 import combatant.client.addon.AddonManager;
 import combatant.client.addon.AddonSnapshot;
-import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiPaint;
-import combatant.client.render.engine.renderer.ui.draw.UiPrimitive;
-import combatant.client.render.engine.renderer.ui.draw.UiStroke;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiPathMeshComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.UiPaint;
+import combatant.client.render.engine.ui.material.UiStroke;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.util.screen.ClientScreen;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -38,16 +54,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-
 public final class CombatantAddonManagerScreen extends Screen {
+    private UiGeometryComponent<UiPrimitive, UiPaint> polygonComponent;
+    private final UiDrawContext commands = CombatantRenderSystem.ui().drawContext();
+
     private static final float SCALE = 2.28f;
     private static final float TEXT_SCALE = 1.30f;
     private static final float LEFT_W = 112f * SCALE;
@@ -149,13 +159,13 @@ public final class CombatantAddonManagerScreen extends Screen {
         updateAnimations(fx, fy);
 
         ViewportContext.beginUnscaledLogical(context);
-        Renderer2D.COLOR.begin();
+        CombatantRenderSystem.ui().drawContext().beginLayer();
         try {
             MainMenuBackdrop.GridLayout backdropGrid = MainMenuBackdrop.layout(fixedWidth, fixedHeight);
             MainMenuBackdrop.render(fixedWidth, fixedHeight, 1.0f, fx, fy, backdropGrid, null);
             renderUi(fx, fy);
         } finally {
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
             ViewportContext.end(context);
         }
     }
@@ -305,8 +315,8 @@ public final class CombatantAddonManagerScreen extends Screen {
             float trackX = listX + listW + 2.5f * SCALE;
             float thumbH = Math.max(18f * SCALE, listH * listH / contentH);
             float thumbY = listY + (listH - thumbH) * (scrollOffset / Math.max(1f, contentH - listH));
-            Renderer2D.COLOR.roundedRect(trackX, listY, 1.4f * SCALE, listH, 0.7f * SCALE, 1f, c.scrollTrack);
-            Renderer2D.COLOR.roundedRect(trackX - 0.2f * SCALE, thumbY, 1.8f * SCALE, thumbH, 0.9f * SCALE, 1f, c.accent);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(trackX, listY, 1.4f * SCALE, listH, 0.7f * SCALE, 1f, c.scrollTrack));
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(trackX - 0.2f * SCALE, thumbY, 1.8f * SCALE, thumbH, 0.9f * SCALE, 1f, c.accent));
         }
     }
 
@@ -323,8 +333,8 @@ public final class CombatantAddonManagerScreen extends Screen {
         float iconBox = 24f * SCALE;
         float iconX = x + 7f * SCALE;
         float iconY = y + 8f * SCALE;
-        Renderer2D.COLOR.roundedRectGradientQuad(iconX, iconY, iconBox, iconBox, 3f * SCALE, 1f, withAlpha(c.surface, 170), withAlpha(c.surfaceHover, 180), withAlpha(c.detailBottom, 184), withAlpha(c.detailBottom, 184));
-        Renderer2D.COLOR.roundedRectStrokeGradient(iconX, iconY, iconBox, iconBox, 3f * SCALE, 1f, 0.5f, HudRenderUtil.mixColor(c.stroke, c.strokeSoft, 0.35f), c.stroke, 90f);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(iconX, iconY, iconBox, iconBox, 3f * SCALE, 1f, withAlpha(c.surface, 170), withAlpha(c.surfaceHover, 180), withAlpha(c.detailBottom, 184), withAlpha(c.detailBottom, 184)));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(iconX, iconY, iconBox, iconBox, 3f * SCALE, 1f, 0.5f, HudRenderUtil.mixColor(c.stroke, c.strokeSoft, 0.35f), c.stroke, 90f));
         drawSvgGradient(addonIcon(addon), iconX + 6.2f * SCALE, iconY + 6.2f * SCALE, 11.6f * SCALE, 11.6f * SCALE, c);
 
         String state = statusText(addon);
@@ -377,33 +387,36 @@ public final class CombatantAddonManagerScreen extends Screen {
 
         UiPrimitive shadow = addonCard((float) b.x(), (float) b.y() + 1.15f * SCALE,
                 (float) b.width(), (float) b.height());
-        Renderer2D.COLOR.primitive(shadow,
-                UiPaint.solid(withAlpha(0xFF010307, Math.round(48f + h * 24f + a * 16f))));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(shadow, UiPaint.solid(withAlpha(0xFF010307, Math.round(48f + h * 24f + a * 16f))))
+                .style(UiStroke.NONE, true));
 
         int glassTint = HudRenderUtil.mixColor(palette.workspaceGlassTint(), c.surfaceHover, 0.12f + h * 0.05f);
-        Renderer2D.COLOR.liquidGlassPrimitive(
+        CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassPrimitive(
                 card, withAlpha(glassTint, 208), 0.78f, 0.92f,
                 5.8f * SCALE, -13.0f, 0.70f, 0.76f, 0.28f,
                 0.011f * SCALE, 0.0f, 0.0f,
-                Renderer2D.BlurQuality.ULTRA, 2.08f
-        );
+                UiBlurQuality.ULTRA, 2.08f
+        ));
 
         int tl = HudRenderUtil.mixColor(palette.moduleCardTop(), palette.menuCategorySelectedLeft(), a * 0.15f);
         int tr = HudRenderUtil.mixColor(palette.moduleCardTopStrong(), palette.menuCategorySelectedRight(), a * 0.18f + h * 0.04f);
         int br = HudRenderUtil.mixColor(palette.moduleCardBottomStrong(), palette.menuCategoryHoverRight(), h * 0.09f + a * 0.08f);
         int bl = HudRenderUtil.mixColor(palette.moduleCardBottom(), palette.menuCategoryHoverLeft(), h * 0.08f + a * 0.06f);
-        Renderer2D.COLOR.primitive(card, UiPaint.corners(
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(card, UiPaint.corners(
                 withAlpha(tl, Math.round(146f + a * 26f)),
                 withAlpha(tr, Math.round(174f + h * 18f + a * 28f)),
                 withAlpha(br, Math.round(170f + a * 24f)),
                 withAlpha(bl, Math.round(144f + a * 18f))
-        ));
+        ))
+                .style(UiStroke.NONE, true));
 
         int edge = HudRenderUtil.mixColor(c.strokeSoft, c.accent, a * 0.58f);
         edge = HudRenderUtil.mixColor(edge, 0xFFFFFFFF, h * 0.07f);
-        Renderer2D.COLOR.primitiveStroke(card,
-                UiPaint.solid(withAlpha(edge, Math.round(76f + h * 48f + a * 88f - p * 16f))),
-                UiStroke.of((0.42f + a * 0.17f) * SCALE));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(card, UiPaint.solid(withAlpha(edge, Math.round(76f + h * 48f + a * 88f - p * 16f))))
+                .style(UiStroke.of((0.42f + a * 0.17f) * SCALE), false));
     }
 
     private void renderMetricLine(float x, float y, float w, String label, String value, String svg, PanelColors c, boolean hovered) {
@@ -411,8 +424,8 @@ public final class CombatantAddonManagerScreen extends Screen {
         int fillTop = HudRenderUtil.mixColor(withAlpha(c.surface, 144), withAlpha(c.surfaceHover, 166), hovered ? 0.34f : 0.12f);
         int fillBottom = HudRenderUtil.mixColor(withAlpha(c.detailBottom, 158), withAlpha(c.surface, 150), hovered ? 0.18f : 0.05f);
         int stroke = HudRenderUtil.mixColor(c.stroke, c.strokeSoft, hovered ? 0.42f : 0.20f);
-        Renderer2D.COLOR.roundedRectCornersQuad(x, y, w, METRIC_H, r, r, r, r, 1f, fillTop, fillTop, fillBottom, fillBottom);
-        Renderer2D.COLOR.roundedRectStrokeCorners(x, y, w, METRIC_H, r, r, r, r, 0.55f, stroke);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectCornersQuad(x, y, w, METRIC_H, r, r, r, r, 1f, fillTop, fillTop, fillBottom, fillBottom));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeCorners(x, y, w, METRIC_H, r, r, r, r, 0.55f, stroke));
         drawSvgGradient(svg, x + 4.0f * SCALE, y + 3.0f * SCALE, 7.0f * SCALE, 7.0f * SCALE, c);
         float valueW = width(bodyRenderer, value, METRIC_FONT);
         float textY = y + 3.15f * SCALE;
@@ -422,9 +435,9 @@ public final class CombatantAddonManagerScreen extends Screen {
 
     private void renderSelectedDetails(float x, float y, float w, PanelColors c, AddonSnapshot selected, float mouseX, float mouseY) {
         float h = 42f * SCALE;
-        Renderer2D.COLOR.roundedRectCornersQuad(x, y, w, h, LEFT_CARD_R, LEFT_CARD_R, LEFT_CARD_R, LEFT_CARD_R, 1f,
-                withAlpha(c.surface, 160), withAlpha(c.surfaceHover, 170), withAlpha(c.detailBottom, 178), withAlpha(c.detailBottom, 178));
-        Renderer2D.COLOR.roundedRectStrokeCorners(x, y, w, h, LEFT_CARD_R, LEFT_CARD_R, LEFT_CARD_R, LEFT_CARD_R, 0.55f, HudRenderUtil.mixColor(c.stroke, c.strokeSoft, 0.36f));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectCornersQuad(x, y, w, h, LEFT_CARD_R, LEFT_CARD_R, LEFT_CARD_R, LEFT_CARD_R, 1f,
+                withAlpha(c.surface, 160), withAlpha(c.surfaceHover, 170), withAlpha(c.detailBottom, 178), withAlpha(c.detailBottom, 178)));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeCorners(x, y, w, h, LEFT_CARD_R, LEFT_CARD_R, LEFT_CARD_R, LEFT_CARD_R, 0.55f, HudRenderUtil.mixColor(c.stroke, c.strokeSoft, 0.36f)));
         if (selected == null) {
             drawCentered(bodyRenderer, tr("screen.combatant.addon_manager.empty"), x + w * 0.5f, y + 17f * SCALE, BODY_FONT, c.mutedLabel);
             return;
@@ -432,8 +445,8 @@ public final class CombatantAddonManagerScreen extends Screen {
         float iconBox = 18f * SCALE;
         float iconX = x + 6f * SCALE;
         float iconY = y + 7f * SCALE;
-        Renderer2D.COLOR.roundedRectGradientQuad(iconX, iconY, iconBox, iconBox, 3f * SCALE, 1f, withAlpha(c.surface, 176), withAlpha(c.surfaceHover, 186), withAlpha(c.detailBottom, 190), withAlpha(c.detailBottom, 190));
-        Renderer2D.COLOR.roundedRectStrokeGradient(iconX, iconY, iconBox, iconBox, 3f * SCALE, 1f, 0.5f, c.stroke, c.strokeSoft, 90f);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(iconX, iconY, iconBox, iconBox, 3f * SCALE, 1f, withAlpha(c.surface, 176), withAlpha(c.surfaceHover, 186), withAlpha(c.detailBottom, 190), withAlpha(c.detailBottom, 190)));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(iconX, iconY, iconBox, iconBox, 3f * SCALE, 1f, 0.5f, c.stroke, c.strokeSoft, 90f));
         drawSvgGradient(addonIcon(selected), iconX + 4.3f * SCALE, iconY + 4.3f * SCALE, 9.4f * SCALE, 9.4f * SCALE, c);
 
         String state = statusText(selected);
@@ -456,8 +469,8 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     private void renderStatusLine(float x, float y, float w, String text, PanelColors c, boolean hovered) {
-        Renderer2D.COLOR.roundedRectGradientQuad(x, y, w, 9f * SCALE, 4.5f * SCALE, 1f, c.statusTop, c.statusTop, c.statusBottom, c.statusBottom);
-        Renderer2D.COLOR.roundedRectStrokeGradient(x, y, w, 9f * SCALE, 4.5f * SCALE, 1.2f, 0.4f, c.strokeSoft, c.stroke, 90f);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(x, y, w, 9f * SCALE, 4.5f * SCALE, 1f, c.statusTop, c.statusTop, c.statusBottom, c.statusBottom));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(x, y, w, 9f * SCALE, 4.5f * SCALE, 1.2f, 0.4f, c.strokeSoft, c.stroke, 90f));
         drawFitOrMarquee(bodyRenderer, text, x + 5f * SCALE, y + 1.8f * SCALE, SMALL_FONT, w - 10f * SCALE, c.muted, hovered);
     }
 
@@ -485,8 +498,8 @@ public final class CombatantAddonManagerScreen extends Screen {
         float boxH = 44f * SCALE;
         float boxX = x + w * 0.5f - boxW * 0.5f;
         float boxY = y + h * 0.5f - boxH * 0.5f;
-        Renderer2D.COLOR.roundedRectGradientQuad(boxX, boxY, boxW, boxH, 7f * SCALE, 1f, c.detailTop, c.detailTop, c.detailBottom, c.detailBottom);
-        Renderer2D.COLOR.roundedRectStrokeGradient(boxX, boxY, boxW, boxH, 7f * SCALE, 1.2f, 0.5f, c.strokeSoft, c.stroke, 90f);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(boxX, boxY, boxW, boxH, 7f * SCALE, 1f, c.detailTop, c.detailTop, c.detailBottom, c.detailBottom));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(boxX, boxY, boxW, boxH, 7f * SCALE, 1.2f, 0.5f, c.strokeSoft, c.stroke, 90f));
         drawSvgGradient("folder-open", boxX + boxW * 0.5f - 8f * SCALE, boxY + 7f * SCALE, 16f * SCALE, 16f * SCALE, c);
         drawCentered(bodyRenderer, tr("screen.combatant.addon_manager.empty"), boxX + boxW * 0.5f, boxY + 27f * SCALE, SMALL_FONT, c.muted);
     }
@@ -510,20 +523,24 @@ public final class CombatantAddonManagerScreen extends Screen {
                 0.75f * SCALE,
                 0.34f * SCALE
         );
-        Renderer2D.COLOR.primitive(marker, UiPaint.linear(
-                HudRenderUtil.mixColor(accent, 0xFFFFFFFF, 0.18f), accent, 90f, 0f));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(marker, UiPaint.linear(
+                HudRenderUtil.mixColor(accent, 0xFFFFFFFF, 0.18f), accent, 90f, 0f))
+                .style(UiStroke.NONE, true));
     }
 
     private void renderMiniStatusPill(float x, float y, String label, int color, PanelColors c) {
         float w = miniStatusWidth(label);
         UiPrimitive pill = parallelogram(x, y, w, 9f * SCALE, 2.6f * SCALE, 0.72f * SCALE);
-        Renderer2D.COLOR.primitive(pill, UiPaint.linear(
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(pill, UiPaint.linear(
                 HudRenderUtil.mixColor(withAlpha(c.surface, 170), color, 0.09f),
-                withAlpha(c.detailBottom, 178), 90f, 0f));
-        Renderer2D.COLOR.primitiveStroke(pill,
-                UiPaint.solid(withAlpha(HudRenderUtil.mixColor(c.stroke, color, 0.42f), 118)),
-                UiStroke.of(0.42f * SCALE));
-        Renderer2D.COLOR.roundedRect(x + 4.0f * SCALE, y + 3.2f * SCALE, 2.4f * SCALE, 2.4f * SCALE, 1.2f * SCALE, 1f, color);
+                withAlpha(c.detailBottom, 178), 90f, 0f))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(pill, UiPaint.solid(withAlpha(HudRenderUtil.mixColor(c.stroke, color, 0.42f), 118)))
+                .style(UiStroke.of(0.42f * SCALE), false));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(x + 4.0f * SCALE, y + 3.2f * SCALE, 2.4f * SCALE, 2.4f * SCALE, 1.2f * SCALE, 1f, color));
         draw(bodyRenderer, label, x + 8.4f * SCALE, y + 1.75f * SCALE, SMALL_FONT, c.label);
     }
 
@@ -550,10 +567,12 @@ public final class CombatantAddonManagerScreen extends Screen {
         UiPrimitive well = directional(x, y, w, h);
         int wellTop = withAlpha(HudRenderUtil.mixColor(0xFF06090E, accent, 0.08f), Math.round(184f + hoverAnim * 18f));
         int wellBottom = withAlpha(HudRenderUtil.mixColor(0xFF010307, accent, 0.22f), Math.round(218f + pressAnim * 18f));
-        Renderer2D.COLOR.primitive(well, UiPaint.linear(wellTop, wellBottom, 90f, 0f));
-        Renderer2D.COLOR.primitiveStroke(well,
-                UiPaint.solid(withAlpha(accent, Math.round(72f + hoverAnim * 62f))),
-                UiStroke.of(0.62f * SCALE));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(well, UiPaint.linear(wellTop, wellBottom, 90f, 0f))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(well, UiPaint.solid(withAlpha(accent, Math.round(72f + hoverAnim * 62f))))
+                .style(UiStroke.of(0.62f * SCALE), false));
 
         UiPrimitive top = directional(x, topY, w, h);
         if (elevation > 0.05f) {
@@ -561,7 +580,7 @@ public final class CombatantAddonManagerScreen extends Screen {
         }
 
         int glassTint = HudRenderUtil.mixColor(tint, 0xFFEAF7FF, 0.11f + hoverAnim * 0.07f);
-        Renderer2D.COLOR.liquidGlassPrimitive(
+        CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassPrimitive(
                 top,
                 withAlpha(glassTint, Math.round(230f + hoverAnim * 16f - pressAnim * 12f)),
                 0.97f,
@@ -574,24 +593,26 @@ public final class CombatantAddonManagerScreen extends Screen {
                 0.032f * SCALE,
                 0.0f,
                 0.0f,
-                Renderer2D.BlurQuality.ULTRA,
+                UiBlurQuality.ULTRA,
                 2.60f
-        );
+        ));
 
         int faceTop = HudRenderUtil.mixColor(withAlpha(tint, 132), withAlpha(0xFFFFFFFF, 118), 0.18f + hoverAnim * 0.10f);
         int faceBottom = HudRenderUtil.mixColor(withAlpha(tint, 126), withAlpha(0xFF02050A, 188), 0.46f + pressAnim * 0.12f);
-        Renderer2D.COLOR.primitive(top, UiPaint.linear(faceTop, faceBottom, 90f, 0f));
-        Renderer2D.COLOR.primitiveStroke(top,
-                UiPaint.solid(withAlpha(accent, Math.round(150f + hoverAnim * 72f - pressAnim * 22f))),
-                UiStroke.of(1.08f * SCALE));
-        Renderer2D.COLOR.primitiveStroke(top,
-                UiPaint.solid(withAlpha(HudRenderUtil.mixColor(accent, 0xFFFFFFFF, 0.72f), Math.round(124f + hoverAnim * 46f))),
-                UiStroke.of(0.30f * SCALE));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.linear(faceTop, faceBottom, 90f, 0f))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.solid(withAlpha(accent, Math.round(150f + hoverAnim * 72f - pressAnim * 22f))))
+                .style(UiStroke.of(1.08f * SCALE), false));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.solid(withAlpha(HudRenderUtil.mixColor(accent, 0xFFFFFFFF, 0.72f), Math.round(124f + hoverAnim * 46f))))
+                .style(UiStroke.of(0.30f * SCALE), false));
 
         float contentY = topY + 3.7f * SCALE;
         drawFitOrMarquee(bodyRenderer, label, x + 5f * SCALE, contentY, BUTTON_FONT, w - 18f * SCALE, text, hoverAnim > 0.55f);
         float iconSize = 6.7f * SCALE;
-        Renderer2D.COLOR.svg(svgName, x + w - 11.1f * SCALE, topY + (h - iconSize) * 0.5f, iconSize, iconSize, SvgRenderOptions.overrideColor(text));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svgName, x + w - 11.1f * SCALE, topY + (h - iconSize) * 0.5f, iconSize, iconSize, SvgRenderOptions.overrideColor(text)));
     }
 
     private void renderActionExtrusion(UiPrimitive top, float elevation, int accent) {
@@ -619,12 +640,12 @@ public final class CombatantAddonManagerScreen extends Screen {
                     ? (nx >= 0f ? 0.56f : 0.75f)
                     : (nx > 0.05f ? 0.70f : 0.82f);
             int face = withAlpha(HudRenderUtil.mixColor(accent, 0xFF020408, darkMix), ny > 0.52f ? 226 : 194);
-            Renderer2D.COLOR.polygon(new double[]{
+            CombatantRenderSystem.ui().drawContext().submit(UiPathMeshComponent.polygon(new double[]{
                     x1, y1,
                     x1, y1 + elevation,
                     x2, y2 + elevation,
                     x2, y2
-            }, 4, face);
+            }, 4, face));
         }
     }
 
@@ -871,14 +892,14 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     private void renderPanel(float x, float y, float w, float h, PanelColors c, float open, boolean header) {
-        Renderer2D.COLOR.blurRect(x, y, w, h, PANEL_R, 15f, 1.0f, 0.30f, 0xFFFFFF);
-        Renderer2D.COLOR.roundedRectSoftShadow(x, y, w, h, PANEL_R, PANEL_SHADOW, 0.022f + open * 0.012f, c.shadow);
-        Renderer2D.COLOR.roundedRectGradientQuad(x, y, w, h, PANEL_R, 1f, c.bgTopLeft, c.bgTopRight, c.bgBottomRight, c.bgBottomLeft);
+        CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurRect(x, y, w, h, PANEL_R, 15f, 1.0f, 0.30f, 0xFFFFFF));
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectSoftShadow(x, y, w, h, PANEL_R, PANEL_SHADOW, 0.022f + open * 0.012f, c.shadow));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(x, y, w, h, PANEL_R, 1f, c.bgTopLeft, c.bgTopRight, c.bgBottomRight, c.bgBottomLeft));
         if (header) {
-            Renderer2D.COLOR.roundedRectMaskedQuad(x, y, w, HEADER_H, x, y, w, h, PANEL_R, 1f,
-                    c.headerTopLeft, c.headerTopRight, c.headerBottomRight, c.headerBottomLeft);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectMaskedQuad(x, y, w, HEADER_H, x, y, w, h, PANEL_R, 1f,
+                    c.headerTopLeft, c.headerTopRight, c.headerBottomRight, c.headerBottomLeft));
         }
-        Renderer2D.COLOR.roundedRectStrokeGradient(x, y, w, h, PANEL_R, 1f, 1f, HudRenderUtil.mixColor(c.stroke, 0xFFFFFFFF, 0.04f), c.stroke, 90f);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(x, y, w, h, PANEL_R, 1f, 1f, HudRenderUtil.mixColor(c.stroke, 0xFFFFFFFF, 0.04f), c.stroke, 90f));
     }
 
     private PanelColors colors(float alpha) {
@@ -1017,11 +1038,10 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     private void drawSvgGradient(String svg, float x, float y, float w, float h, PanelColors c) {
-        Renderer2D.COLOR.svg(svg, x + 0.38f * SCALE, y + 0.42f * SCALE, w, h,
-                SvgRenderOptions.overrideColor(c.iconShadow).withTextureCache(false).withCurveFlatness(0.18f));
-        Renderer2D.COLOR.svg(svg, x, y, w, h, svgGradient(c));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svg, x + 0.38f * SCALE, y + 0.42f * SCALE, w, h,
+                SvgRenderOptions.overrideColor(c.iconShadow).withTextureCache(false).withCurveFlatness(0.18f)));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svg, x, y, w, h, svgGradient(c)));
     }
-
 
     private float width(TextRenderer renderer, String text, float size) {
         if (renderer == null || text == null) return 0f;

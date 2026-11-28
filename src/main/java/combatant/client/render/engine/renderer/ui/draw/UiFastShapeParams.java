@@ -7,6 +7,9 @@
 
 package combatant.client.render.engine.renderer.ui.draw;
 
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.material.UiStroke;
+
 public record UiFastShapeParams(float kind, float shape, float strokeWidth, float flags) {
     private static final int FLAG_BITS = 2;
     private static final int FLAG_MASK = (1 << FLAG_BITS) - 1;
@@ -20,6 +23,7 @@ public record UiFastShapeParams(float kind, float shape, float strokeWidth, floa
     public static final float KIND_ARC = 6.0f;
     public static final float KIND_SHADOW = 7.0f;
     public static final float KIND_SOFT_SHADOW = 8.0f;
+    public static final float KIND_COVERAGE_RECT = 9.0f;
     public static final float FLAG_FILL = 1.0f;
     public static final float FLAG_INNER_STROKE = 2.0f;
 

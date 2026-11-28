@@ -7,26 +7,24 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.ColorValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.PrecisionNumberValue;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
+import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ClipFunction;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.util.text.ClipboardUtil;
 import combatant.client.util.text.GuiTextCaret;
-import combatant.client.features.gui.clickgui.sound.GuiSound;
-
 import java.awt.*;
 import java.util.HashSet;
 import java.util.Set;
@@ -125,7 +123,7 @@ enum UnifiedSettingRenderer {
     }
 
     private static void modernSvg(String icon, float x, float y, float size, int color) {
-        Renderer2D.COLOR.svg(icon, x, y, size, size, SvgRenderOptions.overrideColor(color));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, x, y, size, size, SvgRenderOptions.overrideColor(color)));
     }
 
     // Boolean
@@ -3084,8 +3082,8 @@ enum UnifiedSettingRenderer {
         float swatch = m(12f, 8f);
         float gap = m(4f, 3f);
         int labelColor = UnifiedSettingsSkin.withAlpha(UnifiedSettingsSkin.TEXT_MUTED, 190);
-        Renderer2D.COLOR.svg("palette", ui.presetX, y + (ui.presetH - swatch) * 0.5f, swatch, swatch,
-                SvgRenderOptions.overrideColor(labelColor));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("palette", ui.presetX, y + (ui.presetH - swatch) * 0.5f, swatch, swatch,
+                SvgRenderOptions.overrideColor(labelColor)));
         float sx = ui.presetX + swatch + gap;
         float available = Math.max(1f, ui.presetToggleX - gap - sx);
         java.util.List<Integer> presets = ColorPresetStore.presets();
@@ -3213,8 +3211,8 @@ enum UnifiedSettingRenderer {
         int color = active
                 ? UnifiedSettingsSkin.ACCENT
                 : UnifiedSettingsSkin.mix(UnifiedSettingsSkin.TEXT_MUTED, UnifiedSettingsSkin.TEXT_PRIMARY, 0.55f + hoverAnim * 0.35f);
-        Renderer2D.COLOR.svg(icon, x + (w - size) * 0.5f, y + (h - size) * 0.5f, size, size,
-                SvgRenderOptions.overrideColor(color));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, x + (w - size) * 0.5f, y + (h - size) * 0.5f, size, size,
+                SvgRenderOptions.overrideColor(color)));
     }
 
     private static void renderHexInput(ColorSetting.UiState ui, ColorValue value, float mx, float my, float slide) {
@@ -3230,8 +3228,8 @@ enum UnifiedSettingRenderer {
         LayoutRender2D.drawRoundedRect(ui.hexX, y, ui.hexW, ui.hexH, m(5f, 3f), bg);
         LayoutRender2D.drawRoundedRectStroke(ui.hexX, y, ui.hexW, ui.hexH, m(5f, 3f), m(0.7f, 0.45f), stroke);
         int icon = UnifiedSettingsSkin.withAlpha(UnifiedSettingsSkin.TEXT_MUTED, 185);
-        Renderer2D.COLOR.svg("brush", ui.hexX + m(5f, 3f), y + (ui.hexH - m(9f, 6f)) * 0.5f, m(9f, 6f), m(9f, 6f),
-                SvgRenderOptions.overrideColor(icon));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("brush", ui.hexX + m(5f, 3f), y + (ui.hexH - m(9f, 6f)) * 0.5f, m(9f, 6f), m(9f, 6f),
+                SvgRenderOptions.overrideColor(icon)));
         TextRenderer font = UnifiedSettingsSkin.fontMedium();
         float size = m(11.5f, 5.4f);
         String text = ui.hexFocused ? ui.hexBuffer : displayHex(value, value.supportsAlpha());

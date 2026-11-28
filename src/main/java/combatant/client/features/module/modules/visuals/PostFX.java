@@ -8,7 +8,6 @@
 package combatant.client.features.module.modules.visuals;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.minecraft.client.Minecraft;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBColorValue;
@@ -17,12 +16,13 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
-import combatant.client.render.engine.pipeline.PostProcessRenderPipelines;
-import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.uniform.impl.PostFXUniforms;
+import net.minecraft.client.Minecraft;
 
 @ModuleInfo(id = "postfx", displayName = "PostFX", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.postfx.description")
@@ -165,7 +165,7 @@ public class PostFX extends Module implements PostProcessPass {
 
         FullScreenRenderer.begin("Combatant Fullscreen Pass")
                 .attachment(dst)
-                .pipeline(PostProcessRenderPipelines.POST_FX)
+                .pipeline(ScreenEffectPipelines.POST_FX)
                 .uniform("PostFX", PostFXUniforms.get())
                 .sampler("u_Texture", src, PostProcessManager.getSampler())
                 .sampler("u_Lut", lutView, PostProcessManager.getSampler())

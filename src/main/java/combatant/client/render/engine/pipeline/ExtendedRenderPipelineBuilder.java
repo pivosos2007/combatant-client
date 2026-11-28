@@ -23,9 +23,9 @@ import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
 import combatant.client.render.engine.rhi.pipeline.DepthPolicy;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
 import combatant.client.render.engine.rhi.pipeline.PipelineMetadata;
+import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.TransformPolicy;
 import combatant.client.render.engine.vertex.CombatantVertexFormats;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -253,11 +253,14 @@ public class ExtendedRenderPipelineBuilder {
         validateKnownVertexShaderLayout();
         applyBindGroupLayout();
         RenderPipeline pipeline = delegate.build();
-        IRenderPipeline combatantPipeline = (IRenderPipeline) pipeline;
-        combatantPipeline.combatant$setLineSmooth(lineSmooth);
-        combatantPipeline.combatant$setShapeClipContract(shapeClipContract);
-        combatantPipeline.combatant$setContract(contract);
-        combatantPipeline.combatant$setMetadata(buildMetadata());
+        PipelineMetadata metadata = buildMetadata();
+        if (pipeline instanceof IRenderPipeline combatantPipeline) {
+            combatantPipeline.combatant$setLineSmooth(lineSmooth);
+            combatantPipeline.combatant$setShapeClipContract(shapeClipContract);
+            combatantPipeline.combatant$setContract(contract);
+            combatantPipeline.combatant$setMetadata(metadata);
+        }
+        RenderPipelineRegistry.global().registerNative(pipeline, metadata);
         return pipeline;
     }
 
@@ -351,14 +354,14 @@ public class ExtendedRenderPipelineBuilder {
     private void validateKnownVertexShaderLayout() {
         if (vertexShader == null) return;
         VertexFormat expected = switch (vertexShader.getPath()) {
-            case "shaders/ui_pos_color_fast.vert" -> CombatantVertexFormats.POS2_COLOR;
-            case "shaders/ui_pos_tex_color_fast.vert" -> CombatantVertexFormats.POS2_TEXTURE_COLOR;
-            case "shaders/ui_primitive_fast.vert" -> CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS5;
-            case "shaders/pos_tex_local_color_rect_params7.vert" -> CombatantVertexFormats.POS2_TEXTURE_LOCAL_COLOR_RECT_PARAMS7;
-            case "shaders/pos_tex_local_color_rect_params9.vert" -> CombatantVertexFormats.POS2_TEXTURE_LOCAL_COLOR_RECT_PARAMS9;
-            case "shaders/pos_local_color_rect_params6_generic.vert" -> CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS6;
-            case "shaders/pos_local_color_rect_params7_generic.vert" -> CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS7;
-            case "shaders/rig_textured.vert" -> CombatantVertexFormats.RIG_POSITION_TEXTURE_NORMAL_COLOR_BONES_DEFORM;
+            case "shaders/ui/geometry/ui_pos_color_fast.vert" -> CombatantVertexFormats.POS2_COLOR;
+            case "shaders/ui/geometry/ui_pos_tex_color_fast.vert" -> CombatantVertexFormats.POS2_TEXTURE_COLOR;
+            case "shaders/ui/primitives/ui_primitive_fast.vert" -> CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS5;
+            case "shaders/common/texture/pos_tex_local_color_rect_params7.vert" -> CombatantVertexFormats.POS2_TEXTURE_LOCAL_COLOR_RECT_PARAMS7;
+            case "shaders/common/texture/pos_tex_local_color_rect_params9.vert" -> CombatantVertexFormats.POS2_TEXTURE_LOCAL_COLOR_RECT_PARAMS9;
+            case "shaders/common/geometry/pos_local_color_rect_params6_generic.vert" -> CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS6;
+            case "shaders/common/geometry/pos_local_color_rect_params7_generic.vert" -> CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS7;
+            case "shaders/entity/rig/rig_textured.vert" -> CombatantVertexFormats.RIG_POSITION_TEXTURE_NORMAL_COLOR_BONES_DEFORM;
             default -> null;
         };
         if (expected != null && vertexFormat != expected) {

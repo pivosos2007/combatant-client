@@ -7,9 +7,8 @@
 
 package combatant.client.render.engine.renderer.ui.clip;
 
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
-import combatant.client.render.engine.renderer.ui.draw.UiShape;
-
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.UiShape;
 import java.util.List;
 
 /**

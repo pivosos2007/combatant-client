@@ -13,8 +13,7 @@ import combatant.client.features.gui.clickgui.settings.SettingRenderContext;
 import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.features.module.ModuleSubcategoryDefinition;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -464,7 +463,6 @@ final class ModulesMenuPanel {
         }
         return false;
     }
-
 
     void updateScrollbarDrag(float mx, float my) {
         if (modulesScrollbarDragging) updateModulesScrollbarDrag(my);

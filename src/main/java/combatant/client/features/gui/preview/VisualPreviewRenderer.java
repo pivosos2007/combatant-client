@@ -7,22 +7,22 @@
 
 package combatant.client.features.gui.preview;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.features.gui.clickgui.util.ClickGuiHintOverlay;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.preview.api.PreviewFrame;
+import combatant.client.features.gui.preview.render.VisualPreviewBackgroundRenderer;
+import combatant.client.features.theme.Theme;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.features.gui.preview.render.VisualPreviewBackgroundRenderer;
-import combatant.client.features.gui.preview.api.PreviewFrame;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.theme.Theme;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.util.FastFps;
 import net.minecraft.client.Minecraft;
@@ -56,12 +56,12 @@ public enum VisualPreviewRenderer {
             SystemCursor.beginFrame(context);
             try {
                 renderBackgroundBase(width, height);
-                Renderer2D.deferRenderThreadAction(() -> {
+                UiDeferredScheduler.deferAction(() -> {
                     if (VisualPreviewRuntime.activeScreen() == screen)
                         VisualPreviewBackgroundRenderer.render(scene);
                 });
                 renderBackgroundShade(width, height);
-                Renderer2D.deferRenderThreadAction(() -> {
+                UiDeferredScheduler.deferAction(() -> {
                     if (VisualPreviewRuntime.activeScreen() != screen
                             || screen.provider().requiresWorld() && !WorldRequiredVisualPreview.available()) return;
                     boolean worldAvailable = mc.player != null && mc.level != null;
@@ -81,26 +81,26 @@ public enum VisualPreviewRenderer {
     }
 
     private static void renderBackgroundBase(float width, float height) {
-        Renderer2D renderer = Renderer2D.COLOR;
-        renderer.begin();
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
+        renderer.beginLayer();
         int base = HudRenderUtil.mixColor(Theme.theme().windowBg() | 0xFF000000, 0xFF000000, 0.20f);
         int lift = HudRenderUtil.mixColor(Theme.theme().windowHeader() | 0xFF000000, Theme.theme().accent() | 0xFF000000, 0.12f);
-        renderer.quad(0.0, 0.0, width, height,
-                lift, base, HudRenderUtil.mixColor(base, 0xFF000000, 0.45f), base);
-        renderer.render();
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(0.0, 0.0, width, height,
+                lift, base, HudRenderUtil.mixColor(base, 0xFF000000, 0.45f), base));
+        renderer.endLayer();
     }
 
     private static void renderBackgroundShade(float width, float height) {
-        Renderer2D renderer = Renderer2D.COLOR;
-        renderer.begin();
-        renderer.quad(0.0, 0.0, width, height,
-                0x1804080D, 0x0804080D, 0x4002060B, 0x2A02060B);
-        renderer.render();
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
+        renderer.beginLayer();
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(0.0, 0.0, width, height,
+                0x1804080D, 0x0804080D, 0x4002060B, 0x2A02060B));
+        renderer.endLayer();
     }
 
     private static void renderChrome(VisualPreviewSceneContext scene) {
-        Renderer2D renderer = Renderer2D.COLOR;
-        renderer.begin();
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
+        renderer.beginLayer();
         float scale = Math.max(0.85f, Math.min(1.35f, scene.height() / 720.0f));
         float titleSize = 13.0f * scale;
 
@@ -118,7 +118,7 @@ public enum VisualPreviewRenderer {
         scene.screen().provider().renderOverlay(scene, renderer);
         scene.screen().renderSettings(scene.width(), scene.height());
         renderHints(scene);
-        renderer.render();
+        renderer.endLayer();
     }
 
     private static void renderHints(VisualPreviewSceneContext scene) {

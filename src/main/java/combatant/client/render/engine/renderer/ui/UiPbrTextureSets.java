@@ -5,19 +5,17 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.render.engine.renderer.ui;
-
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.*;
 import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.renderer.ui.draw.UiSurfaceMaterialSpec.Mode;
+import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec.Mode;
 import combatant.client.util.resources.asset.AssetLoad;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
-
 import java.io.IOException;
 import java.util.EnumMap;
 import java.util.EnumSet;

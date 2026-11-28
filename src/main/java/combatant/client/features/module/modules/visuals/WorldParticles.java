@@ -7,8 +7,31 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
+import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleCategory;
+import combatant.client.features.module.ModuleInfo;
+import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.features.module.WorldPhase;
 import combatant.client.features.theme.Theme;
+import combatant.client.render.effects.mask.WorldPostProcessMasks;
+import combatant.client.render.effects.particle.ParticleSimulationProfile;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.TextureStorage;
+import combatant.client.render.engine.animation.AnimatedRenderColors;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.color.ColorBlendMode;
+import combatant.client.render.engine.color.ColorEffects;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
+import combatant.client.render.engine.profiler.ProfilerPhase;
+import combatant.client.render.engine.profiler.RenderCostProfiler;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.render.engine.uniform.impl.TextureTintUniforms;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
@@ -16,30 +39,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleCategory;
-import combatant.client.features.module.ModuleInfo;
-import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.TextureStorage;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.color.ColorBlendMode;
-import combatant.client.render.engine.color.ColorEffects;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
-import combatant.client.render.engine.profiler.RenderCostProfiler;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.uniform.MeshBuilder;
-import combatant.client.render.engine.uniform.impl.TextureTintUniforms;
-import combatant.client.render.effects.particle.ParticleSimulationProfile;
-import combatant.client.render.effects.mask.WorldPostProcessMasks;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.ThreadLocalRandom;
 
 @ModuleInfo(
         id = "worldparticles",

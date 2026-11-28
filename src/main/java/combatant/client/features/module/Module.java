@@ -7,35 +7,33 @@
 
 package combatant.client.features.module;
 
-import combatant.client.features.gui.diagnostics.FailureText;
-import combatant.client.runtime.error.FailureIsolation;
-
 import com.mojang.blaze3d.vertex.PoseStack;
-import combatant.client.config.*;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.config.values.*;
 import combatant.client.addon.ModuleExtensionManager;
-import combatant.client.features.gui.clickgui.settings.*;
-import combatant.client.features.gui.hud.HudRenderSpace;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.SubmitNodeCollector;
+import combatant.client.config.*;
 import combatant.client.config.common.CommonBooleanGroupSchema;
 import combatant.client.config.common.CommonSettingSchema;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.config.values.*;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
+import combatant.client.features.gui.clickgui.settings.*;
+import combatant.client.features.gui.diagnostics.FailureText;
+import combatant.client.features.gui.hud.HudRenderSpace;
+import combatant.client.input.CombatantInput;
+import combatant.client.input.InputScope;
 import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.ErrorHandler;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
+import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.util.logging.DebugLog;
-import net.minecraft.client.resources.language.I18n;
-import net.minecraft.locale.Language;
-import net.minecraft.client.Minecraft;
-
 import java.util.*;
 import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.locale.Language;
 
 public abstract class Module implements ConfigObject, ConfigNameProvider, SettingOwner, ConfigValueAliasProvider {
 
@@ -1182,18 +1180,18 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         onRender2D(ctx);
     }
 
-    public void onRenderHudEngine(Renderer2D renderer, TextRenderer textRenderer) {
+    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer) {
     }
 
-    public void onRenderHudEngine(Renderer2D renderer, TextRenderer textRenderer, float tickDelta) {
+    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, float tickDelta) {
         onRenderHudEngine(renderer, textRenderer);
     }
 
-    public void onRenderHudEngine(Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         onRenderHudEngine(renderer, textRenderer, tickDelta);
     }
 
-    public void onRenderHudEngineForeground(Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
     }
 
     public void onRenderWorld(PoseStack matrices, SubmitNodeCollector consumers) {

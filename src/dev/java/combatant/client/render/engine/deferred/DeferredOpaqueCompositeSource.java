@@ -30,12 +30,10 @@ import combatant.client.render.engine.rhi.shader.StorageAccess;
 import combatant.client.render.engine.rhi.shader.StorageBinding;
 import combatant.client.render.engine.rhi.shader.StorageBufferDescriptor;
 import combatant.client.render.engine.rhi.shader.StorageImageBinding;
-import net.minecraft.resources.Identifier;
 import combatant.client.render.engine.uniform.impl.DeferredLightingUniforms;
-
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import net.minecraft.resources.Identifier;
 
 /**
  * Neutral opaque-light composition after the individual lighting producers have finished.

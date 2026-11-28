@@ -8,18 +8,18 @@
 package combatant.client.render.effects;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.minecraft.client.Minecraft;
-import net.minecraft.util.Mth;
-import net.minecraft.world.entity.PortalProcessor;
-import net.minecraft.world.level.block.Blocks;
 import combatant.client.mixins.accessors.EntityAccessor;
-import combatant.client.render.engine.pipeline.EffectRenderPipelines;
-import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.uniform.impl.HeatUniforms;
 import combatant.client.runtime.RuntimeGate;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.PortalProcessor;
+import net.minecraft.world.level.block.Blocks;
 
 public final class NetherPortalRiftPass implements PostProcessPass {
     private static final float FADE_IN_SECONDS = 0.25f;
@@ -88,7 +88,7 @@ public final class NetherPortalRiftPass implements PostProcessPass {
         FullScreenRenderer.ensureInit();
         FullScreenRenderer.begin("Combatant Fullscreen Pass")
                 .attachment(dst)
-                .pipeline(EffectRenderPipelines.PORTAL_RIFT)
+                .pipeline(ScreenEffectPipelines.PORTAL_RIFT)
                 .uniform("Heat", HeatUniforms.get())
                 .sampler("u_Texture", src, PostProcessManager.getSampler())
                 .end();
@@ -115,5 +115,4 @@ public final class NetherPortalRiftPass implements PostProcessPass {
         return mc.level.getBlockState(pos.above()).is(Blocks.NETHER_PORTAL);
     }
 }
-
 

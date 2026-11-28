@@ -7,13 +7,12 @@
 
 package combatant.client.render.effects.area;
 
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
+import java.util.List;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-
-import java.util.List;
 
 public final class CurrentWorldAreaPreviewRenderer {
     private static final double TAU = Math.PI * 2.0;

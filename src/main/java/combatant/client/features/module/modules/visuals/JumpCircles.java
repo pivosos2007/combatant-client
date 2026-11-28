@@ -8,16 +8,6 @@
 package combatant.client.features.module.modules.visuals;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import net.minecraft.client.Minecraft;
-import net.minecraft.core.BlockPos;
-import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.VoxelShape;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -28,20 +18,29 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
+import combatant.client.render.effects.mask.WorldPostProcessMasks;
+import combatant.client.render.effects.shockwave.WorldJumpShockwaves;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
 import combatant.client.render.engine.math.ColorMath;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.world.VanillaBeforeTranslucentPass;
 import combatant.client.render.engine.renderer.WorldSpriteEffects;
 import combatant.client.render.engine.uniform.MeshBuilder;
-import combatant.client.render.effects.shockwave.WorldJumpShockwaves;
-import combatant.client.render.effects.mask.WorldPostProcessMasks;
+import combatant.client.render.engine.world.VanillaBeforeTranslucentPass;
 import combatant.client.util.time.Timer;
-
 import java.util.*;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 @ModuleInfo(
         id = "jumpcircles",

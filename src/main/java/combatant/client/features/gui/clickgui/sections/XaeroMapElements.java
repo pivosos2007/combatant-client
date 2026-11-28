@@ -7,10 +7,11 @@
 
 package combatant.client.features.gui.clickgui.sections;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.textures.AddressMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import combatant.client.compat.xaero.XaeroIntegration;
 import combatant.client.compat.xaero.XaeroMinimapIntegration;
 import combatant.client.compat.xaero.XaeroWaypointSnapshot;
@@ -19,29 +20,43 @@ import combatant.client.features.map.location.PlayerLocationService;
 import combatant.client.features.relations.CategoryService;
 import combatant.client.features.theme.Theme;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiTexturedQuadComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.map.MapScreenPoint;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import combatant.client.render.map.MapPlayerMarkerRenderer;
+import combatant.client.render.map.MapScreenPoint;
 import combatant.client.render.map.MapViewport;
 import combatant.client.util.text.LegacyTextUtil;
 import combatant.client.util.text.TextRenderUtil;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.AddressMode;
-import com.mojang.renderpearl.api.textures.FilterMode;
-import com.mojang.renderpearl.api.textures.GpuSampler;
-import com.mojang.blaze3d.vertex.PoseStack;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.network.chat.Component;
-import net.minecraft.ChatFormatting;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.DimensionType;
 import xaero.common.HudMod;
@@ -60,25 +75,16 @@ import xaero.lib.client.config.ClientConfigManager;
 import xaero.lib.common.config.option.ConfigOption;
 import xaero.map.MapProcessor;
 import xaero.map.WorldMap;
+import xaero.map.common.config.option.WorldMapProfiledConfigOptions;
+import xaero.map.config.primary.option.WorldMapPrimaryClientConfigOptions;
 import xaero.map.element.MapElementGraphics;
 import xaero.map.icon.XaeroIcon;
 import xaero.map.icon.XaeroIconAtlas;
-import xaero.map.common.config.option.WorldMapProfiledConfigOptions;
-import xaero.map.config.primary.option.WorldMapPrimaryClientConfigOptions;
 import xaero.map.mods.SupportMods;
 import xaero.map.mods.SupportXaeroMinimap;
 import xaero.map.radar.tracker.PlayerTrackerMapElement;
 import xaero.map.world.MapDimension;
 import xaero.map.world.MapWorld;
-
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 
 final class XaeroMapElements {
     private static final float XAERO_RADAR_ICON_CONTENT_SIZE = 62.0f;
@@ -165,7 +171,7 @@ final class XaeroMapElements {
             if (element == hovered) hoveredTopExtent = topExtent;
         }
 
-        Renderer2D.flushBatch();
+        UiRenderDispatcher.flushBatch();
 
         // Persistent Xaero names stay above all icon geometry, but below the active hover card.
         for (Element element : snapshot.elements()) {
@@ -215,7 +221,7 @@ final class XaeroMapElements {
 
         // Everything in the map-content layer (icons, persistent names and the player arrow) is
         // committed before the hover card is emitted. Map chrome is rendered by the surface later.
-        Renderer2D.flushBatch();
+        UiRenderDispatcher.flushBatch();
         if (MapUiConfig.get().advancedPlayerMarkers()
                 && (hovered.handle() instanceof Player || hovered.handle() instanceof PlayerTrackerMapElement<?>)) {
             UUID id = playerId(hovered);
@@ -517,7 +523,7 @@ final class XaeroMapElements {
         float x = cx - badgeWidth * 0.5f;
         float y = badgeBottom - badgeHeight;
 
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         float glassAlpha = alpha * (0.80f + 0.12f * highlight);
         float blurAlpha = alpha * (0.70f + 0.12f * highlight);
         withMapGlassSource(() -> {
@@ -526,19 +532,19 @@ final class XaeroMapElements {
                     4.8f + 1.2f * highlight,
                     withAlpha(element.color(), alpha * (0.72f + 0.23f * highlight))
             );
-            XaeroMapGlass.withMaterial(renderer, material, () -> renderer.liquidGlassRect(
+            XaeroMapGlass.withMaterial(renderer, material, () -> renderer.submit(UiGlassComponent.liquidGlassRect(
                     x, y, badgeWidth, badgeHeight, radius,
                     withAlpha(element.color(), 0.10f + 0.08f * highlight),
                     glassAlpha,
                     blurAlpha,
-                    Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE,
+                    LiquidGlassPreset.HUD_SURFACE_LARGE,
                     0.72f,
                     0.0f
-            ));
-            renderer.roundedRect(
+            )));
+            renderer.submit(UiBoxComponent.roundedRect(
                     x, y, badgeWidth, badgeHeight, radius,
                     withAlpha(Theme.theme().windowBg(), alpha * (0.18f + 0.07f * highlight))
-            );
+            ));
         });
 
         String symbol = element.symbol();
@@ -557,18 +563,18 @@ final class XaeroMapElements {
             );
         } else {
             float iconSize = 16.5f * scale;
-            renderer.svg(
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
                     "map-pin",
                     cx - iconSize * 0.5f,
                     y + (badgeHeight - iconSize) * 0.5f,
                     iconSize,
                     iconSize,
                     SvgRenderOptions.overrideColor(accent)
-            );
+            ));
         }
 
         // A tiny accent point keeps the exact anchor legible without the old tall stem/tail.
-        renderer.circle(cx, anchorY + 1.25f * scale, Math.max(1.6f, 1.85f * scale), accent);
+        renderer.submit(UiRadialComponent.circle(cx, anchorY + 1.25f * scale, Math.max(1.6f, 1.85f * scale), accent));
         return anchorY - y;
     }
 
@@ -592,13 +598,13 @@ final class XaeroMapElements {
         float size = highlighted ? 36.0f : 32.0f;
         float x = Math.round((float) point.x() - size * 0.5f);
         float y = Math.round((float) point.y() - size * 0.5f);
-        Renderer2D.COLOR.textureQuad(atlas.getTextureView(), mapIconSampler(),
+        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.uv(atlas.getTextureView(), mapIconSampler(),
                 x, y, size, size,
                 (icon.getOffsetX() + 1.0) / atlas.getWidth(),
                 (icon.getOffsetY() + 1.0) / atlas.getWidth(),
                 (icon.getOffsetX() + 31.0) / atlas.getWidth(),
                 (icon.getOffsetY() + 31.0) / atlas.getWidth(),
-                0xFFFFFFFF);
+                0xFFFFFFFF));
         return size * 0.5f;
     }
 
@@ -624,10 +630,10 @@ final class XaeroMapElements {
                 * Math.max(1.0f, xaeroScreenSizeBasedScale() * element.iconScale());
         float x = (float) point.x() - size * 0.5f;
         float y = (float) point.y() - size * 0.5f;
-        Renderer2D.COLOR.textureQuad(icon.textureView(), radarIconSampler(),
+        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.uv(icon.textureView(), radarIconSampler(),
                 x, y, size, size,
                 icon.u0(), icon.v0(), icon.u1(), icon.v1(),
-                0xFFFFFFFF);
+                0xFFFFFFFF));
         return size;
     }
 
@@ -684,11 +690,11 @@ final class XaeroMapElements {
         float x = (float) point.x() + origin * renderScale;
         float y = (float) point.y() + origin * renderScale;
         GpuSampler sampler = smoothDots ? radarIconSampler() : mapIconSampler();
-        Renderer2D.COLOR.textureQuad(texture.getTextureView(), sampler,
+        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.uv(texture.getTextureView(), sampler,
                 x, y, size, size,
                 sourceX / 256.0, (sourceY + sourceSize) / 256.0,
                 (sourceX + sourceSize) / 256.0, sourceY / 256.0,
-                element.color());
+                element.color()));
         return size;
     }
 
@@ -770,25 +776,25 @@ final class XaeroMapElements {
                     hover ? 5.0f : 4.0f,
                     withAlpha(accent, hover ? 0.82f : 0.48f)
             );
-            XaeroMapGlass.withMaterial(Renderer2D.COLOR, material, () -> Renderer2D.COLOR.liquidGlassRect(
+            XaeroMapGlass.withMaterial(CombatantRenderSystem.ui().drawContext(), material, () -> CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassRect(
                     boxX, boxY, boxWidth, boxHeight, radius,
                     withAlpha(accent, hover ? 0.56f : 0.055f),
                     glassAlpha,
                     blurAlpha,
-                    Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE,
+                    LiquidGlassPreset.HUD_SURFACE_LARGE,
                     hover ? 0.78f : 0.68f,
                     0.0f
-            ));
-            Renderer2D.COLOR.roundedRect(
+            )));
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(
                     boxX, boxY, boxWidth, boxHeight, radius,
                     hover ? withAlpha(accent, 0.24f) : withAlpha(Theme.theme().windowBg(), 0.14f)
-            );
+            ));
         });
         drawStyled(parts, textX, textY, size);
     }
 
     private static void withMapGlassSource(Runnable draw) {
-        Renderer2D.COLOR.withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.UI_UNDERLAY, draw);
+        CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.UI_UNDERLAY, draw);
     }
 
     private static float styledWidth(List<TextRenderUtil.Part> parts, float size) {
@@ -808,10 +814,10 @@ final class XaeroMapElements {
             float width = LayoutRender2D.textWidth(font, part.text(), size);
             LayoutRender2D.drawText(font, part.text(), cursor, y, size, part.color(), false);
             if (part.underline()) {
-                Renderer2D.COLOR.quad(cursor, y + size + 0.3f, width, 0.75f, part.color());
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(cursor, y + size + 0.3f, width, 0.75f, part.color()));
             }
             if (part.strikethrough()) {
-                Renderer2D.COLOR.quad(cursor, y + size * 0.55f, width, 0.75f, part.color());
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(cursor, y + size * 0.55f, width, 0.75f, part.color()));
             }
             cursor += width;
         }

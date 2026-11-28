@@ -6,10 +6,6 @@
  */
 package combatant.client.features.gui.schematic;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.automation.compat.litematica.LitematicaCompat;
 import combatant.client.automation.compat.litematica.LitematicaWorkspace;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.module.SettingsPanelComponent;
@@ -26,13 +22,16 @@ import combatant.client.input.InputKeys;
 import combatant.client.input.InputModifierMask;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
 import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.helpers.ScissorFunction;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiPointerEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiScrollEvent;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
@@ -40,33 +39,34 @@ import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.util.resources.asset.UiScriptAsset;
 import combatant.client.util.schematic.LayerStats;
 import combatant.client.util.schematic.Schematic;
 import combatant.client.util.schematic.SchematicAttention;
 import combatant.client.util.schematic.SchematicDiff;
-import combatant.client.util.schematic.SchematicHeader;
 import combatant.client.util.schematic.SchematicFormats;
+import combatant.client.util.schematic.SchematicHeader;
 import combatant.client.util.schematic.SchematicLibrary;
 import combatant.client.util.schematic.SchematicMaterials;
 import combatant.client.util.schematic.SchematicPlacement;
 import combatant.client.util.schematic.SchematicState;
 import combatant.client.util.text.SingleLineTextInput;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.resources.language.I18n;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 
 @UiScriptAsset("combatant:modules/schematic/workspace")
 public final class SchematicPanel {
@@ -213,13 +213,13 @@ public final class SchematicPanel {
         float height = Math.min(fixedHeight - 34f, 980f);
         bounds = Layout.compute((fixedWidth - width) * .5f, (fixedHeight - height) * .5f, width, height, true, libraryMode, drawerProgress);
         ViewportContext.beginUnscaledLogical(context);
-        Renderer2D.COLOR.begin();
+        CombatantRenderSystem.ui().drawContext().beginLayer();
         try {
-            Renderer2D.COLOR.quad(0, 0, fixedWidth, fixedHeight, Theme.theme().windowBg() | 0xFF000000);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(0, 0, fixedWidth, fixedHeight, Theme.theme().windowBg() | 0xFF000000));
             renderWorkspace();
         }
         finally {
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
             ViewportContext.end(context);
         }
     }
@@ -321,10 +321,10 @@ public final class SchematicPanel {
             refreshMaterials(now);
             refreshIssues();
         }
-        Renderer2D.COLOR.blurRect(bounds.x, bounds.y, bounds.w, bounds.h,
-                0f, 29f, 1f, .94f, 0xFFFFFF);
+        CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurRect(bounds.x, bounds.y, bounds.w, bounds.h,
+                0f, 29f, 1f, .94f, 0xFFFFFF));
         if (!libraryMode && !litematicaSettingsMode)
-            Renderer2D.COLOR.quad(bounds.x, bounds.y, bounds.w, bounds.h, 0xA8171717);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(bounds.x, bounds.y, bounds.w, bounds.h, 0xA8171717));
         if (!litematicaSettingsMode) renderCanvas(dt);
         renderScript();
         if (litematicaSettingsMode) {
@@ -369,7 +369,7 @@ public final class SchematicPanel {
         if (runtime == null) return;
         registerActions();
         if (litematicaSettingsMode) litematicaSettings.registerActions(runtime);
-        runtime.render(new UiRenderContext(Renderer2D.COLOR, BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
+        runtime.render(new UiRenderContext(CombatantRenderSystem.ui().drawContext(), BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
                         null, 0f, UiProjectionMode.CURRENT, AnimationUtility.easeOutCubic(openAnim)),
                 () -> {
                     animateRetainedDrawer();
@@ -888,7 +888,7 @@ public final class SchematicPanel {
             float side = insetSize(vw, vh);
             float ix = vx + 12f, iy = vy + vh - side - 14f;
             grid.layout(schematic, ix + 4f, iy + 4f, side - 8f, side - 8f);
-            Renderer2D.COLOR.roundedRect(ix, iy, side, side, 8f, 0xEA1D1D1D);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(ix, iy, side, side, 8f, 0xEA1D1D1D));
             grid.render(schematic, state.layer(), diff, 1f);
         } else {
             grid.layout(schematic, vx + 10f, vy + 10f, vw - 20f, vh - 20f,
@@ -947,11 +947,11 @@ public final class SchematicPanel {
         float tx = Math.max(bounds.x + 8f, Math.min(mouseX + 16f, bounds.x + bounds.w - width - 8f));
         float ty = Math.max(bounds.y + 8f, Math.min(mouseY + 16f, bounds.y + bounds.h - height - 8f));
         int swatch = grid.paletteColor(schematic, palette) | 0xFF000000;
-        Renderer2D.COLOR.roundedRect(tx, ty, width, height, 7f, swatch);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(tx, ty, width, height, 7f, swatch));
         boolean bodyClip = ScissorFunction.pushRaw(tx + 4f, ty, width - 4f, height);
-        try { Renderer2D.COLOR.roundedRect(tx, ty, width, height, 7f, 0xF6292929); }
+        try { CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(tx, ty, width, height, 7f, 0xF6292929)); }
         finally { if (bodyClip) ScissorFunction.pop(); }
-        Renderer2D.COLOR.roundedRectStroke(tx, ty, width, height, 7f, 1f, 0xFF737373);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStroke(tx, ty, width, height, 7f, 1f, 0xFF737373));
         nativeUi.text(nativeUi.ellipsize(name, SchematicUi.BODY, width - 26f), tx + 12f, ty + 7f,
                 SchematicUi.BODY, 0xFFF4F4F4, true);
         nativeUi.text(nativeUi.ellipsize(id, SchematicUi.SMALL, width - 26f), tx + 12f, ty + 29f,

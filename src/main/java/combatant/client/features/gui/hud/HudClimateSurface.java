@@ -6,13 +6,18 @@
  */
 package combatant.client.features.gui.hud;
 
-import combatant.client.render.engine.renderer.ui.draw.UiGlassVisual;
+import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiMaterialComponent;
 import combatant.client.render.engine.rhi.CombatantRhi;
-import com.mojang.blaze3d.systems.RenderSystem;
-import combatant.client.render.engine.world.environment.BiomeClimateSampler;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
+import combatant.client.render.engine.ui.material.UiMaterialClimateSpec;
+import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.world.environment.BiomeClimateSample;
+import combatant.client.render.engine.world.environment.BiomeClimateSampler;
 import combatant.client.render.engine.world.environment.PrecipitationKind;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -38,7 +43,7 @@ public final class HudClimateSurface {
         }
     }
 
-    private static final UiGlassVisual CLIMATE_VISUAL = UiGlassVisual.shader("ui_glass_climate.frag", 16.0f);
+    private static final UiGlassVisual CLIMATE_VISUAL = UiGlassVisual.shader("ui/glass/ui_glass_climate.frag", 16.0f);
     private static final ThreadLocal<Boolean> ENABLED = ThreadLocal.withInitial(() -> true);
     private static final ThreadLocal<Integer> HUD_SCOPES = ThreadLocal.withInitial(() -> 0);
     private static ClientLevel previousLevel;
@@ -73,7 +78,7 @@ public final class HudClimateSurface {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null || mc.player == null) {
             if (previousLevel != null)
-                combatant.client.render.engine.renderer.ui.UiClimateField.invalidate();
+                combatant.client.render.engine.renderer.ui.impl.UiClimateField.invalidate();
             previousLevel = null;
             previousMillis = -1L;
             previousInWater = false;
@@ -87,7 +92,7 @@ public final class HudClimateSurface {
         ClientLevel level = mc.level;
         long now = Util.getMillis();
         if (previousLevel != level) {
-            combatant.client.render.engine.renderer.ui.UiClimateField.invalidate();
+            combatant.client.render.engine.renderer.ui.impl.UiClimateField.invalidate();
             previousLevel = level;
             previousMillis = now;
             previousInWater = mc.player.isInWater() || mc.player.isUnderWater();
@@ -171,27 +176,27 @@ public final class HudClimateSurface {
         return HUD_SCOPES.get() > 0 && ENABLED.get();
     }
 
-    public static combatant.client.render.engine.renderer.ui.draw.UiMaterialClimateSpec materialClimate() {
+    public static UiMaterialClimateSpec materialClimate() {
         if (!materialHudScopeActive())
-            return combatant.client.render.engine.renderer.ui.draw.UiMaterialClimateSpec.DRY;
+            return UiMaterialClimateSpec.DRY;
         Sample s = sample();
         if (!s.active() || !gpuClimateSupported())
-            return combatant.client.render.engine.renderer.ui.draw.UiMaterialClimateSpec.DRY;
-        return new combatant.client.render.engine.renderer.ui.draw.UiMaterialClimateSpec(
+            return UiMaterialClimateSpec.DRY;
+        return new UiMaterialClimateSpec(
                 s.rain(), s.waterExit(), s.frost(), s.snow(), s.condensation(),
                 residualWaterActive());
     }
 
     /** Optional climate coat for opaque, matte, cellular and metallic HUD materials. */
-    public static void drawMaterialClimate(combatant.client.render.engine.renderer.Renderer2D renderer,
-                                           combatant.client.render.engine.renderer.ui.draw.UiPrimitive primitive,
+    public static void drawMaterialClimate(UiDrawContext renderer,
+                                           UiPrimitive primitive,
                                            float opacity) {
         if (renderer == null || primitive == null || opacity <= 0f) return;
         var values = materialClimate();
         if (!values.active()) return;
-        renderer.climatePrimitive(primitive,
-                combatant.client.render.engine.renderer.ui.draw.UiPaint.solid(
-                        (Math.round(Math.min(1f, opacity) * 255f) << 24) | 0x00FFFFFF), values);
+        renderer.submit(UiMaterialComponent.climatePrimitive(primitive,
+                UiPaint.solid(
+                        (Math.round(Math.min(1f, opacity) * 255f) << 24) | 0x00FFFFFF), values));
     }
 
     public static void declarePrewarm(RenderPrewarmCollectEvent event) {

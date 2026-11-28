@@ -7,14 +7,14 @@
 
 package combatant.client.features.gui.clickgui.sections;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
 import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
@@ -22,8 +22,8 @@ import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.runtime.error.FailureExecution;
 import combatant.client.util.logging.DebugLog;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
 
 @ClickGuiSectionInfo(id = "combatant:map", label = "Map", order = 200, requiredMods = "xaeroworldmap")
 public final class MapSection implements ClickGuiSection {
@@ -48,21 +48,21 @@ public final class MapSection implements ClickGuiSection {
 
     @Override
     public void render(float mouseX, float mouseY) {
-        Renderer2D renderer = ClickGuiRenderer.currentRenderer();
+        UiDrawContext renderer = ClickGuiRenderer.currentRenderer();
         if (renderer == null) return;
 
         // The map background is an auto-flushed batch. Request the underlay before emitting it,
         // otherwise large UI-underlay glass surfaces only see later map tiles and sample transparent
         // black wherever no tile draw covered the dedicated target.
         if (Minecraft.getInstance().level == null) {
-            renderer.quad(x, y, width, height, combatant.client.features.gui.hud.HudRenderUtil.mixColor(
-                    combatant.client.features.theme.Theme.theme().windowBg() | 0xFF000000, 0xFF000000, 0.55f));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, width, height, combatant.client.features.gui.hud.HudRenderUtil.mixColor(
+                    combatant.client.features.theme.Theme.theme().windowBg() | 0xFF000000, 0xFF000000, 0.55f)));
             // Xaero's map scene requires a session. The actual settings UI does not:
             // expose it without pretending there is an active world/dimension.
             XaeroMapSettingsPanel panel = ensureOfflineSettings();
             if (panel != null && panel.isVisible()) {
                 try {
-                    renderer.withLiquidGlassSceneSource(
+                    renderer.backdrop().withLiquidGlassSceneSource(
                             combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.CURRENT_TARGET,
                             () -> panel.render(x, y, width, height, mouseX, mouseY));
                 } catch (RuntimeException | LinkageError error) {
@@ -82,8 +82,8 @@ public final class MapSection implements ClickGuiSection {
             return;
         }
         UiBlurResources.requestUiUnderlay(UiDeferredScheduler.layerForCurrentPhase(false));
-        renderer.quad(x, y, width, height, combatant.client.features.gui.hud.HudRenderUtil.mixColor(
-                combatant.client.features.theme.Theme.theme().windowBg() | 0xFF000000, 0xFF000000, 0.55f));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, width, height, combatant.client.features.gui.hud.HudRenderUtil.mixColor(
+                combatant.client.features.theme.Theme.theme().windowBg() | 0xFF000000, 0xFF000000, 0.55f)));
         if (fatalFailure) {
             drawStatus(tr("gui.combatant.map.error.incompatible", "World Map integration is incompatible"));
             return;

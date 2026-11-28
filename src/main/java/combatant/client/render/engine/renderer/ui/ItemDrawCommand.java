@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import combatant.client.render.engine.renderer.RenderWarp;
+import combatant.client.render.engine.renderer.RenderWarpStack;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.render.GuiItemAtlas;
 import net.minecraft.client.player.LocalPlayer;
@@ -33,6 +35,7 @@ public final class ItemDrawCommand {
     final int durabilityThresholdPercent;
     final int durabilityTextColorThresholdPercent;
     final float alpha;
+    final RenderWarp warp;
     TrackingItemStackRenderState resolvedState;
     @Nullable GuiItemAtlas.SlotView preparedSlot;
     boolean atlasPreparationRegistered;
@@ -71,5 +74,6 @@ public final class ItemDrawCommand {
         this.durabilityThresholdPercent = Mth.clamp(durabilityThresholdPercent, 0, 100);
         this.durabilityTextColorThresholdPercent = Mth.clamp(durabilityTextColorThresholdPercent, 0, 100);
         this.alpha = Mth.clamp(alpha, 0.0f, 1.0f);
+        this.warp = RenderWarpStack.current();
     }
 }

@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -20,33 +21,29 @@ import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.profiler.TracyGpuProfiler;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.ClipFunction;
 import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.joml.Matrix4f;
-
 import java.util.EnumMap;
 
 /** Schedules deferred 2D rendering. */
 public final class UiDeferredScheduler {
     private static final ObjectArrayList<Deferred2DSubmit> RECORDING = new ObjectArrayList<>(256);
-    private static final EnumMap<Renderer2D.Deferred2DLayer, ObjectArrayList<Deferred2DSubmit>> READY_BY_LAYER =
-            new EnumMap<>(Renderer2D.Deferred2DLayer.class);
+    private static final EnumMap<UiLayer, ObjectArrayList<Deferred2DSubmit>> READY_BY_LAYER =
+            new EnumMap<>(UiLayer.class);
     private static final ObjectArrayList<Deferred2DSubmit> DRAINING = new ObjectArrayList<>(256);
-    private static final ObjectArrayList<OrderedUiBatcher> BATCHER_POOL = new ObjectArrayList<>(8);
     private static final ObjectArrayList<ItemBatch> ITEM_PREPARATION_BATCHES = new ObjectArrayList<>(64);
-    private static final int MAX_BATCHER_POOL = Integer.getInteger("combatant.render.deferredBatcherPool", 16);
     // A layer is replayed in full by the first marker encountered during GuiRenderer.draw().
     // Later markers for the same layer would be empty, so emit at most one per extract frame.
-    private static final boolean[] RECORDED_HUD_WORK = new boolean[Renderer2D.Deferred2DLayer.values().length];
+    private static final boolean[] RECORDED_HUD_WORK = new boolean[UiLayer.values().length];
     private static final boolean[] MARKED_HUD_WORK = new boolean[RECORDED_HUD_WORK.length];
 
     private static Lifecycle lifecycle = Lifecycle.IDLE;
     private static boolean deferredItemsPrepared;
-    private static Renderer2D.Deferred2DLayer forcedLayer;
+    private static UiLayer forcedLayer;
 
     // Deferred ordered replay installs the submit scissor directly on the GPU device. It no
     // longer belongs to ScissorFunction at replay time, so offscreen passes must suspend it
@@ -62,10 +59,10 @@ public final class UiDeferredScheduler {
     }
 
     static {
-        for (Renderer2D.Deferred2DLayer layer : Renderer2D.Deferred2DLayer.values()) {
-            int capacity = (layer == Renderer2D.Deferred2DLayer.AFTER_VANILLA_GUI
-                    || layer == Renderer2D.Deferred2DLayer.SCREEN_ABSOLUTE_TOP) ? 64 : 32;
-            if (layer == Renderer2D.Deferred2DLayer.BEFORE_VANILLA_GUI) capacity = 256;
+        for (UiLayer layer : UiLayer.values()) {
+            int capacity = (layer == UiLayer.AFTER_VANILLA_GUI
+                    || layer == UiLayer.SCREEN_ABSOLUTE_TOP) ? 64 : 32;
+            if (layer == UiLayer.BEFORE_VANILLA_GUI) capacity = 256;
             READY_BY_LAYER.put(layer, new ObjectArrayList<>(capacity));
         }
     }
@@ -147,7 +144,7 @@ public final class UiDeferredScheduler {
         }
     }
 
-    public static void drain(Renderer2D.Deferred2DLayer layer) {
+    public static void drain(UiLayer layer) {
         if (lifecycle != Lifecycle.READY) {
             invalidTransition("drain", "deferred UI can only drain after endExtractFrame");
             return;
@@ -285,7 +282,7 @@ public final class UiDeferredScheduler {
                     ordered.batcher().flush(true);
                 }
             }
-            Renderer2D.flushUiLayer();
+            UiRenderDispatcher.flushLayer();
         } finally {
             UiBlurResources.REPLAY_BLUR_PLAN.clear();
             if (scissored) {
@@ -349,7 +346,7 @@ public final class UiDeferredScheduler {
      * The first marker drains all deferred work assigned to the layer. Emitting another marker
      * for that same layer would only split vanilla draw ranges again without drawing anything.
      */
-    public static boolean markNewHudWork(Renderer2D.Deferred2DLayer layer) {
+    public static boolean markNewHudWork(UiLayer layer) {
         if (lifecycle != Lifecycle.RECORDING || layer == null) return true;
         int index = layer.ordinal();
         if (!RECORDED_HUD_WORK[index] || MARKED_HUD_WORK[index]) {
@@ -370,9 +367,9 @@ public final class UiDeferredScheduler {
         return lifecycle == Lifecycle.DRAINING;
     }
 
-    public static void withLayer(Renderer2D.Deferred2DLayer layer, Runnable action) {
+    public static void withLayer(UiLayer layer, Runnable action) {
         if (action == null) return;
-        Renderer2D.Deferred2DLayer previous = forcedLayer;
+        UiLayer previous = forcedLayer;
         forcedLayer = layer;
         try {
             action.run();
@@ -407,28 +404,13 @@ public final class UiDeferredScheduler {
         if (submit.layer() != null) RECORDED_HUD_WORK[submit.layer().ordinal()] = true;
     }
 
-    public static Renderer2D.Deferred2DLayer layerForCurrentPhase(boolean pureItemOverlaySubmit) {
+    public static UiLayer layerForCurrentPhase(boolean pureItemOverlaySubmit) {
         if (forcedLayer != null) return forcedLayer;
         RenderFrameContext frame = CombatantRenderSystem.currentContext();
         RenderPhase phase = frame != null ? frame.phase() : RenderPhase.NONE;
         return phase == RenderPhase.SCREEN_TOP || phase == RenderPhase.SCREEN
-                ? Renderer2D.Deferred2DLayer.AFTER_VANILLA_GUI
-                : Renderer2D.Deferred2DLayer.BEFORE_VANILLA_GUI;
-    }
-
-    public static OrderedUiBatcher obtainBatcher() {
-        int last = BATCHER_POOL.size() - 1;
-        return last >= 0 ? BATCHER_POOL.remove(last) : new OrderedUiBatcher();
-    }
-
-    public static void releaseBatcher(OrderedUiBatcher batcher) {
-        if (batcher == null) return;
-        batcher.releaseAfterDeferred();
-        if (BATCHER_POOL.size() < MAX_BATCHER_POOL) {
-            BATCHER_POOL.add(batcher);
-        } else {
-            batcher.closeRetainedBuffers();
-        }
+                ? UiLayer.AFTER_VANILLA_GUI
+                : UiLayer.BEFORE_VANILLA_GUI;
     }
 
     public static ViewportContext snapshotViewport() {
@@ -446,10 +428,10 @@ public final class UiDeferredScheduler {
         );
     }
 
-    private static ObjectArrayList<Deferred2DSubmit> readyList(Renderer2D.Deferred2DLayer layer) {
-        Renderer2D.Deferred2DLayer normalized = layer != null
+    private static ObjectArrayList<Deferred2DSubmit> readyList(UiLayer layer) {
+        UiLayer normalized = layer != null
                 ? layer
-                : Renderer2D.Deferred2DLayer.BEFORE_VANILLA_GUI;
+                : UiLayer.BEFORE_VANILLA_GUI;
         return READY_BY_LAYER.computeIfAbsent(normalized, ignored -> new ObjectArrayList<>(32));
     }
 

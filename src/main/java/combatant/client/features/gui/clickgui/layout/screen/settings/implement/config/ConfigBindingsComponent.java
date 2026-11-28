@@ -16,7 +16,7 @@ import combatant.client.features.theme.Theme;
 import combatant.client.input.InputKeys;
 import combatant.client.input.InputModifierMask;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiActionContext;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
@@ -34,15 +34,14 @@ import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.resources.asset.UiScriptAsset;
 import combatant.client.util.text.SingleLineTextInput;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.language.I18n;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
 
 /** Bindings are edited in the context of a profile selected on its card, never by selecting a second profile here. */
 @UiScriptAsset("combatant:modules/clickgui/config_assignments")
@@ -159,7 +158,7 @@ public final class ConfigBindingsComponent {
         runtime.input().setCoordinateTransform(transform);
         float alpha = reveal * LayoutRender2D.getRenderAlphaMultiplier();
         LayoutRender2D.flushRenderer();
-        runtime.render(new UiRenderContext(Renderer2D.COLOR, BuiltinFontCatalog.ONEST_REGULAR.renderer(),
+        runtime.render(new UiRenderContext(CombatantRenderSystem.ui().drawContext(), BuiltinFontCatalog.ONEST_REGULAR.renderer(),
                 null, 0f, UiProjectionMode.CURRENT, alpha, transform),
                 () -> { if (open) runtime.input().updateHover(runtime.root(), mx, my); });
         LayoutRender2D.flushRenderer();

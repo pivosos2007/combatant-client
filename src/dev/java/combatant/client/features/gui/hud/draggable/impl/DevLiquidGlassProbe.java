@@ -16,14 +16,15 @@ import combatant.client.input.InputDevice;
 import combatant.client.input.InputKeys;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassInteraction;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiMaterialInteractionState;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.material.UiGlassInteraction;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -73,7 +74,7 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer, TextRenderer textRenderer,
+    public void renderEngine(UiDrawContext renderer, TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx, float tickDelta, int screenW, int screenH) {
         TextRenderer fonts = textRenderer != null ? textRenderer : TextRenderer.get();
         float s = fit(screenW, screenH);
@@ -83,9 +84,9 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
         float top = Math.max(10f * s, Math.min(y, Math.max(10f * s, screenH - h - 10f * s)));
         setBounds(left, top, w, h);
 
-        renderer.roundedRect(left, top, w, h, 17f * s, 1f, 0xE5121722);
-        renderer.roundedRect(left + 1f * s, top + 1f * s, w - 2f * s,
-                h - 2f * s, 16f * s, 1f, 0x1A61697A);
+        renderer.submit(UiBoxComponent.roundedRect(left, top, w, h, 17f * s, 1f, 0xE5121722));
+        renderer.submit(UiBoxComponent.roundedRect(left + 1f * s, top + 1f * s, w - 2f * s,
+                h - 2f * s, 16f * s, 1f, 0x1A61697A));
         label(fonts, true, "LIQUID GLASS  /  DEV OPTICAL PROBE",
                 left + PAD * s, top + 13f * s, 18f * s, w - 2f * PAD * s, 0xFFFFFFFF);
         label(fonts, false, "Independent phases on a calibrated UI source  ·  move and click over FLUID",
@@ -150,12 +151,12 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
 
     private enum Phase { SOURCE, GLASS, FLUID, STACKED, OPEN, CLOSE }
 
-    private void tile(Renderer2D renderer, TextRenderer fonts, float left, float top,
+    private void tile(UiDrawContext renderer, TextRenderer fonts, float left, float top,
                       float w, float h, float s, String title, String subtitle,
                       Phase phase, UiMaterialInteractionState owner, UiGlassOpticsSpec optics) {
-        renderer.roundedRect(left, top, w, h, RADIUS * s, 1f, 0xFF232A38);
-        renderer.roundedRect(left + 1f * s, top + 1f * s, w - 2f * s,
-                h - 2f * s, (RADIUS - 1f) * s, 1f, 0x225E6878);
+        renderer.submit(UiBoxComponent.roundedRect(left, top, w, h, RADIUS * s, 1f, 0xFF232A38));
+        renderer.submit(UiBoxComponent.roundedRect(left + 1f * s, top + 1f * s, w - 2f * s,
+                h - 2f * s, (RADIUS - 1f) * s, 1f, 0x225E6878));
 
         float gx = left + 10f * s;
         float gy = top + 47f * s;
@@ -180,7 +181,7 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
         }
 
         // All strokes are inset inside the card and follow the same SDF as the lens.
-        renderer.roundedRectStroke(gx, gy, gw, gh, radius, 1f * s, 0x778C9BAA);
+        renderer.submit(UiBoxComponent.roundedRectStroke(gx, gy, gw, gh, radius, 1f * s, 0x778C9BAA));
 
         label(fonts, true, title, left + 11f * s, top + 9f * s,
                 15.2f * s, w - 22f * s, 0xFFF6F8FF);
@@ -188,11 +189,11 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
                 11.8f * s, w - 22f * s, 0xFFB7C5D8);
     }
 
-    private void drawStacked(Renderer2D renderer, float x, float y, float w, float h,
+    private void drawStacked(UiDrawContext renderer, float x, float y, float w, float h,
                              float radius, float s) {
         // A bounded neutral well makes the lower and upper SDF silhouettes obvious.
         // Neither the RGB pattern nor the lenses may paint outside this viewport.
-        renderer.roundedRect(x, y, w, h, radius, 1f, 0xFF0A111B);
+        renderer.submit(UiBoxComponent.roundedRect(x, y, w, h, radius, 1f, 0xFF0A111B));
         float bx = x + 4f * s;
         float by = y + 20f * s;
         float bw = w * 0.82f;
@@ -216,10 +217,10 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
                 .withInteractionStrength(0.80f).withFluid(0.52f, 0.55f);
         drawGlass(renderer, ux, uy, uw, uh, Math.max(4f * s, radius - 2f * s),
                 upperState, top, true, true, false, System.nanoTime());
-        renderer.roundedRectStroke(bx, by, bw, bh, Math.min(radius, bh * 0.30f),
-                1f * s, 0xAA7D9DB1);
-        renderer.roundedRectStroke(ux, uy, uw, uh, Math.max(4f * s, radius - 2f * s),
-                1.2f * s, 0xFFCAD7DF);
+        renderer.submit(UiBoxComponent.roundedRectStroke(bx, by, bw, bh, Math.min(radius, bh * 0.30f),
+                1f * s, 0xAA7D9DB1));
+        renderer.submit(UiBoxComponent.roundedRectStroke(ux, uy, uw, uh, Math.max(4f * s, radius - 2f * s),
+                1.2f * s, 0xFFCAD7DF));
     }
 
     private static void label(TextRenderer fallback, boolean heading, String string,
@@ -249,11 +250,11 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
      * would still leak colored corners, while a stencil clip would introduce a
      * separate MSAA clip pass into the glass diagnostic itself.
      */
-    private static void drawCalibrationPattern(Renderer2D renderer,
+    private static void drawCalibrationPattern(UiDrawContext renderer,
                                                float x, float y, float w, float h,
                                                float radius, float s) {
         if (w <= 0f || h <= 0f) return;
-        renderer.roundedRect(x, y, w, h, radius, 1f, 0xFF070B11);
+        renderer.submit(UiBoxComponent.roundedRect(x, y, w, h, radius, 1f, 0xFF070B11));
 
         int[] colors = {0xFFF45151, 0xFF141B29, 0xFF31D6F4, 0xFF161B27,
                 0xFF73ED72, 0xFF111827, 0xFFF7D05D, 0xFF111827};
@@ -279,17 +280,17 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
         }
     }
 
-    private static void maskedMark(Renderer2D renderer,
+    private static void maskedMark(UiDrawContext renderer,
                                    float x, float y, float w, float h,
                                    float maskX, float maskY, float maskW, float maskH,
                                    float maskRadius, int color) {
         if (w <= 0f || h <= 0f) return;
-        renderer.roundedRectMaskedQuad(x, y, w, h,
+        renderer.submit(UiBoxComponent.roundedRectMaskedQuad(x, y, w, h,
                 maskX, maskY, maskW, maskH, maskRadius, 1f,
-                color, color, color, color);
+                color, color, color, color));
     }
 
-    private static void drawGlass(Renderer2D renderer, float x, float y, float w,
+    private static void drawGlass(UiDrawContext renderer, float x, float y, float w,
                                   float h, float radius, UiMaterialInteractionState owner,
                                   UiGlassOpticsSpec optics, boolean stacked,
                                   boolean reactive, boolean dismissing, long nowNanos) {
@@ -313,9 +314,9 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
                 reactive ? 0.58f : 0.72f, 0.92f);
         // Diagnostic-only CURRENT_TARGET: the glass must actually see the pattern that
         // this tile drew earlier in the same ordered render stream.
-        renderer.withLiquidGlassSceneSource(stacked
+        renderer.backdrop().withLiquidGlassSceneSource(stacked
                         ? UiBackdropRequest.SceneSource.STACKED_LENSES
                         : UiBackdropRequest.SceneSource.CURRENT_TARGET,
-                () -> renderer.withLiquidGlassMaterial(material, draw));
+                () -> renderer.backdrop().withLiquidGlassMaterial(material, draw));
     }
 }

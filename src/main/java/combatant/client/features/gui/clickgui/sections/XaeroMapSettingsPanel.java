@@ -7,58 +7,52 @@
 
 package combatant.client.features.gui.clickgui.sections;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.util.text.SingleLineTextInput;
-import combatant.client.util.text.GuiTextCaret;
-
-import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.ModeValue;
-import combatant.client.config.values.NumberValue;
-import combatant.client.config.values.StringValue;
-import combatant.client.config.values.SetValue;
 import combatant.client.config.subsystem.DuplexLocalConfig;
-import combatant.client.config.subsystem.MapUiConfig;
 import combatant.client.config.subsystem.MapHeuristicConfig;
 import combatant.client.config.subsystem.MapLinkConfig;
 import combatant.client.config.subsystem.MapTriangulationConfig;
+import combatant.client.config.subsystem.MapUiConfig;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ModeValue;
+import combatant.client.config.values.NumberValue;
+import combatant.client.config.values.SetValue;
+import combatant.client.config.values.StringValue;
 import combatant.client.features.account.SkinManager;
-import combatant.client.features.gui.clickgui.util.ClickGuiRichTextRenderer;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.other.SearchComponent;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.features.gui.clickgui.settings.BooleanSetting;
 import combatant.client.features.gui.clickgui.settings.ColorSetting;
 import combatant.client.features.gui.clickgui.settings.ModeSetting;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.gui.clickgui.settings.SettingFactory;
 import combatant.client.features.gui.clickgui.settings.SettingOverlayHost;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.clickgui.settings.SettingRenderContext;
 import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
 import combatant.client.features.gui.clickgui.settings.SliderSetting;
+import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.clickgui.settings.TextSetting;
+import combatant.client.features.gui.clickgui.util.ClickGuiRichTextRenderer;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.map.duplex.DuplexRuntime;
 import combatant.client.features.map.duplex.DuplexState;
+import combatant.client.features.map.heuristic.HeuristicEstimate;
+import combatant.client.features.map.heuristic.HeuristicObservation;
+import combatant.client.features.map.heuristic.HeuristicRuntime;
+import combatant.client.features.map.heuristic.HeuristicRuntimeStats;
+import combatant.client.features.map.heuristic.HeuristicTargetMetrics;
+import combatant.client.features.map.heuristic.MapTriangulationMode;
 import combatant.client.features.map.location.PlayerLocationEvent;
 import combatant.client.features.map.location.PlayerLocationEventType;
 import combatant.client.features.map.location.PlayerLocationService;
 import combatant.client.features.map.location.PlayerLocationSnapshot;
 import combatant.client.features.map.location.PlayerLocationSource;
-import combatant.client.features.map.heuristic.HeuristicEstimate;
-import combatant.client.features.map.heuristic.HeuristicRuntime;
-import combatant.client.features.map.heuristic.HeuristicRuntimeStats;
-import combatant.client.features.map.heuristic.HeuristicObservation;
-import combatant.client.features.map.heuristic.HeuristicTargetMetrics;
-import combatant.client.features.map.heuristic.MapTriangulationMode;
 import combatant.client.features.map.runtime.MapLocationRuntime;
 import combatant.client.features.map.runtime.PlayerTrackingRangeRuntime;
 import combatant.client.features.map.runtime.PlayerTrackingRangeSnapshot;
 import combatant.client.features.maplink.model.MapLinkProfile;
-import combatant.client.features.maplink.model.MapLinkProviderType;
 import combatant.client.features.maplink.model.MapLinkProfileState;
 import combatant.client.features.maplink.model.MapLinkProfileStatus;
+import combatant.client.features.maplink.model.MapLinkProviderType;
 import combatant.client.features.maplink.model.MapLinkSnapshot;
 import combatant.client.features.maplink.runtime.MapLinkRuntime;
 import combatant.client.features.relations.CategoryService;
@@ -67,17 +61,22 @@ import combatant.client.features.relations.PlayerRelations;
 import combatant.client.features.theme.Theme;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiDynamicPatchBuffer;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiDynamicPatchBuffer;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.helpers.PlayerHeadRenderer;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
@@ -86,7 +85,24 @@ import combatant.client.util.player.PlayerSkinResolver;
 import combatant.client.util.resources.asset.UiScriptAsset;
 import combatant.client.util.text.ChatNameUtil;
 import combatant.client.util.text.ClipboardUtil;
+import combatant.client.util.text.GuiTextCaret;
 import combatant.client.util.text.LegacyTextUtil;
+import combatant.client.util.text.SingleLineTextInput;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -106,22 +122,6 @@ import xaero.map.common.config.option.WorldMapProfiledConfigOptions;
 import xaero.map.config.primary.option.WorldMapPrimaryClientConfigOptions;
 import xaero.map.config.util.WorldMapClientConfigUtils;
 import xaero.map.world.MapDimension;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.UUID;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 
 @UiScriptAsset("combatant:modules/clickgui/map_settings")
 final class XaeroMapSettingsPanel {
@@ -359,14 +359,14 @@ final class XaeroMapSettingsPanel {
         float lifecycleAlpha = smootherStep(openAnim);
 
         // The scripted Browser owns its lifecycle alpha through UiRenderContext so text, images,
-        // primitives and glass all decay together. Do not multiply Renderer2D alpha around it as
+        // primitives and glass all decay together. Do not multiply UI renderer alpha around it as
         // well, otherwise the optical surface fades twice while runtime text only fades once.
         updateNavigationMotion(mouseX, mouseY, dt);
         renderBrowserSurface(layout, lifecycleAlpha, mouseX, mouseY);
 
-        double previousRendererAlpha = Renderer2D.COLOR.getAlpha();
+        double previousRendererAlpha = CombatantRenderSystem.ui().drawContext().colorOpacity();
         float previousGuiAlpha = LayoutRender2D.getRenderAlphaMultiplier();
-        Renderer2D.COLOR.setAlpha(previousRendererAlpha * lifecycleAlpha);
+        CombatantRenderSystem.ui().drawContext().colorOpacity(previousRendererAlpha * lifecycleAlpha);
         LayoutRender2D.setRenderAlphaMultiplier(previousGuiAlpha * lifecycleAlpha);
         try {
             searchComponent.render(searchX, searchY, searchW, searchH, searchModel);
@@ -374,7 +374,7 @@ final class XaeroMapSettingsPanel {
             renderSettingsContent(layout, mouseX, mouseY, contentAnim);
         } finally {
             LayoutRender2D.restoreRenderAlphaMultiplier(previousGuiAlpha);
-            Renderer2D.COLOR.setAlpha(previousRendererAlpha);
+            CombatantRenderSystem.ui().drawContext().colorOpacity(previousRendererAlpha);
         }
     }
 
@@ -495,10 +495,10 @@ final class XaeroMapSettingsPanel {
             runtime.applyDynamicProps(navigationPatchProgram);
             runtime.applyDynamicBounds(navigationPatchProgram);
             runtime.input().updateHover(runtime.root(), mouseX, mouseY);
-            Renderer2D.COLOR.withLiquidGlassSceneSource(
+            CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassSceneSource(
                     UiBackdropRequest.SceneSource.UI_UNDERLAY,
                     () -> runtime.render(new UiRenderContext(
-                            Renderer2D.COLOR,
+                            CombatantRenderSystem.ui().drawContext(),
                             BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
                             null,
                             0.0f,
@@ -531,9 +531,9 @@ final class XaeroMapSettingsPanel {
         float revealHeight = 0.0f;
 
         boolean clipped = ScissorFunction.pushRaw(contentX, contentY, contentW, contentH);
-        double previousRendererAlpha = Renderer2D.COLOR.getAlpha();
+        double previousRendererAlpha = CombatantRenderSystem.ui().drawContext().colorOpacity();
         float previousGuiAlpha = LayoutRender2D.getRenderAlphaMultiplier();
-        Renderer2D.COLOR.setAlpha(previousRendererAlpha * contentAlpha);
+        CombatantRenderSystem.ui().drawContext().colorOpacity(previousRendererAlpha * contentAlpha);
         LayoutRender2D.setRenderAlphaMultiplier(previousGuiAlpha * contentAlpha);
         try (SettingRenderContext.Scope ignored = SettingRenderContext.push(SettingRenderSurface.MAP_SETTINGS, MAP_SETTING_SCALE, overlayHost)) {
             List<Entry> visible = entries.stream().filter(this::matches).toList();
@@ -558,7 +558,7 @@ final class XaeroMapSettingsPanel {
             }
         } finally {
             LayoutRender2D.restoreRenderAlphaMultiplier(previousGuiAlpha);
-            Renderer2D.COLOR.setAlpha(previousRendererAlpha);
+            CombatantRenderSystem.ui().drawContext().colorOpacity(previousRendererAlpha);
             if (clipped) ScissorFunction.pop();
         }
 
@@ -582,15 +582,15 @@ final class XaeroMapSettingsPanel {
         }
         renderScrollbar(contentX, contentY, contentW, contentH, mouseX, mouseY);
 
-        double overlayRendererAlpha = Renderer2D.COLOR.getAlpha();
+        double overlayRendererAlpha = CombatantRenderSystem.ui().drawContext().colorOpacity();
         float overlayGuiAlpha = LayoutRender2D.getRenderAlphaMultiplier();
-        Renderer2D.COLOR.setAlpha(overlayRendererAlpha * contentAlpha);
+        CombatantRenderSystem.ui().drawContext().colorOpacity(overlayRendererAlpha * contentAlpha);
         LayoutRender2D.setRenderAlphaMultiplier(overlayGuiAlpha * contentAlpha);
         try (SettingRenderContext.Scope ignored = SettingRenderContext.push(SettingRenderSurface.MAP_SETTINGS, MAP_SETTING_SCALE, overlayHost)) {
             overlayHost.render(mouseX, mouseY);
         } finally {
             LayoutRender2D.restoreRenderAlphaMultiplier(overlayGuiAlpha);
-            Renderer2D.COLOR.setAlpha(overlayRendererAlpha);
+            CombatantRenderSystem.ui().drawContext().colorOpacity(overlayRendererAlpha);
         }
     }
 
@@ -600,9 +600,9 @@ final class XaeroMapSettingsPanel {
         if (visibility <= 0.001f || animatedHeight <= 0.001f) return;
         float alpha = smootherStep(visibility);
         float offsetY = (1.0f - easeOutCubic(visibility)) * 7.0f;
-        double previousRendererAlpha = Renderer2D.COLOR.getAlpha();
+        double previousRendererAlpha = CombatantRenderSystem.ui().drawContext().colorOpacity();
         float previousGuiAlpha = LayoutRender2D.getRenderAlphaMultiplier();
-        Renderer2D.COLOR.setAlpha(previousRendererAlpha * alpha);
+        CombatantRenderSystem.ui().drawContext().colorOpacity(previousRendererAlpha * alpha);
         LayoutRender2D.setRenderAlphaMultiplier(previousGuiAlpha * alpha);
         boolean partialReveal = visibility < 0.985f && animatedHeight < baseHeight - 0.75f;
         boolean clip = false;
@@ -616,7 +616,7 @@ final class XaeroMapSettingsPanel {
         } finally {
             if (clip) ScissorFunction.pop();
             LayoutRender2D.restoreRenderAlphaMultiplier(previousGuiAlpha);
-            Renderer2D.COLOR.setAlpha(previousRendererAlpha);
+            CombatantRenderSystem.ui().drawContext().colorOpacity(previousRendererAlpha);
         }
     }
 
@@ -1709,7 +1709,7 @@ final class XaeroMapSettingsPanel {
 
     private static void drawRelationTag(CategoryType type, float x, float y, float size, int color) {
         if (type == null || type == CategoryType.DEFAULT) return;
-        Renderer2D.COLOR.circle(x + 2.4f, y + size * 0.54f, 2.2f, color);
+        CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circle(x + 2.4f, y + size * 0.54f, 2.2f, color));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), relationLabel(type),
                 x + 8.0f, y, size, color, false);
     }
@@ -1959,8 +1959,8 @@ final class XaeroMapSettingsPanel {
                     tr("gui.combatant.map.duplex.status.title", "Duplex status"),
                     x + 17.0f, y + 13.0f, 17.0f, palette.panelText(), false);
 
-            Renderer2D.COLOR.circle(x + 19.5f, y + 43.0f, 3.0f,
-                    SettingsGuiPalette.withAlpha(statusColor, enabled ? 245 : 145));
+            CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circle(x + 19.5f, y + 43.0f, 3.0f,
+                    SettingsGuiPalette.withAlpha(statusColor, enabled ? 245 : 145)));
             LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), status,
                     x + 30.0f, y + 34.0f, 14.2f, statusColor, false);
             LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
@@ -2222,10 +2222,10 @@ final class XaeroMapSettingsPanel {
             LayoutRender2D.drawRoundedRect(inputX, inputY, inputW, inputH, 8.0f,
                     SettingsGuiPalette.withAlpha(palette.panelText(),
                             Math.round(7.0f + inputHoverAnim * 4.0f + inputFocusAnim * 7.0f)));
-            Renderer2D.COLOR.roundedRectStroke(inputX, inputY, inputW, inputH, 8.0f, 1.0f, 0.7f,
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStroke(inputX, inputY, inputW, inputH, 8.0f, 1.0f, 0.7f,
                     SettingsGuiPalette.withAlpha(
                             SettingsGuiPalette.mix(palette.panelStroke(), Theme.theme().accent(), inputFocusAnim),
-                            Math.round(68.0f + inputFocusAnim * 82.0f)));
+                            Math.round(68.0f + inputFocusAnim * 82.0f))));
             String shown = playerInput.isEmpty()
                     ? (inputFocused ? "" : tr("gui.combatant.map.targets.input.placeholder", "Player nickname"))
                     : playerInput;
@@ -2244,8 +2244,8 @@ final class XaeroMapSettingsPanel {
 
             LayoutRender2D.drawRoundedRect(addX, addVisualY, addW, addH, 8.0f,
                     SettingsGuiPalette.withAlpha(Theme.theme().accent(), Math.round(28.0f + addHoverAnim * 20.0f)));
-            Renderer2D.COLOR.svg("user-plus", addX + 8.0f, addVisualY + 8.0f, 18.0f, 18.0f,
-                    SvgRenderOptions.overrideColor(Theme.theme().accent()));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("user-plus", addX + 8.0f, addVisualY + 8.0f, 18.0f, 18.0f,
+                    SvgRenderOptions.overrideColor(Theme.theme().accent())));
 
             float rowY = y + 100.0f;
             if (!inputMessage.isBlank() && System.currentTimeMillis() < inputMessageUntil) {
@@ -2304,8 +2304,8 @@ final class XaeroMapSettingsPanel {
                 renderTargetHead(row, headX, headY, head, palette);
                 if (row.online()) {
                     LayoutRender2D.drawCircle(headX + head - 2.5f, headY + head - 2.5f, 3.0f, 0xFF65E48B);
-                    Renderer2D.COLOR.circleStroke(headX + head - 2.5f, headY + head - 2.5f, 3.9f, 0.7f, 0.8f,
-                            SettingsGuiPalette.withAlpha(palette.panelBgRight(), 220));
+                    CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circleStroke(headX + head - 2.5f, headY + head - 2.5f, 3.9f, 0.7f, 0.8f,
+                            SettingsGuiPalette.withAlpha(palette.panelBgRight(), 220)));
                 }
 
                 float textX = headX + head + 10.0f;
@@ -2333,8 +2333,8 @@ final class XaeroMapSettingsPanel {
                 int actionColor = SettingsGuiPalette.mix(palette.panelText(), Theme.theme().accent(), activeAnim);
                 LayoutRender2D.drawRoundedRect(actionX, actionY, actionSize, actionSize, 8.0f,
                         SettingsGuiPalette.withAlpha(actionColor, Math.round(10.0f + activeAnim * 30.0f + hoverEase * 9.0f)));
-                Renderer2D.COLOR.svg(activeAnim > 0.5f ? "check" : "user-plus", actionX + 6.0f, actionY + 6.0f, 16.0f, 16.0f,
-                        SvgRenderOptions.overrideColor(actionColor));
+                CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(activeAnim > 0.5f ? "check" : "user-plus", actionX + 6.0f, actionY + 6.0f, 16.0f, 16.0f,
+                        SvgRenderOptions.overrideColor(actionColor)));
                 rowHits.add(new TargetHit(row.id(), row.name(), x + 4.0f, ry, rw, ROW_H - 4.0f));
             }
         }
@@ -2594,7 +2594,7 @@ final class XaeroMapSettingsPanel {
                         new RenderColor(255, 255, 255, Math.round(255.0f * opacity)), true,
                         new RenderColor(255, 255, 255, Math.round(48.0f * opacity)), 0.9f, false);
             } else {
-                Renderer2D.COLOR.roundedRect(x, y, size, size, 7.0f, 1.0f, SettingsGuiPalette.withAlpha(palette.panelMuted(), 32));
+                CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(x, y, size, size, 7.0f, 1.0f, SettingsGuiPalette.withAlpha(palette.panelMuted(), 32)));
             }
         }
 
@@ -2989,8 +2989,8 @@ final class XaeroMapSettingsPanel {
             float createVisualY = createY - createEase * 0.7f + createPressAnim * 1.2f;
             LayoutRender2D.drawRoundedRect(createX, createVisualY, createW, createH, 8.0f,
                     SettingsGuiPalette.withAlpha(Theme.theme().accent(), Math.round(30.0f + createEase * 18.0f)));
-            Renderer2D.COLOR.svg("map-plus", createX + 8.0f, createVisualY + 7.0f, 16.0f, 16.0f,
-                    SvgRenderOptions.overrideColor(Theme.theme().accent()));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("map-plus", createX + 8.0f, createVisualY + 7.0f, 16.0f, 16.0f,
+                    SvgRenderOptions.overrideColor(Theme.theme().accent())));
             LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), createLabel,
                     createX + 31.0f, createVisualY + 8.0f, 12.8f, Theme.theme().accent(), false);
 
@@ -3058,8 +3058,8 @@ final class XaeroMapSettingsPanel {
                 if (state != null && configuredProfile && state.playerCount() > 0) {
                     meta += "  ·  " + state.playerCount() + " " + tr("gui.combatant.map.maplink.profiles.players", "players");
                 }
-                Renderer2D.COLOR.circle(x + 18.5f, visualY + 35.0f, 2.25f,
-                        SettingsGuiPalette.withAlpha(statusColor, configuredProfile ? 235 : 130));
+                CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circle(x + 18.5f, visualY + 35.0f, 2.25f,
+                        SettingsGuiPalette.withAlpha(statusColor, configuredProfile ? 235 : 130)));
                 LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
                         LayoutRender2D.fitText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), meta, 11.9f, Math.max(1.0f, textW - 10.0f)),
                         x + 26.0f, visualY + 30.0f, 11.9f,
@@ -3069,8 +3069,8 @@ final class XaeroMapSettingsPanel {
                 int actionColor = SettingsGuiPalette.mix(palette.panelText(), Theme.theme().accent(), selectedAnim);
                 LayoutRender2D.drawRoundedRect(actionX, actionY, actionSize, actionSize, 8.0f,
                         SettingsGuiPalette.withAlpha(actionColor, Math.round(9.0f + selectedAnim * 10.0f + (editHover ? 20.0f : 0.0f))));
-                Renderer2D.COLOR.svg("pencil", actionX + 6.0f, actionY + 6.0f, 16.0f, 16.0f,
-                        SvgRenderOptions.overrideColor(actionColor));
+                CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("pencil", actionX + 6.0f, actionY + 6.0f, 16.0f, 16.0f,
+                        SvgRenderOptions.overrideColor(actionColor)));
                 rowHits.add(new MapLinkHit(profile.id(), x + 4.0f, ry, rw, ROW_H - 4.0f));
             }
 
@@ -3086,8 +3086,8 @@ final class XaeroMapSettingsPanel {
                 float deleteEase = easeOutCubic(deleteHoverAnim);
                 LayoutRender2D.drawRoundedRect(deleteX, deleteY, deleteW, deleteH, 7.0f,
                         SettingsGuiPalette.withAlpha(0xFFFF6D78, Math.round(18.0f + deleteEase * 18.0f)));
-                Renderer2D.COLOR.svg("trash-2", deleteX + 9.0f, deleteY + 6.0f, 16.0f, 16.0f,
-                        SvgRenderOptions.overrideColor(0xFFFF818A));
+                CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("trash-2", deleteX + 9.0f, deleteY + 6.0f, 16.0f, 16.0f,
+                        SvgRenderOptions.overrideColor(0xFFFF818A)));
                 LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), tr("gui.combatant.map.maplink.profiles.delete", "Delete"),
                         deleteX + 31.0f, deleteY + 7.0f, 12.4f, 0xFFFF818A, false);
             }

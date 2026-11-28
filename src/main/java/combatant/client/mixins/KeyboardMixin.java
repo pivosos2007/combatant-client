@@ -7,9 +7,24 @@
 
 package combatant.client.mixins;
 
+import combatant.client.features.gui.chat.BetterChatRenderer;
+import combatant.client.features.gui.chat.BetterChatSearch;
+import combatant.client.features.gui.chat.BetterChatStoreManager;
 import combatant.client.features.gui.clickgui.*;
+import combatant.client.features.gui.hud.draggable.impl.BetterChat;
 import combatant.client.features.gui.preview.VisualPreviewScreen;
+import combatant.client.features.module.ModuleManager;
+import combatant.client.input.CombatantInput;
+import combatant.client.input.InputAction;
+import combatant.client.input.InputDevice;
+import combatant.client.input.InputKeys;
+import combatant.client.input.event.KeyboardInputEvent;
+import combatant.client.input.minecraft.MinecraftInputAdapter;
+import combatant.client.mixins.accessors.ChatScreenAccessor;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.util.NarratorBlocker;
 import combatant.client.util.screen.ClientScreen;
+import combatant.client.util.text.ClipboardUtil;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
@@ -18,28 +33,13 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.PreeditEvent;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import combatant.client.features.gui.chat.BetterChatRenderer;
-import combatant.client.features.gui.chat.BetterChatSearch;
-import combatant.client.features.gui.chat.BetterChatStoreManager;
-import combatant.client.features.gui.hud.draggable.impl.BetterChat;
-import combatant.client.features.module.ModuleManager;
-import combatant.client.mixins.accessors.ChatScreenAccessor;
-import combatant.client.runtime.RuntimeGate;
-import combatant.client.util.NarratorBlocker;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputAction;
-import combatant.client.input.InputDevice;
-import combatant.client.input.InputKeys;
-import combatant.client.input.event.KeyboardInputEvent;
-import combatant.client.input.minecraft.MinecraftInputAdapter;
-import combatant.client.util.text.ClipboardUtil;
-import net.minecraft.client.input.PreeditEvent;
-import org.jspecify.annotations.Nullable;
 
 @Mixin(KeyboardHandler.class)
 public class KeyboardMixin {
@@ -95,13 +95,24 @@ public class KeyboardMixin {
         if (ClientScreen.current() instanceof VisualPreviewScreen) return;
 
         Minecraft mc = Minecraft.getInstance();
+        if (event.action().isDown() && RuntimeGate.canRunHud()
+                && ClientScreen.current() instanceof ChatScreen && BetterChat.isActive()
+                && event.modifiers().shortcut()
+                && (event.key().shortcutKey() == 'c' || event.key().shortcutKey() == 'x')
+                && BetterChatRenderer.consumeProtectedClipboard(event.key().shortcutKey() == 'x')) {
+            ci.cancel();
+            return;
+        }
         if (event.action() == InputAction.PRESS
                 && ClientScreen.current() instanceof ChatScreen
                 && RuntimeGate.canRunHud()
                 && BetterChat.isActive()
                 && event.modifiers().shortcut()
-                && event.key().shortcutKey() == 'c') {
-            BetterChatRenderer.copySelectionToClipboard();
+                && event.key().shortcutKey() == 'c'
+                && !BetterChatSearch.isActive()
+                && BetterChatRenderer.copySelectionToClipboard()) {
+            ci.cancel();
+            return;
         }
         if (event.action() == InputAction.PRESS
                 && event.key().physicalKey() == InputKeys.D
@@ -197,6 +208,10 @@ public class KeyboardMixin {
                 && ClientScreen.current() instanceof ChatScreen
                 && BetterChat.isActive()
                 && !BetterChatSearch.isActive()) {
+            if (event.action().isDown() && BetterChatRenderer.onSuggestionKey(event.key().physicalKey())) {
+                ci.cancel();
+                return;
+            }
             if (event.action() == InputAction.PRESS) {
                 int key = event.key().physicalKey();
                 if (key == InputKeys.ENTER || key == InputKeys.KP_ENTER) {

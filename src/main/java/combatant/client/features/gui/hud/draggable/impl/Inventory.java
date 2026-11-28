@@ -7,34 +7,31 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-
-
-import combatant.client.render.engine.text.TextSizing;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.config.values.*;
-import combatant.client.util.screen.ClientScreen;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.util.Util;
-import net.minecraft.world.item.ItemStack;
 import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
+import combatant.client.config.values.*;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.HudTextEffects;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
-
+import combatant.client.render.engine.math.HudScale;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.TextSizing;
+import combatant.client.util.screen.ClientScreen;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.util.Util;
+import net.minecraft.world.item.ItemStack;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -240,7 +237,7 @@ public final class Inventory extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,

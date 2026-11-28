@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui;
 
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
+import combatant.client.render.engine.ui.geometry.UiRect;
 import java.util.HashMap;
 import java.util.Map;
 

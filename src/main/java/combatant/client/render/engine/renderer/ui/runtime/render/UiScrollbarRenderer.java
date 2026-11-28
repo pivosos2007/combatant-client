@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.runtime.animation.UiEasing;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiScrollbarMetrics;
@@ -32,13 +33,13 @@ final class UiScrollbarRenderer {
         int base = UiReactiveVisual.rawColor(node.props().get("scrollbarColor"), 0xFFFFFFFF);
         int color = UiColor.withAlpha(base, alpha);
         float radius = context.renderLength(Math.max(0.0f, node.props().number("scrollbarRadius", 1.0f)));
-        context.renderer().roundedRect(
+        context.commands().submit(UiBoxComponent.roundedRect(
                 context.renderX(metrics.x()),
                 context.renderY(metrics.thumbY()),
                 context.renderLength(metrics.width()),
                 context.renderLength(metrics.thumbHeight()),
                 radius,
                 color
-        );
+        ));
     }
 }

@@ -7,11 +7,11 @@
 
 package combatant.client.render.helpers;
 
-
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.renderer.Renderer2D;
-
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
 
 public enum MatteHudStyle {
     ;
@@ -20,7 +20,7 @@ public enum MatteHudStyle {
     private static final int FALLBACK_STROKE = 0x663A4148;
     private static final int FALLBACK_ACCENT = 0xFF5CC8E7;
 
-    public static void drawPlate(Renderer2D renderer,
+    public static void drawPlate(UiDrawContext renderer,
                                  double x,
                                  double y,
                                  double width,
@@ -38,12 +38,12 @@ public enum MatteHudStyle {
         int bottom = withAlpha(mixRgb(surface, 0x000000, 0.070f), alphaOf(surface));
         int stroke = strokeColor(a);
 
-        renderer.roundedRectSoftShadow(x, y, width, height, r, 3.0f, 0.08f, withAlpha(0x000000, Math.round(112.0f * a)));
-        renderer.roundedRectGradient(x, y, width, height, r, 0.0f, top, bottom, 90.0f);
-        renderer.roundedRectStroke(x, y, width, height, r, 0.0f, 0.6f, stroke);
+        renderer.submit(UiGlowComponent.roundedRectSoftShadow(x, y, width, height, r, 3.0f, 0.08f, withAlpha(0x000000, Math.round(112.0f * a))));
+        renderer.submit(UiBoxComponent.roundedRectGradient(x, y, width, height, r, 0.0f, top, bottom, 90.0f));
+        renderer.submit(UiBoxComponent.roundedRectStroke(x, y, width, height, r, 0.0f, 0.6f, stroke));
     }
 
-    public static void drawLabelPlate(Renderer2D renderer,
+    public static void drawLabelPlate(UiDrawContext renderer,
                                       double textX,
                                       double textY,
                                       double textWidth,
@@ -53,7 +53,7 @@ public enum MatteHudStyle {
     }
 
     /** Matte label: translucent black rounded surface without shadow, gradient, glow, or stroke. */
-    public static void drawEspMattePlate(Renderer2D renderer,
+    public static void drawEspMattePlate(UiDrawContext renderer,
                                          double x,
                                          double y,
                                          double width,
@@ -64,10 +64,10 @@ public enum MatteHudStyle {
         float a = clamp01(alpha);
         float maxRadius = (float) Math.min(width, height) * 0.5f;
         float r = Math.max(0.0f, Math.min(radius, maxRadius));
-        renderer.roundedRect(x, y, width, height, r, 0.0f, withAlpha(0x000000, Math.round(148.0f * a)));
+        renderer.submit(UiBoxComponent.roundedRect(x, y, width, height, r, 0.0f, withAlpha(0x000000, Math.round(148.0f * a))));
     }
 
-    public static void drawCompactPlate(Renderer2D renderer,
+    public static void drawCompactPlate(UiDrawContext renderer,
                                         double x,
                                         double y,
                                         double width,
@@ -78,9 +78,9 @@ public enum MatteHudStyle {
         float a = clamp01(alpha);
         float maxRadius = (float) Math.min(width, height) * 0.5f;
         float r = Math.max(0.0f, Math.min(radius, maxRadius));
-        renderer.roundedRectSoftShadow(x, y, width, height, r, 2.25f, 0.045f, compactShadowColor(a));
-        renderer.roundedRect(x, y, width, height, r, 0.0f, compactSurfaceColor(a));
-        renderer.roundedRectStroke(x, y, width, height, r, 0.0f, 0.55f, compactStrokeColor(a));
+        renderer.submit(UiGlowComponent.roundedRectSoftShadow(x, y, width, height, r, 2.25f, 0.045f, compactShadowColor(a)));
+        renderer.submit(UiBoxComponent.roundedRect(x, y, width, height, r, 0.0f, compactSurfaceColor(a)));
+        renderer.submit(UiBoxComponent.roundedRectStroke(x, y, width, height, r, 0.0f, 0.55f, compactStrokeColor(a)));
     }
 
     public static int compactSurfaceColor(float alpha) {
@@ -109,7 +109,7 @@ public enum MatteHudStyle {
      * The surface follows the active theme, while the semantic accent only tints
      * the near edge/stroke so different world signals remain distinguishable.
      */
-    public static void drawTelemetryPlate(Renderer2D renderer,
+    public static void drawTelemetryPlate(UiDrawContext renderer,
                                           double x,
                                           double y,
                                           double width,
@@ -156,16 +156,16 @@ public enum MatteHudStyle {
                 Math.round(42.0f * a)
         );
 
-        renderer.roundedRectSoftShadow(
+        renderer.submit(UiGlowComponent.roundedRectSoftShadow(
                 x, y, width, height, r,
                 2.1f, 0.035f,
                 withAlpha(0x000000, Math.round(72.0f * a))
-        );
-        renderer.roundedRectGradient(x, y, width, height, r, 0.0f, fillStart, fillEnd, surfaceAngle);
-        renderer.roundedRectStrokeGradient(x, y, width, height, r, 0.0f, 0.55f, strokeStart, strokeEnd, strokeAngle);
+        ));
+        renderer.submit(UiBoxComponent.roundedRectGradient(x, y, width, height, r, 0.0f, fillStart, fillEnd, surfaceAngle));
+        renderer.submit(UiBoxComponent.roundedRectStrokeGradient(x, y, width, height, r, 0.0f, 0.55f, strokeStart, strokeEnd, strokeAngle));
     }
 
-    public static void drawFrame(Renderer2D renderer,
+    public static void drawFrame(UiDrawContext renderer,
                                  double x,
                                  double y,
                                  double width,
@@ -178,8 +178,8 @@ public enum MatteHudStyle {
         int neutralStroke = theme != null ? theme.strokeSoft() : FALLBACK_STROKE;
         int outline = withAlpha(mixRgb(baseColor, neutralStroke & 0x00FFFFFF, 0.58f), Math.round(166.0f * a));
         int dark = withAlpha(0x000000, Math.round(104.0f * a));
-        renderer.roundedRectStroke(x - 1.0, y - 1.0, width + 2.0, height + 2.0, 2.75f, 0.0f, 0.9f, dark);
-        renderer.roundedRectStroke(x, y, width, height, 2.25f, 0.0f, 1.0f, outline);
+        renderer.submit(UiBoxComponent.roundedRectStroke(x - 1.0, y - 1.0, width + 2.0, height + 2.0, 2.75f, 0.0f, 0.9f, dark));
+        renderer.submit(UiBoxComponent.roundedRectStroke(x, y, width, height, 2.25f, 0.0f, 1.0f, outline));
     }
 
     public static int surfaceColor(float alpha) {

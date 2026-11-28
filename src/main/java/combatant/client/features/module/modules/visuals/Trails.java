@@ -22,10 +22,10 @@ import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
-import combatant.client.render.engine.pipeline.RigRenderPipelines;
-import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.math.RenderMath;
+import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
+import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rig.core.RigDefinition;
 import combatant.client.render.engine.rig.core.RigInstance;
 import combatant.client.render.engine.rig.core.RigTransform;
@@ -38,6 +38,9 @@ import combatant.client.render.engine.rig.shader.RigRibbonUniforms;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.helpers.Particle3D;
 import combatant.client.render.helpers.ParticleTextureMode;
+import java.awt.*;
+import java.util.*;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
@@ -47,10 +50,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-
-import java.awt.*;
-import java.util.*;
-import java.util.List;
 
 @ModuleInfo(id = "trails", displayName = "Trails", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.trails.description")

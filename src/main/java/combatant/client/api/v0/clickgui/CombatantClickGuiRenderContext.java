@@ -7,12 +7,12 @@
 
 package combatant.client.api.v0.clickgui;
 
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 
 /** Supplies the renderers made available to a ClickGUI extension section. */
 public record CombatantClickGuiRenderContext(
-        Renderer2D renderer,
+        UiDrawContext renderer,
         TextRenderer regularFont,
         TextRenderer mediumFont
 ) {

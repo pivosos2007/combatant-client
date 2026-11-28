@@ -30,7 +30,6 @@ import combatant.client.render.iris.IrisCompatibilityGuards;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.resources.RenderResourceReadiness;
 import combatant.client.util.resources.ResourceReloadHooks;
-
 import java.lang.reflect.Constructor;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -39,7 +38,7 @@ import java.util.Map;
 public abstract class ShaderLoaderMixin {
     @Unique
     private static final Identifier ENTITY_FADE_MARKER = Identifier.fromNamespaceAndPath(
-            "combatant", "shaders/include/entity_fade_marker.glsl");
+            "combatant", "shaders/include/shared/entity_fade_marker.glsl");
     @Unique
     private static final Identifier VANILLA_ENTITY_ID = Identifier.withDefaultNamespace("core/entity");
     @Unique

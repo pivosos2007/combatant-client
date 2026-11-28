@@ -12,19 +12,17 @@ import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.junit.jupiter.api.Test;
 import combatant.client.render.engine.renderer.ui.UiMaterialTextureData;
-
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.util.shaderc.Shaderc.*;
 
 final class UiMaterialShaderTest {
     static final String[] MATERIALS = {"graphite", "soft_touch", "satin_titanium", "brushed_metal", "ceramic", "ice"};
-    static final String[] FRAGMENTS = {"ui_material_primitive_batch", "ui_material_textured_primitive_batch",
-            "ui_material_scene_primitive_batch", "ui_material_scene_textured_primitive_batch"};
+    static final String[] FRAGMENTS = {"ui/materials/ui_material_primitive_batch", "ui/materials/ui_material_textured_primitive_batch",
+            "ui/materials/ui_material_scene_primitive_batch", "ui/materials/ui_material_scene_textured_primitive_batch"};
     static final Path ROOT = Path.of("src/main/resources/assets/combatant/textures/ui/pbr");
 
     static String source(String name, boolean clip) {
@@ -48,7 +46,7 @@ final class UiMaterialShaderTest {
             for (boolean vulkan : new boolean[]{false, true}) {
                 shaderc_compile_options_set_target_env(options, vulkan ? shaderc_target_env_vulkan : shaderc_target_env_opengl,
                         vulkan ? shaderc_env_version_vulkan_1_2 : shaderc_env_version_opengl_4_5);
-                compile(compiler, options, "ui_material_primitive_textured_fast.vert", false, vulkan);
+                compile(compiler, options, "ui/materials/ui_material_primitive_textured_fast.vert", false, vulkan);
                 for (String fragment : FRAGMENTS) for (boolean clip : new boolean[]{false, true})
                     compile(compiler, options, fragment + ".frag", clip, vulkan);
             }

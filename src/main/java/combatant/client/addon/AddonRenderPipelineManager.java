@@ -7,8 +7,8 @@
 
 package combatant.client.addon;
 
-import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.api.v0.render.CombatantPostProcessCallback;
 import combatant.client.api.v0.render.CombatantPostProcessContext;
 import combatant.client.api.v0.render.CombatantRenderCallback;
@@ -16,20 +16,19 @@ import combatant.client.api.v0.render.CombatantRenderContext;
 import combatant.client.api.v0.render.CombatantRenderStage;
 import combatant.client.features.module.HudPhase;
 import combatant.client.features.module.WorldPhase;
+import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
-import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.logging.DebugLog;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public enum AddonRenderPipelineManager {
     ;
@@ -90,7 +89,7 @@ public enum AddonRenderPipelineManager {
 
     public static void render2D(CombatantRenderStage stage,
                                 HudPhase hudPhase,
-                                Renderer2D renderer,
+                                UiDrawContext renderer,
                                 TextRenderer textRenderer,
                                 GuiGraphicsExtractor guiContext,
                                 float tickDelta) {
@@ -116,7 +115,7 @@ public enum AddonRenderPipelineManager {
     private static void render(CombatantRenderStage stage,
                                HudPhase hudPhase,
                                WorldPhase worldPhase,
-                               Renderer2D renderer2D,
+                               UiDrawContext renderer2D,
                                Renderer3D renderer3D,
                                Renderer3D depthRenderer3D,
                                TextRenderer textRenderer,

@@ -7,7 +7,6 @@
 
 package combatant.client.features.module.modules.player.printer;
 
-import combatant.client.automation.placement.PlacementTarget;
 import combatant.client.mixins.accessors.BlockItemInvoker;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.block.scaffold.ScaffoldPlacementTarget;

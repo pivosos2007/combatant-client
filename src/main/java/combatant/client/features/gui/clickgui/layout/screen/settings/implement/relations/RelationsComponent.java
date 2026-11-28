@@ -6,12 +6,9 @@
  */
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.relations;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiSearch;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.features.gui.clickgui.layout.screen.settings.render.SettingsCardTransition;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
@@ -21,21 +18,23 @@ import combatant.client.features.relations.PlayerRelations;
 import combatant.client.features.relations.StaffHeuristicsConfig;
 import combatant.client.input.InputKeys;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.util.text.ChatNameUtil;
 import combatant.client.util.text.ClipboardUtil;
 import combatant.client.util.text.SingleLineTextInput;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.PlayerInfo;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
 
 public final class RelationsComponent {
     private enum Tab { FRIENDS, ENEMIES, STAFF }
@@ -294,8 +293,8 @@ public final class RelationsComponent {
                 active ? .46f : hover ? .36f : .14f);
         LayoutRender2D.roundedQuad(hit.x(), hit.y(), hit.w(), hit.h(), 7f, a, b, b, a);
         float inset = hit.w() * .26f;
-        Renderer2D.COLOR.svg(svg, hit.x() + inset, hit.y() + inset, hit.w() - 2f * inset,
-                hit.h() - 2f * inset, SvgRenderOptions.overrideColor(p.menuCategoryText()));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svg, hit.x() + inset, hit.y() + inset, hit.w() - 2f * inset,
+                hit.h() - 2f * inset, SvgRenderOptions.overrideColor(p.menuCategoryText())));
         if (hover) SystemCursor.set(SystemCursor.CursorType.MOVE);
     }
     private static void pillTrack(float x, float y, float w, float h, SettingsGuiPalette p) {
@@ -390,9 +389,9 @@ public final class RelationsComponent {
         Rect action = new Rect(divider, bounds.y(), 36f, bounds.h());
         if (action.contains(mx, my)) SystemCursor.set(SystemCursor.CursorType.MOVE);
         float icon = 16.4f;
-        Renderer2D.COLOR.svg(actionIcon, divider + (action.w() - icon) / 2f,
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(actionIcon, divider + (action.w() - icon) / 2f,
                 bounds.y() + (bounds.h() - icon) / 2f, icon, icon,
-                SvgRenderOptions.overrideColor(p.menuCategoryText()));
+                SvgRenderOptions.overrideColor(p.menuCategoryText())));
     }
     private void renderRuleInput(SingleLineTextInput editor, Field field, Rect bounds,
                                  float mx, float my, SettingsGuiPalette p) {
@@ -501,8 +500,8 @@ public final class RelationsComponent {
             int iconBg = SettingsGuiPalette.mix(p.menuCategorySelectedLeft(), p.panelPillBase(), .55f);
             LayoutRender2D.roundedQuad(iconX, iconY, iconW, iconW, 8f,
                     iconBg, iconBg, iconBg, iconBg);
-            Renderer2D.COLOR.svg("user", iconX + 8f, iconY + 8f,
-                    20f, 20f, SvgRenderOptions.overrideColor(p.panelText()));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("user", iconX + 8f, iconY + 8f,
+                    20f, 20f, SvgRenderOptions.overrideColor(p.panelText())));
             float titleX = x + 58f;
             float titleW = w - 78f;
             drawText(fit(entry.name(), 20.6f, titleW, true), titleX,
@@ -597,9 +596,9 @@ public final class RelationsComponent {
                         p.moduleDividerEnd(), p.moduleDividerStart());
                 Rect remove = new Rect(separatorX, chip.y(), 36f, chip.h());
                 float icon = 15.6f;
-                Renderer2D.COLOR.svg("x", remove.x() + (remove.w() - icon) / 2f,
+                CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("x", remove.x() + (remove.w() - icon) / 2f,
                         remove.y() + (remove.h() - icon) / 2f, icon, icon,
-                        SvgRenderOptions.overrideColor(p.moduleDescriptionText()));
+                        SvgRenderOptions.overrideColor(p.moduleDescriptionText())));
                 ruleHits.add(new RuleHit(field, value, remove));
                 if (remove.contains(mx, my)) SystemCursor.set(SystemCursor.CursorType.MOVE);
                 iy += 42f;

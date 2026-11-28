@@ -7,17 +7,47 @@
 
 package combatant.client.features.gui.mainmenu;
 
-import combatant.client.util.text.SingleLineTextInput;
-import combatant.client.input.minecraft.MinecraftInputAdapter;
-
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
+import combatant.client.features.account.AccountConfig;
+import combatant.client.features.account.AccountEntry;
+import combatant.client.features.account.SkinManager;
+import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
+import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.theme.Theme;
+import combatant.client.features.theme.Themes;
+import combatant.client.input.minecraft.MinecraftInputAdapter;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.math.HudScale;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiPathMeshComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.UiPaint;
+import combatant.client.render.engine.ui.material.UiStroke;
+import combatant.client.render.helpers.PlayerHeadRenderer;
+import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.util.screen.ClientScreen;
 import combatant.client.util.session.MicrosoftSessionResult;
 import combatant.client.util.session.microsoft.MicrosoftAuthService;
 import combatant.client.util.session.microsoft.MicrosoftDeviceCode;
 import combatant.client.util.text.ClipboardUtil;
+import combatant.client.util.text.SingleLineTextInput;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -28,33 +58,11 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
-import combatant.client.features.account.AccountConfig;
-import combatant.client.features.account.AccountEntry;
-import combatant.client.features.account.SkinManager;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiPaint;
-import combatant.client.render.engine.renderer.ui.draw.UiPrimitive;
-import combatant.client.render.engine.renderer.ui.draw.UiStroke;
-import combatant.client.render.engine.svg.SvgRenderOptions;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.helpers.PlayerHeadRenderer;
-import combatant.client.render.helpers.ScissorFunction;
-
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.*;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutionException;
 
 public final class CombatantAltManagerScreen extends Screen {
+    private UiGeometryComponent<UiPrimitive, UiPaint> polygonComponent;
+    private final UiDrawContext commands = CombatantRenderSystem.ui().drawContext();
+
     private static final float SCALE = 2.12f;
     private static final float TEXT_SCALE = 1.30f;
     private static final float WINDOW_PAD = 7.0f * SCALE;
@@ -196,7 +204,7 @@ public final class CombatantAltManagerScreen extends Screen {
         updateAnimations(fx, fy);
 
         ViewportContext.beginUnscaledLogical(context);
-        Renderer2D.COLOR.begin();
+        CombatantRenderSystem.ui().drawContext().beginLayer();
         try {
             Layout l = layout();
             WindowBounds window = windowBounds(l);
@@ -214,7 +222,7 @@ public final class CombatantAltManagerScreen extends Screen {
             );
             renderAltUi(context, fx, fy);
         } finally {
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
             ViewportContext.end(context);
         }
     }
@@ -352,7 +360,6 @@ public final class CombatantAltManagerScreen extends Screen {
         }
         renderAction(buttonX, clearY, buttonW, TOP_BUTTON_H, c, true, tr("screen.combatant.alt_manager.clear_all"), guiIconRenderer, "O", clearHoverAnim, clearPressAnim);
     }
-
 
     private void renderActivePanel(GuiGraphicsExtractor context, float x, float y, PanelColors c) {
         draw(titleRenderer, tr("screen.combatant.alt_manager.active_session"), x + 7f * SCALE, y + 6f * SCALE, TITLE_FONT, c.title);
@@ -528,7 +535,7 @@ public final class CombatantAltManagerScreen extends Screen {
                 LayoutRender2D.alpha(bottom, openAlpha),
                 LayoutRender2D.alpha(bottomStrong, openAlpha)
         );
-        Renderer2D.COLOR.radialGlowMasked(
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.radialGlowMasked(
                 x,
                 y,
                 w,
@@ -539,7 +546,7 @@ public final class CombatantAltManagerScreen extends Screen {
                 x + w * 0.18f,
                 y + h * 0.08f,
                 LayoutRender2D.alpha(palette.moduleCardTopStrong(), openAlpha * (0.12f + 0.10f * hoverAnim))
-        );
+        ));
     }
 
     private void renderAuthBadge(AccountEntry entry, float x, float y, PanelColors c) {
@@ -556,10 +563,14 @@ public final class CombatantAltManagerScreen extends Screen {
         float badgeH = 7f * SCALE;
         int accent = HudRenderUtil.mixColor(c.strokeSoft, c.accentSoft, 0.55f);
         UiPrimitive badge = parallelogram(x, y, badgeW, badgeH, 2.1f * SCALE, 0.55f * SCALE);
-        Renderer2D.COLOR.primitive(badge, UiPaint.linear(
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(badge, UiPaint.linear(
                 withAlpha(HudRenderUtil.mixColor(c.surface, accent, 0.10f), 132),
-                withAlpha(c.surface, 146), 90f, 0f));
-        Renderer2D.COLOR.primitiveStroke(badge, UiPaint.solid(withAlpha(accent, 112)), UiStroke.of(0.28f * SCALE));
+                withAlpha(c.surface, 146), 90f, 0f))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(badge, UiPaint.solid(withAlpha(accent, 112)))
+                .style(UiStroke.of(0.28f * SCALE), false));
         draw(bodyRenderer, label, x + padX, y + 1.9f * SCALE, BADGE_FONT, c.label);
     }
 
@@ -622,10 +633,12 @@ public final class CombatantAltManagerScreen extends Screen {
         // Match the main-menu hex depth hierarchy: dark socket, coloured sides, dense glass top.
         int wellTop = withAlpha(HudRenderUtil.mixColor(0xFF05080D, accent, 0.08f), Math.round(alpha * 154f));
         int wellBottom = withAlpha(HudRenderUtil.mixColor(0xFF020408, accent, 0.22f), Math.round(alpha * 112f));
-        Renderer2D.COLOR.primitive(well, UiPaint.linear(wellTop, wellBottom, 90f, 0f));
-        Renderer2D.COLOR.primitiveStroke(well,
-                UiPaint.solid(withAlpha(accent, Math.round(alpha * (54f + hover * 34f)))),
-                UiStroke.of(0.52f * SCALE));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(well, UiPaint.linear(wellTop, wellBottom, 90f, 0f))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(well, UiPaint.solid(withAlpha(accent, Math.round(alpha * (54f + hover * 34f)))))
+                .style(UiStroke.of(0.52f * SCALE), false));
 
         UiPrimitive top = UiPrimitive.builder(x, topY, w, h)
                 .preset(preset)
@@ -635,7 +648,7 @@ public final class CombatantAltManagerScreen extends Screen {
         if (elevation > 0.05f) renderPrimitiveExtrusion(top, elevation, accent, alpha);
 
         int denseTint = HudRenderUtil.mixColor(tint, 0xFFEAF5FF, 0.13f + hover * 0.05f);
-        Renderer2D.COLOR.liquidGlassPrimitive(
+        CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassPrimitive(
                 top,
                 withAlpha(denseTint, Math.round(alpha * 238f)),
                 alpha,
@@ -648,16 +661,16 @@ public final class CombatantAltManagerScreen extends Screen {
                 0.036f * MainMenuBackdrop.MENU_SCALE,
                 0.0f,
                 0.0f,
-                Renderer2D.BlurQuality.ULTRA,
+                UiBlurQuality.ULTRA,
                 2.66f
-        );
-        Renderer2D.COLOR.primitiveStroke(top,
-                UiPaint.solid(withAlpha(accent, Math.round(alpha * (150f + hover * 56f)))),
-                UiStroke.of(1.34f * SCALE));
-        Renderer2D.COLOR.primitiveStroke(top,
-                UiPaint.solid(withAlpha(HudRenderUtil.mixColor(accent, 0xFFFFFFFF, 0.70f),
-                        Math.round(alpha * (132f + hover * 38f)))),
-                UiStroke.of(0.34f * SCALE));
+        ));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.solid(withAlpha(accent, Math.round(alpha * (150f + hover * 56f)))))
+                .style(UiStroke.of(1.34f * SCALE), false));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.solid(withAlpha(HudRenderUtil.mixColor(accent, 0xFFFFFFFF, 0.70f),
+                        Math.round(alpha * (132f + hover * 38f)))))
+                .style(UiStroke.of(0.34f * SCALE), false));
     }
 
     private void renderHexButtonSurface(float centerX, float centerY, float radius, int accent, int tint,
@@ -665,30 +678,32 @@ public final class CombatantAltManagerScreen extends Screen {
         float settle = AnimationUtility.clamp01(1.0f - hover * 0.68f - press * 0.24f);
         float elevation = BUTTON_ELEVATION * settle;
         UiPrimitive well = pointyHex(centerX, centerY, radius, 0.9f * MainMenuBackdrop.MENU_SCALE);
-        Renderer2D.COLOR.primitive(well, UiPaint.linear(
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(well, UiPaint.linear(
                 withAlpha(HudRenderUtil.mixColor(0xFF05080D, accent, 0.08f), Math.round(alpha * 158f)),
                 withAlpha(HudRenderUtil.mixColor(0xFF020408, accent, 0.22f), Math.round(alpha * 114f)),
-                90f, 0f));
-        Renderer2D.COLOR.primitiveStroke(well,
-                UiPaint.solid(withAlpha(accent, Math.round(alpha * (50f + hover * 34f)))),
-                UiStroke.of(0.48f * SCALE));
+                90f, 0f))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(well, UiPaint.solid(withAlpha(accent, Math.round(alpha * (50f + hover * 34f)))))
+                .style(UiStroke.of(0.48f * SCALE), false));
 
         UiPrimitive top = pointyHex(centerX, centerY - elevation, radius, 0.9f * MainMenuBackdrop.MENU_SCALE);
         if (elevation > 0.05f) renderPrimitiveExtrusion(top, elevation, accent, alpha);
         int denseTint = HudRenderUtil.mixColor(tint, 0xFFEAF5FF, 0.13f + hover * 0.05f);
-        Renderer2D.COLOR.liquidGlassPrimitive(
+        CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassPrimitive(
                 top, withAlpha(denseTint, Math.round(alpha * 238f)), alpha, 1.0f,
                 9.2f * MainMenuBackdrop.MENU_SCALE, -9.0f, 0.98f, 0.84f, 0.48f,
                 0.036f * MainMenuBackdrop.MENU_SCALE, 0.0f, 0.0f,
-                Renderer2D.BlurQuality.ULTRA, 2.62f
-        );
-        Renderer2D.COLOR.primitiveStroke(top,
-                UiPaint.solid(withAlpha(accent, Math.round(alpha * (148f + hover * 58f)))),
-                UiStroke.of(1.05f * SCALE));
-        Renderer2D.COLOR.primitiveStroke(top,
-                UiPaint.solid(withAlpha(HudRenderUtil.mixColor(accent, 0xFFFFFFFF, 0.70f),
-                        Math.round(alpha * (126f + hover * 34f)))),
-                UiStroke.of(0.32f * SCALE));
+                UiBlurQuality.ULTRA, 2.62f
+        ));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.solid(withAlpha(accent, Math.round(alpha * (148f + hover * 58f)))))
+                .style(UiStroke.of(1.05f * SCALE), false));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.solid(withAlpha(HudRenderUtil.mixColor(accent, 0xFFFFFFFF, 0.70f),
+                        Math.round(alpha * (126f + hover * 34f)))))
+                .style(UiStroke.of(0.32f * SCALE), false));
     }
 
     private void renderPrimitiveExtrusion(UiPrimitive top, float elevation, int accent, float alpha) {
@@ -726,12 +741,12 @@ public final class CombatantAltManagerScreen extends Screen {
                 faceAlpha = Math.round(alpha * 174f);
             }
             int side = withAlpha(HudRenderUtil.mixColor(accent, 0xFF020408, blackMix), faceAlpha);
-            Renderer2D.COLOR.polygon(new double[]{
+            CombatantRenderSystem.ui().drawContext().submit(UiPathMeshComponent.polygon(new double[]{
                     x1, y1,
                     x1, y1 + elevation,
                     x2, y2 + elevation,
                     x2, y2
-            }, 4, side);
+            }, 4, side));
         }
     }
 
@@ -763,14 +778,20 @@ public final class CombatantAltManagerScreen extends Screen {
         int fillTop = HudRenderUtil.mixColor(withAlpha(c.surface, 224), withAlpha(c.surfaceHover, 244), hoverAnim * 0.48f);
         int fillBottom = HudRenderUtil.mixColor(withAlpha(c.surface, 214), withAlpha(c.accentSoft, 118), microsoftAuthPending ? 0.22f : 0.08f);
         int stroke = HudRenderUtil.mixColor(c.stroke, microsoftAuthPending ? c.accentSoft : c.strokeSoft, microsoftAuthPending ? 0.58f : hoverAnim * 0.62f);
-        Renderer2D.COLOR.primitive(field, UiPaint.linear(fillTop, fillBottom, 90f, 0f));
-        Renderer2D.COLOR.primitiveStroke(field, UiPaint.solid(withAlpha(stroke, 202)), UiStroke.of(0.62f * MainMenuBackdrop.MENU_SCALE));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(field, UiPaint.linear(fillTop, fillBottom, 90f, 0f))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(field, UiPaint.solid(withAlpha(stroke, 202)))
+                .style(UiStroke.of(0.62f * MainMenuBackdrop.MENU_SCALE), false));
         if (microsoftAuthPending) {
             float pulse = 0.5f + 0.5f * (float) Math.sin(AnimationUtility.time(0.006f, AnimationUtility.Mode.MILLIS));
             UiPrimitive pulseBar = parallelogram(x + 4f * SCALE, y + h - 1.6f * SCALE, w - 8f * SCALE, SCALE, SCALE, 0.35f * SCALE);
-            Renderer2D.COLOR.primitive(pulseBar, UiPaint.linear(
+            if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+            commands.submit(polygonComponent.set(pulseBar, UiPaint.linear(
                     withAlpha(c.accentSoft, Math.round(72f + 44f * pulse)),
-                    withAlpha(c.accent, Math.round(48f + 36f * pulse)), 0f, 0f));
+                    withAlpha(c.accent, Math.round(48f + 36f * pulse)), 0f, 0f))
+                    .style(UiStroke.NONE, true));
         }
 
         String display;
@@ -797,13 +818,19 @@ public final class CombatantAltManagerScreen extends Screen {
         int stroke = nicknameFieldFocused
                 ? HudRenderUtil.mixColor(c.strokeSoft, c.accentSoft, 0.68f)
                 : HudRenderUtil.mixColor(c.stroke, c.strokeSoft, hoverAnim * 0.72f);
-        Renderer2D.COLOR.primitive(field, UiPaint.linear(fillTop, fillBottom, 90f, 0f));
-        Renderer2D.COLOR.primitiveStroke(field, UiPaint.solid(withAlpha(stroke, 206)), UiStroke.of(0.62f * MainMenuBackdrop.MENU_SCALE));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(field, UiPaint.linear(fillTop, fillBottom, 90f, 0f))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(field, UiPaint.solid(withAlpha(stroke, 206)))
+                .style(UiStroke.of(0.62f * MainMenuBackdrop.MENU_SCALE), false));
         if (focusAnim > 0.01f) {
             UiPrimitive focusBar = parallelogram(x + 4f * SCALE, y + h - 1.6f * SCALE, w - 8f * SCALE, SCALE, SCALE, 0.35f * SCALE);
-            Renderer2D.COLOR.primitive(focusBar, UiPaint.linear(
+            if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+            commands.submit(polygonComponent.set(focusBar, UiPaint.linear(
                     withAlpha(c.accentSoft, Math.round(104f * focusAnim)),
-                    withAlpha(c.accent, Math.round(72f * focusAnim)), 0f, 0f));
+                    withAlpha(c.accent, Math.round(72f * focusAnim)), 0f, 0f))
+                    .style(UiStroke.NONE, true));
         }
 
         float textX = x + 5f * SCALE;
@@ -830,8 +857,8 @@ public final class CombatantAltManagerScreen extends Screen {
         float lift = BUTTON_ELEVATION * settle;
         float topCy = cy - lift;
         float plusStretch = 1f + hoverAnim * 0.05f + pressAnim * 0.06f;
-        Renderer2D.COLOR.roundedRect(cx - 2.5f * SCALE * plusStretch, topCy - 0.55f * SCALE, 5f * SCALE * plusStretch, 1.1f * SCALE, 0.45f * SCALE, 1f, c.title);
-        Renderer2D.COLOR.roundedRect(cx - 0.55f * SCALE, topCy - 2.5f * SCALE * plusStretch, 1.1f * SCALE, 5f * SCALE * plusStretch, 0.45f * SCALE, 1f, c.title);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(cx - 2.5f * SCALE * plusStretch, topCy - 0.55f * SCALE, 5f * SCALE * plusStretch, 1.1f * SCALE, 0.45f * SCALE, 1f, c.title));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(cx - 0.55f * SCALE, topCy - 2.5f * SCALE * plusStretch, 1.1f * SCALE, 5f * SCALE * plusStretch, 0.45f * SCALE, 1f, c.title));
     }
 
     private void renderAction(float x, float y, float w, float h, PanelColors c, boolean destructive, String label, TextRenderer iconRenderer, String glyph, float hoverValue, float pressValue) {
@@ -867,7 +894,7 @@ public final class CombatantAltManagerScreen extends Screen {
         draw(bodyRenderer, label, x + 7f * SCALE, topY + 5f * SCALE, BUTTON_FONT, text);
         if (svgName != null && !svgName.isBlank()) {
             float iconSize = 7.2f * SCALE;
-            Renderer2D.COLOR.svg(svgName, x + w - 13.2f * SCALE, topY + (h - iconSize) * 0.5f, iconSize, iconSize, SvgRenderOptions.overrideColor(text));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svgName, x + w - 13.2f * SCALE, topY + (h - iconSize) * 0.5f, iconSize, iconSize, SvgRenderOptions.overrideColor(text)));
         } else if (iconRenderer != null && glyph != null && !glyph.isBlank()) {
             float iconW = width(iconRenderer, glyph, ACTION_ICON_FONT);
             draw(iconRenderer, glyph, x + w - iconW - 8f * SCALE, topY + 3.0f * SCALE, ACTION_ICON_FONT, text);
@@ -998,7 +1025,7 @@ public final class CombatantAltManagerScreen extends Screen {
         UiPrimitive top = windowPrimitive(bounds.x, bounds.y, bounds.w, bounds.h);
 
         int glassTint = HudRenderUtil.mixColor(palette.workspaceGlassTint(), c.surfaceHover, 0.14f);
-        Renderer2D.COLOR.liquidGlassPrimitive(
+        CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassPrimitive(
                 top,
                 withAlpha(glassTint, Math.round(238f * bodyAlpha)),
                 bodyAlpha,
@@ -1011,24 +1038,26 @@ public final class CombatantAltManagerScreen extends Screen {
                 0.036f * MainMenuBackdrop.MENU_SCALE,
                 0.0f,
                 0.0f,
-                Renderer2D.BlurQuality.ULTRA,
+                UiBlurQuality.ULTRA,
                 2.62f
-        );
+        ));
 
         // Settings-like neutral wash. Accent belongs to controls/selection, not the whole frame.
-        Renderer2D.COLOR.primitive(top, UiPaint.corners(
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.corners(
                 withAlpha(palette.menuWindowBgLeft(), Math.round(72f * bodyAlpha)),
                 withAlpha(palette.menuWindowBgRight(), Math.round(84f * bodyAlpha)),
                 withAlpha(palette.menuWindowBgRight(), Math.round(96f * bodyAlpha)),
                 withAlpha(palette.menuWindowBgLeft(), Math.round(78f * bodyAlpha))
-        ));
-        Renderer2D.COLOR.primitiveStroke(top,
-                UiPaint.solid(withAlpha(c.strokeSoft, Math.round(112f * bodyAlpha))),
-                UiStroke.of(0.72f * SCALE));
-        Renderer2D.COLOR.primitiveStroke(top,
-                UiPaint.solid(withAlpha(HudRenderUtil.mixColor(c.strokeSoft, 0xFFFFFFFF, 0.24f),
-                        Math.round(66f * bodyAlpha))),
-                UiStroke.of(0.26f * SCALE));
+        ))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.solid(withAlpha(c.strokeSoft, Math.round(112f * bodyAlpha))))
+                .style(UiStroke.of(0.72f * SCALE), false));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(top, UiPaint.solid(withAlpha(HudRenderUtil.mixColor(c.strokeSoft, 0xFFFFFFFF, 0.24f),
+                        Math.round(66f * bodyAlpha))))
+                .style(UiStroke.of(0.26f * SCALE), false));
     }
 
     private void renderPanel(float x, float y, float w, float h, PanelColors c, float open) {
@@ -1038,15 +1067,17 @@ public final class CombatantAltManagerScreen extends Screen {
                 .cut(5.2f * SCALE)
                 .rounding(PANEL_R)
                 .build();
-        Renderer2D.COLOR.primitive(panel, UiPaint.corners(
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(panel, UiPaint.corners(
                 withAlpha(palette.contentPlaneTop(), Math.round(open * 96f)),
                 withAlpha(palette.navigationPlaneTop(), Math.round(open * 110f)),
                 withAlpha(palette.navigationPlaneBottom(), Math.round(open * 122f)),
                 withAlpha(palette.contentPlaneBottom(), Math.round(open * 104f))
-        ));
-        Renderer2D.COLOR.primitiveStroke(panel,
-                UiPaint.solid(withAlpha(c.stroke, Math.round(open * 86f))),
-                UiStroke.of(0.42f * SCALE));
+        ))
+                .style(UiStroke.NONE, true));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(panel, UiPaint.solid(withAlpha(c.stroke, Math.round(open * 86f))))
+                .style(UiStroke.of(0.42f * SCALE), false));
     }
 
     private PanelColors colors(float alpha) {

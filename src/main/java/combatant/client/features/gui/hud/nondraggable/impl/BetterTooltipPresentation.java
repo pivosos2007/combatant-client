@@ -10,27 +10,32 @@ import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.preview.api.PreviewFrame;
 import combatant.client.features.gui.preview.render.VisualPreviewItemRenderer;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassVisual;
-import combatant.client.render.engine.renderer.ui.draw.UiPrimitive;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import combatant.client.util.item.RarityColorConfig;
 import combatant.client.util.screen.ClientScreen;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
 
 final class BetterTooltipPresentation {
     private static final UiGlassOpticsSpec TOOLTIP_GLASS = UiGlassOpticsSpec.LIQUID
@@ -41,7 +46,7 @@ final class BetterTooltipPresentation {
             .withOpticalThickness(1.08f).withSurfaceRoughness(0.21f)
             .withThinFilm(415f, 0.09f);
     static UiGlassOpticsSpec defaultGlassOptics() { return TOOLTIP_GLASS; }
-    private static final UiGlassVisual TOOLTIP_VISUAL = UiGlassVisual.shader("ui_glass_tooltip.frag", 0.0f);
+    private static final UiGlassVisual TOOLTIP_VISUAL = UiGlassVisual.shader("ui/glass/ui_glass_tooltip.frag", 0.0f);
     private static final float EDGE = 5.0f;
     private static final float GAP = 9.0f;
     private static final float TIP = 9.0f;
@@ -63,7 +68,8 @@ final class BetterTooltipPresentation {
                  long anchorKey,
                  float footerWidth,
                  float footerHeight,
-                 Screen screen) {
+                 Screen screen,
+                 boolean flat) {
         Input {
             lines = List.copyOf(lines);
             stack = stack == null ? ItemStack.EMPTY : stack;
@@ -100,6 +106,7 @@ final class BetterTooltipPresentation {
 
         if (incoming != null) {
             boolean changed = snapshot == null || snapshot.item() != incoming.item()
+                    || snapshot.flat() != incoming.flat()
                     || snapshot.anchorKey() != incoming.anchorKey()
                     || !Objects.equals(snapshot.lines(), incoming.lines())
                     || !ItemStack.isSameItemSameComponents(snapshot.stack(), incoming.stack())
@@ -109,7 +116,7 @@ final class BetterTooltipPresentation {
                 snapshot = new Input(incoming.lines(),
                         incoming.stack().isEmpty() ? ItemStack.EMPTY : incoming.stack().copy(),
                         incoming.item(), incoming.anchorX(), incoming.anchorY(),
-                        incoming.anchorKey(), incoming.footerWidth(), incoming.footerHeight(), incoming.screen());
+                        incoming.anchorKey(), incoming.footerWidth(), incoming.footerHeight(), incoming.screen(), incoming.flat());
                 cachedLayout = null;
             }
             previousScreen = currentScreen;
@@ -186,8 +193,19 @@ final class BetterTooltipPresentation {
         if (specimen) ViewportContext.scaledProjection();
         else ViewportContext.beginScaled(ctx);
         try {
-            renderSurface(shell, layout, bodyX, y, bodyW, height, s,
-                    blurStrength, darkness, glowStrength, reveal, optics);
+            if (snapshot.flat()) {
+                UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
+                renderer.beginLayer();
+                try {
+                    renderer.submit(UiRectComponent.fill(x, y, width, height, alpha(0x101820, 218)));
+                    renderer.submit(UiRectComponent.fill(x, y, width, Math.max(0.75f, s), alpha(layout.rarityColor, 160)));
+                } finally {
+                    renderer.endLayer();
+                }
+            } else {
+                renderSurface(shell, layout, bodyX, y, bodyW, height, s,
+                        blurStrength, darkness, glowStrength, reveal, optics);
+            }
             if (reveal < 0.965f) return Result.NONE;
             renderText(snapshot, layout, bodyX, y, s);
             if (snapshot.item() && layout.showModel) {
@@ -223,7 +241,7 @@ final class BetterTooltipPresentation {
     private void renderSurface(UiPrimitive shell, Layout layout, float bodyX, float y,
                                float bodyW, float height, float s, float blur,
                                float darkness, float glow, float progress, UiGlassOpticsSpec optics) {
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         SettingsGuiPalette palette = SettingsGuiPalette.current();
         float blurAmount = clamp(blur, 0.0f, 1.0f);
         float headerFraction = layout.item ? clamp(layout.headerHeight / Math.max(height, 1.0f), 0.0f, 1.0f) : 0.0f;
@@ -240,22 +258,22 @@ final class BetterTooltipPresentation {
         UiLiquidGlassMaterial material = UiLiquidGlassMaterial.DEFAULT
                 .withOptics(optics)
                 .withTintStrength(0.035f).withVisual(visual);
-        renderer.begin();
-        renderer.withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.CURRENT_TARGET,
-                () -> renderer.withLiquidGlassBlurProfile(Renderer2D.BlurQuality.ULTRA,
+        renderer.beginLayer();
+        renderer.backdrop().withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.CURRENT_TARGET,
+                () -> renderer.backdrop().withLiquidGlassBlurProfile(UiBlurQuality.ULTRA,
                         HudRenderUtil.HUD_GLASS_KAWASE_OFFSET_PX,
-                        () -> renderer.withLiquidGlassMaterial(material,
-                                () -> renderer.liquidGlassPrimitive(shell, 0xFF10151C,
+                        () -> renderer.backdrop().withLiquidGlassMaterial(material,
+                                () -> renderer.submit(UiGlassComponent.liquidGlassPrimitive(shell, 0xFF10151C,
                                         1.0f, 1.0f,
-                                        Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE))));
+                                        LiquidGlassPreset.HUD_SURFACE_LARGE)))));
         if (layout.item && progress > 0.9f && height > layout.headerHeight) {
-            renderer.roundedRectGradient(bodyX + 7.0f * s, y + layout.headerHeight,
+            renderer.submit(UiBoxComponent.roundedRectGradient(bodyX + 7.0f * s, y + layout.headerHeight,
                     Math.max(1.0f, bodyW - 14.0f * s), 0.75f * s,
                     0.35f * s,
                     alpha(layout.rarityColor, Math.round(92.0f * clamp(glow, 0.0f, 1.0f))),
-                    alpha(palette.panelDivider(), 82), 0.0f);
+                    alpha(palette.panelDivider(), 82), 0.0f));
         }
-        renderer.render();
+        renderer.endLayer();
     }
 
     private static void renderText(Input data, Layout layout, float bodyX, float y, float s) {

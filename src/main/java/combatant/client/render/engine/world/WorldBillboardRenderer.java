@@ -7,20 +7,20 @@
 
 package combatant.client.render.engine.world;
 
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
 import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.WorldTextRenderer;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.helpers.MatteHudStyle;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 /** Flat, camera-facing world UI primitives. Local coordinates are logical pixels. */
 public enum WorldBillboardRenderer {

@@ -15,32 +15,33 @@ import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudRenderSpace;
 import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.gui.preview.api.HudPreviewCanvas;
+import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.module.HudPhase;
 import combatant.client.features.relations.CategoryType;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.helpers.TickDelta;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
 import combatant.client.render.helpers.PlayerHeadRenderer;
+import combatant.client.render.helpers.TickDelta;
 import combatant.client.runtime.RuntimeGate;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Util;
 import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.Scoreboard;
-import net.minecraft.util.Util;
-
-import java.util.ArrayList;
-import java.util.List;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -160,9 +161,9 @@ public final class CustomTabList extends AbstractHudElement {
         );
         ViewportContext.beginCurrentStratumUnscaledLogical(ctx);
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "2d:vanilla_stratum:tab_list")) {
-            Renderer2D.COLOR.begin();
-            renderTab(Renderer2D.COLOR, ctx, TickDelta.tickProgress(false), screenW, screenH, true);
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().beginLayer();
+            renderTab(CombatantRenderSystem.ui().drawContext(), ctx, TickDelta.tickProgress(false), screenW, screenH, true);
+            CombatantRenderSystem.ui().drawContext().endLayer();
         } finally {
             ViewportContext.endCurrentStratum(ctx);
         }
@@ -189,7 +190,7 @@ public final class CustomTabList extends AbstractHudElement {
     }
 
     @Override
-    public void renderEngineForeground(Renderer2D renderer,
+    public void renderEngineForeground(UiDrawContext renderer,
                                        combatant.client.render.engine.text.TextRenderer textRenderer,
                                        GuiGraphicsExtractor ctx,
                                        float tickDelta,
@@ -198,7 +199,7 @@ public final class CustomTabList extends AbstractHudElement {
         renderTab(renderer, ctx, tickDelta, screenW, screenH, isEnabled() && shouldShowNow());
     }
 
-    private void renderTab(Renderer2D renderer,
+    private void renderTab(UiDrawContext renderer,
                            GuiGraphicsExtractor ctx,
                            float tickDelta,
                            int screenW,
@@ -304,7 +305,7 @@ public final class CustomTabList extends AbstractHudElement {
         return listObjective != null;
     }
 
-    private void renderNativeChrome(Renderer2D renderer,
+    private void renderNativeChrome(UiDrawContext renderer,
                                     float drawX,
                                     float drawY,
                                     float width,
@@ -317,40 +318,40 @@ public final class CustomTabList extends AbstractHudElement {
         renderNativeRows(renderer, renderedRows);
     }
 
-    private void renderNativeShell(Renderer2D renderer, float x, float y, float w, float h, float alpha) {
-        renderer.roundedRectShadow(x, y, w, h, 4f, 4f, 8f,
-                HudRenderUtil.scaleAlpha(0xFF000000, 0.24f * alpha));
-        renderer.roundedRectGradient(x, y, w, h, 4f, 0.8f,
+    private void renderNativeShell(UiDrawContext renderer, float x, float y, float w, float h, float alpha) {
+        renderer.submit(UiGlowComponent.roundedRectShadow(x, y, w, h, 4f, 4f, 8f,
+                HudRenderUtil.scaleAlpha(0xFF000000, 0.24f * alpha)));
+        renderer.submit(UiBoxComponent.roundedRectGradient(x, y, w, h, 4f, 0.8f,
                 HudRenderUtil.scaleAlpha(uiFillTop, alpha),
-                HudRenderUtil.scaleAlpha(uiFillBottom, alpha), 90f);
-        renderer.roundedRectStroke(x, y, w, h, 4f, 0.8f, 0.75f,
-                HudRenderUtil.scaleAlpha(uiStrokeSoft, 0.52f * alpha));
+                HudRenderUtil.scaleAlpha(uiFillBottom, alpha), 90f));
+        renderer.submit(UiBoxComponent.roundedRectStroke(x, y, w, h, 4f, 0.8f, 0.75f,
+                HudRenderUtil.scaleAlpha(uiStrokeSoft, 0.52f * alpha)));
     }
 
-    private void renderNativeHeaderFooterBlocks(Renderer2D renderer, float baseX, float baseY, float width, float alpha) {
+    private void renderNativeHeaderFooterBlocks(UiDrawContext renderer, float baseX, float baseY, float width, float alpha) {
         if (!snapshot.headerLines().isEmpty() && snapshot.headerHeight() > 0f) {
             float x = baseX + SHELL_PAD_X;
             float y = baseY + snapshot.headerTop();
             float w = width - SHELL_PAD_X * 2f;
             float h = snapshot.headerHeight();
-            renderer.roundedRect(x, y, w, h, 2.5f, 0.75f,
-                    HudRenderUtil.scaleAlpha(uiRowHighlight, 0.80f * alpha));
-            renderer.roundedRect(x, y + h - 1f, w, 1f, 0f, 0f,
-                    HudRenderUtil.scaleAlpha(uiStroke, 0.48f * alpha));
+            renderer.submit(UiBoxComponent.roundedRect(x, y, w, h, 2.5f, 0.75f,
+                    HudRenderUtil.scaleAlpha(uiRowHighlight, 0.80f * alpha)));
+            renderer.submit(UiBoxComponent.roundedRect(x, y + h - 1f, w, 1f, 0f, 0f,
+                    HudRenderUtil.scaleAlpha(uiStroke, 0.48f * alpha)));
         }
         if (!snapshot.footerLines().isEmpty() && snapshot.footerHeight() > 0f) {
             float x = baseX + SHELL_PAD_X;
             float y = baseY + snapshot.footerTop();
             float w = width - SHELL_PAD_X * 2f;
             float h = snapshot.footerHeight();
-            renderer.roundedRect(x, y, w, h, 2f, 0.75f,
-                    HudRenderUtil.scaleAlpha(uiRowFill, 0.72f * alpha));
-            renderer.roundedRect(x, y, w, 1f, 0f, 0f,
-                    HudRenderUtil.scaleAlpha(uiStrokeSoft, 0.40f * alpha));
+            renderer.submit(UiBoxComponent.roundedRect(x, y, w, h, 2f, 0.75f,
+                    HudRenderUtil.scaleAlpha(uiRowFill, 0.72f * alpha)));
+            renderer.submit(UiBoxComponent.roundedRect(x, y, w, 1f, 0f, 0f,
+                    HudRenderUtil.scaleAlpha(uiStrokeSoft, 0.40f * alpha)));
         }
     }
 
-    private void renderNativeRows(Renderer2D renderer, int renderedRows) {
+    private void renderNativeRows(UiDrawContext renderer, int renderedRows) {
         if (renderedRows <= 0) return;
         renderRowFills(renderer, renderedRows);
         renderRowRelationBars(renderer, renderedRows);
@@ -395,25 +396,25 @@ public final class CustomTabList extends AbstractHudElement {
         return renderedRows;
     }
 
-    private void renderRowFills(Renderer2D renderer, int renderedRows) {
+    private void renderRowFills(UiDrawContext renderer, int renderedRows) {
         for (int i = 0; i < renderedRows; i++) {
             RowRender r = rowRenderCache.get(i);
-            renderer.roundedRect(r.x, r.y, r.w, r.h, 2f, 0.7f,
-                    HudRenderUtil.scaleAlpha(r.rowFill, r.alpha));
+            renderer.submit(UiBoxComponent.roundedRect(r.x, r.y, r.w, r.h, 2f, 0.7f,
+                    HudRenderUtil.scaleAlpha(r.rowFill, r.alpha)));
         }
     }
 
-    private void renderRowRelationBars(Renderer2D renderer, int renderedRows) {
+    private void renderRowRelationBars(UiDrawContext renderer, int renderedRows) {
         for (int i = 0; i < renderedRows; i++) {
             RowRender r = rowRenderCache.get(i);
             if (!r.relation) continue;
-            renderer.roundedRect(r.x, r.y + 3f, 2f, Math.max(2f, r.h - 6f), 0.5f, 0.5f,
-                    HudRenderUtil.scaleAlpha(r.relationColor, 0.82f * r.alpha));
+            renderer.submit(UiBoxComponent.roundedRect(r.x, r.y + 3f, 2f, Math.max(2f, r.h - 6f), 0.5f, 0.5f,
+                    HudRenderUtil.scaleAlpha(r.relationColor, 0.82f * r.alpha)));
         }
     }
 
     private void renderHeadsAndText(GuiGraphicsExtractor ctx,
-                                    Renderer2D renderer,
+                                    UiDrawContext renderer,
                                     float baseX,
                                     float baseY,
                                     float drawWidth,
@@ -447,8 +448,8 @@ public final class CustomTabList extends AbstractHudElement {
                         false
                 );
             } else if (renderingPreview) {
-                renderer.roundedRect(headX, headY, HEAD_SIZE, HEAD_SIZE, 3f, 0.75f,
-                        HudRenderUtil.scaleAlpha(uiAccent, row.alpha * 0.55f));
+                renderer.submit(UiBoxComponent.roundedRect(headX, headY, HEAD_SIZE, HEAD_SIZE, 3f, 0.75f,
+                        HudRenderUtil.scaleAlpha(uiAccent, row.alpha * 0.55f)));
             }
         }
 
@@ -458,7 +459,7 @@ public final class CustomTabList extends AbstractHudElement {
         renderFooterText(renderer, baseX, baseY, drawWidth, panelAlpha);
     }
 
-    private void renderPingTexts(Renderer2D renderer, int renderedRows) {
+    private void renderPingTexts(UiDrawContext renderer, int renderedRows) {
         float pingTextH = TabRichTextRenderer.height(PING_TEXT_SIZE);
         for (int i = 0; i < renderedRows; i++) {
             RowRender row = rowRenderCache.get(i);
@@ -471,7 +472,7 @@ public final class CustomTabList extends AbstractHudElement {
         }
     }
 
-    private void renderScoreTexts(Renderer2D renderer, int renderedRows) {
+    private void renderScoreTexts(UiDrawContext renderer, int renderedRows) {
         float scoreTextH = TabRichTextRenderer.height(SCORE_TEXT_SIZE);
         for (int i = 0; i < renderedRows; i++) {
             RowRender row = rowRenderCache.get(i);
@@ -486,7 +487,7 @@ public final class CustomTabList extends AbstractHudElement {
         }
     }
 
-    private void renderNameTexts(Renderer2D renderer, int renderedRows, float textH) {
+    private void renderNameTexts(UiDrawContext renderer, int renderedRows, float textH) {
         for (int i = 0; i < renderedRows; i++) {
             RowRender row = rowRenderCache.get(i);
             TabListModel.Entry entry = row.entry;
@@ -504,7 +505,7 @@ public final class CustomTabList extends AbstractHudElement {
         }
     }
 
-    private void renderHeaderText(Renderer2D renderer, float baseX, float baseY, float drawWidth, float alpha) {
+    private void renderHeaderText(UiDrawContext renderer, float baseX, float baseY, float drawWidth, float alpha) {
         if (snapshot.headerLines().isEmpty() || alpha <= 0.01f) return;
         float lineH = 24f;
         float y = baseY + snapshot.headerTop() + 3f + (lineH - TabRichTextRenderer.height(HEADER_TEXT_SIZE)) * 0.5f;
@@ -515,7 +516,7 @@ public final class CustomTabList extends AbstractHudElement {
         }
     }
 
-    private void renderFooterText(Renderer2D renderer, float baseX, float baseY, float drawWidth, float alpha) {
+    private void renderFooterText(UiDrawContext renderer, float baseX, float baseY, float drawWidth, float alpha) {
         if (snapshot.footerLines().isEmpty() || alpha <= 0.01f) return;
         float lineH = 21f;
         float y = baseY + snapshot.footerTop() + 3f + (lineH - TabRichTextRenderer.height(FOOTER_TEXT_SIZE)) * 0.5f;
@@ -532,7 +533,7 @@ public final class CustomTabList extends AbstractHudElement {
         return baseX + Math.max(SHELL_PAD_X, (drawWidth - contentWidth) * 0.5f);
     }
 
-    private void drawCentered(Renderer2D renderer,
+    private void drawCentered(UiDrawContext renderer,
                               Component text,
                               float centerX,
                               float y,

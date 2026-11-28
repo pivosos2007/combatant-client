@@ -12,7 +12,7 @@ public final class MainMenuBackgroundRenderer {
     }
 
     /**
-     * Requires an active Renderer2D.COLOR batch with unscaled logical coordinates.
+     * Requires an active CombatantRenderSystem.ui().drawContext() batch with unscaled logical coordinates.
      */
     public static void render(float width, float height, float mouseX, float mouseY) {
         MainMenuBackdrop.render(width, height, 1.0f, mouseX, mouseY,

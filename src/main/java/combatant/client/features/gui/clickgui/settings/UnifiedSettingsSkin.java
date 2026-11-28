@@ -7,15 +7,15 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.features.theme.Theme;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.clickgui.layout.screen.settings.render.SettingsGlassMaterial;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 
 enum UnifiedSettingsSkin {
@@ -468,6 +468,6 @@ enum UnifiedSettingsSkin {
         float alpha = 0.12f + active * 0.88f;
         int tint = mix(CHECK_COLOR, 0xFFFFFFFF, hover * 0.35f);
         int argb = withAlpha(tint, alpha);
-        Renderer2D.COLOR.svg("check", x, y, size, size, SvgRenderOptions.overrideColor(argb));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("check", x, y, size, size, SvgRenderOptions.overrideColor(argb)));
     }
 }

@@ -7,21 +7,64 @@
 
 package combatant.client.mixins;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.sugar.Local;
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.addon.AddonRenderPipelineManager;
+import combatant.client.api.v0.render.CombatantRenderStage;
+import combatant.client.config.MainConfig;
+import combatant.client.features.gui.clickgui.ClickGuiRenderer;
+import combatant.client.features.gui.hud.nondraggable.impl.BetterButtons;
+import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
+import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
+import combatant.client.features.module.WorldPhase;
 import combatant.client.features.module.modules.visuals.*;
+import combatant.client.features.module.modules.visuals.MotionBlur;
+import combatant.client.mixins.accessors.GameRendererAccessor;
+import combatant.client.mixins.accessors.LocalPlayerAccessor;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.asset.model.render.ImportedAssetCompatibilityRenderer;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.core.RenderPhase;
+import combatant.client.render.engine.core.RenderPhaseScope;
+import combatant.client.render.engine.debug.UiClipDebugScene;
+import combatant.client.render.engine.depth.PreTranslucentDepth;
+import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
+import combatant.client.render.engine.depth.WorldSceneDepth;
+import combatant.client.render.engine.msaa.MsaaWorldTarget;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
-import combatant.client.render.engine.postprocess.TemporalAntiAliasingPass;
+import combatant.client.render.engine.postprocess.impl.TemporalAntiAliasingPass;
+import combatant.client.render.engine.profiler.ProfilerPhase;
+import combatant.client.render.engine.profiler.RenderProfiler3D;
+import combatant.client.render.engine.profiler.TracyGpuProfiler;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.UiBlurResources;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import combatant.client.render.engine.temporal.TemporalJitterSequence;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.world.VanillaBeforeTranslucentPass;
+import combatant.client.render.iris.IrisCombatantFrameHooks;
+import combatant.client.render.iris.IrisCompatibilityGuards;
+import combatant.client.render.iris.IrisFinalizedSceneRenderer;
+import combatant.client.render.iris.IrisRuntime;
+import combatant.client.render.iris.IrisSecondHandScene;
+import combatant.client.util.logging.DebugLog;
+import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -30,8 +73,8 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import net.minecraft.client.renderer.Projection;
+import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -40,8 +83,8 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -55,48 +98,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.hud.nondraggable.impl.BetterButtons;
-import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
-import combatant.client.addon.AddonRenderPipelineManager;
-import combatant.client.api.v0.render.CombatantRenderStage;
-import combatant.client.features.module.ModuleManager;
-import combatant.client.features.module.Modules;
-import combatant.client.features.module.WorldPhase;
-import combatant.client.mixins.accessors.GameRendererAccessor;
-import combatant.client.mixins.accessors.LocalPlayerAccessor;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.asset.model.render.ImportedAssetCompatibilityRenderer;
-import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.core.CombatantWorldMatrices;
-import combatant.client.render.engine.temporal.TemporalJitterSequence;
-import combatant.client.render.engine.core.RenderPhase;
-import combatant.client.render.engine.core.RenderPhaseScope;
-import combatant.client.render.engine.depth.WorldSceneDepth;
-import combatant.client.render.engine.depth.PreTranslucentDepth;
-import combatant.client.render.engine.debug.UiClipDebugScene;
-import combatant.client.render.engine.msaa.MsaaWorldTarget;
-import combatant.client.config.MainConfig;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
-import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.RenderProfiler3D;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.features.module.modules.visuals.MotionBlur;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.UiBlurResources;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
-import combatant.client.render.engine.world.VanillaBeforeTranslucentPass;
-import combatant.client.render.iris.IrisCombatantFrameHooks;
-import combatant.client.render.iris.IrisFinalizedSceneRenderer;
-import combatant.client.render.iris.IrisCompatibilityGuards;
-import combatant.client.render.iris.IrisRuntime;
-import combatant.client.render.iris.IrisSecondHandScene;
-import combatant.client.util.logging.DebugLog;
-import combatant.client.util.player.inventory.InventorySwap;
 
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
@@ -301,12 +302,12 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 
     @Inject(method = "extract(Lnet/minecraft/client/DeltaTracker;Z)V", at = @At("HEAD"))
     private void combatant$beginDeferred2DExtract(DeltaTracker tickCounter, boolean tick, CallbackInfo ci) {
-        Renderer2D.beginDeferredExtractFrame();
+        UiDeferredScheduler.beginExtractFrame();
     }
 
     @Inject(method = "extract(Lnet/minecraft/client/DeltaTracker;Z)V", at = @At("TAIL"))
     private void combatant$endDeferred2DExtract(DeltaTracker tickCounter, boolean tick, CallbackInfo ci) {
-        Renderer2D.endDeferredExtractFrame();
+        UiDeferredScheduler.endExtractFrame();
     }
 
     @Redirect(
@@ -591,7 +592,6 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             RenderState.rendering3D = false;
         }
     }
-
 
     @Inject(method = "renderLevel", at = @At("HEAD"))
     private void combatant$beginWorldMsaa(CallbackInfo ci) {
@@ -1046,7 +1046,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             BetterTooltips.renderTooltipWithContext(BetterButtons.getLastContext());
         }
 
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.SCREEN_ABSOLUTE_TOP);
+        UiDeferredScheduler.drain(UiLayer.SCREEN_ABSOLUTE_TOP);
     }
 
     @Inject(
@@ -1061,16 +1061,16 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         if (!combatant.client.runtime.RuntimeGate.canRunRender()) {
             return;
         }
-        Renderer2D.prepareDeferredUiItems();
+        UiDeferredScheduler.prepareDeferredUiItems();
         UiBlurResources.captureWorldSource();
         if (AddonRenderPipelineManager.hasActiveCallbacks(CombatantRenderStage.SCREEN_BEFORE_VANILLA_GUI)) {
             float tickDelta = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-            Renderer2D.COLOR.begin();
+            CombatantRenderSystem.ui().drawContext().beginLayer();
             AddonRenderPipelineManager.render2D(CombatantRenderStage.SCREEN_BEFORE_VANILLA_GUI,
-                    null, Renderer2D.COLOR, TextRenderer.get(), null, tickDelta);
-            Renderer2D.COLOR.render();
+                    null, CombatantRenderSystem.ui().drawContext(), TextRenderer.get(), null, tickDelta);
+            CombatantRenderSystem.ui().drawContext().endLayer();
         }
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.BEFORE_VANILLA_GUI);
+        UiDeferredScheduler.drain(UiLayer.BEFORE_VANILLA_GUI);
         combatant$drainHudLayersBelowScreenGui();
     }
 
@@ -1089,14 +1089,14 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             return;
         }
 
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.HUD_FIRST);
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.HUD_BEFORE_MISC_OVERLAYS);
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.HUD_AFTER_MISC_OVERLAYS);
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.HUD_AFTER_BOSS_BAR);
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.HUD_BEFORE_DEMO_TIMER);
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.HUD_BEFORE_CHAT);
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.HUD_AFTER_SUBTITLES);
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.HUD_LAST);
+        UiDeferredScheduler.drain(UiLayer.HUD_FIRST);
+        UiDeferredScheduler.drain(UiLayer.HUD_BEFORE_MISC_OVERLAYS);
+        UiDeferredScheduler.drain(UiLayer.HUD_AFTER_MISC_OVERLAYS);
+        UiDeferredScheduler.drain(UiLayer.HUD_AFTER_BOSS_BAR);
+        UiDeferredScheduler.drain(UiLayer.HUD_BEFORE_DEMO_TIMER);
+        UiDeferredScheduler.drain(UiLayer.HUD_BEFORE_CHAT);
+        UiDeferredScheduler.drain(UiLayer.HUD_AFTER_SUBTITLES);
+        UiDeferredScheduler.drain(UiLayer.HUD_LAST);
     }
 
     @Inject(
@@ -1108,13 +1108,13 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             )
     )
     private void combatant$debug2dImmediateAfterGui(CallbackInfo ci) {
-        Renderer2D.drainDeferred2D(Renderer2D.Deferred2DLayer.AFTER_VANILLA_GUI);
+        UiDeferredScheduler.drain(UiLayer.AFTER_VANILLA_GUI);
         if (AddonRenderPipelineManager.hasActiveCallbacks(CombatantRenderStage.SCREEN_AFTER_VANILLA_GUI)) {
             float tickDelta = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-            Renderer2D.COLOR.begin();
+            CombatantRenderSystem.ui().drawContext().beginLayer();
             AddonRenderPipelineManager.render2D(CombatantRenderStage.SCREEN_AFTER_VANILLA_GUI,
-                    null, Renderer2D.COLOR, TextRenderer.get(), null, tickDelta);
-            Renderer2D.COLOR.render();
+                    null, CombatantRenderSystem.ui().drawContext(), TextRenderer.get(), null, tickDelta);
+            CombatantRenderSystem.ui().drawContext().endLayer();
         }
         UiClipDebugScene.renderAfterGui();
     }

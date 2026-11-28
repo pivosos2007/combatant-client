@@ -7,47 +7,46 @@
 
 package combatant.client.render.engine.rhi.backend.vulkan;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.commands.CommandEncoder;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.rhi.*;
-import org.joml.Matrix4f;
-import org.joml.Vector4f;
-import org.joml.Vector4fc;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.profiler.RenderCostProfiler;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.rhi.*;
 import combatant.client.render.engine.rhi.backend.vulkan.clip.VulkanShapeClipBackend;
 import combatant.client.render.engine.rhi.backend.vulkan.msaa.VulkanMsaaControl;
 import combatant.client.render.engine.rhi.backend.vulkan.state.VulkanPipelineStateBackend;
 import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanRenderStateBridge;
 import combatant.client.render.engine.rhi.blit.Blaze3dTextureBlitter;
 import combatant.client.render.engine.rhi.blit.TextureBlitter;
-import combatant.client.render.engine.rhi.fullscreen.FullscreenBackend;
 import combatant.client.render.engine.rhi.fullscreen.Blaze3dFullscreenBackend;
+import combatant.client.render.engine.rhi.fullscreen.FullscreenBackend;
 import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
-import combatant.client.render.engine.rhi.upload.DynamicMeshBackend;
-import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.upload.Blaze3dDynamicMeshBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dPersistentMeshBackend;
+import combatant.client.render.engine.rhi.upload.DynamicMeshBackend;
+import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.upload.PersistentMeshBackend;
 import combatant.client.render.engine.uniform.impl.MeshUniforms;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
-import java.util.List;
-import java.util.HashMap;
-import java.util.Map;
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
+import org.joml.Vector4fc;
 
 /**
  * Combatant RHI backend for Mojang's Vulkan renderer.
@@ -86,7 +85,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
         // usual WORLD rendering scope. The command carries its *complete* camera
         // view * entity pose and must not inherit mutable global model-view state.
         if (command != null && command.transform != null
-                && combatant.client.render.engine.pipeline.RigRenderPipelines.isPlayerGpuPipeline(command.pipeline)) {
+                && combatant.client.render.engine.pipeline.entity.RigRenderPipelines.isPlayerGpuPipeline(command.pipeline)) {
             return modelViewScratch.set(command.transform);
         }
         if (RenderState.rendering3D) {
@@ -97,7 +96,6 @@ public final class CombatantVulkanBackend implements CombatantRhi {
         }
         return modelViewScratch.identity();
     }
-
 
     @Override
     public DynamicMeshBackend dynamicMeshes() {

@@ -7,46 +7,43 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.module;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
-import combatant.client.util.resources.asset.UiScriptAsset;
 import combatant.client.config.MainConfig;
+import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
+import combatant.client.features.gui.clickgui.settings.Setting;
+import combatant.client.features.gui.clickgui.settings.SettingErrorView;
+import combatant.client.features.gui.clickgui.settings.SettingRenderContext;
+import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
+import combatant.client.features.gui.clickgui.sound.GuiSound;
+import combatant.client.features.gui.clickgui.util.ClickGuiHintOverlay;
+import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.hud.draggable.DraggableHudElement;
+import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
+import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.RenderWarpStack;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
-import net.minecraft.client.Minecraft;
-import combatant.client.features.gui.clickgui.sound.GuiSound;
-import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.features.gui.clickgui.settings.Setting;
-import combatant.client.features.gui.clickgui.settings.SettingErrorView;
-import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
-import combatant.client.features.gui.clickgui.settings.SettingRenderContext;
-import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
-import combatant.client.features.gui.clickgui.util.ClickGuiHintOverlay;
-import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
-import combatant.client.features.gui.hud.draggable.DraggableHudElement;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
-
+import combatant.client.util.resources.asset.UiScriptAsset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
 
 @UiScriptAsset("combatant:modules/clickgui/settings_panel")
 public final class SettingsPanelComponent {
@@ -492,7 +489,6 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
         );
     }
 
-
     private void renderSettingsPanelHints(float fallbackX, float fallbackY, float fallbackW, float fallbackH, float scale, float alpha) {
         MainConfig config = MainConfig.get();
         if (hudContext || !isActive() || !config.isClickGuiHintsEnabled()) return;
@@ -558,14 +554,14 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
         LayoutRender2D.flushRenderer();
 
         HudRenderUtil.drawHudShadow(
-                Renderer2D.COLOR,
+                CombatantRenderSystem.ui().drawContext(),
                 panelX, panelY, panelW, panelH,
                 0.0f, Math.max(0.85f, scale * 0.72f),
                 false, 46, alpha
         );
 
         runtime.render(new UiRenderContext(
-                Renderer2D.COLOR,
+                CombatantRenderSystem.ui().drawContext(),
                 BuiltinFontCatalog.ONEST_REGULAR.renderer(),
                 null,
                 0f,
@@ -794,7 +790,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
     private RenderWarpStack.Scope pushLifecycleWarp(float progress) {
         // Keep the editor panel spatially stable while it fades. Scaling a dense
         // settings list is visually noisy and also makes rounded clip edges swim.
-        return Renderer2D.pushWarp(null);
+        return RenderWarpStack.push(null);
     }
 
     private enum HudPreviewMode {

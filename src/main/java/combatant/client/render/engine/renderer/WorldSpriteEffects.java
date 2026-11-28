@@ -8,7 +8,7 @@
 package combatant.client.render.engine.renderer;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
 public final class WorldSpriteEffects {

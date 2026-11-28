@@ -7,23 +7,23 @@
 
 package combatant.client.mixins.sodium;
 
-import com.mojang.renderpearl.api.textures.GpuSampler;
-import com.mojang.renderpearl.api.commands.RenderPass;
 import com.llamalad7.mixinextras.sugar.Local;
-import net.minecraft.client.renderer.oit.OitStage;
-import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.core.CombatantWorldMatrices;
-import combatant.client.render.engine.postprocess.TemporalAntiAliasingPass;
-import combatant.client.render.sodium.SodiumWorldVisibilityView;
-import combatant.client.util.render.CameraOcclusionPolicy;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.Freecam;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.postprocess.impl.TemporalAntiAliasingPass;
+import combatant.client.render.sodium.SodiumWorldVisibilityView;
+import combatant.client.util.render.CameraOcclusionPolicy;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
-import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
+import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;

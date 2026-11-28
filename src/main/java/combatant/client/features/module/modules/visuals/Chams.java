@@ -7,59 +7,58 @@
 
 package combatant.client.features.module.modules.visuals;
 
-
-import combatant.client.features.gui.preview.WorldRequiredVisualPreview;
-import combatant.client.features.theme.Theme;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.blaze3d.vertex.PoseStack;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
+import combatant.client.features.gui.preview.VisualPreviewRuntime;
+import combatant.client.features.gui.preview.WorldRequiredVisualPreview;
+import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleCategory;
+import combatant.client.features.module.ModuleInfo;
+import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.features.module.Modules;
+import combatant.client.features.theme.Theme;
+import combatant.client.features.theme.Themes;
+import combatant.client.mixins.iris.IrisHandRendererAccessor;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.animation.AnimatedRenderColors;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.pipeline.entity.HandEffectPipelines;
+import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
+import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
+import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.impl.HandChamsComputeBackend;
+import combatant.client.render.engine.profiler.ProfilerPhase;
+import combatant.client.render.engine.profiler.TracyGpuProfiler;
+import combatant.client.render.engine.renderer.FullScreenRenderer;
+import combatant.client.render.engine.rhi.CombatantRhi;
+import combatant.client.render.engine.uniform.impl.HandGhostingUniforms;
+import combatant.client.render.engine.uniform.impl.HandGlassUniforms;
+import combatant.client.render.engine.uniform.impl.HandMetallicUniforms;
+import combatant.client.render.engine.uniform.impl.HandRiftUniforms;
+import combatant.client.render.engine.uniform.impl.HandSmokeUniforms;
+import combatant.client.render.helpers.TickDelta;
+import combatant.client.render.iris.IrisRuntime;
 import net.irisshaders.iris.pathways.HandRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.client.renderer.SubmitNodeCollection;
 import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.feature.phase.FeatureRenderPhase;
 import net.minecraft.client.renderer.feature.submit.SubmitNode;
-import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.util.Util;
 import org.joml.Matrix4fc;
-import combatant.client.features.theme.Themes;
-import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleCategory;
-import combatant.client.features.module.ModuleInfo;
-import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Modules;
-import combatant.client.mixins.iris.IrisHandRendererAccessor;
-import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.pipeline.EffectRenderPipelines;
-import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.postprocess.PostProcessPass;
-import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
-import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
-import combatant.client.render.engine.postprocess.HandChamsComputeBackend;
-import combatant.client.features.gui.preview.VisualPreviewRuntime;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
-import combatant.client.render.engine.renderer.FullScreenRenderer;
-import combatant.client.render.helpers.TickDelta;
-import combatant.client.render.engine.uniform.impl.HandGhostingUniforms;
-import combatant.client.render.engine.uniform.impl.HandGlassUniforms;
-import combatant.client.render.engine.uniform.impl.HandMetallicUniforms;
-import combatant.client.render.engine.uniform.impl.HandRiftUniforms;
-import combatant.client.render.engine.uniform.impl.HandSmokeUniforms;
-import combatant.client.render.iris.IrisRuntime;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.rhi.CombatantRhi;
 
 @ModuleInfo(id = "chams", displayName = "Chams", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.chams.description")
@@ -967,7 +966,7 @@ public class Chams extends Module {
             try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:hands_glass")) {
                 FullScreenRenderer.begin("Combatant Hand Glass")
                         .attachment(dst)
-                        .pipeline(EffectRenderPipelines.HAND_GLASS)
+                        .pipeline(HandEffectPipelines.HAND_GLASS)
                         .uniform("HandGlass", HandGlassUniforms.get())
                         .sampler("u_Src", src, PostProcessManager.getSampler())
                         .sampler("u_Mask", maskView, getHandMaskSampler())
@@ -1018,12 +1017,12 @@ public class Chams extends Module {
                         try (TracyGpuProfiler.Scope ignoredOccupancy = TracyGpuProfiler.beginZone("3d:chams:metallic_occupancy")) {
                             FullScreenRenderer.begin("Combatant Hand Metallic Occupancy")
                                     .attachment(metallicOccupancyRaw)
-                                    .pipeline(EffectRenderPipelines.HAND_MASK_OCCUPANCY)
+                                    .pipeline(HandEffectPipelines.HAND_MASK_OCCUPANCY)
                                     .sampler("u_Mask", maskView, getHandMaskSampler())
                                     .end();
                             FullScreenRenderer.begin("Combatant Hand Metallic Occupancy Dilate")
                                     .attachment(metallicOccupancyDilated)
-                                    .pipeline(EffectRenderPipelines.HAND_MASK_OCCUPANCY_DILATE)
+                                    .pipeline(HandEffectPipelines.HAND_MASK_OCCUPANCY_DILATE)
                                     .uniform("HandMetallic", HandMetallicUniforms.get())
                                     .sampler("u_Mask", metallicOccupancyRaw.getColorTextureView(), getHandMaskSampler())
                                     .end();
@@ -1034,7 +1033,7 @@ public class Chams extends Module {
                 try (TracyGpuProfiler.Scope ignoredMaterial = TracyGpuProfiler.beginZone("3d:chams:metallic_material")) {
                     FullScreenRenderer.begin("Combatant Hand Metallic")
                             .attachment(dst)
-                            .pipeline(EffectRenderPipelines.HAND_METALLIC)
+                            .pipeline(HandEffectPipelines.HAND_METALLIC)
                             .uniform("HandMetallic", HandMetallicUniforms.get())
                             .sampler("u_Src", src, PostProcessManager.getSampler())
                             .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
@@ -1071,7 +1070,7 @@ public class Chams extends Module {
             try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:hands_rift")) {
                 FullScreenRenderer.begin("Combatant Hand Rift")
                         .attachment(dst)
-                        .pipeline(EffectRenderPipelines.HAND_RIFT)
+                        .pipeline(HandEffectPipelines.HAND_RIFT)
                         .uniform("HandRift", HandRiftUniforms.get())
                         .sampler("u_Src", src, PostProcessManager.getSampler())
                         .sampler("u_Mask", maskView, getHandMaskSampler())
@@ -1107,7 +1106,7 @@ public class Chams extends Module {
             try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:hands_smoke")) {
                 FullScreenRenderer.begin("Combatant Hand Smoke")
                         .attachment(dst)
-                        .pipeline(EffectRenderPipelines.HAND_SMOKE)
+                        .pipeline(HandEffectPipelines.HAND_SMOKE)
                         .uniform("HandSmoke", HandSmokeUniforms.get())
                         .sampler("u_Src", src, PostProcessManager.getSampler())
                         .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
@@ -1171,7 +1170,6 @@ public class Chams extends Module {
         chamsCompute.invalidateGhostHistory();
         return renderGhostingRaster(execution.source(), execution.destination(), maskView, frame);
     }
-
 
     private GpuTextureView readyGhostMask() {
         if (!ghostMaskReady || handMask == null || handMask.getColorTextureView() == null) {
@@ -1271,7 +1269,7 @@ public class Chams extends Module {
         try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:ghost_history")) {
             FullScreenRenderer.begin("Combatant Hand Ghost History")
                     .attachment(nextHistoryView)
-                    .pipeline(EffectRenderPipelines.HAND_GHOSTING_HISTORY)
+                    .pipeline(HandEffectPipelines.HAND_GHOSTING_HISTORY)
                     .uniform("HandGhosting", HandGhostingUniforms.get())
                     .sampler("u_History", historyView, PostProcessManager.getSampler())
                     .sampler("u_Mask", maskView, PostProcessManager.getSampler())
@@ -1281,7 +1279,7 @@ public class Chams extends Module {
         try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:ghost_composite")) {
             FullScreenRenderer.begin("Combatant Hand Ghost Composite")
                     .attachment(dst)
-                    .pipeline(EffectRenderPipelines.HAND_GHOSTING)
+                    .pipeline(HandEffectPipelines.HAND_GHOSTING)
                     .uniform("HandGhosting", HandGhostingUniforms.get())
                     .sampler("u_Src", src, PostProcessManager.getSampler())
                     .sampler("u_History", nextHistoryView, PostProcessManager.getSampler())

@@ -7,8 +7,8 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.profiler.RenderCostProfiler;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.ui.runtime.animation.UiAnimationState;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRef;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
@@ -45,17 +45,17 @@ public final class UiRenderer {
     }
 
     public void render(UiNode root, UiRenderContext context) {
-        if (root == null || context == null || context.renderer() == null) return;
+        if (root == null || context == null || context.commands() == null) return;
         if (program == null || program.root != root) compile(root);
 
         // Preserve the existing single-batch draw path. This changes only CPU traversal.
-        boolean ownBatch = !Renderer2D.isBatching();
+        boolean ownBatch = !CombatantRenderSystem.ui().batcher().isActive();
         try (RenderCostProfiler.Scope ignored = RenderCostProfiler.uiRuntime("ui-batch-tree")) {
-            if (ownBatch) context.renderer().begin();
+            if (ownBatch) context.commands().beginLayer();
             try {
                 execute(program, context);
             } finally {
-                if (ownBatch) context.renderer().render();
+                if (ownBatch) context.commands().endLayer();
             }
         }
     }

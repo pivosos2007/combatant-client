@@ -49,7 +49,7 @@ public abstract class PipelineBuilderMixin {
             String expanded = CombatantShaderSources.expandIncludes(resources,
                     CombatantShaderSources.vanillaResourceId(id, type), text, new java.util.HashSet<>());
             String functions = CombatantShaderSources.load(resources,
-                    Identifier.fromNamespaceAndPath("combatant", "shaders/include/scene_color.glsl"));
+                    Identifier.fromNamespaceAndPath("combatant", "shaders/include/shared/scene_color.glsl"));
             return combatant.client.render.engine.hdr.HdrShaderSources.linearize(expanded, functions);
         } catch (java.io.IOException failure) {
             throw new IllegalStateException("Unable to linearize scene shader " + id, failure);

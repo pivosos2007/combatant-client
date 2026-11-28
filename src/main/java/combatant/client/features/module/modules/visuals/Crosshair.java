@@ -7,12 +7,39 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.util.text.FastFormat;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.config.common.CommonSettingSchemas;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.EnumValue;
+import combatant.client.config.values.NumberValue;
+import combatant.client.config.values.RGBAColorValue;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.AttackEntityEvent;
+import combatant.client.events.impl.PacketEvent;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.hud.draggable.impl.Itemizer;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
+import combatant.client.features.module.modules.combat.KillAura;
+import combatant.client.features.module.modules.combat.Reach;
+import combatant.client.features.relations.CategoryService;
+import combatant.client.features.relations.EntityFilters;
+import combatant.client.features.relations.PlayerRelations;
+import combatant.client.mixininterface.IPlayerAttackCooldown;
+import combatant.client.render.engine.animation.AnimatedRenderColors;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.math.ColorMath;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.util.combat.VulcanReachController;
 import combatant.client.util.item.FoodUtil;
+import combatant.client.util.text.FastFormat;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
@@ -32,31 +59,6 @@ import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.EnumValue;
-import combatant.client.config.values.NumberValue;
-import combatant.client.config.values.RGBAColorValue;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.events.EventHandler;
-import combatant.client.events.impl.AttackEntityEvent;
-import combatant.client.events.impl.PacketEvent;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.hud.draggable.impl.Itemizer;
-import combatant.client.features.module.modules.combat.KillAura;
-import combatant.client.features.module.modules.combat.Reach;
-import combatant.client.features.relations.CategoryService;
-import combatant.client.features.relations.EntityFilters;
-import combatant.client.features.relations.PlayerRelations;
-import combatant.client.mixininterface.IPlayerAttackCooldown;
-import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.math.ColorMath;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.util.combat.VulcanReachController;
-
-import java.util.List;
 
 @ModuleInfo(
         id = "crosshair",
@@ -289,7 +291,7 @@ public class Crosshair extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.player == null || mc.level == null) return;
         if (!mc.options.getCameraType().isFirstPerson()) return;
 
@@ -423,7 +425,7 @@ public class Crosshair extends Module {
         return -1.0f;
     }
 
-    private void renderOrbiz(Renderer2D renderer, float centerX, float centerY, float scale) {
+    private void renderOrbiz(UiDrawContext renderer, float centerX, float centerY, float scale) {
         boolean danger = shouldShowRiptideBlocked(mc.player) || shouldShowCooldownCross(mc.player);
         float progress = danger ? 1.0f : resolveOrbizProgress();
         float targetProgress = Mth.clamp(progress * orbizCooldownMultiplier.get().floatValue(), 0.0f, 1.0f);
@@ -471,7 +473,7 @@ public class Crosshair extends Module {
         float sweep = animatedOrbizProgress * 360.0f;
         float trackGlow = glowPx > 0.0f ? 1.0f : 0.0f;
 
-        renderer.orbizRing(
+        renderer.submit(UiRadialComponent.orbizRing(
                 centerX + orbizOffsetX * scale,
                 centerY + orbizOffsetY * scale,
                 radiusPx,
@@ -491,14 +493,14 @@ public class Crosshair extends Module {
                 orbizHeadBoost.get().floatValue(),
                 trackGlow,
                 true
-        );
+        ));
 
         if (orbizCenterAnchor.get()) {
             // Dynamic ring motion communicates movement without moving the actual aim reference.
             // The anchor stays at the true screen center and follows the selected color animation.
             float anchorRadius = Math.max(0.70f * scale, Math.min(1.15f * scale, thicknessPx * 0.42f));
             float anchorSoftness = Math.max(0.20f * scale, softnessPx * 0.45f);
-            renderer.circle(centerX, centerY, anchorRadius, anchorSoftness, anchorColor);
+            renderer.submit(UiRadialComponent.circle(centerX, centerY, anchorRadius, anchorSoftness, anchorColor));
         }
     }
 
@@ -778,7 +780,7 @@ public class Crosshair extends Module {
         return !hasAttackMod[0];
     }
 
-    private void renderRiptideBlockedCross(Renderer2D renderer,
+    private void renderRiptideBlockedCross(UiDrawContext renderer,
                                            float centerX,
                                            float centerY,
                                            float thicknessPx,
@@ -837,7 +839,7 @@ public class Crosshair extends Module {
         lastChestStack = ItemStack.EMPTY;
     }
 
-    private void drawSegment(Renderer2D renderer,
+    private void drawSegment(UiDrawContext renderer,
                              double x,
                              double y,
                              double w,
@@ -846,9 +848,9 @@ public class Crosshair extends Module {
                              boolean outline,
                              float outlinePx) {
         if (outline) {
-            renderer.quad(x - outlinePx, y - outlinePx, w + outlinePx * 2.0f, h + outlinePx * 2.0f, OUTLINE_COLOR);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - outlinePx, y - outlinePx, w + outlinePx * 2.0f, h + outlinePx * 2.0f, OUTLINE_COLOR));
         }
-        renderer.quad(x, y, w, h, color);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, h, color));
     }
 
     public enum VulcanReachDisplay implements EnumValue.IdProvider {

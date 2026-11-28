@@ -7,14 +7,12 @@ import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import java.lang.reflect.Proxy;
 import java.util.Optional;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.util.shaderc.Shaderc.*;
 import static org.lwjgl.sdl.SDLInit.*;
@@ -215,7 +213,9 @@ final class DeferredGbufferShaderCompileTest {
         Matcher matcher = INCLUDE.matcher(source);
         StringBuilder expanded = new StringBuilder();
         while (matcher.find()) {
-            String resource = "assets/" + matcher.group(1) + "/shaders/include/" + matcher.group(2);
+            String include = matcher.group(2);
+            String resource = "assets/" + matcher.group(1) + "/"
+                    + (include.startsWith("shaders/") ? include : "shaders/include/" + include);
             try (var stream = DeferredGbufferShaderCompileTest.class.getClassLoader().getResourceAsStream(resource)) {
                 assertNotNull(stream, resource);
                 matcher.appendReplacement(expanded, Matcher.quoteReplacement(expand(

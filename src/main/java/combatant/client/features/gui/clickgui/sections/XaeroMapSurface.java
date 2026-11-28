@@ -7,29 +7,33 @@
 
 package combatant.client.features.gui.clickgui.sections;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
-import combatant.client.config.subsystem.MapUiConfig;
 import combatant.client.config.subsystem.MapTriangulationConfig;
+import combatant.client.config.subsystem.MapUiConfig;
+import combatant.client.features.gui.clickgui.ClickGuiRenderer;
+import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.map.location.PlayerLocationService;
 import combatant.client.features.map.location.PlayerLocationSnapshot;
 import combatant.client.features.map.location.PlayerLocationSource;
 import combatant.client.features.relations.CategoryService;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
 import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.map.MapGridSpec;
-import combatant.client.render.map.MapChunkAreaRenderer;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiPathMeshComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiTexturedQuadComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.helpers.ClipFunction;
+import combatant.client.render.helpers.SystemCursor;
 import combatant.client.render.map.MapBearingRay;
+import combatant.client.render.map.MapChunkAreaRenderer;
+import combatant.client.render.map.MapGridSpec;
+import combatant.client.render.map.MapOverlaySnapshot;
 import combatant.client.render.map.MapPlayerMarker;
 import combatant.client.render.map.MapPlayerMarkerRenderer;
-import combatant.client.render.map.MapUncertainty;
-import combatant.client.render.map.MapOverlaySnapshot;
 import combatant.client.render.map.MapPoint;
 import combatant.client.render.map.MapRect;
 import combatant.client.render.map.MapSceneDataSnapshot;
@@ -42,18 +46,27 @@ import combatant.client.render.map.MapTileMaterial;
 import combatant.client.render.map.MapTileRenderer;
 import combatant.client.render.map.MapTileResidencyKey;
 import combatant.client.render.map.MapTileUvRect;
+import combatant.client.render.map.MapUncertainty;
 import combatant.client.render.map.MapViewport;
 import combatant.client.render.map.MapVisibleTileSelector;
-import combatant.client.render.helpers.SystemCursor;
-import combatant.client.render.helpers.ClipFunction;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.text.ClipboardUtil;
 import combatant.client.util.text.LegacyTextUtil;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.resources.language.I18n;
-import xaero.lib.client.graphics.GpuTextureAndView;
 import xaero.lib.client.config.ClientConfigManager;
+import xaero.lib.client.graphics.GpuTextureAndView;
 import xaero.lib.common.config.option.ConfigOption;
 import xaero.lib.common.config.single.SingleConfigManager;
 import xaero.map.MapProcessor;
@@ -72,17 +85,6 @@ import xaero.map.region.MapRegion;
 import xaero.map.region.texture.RegionTexture;
 import xaero.map.world.MapDimension;
 import xaero.map.world.MapWorld;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 
 final class XaeroMapSurface {
     private static final int TILE_RESOLUTION = 64;
@@ -892,7 +894,7 @@ final class XaeroMapSurface {
                         marker.accentArgb(), marker.sourceGlyph(), marker.sizePixels(), marker.alpha(),
                         entry == hoveredLocationMarker);
             }
-            Renderer2D.flushBatch();
+            UiRenderDispatcher.flushBatch();
             for (LocationMarkerEntry entry : locationPlayerMarkers) {
                 MapPlayerMarker marker = entry.marker();
                 MapScreenPoint point = viewport.project(marker.worldX(), marker.worldZ());
@@ -1034,8 +1036,8 @@ final class XaeroMapSurface {
                 if (coordinates == null || coordinates.length < 2) continue;
                 MapScreenPoint point = viewport.project(coordinates[0] / divisor, coordinates[1] / divisor);
                 if (viewport.screenBounds().contains(point.x(), point.y())) {
-                    Renderer2D.COLOR.circle(point.x(), point.y(), 2.4 * uiScale, 0xC9000000);
-                    Renderer2D.COLOR.circle(point.x(), point.y() - 0.5 * uiScale, 1.65 * uiScale, 0xFFFF3B45);
+                    CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circle(point.x(), point.y(), 2.4 * uiScale, 0xC9000000));
+                    CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circle(point.x(), point.y() - 0.5 * uiScale, 1.65 * uiScale, 0xFFFF3B45));
                 }
             }
         }
@@ -1176,7 +1178,7 @@ final class XaeroMapSurface {
     }
 
     private static void withMapGlassSource(Runnable draw) {
-        Renderer2D.COLOR.withLiquidGlassSceneSource(
+        CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassSceneSource(
                 UiBackdropRequest.SceneSource.UI_UNDERLAY, draw);
     }
 
@@ -1516,8 +1518,8 @@ final class XaeroMapSurface {
         float height = 20.0f;
         float x = areaX + (areaWidth - width) * 0.5f;
         float y = areaY + areaHeight - height - 18.0f;
-        Renderer2D.COLOR.roundedRect(x, y, width, height, 7.0f,
-                withAlpha(combatant.client.features.theme.Theme.theme().windowBg() | 0xFF000000, 0.88f * alpha));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(x, y, width, height, 7.0f,
+                withAlpha(combatant.client.features.theme.Theme.theme().windowBg() | 0xFF000000, 0.88f * alpha)));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), transientStatus,
                 x + 9.0f, y + 4.0f, textSize, withAlpha(combatant.client.features.theme.Theme.theme().textPrimary() | 0xFF000000, alpha), false);
     }
@@ -1754,15 +1756,14 @@ final class XaeroMapSurface {
                                            double textureX, double textureY,
                                            double textureWidth, double textureHeight,
                                            int color) {
-        Renderer2D.COLOR.textureQuadRotated(
+        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.rotated(
                 texture.getTextureView(), combatant.client.render.engine.postprocess.PostProcessManager.getSampler(),
                 centerX, centerY, width, height, pivotX, pivotY, angle,
                 textureX / 256.0, textureY / 256.0,
                 (textureX + textureWidth) / 256.0, (textureY + textureHeight) / 256.0,
                 color
-        );
+        ));
     }
-
 
     private static void rotatedRect(double centerX,
                                     double centerY,
@@ -1783,7 +1784,7 @@ final class XaeroMapSurface {
             points[i] = cx + corners[i] * cos - corners[i + 1] * sin;
             points[i + 1] = cy + corners[i] * sin + corners[i + 1] * cos;
         }
-        Renderer2D.COLOR.polygon(points, 4, color);
+        CombatantRenderSystem.ui().drawContext().submit(UiPathMeshComponent.polygon(points, 4, color));
     }
 
     private void changeZoom(double factor, float anchorX, float anchorY, boolean aroundPointer) {

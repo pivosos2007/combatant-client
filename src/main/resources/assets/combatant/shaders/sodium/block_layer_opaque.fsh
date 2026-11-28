@@ -12,7 +12,7 @@
 #include <sodium:fog.glsl>
 #include <sodium:chunk_material.glsl>
 #include <minecraft:oit.glsl>
-#include <combatant:scene_color.glsl>
+#include <combatant:shared/scene_color.glsl>
 
 layout(location = 0) in vec4 v_Color;
 layout(location = 1) in vec2 v_TexCoord;

@@ -7,28 +7,25 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.theme;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
-import combatant.client.util.resources.asset.UiScriptAsset;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
-import combatant.client.features.theme.Themes;
 import combatant.client.features.theme.EditableClickGuiTheme;
+import combatant.client.features.theme.Themes;
+import combatant.client.input.InputKeys;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.helpers.ScissorFunction;
-import net.minecraft.client.Minecraft;
-import combatant.client.input.InputKeys;
-
+import combatant.client.util.resources.asset.UiScriptAsset;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
 
 @UiScriptAsset("combatant:modules/clickgui/theme_preview")
 public final class ThemeEditorPreviewComponent {
@@ -149,7 +146,7 @@ public final class ThemeEditorPreviewComponent {
         );
         if (runtime == null) return;
         LayoutRender2D.flushRenderer();
-        runtime.render(new UiRenderContext(Renderer2D.COLOR, BuiltinFontCatalog.ONEST_REGULAR.renderer(), null, 0f, UiProjectionMode.CURRENT, alpha));
+        runtime.render(new UiRenderContext(CombatantRenderSystem.ui().drawContext(), BuiltinFontCatalog.ONEST_REGULAR.renderer(), null, 0f, UiProjectionMode.CURRENT, alpha));
         LayoutRender2D.flushRenderer();
     }
 

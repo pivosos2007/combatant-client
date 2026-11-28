@@ -7,30 +7,33 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.HudGlassSettings;
-import combatant.client.features.gui.preview.api.PreviewCatalog;
+import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.preview.api.HudPreviewCanvas;
+import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import combatant.client.runtime.RuntimeGate;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Util;
-
-import java.util.List;
 
 @HudElementRegister(order = 25)
 public final class SwapTooltip extends AbstractHudElement {
@@ -172,7 +175,7 @@ public final class SwapTooltip extends AbstractHudElement {
 
         ViewportContext.unscaledProjection();
         drawGlass(xb, yb, wb, hb, rb, alpha);
-        Renderer2D.COLOR.roundedRect(
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(
                 xb,
                 yb,
                 wb,
@@ -180,7 +183,7 @@ public final class SwapTooltip extends AbstractHudElement {
                 rb,
                 1.0f,
                 HudRenderUtil.scaleAlpha(glassVeil(), alpha)
-        );
+        ));
 
         ViewportContext.scaledProjection();
         tr.begin(textScale, false, false);
@@ -253,15 +256,15 @@ public final class SwapTooltip extends AbstractHudElement {
 
     private static void drawGlass(float x, float y, float w, float h, float radius, float alpha) {
         if (alpha <= 0.001f || w <= 0.0f || h <= 0.0f) return;
-        Runnable draw = () -> Renderer2D.COLOR.liquidGlassRect(
+        Runnable draw = () -> CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassRect(
                 x, y, w, h, radius, GLASS_TINT, alpha, 1.0f,
-                Renderer2D.LiquidGlassPreset.HUD_SURFACE_SMALL);
+                LiquidGlassPreset.HUD_SURFACE_SMALL));
         UiLiquidGlassMaterial material = UiLiquidGlassMaterial.DEFAULT
                 .withOptics(INSTANCE.glassSettings.apply(UiGlassOpticsSpec.LIQUID));
         Runnable original = draw;
-        draw = () -> Renderer2D.COLOR.withLiquidGlassMaterial(material, original);
-        Renderer2D.COLOR.withLiquidGlassBlurProfile(
-                Renderer2D.BlurQuality.LIQUID_GLASS, HudRenderUtil.HUD_GLASS_KAWASE_OFFSET_PX,
+        draw = () -> CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassMaterial(material, original);
+        CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassBlurProfile(
+                UiBlurQuality.LIQUID_GLASS, HudRenderUtil.HUD_GLASS_KAWASE_OFFSET_PX,
                 draw);
     }
 

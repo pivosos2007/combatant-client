@@ -13,12 +13,15 @@
 
 package combatant.client.render.engine.pipeline;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.pipeline.UniformType;
 import combatant.client.mixininterface.IRenderPipeline;
+import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
+import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
+import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rig.shader.RigRenderMode;
@@ -30,14 +33,13 @@ import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.resources.asset.AssetLoad;
 import combatant.client.util.resources.asset.AssetLoadPhase;
-import net.minecraft.server.packs.resources.ResourceManager;
-
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import net.minecraft.server.packs.resources.ResourceManager;
 
 public enum CombatantRenderPipelines {
     ;
@@ -141,40 +143,40 @@ public enum CombatantRenderPipelines {
     }
 
     public static RenderPipeline analyticClipTextPipeline(RenderPipeline pipeline) {
-        if (pipeline == UiRenderPipelines.UI_TEXT_OUTLINE_FAST
-                || pipeline == UiRenderPipelines.UI_TEXT_OUTLINE_FAST_ANALYTIC_CLIP) {
-            return UiRenderPipelines.UI_TEXT_OUTLINE_FAST_ANALYTIC_CLIP;
+        if (pipeline == UiTextPipelines.UI_TEXT_OUTLINE_FAST
+                || pipeline == UiTextPipelines.UI_TEXT_OUTLINE_FAST_ANALYTIC_CLIP) {
+            return UiTextPipelines.UI_TEXT_OUTLINE_FAST_ANALYTIC_CLIP;
         }
-        if (pipeline == UiRenderPipelines.UI_TEXT) return UiRenderPipelines.UI_TEXT_ANALYTIC_CLIP;
-        if (pipeline == UiRenderPipelines.UI_TEXT_FAST) return UiRenderPipelines.UI_TEXT_FAST_ANALYTIC_CLIP;
-        if (pipeline == UiRenderPipelines.UI_TEXT_MASK) return UiRenderPipelines.UI_TEXT_MASK_ANALYTIC_CLIP;
-        if (pipeline == UiRenderPipelines.UI_TEXT_MASK_FAST) return UiRenderPipelines.UI_TEXT_MASK_FAST_ANALYTIC_CLIP;
-        if (pipeline == UiRenderPipelines.UI_TEXT_MSDF) return UiRenderPipelines.UI_TEXT_MSDF_ANALYTIC_CLIP;
-        if (pipeline == UiRenderPipelines.UI_TEXT_MSDF_FAST) {
-            return UiRenderPipelines.UI_TEXT_MSDF_FAST_ANALYTIC_CLIP;
+        if (pipeline == UiTextPipelines.UI_TEXT) return UiTextPipelines.UI_TEXT_ANALYTIC_CLIP;
+        if (pipeline == UiTextPipelines.UI_TEXT_FAST) return UiTextPipelines.UI_TEXT_FAST_ANALYTIC_CLIP;
+        if (pipeline == UiTextPipelines.UI_TEXT_MASK) return UiTextPipelines.UI_TEXT_MASK_ANALYTIC_CLIP;
+        if (pipeline == UiTextPipelines.UI_TEXT_MASK_FAST) return UiTextPipelines.UI_TEXT_MASK_FAST_ANALYTIC_CLIP;
+        if (pipeline == UiTextPipelines.UI_TEXT_MSDF) return UiTextPipelines.UI_TEXT_MSDF_ANALYTIC_CLIP;
+        if (pipeline == UiTextPipelines.UI_TEXT_MSDF_FAST) {
+            return UiTextPipelines.UI_TEXT_MSDF_FAST_ANALYTIC_CLIP;
         }
-        if (pipeline == UiRenderPipelines.UI_TEXT_MASK_ANALYTIC_CLIP
-                || pipeline == UiRenderPipelines.UI_TEXT_MASK_FAST_ANALYTIC_CLIP
-                || pipeline == UiRenderPipelines.UI_TEXT_ANALYTIC_CLIP
-                || pipeline == UiRenderPipelines.UI_TEXT_FAST_ANALYTIC_CLIP
-                || pipeline == UiRenderPipelines.UI_TEXT_MSDF_ANALYTIC_CLIP
-                || pipeline == UiRenderPipelines.UI_TEXT_MSDF_FAST_ANALYTIC_CLIP) {
+        if (pipeline == UiTextPipelines.UI_TEXT_MASK_ANALYTIC_CLIP
+                || pipeline == UiTextPipelines.UI_TEXT_MASK_FAST_ANALYTIC_CLIP
+                || pipeline == UiTextPipelines.UI_TEXT_ANALYTIC_CLIP
+                || pipeline == UiTextPipelines.UI_TEXT_FAST_ANALYTIC_CLIP
+                || pipeline == UiTextPipelines.UI_TEXT_MSDF_ANALYTIC_CLIP
+                || pipeline == UiTextPipelines.UI_TEXT_MSDF_FAST_ANALYTIC_CLIP) {
             return pipeline;
         }
         return null;
     }
 
     public static RenderPipeline analyticClipTexturedPipeline(RenderPipeline pipeline) {
-        if (pipeline == UiRenderPipelines.UI_TEXTURED) return UiRenderPipelines.UI_TEXTURED_ANALYTIC_CLIP;
-        if (pipeline == UiRenderPipelines.UI_TEXTURED_FAST) {
-            return UiRenderPipelines.UI_TEXTURED_FAST_ANALYTIC_CLIP;
+        if (pipeline == UiTexturePipelines.UI_TEXTURED) return UiTexturePipelines.UI_TEXTURED_ANALYTIC_CLIP;
+        if (pipeline == UiTexturePipelines.UI_TEXTURED_FAST) {
+            return UiTexturePipelines.UI_TEXTURED_FAST_ANALYTIC_CLIP;
         }
-        if (pipeline == UiRenderPipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA) {
-            return UiRenderPipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA_ANALYTIC_CLIP;
+        if (pipeline == UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA) {
+            return UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA_ANALYTIC_CLIP;
         }
-        if (pipeline == UiRenderPipelines.UI_TEXTURED_ANALYTIC_CLIP
-                || pipeline == UiRenderPipelines.UI_TEXTURED_FAST_ANALYTIC_CLIP
-                || pipeline == UiRenderPipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA_ANALYTIC_CLIP) {
+        if (pipeline == UiTexturePipelines.UI_TEXTURED_ANALYTIC_CLIP
+                || pipeline == UiTexturePipelines.UI_TEXTURED_FAST_ANALYTIC_CLIP
+                || pipeline == UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA_ANALYTIC_CLIP) {
             return pipeline;
         }
         return null;
@@ -184,39 +186,39 @@ public enum CombatantRenderPipelines {
         return MESH_UNIFORMS;
     }
 
-    static RenderPipeline.Snippet fogUniforms() {
+    public static RenderPipeline.Snippet fogUniforms() {
         return FOG_UNIFORMS;
     }
 
-    static RenderPipeline.Snippet rigUniforms() {
+    public static RenderPipeline.Snippet rigUniforms() {
         return RIG_UNIFORMS;
     }
 
-    static RenderPipeline.Snippet uiBatchUniforms() {
+    public static RenderPipeline.Snippet uiBatchUniforms() {
         return UI_BATCH_UNIFORMS;
     }
 
-    static RenderPipeline.Snippet uiAnalyticClipUniforms() {
+    public static RenderPipeline.Snippet uiAnalyticClipUniforms() {
         return UI_ANALYTIC_CLIP_UNIFORMS;
     }
 
-    static RenderPipeline.Snippet uiBackdropUniforms() {
+    public static RenderPipeline.Snippet uiBackdropUniforms() {
         return UI_BACKDROP_UNIFORMS;
     }
 
-    static RenderPipeline.Snippet uiBlendUniforms() {
+    public static RenderPipeline.Snippet uiBlendUniforms() {
         return UI_BLEND_UNIFORMS;
     }
 
-    static RenderPipeline.Snippet uiGlassFrameUniforms() {
+    public static RenderPipeline.Snippet uiGlassFrameUniforms() {
         return UI_GLASS_FRAME_UNIFORMS;
     }
 
-    static RenderPipeline.Snippet uiGlassStackUniforms() {
+    public static RenderPipeline.Snippet uiGlassStackUniforms() {
         return UI_GLASS_STACK_UNIFORMS;
     }
 
-    static String uiBlurBlock() {
+    public static String uiBlurBlock() {
         return UI_BLUR_BLOCK;
     }
 

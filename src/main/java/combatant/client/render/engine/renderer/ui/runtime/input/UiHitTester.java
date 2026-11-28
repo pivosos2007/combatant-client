@@ -11,8 +11,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
-import combatant.client.render.engine.renderer.ui.draw.UiSquircleProfile;
-
+import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
 import java.util.List;
 import java.util.Locale;
 

@@ -10,14 +10,14 @@ package combatant.client.features.gui.clickgui.layout.screen.settings.implement.
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
-
 import java.util.Locale;
 
 /** A non-interactive, rect-anchored tooltip using the Spectrum 2 surface and tip assets. */
@@ -99,8 +99,8 @@ final class SpectrumThemeSwatchTooltip {
         LayoutRender2D.roundedSoftShadow(x, y, width, height, 12f,
                 14f, 0f, faded(0xFF000000, 0.42f * alpha));
         LayoutRender2D.rounded(x, y, width, height, 12f, fill);
-        Renderer2D.COLOR.svg(above ? "spectrum2/tooltip-tip-down" : "spectrum2/tooltip-tip-up",
-                tipX, tipY, tipWidth, tipHeight, SvgRenderOptions.overrideColor(fill));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(above ? "spectrum2/tooltip-tip-down" : "spectrum2/tooltip-tip-up",
+                tipX, tipY, tipWidth, tipHeight, SvgRenderOptions.overrideColor(fill)));
 
         boolean gradientEnabled = anchor.gradient != null && anchor.gradient.enabled();
         String status = gradientEnabled

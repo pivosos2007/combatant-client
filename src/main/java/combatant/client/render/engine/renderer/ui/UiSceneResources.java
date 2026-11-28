@@ -31,7 +31,7 @@ public final class UiSceneResources {
     public static @Nullable GpuTextureView captureCurrentTarget(Minecraft minecraft,
                                                                  @Nullable GpuTextureView source) {
         if (minecraft == null || source == null) return null;
-        TextureTarget read = ensureTarget(minecraft, "combatant-ui-current-target-snapshot", "Renderer2D.currentTargetSnapshot");
+        TextureTarget read = ensureTarget(minecraft, "combatant-ui-current-target-snapshot", "UI.currentTargetSnapshot");
         if (read == null || read.getColorTextureView() == null || read.getColorTextureView() == source) return null;
         try {
             return CombatantRenderSystem.rhi().textureBlitter().copyFast(source, read.getColorTextureView())
@@ -42,7 +42,7 @@ public final class UiSceneResources {
     public static @Nullable TextureTarget materialOutput(Minecraft minecraft) {
         // Resolve on every pass: immediate UI may render outside deferred frame extraction.
         // frameTransient performs keyed reuse and tracks RHI resize/backend generations.
-        materialOutput = ensureTarget(minecraft, "combatant-ui-material-output", "Renderer2D.materialOutput");
+        materialOutput = ensureTarget(minecraft, "combatant-ui-material-output", "UI.materialOutput");
         return materialOutput;
     }
 

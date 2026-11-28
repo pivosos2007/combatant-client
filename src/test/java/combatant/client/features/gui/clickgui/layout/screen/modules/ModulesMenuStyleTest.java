@@ -7,7 +7,7 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.modules;
 
-import combatant.client.render.engine.renderer.ui.draw.UiGlassVisual;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

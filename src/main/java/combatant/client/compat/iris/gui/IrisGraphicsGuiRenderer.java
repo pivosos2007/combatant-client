@@ -6,8 +6,6 @@
  */
 package combatant.client.compat.iris.gui;
 
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.config.subsystem.VisualConfig;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.theme.Theme;
@@ -15,7 +13,12 @@ import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
@@ -25,8 +28,15 @@ import combatant.client.render.iris.patch.ShaderPatchEngine;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.text.LegacyTextUtil;
-import net.irisshaders.iris.gui.GuiUtil;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.gui.GuiUtil;
 import net.irisshaders.iris.gui.NavigationController;
 import net.irisshaders.iris.gui.OldImageButton;
 import net.irisshaders.iris.gui.element.IrisElementRow;
@@ -52,14 +62,6 @@ import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-
-import java.lang.reflect.Field;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.WeakHashMap;
 
 /**
  * Fixed-coordinate Combatant presentation for Iris' existing shader-pack screen.
@@ -120,7 +122,7 @@ public final class IrisGraphicsGuiRenderer {
             CombatantRenderSystem.ensureFrameContext();
             ViewportContext.beginCurrentStratumUnscaledLogical(ctx);
             projection = true;
-            Renderer2D.COLOR.begin();
+            CombatantRenderSystem.ui().drawContext().beginLayer();
             batch = true;
 
             Style style = Style.current();
@@ -147,7 +149,7 @@ public final class IrisGraphicsGuiRenderer {
                 if (optionMenuOpen) drawSelectPopup(frame, state, style);
             }
 
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
             batch = false;
             ViewportContext.endCurrentStratum(ctx);
             projection = false;
@@ -156,7 +158,7 @@ public final class IrisGraphicsGuiRenderer {
             DebugLog.errorOnce("iris-modern-gui-render-failed",
                     "[IrisGui] Modern renderer failed; falling back to Iris native UI", t);
             try {
-                if (batch) Renderer2D.COLOR.render();
+                if (batch) CombatantRenderSystem.ui().drawContext().endLayer();
             } catch (Throwable ignored) {
             }
             try {
@@ -482,14 +484,14 @@ public final class IrisGraphicsGuiRenderer {
         Rect r = popup.animatedBounds();
         if (r.h <= 1f) return;
 
-        Renderer2D.COLOR.quad(r.x - 5f, r.y - 5f, r.w + 10f, r.h + 10f, withAlpha(0xFF000000, Math.round(54f * reveal)));
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x - 5f, r.y - 5f, r.w + 10f, r.h + 10f, withAlpha(0xFF000000, Math.round(54f * reveal))));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                 withAlpha(s.control, Math.round(234f * reveal)),
                 withAlpha(s.controlHover, Math.round(228f * reveal)),
                 withAlpha(s.cardBottom, Math.round(236f * reveal)),
-                withAlpha(s.cardBottom, Math.round(230f * reveal)));
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, 1f, withAlpha(s.strokeBright, Math.round(92f * reveal)));
-        Renderer2D.COLOR.quad(r.x, r.y + r.h - 1f, r.w, 1f, withAlpha(s.stroke, Math.round(74f * reveal)));
+                withAlpha(s.cardBottom, Math.round(230f * reveal))));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, 1f, withAlpha(s.strokeBright, Math.round(92f * reveal))));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + r.h - 1f, r.w, 1f, withAlpha(s.stroke, Math.round(74f * reveal))));
 
         popup.hoveredChoice = null;
         boolean scissor = ScissorFunction.pushRaw(r.x, r.y, r.w, r.h);
@@ -509,19 +511,19 @@ public final class IrisGraphicsGuiRenderer {
                 float h = AnimationUtility.easeOutCubic(motion.hover);
                 float a = AnimationUtility.easeOutCubic(motion.active);
                 int bg = mix(s.control, s.controlHover, h * 0.72f + a * 0.16f);
-                Renderer2D.COLOR.quad(row.x + 6f, row.y, row.w - 12f, row.h - 2f,
-                        withAlpha(bg, Math.round((102f + h * 48f + a * 18f) * reveal)));
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(row.x + 6f, row.y, row.w - 12f, row.h - 2f,
+                        withAlpha(bg, Math.round((102f + h * 48f + a * 18f) * reveal))));
                 if (choice.selected) {
-                    Renderer2D.COLOR.quad(row.x + 6f, row.y, 2f, row.h - 2f,
-                            withAlpha(s.accentBright, Math.round(210f * reveal)));
+                    CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(row.x + 6f, row.y, 2f, row.h - 2f,
+                            withAlpha(s.accentBright, Math.round(210f * reveal))));
                 }
 
                 String label = LayoutRender2D.fitText(fontMedium(), choice.label, 14f, row.w - 52f);
                 drawText(fontMedium(), label, row.x + 18f, row.y + 13f, 14f,
                         withAlpha(choice.selected ? s.accentBright : s.text, Math.round(224f * reveal)));
                 if (choice.selected) {
-                    Renderer2D.COLOR.svg("check", row.x + row.w - 30f, row.y + 12f, 17f, 17f,
-                            SvgRenderOptions.overrideColor(withAlpha(s.accentBright, Math.round(220f * reveal))));
+                    CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("check", row.x + row.w - 30f, row.y + 12f, 17f, 17f,
+                            SvgRenderOptions.overrideColor(withAlpha(s.accentBright, Math.round(220f * reveal)))));
                 }
             }
         } finally {
@@ -533,8 +535,8 @@ public final class IrisGraphicsGuiRenderer {
             float handleH = Math.max(28f, trackH * Math.min(1f, trackH / Math.max(trackH, popup.contentHeight())));
             float travel = Math.max(1f, trackH - handleH);
             float y = r.y + 6f + travel * clamp01(popup.scrollCurrent / popup.maxScroll());
-            Renderer2D.COLOR.quad(r.x + r.w - 4f, y, 2f, handleH,
-                    withAlpha(s.accentBright, Math.round(126f * reveal)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x + r.w - 4f, y, 2f, handleH,
+                    withAlpha(s.accentBright, Math.round(126f * reveal))));
         }
     }
 
@@ -646,31 +648,31 @@ public final class IrisGraphicsGuiRenderer {
     }
 
     private static void drawBackdrop(FixedCanvas c, Style s) {
-        Renderer2D.COLOR.quad(0f, 0f, c.logicalWidth, c.logicalHeight, 0x3C000000);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(0f, 0f, c.logicalWidth, c.logicalHeight, 0x3C000000));
     }
 
     private static void drawShell(Frame f, Style s) {
         Rect r = f.root;
-        Renderer2D.COLOR.roundedRectSoftShadow(r.x, r.y + 4f, r.w, r.h,
-                6f, 28f, 0.018f, withAlpha(0xFF000000, 76));
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectSoftShadow(r.x, r.y + 4f, r.w, r.h,
+                6f, 28f, 0.018f, withAlpha(0xFF000000, 76)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                 withAlpha(s.windowTop, 164), withAlpha(s.windowTop, 154),
-                withAlpha(s.windowBottom, 176), withAlpha(s.windowBottom, 168));
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, HEADER_H,
+                withAlpha(s.windowBottom, 176), withAlpha(s.windowBottom, 168)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, HEADER_H,
                 withAlpha(s.headerTop, 126), withAlpha(s.headerTop, 118),
-                withAlpha(s.headerBottom, 144), withAlpha(s.headerBottom, 136));
-        Renderer2D.COLOR.quad(r.x, r.y + HEADER_H, r.w, 2f,
+                withAlpha(s.headerBottom, 144), withAlpha(s.headerBottom, 136)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + HEADER_H, r.w, 2f,
                 withAlpha(s.strokeBright, 82), withAlpha(s.stroke, 62),
-                withAlpha(s.stroke, 58), withAlpha(s.strokeBright, 72));
-        Renderer2D.COLOR.quad(f.details.x - DIVIDER_W, f.content.y, DIVIDER_W, f.content.h,
-                withAlpha(s.strokeBright, 74));
-        Renderer2D.COLOR.quad(f.details.x, f.details.y, f.details.w, f.details.h,
+                withAlpha(s.stroke, 58), withAlpha(s.strokeBright, 72)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.details.x - DIVIDER_W, f.content.y, DIVIDER_W, f.content.h,
+                withAlpha(s.strokeBright, 74)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.details.x, f.details.y, f.details.w, f.details.h,
                 withAlpha(s.detailsTop, 94), withAlpha(s.detailsTop, 88),
-                withAlpha(s.detailsBottom, 114), withAlpha(s.detailsBottom, 108));
-        Renderer2D.COLOR.quad(r.x, r.y + r.h - FOOTER_H, r.w, 2f, withAlpha(s.stroke, 70));
-        Renderer2D.COLOR.quad(r.x, r.y, 1f, r.h, withAlpha(s.strokeBright, 60));
-        Renderer2D.COLOR.quad(r.x + r.w - 1f, r.y, 1f, r.h, withAlpha(s.stroke, 54));
-        Renderer2D.COLOR.quad(r.x, r.y + r.h - 1f, r.w, 1f, withAlpha(s.stroke, 58));
+                withAlpha(s.detailsBottom, 114), withAlpha(s.detailsBottom, 108)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + r.h - FOOTER_H, r.w, 2f, withAlpha(s.stroke, 70)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, 1f, r.h, withAlpha(s.strokeBright, 60)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x + r.w - 1f, r.y, 1f, r.h, withAlpha(s.stroke, 54)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + r.h - 1f, r.w, 1f, withAlpha(s.stroke, 58)));
     }
 
     private static void drawHeader(Frame f,
@@ -692,10 +694,10 @@ public final class IrisGraphicsGuiRenderer {
             String notice = LegacyTextUtil.stripLegacy(notificationDialog.getString());
             float nw = Math.min(560f, LayoutRender2D.textWidth(fontMedium(), notice, 14f) + 34f);
             float nx = f.root.x + (f.root.w - nw) * 0.5f;
-            Renderer2D.COLOR.quad(nx, f.root.y + 25f, nw, 38f,
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(nx, f.root.y + 25f, nw, 38f,
                     withAlpha(s.control, 176), withAlpha(s.controlHover, 170),
-                    withAlpha(s.controlHover, 154), withAlpha(s.control, 160));
-            Renderer2D.COLOR.quad(nx, f.root.y + 61f, nw, 2f, withAlpha(s.accentBright, 178));
+                    withAlpha(s.controlHover, 154), withAlpha(s.control, 160)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(nx, f.root.y + 61f, nw, 2f, withAlpha(s.accentBright, 178)));
             drawText(fontMedium(), LayoutRender2D.fitText(fontMedium(), notice, 14f, nw - 24f),
                     nx + 12f, f.root.y + 37f, 14f, withAlpha(s.text, 224));
         }
@@ -722,8 +724,8 @@ public final class IrisGraphicsGuiRenderer {
                 float h = AnimationUtility.easeOutCubic(m.hover);
                 float a = AnimationUtility.easeOutCubic(m.active);
                 int bg = mix(s.control, s.controlHover, h * 0.58f + a * 0.17f + m.press * 0.20f);
-                Renderer2D.COLOR.quad(f.shaderToggle.x, f.shaderToggle.y, f.shaderToggle.w, f.shaderToggle.h,
-                        withAlpha(bg, 178), withAlpha(bg, 172), withAlpha(bg, 160), withAlpha(bg, 164));
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.shaderToggle.x, f.shaderToggle.y, f.shaderToggle.w, f.shaderToggle.h,
+                        withAlpha(bg, 178), withAlpha(bg, 172), withAlpha(bg, 160), withAlpha(bg, 164)));
                 drawText(fontMedium(), tr("gui.combatant.iris.shader-toggle"),
                         f.shaderToggle.x + 12f, f.shaderToggle.y + 14f, 14f, withAlpha(s.text, 236));
                 drawBooleanToggle(f.shaderToggle.x + f.shaderToggle.w - 53f,
@@ -778,25 +780,25 @@ public final class IrisGraphicsGuiRenderer {
         Rect r = slot.rect;
         int bgA = mix(s.cardTop, s.cardHover, h * 0.64f + a * 0.13f);
         int bgB = mix(s.cardBottom, s.cardHover, h * 0.44f + a * 0.10f);
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                 withAlpha(bgA, Math.round(162f + click * 38f)), withAlpha(bgA, 158),
-                withAlpha(bgB, 173), withAlpha(bgB, Math.round(165f + click * 25f)));
+                withAlpha(bgB, 173), withAlpha(bgB, Math.round(165f + click * 25f))));
         if (slot.entry.isSelected()) {
-            Renderer2D.COLOR.roundedRectStroke(r.x + 1f, r.y + 1f, r.w - 2f, r.h - 2f,
-                    4f, 1.5f, withAlpha(s.accentBright, Math.round(92f + a * 106f + click * 46f)));
-            Renderer2D.COLOR.quad(r.x, r.y, 4f, r.h,
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStroke(r.x + 1f, r.y + 1f, r.w - 2f, r.h - 2f,
+                    4f, 1.5f, withAlpha(s.accentBright, Math.round(92f + a * 106f + click * 46f))));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, 4f, r.h,
                     withAlpha(s.accent, 212), withAlpha(s.accentBright, 224),
-                    withAlpha(s.accentBright, 224), withAlpha(s.accent, 212));
+                    withAlpha(s.accentBright, 224), withAlpha(s.accent, 212)));
         } else if (h > 0.001f) {
-            Renderer2D.COLOR.quad(r.x, r.y, 2f, r.h, withAlpha(s.accentSoft, Math.round(88f * h)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, 2f, r.h, withAlpha(s.accentSoft, Math.round(88f * h))));
         }
 
         float iconSize = grid ? 42f : 34f;
         float iconX = r.x + 20f;
         float iconY = r.y + (r.h - iconSize) * 0.5f;
-        Renderer2D.COLOR.svg("package", iconX, iconY, iconSize, iconSize,
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("package", iconX, iconY, iconSize, iconSize,
                 SvgRenderOptions.overrideColor(withAlpha(slot.entry.isApplied() ? s.accentBright : s.muted,
-                        slot.entry.isApplied() ? 224 : Math.round(164f + h * 46f))));
+                        slot.entry.isApplied() ? 224 : Math.round(164f + h * 46f)))));
 
         String name = LegacyTextUtil.stripLegacy(slot.entry.getPackName());
         float textX = iconX + iconSize + 18f;
@@ -809,8 +811,8 @@ public final class IrisGraphicsGuiRenderer {
             drawText(fontMedium(), fit, textX, r.y + 23f, nameSize, withAlpha(s.text, 238));
             drawStatusText(patch, textX, r.y + 58f, s);
             if (slot.entry.isSelected()) {
-                Renderer2D.COLOR.svg("check", r.x + r.w - 43f, r.y + 19f, 19f, 19f,
-                        SvgRenderOptions.overrideColor(withAlpha(s.accentBright, 228)));
+                CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("check", r.x + r.w - 43f, r.y + 19f, 19f, 19f,
+                        SvgRenderOptions.overrideColor(withAlpha(s.accentBright, 228))));
             }
             if (slot.entry.isApplied()) {
                 drawText(fontMedium(), tr("gui.combatant.iris.applied"), textX,
@@ -842,11 +844,11 @@ public final class IrisGraphicsGuiRenderer {
             String fitState = LayoutRender2D.fitText(fontMedium(), stateLabel, 14f, stateBudget - 24f);
             float stateW = LayoutRender2D.textWidth(fontMedium(), fitState, 14f);
             float stateX = stateCellX + stateBudget - stateW;
-            Renderer2D.COLOR.quad(stateCellX - metaGap * 0.5f, r.y + 16f, 1f, r.h - 32f, withAlpha(s.stroke, 54));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(stateCellX - metaGap * 0.5f, r.y + 16f, 1f, r.h - 32f, withAlpha(s.stroke, 54)));
             drawText(fontMedium(), fitState, stateX, r.y + 31f, 14f,
                     withAlpha(s.accentBright, 238));
-            if (slot.entry.isSelected()) Renderer2D.COLOR.svg("check", stateCellX + 4f, r.y + 30f, 15f, 15f,
-                    SvgRenderOptions.overrideColor(withAlpha(s.accentBright, 226)));
+            if (slot.entry.isSelected()) CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("check", stateCellX + 4f, r.y + 30f, 15f, 15f,
+                    SvgRenderOptions.overrideColor(withAlpha(s.accentBright, 226))));
         }
     }
 
@@ -884,16 +886,16 @@ public final class IrisGraphicsGuiRenderer {
                 : entry.isApplied() ? tr("gui.combatant.iris.selection.applied")
                 : tr("gui.combatant.iris.selection.available");
         int stateColor = pending ? s.warn : entry.isApplied() ? s.good : s.muted;
-        Renderer2D.COLOR.roundedRect(x, y, w, 45f, 5f, withAlpha(s.control, 196));
-        Renderer2D.COLOR.svg(pending ? "clock-3" : entry.isApplied() ? "check" : "circle-question-mark",
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(x, y, w, 45f, 5f, withAlpha(s.control, 196)));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(pending ? "clock-3" : entry.isApplied() ? "check" : "circle-question-mark",
                 x + 14f, y + 13f, 19f, 19f,
-                SvgRenderOptions.overrideColor(withAlpha(stateColor, 240)));
+                SvgRenderOptions.overrideColor(withAlpha(stateColor, 240))));
         drawText(fontMedium(), selectedState, x + 44f, y + 13f, 16f, withAlpha(s.text, 236));
         y += 66f;
         PatchSummary patch = patchSummary(entry.getPackName());
         drawText(fontMedium(), patch.shortLabel, x, y, 16f, withAlpha(s.text, 224));
         y += 38f;
-        Renderer2D.COLOR.quad(x, y, w, 1f, withAlpha(s.stroke, 62));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, 1f, withAlpha(s.stroke, 62)));
         y += 22f;
 
         if (!patch.profile.matched()) {
@@ -923,7 +925,7 @@ public final class IrisGraphicsGuiRenderer {
         infoPair(x, y, w, tr("gui.combatant.iris.patch.postfx_hooks"), Integer.toString(integration.postFxOptions().size()), s);
         y += 38f;
 
-        Renderer2D.COLOR.quad(x, y, w, 1f, withAlpha(s.stroke, 56));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, 1f, withAlpha(s.stroke, 56)));
         y += 20f;
         drawText(fontMedium(), tr("gui.combatant.iris.patch.hooks"), x, y, 15f, withAlpha(s.text, 210));
         y += 30f;
@@ -934,7 +936,7 @@ public final class IrisGraphicsGuiRenderer {
         hooks.addAll(patch.profile.features());
         if (hooks.isEmpty()) hooks.add(tr("gui.combatant.iris.patch.hooks.none"));
         for (String hook : hooks) {
-            Renderer2D.COLOR.quad(x, y + 7f, 5f, 5f, withAlpha(s.accentSoft, 178));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y + 7f, 5f, 5f, withAlpha(s.accentSoft, 178)));
             drawText(fontRegular(), LayoutRender2D.fitText(fontRegular(), hook, 16f, w - 18f),
                     x + 16f, y, 16f, withAlpha(s.muted, 220));
             y += 31f;
@@ -980,8 +982,8 @@ public final class IrisGraphicsGuiRenderer {
 
     private static void drawOptionHeader(HeaderSlot slot, Frame f, Style s, boolean interactive) {
         Rect r = slot.rect;
-        Renderer2D.COLOR.quad(r.x, r.y + r.h - 1f, r.w, 1f,
-                withAlpha(s.strokeBright, 64), withAlpha(s.stroke, 52), withAlpha(s.stroke, 48), withAlpha(s.strokeBright, 58));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + r.h - 1f, r.w, 1f,
+                withAlpha(s.strokeBright, 64), withAlpha(s.stroke, 52), withAlpha(s.stroke, 48), withAlpha(s.strokeBright, 58)));
         boolean hasBack = slot.actions.stream().anyMatch(action -> "chevron-left".equals(action.icon));
         float titleX = r.x + (hasBack ? 108f : 12f);
         float titleW = Math.max(80f, r.w - (titleX - r.x) - 142f);
@@ -996,11 +998,11 @@ public final class IrisGraphicsGuiRenderer {
         Motion m = motion(action.listener, hover, false);
         float h = AnimationUtility.easeOutCubic(m.hover);
         int bg = mix(s.control, s.controlHover, h * 0.68f + m.press * 0.28f);
-        Renderer2D.COLOR.quad(action.rect.x, action.rect.y, action.rect.w, action.rect.h,
-                withAlpha(bg, 152), withAlpha(bg, 148), withAlpha(bg, 138), withAlpha(bg, 140));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(action.rect.x, action.rect.y, action.rect.w, action.rect.h,
+                withAlpha(bg, 152), withAlpha(bg, 148), withAlpha(bg, 138), withAlpha(bg, 140)));
         if (action.icon != null) {
-            Renderer2D.COLOR.svg(action.icon, action.rect.x + 10f, action.rect.y + 9f, 18f, 18f,
-                    SvgRenderOptions.overrideColor(withAlpha(hover ? s.accentBright : s.muted, 212)));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(action.icon, action.rect.x + 10f, action.rect.y + 9f, 18f, 18f,
+                    SvgRenderOptions.overrideColor(withAlpha(hover ? s.accentBright : s.muted, 212))));
         }
         if (action.label != null && !action.label.isBlank()) {
             drawText(fontMedium(), action.label, action.rect.x + (action.icon == null ? 10f : 36f), action.rect.y + 10f,
@@ -1020,12 +1022,12 @@ public final class IrisGraphicsGuiRenderer {
         Rect r = slot.rect;
         int top = mix(s.cardTop, s.cardHover, h * 0.58f + a * 0.08f);
         int bottom = mix(s.cardBottom, s.cardHover, h * 0.42f + a * 0.06f);
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                 withAlpha(top, Math.round(157f + pulse * 35f)), withAlpha(top, 151),
-                withAlpha(bottom, 170), withAlpha(bottom, Math.round(159f + pulse * 22f)));
-        if (slot.modified) Renderer2D.COLOR.quad(r.x, r.y, 3f, r.h, withAlpha(s.accent, 182));
-        if (pulse > 0.005f) Renderer2D.COLOR.roundedRectStroke(r.x + 1f, r.y + 1f, r.w - 2f, r.h - 2f,
-                4f, 1f, withAlpha(s.accentBright, Math.round(pulse * 146f)));
+                withAlpha(bottom, 170), withAlpha(bottom, Math.round(159f + pulse * 22f))));
+        if (slot.modified) CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, 3f, r.h, withAlpha(s.accent, 182)));
+        if (pulse > 0.005f) CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStroke(r.x + 1f, r.y + 1f, r.w - 2f, r.h - 2f,
+                4f, 1f, withAlpha(s.accentBright, Math.round(pulse * 146f))));
 
         boolean discrete = (slot.widget instanceof StringElementWidget && !(slot.widget instanceof SliderElementWidget))
                 || slot.widget instanceof ProfileElementWidget;
@@ -1045,17 +1047,17 @@ public final class IrisGraphicsGuiRenderer {
             float ch = AnimationUtility.easeOutCubic(cm.hover);
             float ca = AnimationUtility.easeOutCubic(cm.active);
             int cbg = mix(s.control, s.controlHover, ch * 0.72f + ca * 0.16f);
-            Renderer2D.COLOR.quad(control.x, control.y, control.w, control.h,
-                    withAlpha(cbg, 168), withAlpha(cbg, 164), withAlpha(cbg, 150), withAlpha(cbg, 154));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(control.x, control.y, control.w, control.h,
+                    withAlpha(cbg, 168), withAlpha(cbg, 164), withAlpha(cbg, 150), withAlpha(cbg, 154)));
             if (popupForSlot) {
-                Renderer2D.COLOR.quad(control.x, control.y + control.h - 2f, control.w, 2f,
-                        withAlpha(s.accentBright, Math.round(150f + ca * 72f)));
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(control.x, control.y + control.h - 2f, control.w, 2f,
+                        withAlpha(s.accentBright, Math.round(150f + ca * 72f))));
             }
             String fit = LayoutRender2D.fitText(fontMedium(), slot.value, 14f, control.w - 48f);
             drawText(fontMedium(), fit, control.x + 14f, control.y + 15f, 14f,
                     withAlpha(slot.modified ? s.accentBright : s.text, Math.round(224f + m.change * 30f)));
-            Renderer2D.COLOR.svg("chevron-down", control.x + control.w - 30f, control.y + 14f, 17f, 17f,
-                    SvgRenderOptions.overrideColor(withAlpha(popupForSlot ? s.accentBright : s.muted, 210)));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("chevron-down", control.x + control.w - 30f, control.y + 14f, 17f, 17f,
+                    SvgRenderOptions.overrideColor(withAlpha(popupForSlot ? s.accentBright : s.muted, 210))));
             return;
         }
 
@@ -1075,15 +1077,15 @@ public final class IrisGraphicsGuiRenderer {
             if (!m.progressInitialized) { m.progress = ratio; m.progressInitialized = true; }
             m.progress = AnimationUtility.approach(m.progress, ratio, Math.max(0.001f, AnimationUtility.deltaTime()), 16f);
             float easedRatio = clamp01(m.progress);
-            Renderer2D.COLOR.quad(trackX, trackY, trackW, 3f, withAlpha(s.strokeBright, 62));
-            Renderer2D.COLOR.quad(trackX, trackY, trackW * easedRatio, 3f,
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(trackX, trackY, trackW, 3f, withAlpha(s.strokeBright, 62)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(trackX, trackY, trackW * easedRatio, 3f,
                     withAlpha(s.accent, 194), withAlpha(s.accentBright, 205),
-                    withAlpha(s.accentBright, 205), withAlpha(s.accent, 194));
-            Renderer2D.COLOR.quad(trackX + trackW * easedRatio - 3f, trackY - 4f, 6f, 11f,
-                    withAlpha(s.accentBright, 224));
+                    withAlpha(s.accentBright, 205), withAlpha(s.accent, 194)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(trackX + trackW * easedRatio - 3f, trackY - 4f, 6f, 11f,
+                    withAlpha(s.accentBright, 224)));
         } else if (slot.widget instanceof LinkElementWidget) {
-            Renderer2D.COLOR.svg("chevron-right", r.x + r.w - 34f, r.y + 18f, 18f, 18f,
-                    SvgRenderOptions.overrideColor(withAlpha(hover ? s.accentBright : s.muted, 206)));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("chevron-right", r.x + r.w - 34f, r.y + 18f, 18f, 18f,
+                    SvgRenderOptions.overrideColor(withAlpha(hover ? s.accentBright : s.muted, 206))));
         }
     }
 
@@ -1093,15 +1095,15 @@ public final class IrisGraphicsGuiRenderer {
         float pulse = AnimationUtility.easeOutCubic(m.press);
         int off = mix(s.control, s.controlHover, h * 0.45f);
         int track = mix(off, s.accent, a * 0.78f);
-        Renderer2D.COLOR.roundedRect(sx, sy, sw, sh, sh * 0.5f,
-                withAlpha(track, Math.round(196f + a * 46f)));
-        Renderer2D.COLOR.roundedRectStroke(sx, sy, sw, sh, sh * 0.5f, 1f,
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(sx, sy, sw, sh, sh * 0.5f,
+                withAlpha(track, Math.round(196f + a * 46f))));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStroke(sx, sy, sw, sh, sh * 0.5f, 1f,
                 withAlpha(mix(s.strokeBright, s.accentBright, a),
-                        Math.round(100f + h * 50f + pulse * 55f)));
+                        Math.round(100f + h * 50f + pulse * 55f))));
         float knob = sh - 8f;
         float knobX = sx + 4f + (sw - knob - 8f) * a;
-        Renderer2D.COLOR.circle(knobX + knob * 0.5f, sy + sh * 0.5f,
-                (knob + pulse * 1.8f) * 0.5f, withAlpha(0xFFF2F4F8, 248));
+        CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circle(knobX + knob * 0.5f, sy + sh * 0.5f,
+                (knob + pulse * 1.8f) * 0.5f, withAlpha(0xFFF2F4F8, 248)));
     }
 
     private static void drawOptionDetails(Frame f, AbstractElementWidget<?> hovered, UiState state, Style s) {
@@ -1127,7 +1129,7 @@ public final class IrisGraphicsGuiRenderer {
                     x, y, 14f, withAlpha(s.text, 206));
             y += 30f;
         }
-        Renderer2D.COLOR.quad(x, y, w, 1f, withAlpha(s.stroke, 58));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, 1f, withAlpha(s.stroke, 58)));
         y += 20f;
         drawWrapped(LegacyTextUtil.stripLegacy(body.getString()), x, y, w, 16f, s.text, 16);
     }
@@ -1150,11 +1152,11 @@ public final class IrisGraphicsGuiRenderer {
         float h = AnimationUtility.easeOutCubic(m.hover);
         int bg = mix(s.control, accent ? s.accentSoft : s.controlHover,
                 accent ? 0.18f + h * 0.25f + m.press * 0.20f : h * 0.66f + m.press * 0.28f);
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
-                withAlpha(bg, 184), withAlpha(bg, 178), withAlpha(bg, 166), withAlpha(bg, 170));
-        if (accent) Renderer2D.COLOR.quad(r.x, r.y + r.h - 3f, r.w, 3f, withAlpha(s.accentBright, 210));
-        if (m.press > 0.01f) Renderer2D.COLOR.roundedRectStroke(r.x, r.y, r.w, r.h, 3f,
-                1f, withAlpha(s.accentBright, Math.round(145f * m.press)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
+                withAlpha(bg, 184), withAlpha(bg, 178), withAlpha(bg, 166), withAlpha(bg, 170)));
+        if (accent) CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + r.h - 3f, r.w, 3f, withAlpha(s.accentBright, 210)));
+        if (m.press > 0.01f) CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStroke(r.x, r.y, r.w, r.h, 3f,
+                1f, withAlpha(s.accentBright, Math.round(145f * m.press))));
         float tw = LayoutRender2D.textWidth(fontMedium(), label, 14f);
         drawText(fontMedium(), label, r.x + (r.w - tw) * 0.5f, r.y + 15f, 14f,
                 withAlpha(hover || accent ? s.text : s.muted, 224));
@@ -1168,11 +1170,11 @@ public final class IrisGraphicsGuiRenderer {
         float h = AnimationUtility.easeOutCubic(m.hover);
         float a = AnimationUtility.easeOutCubic(m.active);
         int bg = mix(s.control, s.controlHover, h * 0.62f + a * 0.14f + m.press * 0.35f);
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
-                withAlpha(bg, 166), withAlpha(bg, 160), withAlpha(bg, 150), withAlpha(bg, 154));
-        if (active) Renderer2D.COLOR.quad(r.x, r.y + r.h - 2f, r.w, 2f, withAlpha(s.accentBright, 190));
-        Renderer2D.COLOR.svg(icon, r.x + 13f, r.y + 13f, r.w - 26f, r.h - 26f,
-                SvgRenderOptions.overrideColor(withAlpha(active ? s.accentBright : (hover ? s.text : s.muted), 222)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
+                withAlpha(bg, 166), withAlpha(bg, 160), withAlpha(bg, 150), withAlpha(bg, 154)));
+        if (active) CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + r.h - 2f, r.w, 2f, withAlpha(s.accentBright, 190)));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, r.x + 13f, r.y + 13f, r.w - 26f, r.h - 26f,
+                SvgRenderOptions.overrideColor(withAlpha(active ? s.accentBright : (hover ? s.text : s.muted), 222))));
     }
 
     private static void drawSmallToolbarButton(Rect r, String icon, String label, ControlId id, Frame f, Style s) {
@@ -1181,10 +1183,10 @@ public final class IrisGraphicsGuiRenderer {
         Motion m = motion(id, hover, false);
         float h = AnimationUtility.easeOutCubic(m.hover);
         int bg = mix(s.control, s.controlHover, h * 0.65f + m.press * 0.28f);
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
-                withAlpha(bg, 154), withAlpha(bg, 150), withAlpha(bg, 140), withAlpha(bg, 142));
-        Renderer2D.COLOR.svg(icon, r.x + 12f, r.y + 9f, 18f, 18f,
-                SvgRenderOptions.overrideColor(withAlpha(hover ? s.accentBright : s.muted, 214)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
+                withAlpha(bg, 154), withAlpha(bg, 150), withAlpha(bg, 140), withAlpha(bg, 142)));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, r.x + 12f, r.y + 9f, 18f, 18f,
+                SvgRenderOptions.overrideColor(withAlpha(hover ? s.accentBright : s.muted, 214))));
         drawText(fontMedium(), label, r.x + 38f, r.y + 10f, 13f, withAlpha(s.text, 208));
     }
 
@@ -1194,22 +1196,22 @@ public final class IrisGraphicsGuiRenderer {
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
         Motion m = motion(ControlId.HIDE, hover, false);
         float h = AnimationUtility.easeOutCubic(m.hover);
-        Renderer2D.COLOR.quad(f.hideButton.x, f.hideButton.y, f.hideButton.w, f.hideButton.h,
-                withAlpha(mix(s.control, s.controlHover, h * 0.70f), 176));
-        Renderer2D.COLOR.svg("eye", f.hideButton.x + 12f, f.hideButton.y + 12f, 24f, 24f,
-                SvgRenderOptions.overrideColor(withAlpha(hover ? s.accentBright : s.text, 228)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.hideButton.x, f.hideButton.y, f.hideButton.w, f.hideButton.h,
+                withAlpha(mix(s.control, s.controlHover, h * 0.70f), 176)));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("eye", f.hideButton.x + 12f, f.hideButton.y + 12f, 24f, 24f,
+                SvgRenderOptions.overrideColor(withAlpha(hover ? s.accentBright : s.text, 228))));
     }
 
     private static void drawScrollbar(Frame f, ScrollState state, Style s) {
         if (f.scrollbar == null || f.contentHeight <= f.viewport.h + 1f) return;
         boolean hover = f.scrollbar.contains(f.canvas.mouseX, f.canvas.mouseY) || state.dragging;
         if (hover) SystemCursor.set(SystemCursor.CursorType.SCROLL);
-        Renderer2D.COLOR.quad(f.scrollbar.x, f.scrollbar.y, f.scrollbar.w, f.scrollbar.h,
-                withAlpha(s.scrollTrack, hover ? 86 : 54));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.scrollbar.x, f.scrollbar.y, f.scrollbar.w, f.scrollbar.h,
+                withAlpha(s.scrollTrack, hover ? 86 : 54)));
         float hh = scrollbarHandleHeight(f.scrollbar, f.contentHeight, f.viewport.h);
         float hy = scrollbarHandleY(f.scrollbar, state.current, f.contentHeight, f.viewport.h);
-        Renderer2D.COLOR.quad(f.scrollbar.x, hy, f.scrollbar.w, hh,
-                withAlpha(hover ? s.accentSoft : s.scrollHandle, hover ? 170 : 116));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.scrollbar.x, hy, f.scrollbar.w, hh,
+                withAlpha(hover ? s.accentSoft : s.scrollHandle, hover ? 170 : 116)));
     }
 
     private static Frame buildFrame(FixedCanvas canvas,

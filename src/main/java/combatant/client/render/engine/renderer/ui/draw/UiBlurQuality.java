@@ -7,8 +7,6 @@
 
 package combatant.client.render.engine.renderer.ui.draw;
 
-import combatant.client.render.engine.renderer.Renderer2D;
-
 /** Backend-neutral blur quality used by semantic effect/backdrop commands. */
 public enum UiBlurQuality {
     LOW(0, 2),
@@ -16,6 +14,11 @@ public enum UiBlurQuality {
     HIGH(2, 3),
     ULTRA(3, 5),
     LIQUID_GLASS(4, 4);
+
+    public static final UiBlurQuality DEFAULT = MEDIUM;
+    public static final UiBlurQuality GLASS = LIQUID_GLASS;
+    public static final float DEFAULT_OFFSET_PX = 1.0f;
+    public static final float GLASS_OFFSET_PX = 1.15f;
 
     public final int id;
     public final int iterations;
@@ -25,14 +28,4 @@ public enum UiBlurQuality {
         this.iterations = iterations;
     }
 
-    public static UiBlurQuality fromRenderer(Renderer2D.BlurQuality quality) {
-        if (quality == null) return MEDIUM;
-        return switch (quality) {
-            case LOW -> LOW;
-            case MEDIUM -> MEDIUM;
-            case HIGH -> HIGH;
-            case ULTRA -> ULTRA;
-            case LIQUID_GLASS -> LIQUID_GLASS;
-        };
-    }
 }

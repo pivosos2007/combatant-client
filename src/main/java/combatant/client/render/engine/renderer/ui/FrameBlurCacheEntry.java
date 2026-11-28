@@ -7,12 +7,11 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import org.jetbrains.annotations.Nullable;
 import combatant.client.render.engine.core.RenderPhase;
-import combatant.client.render.engine.renderer.Renderer2D;
-
 import static combatant.client.render.engine.renderer.ui.UiBlurResources.scaleBits;
 
 public final class FrameBlurCacheEntry {
@@ -38,10 +37,10 @@ public final class FrameBlurCacheEntry {
                             float screenW,
                             float screenH,
                             float uiScale,
-                            Renderer2D.BlurQuality blurQuality,
+                            UiBlurQuality blurQuality,
                             float offsetPx,
                             @Nullable UiBlurRegion requestedRegion) {
-        Renderer2D.BlurQuality quality = blurQuality != null ? blurQuality : Renderer2D.DEFAULT_BLUR_QUALITY;
+        UiBlurQuality quality = blurQuality != null ? blurQuality : UiBlurQuality.DEFAULT;
         return blurredView != null
                 && blurredSampler != null
                 && this.frameId == frameId
@@ -52,7 +51,7 @@ public final class FrameBlurCacheEntry {
                 && this.screenH == Math.max(1, Math.round(screenH))
                 && this.uiScaleBits == scaleBits(uiScale)
                 && this.blurQualityId == quality.id
-                && this.blurOffsetBits == Float.floatToIntBits(Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : Renderer2D.DEFAULT_KAWASE_OFFSET_PX)
+                && this.blurOffsetBits == Float.floatToIntBits(Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : UiBlurQuality.DEFAULT_OFFSET_PX)
                 && this.region != null
                 && (requestedRegion == null || this.region.contains(requestedRegion));
     }
@@ -66,10 +65,10 @@ public final class FrameBlurCacheEntry {
                      float screenW,
                      float screenH,
                      float uiScale,
-                     Renderer2D.BlurQuality blurQuality,
+                     UiBlurQuality blurQuality,
                      float offsetPx,
                      @Nullable UiBlurRegion region) {
-        Renderer2D.BlurQuality quality = blurQuality != null ? blurQuality : Renderer2D.DEFAULT_BLUR_QUALITY;
+        UiBlurQuality quality = blurQuality != null ? blurQuality : UiBlurQuality.DEFAULT;
         this.frameId = frameId;
         this.phase = phase != null ? phase : RenderPhase.NONE;
         this.sourceView = sourceView;
@@ -80,7 +79,7 @@ public final class FrameBlurCacheEntry {
         this.screenH = Math.max(1, Math.round(screenH));
         this.uiScaleBits = scaleBits(uiScale);
         this.blurQualityId = quality.id;
-        this.blurOffsetBits = Float.floatToIntBits(Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : Renderer2D.DEFAULT_KAWASE_OFFSET_PX);
+        this.blurOffsetBits = Float.floatToIntBits(Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : UiBlurQuality.DEFAULT_OFFSET_PX);
         this.region = region;
     }
 

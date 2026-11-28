@@ -7,17 +7,19 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.category;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.features.gui.clickgui.layout.screen.settings.MenuScreen;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiBoxShape;
-import combatant.client.render.engine.renderer.ui.draw.UiPaint;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.material.UiPaint;
 
 public final class CategoryComponent {
     private final MenuScreen.Category category;
@@ -61,7 +63,7 @@ public final class CategoryComponent {
         }
 
         if (selectAnim > 0.01f) {
-            Renderer2D.COLOR.box(
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.box(
                     UiBoxShape.squircle(sx, sy, sw, sh, 4.0f),
                     UiPaint.corners(
                             LayoutRender2D.alpha(palette.menuCategorySelectedLeft(), selectAnim),
@@ -69,7 +71,7 @@ public final class CategoryComponent {
                             LayoutRender2D.alpha(palette.menuCategorySelectedRight(), selectAnim),
                             LayoutRender2D.alpha(palette.menuCategorySelectedLeft(), selectAnim)
                     )
-            );
+            ));
         }
 
         float pcx = cx;
@@ -77,14 +79,14 @@ public final class CategoryComponent {
 
         if (category.svgIcon()) {
             float iconSize = 20.8f;
-            Renderer2D.COLOR.svg(
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
                     category.token(),
                     pcx - iconSize * 0.5f,
                     pcy - iconSize * 0.5f,
                     iconSize,
                     iconSize,
                     SvgRenderOptions.overrideColor(LayoutRender2D.alpha(palette.menuCategoryText(), 0.9f + 0.1f * selectAnim))
-            );
+            ));
         } else {
             TextRenderer font = category.iconToken()
                     ? BuiltinFontCatalog.ICONS.renderer(BuiltinFontCatalog.ONEST_MEDIUM.renderer())

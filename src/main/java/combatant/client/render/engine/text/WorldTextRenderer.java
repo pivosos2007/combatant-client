@@ -7,15 +7,15 @@
 
 package combatant.client.render.engine.text;
 
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.world.phys.Vec3;
-import org.joml.Vector3f;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
 
 public enum WorldTextRenderer {
     ;

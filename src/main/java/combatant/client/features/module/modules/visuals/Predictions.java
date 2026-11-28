@@ -7,12 +7,35 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.util.text.FastFormat;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.NumberValue;
+import combatant.client.config.values.RGBColorValue;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
+import combatant.client.mixins.accessors.PersistentProjectileEntityAccessor;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.TextureStorage;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRoundedTextureComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.render.helpers.MatteHudStyle;
+import combatant.client.render.helpers.ScreenProjection;
+import combatant.client.util.target.TargetManager;
+import combatant.client.util.text.FastFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -45,27 +68,6 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import combatant.client.config.values.BooleanMapValue;
-import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.NumberValue;
-import combatant.client.config.values.RGBColorValue;
-import combatant.client.mixins.accessors.PersistentProjectileEntityAccessor;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.TextureStorage;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.engine.uniform.MeshBuilder;
-import combatant.client.render.helpers.MatteHudStyle;
-import combatant.client.render.helpers.ScreenProjection;
-import combatant.client.util.target.TargetManager;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 
 @ModuleInfo(id = "predictions", displayName = "Predictions", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.predictions.description")
@@ -533,7 +535,7 @@ public class Predictions extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(Renderer2D renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null) return;
 
         boolean showPlate = showTimerPlateValue.get();
@@ -556,7 +558,7 @@ public class Predictions extends Module {
     }
 
     @Override
-    public void onRenderHudEngineForeground(Renderer2D renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null) return;
         if (timerPlates.isEmpty()) return;
 
@@ -564,15 +566,15 @@ public class Predictions extends Module {
         List<TimerPlate> plates = timerPlates.isEmpty() ? List.of() : new ArrayList<>(timerPlates);
         for (TimerPlate plate : plates) {
             if (plate.iconStack().isEmpty()) continue;
-            renderer.item(
+            CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(
                     plate.iconStack(),
                     plate.iconX(),
                     plate.iconY(),
                     plate.iconScale(),
                     seed++,
-                    Renderer2D.ITEM_OVERLAY_NONE,
+                    UiItemComponent.ITEM_OVERLAY_NONE,
                     null
-            );
+            ));
         }
         if (!plates.isEmpty()) {
             TextRenderer tr = BuiltinFontCatalog.ONEST_MEDIUM.renderer(textRenderer);
@@ -1095,7 +1097,7 @@ public class Predictions extends Module {
         }
     }
 
-    private void drawTimerPlate(Renderer2D renderer, TextRenderer textRenderer, TrajectoryResult res, float sx, float sy) {
+    private void drawTimerPlate(UiDrawContext renderer, TextRenderer textRenderer, TrajectoryResult res, float sx, float sy) {
         double seconds = res.flightTicks / 20.0;
         if (seconds <= 0.0) return;
 
@@ -1104,7 +1106,7 @@ public class Predictions extends Module {
         drawTimerPlate(renderer, textRenderer, formatTime(seconds), sx, sy, res.argb, iconStack, iconId);
     }
 
-    private void drawTntTimers(Renderer2D renderer, TextRenderer textRenderer, float tickDelta) {
+    private void drawTntTimers(UiDrawContext renderer, TextRenderer textRenderer, float tickDelta) {
         ClientLevel world = mc.level;
         if (world == null) return;
 
@@ -1154,7 +1156,7 @@ public class Predictions extends Module {
         return tntTimerIcon;
     }
 
-    private void drawTimerPlate(Renderer2D renderer,
+    private void drawTimerPlate(UiDrawContext renderer,
                                 TextRenderer textRenderer,
                                 String txt,
                                 float sx,
@@ -1197,7 +1199,7 @@ public class Predictions extends Module {
 
     private void drawTimerIcon(Identifier iconId, float x, float y, float size) {
         if (iconId == null) return;
-        Renderer2D.TEXTURE.roundedTexRect(
+        CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(
                 x,
                 y,
                 size,
@@ -1210,7 +1212,7 @@ public class Predictions extends Module {
                 1,
                 0xFFFFFFFF,
                 iconId
-        );
+        ));
     }
 
     private boolean useItemIcon(Kind kind) {

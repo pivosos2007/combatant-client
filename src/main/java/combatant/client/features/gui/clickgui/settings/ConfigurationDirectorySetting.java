@@ -5,33 +5,30 @@
  */
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.config.ConfigPaths;
 import combatant.client.config.ConfigurationRootManager;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.theme.Theme;
 import combatant.client.input.InputKeys;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiPointerEvent;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.util.filedialog.NativeFileDialogService;
 import combatant.client.util.resources.asset.UiScriptAsset;
 import combatant.client.util.text.ClipboardUtil;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.language.I18n;
-import net.minecraft.util.Util;
-
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.util.Util;
 
 @UiScriptAsset("combatant:modules/clickgui/config_directory_setting")
 public final class ConfigurationDirectorySetting extends Setting {
@@ -117,7 +114,7 @@ public final class ConfigurationDirectorySetting extends Setting {
         runtime.actions().register("configdir:cancel", action -> { proposed = null; error = ""; return true; });
         runtime.actions().register("configdir:cancel-pending", action -> { cancelPending(); return true; });
         LayoutRender2D.flushRenderer();
-        runtime.render(new UiRenderContext(Renderer2D.COLOR, BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
+        runtime.render(new UiRenderContext(CombatantRenderSystem.ui().drawContext(), BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
                 null, 0f, UiProjectionMode.CURRENT, 1f),
                 () -> runtime.input().updateHover(runtime.root(), mouseX, mouseY));
         LayoutRender2D.flushRenderer();

@@ -7,19 +7,29 @@
 
 package combatant.client.render.engine.renderer.ui.draw;
 
-import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiLineComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.text.Font;
-import combatant.client.render.engine.text.TextSizing;
 import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.TextSizing;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 import combatant.client.render.helpers.ScissorFunction;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.LinkedHashMap;
 
 public enum LayoutRender2D {
     ;
@@ -39,14 +49,14 @@ public enum LayoutRender2D {
     }
 
     public static void rect(float x, float y, float w, float h, int color) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         int c = applyGuiAlpha(color);
         if (((c >>> 24) & 0xFF) <= 0) return;
-        Renderer2D.COLOR.quad(x, y, w, h, c);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, h, c));
     }
 
     public static void rectQuad(float x, float y, float w, float h, int cTl, int cTr, int cBr, int cBl) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         int tl = applyGuiAlpha(cTl);
         int tr = applyGuiAlpha(cTr);
         int br = applyGuiAlpha(cBr);
@@ -55,7 +65,7 @@ public enum LayoutRender2D {
                 && ((tr >>> 24) & 0xFF) <= 0
                 && ((br >>> 24) & 0xFF) <= 0
                 && ((bl >>> 24) & 0xFF) <= 0) return;
-        Renderer2D.COLOR.quad(x, y, w, h, tl, tr, br, bl);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, h, tl, tr, br, bl));
     }
 
     /**
@@ -74,7 +84,7 @@ public enum LayoutRender2D {
                                           float thickness,
                                           int leftColor,
                                           int rightColor) {
-        if (Renderer2D.COLOR == null || w <= 0f || thickness <= 0f) return;
+        if (!CombatantRenderSystem.ui().isInitialized() || w <= 0f || thickness <= 0f) return;
 
         float deviceScaleY = currentDeviceScaleY();
         double topPx = y * (double) deviceScaleY;
@@ -118,7 +128,7 @@ public enum LayoutRender2D {
     }
 
     public static void roundedQuad(float x, float y, float w, float h, float radius, int cTl, int cTr, int cBr, int cBl) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         int tl = applyGuiAlpha(cTl);
         int tr = applyGuiAlpha(cTr);
         int br = applyGuiAlpha(cBr);
@@ -127,7 +137,7 @@ public enum LayoutRender2D {
                 && ((tr >>> 24) & 0xFF) <= 0
                 && ((br >>> 24) & 0xFF) <= 0
                 && ((bl >>> 24) & 0xFF) <= 0) return;
-        Renderer2D.COLOR.roundedRectGradientQuad(x, y, w, h, radius, SOFTNESS, tl, tr, br, bl);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(x, y, w, h, radius, SOFTNESS, tl, tr, br, bl));
     }
 
     public static void roundedStroke(float x, float y, float w, float h, float radius, float thickness, int color) {
@@ -143,12 +153,12 @@ public enum LayoutRender2D {
                                             int startColor,
                                             int endColor,
                                             float offset) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         int start = applyGuiAlpha(startColor);
         int end = applyGuiAlpha(endColor);
         if (((start >>> 24) & 0xFF) <= 0 && ((end >>> 24) & 0xFF) <= 0) return;
-        Renderer2D.COLOR.roundedRectStrokeAngularGradient(
-                x, y, w, h, radius, SOFTNESS, thickness, start, end, offset);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeAngularGradient(
+                x, y, w, h, radius, SOFTNESS, thickness, start, end, offset));
     }
 
     public static void roundedStrokeQuad(float x,
@@ -161,7 +171,7 @@ public enum LayoutRender2D {
                                          int cTr,
                                          int cBr,
                                          int cBl) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         int tl = applyGuiAlpha(cTl);
         int tr = applyGuiAlpha(cTr);
         int br = applyGuiAlpha(cBr);
@@ -170,7 +180,7 @@ public enum LayoutRender2D {
                 && ((tr >>> 24) & 0xFF) <= 0
                 && ((br >>> 24) & 0xFF) <= 0
                 && ((bl >>> 24) & 0xFF) <= 0) return;
-        Renderer2D.COLOR.roundedRectStrokeGradientQuad(x, y, w, h, radius, SOFTNESS, thickness, tl, tr, br, bl);
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradientQuad(x, y, w, h, radius, SOFTNESS, thickness, tl, tr, br, bl));
     }
 
     public static void roundedSoftShadow(float x,
@@ -181,10 +191,10 @@ public enum LayoutRender2D {
                                          float blur,
                                          float innerAlpha,
                                          int color) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         int c = applyGuiAlpha(color);
         if (((c >>> 24) & 0xFF) <= 0) return;
-        Renderer2D.COLOR.roundedRectSoftShadow(x, y, w, h, radius, blur, innerAlpha, c);
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectSoftShadow(x, y, w, h, radius, blur, innerAlpha, c));
     }
 
     private static int applyGuiAlpha(int color) {
@@ -552,51 +562,51 @@ public enum LayoutRender2D {
     }
 
     public static void drawRoundedRect(float x, float y, float w, float h, float radius, int argb) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         argb = applyAlpha(argb);
         if (((argb >>> 24) & 0xFF) <= 0) return;
         if (verticalAlphaFadeEnabled) {
             int top = multiplyAlpha(argb, verticalAlphaAt(y));
             int bottom = multiplyAlpha(argb, verticalAlphaAt(y + h));
-            Renderer2D.COLOR.roundedRectGradientQuad(x, y, w, h, radius, 1.1f, top, top, bottom, bottom);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(x, y, w, h, radius, 1.1f, top, top, bottom, bottom));
         } else {
-            Renderer2D.COLOR.roundedRect(x, y, w, h, radius, 1.1f, argb);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(x, y, w, h, radius, 1.1f, argb));
         }
     }
 
     public static void drawRoundedRectStroke(float x, float y, float w, float h, float radius, float thickness, int argb) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         argb = applyAlpha(argb);
         if (((argb >>> 24) & 0xFF) <= 0) return;
         if (verticalAlphaFadeEnabled) {
             int top = multiplyAlpha(argb, verticalAlphaAt(y));
             int bottom = multiplyAlpha(argb, verticalAlphaAt(y + h));
-            Renderer2D.COLOR.roundedRectStrokeGradientQuad(x, y, w, h, radius, 1.1f, thickness,
-                    top, top, bottom, bottom);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradientQuad(x, y, w, h, radius, 1.1f, thickness,
+                    top, top, bottom, bottom));
         } else {
-            Renderer2D.COLOR.roundedRectStroke(x, y, w, h, radius, 1.1f, thickness, argb);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStroke(x, y, w, h, radius, 1.1f, thickness, argb));
         }
     }
 
     public static void drawRoundedRectGlow(float x, float y, float w, float h,
                                            float radius, float glow, int argb) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         argb = applyAlpha(argb);
         if (((argb >>> 24) & 0xFF) <= 0) return;
-        Renderer2D.COLOR.roundedRectGlow(x, y, w, h, radius, 1.1f, glow, argb);
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectGlow(x, y, w, h, radius, 1.1f, glow, argb));
     }
 
     public static void drawRoundedRectShadow(float x, float y, float w, float h,
                                              float radius, float softness, float spread, int argb) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         argb = applyAlpha(argb);
         if (((argb >>> 24) & 0xFF) <= 0) return;
-        Renderer2D.COLOR.roundedRectShadow(x, y, w, h, radius, softness, spread, argb);
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectShadow(x, y, w, h, radius, softness, spread, argb));
     }
 
     public static void drawRoundedRectGradient(float x, float y, float w, float h, float radius,
                                                int startArgb, int endArgb, float angleDeg) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         startArgb = applyAlpha(startArgb);
         endArgb = applyAlpha(endArgb);
         if (((startArgb >>> 24) & 0xFF) <= 0 && ((endArgb >>> 24) & 0xFF) <= 0) return;
@@ -605,17 +615,17 @@ public enum LayoutRender2D {
             UiMeshGeometry.computeLinearGradientColors(w, h, startArgb, endArgb, angleDeg, 0.0f, colors);
             float topAlpha = verticalAlphaAt(y);
             float bottomAlpha = verticalAlphaAt(y + h);
-            Renderer2D.COLOR.roundedRectGradientQuad(x, y, w, h, radius, 1.1f,
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(x, y, w, h, radius, 1.1f,
                     multiplyAlpha(colors[0], topAlpha), multiplyAlpha(colors[1], topAlpha),
-                    multiplyAlpha(colors[2], bottomAlpha), multiplyAlpha(colors[3], bottomAlpha));
+                    multiplyAlpha(colors[2], bottomAlpha), multiplyAlpha(colors[3], bottomAlpha)));
         } else {
-            Renderer2D.COLOR.roundedRectGradient(x, y, w, h, radius, 1.1f, startArgb, endArgb, angleDeg);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradient(x, y, w, h, radius, 1.1f, startArgb, endArgb, angleDeg));
         }
     }
 
     public static void drawRoundedRectStrokeGradient(float x, float y, float w, float h, float radius, float thickness,
                                                      int startArgb, int endArgb, float angleDeg) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         startArgb = applyAlpha(startArgb);
         endArgb = applyAlpha(endArgb);
         if (((startArgb >>> 24) & 0xFF) <= 0 && ((endArgb >>> 24) & 0xFF) <= 0) return;
@@ -624,81 +634,81 @@ public enum LayoutRender2D {
             UiMeshGeometry.computeLinearGradientColors(w, h, startArgb, endArgb, angleDeg, 0.0f, colors);
             float topAlpha = verticalAlphaAt(y);
             float bottomAlpha = verticalAlphaAt(y + h);
-            Renderer2D.COLOR.roundedRectStrokeGradientQuad(x, y, w, h, radius, 1.1f, thickness,
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradientQuad(x, y, w, h, radius, 1.1f, thickness,
                     multiplyAlpha(colors[0], topAlpha), multiplyAlpha(colors[1], topAlpha),
-                    multiplyAlpha(colors[2], bottomAlpha), multiplyAlpha(colors[3], bottomAlpha));
+                    multiplyAlpha(colors[2], bottomAlpha), multiplyAlpha(colors[3], bottomAlpha)));
         } else {
-            Renderer2D.COLOR.roundedRectStrokeGradient(x, y, w, h, radius, 1.1f, thickness, startArgb, endArgb, angleDeg);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectStrokeGradient(x, y, w, h, radius, 1.1f, thickness, startArgb, endArgb, angleDeg));
         }
     }
 
     public static void drawRoundedRectCorners(float x, float y, float w, float h,
                                               float radiusTL, float radiusTR, float radiusBR, float radiusBL,
                                               int argb) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         argb = applyAlpha(argb);
         if (((argb >>> 24) & 0xFF) <= 0) return;
         if (verticalAlphaFadeEnabled) {
             int top = multiplyAlpha(argb, verticalAlphaAt(y));
             int bottom = multiplyAlpha(argb, verticalAlphaAt(y + h));
-            Renderer2D.COLOR.roundedRectCornersQuad(x, y, w, h, radiusTL, radiusTR, radiusBR, radiusBL, 1.1f,
-                    top, top, bottom, bottom);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectCornersQuad(x, y, w, h, radiusTL, radiusTR, radiusBR, radiusBL, 1.1f,
+                    top, top, bottom, bottom));
         } else {
-            Renderer2D.COLOR.roundedRectCorners(x, y, w, h, radiusTL, radiusTR, radiusBR, radiusBL, 1.1f, argb);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectCorners(x, y, w, h, radiusTL, radiusTR, radiusBR, radiusBL, 1.1f, argb));
         }
     }
 
     public static void drawRect(float x, float y, float w, float h, int argb) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         argb = applyAlpha(argb);
         if (((argb >>> 24) & 0xFF) <= 0) return;
         if (verticalAlphaFadeEnabled) {
             int top = multiplyAlpha(argb, verticalAlphaAt(y));
             int bottom = multiplyAlpha(argb, verticalAlphaAt(y + h));
-            Renderer2D.COLOR.quadGradient(x, y, w, h, top, top, bottom, bottom);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, h, top, top, bottom, bottom));
         } else {
-            Renderer2D.COLOR.quad(x, y, w, h, argb);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, h, argb));
         }
     }
 
     public static void flushRenderer() {
-        if (Renderer2D.COLOR == null) return;
-        if (Renderer2D.isBatching()) {
-            Renderer2D.flushBatch();
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
+        if (CombatantRenderSystem.ui().batcher().isActive()) {
+            UiRenderDispatcher.flushBatch();
         } else {
-            Renderer2D.COLOR.begin();
+            CombatantRenderSystem.ui().drawContext().beginLayer();
         }
     }
 
     public static void drawGradientRect(float x, float y, float w, float h,
                                         int cTopLeft, int cTopRight, int cBottomRight, int cBottomLeft) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         cTopLeft = multiplyAlpha(applyAlpha(cTopLeft), verticalAlphaAt(y));
         cTopRight = multiplyAlpha(applyAlpha(cTopRight), verticalAlphaAt(y));
         cBottomRight = multiplyAlpha(applyAlpha(cBottomRight), verticalAlphaAt(y + h));
         cBottomLeft = multiplyAlpha(applyAlpha(cBottomLeft), verticalAlphaAt(y + h));
-        Renderer2D.COLOR.quadGradient(x, y, w, h, cTopLeft, cTopRight, cBottomRight, cBottomLeft);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, h, cTopLeft, cTopRight, cBottomRight, cBottomLeft));
     }
 
     public static void drawCircle(float cx, float cy, float r, int argb) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         argb = applyAlpha(argb);
         if (((argb >>> 24) & 0xFF) <= 0) return;
         if (verticalAlphaFadeEnabled) {
             int top = multiplyAlpha(argb, verticalAlphaAt(cy - r));
             int bottom = multiplyAlpha(argb, verticalAlphaAt(cy + r));
-            Renderer2D.COLOR.roundedRectGradientQuad(cx - r, cy - r, r * 2f, r * 2f, r, 1.1f,
-                    top, top, bottom, bottom);
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(cx - r, cy - r, r * 2f, r * 2f, r, 1.1f,
+                    top, top, bottom, bottom));
         } else {
-            Renderer2D.COLOR.circle(cx, cy, r, argb);
+            CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circle(cx, cy, r, argb));
         }
     }
 
     public static void drawLine(float x1, float y1, float x2, float y2, int argb) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         argb = applyAlpha(argb);
         if (((argb >>> 24) & 0xFF) <= 0) return;
-        Renderer2D.COLOR.line(x1, y1, x2, y2, argb);
+        CombatantRenderSystem.ui().drawContext().submit(UiLineComponent.between(x1, y1, x2, y2, argb));
     }
 
     public static void drawBlur(float x, float y, float w, float h, float radius, int argb, float alpha) {
@@ -707,11 +717,11 @@ public enum LayoutRender2D {
         if (alpha <= 0.01f) return;
         float quality = clickGuiBlurQuality();
         float brightness = 1.0f;
-        Renderer2D.COLOR.blurRect(x, y, w, h, radius, quality, brightness, alpha, 0xFFFFFF);
+        CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurRect(x, y, w, h, radius, quality, brightness, alpha, 0xFFFFFF));
     }
 
     public static void drawGlass(float x, float y, float w, float h, float radius, float alpha) {
-        if (Renderer2D.COLOR == null) return;
+        if (!CombatantRenderSystem.ui().isInitialized()) return;
         alpha *= renderAlphaMultiplier;
         if (alpha <= 0.01f) return;
 
@@ -724,18 +734,18 @@ public enum LayoutRender2D {
         float scale = Math.max(0.75f, gr / 10.0f);
         float glassOpacity = alpha;
 
-        Renderer2D.COLOR.withLiquidGlassBlurProfile(
-                Renderer2D.BlurQuality.LIQUID_GLASS,
+        CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassBlurProfile(
+                UiBlurQuality.LIQUID_GLASS,
                 1.38f,
-                () -> Renderer2D.COLOR.liquidGlassRect(
+                () -> CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassRect(
                         gx, gy, gw, gh, gr,
                         0xFFFFFFFF,
                         glassOpacity,
                         1.0f,
-                        Renderer2D.LiquidGlassPreset.HUD_LARGE,
+                        LiquidGlassPreset.HUD_LARGE,
                         scale,
                         0.0f
-                )
+                ))
         );
     }
 
@@ -750,8 +760,6 @@ public enum LayoutRender2D {
     public static float clickGuiGlassBlurScale() {
         return 1.28f;
     }
-
-
 
     private static void checkFontGeneration() {
         long generation = Fonts.generation();

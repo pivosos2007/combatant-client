@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.schematic;
 
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.features.gui.schematic.view3d.FaceFrame;
 import combatant.client.features.gui.schematic.view3d.FaceList;
 import combatant.client.features.gui.schematic.view3d.FaceMesher;
@@ -14,13 +16,11 @@ import combatant.client.features.gui.schematic.view3d.OrbitCamera;
 import combatant.client.features.gui.schematic.view3d.ViewMode;
 import combatant.client.features.gui.schematic.view3d.VoxelPicker;
 import combatant.client.features.gui.schematic.view3d.VoxelVolume;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.primitive.UiQuadStreamComponent;
 import combatant.client.render.helpers.ScissorFunction;
-import com.mojang.renderpearl.api.textures.GpuSampler;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.util.schematic.Schematic;
 import combatant.client.util.schematic.SchematicDiff;
-
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,10 +54,10 @@ final class SchematicViewport {
     private final float[] ray = new float[6];
     private final float[] point = new float[16];
     private final VoxelPicker.Solid pickTest = this::pickable;
-    private final Consumer<Renderer2D.QuadBatch> footprintBatch = this::drawFootprint;
-    private final Consumer<Renderer2D.QuadBatch> hoverBatch = this::drawHover;
-    private final Consumer<Renderer2D.QuadBatch> flatRun = this::drawFlatRun;
-    private final Consumer<Renderer2D.TexturedQuadBatch> texturedRun = this::drawTexturedRun;
+    private final Consumer<UiQuadStreamComponent.QuadBatch> footprintBatch = this::drawFootprint;
+    private final Consumer<UiQuadStreamComponent.QuadBatch> hoverBatch = this::drawHover;
+    private final Consumer<UiQuadStreamComponent.QuadBatch> flatRun = this::drawFlatRun;
+    private final Consumer<UiQuadStreamComponent.TexturedQuadBatch> texturedRun = this::drawTexturedRun;
     private int runStart, runEnd;
     private boolean[] texturedFaces = new boolean[0];
 
@@ -218,8 +218,8 @@ final class SchematicViewport {
                 statusFaces == faces ? faceStatus : null, diff,
                 statusFaces == faces ? statusRevision : -1, camera, adaptiveQuality,
                 renderDistanceScale, atlasView, atlasSampler, x, y, w, h, alpha,
-                () -> Renderer2D.COLOR.quadBatch(footprintBatch))) {
-            if (hovered >= 0) Renderer2D.COLOR.quadBatch(hoverBatch);
+                () -> CombatantRenderSystem.ui().drawContext().submit(UiQuadStreamComponent.quadBatch(footprintBatch)))) {
+            if (hovered >= 0) CombatantRenderSystem.ui().drawContext().submit(UiQuadStreamComponent.quadBatch(hoverBatch));
             return;
         }
         frame.build(faces, camera, x, y, w, h);
@@ -389,7 +389,7 @@ final class SchematicViewport {
     }
 
     private void drawScene() {
-        Renderer2D.COLOR.quadBatch(footprintBatch);
+        CombatantRenderSystem.ui().drawContext().submit(UiQuadStreamComponent.quadBatch(footprintBatch));
         faceTinted = statusFaces == faces && statusFaces != null;
         // Keep painter order across flat and atlas geometry. Rendering all flat faces ahead of every textured
         // face made cutouts, glass and block silhouettes appear through objects in front of them.
@@ -400,25 +400,25 @@ final class SchematicViewport {
             while (end < n && texturedFaces[frame.face(end)] == atlas) end++;
             runStart = first;
             runEnd = end;
-            if (atlas) Renderer2D.COLOR.texturedQuadBatch(atlasView, atlasSampler, texturedRun);
-            else Renderer2D.COLOR.quadBatch(flatRun);
+            if (atlas) CombatantRenderSystem.ui().drawContext().submit(UiQuadStreamComponent.texturedQuadBatch(atlasView, atlasSampler, texturedRun));
+            else CombatantRenderSystem.ui().drawContext().submit(UiQuadStreamComponent.quadBatch(flatRun));
             first = end;
         }
-        if (hovered >= 0) Renderer2D.COLOR.quadBatch(hoverBatch);
+        if (hovered >= 0) CombatantRenderSystem.ui().drawContext().submit(UiQuadStreamComponent.quadBatch(hoverBatch));
     }
 
-    private void drawHover(Renderer2D.QuadBatch batch) {
+    private void drawHover(UiQuadStreamComponent.QuadBatch batch) {
         drawVoxelBox(batch, hovered, SchematicUi.withAlpha(SchematicUi.ACCENT, Math.round(alpha * 235f)));
     }
 
-    private void drawFlatRun(Renderer2D.QuadBatch batch) {
+    private void drawFlatRun(UiQuadStreamComponent.QuadBatch batch) {
         for (int i = runStart; i < runEnd; i++) {
             int f = frame.face(i);
             drawFace(batch, f, faceColor(f, faces.color(f)));
         }
     }
 
-    private void drawTexturedRun(Renderer2D.TexturedQuadBatch batch) {
+    private void drawTexturedRun(UiQuadStreamComponent.TexturedQuadBatch batch) {
         for (int i = runStart; i < runEnd; i++) {
             int f = frame.face(i);
             drawTexturedFace(batch, f, faceColor(f, faces.light(f)));
@@ -448,7 +448,7 @@ final class SchematicViewport {
      * One face from the block atlas. Repeats are NEVER capped: each block gets the actual sprite UV range,
      * even for coarse LOD faces. Near-plane-clipped faces are additionally clipped per tile in screen space.
      */
-    private void drawTexturedFace(Renderer2D.TexturedQuadBatch batch, int f, int color) {
+    private void drawTexturedFace(UiQuadStreamComponent.TexturedQuadBatch batch, int f, int color) {
         if (faces.isQuad(f)) {
             int lit = SchematicTextures.multiply(color, faces.quadTint(f));
             if (frame.clipped(f)) {
@@ -523,7 +523,7 @@ final class SchematicViewport {
     }
 
     /** Clip the near-plane polygon to a tile's UV bounds; preserve a complete sprite for every block. */
-    private void drawClippedTile(Renderer2D.TexturedQuadBatch batch, int face,
+    private void drawClippedTile(UiQuadStreamComponent.TexturedQuadBatch batch, int face,
                                  float minU, float maxU, float minV, float maxV,
                                  float atlasU0, float atlasV0, float atlasU1, float atlasV1,
                                  int upper, int lower, boolean side) {
@@ -579,7 +579,7 @@ final class SchematicViewport {
         return total;
     }
 
-    private void submitClipVertex(Renderer2D.TexturedQuadBatch batch, int a, int b, int c,
+    private void submitClipVertex(UiQuadStreamComponent.TexturedQuadBatch batch, int a, int b, int c,
                                   float u0, float v0, float u1, float v1, float minU, float minV,
                                   float invU, float invV, int upper, int lower, boolean side) {
         int pa = a * 5, pb = b * 5, pc = c * 5;
@@ -607,7 +607,7 @@ final class SchematicViewport {
         return a + (b - a) * t;
     }
 
-    private void drawFace(Renderer2D.QuadBatch batch, int f, int color) {
+    private void drawFace(UiQuadStreamComponent.QuadBatch batch, int f, int color) {
         if (frame.clipped(f)) {
             for (int c = 1, n = frame.vertices(f); c + 1 < n; c++) {
                 batch.quad(frame.screen(f, 0, 0), frame.screen(f, 0, 1), color,
@@ -638,7 +638,7 @@ final class SchematicViewport {
                 x2 + (cx - x2) * t, y2 + (cy - y2) * t, lower, x3 + (cx - x3) * t, y3 + (cy - y3) * t, lower);
     }
 
-    private void drawFootprint(Renderer2D.QuadBatch batch) {
+    private void drawFootprint(UiQuadStreamComponent.QuadBatch batch) {
         if (camera.eyeY() < 0f) return;
         float sx = schematic.sizeX(), sz = schematic.sizeZ();
         if (!camera.project(0f, 0f, 0f, point, 0) || !camera.project(sx, 0f, 0f, point, 2)
@@ -652,7 +652,7 @@ final class SchematicViewport {
         }
     }
 
-    private void drawVoxelBox(Renderer2D.QuadBatch batch, int index, int color) {
+    private void drawVoxelBox(UiQuadStreamComponent.QuadBatch batch, int index, int color) {
         int vx = schematic.xOf(index), vy = schematic.yOf(index), vz = schematic.zOf(index);
         float base = mode.layerBase(vy, gap);
         for (int c = 0; c < 8; c++) {
@@ -668,7 +668,7 @@ final class SchematicViewport {
     }
 
     /** A line as a thin quad so it shares the face batch. */
-    static void segment(Renderer2D.QuadBatch batch, float x0, float y0, float x1, float y1, float width, int color) {
+    static void segment(UiQuadStreamComponent.QuadBatch batch, float x0, float y0, float x1, float y1, float width, int color) {
         float dx = x1 - x0, dy = y1 - y0;
         float len = (float) Math.sqrt(dx * dx + dy * dy);
         if (len < 1.0e-3f) return;
@@ -751,7 +751,7 @@ final class SchematicViewport {
     }
 
     static void drawCubeIcon(float cx, float cy, float size, int color, float alpha) {
-        Renderer2D.COLOR.quadBatch(batch -> {
+        CombatantRenderSystem.ui().drawContext().submit(UiQuadStreamComponent.quadBatch(batch -> {
             float hw = size * 0.866f, hh = size * 0.5f;
             int top = SchematicUi.scaleAlpha(color, alpha);
             int left = SchematicUi.scaleAlpha(SchematicUi.mix(color, 0xFF000000, 0.35f), alpha);
@@ -759,7 +759,7 @@ final class SchematicViewport {
             batch.quad(cx, cy - size, top, cx + hw, cy - hh, top, cx, cy, top, cx - hw, cy - hh, top);
             batch.quad(cx - hw, cy - hh, left, cx, cy, left, cx, cy + size, left, cx - hw, cy + hh, left);
             batch.quad(cx, cy, right, cx + hw, cy - hh, right, cx + hw, cy + hh, right, cx, cy + size, right);
-        });
+        }));
     }
 
     /** Live view of the schematic's cells; nothing is copied, the mesher reads straight from the schematic. */

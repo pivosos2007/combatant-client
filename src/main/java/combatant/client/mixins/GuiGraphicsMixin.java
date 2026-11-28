@@ -7,6 +7,7 @@
 
 package combatant.client.mixins;
 
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -31,7 +32,6 @@ import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.combat.PvpCooldowns;
 import combatant.client.mixininterface.IGuiGraphics;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.ui.HudDeferredGuiElement;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
@@ -83,7 +83,7 @@ public abstract class GuiGraphicsMixin implements IGuiGraphics {
     }
 
     @Override
-    public void combatant$addDeferredHudMarker(Renderer2D.Deferred2DLayer layer) {
+    public void combatant$addDeferredHudMarker(UiLayer layer) {
         if (layer == null || guiRenderState == null) return;
         int width = Math.max(1, guiWidth());
         int height = Math.max(1, guiHeight());

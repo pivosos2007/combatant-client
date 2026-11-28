@@ -8,15 +8,15 @@
 package combatant.client.render.effects;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.minecraft.client.Minecraft;
-import net.minecraft.util.Mth;
-import combatant.client.render.engine.pipeline.EffectRenderPipelines;
-import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.uniform.impl.PostProcessUniforms;
 import combatant.client.runtime.RuntimeGate;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
 
 public final class SleepOverlayPass implements PostProcessPass {
     private static final float FADE_IN_SECONDS = 0.6f;
@@ -67,7 +67,7 @@ public final class SleepOverlayPass implements PostProcessPass {
         FullScreenRenderer.ensureInit();
         FullScreenRenderer.begin("Combatant Fullscreen Pass")
                 .attachment(dst)
-                .pipeline(EffectRenderPipelines.SLEEP_OVERLAY)
+                .pipeline(ScreenEffectPipelines.SLEEP_OVERLAY)
                 .uniform("PostProcess", PostProcessUniforms.get())
                 .sampler("u_Texture", src, PostProcessManager.getSampler())
                 .end();

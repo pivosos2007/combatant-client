@@ -7,18 +7,16 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import java.util.Objects;
-
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.render.engine.text.GlyphFont;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.text.backend.TextPlacementMode;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
+import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 
 public final class TextBatch {
@@ -86,7 +84,7 @@ public final class TextBatch {
                                  UiClipSnapshot clipSnapshot) {
         beginLiquidGlass(label, font, pipeline, placement, bounds, null,
                 UiBackdropRequest.capturedSceneGlass(bounds, UiBlurQuality.LIQUID_GLASS,
-                        Renderer2D.LIQUID_GLASS_KAWASE_OFFSET_PX),
+                        UiBlurQuality.GLASS_OFFSET_PX),
                 scissorSnapshot, clipSnapshot);
     }
 
@@ -106,7 +104,7 @@ public final class TextBatch {
         this.backdropRequest = backdropRequest != null
                 ? backdropRequest.withCaptureBounds(bounds)
                 : UiBackdropRequest.capturedSceneGlass(bounds, UiBlurQuality.LIQUID_GLASS,
-                Renderer2D.LIQUID_GLASS_KAWASE_OFFSET_PX);
+                UiBlurQuality.GLASS_OFFSET_PX);
     }
 
     public boolean canMergeLiquidGlass(GlyphFont font,

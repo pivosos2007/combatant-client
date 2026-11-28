@@ -7,19 +7,15 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.util.Util;
 import combatant.client.config.ConfigValueAliasProvider;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.SettingDef;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.config.values.ModeValue;
+import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.EnumValue;
+import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
 import combatant.client.config.values.RGBColorValue;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
@@ -30,13 +26,19 @@ import combatant.client.features.module.ModuleListInfoResolver;
 import combatant.client.features.module.ModuleManager;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.util.Util;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -163,7 +165,7 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -321,8 +323,8 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
         boolean shimmer = textEffect.get() == TextEffect.SHIMMER;
         float time = (float) (Util.getMillis() / 1000.0);
         float blurQuality = hud != null ? hud.getBlurRadius() : 12.0f;
-        boolean autoBatch = !Renderer2D.isBatching();
-        if (autoBatch) renderer.begin();
+        boolean autoBatch = !CombatantRenderSystem.ui().batcher().isActive();
+        if (autoBatch) renderer.beginLayer();
         try {
             for (int i = 0; i < rows.size(); i++) {
                 Row row = rows.get(i);
@@ -339,14 +341,14 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
             }
 
             if (blur) {
-                renderer.blurComposite(composite -> {
+                renderer.submit(UiBlurComponent.blurComposite(composite -> {
                     for (int i = 0; i < rows.size(); i++) {
                         Row row = rows.get(i);
                         int tint = HudRenderUtil.mixColor(row.fillTop, row.fillBottom, 0.5f) & 0x00FFFFFF;
                         composite.roundedRect(row.x, row.y, row.w, lineH, radius, blurQuality, 1.0f,
                                 blurAlpha.get() / 255f, tint);
                     }
-                });
+                }));
             }
 
             for (int i = 0; i < rows.size(); i++) {
@@ -355,14 +357,14 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
                 int drawBottom = blur ? HudRenderUtil.scaleAlpha(row.fillBottom, 0.42f) : row.fillBottom;
                 if (!HudMaterialChoice.draw(renderer, surfaceMaterial.get(), row.x, row.y,
                         row.w, lineH, radius, drawTop, drawBottom)) {
-                    renderer.roundedRectGradientQuad(row.x, row.y, row.w, lineH, radius, softness,
-                            drawTop, drawTop, drawBottom, drawBottom);
+                    renderer.submit(UiBoxComponent.roundedRectGradientQuad(row.x, row.y, row.w, lineH, radius, softness,
+                            drawTop, drawTop, drawBottom, drawBottom));
                 }
                 HudMaterialChoice.drawDefaultClimate(renderer, surfaceMaterial.get(),
                         row.x, row.y, row.w, lineH, radius);
             }
         } finally {
-            if (autoBatch) renderer.render();
+            if (autoBatch) renderer.endLayer();
         }
 
         int gradientTop = resolveTextGradientTop();

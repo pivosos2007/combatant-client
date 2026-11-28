@@ -6,7 +6,7 @@
  */
 
 package combatant.client.render.engine.rhi.backend.vulkan.clip;
-
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import org.jetbrains.annotations.Nullable;

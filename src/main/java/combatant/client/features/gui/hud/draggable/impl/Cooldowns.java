@@ -7,25 +7,10 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-
-
-import combatant.client.util.text.FastFormat;
-import combatant.client.render.engine.text.TextSizing;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.config.values.*;
-import combatant.client.util.screen.ClientScreen;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
-import net.minecraft.util.Util;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
+import combatant.client.config.values.*;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
@@ -38,18 +23,33 @@ import combatant.client.mixins.accessors.ItemCooldownEntryAccessor;
 import combatant.client.mixins.accessors.ItemCooldownManagerAccessor;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.TextSizing;
 import combatant.client.util.pvp.CooldownRegistry;
 import combatant.client.util.pvp.ItemCooldownSnapshot;
 import combatant.client.util.pvp.PvpState;
 import combatant.client.util.pvp.client.CooldownsState;
-
+import combatant.client.util.screen.ClientScreen;
+import combatant.client.util.text.FastFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Util;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -303,7 +303,7 @@ public final class Cooldowns extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -594,7 +594,7 @@ public final class Cooldowns extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngineForeground(Renderer2D renderer,
+    public void renderEngineForeground(UiDrawContext renderer,
                                        TextRenderer textRenderer,
                                        GuiGraphicsExtractor ctx,
                                        float tickDelta,
@@ -606,7 +606,7 @@ public final class Cooldowns extends DraggableHudElement {
         }
         for (QueuedItemIcon task : pendingItemTasks) {
             // Cooldowns icons live in the same logical HUD space as the panel geometry/text.
-            renderer.item(task.stack(), task.x(), task.y(), task.scale(), task.seed(), Renderer2D.ITEM_OVERLAY_NONE, null);
+            CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(task.stack(), task.x(), task.y(), task.scale(), task.seed(), UiItemComponent.ITEM_OVERLAY_NONE, null));
         }
         pendingItemTasks.clear();
     }
@@ -616,7 +616,7 @@ public final class Cooldowns extends DraggableHudElement {
         return super.isDraggable();
     }
 
-    private void renderExampleRow(Renderer2D renderer,
+    private void renderExampleRow(UiDrawContext renderer,
                                   TextRenderer rowTextRenderer,
                                   float fontScale,
                                   float rowTextH,
@@ -632,13 +632,13 @@ public final class Cooldowns extends DraggableHudElement {
 
         queueItemIcon(pendingItemTasks, stack, renderX + (ROW_ICON_X * baseScale), rowContentCenterY, baseScale, 0);
 
-        renderer.quad(
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                 renderX + (ROW_DIVIDER_X * baseScale),
                 rowContentCenterY - ((ROW_DIVIDER_H * baseScale) * 0.5f),
                 Math.max(0.5f, 0.5f * baseScale),
                 ROW_DIVIDER_H * baseScale,
                 dividerColor
-        );
+        ));
 
         rowTextRenderer.begin(fontScale, false, false);
         float textY = rowContentCenterY - (rowTextH * 0.5f);

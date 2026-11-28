@@ -7,11 +7,12 @@
 
 package combatant.client.features.gui.mainmenu;
 
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiHoneycombMaterialSpec;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.primitive.UiHoneycombComponent;
+import combatant.client.render.engine.ui.effects.MenuSmokeSources;
+import combatant.client.render.engine.ui.material.UiHoneycombMaterialSpec;
 
-final class MainMenuHexTrail {
-    static final int MAX_SOURCES = 64;
+final class MainMenuHexTrail implements MenuSmokeSources {
     private static final int AMBIENT_RESERVED_SOURCES = 5;
     private static final int CAPACITY = 768;
     private static final long TRAIL_SAMPLE_NS = 12_000_000L;
@@ -235,16 +236,18 @@ final class MainMenuHexTrail {
             if (pulse.created == 0L) continue;
             float age = (lastFrame - pulse.created) * 1.0e-9f;
             if (age < 0f || age > LIFETIME) continue;
-            Renderer2D.COLOR.honeycombPulse(viewportWidth, viewportHeight,
+            CombatantRenderSystem.ui().drawContext().submit(UiHoneycombComponent.honeycombPulse(viewportWidth, viewportHeight,
                     grid.radius(), MainMenuBackdrop.HONEYCOMB_RIM_WIDTH, opacity,
                     pulse.x, pulse.y, age, grid.radius() * 4.2f,
                     grid.originX(), grid.originY(), color, coldColor, material,
-                    cutout.x(), cutout.y(), cutout.w(), cutout.h(), cutout.cut());
+                    cutout.x(), cutout.y(), cutout.w(), cutout.h(), cutout.cut()));
         }
     }
 
-    int sourceCount() { return sourceCount; }
-    PlasmaSource source(int index) { return sources[index]; }
+    @Override
+    public int sourceCount() { return sourceCount; }
+    @Override
+    public PlasmaSource source(int index) { return sources[index]; }
 
     void clear() { reset(); }
 
@@ -271,7 +274,7 @@ final class MainMenuHexTrail {
     }
     private static float fract(float value) { return value - (float)Math.floor(value); }
 
-    static final class PlasmaSource {
+    static final class PlasmaSource implements MenuSmokeSources.Source {
         float x;
         float y;
         float vx;
@@ -280,6 +283,15 @@ final class MainMenuHexTrail {
         float tint;
         float age;
         float momentum;
+
+        @Override public float x() { return x; }
+        @Override public float y() { return y; }
+        @Override public float vx() { return vx; }
+        @Override public float vy() { return vy; }
+        @Override public float intensity() { return intensity; }
+        @Override public float tint() { return tint; }
+        @Override public float age() { return age; }
+        @Override public float momentum() { return momentum; }
     }
 
     private static final class Pulse {

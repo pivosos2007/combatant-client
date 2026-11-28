@@ -7,14 +7,14 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 
 enum ModulesSettingsSkin {
@@ -114,7 +114,7 @@ enum ModulesSettingsSkin {
     static void drawGlass(float x, float y, float w, float h, float radius, float alpha) {
         if (alpha <= 0.001f) return;
         float a = clamp01(alpha);
-        Renderer2D.COLOR.liquidGlassRect(
+        CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassRect(
                 x, y, w, h,
                 radius,
                 Math.max(3.0f * scale(), radius * 0.65f),
@@ -126,7 +126,7 @@ enum ModulesSettingsSkin {
                 0.10f,
                 0.055f * a,
                 0.0f
-        );
+        ));
     }
 
     static String fit(TextRenderer font, String text, float size, float width) {
@@ -140,6 +140,6 @@ enum ModulesSettingsSkin {
         float alpha = 0.12f + active * 0.88f;
         int tint = mix(CHECK_COLOR, 0xFFFFFFFF, hover * 0.35f);
         int argb = withAlpha(tint, alpha);
-        Renderer2D.COLOR.svg("check", x, y, size, size, SvgRenderOptions.overrideColor(argb));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("check", x, y, size, size, SvgRenderOptions.overrideColor(argb)));
     }
 }

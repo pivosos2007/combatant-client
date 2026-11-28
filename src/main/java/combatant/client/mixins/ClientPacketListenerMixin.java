@@ -7,15 +7,29 @@
 
 package combatant.client.mixins;
 
-import combatant.client.events.impl.ClientEntityAddedEvent;
+import combatant.client.events.Events;
 import combatant.client.events.impl.ClientEntitiesRemovedEvent;
-import combatant.client.events.impl.ClientPlayerInfoUpdatedEvent;
+import combatant.client.events.impl.ClientEntityAddedEvent;
+import combatant.client.events.impl.ClientPlayerAbilitiesEvent;
 import combatant.client.events.impl.ClientPlayerInfoRemovedEvent;
-
+import combatant.client.events.impl.ClientPlayerInfoUpdatedEvent;
+import combatant.client.events.impl.PvpChatEvent;
+import combatant.client.events.impl.PvpTabEvent;
 import combatant.client.events.impl.SoundFilterEvent;
 import combatant.client.events.impl.SoundObservedEvent;
 import combatant.client.events.impl.TotemActivationEvent;
-
+import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.player.NoRotate;
+import combatant.client.features.module.modules.visuals.WorldTweaks;
+import combatant.client.util.logging.DebugLog;
+import combatant.client.util.logging.ServerDumpUtil;
+import combatant.client.util.player.NetworkStatsUtil;
+import combatant.client.util.player.effect.StatusEffectHeuristics;
+import combatant.client.util.pvp.client.CooldownsState;
+import combatant.client.util.pvp.opponents.OpponentCooldownManager;
+import combatant.client.util.pvp.opponents.TotemPopCounter;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -32,24 +46,6 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import combatant.client.events.Events;
-import combatant.client.events.impl.ClientPlayerAbilitiesEvent;
-import combatant.client.events.impl.PvpChatEvent;
-import combatant.client.events.impl.PvpTabEvent;
-import combatant.client.features.module.Modules;
-import combatant.client.features.module.modules.player.NoRotate;
-import combatant.client.features.module.modules.visuals.WorldTweaks;
-import combatant.client.util.logging.DebugLog;
-import combatant.client.util.logging.ServerDumpUtil;
-import combatant.client.util.player.NetworkStatsUtil;
-import combatant.client.util.player.effect.StatusEffectHeuristics;
-import combatant.client.util.pvp.client.CooldownsState;
-import combatant.client.util.pvp.opponents.OpponentCooldownManager;
-import combatant.client.util.pvp.opponents.TotemPopCounter;
-
-import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @Mixin(ClientPacketListener.class)
 public abstract class ClientPacketListenerMixin {

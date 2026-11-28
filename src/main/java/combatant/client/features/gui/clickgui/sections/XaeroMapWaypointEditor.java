@@ -7,17 +7,25 @@
 
 package combatant.client.features.gui.clickgui.sections;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-import combatant.client.render.engine.renderer.ui.draw.UiPaint;
-import combatant.client.render.engine.renderer.ui.draw.UiPrimitive;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.encoder.impl.UiPolygonLowering;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
+import combatant.client.render.engine.ui.material.UiPaint;
+import combatant.client.render.engine.ui.material.UiStroke;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.util.text.GuiTextCaret;
 import net.minecraft.client.resources.language.I18n;
@@ -25,6 +33,9 @@ import xaero.map.mods.gui.Waypoint;
 
 /** Edits waypoints within the map interface. */
 final class XaeroMapWaypointEditor {
+    private UiGeometryComponent<UiPrimitive, UiPaint> polygonComponent;
+    private final UiDrawContext commands = CombatantRenderSystem.ui().drawContext();
+
     private static final float PANEL_WIDTH = 372.0f;
     private static final float PANEL_HEIGHT = 194.0f;
     private static final float PANEL_TIP = 12.0f;
@@ -135,7 +146,7 @@ final class XaeroMapWaypointEditor {
         updateMotion(mouseX, mouseY, dt);
         updateCursor(mouseX, mouseY);
 
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         UiPrimitive panel = panelShape();
         int panelBase = SettingsGuiPalette.mix(
                 palette.panelBgRight(), palette.controlSurfaceHover(), 0.045f);
@@ -152,7 +163,7 @@ final class XaeroMapWaypointEditor {
                         panelTint,
                         eased,
                         1.0f * eased,
-                        Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE));
+                        LiquidGlassPreset.HUD_SURFACE_LARGE));
 
         drawAnchorMarker(renderer, areaX, areaY, areaWidth, areaHeight, eased);
         drawHeader(renderer, palette, eased);
@@ -181,21 +192,21 @@ final class XaeroMapWaypointEditor {
         }
     }
 
-    private static void drawLiquidGlassPrimitive(Renderer2D renderer,
+    private static void drawLiquidGlassPrimitive(UiDrawContext renderer,
                                                  UiPrimitive primitive,
                                                  int tint,
                                                  float glassAlpha,
                                                  float blurAlpha,
-                                                 Renderer2D.LiquidGlassPreset preset) {
+                                                 LiquidGlassPreset preset) {
         if (renderer == null || primitive == null) return;
-        if (primitive.shaderEligible()) {
-            renderer.liquidGlassPrimitive(primitive, tint, glassAlpha, blurAlpha, preset);
+        if (UiPolygonLowering.supportsAnalytic(primitive)) {
+            renderer.submit(UiGlassComponent.liquidGlassPrimitive(primitive, tint, glassAlpha, blurAlpha, preset));
             return;
         }
         var bounds = primitive.bounds();
-        renderer.liquidGlassRect(
+        renderer.submit(UiGlassComponent.liquidGlassRect(
                 bounds.x(), bounds.y(), bounds.width(), bounds.height(),
-                primitive.rounding(), tint, glassAlpha, blurAlpha, preset);
+                primitive.rounding(), tint, glassAlpha, blurAlpha, preset));
     }
 
     private UiPrimitive panelShape() {
@@ -253,7 +264,7 @@ final class XaeroMapWaypointEditor {
         colorCursor.step(colorIndex, dt, 160.0f, 20.0f);
     }
 
-    private void drawAnchorMarker(Renderer2D renderer,
+    private void drawAnchorMarker(UiDrawContext renderer,
                                   float areaX, float areaY, float areaWidth, float areaHeight,
                                   float reveal) {
         if (!Float.isFinite(anchorX) || !Float.isFinite(anchorY)
@@ -263,27 +274,27 @@ final class XaeroMapWaypointEditor {
             return;
         }
         int color = waypointColor();
-        renderer.circleStroke(anchorX, anchorY, 8.5f, 1.15f,
-                SettingsGuiPalette.withAlpha(color, Math.round(175.0f * reveal)));
-        renderer.circle(anchorX, anchorY, 2.2f,
-                SettingsGuiPalette.withAlpha(color, Math.round(245.0f * reveal)));
+        renderer.submit(UiRadialComponent.circleStroke(anchorX, anchorY, 8.5f, 1.15f,
+                SettingsGuiPalette.withAlpha(color, Math.round(175.0f * reveal))));
+        renderer.submit(UiRadialComponent.circle(anchorX, anchorY, 2.2f,
+                SettingsGuiPalette.withAlpha(color, Math.round(245.0f * reveal))));
     }
 
-    private void drawHeader(Renderer2D renderer, SettingsGuiPalette palette, float reveal) {
+    private void drawHeader(UiDrawContext renderer, SettingsGuiPalette palette, float reveal) {
         int text = SettingsGuiPalette.withAlpha(palette.panelText(), Math.round(255.0f * reveal));
         int color = waypointColor();
         String title = edited == null
                 ? tr("gui.combatant.map.waypoint.create_title", "Create waypoint")
                 : tr("gui.combatant.map.waypoint.edit_title", "Edit waypoint");
 
-        renderer.svg("map-pin", contentLeft, y + 15.5f, 17.0f, 17.0f,
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("map-pin", contentLeft, y + 15.5f, 17.0f, 17.0f,
                 SvgRenderOptions.overrideColor(
-                        SettingsGuiPalette.withAlpha(color, Math.round(240.0f * reveal))));
+                        SettingsGuiPalette.withAlpha(color, Math.round(240.0f * reveal)))));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_BOLD.renderer(), title,
                 contentLeft + 23.5f, y + 16.0f, 16.0f, text, false);
     }
 
-    private void drawFields(Renderer2D renderer,
+    private void drawFields(UiDrawContext renderer,
                             float mouseX, float mouseY,
                             SettingsGuiPalette palette,
                             float reveal) {
@@ -314,22 +325,22 @@ final class XaeroMapWaypointEditor {
         }
     }
 
-    private void drawField(Renderer2D renderer,
+    private void drawField(UiDrawContext renderer,
                            float fx, float fy, float fw, float fh,
                            boolean focused, boolean hovered,
                            SettingsGuiPalette palette, float reveal) {
         float state = focused ? 1.0f : hovered ? 0.48f : 0.0f;
         int fill = SettingsGuiPalette.withAlpha(
                 palette.controlSurfaceHover(), Math.round((12.0f + state * 12.0f) * reveal));
-        renderer.quad(fx, fy, fw, fh, fill);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(fx, fy, fw, fh, fill));
 
         int line = focused
                 ? SettingsGuiPalette.withAlpha(waypointColor(), Math.round(190.0f * reveal))
                 : SettingsGuiPalette.withAlpha(palette.panelText(), Math.round((24.0f + state * 25.0f) * reveal));
-        renderer.roundedRect(fx, fy + fh - 1.25f, fw, 1.25f, 0.625f, line);
+        renderer.submit(UiBoxComponent.roundedRect(fx, fy + fh - 1.25f, fw, 1.25f, 0.625f, line));
     }
 
-    private void drawCaret(Renderer2D renderer, String value,
+    private void drawCaret(UiDrawContext renderer, String value,
                            float tx, float ty, float fontSize,
                            SettingsGuiPalette palette, float reveal) {
         float caretX = tx + LayoutRender2D.textWidth(
@@ -340,7 +351,7 @@ final class XaeroMapWaypointEditor {
         GuiTextCaret.draw(caretX, ty, BuiltinFontCatalog.ONEST_MEDIUM.renderer(), fontSize, caret);
     }
 
-    private void drawColors(Renderer2D renderer, SettingsGuiPalette palette, float reveal) {
+    private void drawColors(UiDrawContext renderer, SettingsGuiPalette palette, float reveal) {
         int muted = SettingsGuiPalette.withAlpha(palette.panelMuted(), Math.round(215.0f * reveal));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), tr("gui.combatant.map.waypoint.color", "Color"),
                 contentLeft, y + 108.0f, 11.0f, muted, false);
@@ -348,8 +359,8 @@ final class XaeroMapWaypointEditor {
         for (int i = 0; i < 16; i++) {
             float cx = colorStartX + i * COLOR_STEP + COLOR_RADIUS;
             int color = xaero.hud.minimap.waypoint.WaypointColor.fromIndex(i).getHex() | 0xFF000000;
-            renderer.circle(cx, colorY + COLOR_RADIUS, COLOR_RADIUS,
-                    SettingsGuiPalette.withAlpha(color, Math.round(235.0f * reveal)));
+            renderer.submit(UiRadialComponent.circle(cx, colorY + COLOR_RADIUS, COLOR_RADIUS,
+                    SettingsGuiPalette.withAlpha(color, Math.round(235.0f * reveal))));
         }
 
         float selectedCenterX = colorStartX
@@ -357,11 +368,11 @@ final class XaeroMapWaypointEditor {
                 + COLOR_RADIUS;
         float selectedCenterY = colorY + COLOR_RADIUS;
         int selected = SettingsGuiPalette.withAlpha(waypointColor(), Math.round(220.0f * reveal));
-        renderer.circleStroke(selectedCenterX, selectedCenterY, COLOR_RADIUS + 3.8f,
-                1.4f, selected);
+        renderer.submit(UiRadialComponent.circleStroke(selectedCenterX, selectedCenterY, COLOR_RADIUS + 3.8f,
+                1.4f, selected));
     }
 
-    private void drawActions(Renderer2D renderer,
+    private void drawActions(UiDrawContext renderer,
                              float mouseX, float mouseY,
                              SettingsGuiPalette palette,
                              float reveal) {
@@ -397,7 +408,9 @@ final class XaeroMapWaypointEditor {
                 Math.round((150.0f + saveState * 42.0f - press * 12.0f) * reveal));
         // Keep the composer optically singular: this is a shaped accent action inside the glass,
         // not another refractive surface stacked on top of it.
-        renderer.primitive(saveShape, UiPaint.solid(saveFill));
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(saveShape, UiPaint.solid(saveFill))
+                .style(UiStroke.NONE, true));
 
         String primary = edited == null
                 ? tr("gui.combatant.map.common.create", "Create")
@@ -410,7 +423,6 @@ final class XaeroMapWaypointEditor {
                 by + (h - 13.5f) * 0.5f - 0.5f,
                 13.5f, primaryText, false);
     }
-
 
     void setAnchor(float anchorX, float anchorY) {
         this.anchorX = anchorX;

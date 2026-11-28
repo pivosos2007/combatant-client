@@ -7,13 +7,18 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
-
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 
 final class UiBoxRenderer {
     public void render(UiNode node, UiStyle style, UiBounds logicalBounds, UiRenderContext context) {
@@ -48,11 +53,11 @@ final class UiBoxRenderer {
                         float maxRadius = (float) Math.hypot(edgeX, edgeY) + context.renderLength(8f);
                         float rippleRadius = maxRadius * (.2f + .8f * eased);
                         int tint = UiReactiveVisual.color(node, "rippleColor", 0xFFFFFFFF);
-                        context.renderer().rippleMasked(bounds.x(), bounds.y(), bounds.width(), bounds.height(),
+                        context.commands().submit(UiGlowComponent.rippleMasked(bounds.x(), bounds.y(), bounds.width(), bounds.height(),
                                 context.renderLength(node.props().number("rippleCornerRadius", style.radius())),
                                 Math.max(.8f, context.renderLength(.8f)), rippleRadius,
                                 bounds.x() + px, bounds.y() + py,
-                                UiColor.multiplyAlpha(tint, .13f * visible * lifecycleAlpha));
+                                UiColor.multiplyAlpha(tint, .13f * visible * lifecycleAlpha)));
                     }
                 }
             }
@@ -67,7 +72,7 @@ final class UiBoxRenderer {
             // Default callers without shadowColorReactive render exactly as before.
             int shadow = UiReactiveVisual.color(node, "shadowColor", style.shadowColor());
             if ((shadow >>> 24) != 0) {
-                context.renderer().roundedRectSoftShadow(
+                context.commands().submit(UiGlowComponent.roundedRectSoftShadow(
                         bounds.x(),
                         bounds.y(),
                         bounds.width(),
@@ -76,13 +81,13 @@ final class UiBoxRenderer {
                         context.renderLength(style.shadowBlur()),
                         style.shadowInnerAlpha() * lifecycleAlpha,
                         UiColor.multiplyAlpha(shadow, lifecycleAlpha)
-                );
+                ));
             }
         }
 
         // Glass already prepares its own source/blur; do not issue a second blur pass.
         if (style.blur() && !style.liquidGlass()) {
-            context.renderer().blurRect(
+            context.commands().submit(UiBlurComponent.blurRect(
                     bounds.x(),
                     bounds.y(),
                     bounds.width(),
@@ -92,14 +97,14 @@ final class UiBoxRenderer {
                     style.blurBrightness(),
                     blurAlpha,
                     0xFFFFFF
-            );
+            ));
         }
 
         if (style.liquidGlass()) {
-            UiBackdropRuntime.drawLiquidGlass(context.renderer(), node,
+            UiBackdropRuntime.drawLiquidGlass(context.commands(), node,
                     UiRect.of(bounds.x(), bounds.y(), bounds.width(), bounds.height()),
                     node.props(), () ->
-                    context.renderer().liquidGlassRect(
+                    context.commands().submit(UiGlassComponent.liquidGlassRect(
                             bounds.x(),
                             bounds.y(),
                             bounds.width(),
@@ -108,34 +113,34 @@ final class UiBoxRenderer {
                             0xFFFFFFFF,
                             lifecycleAlpha,
                             blurAlpha,
-                            Renderer2D.LiquidGlassPreset.BALANCED
-                    ));
+                            LiquidGlassPreset.BALANCED
+                    )));
         }
 
         if (style.backgroundColor() != null) {
             int background = UiColor.multiplyAlpha(style.backgroundColor(), lifecycleAlpha);
             if (radius > 0.0f) {
-                context.renderer().roundedRect(
+                context.commands().submit(UiBoxComponent.roundedRect(
                         bounds.x(),
                         bounds.y(),
                         bounds.width(),
                         bounds.height(),
                         radius,
                         background
-                );
+                ));
             } else {
-                context.renderer().quad(
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                         bounds.x(),
                         bounds.y(),
                         bounds.width(),
                         bounds.height(),
                         background
-                );
+                ));
             }
         }
 
         if (style.strokeColor() != null && style.strokeWidth() > 0.0f) {
-            context.renderer().roundedRectStroke(
+            context.commands().submit(UiBoxComponent.roundedRectStroke(
                     bounds.x(),
                     bounds.y(),
                     bounds.width(),
@@ -143,7 +148,7 @@ final class UiBoxRenderer {
                     radius,
                     context.renderLength(style.strokeWidth()),
                     UiColor.multiplyAlpha(style.strokeColor(), lifecycleAlpha)
-            );
+            ));
         }
     }
 }

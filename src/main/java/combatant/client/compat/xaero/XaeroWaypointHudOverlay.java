@@ -9,18 +9,22 @@ package combatant.client.compat.xaero;
 
 import combatant.client.config.subsystem.MapUiConfig;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.marker.WorldMarkerHudRenderer;
 import combatant.client.render.helpers.ScreenProjection;
+import combatant.client.render.marker.WorldMarkerHudRenderer;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.text.LegacyTextUtil;
 import combatant.client.util.text.TextRenderUtil;
-import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import xaero.common.HudMod;
 import xaero.common.minimap.waypoints.Waypoint;
@@ -28,16 +32,11 @@ import xaero.hud.minimap.BuiltInHudModules;
 import xaero.hud.minimap.common.config.option.MinimapProfiledConfigOptions;
 import xaero.hud.minimap.config.util.MinimapConfigClientUtils;
 import xaero.hud.minimap.module.MinimapSession;
-import xaero.hud.minimap.world.MinimapWorld;
 import xaero.hud.minimap.waypoint.WaypointPurpose;
+import xaero.hud.minimap.world.MinimapWorld;
 import xaero.lib.client.config.ClientConfigManager;
 import xaero.lib.common.config.option.ConfigOption;
 import xaero.lib.common.config.option.IndexedConfigOption;
-
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
 
 public enum XaeroWaypointHudOverlay {
     ;
@@ -100,7 +99,7 @@ public enum XaeroWaypointHudOverlay {
         return effectiveBoolean(config, MinimapProfiledConfigOptions.WAYPOINTS_IN_WORLD);
     }
 
-    public static void renderBackground(Renderer2D renderer, TextRenderer fallback, float tickDelta) {
+    public static void renderBackground(UiDrawContext renderer, TextRenderer fallback, float tickDelta) {
         if (renderer == null || fallback == null || !ownsXaeroWorldWaypoints()) {
             frameEntries = List.of();
             return;

@@ -17,16 +17,17 @@ import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.impl.UiComputeBlurBackend;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
+import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.vertex.CombatantVertexFormats;
+import java.util.EnumSet;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
-
-import java.util.EnumSet;
 
 /**
  * Owns UI render targets, captured glass state and the frame-local Kawase cache.
@@ -38,14 +39,14 @@ public final class UiBlurResources {
     private static final FrameBlurCacheEntry CAPTURED_WORLD_FRAME_CACHE = new FrameBlurCacheEntry();
     private static final FrameBlurCacheEntry UI_UNDERLAY_FRAME_CACHE = new FrameBlurCacheEntry();
     private static final UiComputeBlurBackend COMPUTE_BLUR = new UiComputeBlurBackend();
-    private static final EnumSet<Renderer2D.Deferred2DLayer> UI_UNDERLAY_REQUESTED =
-            EnumSet.noneOf(Renderer2D.Deferred2DLayer.class);
+    private static final EnumSet<UiLayer> UI_UNDERLAY_REQUESTED =
+            EnumSet.noneOf(UiLayer.class);
 
     private static TextureTarget effects;
     private static TextureTarget glassSource;
     private static TextureTarget uiUnderlay;
     private static TextureTarget glassOverlay;
-    private static Renderer2D.Deferred2DLayer activeUiUnderlayLayer;
+    private static UiLayer activeUiUnderlayLayer;
     private static long activeUiUnderlayFrame = Long.MIN_VALUE;
     private static MeshBuilder compositeMesh;
     private static int compositeWidth = -1;
@@ -87,14 +88,14 @@ public final class UiBlurResources {
         UI_UNDERLAY_FRAME_CACHE.clear();
     }
 
-    public static void requestUiUnderlay(Renderer2D.Deferred2DLayer layer) {
+    public static void requestUiUnderlay(UiLayer layer) {
         if (layer != null) UI_UNDERLAY_REQUESTED.add(layer);
     }
 
-    public static boolean isUiUnderlayRequested(Renderer2D.Deferred2DLayer layer) {
+    public static boolean isUiUnderlayRequested(UiLayer layer) {
         if (layer == null) return false;
         if (!isHudLayer(layer)) return UI_UNDERLAY_REQUESTED.contains(layer);
-        for (Renderer2D.Deferred2DLayer requested : UI_UNDERLAY_REQUESTED) {
+        for (UiLayer requested : UI_UNDERLAY_REQUESTED) {
             if (isHudLayer(requested)) return true;
         }
         return false;
@@ -102,13 +103,13 @@ public final class UiBlurResources {
 
     public static @Nullable TextureTarget beginUiUnderlayLayer(
             Minecraft minecraft,
-            Renderer2D.Deferred2DLayer layer) {
+            UiLayer layer) {
         if (minecraft == null || !isUiUnderlayRequested(layer)) return null;
         TextureTarget target = ensureUiUnderlay(minecraft);
         if (target == null || target.getColorTexture() == null) return null;
 
         long frame = currentFrameId();
-        Renderer2D.Deferred2DLayer domain = underlayDomain(layer);
+        UiLayer domain = underlayDomain(layer);
         if (activeUiUnderlayFrame != frame || activeUiUnderlayLayer != domain) {
             RenderSystem.getDevice().createCommandEncoder().clearColorTexture(
                     target.getColorTexture(), new org.joml.Vector4f(0.0f, 0.0f, 0.0f, 0.0f));
@@ -120,7 +121,7 @@ public final class UiBlurResources {
 
     public static @Nullable TextureTarget uiUnderlayTarget(
             Minecraft minecraft,
-            Renderer2D.Deferred2DLayer layer) {
+            UiLayer layer) {
         return beginUiUnderlayLayer(minecraft, layer);
     }
 
@@ -137,20 +138,20 @@ public final class UiBlurResources {
         if (width <= 0 || height <= 0) return null;
         uiUnderlay = CombatantRenderSystem.resources().frameTransient(
                 TransientTargetDescriptor.frame(
-                        "combatant-ui-underlay", width, height, false, "Renderer2D.uiUnderlay"
+                        "combatant-ui-underlay", width, height, false, "UI.uiUnderlay"
                 )
         );
         return uiUnderlay;
     }
 
-    private static boolean isHudLayer(Renderer2D.Deferred2DLayer layer) {
+    private static boolean isHudLayer(UiLayer layer) {
         return layer != null
-                && layer.ordinal() >= Renderer2D.Deferred2DLayer.HUD_FIRST.ordinal()
-                && layer.ordinal() <= Renderer2D.Deferred2DLayer.HUD_LAST.ordinal();
+                && layer.ordinal() >= UiLayer.HUD_FIRST.ordinal()
+                && layer.ordinal() <= UiLayer.HUD_LAST.ordinal();
     }
 
-    private static Renderer2D.Deferred2DLayer underlayDomain(Renderer2D.Deferred2DLayer layer) {
-        return isHudLayer(layer) ? Renderer2D.Deferred2DLayer.HUD_FIRST : layer;
+    private static UiLayer underlayDomain(UiLayer layer) {
+        return isHudLayer(layer) ? UiLayer.HUD_FIRST : layer;
     }
 
     public static TextureTarget ensureEffects(Minecraft minecraft) {
@@ -160,7 +161,7 @@ public final class UiBlurResources {
         if (width <= 0 || height <= 0) return null;
         effects = CombatantRenderSystem.resources().frameTransient(
                 TransientTargetDescriptor.frame(
-                        "combatant-ui-effects", width, height, false, "Renderer2D.effects"
+                        "combatant-ui-effects", width, height, false, "UI.effects"
                 )
         );
         return effects;
@@ -173,7 +174,7 @@ public final class UiBlurResources {
         if (width <= 0 || height <= 0) return null;
         glassSource = CombatantRenderSystem.resources().frameTransient(
                 TransientTargetDescriptor.frame(
-                        "combatant-ui-glass-source", width, height, false, "Renderer2D.glassSource"
+                        "combatant-ui-glass-source", width, height, false, "UI.glassSource"
                 )
         );
         return glassSource;
@@ -191,7 +192,7 @@ public final class UiBlurResources {
         if (width <= 0 || height <= 0) return null;
         glassOverlay = CombatantRenderSystem.resources().frameTransient(
                 TransientTargetDescriptor.frame(
-                        "combatant-ui-glass-overlay", width, height, false, "Renderer2D.glassOverlay"
+                        "combatant-ui-glass-overlay", width, height, false, "UI.glassOverlay"
                 )
         );
         return glassOverlay;
@@ -368,7 +369,6 @@ public final class UiBlurResources {
         return compositeMesh;
     }
 
-
     static MeshBuilder ensureBlurRegionMesh(int targetWidth, int targetHeight, UiBlurRegion region) {
         if (targetWidth <= 0 || targetHeight <= 0 || region == null) return null;
         UiBlurRegion clipped = region.scaleTo(targetWidth, targetHeight, targetWidth, targetHeight);
@@ -445,7 +445,7 @@ public final class UiBlurResources {
             float screenWidth,
             float screenHeight,
             float uiScale,
-            Renderer2D.BlurQuality blurQuality,
+            UiBlurQuality blurQuality,
             float offsetPx,
             @Nullable UiBlurRegion requestedRegion) {
         // The underlay can receive more ordinary UI draws between two glass effects in the
@@ -479,7 +479,7 @@ public final class UiBlurResources {
             float screenWidth,
             float screenHeight,
             float uiScale,
-            Renderer2D.BlurQuality blurQuality,
+            UiBlurQuality blurQuality,
             float offsetPx,
             @Nullable UiBlurRegion region) {
         if (isUiUnderlaySource(sourceView) || isCurrentTargetSnapshotSource(sourceView)) return;
@@ -526,7 +526,7 @@ public final class UiBlurResources {
     private static TextureTarget ensureKawaseTarget(Minecraft minecraft,
                                                     String sourceDomain,
                                                     int level) {
-        if (minecraft == null || level < 0 || level >= Renderer2D.BlurQuality.ULTRA.iterations) return null;
+        if (minecraft == null || level < 0 || level >= UiBlurQuality.ULTRA.iterations) return null;
         int divisor = 1 << (level + 1);
         int width = Math.max(1, minecraft.getWindow().getWidth() / divisor);
         int height = Math.max(1, minecraft.getWindow().getHeight() / divisor);
@@ -627,7 +627,6 @@ public final class UiBlurResources {
         CAPTURED_WORLD_FRAME_CACHE.clear();
         UI_UNDERLAY_FRAME_CACHE.clear();
     }
-
 
     private static @Nullable UiRect union(@Nullable UiRect a, @Nullable UiRect b) {
         if (a == null) return b;

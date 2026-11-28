@@ -13,7 +13,8 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import combatant.client.render.engine.Texture;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiTexturedQuadComponent;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
@@ -56,14 +57,14 @@ public enum SvgMsdfRegistry {
         return entry != null && entry.isReady();
     }
 
-    public static boolean draw(Renderer2D renderer,
+    public static boolean draw(UiDrawContext context,
                                Identifier svgId,
                                double x,
                                double y,
                                double width,
                                double height,
                                SvgRenderOptions options) {
-        if (renderer == null || svgId == null || options == null) return false;
+        if (context == null || svgId == null || options == null) return false;
         if (options.colorMode() != SvgColorMode.OVERRIDE && options.colorMode() != SvgColorMode.GRADIENT_LINEAR) return false;
 
         Entry entry = get(svgId);
@@ -71,7 +72,7 @@ public enum SvgMsdfRegistry {
 
         if (options.colorMode() == SvgColorMode.GRADIENT_LINEAR) {
             int[] colors = gradientColors(width, height, options);
-            renderer.msdfTextureQuad(
+            context.submit(UiTexturedQuadComponent.msdf(
                     entry.texture.getTextureView(),
                     entry.texture.getSampler(),
                     x,
@@ -85,9 +86,9 @@ public enum SvgMsdfRegistry {
                     entry.pxRange,
                     entry.width,
                     entry.height
-            );
+            ));
         } else {
-            renderer.msdfTextureQuad(
+            context.submit(UiTexturedQuadComponent.msdf(
                     entry.texture.getTextureView(),
                     entry.texture.getSampler(),
                     x,
@@ -98,7 +99,7 @@ public enum SvgMsdfRegistry {
                     entry.pxRange,
                     entry.width,
                     entry.height
-            );
+            ));
         }
         return true;
     }

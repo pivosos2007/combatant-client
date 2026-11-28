@@ -11,11 +11,9 @@
  */
 package combatant.client.render.engine.asset.gltf.io;
 
-import net.minecraft.resources.Identifier;
 import combatant.client.render.engine.asset.model.data.ModelAsset;
-import combatant.client.render.engine.asset.gltf.io.JgltfAssetLoader;
-
 import java.io.IOException;
+import net.minecraft.resources.Identifier;
 
 /** Side-neutral entry point for synchronous glTF/GLB decoding. */
 public final class GltfLoader {

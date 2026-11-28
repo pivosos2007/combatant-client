@@ -7,12 +7,44 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.features.module.modules.misc.NameProtect;
-
-import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.config.SettingDef;
+import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
+import combatant.client.features.gui.hud.HudElementRegister;
+import combatant.client.features.gui.hud.HudGlobalConfig;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.hud.HudTextEffects;
+import combatant.client.features.gui.hud.draggable.DraggableHudElement;
+import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
+import combatant.client.features.module.HudPhase;
 import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.misc.NameProtect;
+import combatant.client.features.module.modules.visuals.NoRender;
+import combatant.client.input.CombatantInput;
+import combatant.client.input.InputScope;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.math.HudScale;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.FontInfo;
+import combatant.client.render.engine.text.TextGlyphFallback;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.VanillaTextRenderer;
+import combatant.client.util.logging.ServerDumpUtil;
 import combatant.client.util.screen.ClientScreen;
+import combatant.client.util.text.LegacyTextUtil;
+import combatant.client.util.text.TextRenderUtil;
+import combatant.client.util.text.TextRenderUtil.Part;
+import java.util.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -23,34 +55,6 @@ import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.PlayerScoreEntry;
 import net.minecraft.world.scores.PlayerTeam;
-import combatant.client.config.SettingDef;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.HudGlobalConfig;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.hud.HudTextEffects;
-import combatant.client.features.gui.hud.draggable.DraggableHudElement;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.module.HudPhase;
-import combatant.client.features.module.modules.visuals.NoRender;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.svg.SvgRenderOptions;
-import combatant.client.render.engine.text.FontInfo;
-import combatant.client.render.engine.text.TextGlyphFallback;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.engine.text.VanillaTextRenderer;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
-import combatant.client.util.logging.ServerDumpUtil;
-import combatant.client.util.text.LegacyTextUtil;
-import combatant.client.util.text.TextRenderUtil;
-import combatant.client.util.text.TextRenderUtil.Part;
-
-import java.util.*;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -382,7 +386,7 @@ public final class Scoreboard extends DraggableHudElement {
         return widest;
     }
 
-    private static void renderStyledText(Renderer2D shapeRenderer,
+    private static void renderStyledText(UiDrawContext shapeRenderer,
                                          TextRenderer fallback,
                                          float scale,
                                          float x,
@@ -409,7 +413,7 @@ public final class Scoreboard extends DraggableHudElement {
         }
     }
 
-    private static void renderStyledLinesCentered(Renderer2D shapeRenderer,
+    private static void renderStyledLinesCentered(UiDrawContext shapeRenderer,
                                                   TextRenderer fallback,
                                                   float scale,
                                                   float boxX,
@@ -517,7 +521,7 @@ public final class Scoreboard extends DraggableHudElement {
         }
     }
 
-    private static float renderTextRuns(Renderer2D shapeRenderer,
+    private static float renderTextRuns(UiDrawContext shapeRenderer,
                                         TextRenderer preferred,
                                         float scale,
                                         float x,
@@ -548,8 +552,8 @@ public final class Scoreboard extends DraggableHudElement {
                 current = null;
                 String svgName = TextGlyphFallback.vanillaSvgName(cp);
                 if (shapeRenderer != null && svgName != null) {
-                    shapeRenderer.svg(svgName, cursorX, svgY, svgSize, svgSize,
-                            SvgRenderOptions.fromFile().withAlpha(((color >>> 24) & 0xFF) / 255.0f));
+                    CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(svgName, cursorX, svgY, svgSize, svgSize,
+                            SvgRenderOptions.fromFile().withAlpha(((color >>> 24) & 0xFF) / 255.0f)));
                 }
                 cursorX += svgSize;
                 runX = cursorX;
@@ -613,7 +617,7 @@ public final class Scoreboard extends DraggableHudElement {
         return x + width;
     }
 
-    private static void renderDecorations(Renderer2D renderer,
+    private static void renderDecorations(UiDrawContext renderer,
                                           float x,
                                           float y,
                                           float w,
@@ -624,10 +628,10 @@ public final class Scoreboard extends DraggableHudElement {
         int color = part.color();
         float h = Math.max(0.65f, lineHeight * 0.055f);
         if (part.underline()) {
-            renderer.quad(x, y + lineHeight * 0.88f, w, h, color);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y + lineHeight * 0.88f, w, h, color));
         }
         if (part.strikethrough()) {
-            renderer.quad(x, y + lineHeight * 0.54f, w, h, color);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y + lineHeight * 0.54f, w, h, color));
         }
     }
 
@@ -734,7 +738,7 @@ public final class Scoreboard extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -842,8 +846,8 @@ public final class Scoreboard extends DraggableHudElement {
         float bodyHeight = padY + rowsH + footerSectionGap + footersH + padY;
         height = headerHeight + bodyHeight;
         float drawY = y + (1.0f - visibility) * 5.0f * baseScale;
-        double previousRendererAlpha = renderer.getAlpha();
-        renderer.setAlpha(previousRendererAlpha * visibility);
+        double previousRendererAlpha = renderer.colorOpacity();
+        renderer.colorOpacity(previousRendererAlpha * visibility);
         if (customFont) {
             titleRenderer.setAlpha(visibility);
             if (bodyRenderer != titleRenderer) bodyRenderer.setAlpha(visibility);
@@ -923,7 +927,7 @@ public final class Scoreboard extends DraggableHudElement {
             titleRenderer.setAlpha(1.0);
             if (bodyRenderer != titleRenderer) bodyRenderer.setAlpha(1.0);
         }
-        renderer.setAlpha(previousRendererAlpha);
+        renderer.colorOpacity(previousRendererAlpha);
     }
 
     @Override
@@ -1038,7 +1042,7 @@ public final class Scoreboard extends DraggableHudElement {
         float quality = hud.getBlurRadius();
         float brightness = 1.0f;
         float alpha = blurAlpha.get() / 255f * AnimationUtility.clamp01(visibility);
-        Renderer2D.COLOR.blurRect(x, y, w, h, radius, quality, brightness, alpha, 0xFFFFFF);
+        CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurRect(x, y, w, h, radius, quality, brightness, alpha, 0xFFFFFF));
     }
 
     private void updatePalette() {
@@ -1078,7 +1082,7 @@ public final class Scoreboard extends DraggableHudElement {
         uiFooterColor = footerColor.getArgb();
     }
 
-    private void drawBackground(Renderer2D renderer,
+    private void drawBackground(UiDrawContext renderer,
                                 float x,
                                 float y,
                                 float width,
@@ -1089,13 +1093,13 @@ public final class Scoreboard extends DraggableHudElement {
                 radius, uiBgPrimary, uiBgSecondary)) {
             // Existing stroke remains a separate pass.
         } else if (isGradientPanelStyle()) {
-            renderer.roundedRectGradient(x, y, width, height, radius, BASE_SOFTNESS,
-                    uiBgPrimary, uiBgSecondary, 90.0f);
+            renderer.submit(UiBoxComponent.roundedRectGradient(x, y, width, height, radius, BASE_SOFTNESS,
+                    uiBgPrimary, uiBgSecondary, 90.0f));
         } else if (isThemeMode()) {
             HudRenderUtil.drawHudBackground(renderer, x, y, width, height, radius, BASE_SOFTNESS, uiBgPrimary, false);
         } else {
-            renderer.roundedRectGradientQuad(x, y, width, height, radius, BASE_SOFTNESS,
-                    uiBgPrimary, uiBgSecondary, uiBgPrimary, uiBgSecondary);
+            renderer.submit(UiBoxComponent.roundedRectGradientQuad(x, y, width, height, radius, BASE_SOFTNESS,
+                    uiBgPrimary, uiBgSecondary, uiBgPrimary, uiBgSecondary));
         }
 
         HudMaterialChoice.drawDefaultClimate(renderer, surfaceMaterial.get(),
@@ -1111,13 +1115,13 @@ public final class Scoreboard extends DraggableHudElement {
         }
     }
 
-    private void drawHeader(Renderer2D renderer,
+    private void drawHeader(UiDrawContext renderer,
                             float x,
                             float y,
                             float width,
                             float headerHeight,
                             float radius) {
-        renderer.roundedRectSoftShadow(
+        renderer.submit(UiGlowComponent.roundedRectSoftShadow(
                 x + 1.0f,
                 y + 1.0f,
                 Math.max(0.0f, width - 2.0f),
@@ -1126,15 +1130,15 @@ public final class Scoreboard extends DraggableHudElement {
                 4.0f,
                 0.16f,
                 HudRenderUtil.scaleAlpha(0xFF000000, 0.26f)
-        );
+        ));
         if (isGradientPanelStyle()) {
-            renderer.roundedRectGradient(x, y, width, headerHeight, radius, BASE_SOFTNESS,
-                    uiHeaderBg, uiBgSecondary, 0.0f);
+            renderer.submit(UiBoxComponent.roundedRectGradient(x, y, width, headerHeight, radius, BASE_SOFTNESS,
+                    uiHeaderBg, uiBgSecondary, 0.0f));
         } else {
-            renderer.roundedRectGradient(x, y, width, headerHeight, radius, BASE_SOFTNESS,
+            renderer.submit(UiBoxComponent.roundedRectGradient(x, y, width, headerHeight, radius, BASE_SOFTNESS,
                     HudRenderUtil.mixColor(uiHeaderBg, 0xFFFFFFFF, 0.08f),
                     HudRenderUtil.mixColor(uiHeaderBg, uiBgPrimary, 0.34f),
-                    90.0f);
+                    90.0f));
         }
     }
 

@@ -7,26 +7,26 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.module;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.clickgui.sound.GuiSound;
-import combatant.client.features.gui.clickgui.settings.SettingErrorView;
-import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
-import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.other.StatusRender;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.features.gui.clickgui.layout.screen.settings.render.SettingsCardTransition;
+import combatant.client.features.gui.clickgui.settings.SettingErrorView;
+import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
+import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.RenderWarpStack;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
-
+import combatant.client.runtime.error.ErrorHandler;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -94,8 +94,8 @@ public final class ModuleComponent {
     }
 
     private static RenderWarpStack.Scope pushParallax(Parallax p, float x, float y, float w, float h) {
-        if (p == null || !p.active()) return Renderer2D.pushWarp(null);
-        return Renderer2D.pushPerspectiveWarp(x, y, w, h, p.yawDeg(), p.pitchDeg(), 0f, PARALLAX_DEPTH, PARALLAX_PERSPECTIVE, p.scale());
+        if (p == null || !p.active()) return RenderWarpStack.push(null);
+        return RenderWarpStack.pushPerspectiveWarp(x, y, w, h, p.yawDeg(), p.pitchDeg(), 0f, PARALLAX_DEPTH, PARALLAX_PERSPECTIVE, p.scale());
     }
 
     private static float smooth(float t) {
@@ -264,7 +264,7 @@ public final class ModuleComponent {
                     palette.moduleDividerEnd(),
                     palette.moduleDividerStart()
             );
-            Renderer2D.COLOR.radialGlowMasked(
+            CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.radialGlowMasked(
                     x,
                     y,
                     w,
@@ -275,7 +275,7 @@ public final class ModuleComponent {
                     x + w * 0.18f,
                     y + h * 0.08f,
                     LayoutRender2D.alpha(palette.moduleCardTopStrong(), 0.12f + 0.10f * hoverAnim)
-            );
+            ));
 
             if (failed) {
                 SettingErrorView.warning(x+w-36f,y+12f,20f,1f);

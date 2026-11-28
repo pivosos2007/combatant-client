@@ -7,12 +7,12 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D.Deferred2DLayer;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 
-public record DeferredActionSubmit(Deferred2DLayer layer, ViewportContext viewport,
+public record DeferredActionSubmit(UiLayer layer, ViewportContext viewport,
                                    UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot,
                                    Runnable action) implements Deferred2DSubmit {
     @Override

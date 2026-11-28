@@ -14,28 +14,26 @@
 package combatant.client.render.engine.text;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-
+import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.text.backend.TextPlacementMode;
-import org.lwjgl.system.MemoryUtil;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.pipeline.UiRenderPipelines;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.helpers.ScissorFunction;
-
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import org.lwjgl.system.MemoryUtil;
 
 public class CustomTextRenderer implements TextRenderer {
     public static final RenderColor SHADOW_COLOR = new RenderColor(60, 60, 60, 180);
     public final FontFace fontFace;
-    private final MeshBuilder mesh = new MeshBuilder(UiRenderPipelines.UI_TEXT);
-    private final MeshBuilder outlineMesh = new MeshBuilder(UiRenderPipelines.UI_TEXT_OUTLINE_FAST);
+    private final MeshBuilder mesh = new MeshBuilder(UiTextPipelines.UI_TEXT);
+    private final MeshBuilder outlineMesh = new MeshBuilder(UiTextPipelines.UI_TEXT_OUTLINE_FAST);
     private boolean outlineStarted;
-    private final MeshBuilder liquidGlassMesh = new MeshBuilder(UiRenderPipelines.UI_TEXT_MSDF_GLASS_FAST);
+    private final MeshBuilder liquidGlassMesh = new MeshBuilder(UiTextPipelines.UI_TEXT_MSDF_GLASS_FAST);
     private GlyphFont[] fonts;
     private GlyphFont font;
     /** Source selected by scale/preference before per-run glyph coverage. */
@@ -520,7 +518,7 @@ public class CustomTextRenderer implements TextRenderer {
                     "Combatant UI Liquid Glass Text",
                     glassFont,
                     liquidGlassMesh,
-                    pipelineOverride != null ? pipelineOverride : UiRenderPipelines.UI_TEXT_MSDF_GLASS_FAST,
+                    pipelineOverride != null ? pipelineOverride : UiTextPipelines.UI_TEXT_MSDF_GLASS_FAST,
                     TextPlacementMode.UI,
                     boundsX,
                     boundsY,
@@ -708,10 +706,10 @@ public class CustomTextRenderer implements TextRenderer {
                     drawnFont,
                     mesh,
                     drawnFont instanceof GlyphMaskFont
-                            ? (fastUiText ? UiRenderPipelines.UI_TEXT_MASK_FAST : UiRenderPipelines.UI_TEXT_MASK)
+                            ? (fastUiText ? UiTextPipelines.UI_TEXT_MASK_FAST : UiTextPipelines.UI_TEXT_MASK)
                             : (fastUiText
-                                ? (drawnFont.isMsdf() ? UiRenderPipelines.UI_TEXT_MSDF_FAST : UiRenderPipelines.UI_TEXT_FAST)
-                                : (drawnFont.isMsdf() ? UiRenderPipelines.UI_TEXT_MSDF : UiRenderPipelines.UI_TEXT)),
+                                ? (drawnFont.isMsdf() ? UiTextPipelines.UI_TEXT_MSDF_FAST : UiTextPipelines.UI_TEXT_FAST)
+                                : (drawnFont.isMsdf() ? UiTextPipelines.UI_TEXT_MSDF : UiTextPipelines.UI_TEXT)),
                     TextPlacementMode.UI
             );
         } else {
@@ -728,7 +726,7 @@ public class CustomTextRenderer implements TextRenderer {
         outlineMesh.end();
         if (font.isReady()) {
             TextRenderSystem.submitGlyphMesh("Combatant UI Text Outline", font, outlineMesh,
-                    UiRenderPipelines.UI_TEXT_OUTLINE_FAST, TextPlacementMode.UI);
+                    UiTextPipelines.UI_TEXT_OUTLINE_FAST, TextPlacementMode.UI);
         }
         outlineStarted = false;
     }
@@ -744,7 +742,7 @@ public class CustomTextRenderer implements TextRenderer {
         if (meshStarted) {
             return;
         }
-        // Do not flush Renderer2D here. UI text is enqueued as an ordered Renderer2D batch entry
+        // Do not flush UI renderer here. UI text is enqueued as an ordered UI renderer batch entry
         // by TextRenderSystem.submitGlyphMesh(...). Only adjacent compatible text runs may merge;
         // text order relative to shapes/items is preserved. Non-UI/world text still submits immediately.
         if (!mesh.isBuilding()) {

@@ -7,15 +7,55 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.config.SettingDef;
+import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
+import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.HudRenderSpace;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
+import combatant.client.features.module.modules.combat.PvpCooldowns;
+import combatant.client.features.relations.CategoryService;
+import combatant.client.features.relations.PlayerRelations;
+import combatant.client.mixininterface.IEntity;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.RuntimeTextLayout;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.WorldTextRenderer;
+import combatant.client.render.engine.world.WorldBillboardRenderer;
+import combatant.client.render.engine.world.WorldUiPresentationService;
 import combatant.client.render.helpers.*;
+import combatant.client.util.item.EnchantMeta;
+import combatant.client.util.item.EnchantRegistry;
 import combatant.client.util.item.EnchantUtil;
+import combatant.client.util.item.IllegalItemUtil;
+import combatant.client.util.item.RarityColorUtil;
+import combatant.client.util.item.TopEnchantUtil;
+import combatant.client.util.player.PlayerHealthResolver;
 import combatant.client.util.player.PlayerSkinResolver;
+import combatant.client.util.player.effect.StatusEffectTracker;
+import combatant.client.util.player.effect.StatusEffectView;
+import combatant.client.util.pvp.CooldownRegistry;
+import combatant.client.util.pvp.ItemCooldownSnapshot;
+import combatant.client.util.pvp.PvpTargetState;
+import combatant.client.util.pvp.opponents.OpponentCooldownManager;
+import combatant.client.util.pvp.opponents.TotemPopCounter;
+import combatant.client.util.pvp.opponents.TotemPopSnapshot;
+import combatant.client.util.text.LegacyTextUtil;
+import combatant.client.util.text.TextRenderUtil;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import java.util.*;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
@@ -23,9 +63,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.Holder;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.network.chat.Component;
@@ -46,44 +86,6 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.SettingDef;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
-import combatant.client.features.module.modules.combat.PvpCooldowns;
-import combatant.client.features.relations.CategoryService;
-import combatant.client.features.relations.PlayerRelations;
-import combatant.client.mixininterface.IEntity;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
-import combatant.client.render.engine.text.RuntimeTextLayout;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.engine.text.WorldTextRenderer;
-import combatant.client.render.engine.world.WorldBillboardRenderer;
-import combatant.client.render.engine.world.WorldUiPresentationService;
-import combatant.client.util.item.EnchantMeta;
-import combatant.client.util.item.EnchantRegistry;
-import combatant.client.util.item.IllegalItemUtil;
-import combatant.client.util.item.RarityColorUtil;
-import combatant.client.util.item.TopEnchantUtil;
-import combatant.client.util.player.PlayerHealthResolver;
-import combatant.client.util.player.effect.StatusEffectTracker;
-import combatant.client.util.player.effect.StatusEffectView;
-import combatant.client.util.pvp.CooldownRegistry;
-import combatant.client.util.pvp.ItemCooldownSnapshot;
-import combatant.client.util.pvp.PvpTargetState;
-import combatant.client.util.pvp.opponents.OpponentCooldownManager;
-import combatant.client.util.pvp.opponents.TotemPopCounter;
-import combatant.client.util.pvp.opponents.TotemPopSnapshot;
-import combatant.client.util.text.LegacyTextUtil;
-import combatant.client.util.text.TextRenderUtil;
-
-import java.util.*;
-
 
 @ModuleInfo(id = "nametags", displayName = "NameTags", aliases = {"nametag", "tags", "names"}, category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.nametags.description")
@@ -643,7 +645,7 @@ public class NameTags extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         if (presentationMode.get() == PresentationMode.THREE_D) {
@@ -809,7 +811,7 @@ public class NameTags extends Module {
     }
 
     @Override
-    public void onRenderHudEngineForeground(Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         ensureFontCache(textRenderer);
@@ -1307,14 +1309,14 @@ public class NameTags extends Module {
         return cursor;
     }
 
-    private void drawNameplateBackground(Renderer2D renderer, Player player, NameplateLayout layout) {
+    private void drawNameplateBackground(UiDrawContext renderer, Player player, NameplateLayout layout) {
         if (layout == null) return;
         int alpha = Math.round(clampAlpha(nameplateAlpha.get()) * foregroundAlpha);
         if (alpha <= 0) return;
-        renderer.roundedRect(
+        renderer.submit(UiBoxComponent.roundedRect(
                 layout.bgX(), layout.bgY(), layout.bgW(), layout.bgH(),
                 MATTE_NAMEPLATE_RADIUS, 0.0f, withAlpha(REFERENCE_BACKDROP_RGB, alpha)
-        );
+        ));
     }
 
     private float nameplateRadius(NameplateLayout layout) {
@@ -1446,14 +1448,14 @@ public class NameTags extends Module {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
-    private void drawMainHandChip(Renderer2D renderer, TextRenderer fallbackRenderer, ItemStack stack, MainHandLayout layout) {
+    private void drawMainHandChip(UiDrawContext renderer, TextRenderer fallbackRenderer, ItemStack stack, MainHandLayout layout) {
         if (renderer == null || layout == null || stack == null || stack.isEmpty()) return;
         int alpha = Math.round(clampAlpha(nameplateAlpha.get()) * foregroundAlpha);
         if (alpha <= 0) return;
-        renderer.roundedRect(layout.x(), layout.y(), layout.width(), layout.height(),
-                MAIN_HAND_RADIUS, 0.0f, withAlpha(REFERENCE_BACKDROP_RGB, alpha));
-        renderer.item(stack, layout.iconX(), layout.iconY(), layout.iconSize() / 16.0f,
-                917, Renderer2D.ITEM_OVERLAY_NONE, null);
+        renderer.submit(UiBoxComponent.roundedRect(layout.x(), layout.y(), layout.width(), layout.height(),
+                MAIN_HAND_RADIUS, 0.0f, withAlpha(REFERENCE_BACKDROP_RGB, alpha)));
+        CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(stack, layout.iconX(), layout.iconY(), layout.iconSize() / 16.0f,
+                917, UiItemComponent.ITEM_OVERLAY_NONE, null));
         TextRenderer tr = cachedNameTr != null ? cachedNameTr : fallbackRenderer;
         boolean started = beginTextRenderer(tr, layout.textScale());
         try {
@@ -1467,22 +1469,22 @@ public class NameTags extends Module {
         }
     }
 
-    private void renderNameTagForeground(Renderer2D renderer, GuiGraphicsExtractor ctx, TextRenderer textRenderer, RenderEntry entry) {
+    private void renderNameTagForeground(UiDrawContext renderer, GuiGraphicsExtractor ctx, TextRenderer textRenderer, RenderEntry entry) {
         float alpha = Math.max(0.0f, Math.min(1.0f, entry.presentationAlpha()));
         if (alpha <= 0.001f) return;
-        double previousRendererAlpha = renderer.getAlpha();
+        double previousRendererAlpha = renderer.colorOpacity();
         float previousForegroundAlpha = foregroundAlpha;
         foregroundAlpha = alpha;
-        renderer.setAlpha(previousRendererAlpha * alpha);
+        renderer.colorOpacity(previousRendererAlpha * alpha);
         try {
             renderNameTagForegroundContent(renderer, ctx, textRenderer, entry);
         } finally {
-            renderer.setAlpha(previousRendererAlpha);
+            renderer.colorOpacity(previousRendererAlpha);
             foregroundAlpha = previousForegroundAlpha;
         }
     }
 
-    private void renderNameTagForegroundContent(Renderer2D renderer, GuiGraphicsExtractor ctx, TextRenderer textRenderer, RenderEntry entry) {
+    private void renderNameTagForegroundContent(UiDrawContext renderer, GuiGraphicsExtractor ctx, TextRenderer textRenderer, RenderEntry entry) {
         Player player = entry.player();
         int centerX = entry.centerX();
         int nameY = entry.nameY();
@@ -1587,7 +1589,7 @@ public class NameTags extends Module {
         }
     }
 
-    private void drawNameplateTotemBadge(Renderer2D renderer,
+    private void drawNameplateTotemBadge(UiDrawContext renderer,
                                          TextRenderer fallbackRenderer,
                                          NameplateLayout layout,
                                          int count,
@@ -1615,7 +1617,7 @@ public class NameTags extends Module {
         float iconSize = Math.max(1.0f, layout.totemIconSize() * iconScale);
         float iconX = blockX;
         float iconY = blockY + (blockH - iconSize) * 0.5f;
-        renderer.item(totemBadgeStack(), iconX, iconY, Math.max(0.1f, iconSize / 16.0f), 911, Renderer2D.ITEM_OVERLAY_NONE, null);
+        CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(totemBadgeStack(), iconX, iconY, Math.max(0.1f, iconSize / 16.0f), 911, UiItemComponent.ITEM_OVERLAY_NONE, null));
 
         String text = "x" + count;
         TextRenderer badgeRenderer = BuiltinFontCatalog.INTER_MEDIUM.renderer(fallbackRenderer);
@@ -1633,7 +1635,7 @@ public class NameTags extends Module {
         }
     }
 
-    private void drawNameplateHead(Renderer2D renderer, GuiGraphicsExtractor ctx, Player player, NameplateLayout layout) {
+    private void drawNameplateHead(UiDrawContext renderer, GuiGraphicsExtractor ctx, Player player, NameplateLayout layout) {
         if (ctx == null || layout == null || !layout.renderHead()) return;
         if (!(player instanceof AbstractClientPlayer clientPlayer)) return;
 
@@ -1665,7 +1667,7 @@ public class NameTags extends Module {
         );
     }
 
-    private void drawNameplateDivider(Renderer2D renderer,
+    private void drawNameplateDivider(UiDrawContext renderer,
                                       float x,
                                       float y,
                                       float width,
@@ -1673,10 +1675,10 @@ public class NameTags extends Module {
                                       float globalAlpha) {
         if (renderer == null || width <= 0.0f || height <= 0.0f || globalAlpha <= 0.001f) return;
         float drawWidth = Math.max(0.5f, width);
-        renderer.quad(
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                 x + (width - drawWidth) * 0.5f, y, drawWidth, height,
                 withAlpha(REFERENCE_DIVIDER_RGB, Math.round(REFERENCE_DIVIDER_ALPHA * globalAlpha))
-        );
+        ));
     }
 
     private void ensureFontCache(TextRenderer fallback) {
@@ -1812,12 +1814,12 @@ public class NameTags extends Module {
             if (stack.isEmpty()) continue;
 
             float scale = iconSize / 16f;
-            int overlayFlags = Renderer2D.ITEM_OVERLAY_COUNT;
+            int overlayFlags = UiItemComponent.ITEM_OVERLAY_COUNT;
             if (toggles.get("Item durability bar")) {
-                overlayFlags |= Renderer2D.ITEM_OVERLAY_DURABILITY;
+                overlayFlags |= UiItemComponent.ITEM_OVERLAY_DURABILITY;
             }
-            Renderer2D.COLOR.item(stack, x, y, scale, seed++, overlayFlags, null,
-                    durabilityStartPercent.get(), 70);
+            CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(stack, x, y, scale, seed++, overlayFlags, null,
+                    durabilityStartPercent.get(), 70));
             drawOpponentItemCooldown(player, stack, x, y, scale);
         }
     }
@@ -1836,13 +1838,13 @@ public class NameTags extends Module {
 
         int top = Mth.floor(16.0F * (1.0F - progress));
         int bottom = top + Mth.ceil(16.0F * progress);
-        Renderer2D.COLOR.quad(
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                 x,
                 y + top * scale,
                 16.0f * scale,
                 (bottom - top) * scale,
                 snapshot.cooling() ? 0x80FFA500 : 0x706D9DFF
-        );
+        ));
 
         // no text inside slot
     }
@@ -2392,7 +2394,7 @@ public class NameTags extends Module {
 
             ItemStack icon = new ItemStack(item);
             float scale = ICON_SIZE / 16f;
-            Renderer2D.COLOR.item(icon, startX, y, scale, seed++, Renderer2D.ITEM_OVERLAY_NONE, null);
+            CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(icon, startX, y, scale, seed++, UiItemComponent.ITEM_OVERLAY_NONE, null));
 
             y += EFFECT_LINE_HEIGHT;
         }

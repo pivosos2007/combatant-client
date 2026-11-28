@@ -19,21 +19,20 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.util.screen.ClientScreen;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.ChatScreen;
-
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.ChatScreen;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -80,7 +79,7 @@ public final class Gauges extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer, TextRenderer fallback,
+    public void renderEngine(UiDrawContext renderer, TextRenderer fallback,
                              GuiGraphicsExtractor ctx, float tickDelta, int screenW, int screenH) {
         boolean preview = DraggableHudElementRegistry.isForceVisible()
                 || ClientScreen.current() instanceof ChatScreen;

@@ -7,17 +7,17 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 
 public final class UiItemRendererBridge {
     public void render(UiNode node, UiBounds rawBounds, UiRenderContext context) {
-        if (node == null || rawBounds == null || context == null || context.renderer() == null) return;
+        if (node == null || rawBounds == null || context == null || context.commands() == null) return;
         ItemStack stack = stack(node);
         if (stack.isEmpty()) return;
         UiBounds logicalBounds = new UiBounds(
@@ -30,59 +30,37 @@ public final class UiItemRendererBridge {
         float scale = Math.max(0.01f, Math.min(bounds.width(), bounds.height()) / 16.0f);
         boolean overlay = node.props().bool("overlay", true);
         String overlayMode = node.props().string("overlayMode", "all");
-        int flags = overlay ? overlayFlags(overlayMode) : Renderer2D.ITEM_OVERLAY_NONE;
+        int flags = overlay ? overlayFlags(overlayMode) : UiItemComponent.ITEM_OVERLAY_NONE;
         int durabilityThreshold = Math.max(0, Math.min(100, Math.round(node.props().number("durabilityThreshold", 100.0f))));
         int durabilityColorThreshold = Math.max(0, Math.min(100, Math.round(node.props().number("durabilityColorThreshold", 70.0f))));
         int seed = Math.round(node.props().number("seed", 0.0f));
-        Renderer2D renderer = context.renderer();
-        // Keep the ordinary ui.item path identical to the pre-fade implementation.
-        // Only nodes that explicitly opt into alpha (timed-list disappearing rows)
-        // temporarily compose renderer alpha; Inventory/item-count overlays never do.
-        if (!node.props().values().containsKey("alpha")) {
-            renderer.item(
-                    stack,
-                    bounds.x(),
-                    bounds.y(),
-                    scale,
-                    seed,
-                    flags,
-                    node.props().string("countText", null),
-                    durabilityThreshold,
-                    durabilityColorThreshold
-            );
-            return;
+        UiItemComponent component = UiItemComponent.at(
+                stack,
+                bounds.x(),
+                bounds.y(),
+                scale,
+                seed,
+                flags,
+                node.props().string("countText", null),
+                durabilityThreshold,
+                durabilityColorThreshold
+        );
+        if (node.props().values().containsKey("alpha")) {
+            component = component.opacity(Math.clamp(node.props().number("alpha", 1.0f), 0f, 1f));
         }
-
-        double previousAlpha = renderer.getAlpha();
-        double itemAlpha = Math.max(0.0, Math.min(1.0, node.props().number("alpha", 1.0f)));
-        renderer.setAlpha(previousAlpha * itemAlpha);
-        try {
-            renderer.item(
-                    stack,
-                    bounds.x(),
-                    bounds.y(),
-                    scale,
-                    seed,
-                    flags,
-                    node.props().string("countText", null),
-                    durabilityThreshold,
-                    durabilityColorThreshold
-            );
-        } finally {
-            renderer.setAlpha(previousAlpha);
-        }
+        context.commands().submit(component);
     }
 
     private static int overlayFlags(String mode) {
-        if (mode == null || mode.isBlank()) return Renderer2D.ITEM_OVERLAY_ALL;
+        if (mode == null || mode.isBlank()) return UiItemComponent.ITEM_OVERLAY_ALL;
         return switch (mode.trim().toLowerCase(java.util.Locale.ROOT)) {
-            case "none" -> Renderer2D.ITEM_OVERLAY_NONE;
-            case "count" -> Renderer2D.ITEM_OVERLAY_COUNT;
-            case "durability" -> Renderer2D.ITEM_OVERLAY_DURABILITY;
-            case "durability-text", "durability_text", "text" -> Renderer2D.ITEM_OVERLAY_DURABILITY_TEXT;
-            case "durability+count", "durability-count" -> Renderer2D.ITEM_OVERLAY_DURABILITY | Renderer2D.ITEM_OVERLAY_COUNT;
-            case "durability-text+count", "durability-text-count" -> Renderer2D.ITEM_OVERLAY_DURABILITY_TEXT | Renderer2D.ITEM_OVERLAY_COUNT;
-            default -> Renderer2D.ITEM_OVERLAY_ALL;
+            case "none" -> UiItemComponent.ITEM_OVERLAY_NONE;
+            case "count" -> UiItemComponent.ITEM_OVERLAY_COUNT;
+            case "durability" -> UiItemComponent.ITEM_OVERLAY_DURABILITY;
+            case "durability-text", "durability_text", "text" -> UiItemComponent.ITEM_OVERLAY_DURABILITY_TEXT;
+            case "durability+count", "durability-count" -> UiItemComponent.ITEM_OVERLAY_DURABILITY | UiItemComponent.ITEM_OVERLAY_COUNT;
+            case "durability-text+count", "durability-text-count" -> UiItemComponent.ITEM_OVERLAY_DURABILITY_TEXT | UiItemComponent.ITEM_OVERLAY_COUNT;
+            default -> UiItemComponent.ITEM_OVERLAY_ALL;
         };
     }
 

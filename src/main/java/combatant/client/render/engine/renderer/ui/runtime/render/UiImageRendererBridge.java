@@ -7,12 +7,11 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
-import combatant.client.render.engine.renderer.Renderer2D;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
-import net.minecraft.client.Minecraft;
-import net.minecraft.resources.Identifier;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.renderer.ui.primitive.UiRoundedTextureComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetKind;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRef;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
@@ -23,6 +22,8 @@ import combatant.client.render.engine.svg.SvgRegistry;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.helpers.GuiSpriteBatch;
 import combatant.client.render.helpers.PlayerHeadRenderer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
 
 public final class UiImageRendererBridge {
     private static Identifier identifier(String raw) {
@@ -35,7 +36,7 @@ public final class UiImageRendererBridge {
     }
 
     public void render(UiNode node, UiAssetRef asset, UiBounds rawBounds, UiRenderContext context) {
-        if (node == null || asset == null || rawBounds == null || context == null) return;
+        if (node == null || asset == null || rawBounds == null || context == null || context.commands() == null) return;
         UiBounds logicalBounds = new UiBounds(
                 node.props().number("renderX", rawBounds.x()),
                 node.props().number("renderY", rawBounds.y()),
@@ -67,7 +68,7 @@ public final class UiImageRendererBridge {
                     : ((explicitTint == null || explicitTint.isBlank()) && !reactiveTint
                     ? SvgRenderOptions.DEFAULT
                     : SvgRenderOptions.overrideColor(tint));
-            context.renderer().svg(svgId, bounds.x(), bounds.y(), bounds.width(), bounds.height(), options);
+            context.commands().submit(UiSvgComponent.of(svgId, bounds.x(), bounds.y(), bounds.width(), bounds.height(), options));
             return;
         }
 
@@ -97,7 +98,7 @@ public final class UiImageRendererBridge {
         boolean mask = node.props().bool("mask", false) || node.props().bool("alphaMask", false);
         if (mask) {
             if (gradientEnabled) {
-                Renderer2D.TEXTURE.roundedTexMaskRectGradient(
+                context.commands().submit(UiRoundedTextureComponent.roundedTexMaskRectGradient(
                         bounds.x(),
                         bounds.y(),
                         bounds.width(),
@@ -108,9 +109,9 @@ public final class UiImageRendererBridge {
                         gradientEnd,
                         gradientAngle,
                         id
-                );
+                ));
             } else {
-                Renderer2D.TEXTURE.roundedTexMaskRect(
+                context.commands().submit(UiRoundedTextureComponent.roundedTexMaskRect(
                         bounds.x(),
                         bounds.y(),
                         bounds.width(),
@@ -118,7 +119,7 @@ public final class UiImageRendererBridge {
                         context.renderLength(style.radius()),
                         tint,
                         id
-                );
+                ));
             }
             return;
         }
@@ -127,17 +128,17 @@ public final class UiImageRendererBridge {
             if (mc != null) {
                 var texture = mc.getTextureManager().getTexture(id);
                 if (texture != null && texture.getTextureView() != null) {
-                    Renderer2D.TEXTURE.roundedTexRect(
+                    context.commands().submit(UiRoundedTextureComponent.roundedTexRect(
                             bounds.x(), bounds.y(), bounds.width(), bounds.height(),
                             context.renderLength(style.radius()), 0.0f,
                             0.0, 0.0, 1.0, 1.0, tint,
                             texture.getTextureView(),
-                            RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+                            RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)));
                     return;
                 }
             }
         }
-        Renderer2D.TEXTURE.roundedTexRect(
+        context.commands().submit(UiRoundedTextureComponent.roundedTexRect(
                 bounds.x(),
                 bounds.y(),
                 bounds.width(),
@@ -145,6 +146,6 @@ public final class UiImageRendererBridge {
                 context.renderLength(style.radius()),
                 tint,
                 id
-        );
+        ));
     }
 }

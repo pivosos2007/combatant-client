@@ -7,26 +7,25 @@
 
 package combatant.client.render.engine.rhi.backend.gl.clip;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.opengl.FrameBufferAttachment;
 import com.mojang.renderpearl.backend.opengl.GlConst;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.minecraft.client.Minecraft;
-import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.*;
 import combatant.client.mixininterface.IGlBackendInfo;
 import combatant.client.render.engine.msaa.MsaaTextureRegistry;
 import combatant.client.render.engine.rhi.backend.gl.GlBackendAccess;
-import combatant.client.render.engine.rhi.backend.gl.GlValidation;
 import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
+import combatant.client.render.engine.rhi.backend.gl.GlValidation;
 import combatant.client.util.logging.DebugLog;
-
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.*;
 
 /**
  * GL-only runtime stencil attachment/probe for Mojang framebuffers.
@@ -214,7 +213,7 @@ final class GlStencilFramebufferSupport {
          * UI batches in Combatant are rendered into the main color target without passing the
          * framebuffer depth attachment to the render pass. GlTextureView keeps separate FBOs for
          * (color, null-depth) and (color, depthTexture). The shape-clip mask must be prepared and
-         * cleared on the same color-only FBO that Renderer2D will use; otherwise the mask is written
+         * cleared on the same color-only FBO that UI renderer will use; otherwise the mask is written
          * to one framebuffer while the actual module rows are tested against another stencil buffer.
          */
         return ensure(framebuffer.getColorTextureView(), null);
@@ -226,7 +225,7 @@ final class GlStencilFramebufferSupport {
         RenderTarget framebuffer = mc.gameRenderer.mainRenderTarget();
         if (framebuffer == null) return fail("main framebuffer is null");
 
-        // Keep this in lockstep with ensureForMainFramebuffer(): Renderer2D UI uses color-only FBOs.
+        // Keep this in lockstep with ensureForMainFramebuffer(): UI renderer UI uses color-only FBOs.
         return clear(framebuffer.getColorTextureView(), null);
     }
 

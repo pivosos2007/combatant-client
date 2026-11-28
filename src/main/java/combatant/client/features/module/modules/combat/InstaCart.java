@@ -3,9 +3,11 @@
  * Copyright (c) 2026 pivosos2007.
  * Licensed under the GNU General Public License v3.0.
  */
+
 package combatant.client.features.module.modules.combat;
 
 import combatant.client.config.common.CommonSettingSchemas;
+import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
@@ -13,1026 +15,1322 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
-import combatant.client.events.impl.RotationUpdateEvent;
-import combatant.client.events.impl.EventPostSync;
 import combatant.client.events.impl.GameTickEvent;
-import combatant.client.util.logging.DebugLog;
 import combatant.client.events.impl.KeybindIsPressedEvent;
+import combatant.client.events.impl.PacketEvent;
+import combatant.client.events.impl.RotationUpdateEvent;
+import combatant.client.events.impl.TotemActivationEvent;
+import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
+import combatant.client.features.module.ModuleListInfoProvider;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
-import combatant.client.util.target.hud.TargetHudStatus;
-import combatant.client.features.module.Notifier;
+import combatant.client.features.module.WorldPhase;
 import combatant.client.features.module.modules.combat.instacart.InstaCartPlanner;
-import combatant.client.features.module.modules.combat.instacart.InstaCartPlanner.Shot;
-import combatant.client.features.module.modules.combat.instacart.InstaCartPlanner.Site;
-import combatant.client.util.aiming.RestrictedSingleUseAction;
-import combatant.client.features.module.modules.combat.instacart.InstaCartCycleRules;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.util.aiming.features.processors.anglesmooth.impl.LinearAngleSmooth;
+import combatant.client.util.block.interaction.BlockAimResolver;
+import combatant.client.util.block.interaction.BlockInteractionPipeline;
+import combatant.client.util.block.interaction.FaceVisibility;
+import combatant.client.util.combat.ExplosionDamageRules;
+import combatant.client.util.entity.simulation.PositionExtrapolation;
 import combatant.client.util.item.EnchantUtil;
 import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySearchScope;
 import combatant.client.util.player.inventory.InventorySwap;
-import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.player.inventory.InventorySwapRequest;
 import combatant.client.util.player.inventory.InventorySwapVisibility;
+import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.player.inventory.SlotResult;
+import combatant.client.util.projectile.ProjectileAimSolver;
+import combatant.client.util.screen.ClientScreen;
 import combatant.client.util.target.TargetManager;
 import combatant.client.util.target.TargetingUtil;
+import combatant.client.util.world.ExplosionDamageUtil;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Predicate;
+
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.minecart.MinecartTNT;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.HashMap;
-import java.util.Set;
-import java.util.HashSet;
-import java.util.function.Predicate;
+import net.minecraft.world.phys.shapes.CollisionContext;
 
 @ModuleInfo(id = "instacart", displayName = "InstaCart", aliases = {"CartBomb"},
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.ATTACK,
         description = "module.instacart.description")
 public final class InstaCart extends Module {
+    private static final double CART_REACH = 4.5;
+    private static final double MIN_BOW_DISTANCE_SQ = 4.0;
     private static final int ROTATION_PRIORITY = 65;
-    private static final int TARGET_PRIORITY = 550;
-    private static final int SITE_RECHECK_TICKS = 4;
-    private static final int DRAW_TIMEOUT_TICKS = 32;
-    private static final int BOW_SELECT_TIMEOUT_TICKS = 20;
-    private static final int PLACEMENT_TIMEOUT_TICKS = 12;
+    private static final int TIMEOUT_TICKS = 45;
+    private static final int MAX_RELEASE_HOLD_TICKS = 4;
+    private static final double SPEED_MARGIN = 0.25;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue automatic = bool("instaCartAutomatic", "automatic", true);
-    private final FunctionBindSetting triggerKey = action("trigger_key", new KeyBindValue("instaCartTriggerKey", "NONE"), BindMode.PRESS);
-    private final NumberValue<Double> targetRange = num("instaCartTargetRange", "target_range", 9.0, 3.0, 16.0);
-    private final NumberValue<Double> range = numCommon("instaCartRange", "place_range", CommonSettingSchemas.PLACEMENT_RANGE, 5.5, 3.0, 8.0);
-    private final NumberValue<Integer> bowChargeTicks = num("instaCartBowCharge", "bow_charge_ticks", 18, 6, 20);
-    private final NumberValue<Integer> fastExtraTicks = num("instaCartFastMargin", "fast_margin_ticks", 0, 0, 5);
-    // Match AutoCrystal's common damage and prediction controls and defaults.
-    private final NumberValue<Float> minDamage = numCommon("instaCartMinDamage", CommonSettingSchemas.MIN_DAMAGE, 4.0f, 0.0f, 36.0f);
-    private final NumberValue<Float> maxSelfDamage = numCommon("instaCartMaxSelfDamage", CommonSettingSchemas.MAX_SELF_DAMAGE, 8.0f, 0.0f, 36.0f);
-    private final NumberValue<Float> faceplaceHealth = numCommon("instaCartFaceplaceHealth", CommonSettingSchemas.FACEPLACE_HEALTH, 10.0f, 0.0f, 36.0f);
-    private final NumberValue<Integer> predictTicks = numCommon("instaCartPredictTicks", CommonSettingSchemas.PLACEMENT_PREDICTION, 0, 0, 20);
-    private final NumberValue<Integer> selfPredictTicks = numCommon("instaCartSelfPredictTicks", CommonSettingSchemas.SELF_PREDICT_TICKS, 0, 0, 20);
-    private final EnumValue<MovementCorrection> movementCorrection = enumCommon(
-            "instaCartMovementCorrection", "movement_correction",
-            CommonSettingSchemas.PLACEMENT_MOVEMENT_CORRECTION,
-            MovementCorrection.SILENT, MovementCorrection.values());
-    private final BooleanMapValue targetToggles =
-            targetFilters("instaCartTargets", "targets", CommonSettingSchemas.TARGET_FILTERS.defaults(), false);
-    private final EnumValue<TargetingUtil.TargetPriority> priority = enumCommon(
-            "instaCartPriority", "priority", CommonSettingSchemas.COMBAT_PRIORITY,
-            TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
+    private final BooleanMapValue modes = group("instaCartModes", "modes", modeDefaults());
+    private final NumberValue<Double> maxDistance = visibleWhen(
+            num("instaCartMaxDistance", "max_distance", 4.5, 2.0, 6.0), this::isBow);
+    private final NumberValue<Integer> startDelay = visibleWhen(
+            num("instaCartStartDelay", "start_delay", 25, 0, 300), this::isBow);
+    private final FunctionBindSetting activeBind = action(
+            "active_bind", new KeyBindValue("instaCartActiveBind", "NONE"), BindMode.PRESS);
+    private final NumberValue<Integer> delay = num("instaCartDelay", "delay", 25, 0, 300);
+    private final BooleanValue swapBack = bool("instaCartSwapBack", "swap_back", true);
+    private final BooleanValue refill = bool("instaCartRefill", "refill", false);
+    private final NumberValue<Integer> refillSlot = visibleWhen(
+            num("instaCartRefillSlot", "refill_slot", 9, 1, 9), refill::get);
+    private final NumberValue<Integer> cartAuraDelay = visibleWhen(
+            num("instaCartCartAuraDelay", "cart_aura_delay", 0, 0, 20), this::isAura);
+    private final BooleanValue totemCheck = visibleWhen(
+            bool("instaCartTotemCheck", "totem_check", true), this::isAura);
+    private final EnumValue<AuraTrigger> auraTrigger = visibleWhen(
+            enumSetting("instaCartAuraTrigger", "aura_trigger", AuraTrigger.TOTEM_POP), this::isAura);
+    private final NumberValue<Double> targetRange = visibleWhen(
+            num("instaCartTargetRange", "target_range", 6.0, 2.0, 10.0), this::isAura);
+    private final NumberValue<Float> fov = visibleWhen(
+            numCommon("instaCartFov", "fov", CommonSettingSchemas.COMBAT_FOV, 180f, 30f, 180f), this::isAura);
+    private final EnumValue<TargetingUtil.TargetPriority> priority = visibleWhen(enumCommon(
+            "instaCartPriority", "priority", CommonSettingSchemas.COMBAT_PRIORITY, TargetingUtil.TargetPriority.DISTANCE), this::isAura);
+    private final BooleanMapValue targets = visibleWhen(
+            targetFilters("instaCartTargets", "targets", targetDefaults(), false), this::isAura);
+    private final BooleanValue selfProtection = bool("instaCartSelfProtection", "self_protection", true);
+    private final NumberValue<Float> maxSelfDamage = visibleWhen(
+            num("instaCartMaxSelfDamage", "max_self_damage", 8f, 0f, 36f), selfProtection::get);
+    private final NumberValue<Float> minDamage = visibleWhen(
+            num("instaCartMinDamage", "min_damage", 4f, 0f, 36f), this::isAura);
+    private final NumberValue<Integer> selfPredictTicks = visibleWhen(
+            num("instaCartSelfPredictTicks", "self_predict_ticks", 2, 0, 10), selfProtection::get);
+    private final NumberValue<Integer> predictTicks = visibleWhen(
+            num("instaCartPredictTicks", "predict_ticks", 2, 0, 10), this::isAura);
+    private final NumberValue<Float> correctionAngle = visibleWhen(
+            num("instaCartCorrectionAngle", "correction_angle", 12f, 0f, 45f), () -> isBow() || isCrossbow());
+    private final BooleanValue render = bool("instaCartRender", "render", true);
+    private final EnumValue<AimMode> rotationMode = enumSetting("instaCartRotationMode", "rotation_mode", AimMode.SNAP);
+    private final EnumValue<MovementCorrection> movementCorrection = enumSetting(
+            "instaCartMovementCorrection", "movement_correction", MovementCorrection.SILENT);
+    private final NumberValue<Float> rotationSpeed = visibleWhen(
+            num("instaCartRotationSpeed", "rotation_speed", 90f, 5f, 180f), () -> rotationMode.get() == AimMode.LINEAR);
+    private final LinearAngleSmooth linear = new LinearAngleSmooth(rotationSpeed, rotationSpeed, rotationSpeed, rotationSpeed);
 
-    private enum Phase { IDLE, WAIT_SITE, PRE_RAIL, PRE_CART, WAIT_SHOT, WAIT_BOW, DRAWING, POST_RAIL, POST_CART, WAIT_IMPACT }
-    private enum Ready { READY, NO_BOW, NO_RAIL, NO_CART }
-    private enum PlacementAction { RAIL, CART }
-    private record Selection(LivingEntity target, Site site, int existingCartId) { }
+    private static LinkedHashMap<String, Boolean> modeDefaults() {
+        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
+        defaults.put("bow", true);
+        defaults.put("crossbow", true);
+        defaults.put("cart_aura", false);
+        return defaults;
+    }
 
-    private Phase phase = Phase.IDLE;
-    private Site site;
-    private Shot pendingShot;
-    private Shot queuedRelease;
-    private PlacementAction queuedPlacement;
-    private int lockedBowSlot = -1;
-    private boolean cartSeen;
-    private int existingCartId = -1;
-    private int observedCartId = -1;
-    private int shotAttempts;
-    private int shotInvalidTicks;
-    private int targetEntityId = -1;
-    private int previousSlot = -1;
-    private int phaseTicks;
-    private int flightTicks;
-    private int cooldown;
-    private int nextPlacementAttemptTick;
-    private int placementAttempts;
-    private boolean fired;
-    private int siteRecheck;
-    private Selection cachedSelection;
-    // Retain failed positions per target long enough to explore alternatives.
-    private final Map<Integer, Map<BlockPos, Integer>> rejectedSites = new HashMap<>();
-    private double closestArrowDistanceSq = Double.POSITIVE_INFINITY;
-    private boolean arrowObserved;
-    private int lastTargetRecheckTick = -1;
-    private String planningStatus = "Waiting for target";
-    private String lastAbortReason = "";
-    private String shotWaitReason = "";
+    private static LinkedHashMap<String, Boolean> targetDefaults() {
+        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
+        defaults.put(TargetFilters.PLAYERS_ONLY, true);
+        defaults.put(TargetFilters.IGNORE_FRIENDS, true);
+        defaults.put(TargetFilters.IGNORE_STAFF, true);
+        defaults.put(TargetFilters.IGNORE_MARKED, true);
+        return defaults;
+    }
+
+    private enum Mode { BOW, CROSSBOW, CART_AURA }
+    private enum AuraTrigger { TOTEM_POP, CONTINUOUS }
+    private enum AimMode { SNAP, LINEAR }
+    private enum Stage { IDLE, RAIL, WAIT_RAIL, CART, WAIT_CART, IGNITE, WAIT_FIRE, SHOOT }
+
+    private record Plan(BlockPos support, BlockPos ignitionSupport, boolean flame, UUID targetId, double speed) { }
+
+    private Stage stage = Stage.IDLE;
+    private ClientLevel activeLevel;
+    private UUID activePlayer;
+    private Plan plan;
+    private Mode activeMode;
+    private int startedAtTick;
+    private int bowImpactDeadline = Integer.MAX_VALUE;
+    private int stageAtTick;
+    private int bowUseTicks;
+    private int lastActionTick = Integer.MIN_VALUE;
+    private long nextActionNanos;
+    private Rotation requestedRotation;
+    private Stage requestedStage;
+    private int originalSlot = -1;
+    private record Candidate(Plan plan, Rotation aim, float damage, float selfDamage, double score) { }
+    private record Preview(ClientLevel level, Mode mode, Candidate candidate) { }
+    private ClientLevel renderedLevel;
+    private Vec3 renderedSite;
+    private Mode renderedMode;
+    private volatile Preview preview;
+    private volatile Preview auraPreview;
+    private int auraPreviewTick = Integer.MIN_VALUE;
+    private record Recovery(ClientLevel level, Plan plan, int expires) { }
+    private Recovery recovery;
+    private int nextRecoveryTick;
+    private Candidate lockedShot;
+    private int releaseHoldTick = -1;
+    private boolean releaseAuthorized;
+    private LivingEntity auraSelection;
+    private Player pendingPop;
+    private ClientLevel popLevel;
+    private int popTick;
+    private Rotation releaseCamera;
+    private Rotation crossbowAim;
+    private int previewTick = Integer.MIN_VALUE;
+
+    public InstaCart() {
+        activeBind.visibleWhen(this::isCrossbow);
+    }
+
+    @ModuleListInfoProvider
+    private String moduleListDetail() {
+        List<String> enabled = new ArrayList<>();
+        if (isBow()) enabled.add("Bow");
+        if (isCrossbow()) enabled.add("Crossbow");
+        if (isAura()) enabled.add("Cart Aura");
+        return String.join(" / ", enabled);
+    }
 
     @Override
     public void onEnable() {
-        DebugLog.info("[InstaCart] enabled");
         reset();
-        invalidateSiteCache();
-        rejectedSites.clear();
-        // Function binds remain registered for UI/config; discard presses queued while disabled.
-        while (triggerKey.isPressed()) { }
+        recovery = null;
+        while (isActionPressedOnce("active_bind")) { }
     }
 
     @Override
     public void onDisable() {
-        DebugLog.info("[InstaCart] disabled, phase={} target={}", phase, targetEntityId);
         reset();
-        invalidateSiteCache();
-        rejectedSites.clear();
+        recovery = null;
+        clearRenderSite();
     }
 
-    /** Vanilla handleKeybinds() releases the held bow if keyUse.isDown() is false.
-     * A synthetic useItem() call alone does NOT hold the bow across ticks.
-     * Run after AutoBow's key handler so another module cannot release our shot.
-     */
-    @EventHandler(priority = -500)
-    private void onUseKey(KeybindIsPressedEvent event) {
-        if (isEnabled() && mc.options != null && event.getKeyBinding() == mc.options.keyUse
-                && InstaCartCycleRules.shouldHoldBow(phase == Phase.DRAWING,
-                        lockedBowSlot >= 0 && InventorySwap.INSTANCE.clientSelectedSlot() == lockedBowSlot))
-            event.setPressed(true);
-    }
-
-    /** Placement needs a permitted hotbar change. EventPostSync is too late:
-     * PacketWindow.slotChangeAllowed() is false after the movement packet.
-     * The last tick has already transmitted the requested placement rotation. */
-    @EventHandler(priority = 1000)
-    private void onEarlyGameTick(GameTickEvent event) {
-        if (isEnabled()) performQueuedPlacement();
-    }
-
-    /** The rotation callback runs before sendPosition(). Release only after its movement packet. */
-    @EventHandler(priority = -50)
-    private void onPostSync(EventPostSync event) {
+    @EventHandler
+    private void onGameTick(GameTickEvent event) {
         if (!isEnabled()) return;
-        if (phase != Phase.DRAWING || queuedRelease == null) return;
+        if (!worldReady()) {
+            if (stage != Stage.IDLE) abort();
+            else reset();
+            recovery = null;
+            return;
+        }
+
         LocalPlayer player = mc.player;
-        Shot shot = queuedRelease;
-        if (player == null || mc.gameMode == null || lockedBowSlot < 0) {
-            queuedRelease = null;
-            traceBlocker("release", "Release dropped: no player, game mode or bow slot");
+        if (!player.isAlive() || player.isSpectator()) {
+            if (stage != Stage.IDLE) abort();
+            else reset();
+            recovery = null;
             return;
         }
-        // Validate the rotation the server actually received, not the ideal
-        // rotation before sensitivity quantization/another rotation consumer.
-        Rotation serverRotation = RotationManager.INSTANCE.getServerRotation();
-        boolean rotationSent = serverRotation != null
-                && RotationManager.INSTANCE.ownsActiveRotation(this)
-                && serverRotation.approximatelyEquals(shot.rotation(), 0.5f);
-        if (!InstaCartCycleRules.canRelease(phase == Phase.DRAWING,
-                player.isUsingItem() && player.getUseItem().is(Items.BOW),
-                InventorySwap.INSTANCE.clientSelectedSlot() == lockedBowSlot, rotationSent)) {
-            traceBlocker("release", "Release waiting: rotation=" + rotationSent
-                    + " usingBow=" + (player.isUsingItem() && player.getUseItem().is(Items.BOW))
-                    + " slotMatches=" + (InventorySwap.INSTANCE.clientSelectedSlot() == lockedBowSlot));
+        if (stage == Stage.IDLE && releaseHoldTick >= 0 && (!isBow() || ClientScreen.current(mc) != null)) clearBowHold();
+        if (player.isUsingItem() && player.getUseItem().is(Items.BOW)) {
+            bowUseTicks = player.getTicksUsingItem();
+        }
+
+        boolean manualPressed = isActionPressedOnce("active_bind") && isCrossbow();
+        if (stage == Stage.IDLE) {
+            if (manualPressed) startCrossbow(null);
+            if (stage != Stage.IDLE) return;
+            updatePreview();
+            if (player.isUsingItem()) return;
+            if (resumeAura()) return;
+            if (isAura() && auraTrigger.get() == AuraTrigger.TOTEM_POP) processPendingPop();
+            else clearPendingPop();
+            if (stage != Stage.IDLE) return;
+            if (isAura() && auraTrigger.get() == AuraTrigger.CONTINUOUS && !player.isUsingItem()
+                    && auraSelection != null && auraPreview != null && auraPreview.candidate() != null
+                    && (!totemCheck.get() || !ExplosionDamageRules.holdsTotem(auraSelection))) {
+                startCrossbow(auraSelection);
+            }
+            if (stage != Stage.IDLE) return;
+            if (!player.isUsingItem() && (releaseHoldTick >= 0 || releaseAuthorized)) clearBowHold();
+            refillHotbar();
             return;
         }
-        LivingEntity target = resolveTarget();
-        if (target == null || site == null || TargetingUtil.distanceToEntityBoxSq(
-                player.getEyePosition(), target) > targetRange.get() * targetRange.get()) {
-            abort("Lost target while aiming"); return;
-        }
-        MinecartTNT cart = existingCartId >= 0 ? findCart() : null;
-        if (existingCartId >= 0 && cart == null) { abort("Existing cart disappeared before shot"); return; }
-        int actualCharge = player.getTicksUsingItem();
-        Shot verified = validateCurrentShot(serverRotation, actualCharge);
-        if (verified == null) {
-            // Do not compare against a NEW optimizer result. The exact angle
-            // already sent to the server must still hit the minecart in time.
-            queuedRelease = null;
-            shotWaitReason = "Synchronized shot no longer intersects cart";
-            traceBlocker("release", shotWaitReason + " desired=" + shot.rotation()
-                    + " sent=" + serverRotation + " plannedCharge=" + shot.chargeTicks()
-                    + " actualCharge=" + actualCharge);
-            // A one-packet-old angle can miss after a small change in shooter
-            // position. Do not abandon an already confirmed cart or discard
-            // charge because of this transient mismatch. drawAndShoot() will
-            // compute another angle on the next tick with the new origin.
-            if (existingCartId < 0) prepareBeforeShot("Shot invalidated by actual position");
+        if (!modeEnabled(activeMode) || mc.level != activeLevel || !player.getUUID().equals(activePlayer)
+                || player.containerMenu != player.inventoryMenu || ClientScreen.current(mc) != null) {
+            abort();
             return;
         }
-        Vec3 explosion = cart == null ? site.explosionPoint() : cart.position().add(0.0, 0.35, 0.0);
-        if (!InstaCartPlanner.isDamageAcceptable(player, target, explosion, verified, settings())) {
-            shotWaitReason = "Waiting for safe explosion damage";
-            traceBlocker("release", shotWaitReason);
-            queuedRelease = null;
-            if (existingCartId < 0) prepareBeforeShot("Unsafe explosion at release");
-            // When the minecart already exists, the target/self damage estimate
-            // may change next tick; keep the draw and recheck the same cart.
+        if (activeMode == Mode.BOW && stage != Stage.WAIT_CART && player.tickCount >= bowImpactDeadline) {
+            abort();
             return;
         }
-        // The client's held slot must still be the bow when the release packet is sent.
-        queuedRelease = null;
-        mc.gameMode.releaseUsingItem(player);
-        DebugLog.info("[InstaCart] release target={} rail={} travel={}t charge={}t existingCart={}",
-                targetEntityId, site.rail(), verified.impactTicks(), actualCharge, existingCartId);
-        shotAttempts++;
-        closestArrowDistanceSq = Double.POSITIVE_INFINITY;
-        arrowObserved = false;
-        pendingShot = verified;
-        fired = true;
-        flightTicks = 0;
-        lockedBowSlot = -1;
-        shotWaitReason = "";
-        enter(switch (InstaCartCycleRules.afterRelease(existingCartId >= 0, site.existingRail())) {
-            case SHOOT_EXISTING -> Phase.WAIT_IMPACT;
-            case PLACE_CART -> Phase.POST_CART;
-            case PLACE_RAIL -> Phase.POST_RAIL;
-        });
+        if (player.tickCount - startedAtTick > TIMEOUT_TICKS) {
+            abort();
+            return;
+        }
+        if (plan.targetId() != null && !targetStillValid(plan.targetId())) {
+            abort();
+            return;
+        }
+        if (plan.targetId() != null) {
+            TargetManager.publish(this, resolveTarget(plan.targetId()), TargetManager.Source.MODULE, 150);
+        }
+        if (!safeAt(plan.support(), plan.speed())) {
+            abort();
+            return;
+        }
+        if (!hasCart(plan.support().above()) && !damageStillValid(plan)) {
+            abort();
+            return;
+        }
+        if (System.nanoTime() < nextActionNanos) return;
+        if (stage == Stage.WAIT_RAIL) {
+            if (isRail(plan.support().above())) {
+                enter(Stage.CART);
+            } else if (player.tickCount - stageAtTick > 5) {
+                enter(Stage.RAIL);
+            } else return;
+        }
+        if (stage == Stage.WAIT_CART) {
+            if (hasCart(plan.support().above())) {
+                if (activeMode == Mode.BOW) finish();
+                else enter(plan.flame() ? Stage.SHOOT : Stage.IGNITE);
+            } else if (player.tickCount - stageAtTick > 6) {
+                enter(Stage.CART);
+            } else return;
+            if (stage == Stage.IDLE) return;
+        }
+        if (stage == Stage.RAIL && isRail(plan.support().above())) {
+            enter(Stage.CART);
+        }
+        if (stage == Stage.CART && hasCart(plan.support().above())) {
+            if (activeMode == Mode.BOW) finish();
+            else enter(plan.flame() ? Stage.SHOOT : Stage.IGNITE);
+            if (stage == Stage.IDLE) return;
+        }
+        if (stage == Stage.WAIT_FIRE) {
+            if (plan.ignitionSupport() != null && mc.level.getBlockState(plan.ignitionSupport().above()).is(Blocks.FIRE)) {
+                enter(Stage.SHOOT);
+            } else if (player.tickCount - stageAtTick > 5) {
+                enter(Stage.IGNITE);
+            } else return;
+        }
+        if (stage == Stage.IGNITE && plan.ignitionSupport() != null
+                && mc.level.getBlockState(plan.ignitionSupport().above()).is(Blocks.FIRE)) {
+            enter(Stage.SHOOT);
+        }
+        if (player.isUsingItem() || player.tickCount == lastActionTick) {
+            return;
+        }
+        if (requestedStage != stage || requestedRotation == null || !rotationReady()) {
+            return;
+        }
+        if (performStage()) {
+            lastActionTick = player.tickCount;
+            nextActionNanos = System.nanoTime() + delay.get() * 1_000_000L;
+            switch (stage) {
+                case RAIL -> enter(Stage.WAIT_RAIL);
+                case CART -> enter(Stage.WAIT_CART);
+                case IGNITE -> enter(Stage.WAIT_FIRE);
+                case SHOOT -> finish();
+                default -> { }
+            }
+        }
     }
 
-    /** Block interactions are issued before this tick's movement packet, using
-     * the rotation synchronized during the previous tick. A silent slot change
-     * is forbidden after movement, so do not move this back to EventPostSync. */
-    private void performQueuedPlacement() {
-        PlacementAction requested = queuedPlacement;
-        queuedPlacement = null;
-        if (requested == null) return;
-        if (mc.player == null || mc.level == null || site == null) {
-            traceBlocker("placement", "Queued " + requested + " dropped: world, player or site unavailable");
-            return;
-        }
-        boolean correctPhase = requested == PlacementAction.RAIL
-                ? phase == Phase.PRE_RAIL || phase == Phase.POST_RAIL
-                : phase == Phase.PRE_CART || phase == Phase.POST_CART;
-        if (!correctPhase || phaseTicks < nextPlacementAttemptTick) {
-            traceBlocker("placement", "Queued " + requested + " dropped: phase=" + phase
-                    + " expected=" + requested + " delayNotElapsed="
-                    + (phaseTicks < nextPlacementAttemptTick));
-            return;
-        }
-        boolean railExists = mc.level.getBlockState(site.rail()).is(BlockTags.RAILS);
-        if (requested == PlacementAction.RAIL && railExists) {
-            traceBlocker("placement", "Skipped RAIL: rail already exists at " + site.rail());
-            return;
-        }
-        if (requested == PlacementAction.CART && (!railExists || findCart() != null)) {
-            traceBlocker("placement", "Skipped CART: railExists=" + railExists
-                    + " cartExists=" + (findCart() != null));
-            return;
-        }
-        BlockHitResult hit = InstaCartPlanner.interaction(mc.level, mc.player, site.rail(),
-                requested == PlacementAction.CART, range.get());
-        if (hit == null) {
-            traceBlocker("placement-raycast", "No interaction hit for " + requested + " at " + site.rail());
-            return;
-        }
-        Rotation requiredRotation = Rotation.lookingAt(hit.getLocation(), mc.player.getEyePosition()).normalize();
-        if (!RotationManager.INSTANCE.ownsActiveRotation(this)
-                || !RotationManager.INSTANCE.getServerRotation().approximatelyEquals(requiredRotation, 4.0f)) {
-            traceBlocker("placement-rotation", "Rotation not synchronized for " + requested + " at " + site.rail());
-            return;
-        }
-        if (!PacketWindow.INSTANCE.slotChangeAllowed()
-                || !PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.BLOCK_INTERACT)) {
-            traceBlocker("placement", "Interaction window blocked for " + requested
-                    + " postMovement=" + PacketWindow.INSTANCE.isPostMovement()
-                    + " slotAllowed=" + PacketWindow.INSTANCE.slotChangeAllowed()
-                    + " blockAllowed=" + PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.BLOCK_INTERACT));
-            return;
-        }
-        boolean sent = useOnBlock(requested == PlacementAction.RAIL
-                ? InstaCart::isRail : stack -> stack.is(Items.TNT_MINECART), hit);
-        placementAttempts++;
-        if (!sent) traceBlocker("placement", "InventorySwap or local useItemOn rejected " + requested
-                + " at " + site.rail());
-        nextPlacementAttemptTick = phaseTicks + (sent ? (requested == PlacementAction.RAIL ? 3 : 4) : 1);
-        DebugLog.info(
-                "[InstaCart] {} attempt={} sent={} rail={} elapsed={} selectedSlot={} postMovement={} slotAllowed={} blockAllowed={}",
-                requested, placementAttempts, sent, site.rail(), phaseTicks,
-                InventorySwap.INSTANCE.clientSelectedSlot(), PacketWindow.INSTANCE.isPostMovement(),
-                PacketWindow.INSTANCE.slotChangeAllowed(),
-                PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.BLOCK_INTERACT));
-    }
-
-    @EventHandler(priority = 22)
+    @EventHandler
     private void onRotationUpdate(RotationUpdateEvent event) {
-        if (event.getType() != RotationUpdateEvent.Type.PRE || !isEnabled()) return;
-        LocalPlayer player = mc.player;
-        if (player == null || mc.level == null || mc.gameMode == null || !player.isAlive()) {
-            reset();
-            invalidateSiteCache();
+        if (!isEnabled() || event.getType() != RotationUpdateEvent.Type.PRE || !worldReady()) return;
+        if (stage == Stage.IDLE) {
+            if (isBow() && lockedShot != null && releaseHoldTick >= 0 && mc.player.isUsingItem()) {
+                requestRotation(lockedShot.aim(), InstaCartPlanner.cartBox(mc.level,
+                        lockedShot.plan().support().above()).getCenter());
+            }
             return;
         }
-        boolean manualPress = triggerKey.isPressed();
-        if (cooldown > 0) cooldown--;
-
-        if (phase == Phase.IDLE) {
-            Selection selected = acquireTarget(player, manualPress);
-            if (selected.target() == null) {
-                TargetManager.clear(this);
-                planningStatus = "Waiting for target";
-                traceBlocker("target", "No eligible combat targets");
-                if (manualPress) Notifier.warning(I18n.get("notification.instacart.no_target"));
+        if (stage == Stage.WAIT_RAIL || stage == Stage.WAIT_CART || stage == Stage.WAIT_FIRE) return;
+        if (stage == Stage.SHOOT) {
+            MinecartTNT cart = cartAt(plan.support().above());
+            SlotResult crossbow = loadedCrossbow();
+            if (cart == null || !crossbow.found()) {
+                abort();
                 return;
             }
-            Ready ready = checkItems(selected.site(), selected.existingCartId());
-            boolean usable = selected.site() != null && ready == Ready.READY;
-            String status = selected.site() == null ? "waiting_site"
-                    : ready == Ready.READY ? "ready"
-                    : ready.name().toLowerCase(Locale.ROOT);
-            planningStatus = selected.site() == null ? planningStatus
-                    : ready != Ready.READY ? switch (ready) {
-                        case NO_BOW -> "No Flame bow / arrows";
-                        case NO_RAIL -> "No rails";
-                        case NO_CART -> "No TNT minecart";
-                        default -> "Ready";
-                    } : selected.site().fastShot() == null
-                    ? "Preparing rail/cart before shot"
-                    : (automatic.get() ? "Ready " : "Press trigger ") + "Fast";
-            TargetManager.publish(this, selected.target(), TargetManager.Source.MODULE,
-                    TARGET_PRIORITY, status, usable, usable ? 1 : 0);
-            DebugLog.infoOnChange("instacart.availability", selected.target().getId() + ":" + status + ":" + planningStatus,
-                    "[InstaCart] target={} plan={} status={} ready={} cooldown={} automatic={}",
-                    selected.target().getId(), planningStatus, status, ready, cooldown, automatic.get());
-            if (cooldown > 0) return;
-            if (player.isUsingItem()) {
-                planningStatus = "Player is already using an item";
+            var shot = crossbowShot(crossbow.stack(), cart.getBoundingBox(), cart, crossbowAim,
+                    plan.ignitionSupport() == null ? null : plan.ignitionSupport().above());
+            if (shot == null || !safeAt(plan.support(), shot.impactSpeed() + SPEED_MARGIN)) {
+                requestedStage = null;
+                requestedRotation = null;
                 return;
             }
-            if (!automatic.get() && !manualPress) return;
-            if (selected.site() == null) {
-                if (manualPress) Notifier.warning(I18n.get("notification.instacart.no_position")
-                        + ": " + planningStatus);
-                return;
-            }
-            if (ready != Ready.READY) {
-                if (manualPress) warnMissing(ready);
-                return;
-            }
-            begin(selected.target(), selected.site(), selected.existingCartId());
+            crossbowAim = shot.rotation().normalize();
+            requestedRotation = crossbowAim;
+            requestedStage = stage;
+            requestRotation(crossbowAim, cart.getBoundingBox().getCenter());
             return;
         }
+        Vec3 aim = switch (stage) {
+            case RAIL -> supportAimPoint(plan.support());
+            case CART -> railAimPoint(plan.support().above());
+            case IGNITE -> plan.ignitionSupport() == null ? null
+                    : supportAimPoint(plan.ignitionSupport());
+            default -> null;
+        };
+        if (aim == null) {
+            requestedStage = null;
+            requestedRotation = null;
+            return;
+        }
+        requestedRotation = Rotation.lookingAt(aim, mc.player.getEyePosition()).normalize();
+        requestedStage = stage;
+        requestRotation(requestedRotation, aim);
+    }
 
-        LivingEntity target = resolveTarget();
-        if (target == null || TargetingUtil.distanceToEntityBoxSq(player.getEyePosition(), target)
-                > targetRange.get() * targetRange.get()) {
-            abort("Target lost / outside range"); return;
+    private void requestRotation(Rotation angle, Vec3 aim) {
+        RotationTarget rotation = new RotationTarget(angle, null, aim,
+                rotationMode.get() == AimMode.LINEAR ? List.of(linear) : List.of(),
+                3, 4.0f, true, movementCorrection.get(), null);
+        RotationManager.INSTANCE.setRotationTarget(rotation, ROTATION_PRIORITY, this);
+
+    }
+
+    @EventHandler(priority = 100)
+    private void onUseKey(KeybindIsPressedEvent event) {
+        if (!isEnabled() || !isBow() || !worldReady() || stage != Stage.IDLE
+                || event.getKeyBinding() != mc.options.keyUse || !mc.player.isUsingItem()
+                || !mc.player.getUseItem().is(Items.BOW) || !mc.player.getMainHandItem().is(Items.BOW)
+                || ClientScreen.current(mc) != null) return;
+        if (event.isPressed()) {
+            if (releaseHoldTick >= 0) clearBowHold();
+            return;
         }
-        // While charging, do not keep the bow drawn at a stale target or a failed
-        // rail site. We can start another candidate without launching a blind shot.
-        if (!fired && (lastTargetRecheckTick < 0
-                || player.tickCount - lastTargetRecheckTick >= SITE_RECHECK_TICKS)) {
-            lastTargetRecheckTick = player.tickCount;
-            List<LivingEntity> allowed = TargetingUtil.findTargets(mc, targetingSettings());
-            if (!allowed.contains(target)) {
-                abort("Target changed / no longer eligible");
-                return;
-            }
-            if (existingCartId < 0 && (phase == Phase.DRAWING || phase == Phase.WAIT_BOW)
-                    && !InstaCartPlanner.stillPlaceable(mc.level, player, site, range.get())) {
-                prepareBeforeShot("Support not reachable while aiming");
-                return;
-            }
+        if (releaseAuthorized) return;
+        int ticks = mc.player.getTicksUsingItem();
+        if (lockedShot == null) {
+            Preview snapshot = preview;
+            Candidate candidate = snapshot != null && snapshot.level() == mc.level && snapshot.mode() == Mode.BOW ? snapshot.candidate() : null;
+            if (candidate == null || candidate.aim() == null || previewTick < mc.player.tickCount - 1
+                    || cameraRotation().angleTo(candidate.aim()) > correctionAngle.get()
+                    || !damageStillValid(candidate.plan())) return;
+            lockedShot = candidate;
+            releaseCamera = cameraRotation();
+            releaseHoldTick = mc.player.tickCount;
         }
-        phaseTicks++;
-        if (fired) flightTicks++;
-        TargetManager.publish(this, target, TargetManager.Source.MODULE, TARGET_PRIORITY,
-                phase.name().toLowerCase(Locale.ROOT), true, site == null ? 0 : 1);
-        switch (phase) {
-            case WAIT_SITE -> {
-                if (InstaCartPlanner.stillPlaceable(mc.level, player, site, range.get()))
-                    enter(mc.level.getBlockState(site.rail()).is(BlockTags.RAILS)
-                            ? Phase.PRE_CART : Phase.PRE_RAIL);
-                else if (phaseTicks > 16) abort("Support not reachable after waiting for placement");
+        if (mc.player.tickCount - releaseHoldTick >= MAX_RELEASE_HOLD_TICKS
+                || !safeAt(lockedShot.plan().support(), lockedShot.plan().speed())) {
+            clearBowHold();
+            releaseAuthorized = true;
+            return;
+        }
+        Rotation server = RotationManager.INSTANCE.getServerRotation();
+        if (server != null && RotationManager.INSTANCE.ownsActiveRotation(this)
+                && validateBow(lockedShot.plan().support(), ticks, server)) {
+            releaseAuthorized = true;
+            return;
+        }
+        var solution = ProjectileAimSolver.forBox(mc.level, mc.player,
+                InstaCartPlanner.cartBox(mc.level, lockedShot.plan().support().above()), ticks,
+                null, true, minimumFlight(lockedShot.plan().support()), lockedShot.aim());
+        if (solution == null || releaseCamera.angleTo(solution.rotation()) > correctionAngle.get()
+                || !safeAt(lockedShot.plan().support(), solution.impactSpeed() + SPEED_MARGIN)) {
+            clearBowHold();
+            releaseAuthorized = true;
+            return;
+        }
+        Plan old = lockedShot.plan();
+        Plan updated = new Plan(old.support(), null, true, old.targetId(), solution.impactSpeed() + SPEED_MARGIN);
+        lockedShot = new Candidate(updated, solution.rotation().normalize(),
+                lockedShot.damage(), selfDamageAt(InstaCartPlanner.cartBox(mc.level, old.support().above()).getCenter(), updated.speed()),
+                lockedShot.score());
+        event.setPressed(true);
+    }
+
+    @EventHandler
+    private void onBowReleased(PacketEvent.SendPost event) {
+        if (!isEnabled() || !isBow() || !worldReady() || stage != Stage.IDLE) return;
+        if (!(event.getPacket() instanceof ServerboundPlayerActionPacket packet)
+                || packet.getAction() != ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM) return;
+        if (!mc.player.getMainHandItem().is(Items.BOW)) {
+            clearBowHold();
+            return;
+        }
+        Candidate shot = lockedShot;
+        if (shot == null && preview != null && preview.level() == mc.level && preview.mode() == Mode.BOW
+                && previewTick >= mc.player.tickCount - 1) shot = preview.candidate();
+        int ticks = Math.max(bowUseTicks, mc.player.getTicksUsingItem());
+        Rotation server = RotationManager.INSTANCE.getServerRotation();
+        clearBowHold();
+        bowUseTicks = 0;
+        if (server == null) return;
+        ProjectileAimSolver.Solution actual = null;
+        if (shot != null && usableSupport(shot.plan().support()) && hasCartItem() && !occupied(shot.plan().support().above())) {
+            actual = ProjectileAimSolver.validateBoxShot(mc.level, mc.player,
+                    InstaCartPlanner.cartBox(mc.level, shot.plan().support().above()), ticks, null, true,
+                    server, minimumFlight(shot.plan().support()));
+        }
+        if (actual == null || !safeAt(shot.plan().support(), actual.impactSpeed() + SPEED_MARGIN)) {
+            var flight = ProjectileAimSolver.traceBow(mc.level, mc.player, ticks, server);
+            shot = bowCandidate(ticks, null, flight, server);
+            if (shot != null) {
+                actual = ProjectileAimSolver.validateBoxShot(mc.level, mc.player,
+                        InstaCartPlanner.cartBox(mc.level, shot.plan().support().above()), ticks, null, true,
+                        server, minimumFlight(shot.plan().support()));
+            } else actual = null;
+        }
+        if (actual == null || !safeAt(shot.plan().support(), actual.impactSpeed() + SPEED_MARGIN)) {
+            return;
+        }
+        Plan old = shot.plan();
+        start(new Plan(old.support(), null, true, old.targetId(), actual.impactSpeed() + SPEED_MARGIN),
+                Mode.BOW, startDelay.get());
+        if (stage != Stage.IDLE) bowImpactDeadline = mc.player.tickCount + actual.impactTicks();
+    }
+
+    private void clearBowHold() {
+        lockedShot = null;
+        releaseHoldTick = -1;
+        releaseAuthorized = false;
+        releaseCamera = null;
+        if (stage == Stage.IDLE) RotationManager.INSTANCE.release(this);
+    }
+
+    @EventHandler
+    private void onTotemPop(TotemActivationEvent event) {
+        if (!isEnabled() || !isAura() || auraTrigger.get() != AuraTrigger.TOTEM_POP
+                || !worldReady() || stage != Stage.IDLE || event.isLocal()) return;
+        Player target = event.getPlayer();
+        if (!eligible(target) || !findTargets().contains(target)) return;
+        pendingPop = target;
+        popLevel = mc.level;
+        popTick = mc.player.tickCount;
+    }
+
+    private void processPendingPop() {
+        if (pendingPop == null) return;
+        if (popLevel != mc.level || mc.player.tickCount - popTick > 10 || !eligible(pendingPop)) {
+            clearPendingPop();
+            return;
+        }
+        if (mc.player.tickCount <= popTick || totemCheck.get() && ExplosionDamageRules.holdsTotem(pendingPop)) return;
+        startCrossbow(pendingPop);
+        if (stage != Stage.IDLE) clearPendingPop();
+    }
+
+    private void clearPendingPop() {
+        pendingPop = null;
+        popLevel = null;
+    }
+
+    private void startCrossbow(LivingEntity target) {
+        if (!worldReady() || stage != Stage.IDLE || ClientScreen.current(mc) != null
+                || mc.player.isUsingItem() || mc.player.containerMenu != mc.player.inventoryMenu) {
+            return;
+        }
+        Mode requestedMode = target == null ? Mode.CROSSBOW : Mode.CART_AURA;
+        if (!modeEnabled(requestedMode)) return;
+        if (target != null && (!eligible(target) || !findTargets().contains(target)
+                || totemCheck.get() && ExplosionDamageRules.holdsTotem(target))) {
+            return;
+        }
+        Preview previous = target == null ? preview : auraPreview;
+        Candidate candidate = crossbowCandidate(target, previous == null || previous.level() != mc.level
+                || previous.mode() != requestedMode ? null : previous.candidate());
+        if (candidate == null) return;
+        if (target == null) {
+            auraSelection = null;
+            TargetManager.clear(this);
+        }
+        crossbowAim = candidate.aim();
+        start(candidate.plan(), requestedMode, target == null ? 0 : cartAuraDelay.get() * 50);
+    }
+
+    private void start(Plan next, Mode nextMode, int startDelayMs) {
+        if (stage != Stage.IDLE || next == null) return;
+        plan = next;
+        activeMode = nextMode;
+        activeLevel = mc.level;
+        activePlayer = mc.player.getUUID();
+        originalSlot = InventorySwap.INSTANCE.clientSelectedSlot();
+        startedAtTick = mc.player.tickCount;
+        bowImpactDeadline = Integer.MAX_VALUE;
+        lastActionTick = Integer.MIN_VALUE;
+        if (nextMode != Mode.BOW && hasCart(next.support().above())) {
+            enter(next.flame() ? Stage.SHOOT : Stage.IGNITE);
+        } else enter(isRail(next.support().above()) ? Stage.CART : Stage.RAIL);
+        nextActionNanos = System.nanoTime() + startDelayMs * 1_000_000L;
+    }
+
+    private void enter(Stage next) {
+        stage = next;
+        stageAtTick = mc.player == null ? 0 : mc.player.tickCount;
+        requestedStage = null;
+        requestedRotation = null;
+    }
+
+    private boolean performStage() {
+        if (mc.player == null || mc.level == null || mc.gameMode == null || plan == null) return false;
+        return switch (stage) {
+            case RAIL -> {
+                if (!usableSupport(plan.support())) yield false;
+                yield useBlock(InstaCart::isRailItem, alignedHit(plan.support(), Direction.UP));
             }
-            case PRE_RAIL, POST_RAIL -> placeRail();
-            case PRE_CART, POST_CART -> placeCart();
-            case WAIT_SHOT -> waitForShot(player, target);
-            case WAIT_BOW -> {
-                if (existingCartId >= 0 && findCart() == null) { abort("Existing minecart disappeared"); break; }
-                if (!InstaCartCycleRules.shouldRetryBow(false, phaseTicks, BOW_SELECT_TIMEOUT_TICKS)) {
-                    abort("Cannot select/use Flame bow"); break;
+            case CART -> {
+                if (!isRail(plan.support().above()) || occupied(plan.support().above())) yield false;
+                BlockPos rail = plan.support().above();
+                yield useBlock(s -> s.is(Items.TNT_MINECART), alignedHit(rail, null));
+            }
+            case IGNITE -> {
+                BlockPos support = plan.ignitionSupport();
+                if (support == null || !mc.level.getBlockState(support).isSolidRender()
+                        || !mc.level.getBlockState(support.above()).canBeReplaced()) yield false;
+                yield useBlock(s -> s.is(Items.FLINT_AND_STEEL), alignedHit(support, Direction.UP));
+            }
+            case SHOOT -> {
+                MinecartTNT cart = cartAt(plan.support().above());
+                SlotResult crossbow = loadedCrossbow();
+                if (cart == null || !crossbow.found()) yield false;
+                if (!plan.flame() && (plan.ignitionSupport() == null
+                        || !mc.level.getBlockState(plan.ignitionSupport().above()).is(Blocks.FIRE))) yield false;
+                var shot = checkedCrossbowShot(crossbow.stack(), cart.getBoundingBox(), cart,
+                        RotationManager.INSTANCE.getCurrentRotation(), plan.flame() ? null : plan.ignitionSupport().above());
+                if (shot == null || !safeAt(plan.support(), shot.impactSpeed() + SPEED_MARGIN)) {
+                    yield false;
                 }
-                startBow(); // Retry if the slot transaction is forbidden in this packet window.
+                yield useItem(InstaCart::isChargedCrossbow);
             }
-            case DRAWING -> drawAndShoot(player, target);
-            case WAIT_IMPACT -> {
-                // A locally sent interaction does not prove that the server placed a cart.
-                MinecartTNT current = findCart();
-                if (current != null) {
-                    cartSeen = true;
-                    observedCartId = current.getId();
-                    // Observe real arrow entities after a server-confirmed
-                    // release. No arrow nearby indicates a packet/use problem;
-                    // a closest pass outside the cart indicates ballistic miss.
-                    AABB flightArea = new AABB(player.getEyePosition(), current.position()).inflate(2.5);
-                    for (AbstractArrow arrow : mc.level.getEntitiesOfClass(AbstractArrow.class, flightArea)) {
-                        arrowObserved = true;
-                        closestArrowDistanceSq = Math.min(closestArrowDistanceSq,
-                                arrow.position().distanceToSqr(current.getBoundingBox().getCenter()));
-                    }
-                }
-                if (cartSeen && current == null) { finish(); break; }
-                if (phaseTicks > Math.max(16,
-                        pendingShot == null ? 16 : pendingShot.impactTicks() + 10)) {
-                    MinecartTNT surviving = findCart();
-                    if (surviving == null && cartSeen) finish();
-                    else if (surviving != null) {
-                        // Surviving an arrow is evidence that THIS SHOT failed,
-                        // not that the cart or its rail is unusable. Keep the
-                        // confirmed entity and recompute a fresh charge/aim
-                        // against its actual hitbox before attempting a retry.
-                        existingCartId = surviving.getId();
-                        observedCartId = existingCartId;
-                        pendingShot = null;
-                        DebugLog.info("[InstaCart] minecart id={} still alive after shot {}; "
-                                        + "arrowObserved={} closestArrowCenter={} blocks; re-aiming same cart",
-                                existingCartId, shotAttempts, arrowObserved,
-                                arrowObserved ? String.format(java.util.Locale.ROOT, "%.2f",
-                                        Math.sqrt(closestArrowDistanceSq)) : "unknown");
-                        enter(Phase.WAIT_SHOT);
-                    } else {
-                        abort("No minecart was confirmed after release");
-                    }
-                }
-            }
-            default -> { }
-        }
+            default -> false;
+        };
     }
 
-    private InstaCartPlanner.Settings settings() {
-        return new InstaCartPlanner.Settings(range.get(), minDamage.get(), maxSelfDamage.get(),
-                faceplaceHealth.get(), predictTicks.get(), selfPredictTicks.get(),
-                bowChargeTicks.get(), fastExtraTicks.get());
-    }
-
-    private TargetingUtil.TargetingSettings targetingSettings() {
-        return new TargetingUtil.TargetingSettings(
-                targetRange.get(), 180.0f,
-                targetToggles, priority.get());
-    }
-
-    private Set<BlockPos> exclusions(int targetId, int tick) {
-        Map<BlockPos, Integer> sites = rejectedSites.get(targetId);
-        if (sites == null) return Set.of();
-        sites.entrySet().removeIf(e -> e.getValue() <= tick);
-        return new HashSet<>(sites.keySet());
-    }
-
-    private void rejectSite(int targetId, BlockPos pos) {
-        rejectSite(targetId, pos, 50);
-    }
-
-    private void rejectSite(int targetId, BlockPos pos, int cooldownTicks) {
-        // Entity ids can be negative (e.g. dummy entities in singleplayer).
-        // -1 is our sentinel, not a general validity check for entity ids.
-        if (mc.player == null || pos == null || !InstaCartCycleRules.isKnownTargetId(targetId)) return;
-        rejectedSites.computeIfAbsent(targetId, unused -> new HashMap<>())
-                .put(pos.immutable(), mc.player.tickCount + cooldownTicks);
-        DebugLog.info("[InstaCart] reject site target={} pos={} untilTick={} reason=failed-plan",
-                targetId, pos, mc.player.tickCount + cooldownTicks);
-        invalidateSiteCache();
-    }
-
-    private Selection acquireTarget(LocalPlayer player, boolean refresh) {
-        List<LivingEntity> candidates = TargetingUtil.findTargets(mc, targetingSettings());
-        if (candidates.isEmpty()) return new Selection(null, null, -1);
-        LivingEntity managed = TargetManager.getTarget(false);
-        if (managed != null && candidates.contains(managed)) {
-            candidates = new ArrayList<>(candidates);
-            candidates.remove(managed);
-            candidates.add(0, managed);
-        }
-        if (!refresh && siteRecheck-- > 0 && cachedSelection != null
-                && candidates.contains(cachedSelection.target())) {
-            Selection previous = cachedSelection;
-            // Cache negative plans too. Otherwise an impossible target causes
-            // a full 48-site ballistic search on EVERY tick, stalling the client.
-            if (previous.site() == null) return previous;
-            if ((previous.existingCartId() >= 0
-                    && mc.level.getEntity(previous.existingCartId()) instanceof MinecartTNT cart
-                    && cart.isAlive())
-                    || (previous.existingCartId() < 0 && !exclusions(previous.target().getId(), player.tickCount)
-                        .contains(previous.site().rail())
-                        && InstaCartPlanner.stillPlaceable(mc.level, player, previous.site(), range.get()))) {
-                return previous;
-            }
-        }
-        siteRecheck = SITE_RECHECK_TICKS;
-        Selection best = null;
-        String blocked = "No viable position";
-        // If earlier targets are obstructed, continue through the entire list.
-        // Once a workable plan exists, compare two additional targets without
-        // evaluating dozens of expensive independent trajectory searches.
-        int evaluatedWithPlan = 0;
-        for (LivingEntity candidate : candidates) {
-            if (best != null && evaluatedWithPlan++ >= 2) break;
-            InstaCartPlanner.ExistingCart existing = InstaCartPlanner.findExistingCart(
-                    mc.level, player, candidate, settings(), targetRange.get());
-            if (existing != null) {
-                Site planned = existing.site();
-                if (best == null || InstaCartPlanner.isBetter(planned, best.site()))
-                    best = new Selection(candidate, planned, existing.cart().getId());
-                continue;
-            }
-            InstaCartPlanner.SearchResult result = InstaCartPlanner.findBestDetailed(mc.level, player,
-                    candidate, settings(), exclusions(candidate.getId(), player.tickCount));
-            Site planned = result.site();
-            if (best == null) blocked = result.reason();
-            if (planned != null && (best == null || InstaCartPlanner.isBetter(planned, best.site())))
-                best = new Selection(candidate, planned, -1);
-        }
-        cachedSelection = best != null ? best : new Selection(candidates.get(0), null, -1);
-        planningStatus = best != null ? "Ready" : blocked;
-        String decision = cachedSelection.target().getId() + ":" + (cachedSelection.site() == null
-                ? "none:" + planningStatus : cachedSelection.site().rail().toShortString());
-        DebugLog.infoOnChange("instacart.plan", decision,
-                "[InstaCart] plan target={} rail={} existingCart={} reason={}",
-                cachedSelection.target().getId(), cachedSelection.site() == null ? "-" : cachedSelection.site().rail(),
-                cachedSelection.existingCartId(), planningStatus);
-        return cachedSelection;
-    }
-
-    private void begin(LivingEntity target, Site planned, int existingCartEntityId) {
-        targetEntityId = target.getId();
-        lastTargetRecheckTick = mc.player == null ? -1 : mc.player.tickCount;
-        site = planned;
-        lastAbortReason = "";
-        shotWaitReason = "";
-        existingCartId = existingCartEntityId;
-        pendingShot = planned.fastShot();
-        fired = false;
-        flightTicks = 0;
-        cartSeen = existingCartId >= 0;
-        observedCartId = existingCartId;
-        shotAttempts = 0;
-        shotInvalidTicks = 0;
-        queuedRelease = null;
-        // One automatic cycle with an opportunistic setup route: if the rail
-        // cannot be populated before arrow impact, place rail/cart FIRST, then
-        // shoot the confirmed entity. This is not a user-selectable slow mode.
-        enter(InstaCartCycleRules.shouldPrepareBeforeShot(existingCartId >= 0, pendingShot != null)
-                ? planned.existingRail() ? Phase.PRE_CART : Phase.PRE_RAIL
-                : Phase.WAIT_BOW);
-        DebugLog.info("[InstaCart] begin target={} rail={} existingCart={} shot={}",
-                targetEntityId, site.rail(), existingCartId, pendingShot);
-    }
-
-    /** A previously selected rail can be established before drawing/releasing.
-     * Never send a blind arrow when the ballistic window collapses. */
-    private void prepareBeforeShot(String cause) {
-        if (site == null || mc.level == null || mc.player == null || existingCartId >= 0) {
-            abort(cause); return;
-        }
-        if (!InstaCartPlanner.stillPlaceable(mc.level, mc.player, site, range.get())) {
-            cancelLocalBow();
-            queuedRelease = null;
-            pendingShot = null;
-            enter(Phase.WAIT_SITE);
-            DebugLog.info("[InstaCart] waiting to reach support {} reason={}", site.rail(), cause);
-            return;
-        }
-        // Cancel the local draw before changing item slots. Do not release a
-        // Flame arrow into the world just to switch to rail/cart placement.
-        cancelLocalBow();
-        queuedRelease = null;
-        pendingShot = null;
-        shotInvalidTicks = 0;
-        enter(mc.level.getBlockState(site.rail()).is(BlockTags.RAILS)
-                ? Phase.PRE_CART : Phase.PRE_RAIL);
-        DebugLog.info("[InstaCart] switched to prepare-before-shot target={} rail={} reason={}",
-                targetEntityId, site.rail(), cause);
-    }
-
-    private void cancelLocalBow() {
-        if (mc.player != null && mc.player.isUsingItem()
-                && mc.player.getUseItem().is(Items.BOW)) mc.player.stopUsingItem();
-        lockedBowSlot = -1;
-        if (previousSlot >= 0) InventorySwap.INSTANCE.restoreHotbar(previousSlot);
-        previousSlot = -1;
-    }
-
-    private void parkBowUntilShot(String cause) {
-        cancelLocalBow();
-        queuedRelease = null;
-        pendingShot = null;
-        shotInvalidTicks = 0;
-        enter(Phase.WAIT_SHOT);
-        DebugLog.info("[InstaCart] waiting for a valid shot at existing cart id={} reason={}",
-                existingCartId, cause);
-    }
-
-    /** No bow is held while a blocked/unsafe shot is pending. A new opportunity
-     * is checked on later ticks using the actual confirmed cart hitbox. */
-    private void waitForShot(LocalPlayer player, LivingEntity target) {
-        MinecartTNT cart = findCart();
-        if (cart == null) { abort("Prepared TNT cart disappeared"); return; }
-        if (player.isUsingItem()) return;
-        // The old 4-tick polling missed short shot windows while the player
-        // strafed around the cart. Evaluate every simulation tick; only one
-        // nearby cart and a bounded series of charges are considered.
-        Shot opportunity = InstaCartPlanner.findSafePreparedShot(
-                mc.level, player, target, cart, settings(),
-                pendingShot == null ? null : pendingShot.rotation());
-        if (opportunity == null) {
-            // Waiting for a line of fire must not invalidate an already
-            // deployed TNT minecart. It can become hittable as the player
-            // strafes, the target moves, or the obstruction clears.
-            traceBlocker("wait-shot", "Prepared TNT cart " + cart.getId()
-                    + ": no valid, damage-safe trajectory; waiting on same cart");
-            return;
-        }
-        pendingShot = opportunity;
-        enter(Phase.WAIT_BOW);
-        DebugLog.info("[InstaCart] prepared cart shot ready id={} charge={} impact={}t",
-                cart.getId(), opportunity.chargeTicks(), opportunity.impactTicks());
-    }
-
-    private boolean startBow() {
-        LocalPlayer player = mc.player;
-        if (player == null) return false;
-        SlotResult bow = InventorySwap.INSTANCE.findHotbar(this::isFlameBow);
-        if (!bow.found() || player.getProjectile(bow.stack()).isEmpty()) {
-            abort("Missing Flame bow or arrows"); return false;
-        }
-        int oldSlot = InventorySwap.INSTANCE.clientSelectedSlot();
-        if (!InventorySwap.INSTANCE.selectHotbar(bow.slot())) {
-            traceBlocker("bow-slot", "Flame bow slot selection blocked by inventory packet window");
+    private boolean useBlock(Predicate<ItemStack> predicate, BlockHitResult hit) {
+        if (hit == null || !canReach(hit.getLocation())) {
             return false;
         }
-        if (previousSlot < 0) previousSlot = oldSlot;
-        lockedBowSlot = bow.slot();
-        if (!InventorySwap.INSTANCE.useItem(InteractionHand.MAIN_HAND).consumesAction()
-                || !player.isUsingItem() || !player.getUseItem().is(Items.BOW)) {
-            traceBlocker("bow-start", "Bow use was rejected or not started locally");
-            if (previousSlot >= 0) InventorySwap.INSTANCE.restoreHotbar(previousSlot);
-            previousSlot = -1;
-            lockedBowSlot = -1;
-            return false;
-        }
-        enter(Phase.DRAWING);
-        return true;
-    }
-
-    private void drawAndShoot(LocalPlayer player, LivingEntity target) {
-        if (phaseTicks > (existingCartId >= 0 ? 64 : DRAW_TIMEOUT_TICKS)) {
-            // A timeout is only a draw reset, never a failed cart/site.
-            if (existingCartId >= 0) parkBowUntilShot("Draw reset; retaining existing cart");
-            else prepareBeforeShot("Draw window expired before placement");
-            return;
-        }
-        if (!player.isUsingItem() || !player.getUseItem().is(Items.BOW)
-                || InventorySwap.INSTANCE.clientSelectedSlot() != lockedBowSlot) {
-            abort("Bow use interrupted (slot/key changed)");
-            return;
-        }
-        int charge = player.getTicksUsingItem();
-        int required = pendingShot == null ? bowChargeTicks.get() : pendingShot.chargeTicks();
-        if (site == null) { abort("No selected site"); return; }
-        // Rotation is requested before the release packet. In the observed
-        // Minecraft tick order getTicksUsingItem() advances between PRE and
-        // EventPostSync. Prepare for the actual charge at release, not today's
-        // charge used while finding a direction.
-        int releaseCharge = InstaCartCycleRules.expectedReleaseCharge(charge);
-        if (releaseCharge < required) {
-            Shot early = pendingShot;
-            if (early != null) aim(early.rotation(), () -> { });
-            shotWaitReason = "Charging and pre-aiming";
-            DebugLog.infoOnChange("instacart.draw", "charging:" + targetEntityId + ":" + required,
-                    "[InstaCart] drawing bow target={} requiredCharge={} currentCharge={} preAimValid={}",
-                    targetEntityId, required, charge, early != null);
-            return;
-        }
-        if (existingCartId < 0 && !InstaCartPlanner.stillPlaceable(mc.level, player, site, range.get())) {
-            // Do not fire toward an unreachable support: the rail must be placed
-            // before the arrow, or the site must be abandoned as truly invalid.
-            prepareBeforeShot("Rail support temporarily out of reach"); return;
-        }
-        MinecartTNT liveCart = existingCartId >= 0 ? findCart() : null;
-        if (existingCartId >= 0 && liveCart == null) {
-            abort("Existing cart disappeared"); return;
-        }
-        int minFlight = currentMinimumFlight();
-        Shot predicted = InstaCartPlanner.predict(mc.level, player,
-                liveCart == null ? InstaCartPlanner.cartBox(mc.level, site.rail()) : liveCart.getBoundingBox(),
-                releaseCharge, liveCart, minFlight, pendingShot == null ? null : pendingShot.rotation());
-        if (predicted == null) {
-            shotWaitReason = "No viable trajectory for current charge / placement window";
-            traceBlocker("shot-trajectory", shotWaitReason + " currentCharge=" + charge
-                    + " releaseCharge=" + releaseCharge + " minimumFlight=" + minFlight);
-            shotInvalidTicks++;
-            if (shotInvalidTicks >= 12 && releaseCharge >= 20) {
-                if (existingCartId >= 0) parkBowUntilShot("No trajectory even at full configured charge");
-                else prepareBeforeShot("Arrow timing became unreliable");
-            }
-            return;
-        }
-        shotInvalidTicks = 0;
-        shotWaitReason = "Waiting for sent aim rotation";
-        aim(predicted.rotation(), () -> {
-            if (phase != Phase.DRAWING || mc.player == null || !mc.player.isUsingItem()) return;
-            // Revalidate when the rotation callback actually fires; aim requests can be delayed.
-            if (resolveTarget() == null) { abort("Target lost before release"); return; }
-            Shot latest = validateCurrentShot(predicted.rotation(),
-                    InstaCartCycleRules.expectedReleaseCharge(mc.player.getTicksUsingItem()));
-            if (latest == null) {
-                traceBlocker("rotation-callback", "Planned angle no longer intersects cart at current charge");
-                return;
-            }
-            pendingShot = latest;
-            MinecartTNT currentCart = existingCartId >= 0 ? findCart() : null;
-            Vec3 explosion = currentCart != null ? currentCart.position().add(0.0, 0.35, 0.0)
-                    : site.explosionPoint();
-            if (!InstaCartPlanner.isDamageAcceptable(mc.player, target,
-                    explosion, latest, settings())) {
-                shotWaitReason = "Waiting for safe explosion damage";
-                traceBlocker("rotation-callback", shotWaitReason);
-                return;
-            }
-            // RotationManager calls this before the movement packet is sent. Shooting
-            // here would use the previous server yaw/pitch. PostSync performs the release.
-            queuedRelease = latest;
-            DebugLog.infoOnChange("instacart.release-queued", targetEntityId + ":" + site.rail()
-                            + ":" + latest.chargeTicks(),
-                    "[InstaCart] release queued target={} charge={} flight={} rail={}",
-                    targetEntityId, latest.chargeTicks(), latest.impactTicks(), site.rail());
-        });
-    }
-
-    private int currentMinimumFlight() {
-        return existingCartId >= 0 ? 1
-                : InstaCartCycleRules.minimumFastFlightTicks(site != null && site.existingRail(),
-                        fastExtraTicks.get());
-    }
-
-    private Shot validateCurrentShot(Rotation sentRotation, int chargeTicks) {
-        if (mc.player == null || mc.level == null || site == null || sentRotation == null) return null;
-        MinecartTNT cart = existingCartId >= 0 ? findCart() : null;
-        if (existingCartId >= 0 && cart == null) return null;
-        return InstaCartPlanner.validateShot(mc.level, mc.player,
-                cart != null ? cart.getBoundingBox() : InstaCartPlanner.cartBox(mc.level, site.rail()),
-                chargeTicks, cart, currentMinimumFlight(), sentRotation);
-    }
-
-    private void placeRail() {
-        if (site == null) { abort(); return; }
-        if (mc.level.getBlockState(site.rail()).is(BlockTags.RAILS)) {
-            boolean preparing = phase == Phase.PRE_RAIL;
-            enter(preparing ? Phase.PRE_CART : Phase.POST_CART);
-            // Already confirmed support: prepare the cart's rotation now.
-            placeCart();
-            return;
-        }
-        if (phaseTicks > PLACEMENT_TIMEOUT_TICKS) {
-            abort("Rail did not appear / became unreachable"); return;
-        }
-        // A temporary failed raycast or out-of-reach position is not proof of
-        // a permanently invalid plan after the arrow has already been shot.
-        if (!InstaCartPlanner.stillPlaceable(mc.level, mc.player, site, range.get())) {
-            traceBlocker("rail-window", "Rail interaction not currently reachable at " + site.rail());
-            return;
-        }
-        if (!InstaCartCycleRules.canRetryPlacement(phaseTicks, nextPlacementAttemptTick,
-                placementAttempts, 5)) return;
-        BlockHitResult hit = InstaCartPlanner.interaction(mc.level, mc.player, site.rail(), false, range.get());
-        if (hit == null) {
-            traceBlocker("rail-hit", "Rail support temporarily not hittable: " + site.rail());
-            return;
-        }
-        aimAt(hit.getLocation(), () -> queuedPlacement = PlacementAction.RAIL);
-    }
-
-    private void placeCart() {
-        if (site == null) { abort(); return; }
-        if (!mc.level.getBlockState(site.rail()).is(BlockTags.RAILS)) {
-            if (phaseTicks > PLACEMENT_TIMEOUT_TICKS) abort("Rail lost before cart placement");
-            return;
-        }
-        MinecartTNT cart = findCart();
-        if (cart != null) {
-            DebugLog.info("[InstaCart] cart confirmed id={} at {}",
-                    cart.getId(), site.rail());
-            cartSeen = true;
-            observedCartId = cart.getId();
-            if (phase == Phase.PRE_CART) {
-                existingCartId = cart.getId();
-                pendingShot = null;
-                enter(Phase.WAIT_SHOT);
-                DebugLog.info("[InstaCart] prepared TNT minecart id={}; waiting for a verified shot", existingCartId);
-            } else enter(Phase.WAIT_IMPACT);
-            return;
-        }
-        if (phaseTicks > PLACEMENT_TIMEOUT_TICKS) {
-            abort("Cart not confirmed after " + placementAttempts + " attempts"); return;
-        }
-        if (!InstaCartCycleRules.canRetryPlacement(phaseTicks, nextPlacementAttemptTick,
-                placementAttempts, 4)) return;
-        BlockHitResult hit = InstaCartPlanner.interaction(mc.level, mc.player, site.rail(), true, range.get());
-        if (hit == null) {
-            traceBlocker("cart-hit", "Rail temporarily not hittable for minecart: " + site.rail());
-            return;
-        }
-        aimAt(hit.getLocation(), () -> queuedPlacement = PlacementAction.CART);
-    }
-
-    private MinecartTNT findCart() {
-        if (mc.level == null) return null;
-        int trackedId = existingCartId >= 0 ? existingCartId : observedCartId;
-        if (trackedId >= 0) {
-            return mc.level.getEntity(trackedId) instanceof MinecartTNT cart && cart.isAlive() ? cart : null;
-        }
-        if (site == null) return null;
-        List<MinecartTNT> carts = mc.level.getEntitiesOfClass(MinecartTNT.class,
-                new AABB(site.rail()).inflate(0.25, 0.7, 0.25));
-        MinecartTNT closest = null;
-        double distance = Double.POSITIVE_INFINITY;
-        for (MinecartTNT cart : carts) {
-            if (!cart.isAlive()) continue;
-            // An adjacent cart is not evidence that OUR interaction succeeded.
-            if (Math.abs(cart.getX() - (site.rail().getX() + 0.5)) > 0.48
-                    || Math.abs(cart.getZ() - (site.rail().getZ() + 0.5)) > 0.48) continue;
-            double current = cart.position().distanceToSqr(site.explosionPoint());
-            if (current < distance) { closest = cart; distance = current; }
-        }
-        return closest;
-    }
-
-    private void aimAt(Vec3 point, Runnable action) {
-        aim(Rotation.lookingAt(point, mc.player.getEyePosition()).normalize(), action);
-    }
-
-    private void aim(Rotation rotation, Runnable action) {
-        RotationTarget target = new RotationTarget(rotation, mc.player, List.of(),
-                2, 4.0f, // survives update()'s request tick until EventPostSync ownership check
-                false, movementCorrection.get(), new RestrictedSingleUseAction(action));
-        RotationManager.INSTANCE.setRotationTarget(target, ROTATION_PRIORITY, this);
-    }
-
-    private boolean useOnBlock(Predicate<ItemStack> item, BlockHitResult hit) {
-        boolean[] used = {false};
-        InventorySwapRequest request = InventorySwapRequest.builder(item, () -> {
-                    if (mc.player == null || mc.gameMode == null) return;
+        boolean[] interacted = {false};
+        InventorySwapRequest request = InventorySwapRequest.builder(predicate, () -> {
                     if (mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit).consumesAction()) {
-                        used[0] = true;
+                        interacted[0] = true;
                         mc.player.swing(InteractionHand.MAIN_HAND,
                                 mc.player.getMainHandItem().getInteractAnimation(), false);
                     }
                 })
                 .scope(InventorySearchScope.HOTBAR)
-                .visibility(InventorySwapVisibility.SILENT)
-                .restore(true)
+                .visibility(InventorySwapVisibility.NORMAL)
+                .restore(false)
                 .actionKind(InventoryActionKind.BLOCK_INTERACT)
                 .build();
-        return InventorySwap.INSTANCE.execute(request) && used[0];
+        boolean executed = InventorySwap.INSTANCE.execute(request, this);
+        return executed && interacted[0];
     }
 
-    private LivingEntity resolveTarget() {
-        return mc.level != null && mc.level.getEntity(targetEntityId) instanceof LivingEntity living
-                && living.isAlive() && TargetingUtil.isValidCombatTarget(living) ? living : null;
+    private boolean useItem(Predicate<ItemStack> predicate) {
+        boolean[] interacted = {false};
+        InventorySwapRequest request = InventorySwapRequest.builder(predicate, () -> {
+                    if (InventorySwap.INSTANCE.useItem(InteractionHand.MAIN_HAND).consumesAction()) {
+                        interacted[0] = true;
+                        mc.player.swing(InteractionHand.MAIN_HAND,
+                                mc.player.getMainHandItem().getInteractAnimation(), false);
+                    }
+                })
+                .scope(InventorySearchScope.HOTBAR)
+                .visibility(InventorySwapVisibility.NORMAL)
+                .restore(false)
+                .actionKind(InventoryActionKind.USE_ITEM)
+                .build();
+        boolean executed = InventorySwap.INSTANCE.execute(request, this);
+        return executed && interacted[0];
     }
 
-    private Ready checkItems(Site candidate, int selectedExistingCartId) {
-        SlotResult bow = InventorySwap.INSTANCE.findHotbar(this::isFlameBow);
-        if (!bow.found() || mc.player == null || mc.player.getProjectile(bow.stack()).isEmpty()) return Ready.NO_BOW;
-        if (candidate != null && selectedExistingCartId < 0 && !candidate.existingRail()
-                && !InventorySwap.INSTANCE.findHotbar(InstaCart::isRail).found()) return Ready.NO_RAIL;
-        if (selectedExistingCartId < 0 && !InventorySwap.INSTANCE.findHotbar(stack -> stack.is(Items.TNT_MINECART)).found()) return Ready.NO_CART;
-        return Ready.READY;
+    private boolean rotationReady() {
+        Rotation server = RotationManager.INSTANCE.getServerRotation();
+        Rotation current = RotationManager.INSTANCE.getCurrentRotation();
+        return requestedRotation != null && server != null && current != null && RotationManager.INSTANCE.ownsActiveRotation(this)
+                && server.approximatelyEquals(requestedRotation, stage == Stage.SHOOT ? 1.0f : 4.0f)
+                && current.approximatelyEquals(requestedRotation, stage == Stage.SHOOT ? 1.0f : 4.0f)
+                && PacketWindow.INSTANCE.actionAllowed(stage == Stage.SHOOT
+                ? InventoryActionKind.USE_ITEM : InventoryActionKind.BLOCK_INTERACT);
     }
 
-    private void warnMissing(Ready reason) {
-        String key = switch (reason) {
-            case NO_BOW -> "notification.instacart.no_flame_bow";
-            case NO_RAIL -> "notification.instacart.no_rail";
-            case NO_CART -> "notification.instacart.no_cart";
-            case READY -> null;
+    private void refillHotbar() {
+        if (!refill.get() || ClientScreen.current(mc) != null || mc.player == null
+                || mc.player.isUsingItem()
+                || mc.player.containerMenu != mc.player.inventoryMenu) return;
+        if (InventorySwap.INSTANCE.hasQueuedInventoryAction(this, InventoryActionKind.INVENTORY_CLICK)) return;
+        int targetSlot = refillSlot.get() - 1;
+        if (mc.player.getInventory().getItem(targetSlot).is(Items.TNT_MINECART)) return;
+        SlotResult source = InventorySwap.INSTANCE.findInventory(s -> s.is(Items.TNT_MINECART));
+        if (!source.found()) return;
+        int sourceScreen = InventorySwap.mapInventoryToScreenSlot(source.slot());
+        int targetScreen = InventorySwap.mapHotbarToScreenSlot(targetSlot);
+        if (sourceScreen < 0 || targetScreen < 0) return;
+        InventorySwap.INSTANCE.swapScreenSlots(sourceScreen, targetScreen, this,
+                () -> isEnabled() && refill.get() && refillSlot.get() - 1 == targetSlot
+                        && stage == Stage.IDLE && mc.player != null
+                        && ClientScreen.current(mc) == null && !mc.player.isUsingItem()
+                        && mc.player.containerMenu == mc.player.inventoryMenu
+                        && mc.player.getInventory().getItem(source.slot()).is(Items.TNT_MINECART)
+                        && !mc.player.getInventory().getItem(targetSlot).is(Items.TNT_MINECART),
+                ignored -> { });
+    }
+
+    private BlockPos cartSupport(BlockPos hit) {
+        BlockState state = mc.level.getBlockState(hit);
+        return state.is(BlockTags.RAILS) || state.canBeReplaced() ? hit.below() : hit;
+    }
+
+    private boolean usableSupport(BlockPos support) {
+        if (support == null || mc.level == null || mc.player == null) return false;
+        BlockState above = mc.level.getBlockState(support.above());
+        if (!(above.canBeReplaced() || above.is(BlockTags.RAILS))) return false;
+        if (!above.is(BlockTags.RAILS) && (!Blocks.RAIL.defaultBlockState().canSurvive(mc.level, support.above())
+                || !mc.level.isUnobstructed(Blocks.RAIL.defaultBlockState(), support.above(),
+                CollisionContext.placementContext(mc.player)))) return false;
+        boolean existingRail = above.is(BlockTags.RAILS);
+        Vec3 top = existingRail ? railAimPoint(support.above()) : supportAimPoint(support);
+        if (top == null || !canReach(top)) return false;
+        if (existingRail) return true;
+        boolean rail = InventorySwap.INSTANCE.findHotbar(InstaCart::isRailItem).found();
+        return rail;
+    }
+
+    private List<LivingEntity> findTargets() {
+        return TargetingUtil.findTargets(mc, new TargetingUtil.TargetingSettings(
+                targetRange.get(), fov.get(), targets, priority.get()));
+    }
+
+    private void updatePreview() {
+        if (ClientScreen.current(mc) != null || mc.player.containerMenu != mc.player.inventoryMenu) {
+            preview = null;
+            auraPreview = null;
+            auraSelection = null;
+            TargetManager.clear(this);
+            return;
+        }
+        int tick = mc.player.tickCount;
+        boolean drawingBow = isBow() && mc.player.isUsingItem() && mc.player.getUseItem().is(Items.BOW)
+                && mc.player.getMainHandItem().is(Items.BOW);
+        Mode manualMode = drawingBow ? Mode.BOW : isCrossbow() && !mc.player.isUsingItem()
+                && isChargedCrossbow(mc.player.getMainHandItem()) ? Mode.CROSSBOW : null;
+        if (manualMode == null) preview = null;
+        else if (preview == null || preview.level() != mc.level || preview.mode() != manualMode || tick != previewTick) {
+            previewTick = tick;
+            Candidate previous = preview != null && preview.level() == mc.level && preview.mode() == manualMode ? preview.candidate() : null;
+            Candidate candidate;
+            if (drawingBow) {
+                int ticks = mc.player.getTicksUsingItem();
+                var flight = ProjectileAimSolver.traceBow(mc.level, mc.player, ticks, cameraRotation());
+                candidate = lockedShot != null ? lockedShot : bowCandidate(ticks, previous, flight, null);
+            } else {
+                candidate = crossbowCandidate(null, previous);
+            }
+            preview = new Preview(mc.level, manualMode, candidate);
+        }
+        if (!isAura() || drawingBow || mc.player.isUsingItem()) {
+            auraPreview = null;
+            auraSelection = null;
+            TargetManager.clear(this);
+            return;
+        }
+        if (auraPreview != null && auraPreview.level() == mc.level && tick >= auraPreviewTick && tick - auraPreviewTick < 3) return;
+        auraPreviewTick = tick;
+        Candidate previous = auraPreview != null && auraPreview.level() == mc.level ? auraPreview.candidate() : null;
+        Candidate best = null;
+        Candidate retained = null;
+        List<LivingEntity> candidates = findTargets();
+        SlotResult weapon = loadedCrossbow();
+        if (weapon.found()) {
+            boolean flame = EnchantUtil.level(mc.level, Enchantments.FLAME, weapon.stack()) > 0;
+            for (int i = 0; i < candidates.size(); i++) {
+                LivingEntity target = candidates.get(i);
+                if (auraTrigger.get() == AuraTrigger.CONTINUOUS && totemCheck.get() && ExplosionDamageRules.holdsTotem(target)) continue;
+                Candidate candidate = crossbowCandidate(target, previous, weapon.stack(), flame);
+                if (candidate == null) continue;
+                candidate = new Candidate(candidate.plan(), candidate.aim(), candidate.damage(), candidate.selfDamage(), candidate.score() - i * 0.75);
+                if (best == null || candidate.score() > best.score()) best = candidate;
+                if (previous != null && Objects.equals(previous.plan().targetId(), candidate.plan().targetId())) retained = candidate;
+            }
+        }
+        Candidate candidate = stable(best, retained);
+        auraSelection = candidate == null ? null : resolveTarget(candidate.plan().targetId());
+        TargetManager.publish(this, auraSelection, TargetManager.Source.MODULE, 150);
+        auraPreview = new Preview(mc.level, Mode.CART_AURA, candidate);
+    }
+
+    private Rotation cameraRotation() {
+        return new Rotation(mc.player.getYRot(), mc.player.getXRot());
+    }
+
+    private BlockPos crosshairSupport() {
+        Vec3 eye = mc.player.getEyePosition();
+        HitResult hit = mc.level.clip(new ClipContext(eye, eye.add(mc.player.getLookAngle().scale(CART_REACH)),
+                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+        return hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK
+                ? cartSupport(block.getBlockPos()) : null;
+    }
+
+    private Candidate bowCandidate(int ticks, Candidate previous, ProjectileAimSolver.FlightTrace trace, Rotation fixedAim) {
+        if (trace == null) return null;
+        if (!hasCartItem()) return null;
+        if (EnchantUtil.level(mc.level, Enchantments.FLAME, mc.player.getMainHandItem()) <= 0) return null;
+        Vec3 eye = mc.player.getEyePosition();
+        double range = Math.min(maxDistance.get(), CART_REACH);
+        Set<BlockPos> sites = new LinkedHashSet<>();
+        BlockPos origin = trace.block() == null ? null : cartSupport(trace.block());
+        if (origin != null && eye.distanceToSqr(Vec3.atCenterOf(origin.above())) <= (range + 1.0) * (range + 1.0)) {
+            addSites(sites, origin, 1, 1);
+        } else origin = null;
+        List<Vec3> path = trace.points();
+        if (path.size() < 2) {
+            Rotation direction = fixedAim == null ? cameraRotation() : fixedAim;
+            path = List.of(eye, eye.add(direction.directionVector().scale(range)));
+        }
+        Vec3 nearest = null;
+        for (int i = 1; i < path.size(); i++) {
+            Vec3 from = path.get(i - 1), to = path.get(i);
+            if (from.distanceToSqr(eye) > (range + 4.0) * (range + 4.0)) continue;
+            int samples = Math.max(1, (int) Math.ceil(from.distanceTo(to) / 0.75));
+            for (int j = 0; j <= samples; j++) {
+                Vec3 point = from.lerp(to, j / (double) samples);
+                double distance = eye.distanceToSqr(point);
+                if (distance < 1.0 || distance > (range + 1.0) * (range + 1.0)) continue;
+                addSites(sites, BlockPos.containing(point).below(), 1, 1);
+                if (nearest == null || Math.abs(distance - range * range) < Math.abs(eye.distanceToSqr(nearest) - range * range)) nearest = point;
+            }
+        }
+        if (origin == null && nearest != null) origin = BlockPos.containing(nearest).below();
+        if (origin == null) return null;
+        Candidate best = null;
+        Candidate retained = null;
+        Rotation camera = cameraRotation();
+        for (BlockPos support : sites) {
+            double distance = eye.distanceToSqr(Vec3.atCenterOf(support.above()));
+            if (distance < MIN_BOW_DISTANCE_SQ || distance > maxDistance.get() * maxDistance.get()) continue;
+            if (!usableSupport(support)) continue;
+            if (occupied(support.above())) continue;
+            AABB box = InstaCartPlanner.cartBox(mc.level, support.above());
+            Rotation aim = fixedAim;
+            if (aim == null) {
+                if (camera.angleTo(Rotation.lookingAt(box.getCenter(), eye)) > correctionAngle.get() + 25f) continue;
+                Rotation preferred = previous != null && previous.plan().support().equals(support) ? previous.aim() : camera;
+                var shot = ProjectileAimSolver.forBox(mc.level, mc.player, box, ticks, null, true, minimumFlight(support), preferred);
+                if (shot == null) continue;
+                aim = shot.rotation().normalize();
+                if (camera.angleTo(aim) > correctionAngle.get() && !preferred.equals(camera)) {
+                    shot = ProjectileAimSolver.forBox(mc.level, mc.player, box, ticks, null, true, minimumFlight(support), camera);
+                    if (shot != null) aim = shot.rotation().normalize();
+                }
+                if (camera.angleTo(aim) > correctionAngle.get()) continue;
+            }
+            var checked = ProjectileAimSolver.validateBoxShot(mc.level, mc.player, box, ticks, null, true, aim, minimumFlight(support));
+            if (checked == null) continue;
+            double speed = checked.impactSpeed() + SPEED_MARGIN;
+            Candidate candidate = score(new Plan(support.immutable(), null, true, null, speed), aim, null, null, origin, speed);
+            if (candidate == null) continue;
+            if (best == null || candidate.score() > best.score()) best = candidate;
+            if (previous != null && previous.plan().support().equals(support)) retained = candidate;
+        }
+        return stable(best, retained);
+    }
+
+    private void addSites(Set<BlockPos> sites, BlockPos center, int radius, int height) {
+        for (int x = -radius; x <= radius; x++) for (int z = -radius; z <= radius; z++) for (int y = -height; y <= height; y++) {
+            sites.add(center.offset(x, y, z).immutable());
+        }
+    }
+
+    private Candidate crossbowCandidate(LivingEntity target, Candidate previous) {
+        SlotResult crossbow = loadedCrossbow();
+        if (!crossbow.found()) return null;
+        return crossbowCandidate(target, previous, crossbow.stack(), EnchantUtil.level(mc.level, Enchantments.FLAME, crossbow.stack()) > 0);
+    }
+
+    private Candidate crossbowCandidate(LivingEntity target, Candidate previous, ItemStack weapon, boolean flame) {
+        boolean manual = target == null;
+        Vec3 eye = mc.player.getEyePosition();
+        double range = Math.min(CART_REACH, mc.player.blockInteractionRange());
+        Vec3 feet = manual ? null : targetFeet(target);
+        BlockPos origin = manual ? crosshairSupport() : BlockPos.containing(feet).below();
+        BlockPos hitSupport = manual ? origin : null;
+        Rotation view = cameraRotation();
+        if (origin == null) origin = BlockPos.containing(eye.add(view.directionVector().scale(range))).below();
+        Candidate best = null;
+        Candidate retained = null;
+        Set<BlockPos> sites = new LinkedHashSet<>();
+        if (manual) {
+            addSites(sites, origin, 2, 1);
+            for (double d = 1.0; d <= range; d += 0.75) {
+                addSites(sites, BlockPos.containing(eye.add(view.directionVector().scale(d))).below(), 1, 1);
+            }
+        } else {
+            addSites(sites, origin, 4, 3);
+            addSites(sites, target.blockPosition().below(), 3, 2);
+        }
+        if (previous != null && Objects.equals(previous.plan().targetId(), target == null ? null : target.getUUID())) {
+            sites.add(previous.plan().support());
+        }
+        for (BlockPos support : sites) {
+            Vec3 top = Vec3.atBottomCenterOf(support.above());
+            if (eye.distanceToSqr(top) > (range + 0.8) * (range + 0.8)) continue;
+            if (!manual && top.distanceToSqr(feet) > 25.0 && top.distanceToSqr(target.position()) > 25.0) continue;
+            if (manual && !support.equals(hitSupport)) {
+                Rotation place = Rotation.lookingAt(top, eye);
+                Rotation shoot = Rotation.lookingAt(Vec3.atCenterOf(support.above()), eye);
+                if (Math.min(view.angleTo(place), view.angleTo(shoot)) > correctionAngle.get()) continue;
+            }
+            Candidate candidate = crossbowAt(target, feet, weapon, flame, origin, support);
+            if (candidate == null) continue;
+            if (best == null || candidate.score() > best.score()) best = candidate;
+            if (previous != null && previous.plan().support().equals(support)
+                    && Objects.equals(previous.plan().targetId(), candidate.plan().targetId())) retained = candidate;
+        }
+        return stable(best, retained);
+    }
+
+    private Vec3 targetFeet(LivingEntity target) {
+        AABB box = PositionExtrapolation.getBestForEntity(target).getBoxInTicks(predictTicks.get());
+        return new Vec3(box.getCenter().x, box.minY, box.getCenter().z);
+    }
+
+    private Candidate crossbowAt(LivingEntity target, Vec3 feet, ItemStack weapon, boolean flame, BlockPos origin, BlockPos support) {
+        BlockState rail = mc.level.getBlockState(support.above());
+        if (!rail.canBeReplaced() && !rail.is(BlockTags.RAILS)) return null;
+        MinecartTNT cart = rail.is(BlockTags.RAILS) ? cartAt(support.above()) : null;
+        if (cart == null && !usableSupport(support)) return null;
+        if (cart == null && occupied(support.above())) return null;
+        if (cart == null && !hasCartItem()) return null;
+        AABB box = cart == null ? InstaCartPlanner.cartBox(mc.level, support.above()) : cart.getBoundingBox();
+        Rotation direct = Rotation.lookingAt(box.getCenter(), mc.player.getEyePosition()).normalize();
+        Rotation preferred = target == null ? direct : Rotation.lookingAt(feet, mc.player.getEyePosition()).normalize();
+        var shot = flame ? crossbowShot(weapon, box, cart, preferred, null) : null;
+        if (flame && shot == null && target != null) shot = crossbowShot(weapon, box, cart, direct, null);
+        if (flame && shot == null) return null;
+        BlockPos fire = null;
+        if (!flame) {
+            Ignition ignition = findIgnition(support, weapon, box, cart, preferred);
+            if (ignition == null) return null;
+            fire = ignition.support();
+            shot = ignition.shot();
+        }
+        double speed = shot.impactSpeed() + SPEED_MARGIN;
+        Candidate candidate = score(new Plan(support.immutable(), fire, flame,
+                target == null ? null : target.getUUID(), speed), shot.rotation(), target, feet, origin, speed);
+        return candidate;
+    }
+
+    private Candidate score(Plan plan, Rotation aim, LivingEntity target, Vec3 feet, BlockPos origin, double speed) {
+        MinecartTNT cart = cartAt(plan.support().above());
+        Vec3 center = (cart == null ? InstaCartPlanner.cartBox(mc.level, plan.support().above()) : cart.getBoundingBox()).getCenter();
+        float self = selfDamageAt(center, speed);
+        if (!safeDamage(self)) return null;
+        float damage = target == null ? 0 : ExplosionDamageUtil.getExplosionDamage(target, center, 4f, predictTicks.get(), false);
+        if (target != null && damage < minDamage.get()) return null;
+        double distance = Vec3.atCenterOf(origin).distanceToSqr(Vec3.atCenterOf(plan.support()));
+        double score;
+        if (target == null) {
+            score = -distance * 1.5 - self * 0.1 - cameraRotation().angleTo(aim) * 0.08;
+        } else {
+            Rotation targetAim = Rotation.lookingAt(feet, mc.player.getEyePosition());
+            score = damage - self * 0.25 - center.distanceTo(feet) * 1.5 - targetAim.angleTo(aim) * 0.08;
+        }
+        if (cart != null) score += 4.0;
+        return new Candidate(plan, aim, damage, self, score);
+    }
+
+    private Candidate stable(Candidate best, Candidate retained) {
+        return retained != null && (best == null || best.score() < retained.score() + 1.0) ? retained : best;
+    }
+
+    private boolean hasCartItem() {
+        return InventorySwap.INSTANCE.findHotbar(s -> s.is(Items.TNT_MINECART)).found();
+    }
+
+    private boolean safeAt(BlockPos support, double speed) {
+        if (!selfProtection.get()) return true;
+        MinecartTNT cart = cartAt(support.above());
+        Vec3 center = (cart == null ? InstaCartPlanner.cartBox(mc.level, support.above()) : cart.getBoundingBox()).getCenter();
+        float damage = selfDamageAt(center, speed);
+        return safeDamage(damage);
+    }
+
+    private boolean safeDamage(float damage) {
+        return !selfProtection.get() || (maxSelfDamage.get() == 0f || damage <= maxSelfDamage.get())
+                && ExplosionDamageRules.isSafe(mc.player, damage, false);
+    }
+
+    private float selfDamageAt(Vec3 center, double speed) {
+        float current = InstaCartPlanner.estimatedSelfDamage(mc.player, center, speed, 0);
+        if (selfPredictTicks.get() == 0) return current;
+        return Math.max(current, InstaCartPlanner.estimatedSelfDamage(mc.player, center, speed, selfPredictTicks.get()));
+    }
+
+    private int minimumFlight(BlockPos support) {
+        int interval = Math.max(1, (delay.get() + 49) / 50);
+        return Math.max(1, (startDelay.get() + 49) / 50) + (isRail(support.above()) ? 1 : Math.max(2, interval + 1) + 1);
+    }
+
+    private boolean validateBow(BlockPos support, int ticks, Rotation rotation) {
+        return usableSupport(support) && hasCartItem() && !occupied(support.above())
+                && ProjectileAimSolver.validateBoxShot(mc.level, mc.player,
+                InstaCartPlanner.cartBox(mc.level, support.above()), ticks, null, true,
+                rotation, minimumFlight(support)) != null;
+    }
+
+    @Override
+    public WorldPhase getWorldPhase() {
+        return WorldPhase.AFTER_POST_PROCESS;
+    }
+
+    @Override
+    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+        if (!isEnabled() || !render.get() || !worldReady() || ClientScreen.current(mc) != null
+                || !mc.player.isAlive() || mc.player.isSpectator() || mc.player.containerMenu != mc.player.inventoryMenu) {
+            clearRenderSite();
+            return;
+        }
+        Plan displayed = null;
+        Mode displayedMode = null;
+        boolean active = stage != Stage.IDLE;
+        if (active && mc.level == activeLevel && modeEnabled(activeMode)) {
+            displayed = plan;
+            displayedMode = activeMode;
+        } else if (!active) {
+            Preview manual = preview;
+            Preview aura = auraPreview;
+            boolean drawingBow = isBow() && mc.player.isUsingItem() && mc.player.getUseItem().is(Items.BOW);
+            if (manual != null && manual.level() == mc.level && modeEnabled(manual.mode()) && manual.candidate() != null
+                    && mc.player.tickCount - previewTick <= 1
+                    && (manual.mode() == Mode.BOW ? drawingBow : !mc.player.isUsingItem() && isChargedCrossbow(mc.player.getMainHandItem()))) {
+                displayed = manual.candidate().plan();
+                displayedMode = manual.mode();
+            } else if (!mc.player.isUsingItem() && isAura() && aura != null && aura.level() == mc.level
+                    && aura.candidate() != null && mc.player.tickCount - auraPreviewTick <= 3
+                    && (auraTrigger.get() == AuraTrigger.CONTINUOUS || pendingPop != null
+                    && pendingPop.getUUID().equals(aura.candidate().plan().targetId()))
+                    && auraSelection != null && (!totemCheck.get() || !ExplosionDamageRules.holdsTotem(auraSelection))) {
+                displayed = aura.candidate().plan();
+                displayedMode = Mode.CART_AURA;
+            }
+        }
+        if (displayed == null) {
+            clearRenderSite();
+            return;
+        }
+        Vec3 site = Vec3.atBottomCenterOf(displayed.support().above()).add(0, 0.015, 0);
+        if (renderedSite == null || renderedLevel != mc.level || renderedMode != displayedMode) renderedSite = site;
+        else renderedSite = renderedSite.lerp(site, 1.0 - Math.exp(-18.0 * Math.max(0.0, AnimationUtility.deltaTime())));
+        renderedLevel = mc.level;
+        renderedMode = displayedMode;
+        double x = renderedSite.x, y = renderedSite.y, z = renderedSite.z;
+        int g = active ? 175 : 219, b = active ? 255 : 136;
+        depthRenderer.quad(x - 0.5, y, z - 0.5, x - 0.5, y, z + 0.5,
+                x + 0.5, y, z + 0.5, x + 0.5, y, z - 0.5, 104, g, b, 120);
+    }
+
+    private void clearRenderSite() {
+        renderedSite = null;
+        renderedLevel = null;
+        renderedMode = null;
+    }
+
+    private List<Vec3> truncatePath(List<Vec3> points, AABB box) {
+        for (int i = 1; i < points.size(); i++) {
+            var hit = box.clip(points.get(i - 1), points.get(i));
+            if (hit.isPresent()) {
+                var clipped = new ArrayList<>(points.subList(0, i));
+                clipped.add(hit.get());
+                return List.copyOf(clipped);
+            }
+        }
+        return points;
+    }
+
+    private record Ignition(BlockPos support, ProjectileAimSolver.Solution shot) { }
+
+    private Ignition findIgnition(BlockPos support, ItemStack crossbow, AABB box, Entity cart, Rotation aim) {
+        Ignition best = null;
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos candidate = support.relative(direction);
+            if (!mc.level.getBlockState(candidate).isSolidRender()) continue;
+            BlockState fire = mc.level.getBlockState(candidate.above());
+            if (!fire.canBeReplaced() && !fire.is(Blocks.FIRE)) continue;
+            if (!fire.is(Blocks.FIRE) && !InventorySwap.INSTANCE.findHotbar(s -> s.is(Items.FLINT_AND_STEEL)).found()) continue;
+            if (!fire.is(Blocks.FIRE) && !Blocks.FIRE.defaultBlockState().canSurvive(mc.level, candidate.above())) continue;
+            if (!fire.is(Blocks.FIRE) && supportAimPoint(candidate) == null) continue;
+            var shot = crossbowShot(crossbow, box, cart, aim, candidate.above());
+            if (shot != null && (best == null || aim.angleTo(shot.rotation()) < aim.angleTo(best.shot().rotation()))) {
+                best = new Ignition(candidate.immutable(), shot);
+            }
+        }
+        return best;
+    }
+
+    private ProjectileAimSolver.Solution crossbowShot(ItemStack crossbow, AABB box, Entity cart,
+                                                       Rotation preferred, BlockPos fire) {
+        if (preferred == null) preferred = Rotation.lookingAt(box.getCenter(), mc.player.getEyePosition());
+        var solved = ProjectileAimSolver.forCrossbowBox(mc.level, mc.player, crossbow, box, cart, preferred);
+        if (solved != null) {
+            var checked = checkedCrossbowShot(crossbow, box, cart, solved.rotation(), fire);
+            if (checked != null) return checked;
+        }
+        Vec3 eye = mc.player.getEyePosition().add(0, -0.1, 0);
+        Vec3 center = box.getCenter();
+        ProjectileAimSolver.Solution best = null;
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) {
+            Vec3 point = center.add(x * (box.maxX - box.minX) * 0.3,
+                    y * (box.maxY - box.minY) * 0.3, z * (box.maxZ - box.minZ) * 0.3);
+            var checked = checkedCrossbowShot(crossbow, box, cart, Rotation.lookingAt(point, eye), fire);
+            if (checked != null && (best == null || preferred.angleTo(checked.rotation()) < preferred.angleTo(best.rotation()))) {
+                best = checked;
+            }
+        }
+        return best;
+    }
+
+    private ProjectileAimSolver.Solution checkedCrossbowShot(ItemStack crossbow, AABB box, Entity cart,
+                                                              Rotation aim, BlockPos fire) {
+        if (aim == null) return null;
+        var shot = ProjectileAimSolver.validateCrossbowBox(mc.level, mc.player, crossbow, box, cart, aim.normalize());
+        return shot != null && (fire == null || crossesFire(crossbow, shot.rotation(), box, cart, fire)) ? shot : null;
+    }
+
+    private boolean crossesFire(ItemStack crossbow, Rotation aim, AABB cartBox, Entity cart, BlockPos fire) {
+        var trace = ProjectileAimSolver.traceCrossbow(mc.level, mc.player, crossbow, aim, cart);
+        return trace != null && pathCrosses(truncatePath(trace.points(), cartBox), fire);
+    }
+
+    private boolean pathCrosses(List<Vec3> path, BlockPos cell) {
+        AABB box = new AABB(cell);
+        for (int i = 1; i < path.size(); i++) {
+            if (box.contains(path.get(i - 1)) || box.clip(path.get(i - 1), path.get(i)).isPresent()) return true;
+        }
+        return false;
+    }
+
+    private LivingEntity resolveTarget(UUID uuid) {
+        if (uuid == null || mc.level == null) return null;
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (entity instanceof LivingEntity target && target.getUUID().equals(uuid)) return target;
+        }
+        return null;
+    }
+
+    private boolean targetStillValid(UUID uuid) {
+        LivingEntity target = resolveTarget(uuid);
+        return eligible(target) && TargetingUtil.distanceToEntityBoxSq(mc.player.getEyePosition(), target) <= targetRange.get() * targetRange.get();
+    }
+
+    private boolean damageStillValid(Plan plan) {
+        if (plan.targetId() == null) return true;
+        LivingEntity target = resolveTarget(plan.targetId());
+        return target != null && ExplosionDamageUtil.getExplosionDamage(target,
+                InstaCartPlanner.cartBox(mc.level, plan.support().above()).getCenter(), 4f, predictTicks.get(), false) >= minDamage.get();
+    }
+
+    private boolean eligible(LivingEntity target) {
+        return target != null && TargetingUtil.matchesFilters(mc, target, targets);
+    }
+
+    private MinecartTNT cartAt(BlockPos rail) {
+        return mc.level.getEntitiesOfClass(MinecartTNT.class, new AABB(rail).inflate(0.2, 0.6, 0.2),
+                cart -> cart.isAlive() && cart.blockPosition().equals(rail)).stream().findFirst().orElse(null);
+    }
+
+    private boolean hasCart(BlockPos rail) {
+        return cartAt(rail) != null;
+    }
+
+    private boolean occupied(BlockPos rail) {
+        return !mc.level.getEntitiesOfClass(AbstractMinecart.class, new AABB(rail).inflate(0.2, 0.6, 0.2),
+                cart -> cart.isAlive() && cart.blockPosition().equals(rail)).isEmpty();
+    }
+
+    private SlotResult loadedCrossbow() {
+        return InventorySwap.INSTANCE.findHotbar(InstaCart::isChargedCrossbow);
+    }
+
+    private static boolean isChargedCrossbow(ItemStack stack) {
+        var charged = stack.get(DataComponents.CHARGED_PROJECTILES);
+        return stack.is(Items.CROSSBOW) && charged != null && !charged.isEmpty()
+                && charged.itemCopies().noneMatch(projectile -> projectile.is(Items.FIREWORK_ROCKET));
+    }
+
+    private static boolean isRailItem(ItemStack stack) {
+        return stack.is(Items.RAIL) || stack.is(Items.POWERED_RAIL)
+                || stack.is(Items.DETECTOR_RAIL) || stack.is(Items.ACTIVATOR_RAIL);
+    }
+
+    private boolean isRail(BlockPos pos) {
+        return mc.level.getBlockState(pos).is(BlockTags.RAILS);
+    }
+
+    private boolean canReach(Vec3 location) {
+        if (mc.player == null) return false;
+        double reach = Math.min(CART_REACH, mc.player.blockInteractionRange());
+        return BlockInteractionPipeline.pointWithinReach(mc.player, location, reach);
+    }
+
+    private Vec3 supportAimPoint(BlockPos support) {
+        if (!FaceVisibility.isVisible(mc.player, support, Direction.UP)) return null;
+        double range = Math.min(CART_REACH, mc.player.blockInteractionRange());
+        Vec3 center = Vec3.atBottomCenterOf(support.above());
+        Rotation aim = Rotation.lookingAt(center, mc.player.getEyePosition());
+        BlockHitResult hit = BlockInteractionPipeline.trace(mc.player, aim, range);
+        if (matchesHit(hit, support, Direction.UP) && canReach(hit.getLocation())) return hit.getLocation();
+        var resolved = BlockAimResolver.resolve(mc.player, mc.level, support, Direction.UP, range, null);
+        return resolved != null && resolved.face() == Direction.UP && canReach(resolved.point()) ? resolved.point() : null;
+    }
+
+    private Vec3 railAimPoint(BlockPos rail) {
+        double range = Math.min(CART_REACH, mc.player.blockInteractionRange());
+        Vec3 center = Vec3.atBottomCenterOf(rail).add(0, 0.0625, 0);
+        Rotation aim = Rotation.lookingAt(center, mc.player.getEyePosition());
+        BlockHitResult hit = BlockInteractionPipeline.trace(mc.player, aim, range);
+        if (matchesHit(hit, rail, null)) return hit.getLocation();
+        var resolved = BlockAimResolver.resolve(mc.player, mc.level, rail, Direction.UP, range, null);
+        return resolved == null ? null : resolved.point();
+    }
+
+    private BlockHitResult alignedHit(BlockPos block, Direction face) {
+        double range = Math.min(CART_REACH, mc.player.blockInteractionRange());
+        RotationManager rotations = RotationManager.INSTANCE;
+        BlockHitResult serverHit = BlockInteractionPipeline.trace(mc.player, FaceVisibility.serverEyePosition(mc.player),
+                rotations.getServerRotation(), range);
+        BlockHitResult currentHit = BlockInteractionPipeline.trace(mc.player, rotations.getCurrentRotation(), range);
+        if (!matchesHit(serverHit, block, face) || !matchesHit(currentHit, block, face)) return null;
+        return serverHit;
+    }
+
+    private boolean matchesHit(BlockHitResult hit, BlockPos block, Direction face) {
+        return hit != null && hit.getType() == HitResult.Type.BLOCK && block.equals(hit.getBlockPos())
+                && (face == null || hit.getDirection() == face);
+    }
+
+    private boolean worldReady() {
+        return mc.player != null && mc.level != null && mc.gameMode != null && mc.getConnection() != null;
+    }
+
+    private boolean isAura() {
+        return modes.get("cart_aura");
+    }
+
+    private boolean isBow() {
+        return modes.get("bow");
+    }
+
+    private boolean isCrossbow() {
+        return modes.get("crossbow");
+    }
+
+    private boolean modeEnabled(Mode mode) {
+        return mode != null && switch (mode) {
+            case BOW -> isBow();
+            case CROSSBOW -> isCrossbow();
+            case CART_AURA -> isAura();
         };
-        if (key != null) Notifier.warning(I18n.get(key));
-    }
-
-    private boolean isFlameBow(ItemStack stack) {
-        return stack.is(Items.BOW) && EnchantUtil.level(mc.level, Enchantments.FLAME, stack) > 0;
-    }
-
-    private static boolean isRail(ItemStack stack) { return stack.is(ItemTags.RAILS); }
-
-    private void enter(Phase next) {
-        if (phase != next) DebugLog.info(
-                "[InstaCart] {} -> {} target={} rail={} fired={} cartId={}",
-                phase, next, targetEntityId, site == null ? "-" : site.rail(), fired, existingCartId);
-        phase = next;
-        phaseTicks = 0;
-        queuedPlacement = null;
-        placementAttempts = 0;
-        nextPlacementAttemptTick = 0;
-    }
-
-    private void finish() {
-        cooldown = 16;
-        reset();
     }
 
     private void abort() {
-        String reason = switch (phase) {
-            case PRE_RAIL, POST_RAIL -> "Rail interaction failed or timed out";
-            case PRE_CART, POST_CART -> "Cart interaction failed or timed out";
-            case WAIT_SITE -> "Rail support remained unreachable";
-            case WAIT_SHOT -> "Prepared minecart no longer viable";
-            case WAIT_BOW -> "Bow slot unavailable";
-            case DRAWING -> "Flame bow / arrow trajectory invalid";
-            case WAIT_IMPACT -> "Impact not confirmed";
-            default -> "Execution aborted";
-        };
-        abort(reason);
+        if (plan != null && activeMode == Mode.CART_AURA && mc.level == activeLevel && mc.player != null
+                && (stage == Stage.WAIT_CART || hasCart(plan.support().above()))) {
+            if (recovery == null || !recovery.plan().support().equals(plan.support())) {
+                recovery = new Recovery(activeLevel, plan, mc.player.tickCount + 100);
+            }
+            nextRecoveryTick = mc.player.tickCount + 5;
+        }
+        reset();
     }
 
-    private void abort(String reason) {
-        lastAbortReason = reason;
-        // Never blacklist a valid site because of a bow-slot conflict, changed
-        // target, or an interrupted draw. Only actual placement failures do that.
-        if (site != null && existingCartId < 0 && (phase == Phase.POST_RAIL
-                || phase == Phase.POST_CART || phase == Phase.PRE_RAIL || phase == Phase.PRE_CART)
-                && placementAttempts > 0)
-            rejectSite(targetEntityId, site.rail());
-        DebugLog.info(
-                "[InstaCart] abort phase={} target={} rail={} fired={} attempts={} reason={}",
-                phase, targetEntityId, site == null ? "-" : site.rail(), fired, placementAttempts, reason);
-        // No long idle after a failed interaction: the next opportunity may
-        // be a different reachable rail or a cart already present in the world.
-        cooldown = Math.max(cooldown, fired ? 2 : 1);
+    private boolean resumeAura() {
+        if (recovery == null) return false;
+        if (!isAura() || recovery.level() != mc.level || mc.player.tickCount > recovery.expires()) {
+            recovery = null;
+            return false;
+        }
+        if (mc.player.tickCount < nextRecoveryTick) return true;
+        nextRecoveryTick = mc.player.tickCount + 5;
+        Plan pending = recovery.plan();
+        if (!hasCart(pending.support().above())) {
+            if (recovery.expires() - mc.player.tickCount > 85) return true;
+            recovery = null;
+            return false;
+        }
+        LivingEntity target = resolveTarget(pending.targetId());
+        if (!targetStillValid(pending.targetId())) {
+            recovery = null;
+            return false;
+        }
+        if (totemCheck.get() && ExplosionDamageRules.holdsTotem(target)) {
+            return true;
+        }
+        SlotResult weapon = loadedCrossbow();
+        if (!weapon.found()) {
+            return true;
+        }
+        boolean flame = EnchantUtil.level(mc.level, Enchantments.FLAME, weapon.stack()) > 0;
+        Candidate candidate = crossbowAt(target, targetFeet(target), weapon.stack(), flame, pending.support(), pending.support());
+        if (candidate != null) {
+            crossbowAim = candidate.aim();
+            start(candidate.plan(), Mode.CART_AURA, 0);
+        }
+        return true;
+    }
+
+    private void finish() {
+        if (recovery != null && plan != null && recovery.plan().support().equals(plan.support())) recovery = null;
+        LivingEntity previousTarget = auraSelection;
         reset();
-        invalidateSiteCache();
+        if (isAura() && eligible(previousTarget)) auraSelection = previousTarget;
     }
 
     private void reset() {
-        TargetManager.clear(this);
-        if (phase == Phase.DRAWING && mc.player != null && mc.player.isUsingItem()) {
-            mc.player.stopUsingItem();
+        if (swapBack.get() && originalSlot >= 0 && worldReady() && mc.level == activeLevel
+                && mc.player.getUUID().equals(activePlayer)) {
+            InventorySwap.INSTANCE.restoreHotbar(originalSlot);
         }
-        if (previousSlot >= 0) InventorySwap.INSTANCE.restoreHotbar(previousSlot);
-        previousSlot = -1;
-        targetEntityId = -1;
-        site = null;
-        pendingShot = null;
-        queuedRelease = null;
-        lockedBowSlot = -1;
-        cartSeen = false;
-        observedCartId = -1;
-        shotAttempts = 0;
-        shotInvalidTicks = 0;
-        closestArrowDistanceSq = Double.POSITIVE_INFINITY;
-        arrowObserved = false;
-        shotWaitReason = "";
-        existingCartId = -1;
-        fired = false;
-        flightTicks = 0;
-        enter(Phase.IDLE);
-        lastTargetRecheckTick = -1;
         RotationManager.INSTANCE.release(this);
-    }
-
-    private void traceBlocker(String key, String message) {
-        DebugLog.infoOnChange("instacart." + key, message,
-                "[InstaCart] {}", message);
-    }
-
-    private void invalidateSiteCache() {
-        cachedSelection = null;
-        siteRecheck = 0;
-    }
-
-    @TargetHudStatus
-    public String getTargetHudStatus(LivingEntity hudTarget) {
-        if (!isEnabled() || hudTarget == null) return null;
-        LivingEntity active = phase == Phase.IDLE
-                ? (cachedSelection == null ? null : cachedSelection.target()) : resolveTarget();
-        if (active != hudTarget) return null;
-        if (phase != Phase.IDLE) {
-            return switch (phase) {
-                case WAIT_SITE -> "Waiting for reachable rail support";
-                case PRE_RAIL -> "Preparing rail before shot";
-                case PRE_CART -> "Preparing TNT cart before shot";
-                case WAIT_SHOT -> "Waiting for a clear shot at TNT cart";
-                case POST_RAIL -> "Placing rail";
-                case POST_CART -> "Placing TNT cart";
-                case WAIT_BOW -> "Waiting for bow slot";
-                case DRAWING -> "Drawing Flame bow " + (mc.player == null ? 0 : mc.player.getTicksUsingItem())
-                        + "/" + (pendingShot != null ? pendingShot.chargeTicks() : bowChargeTicks.get()) + "t"
-                        + (shotWaitReason.isEmpty() ? "" : " · " + shotWaitReason);
-                case WAIT_IMPACT -> "Waiting for arrow";
-                default -> "Planning";
-            };
-        }
-        if (cooldown > 0) return lastAbortReason.isEmpty()
-                ? "Cooldown " + cooldown + "t"
-                : lastAbortReason + " (" + cooldown + "t)";
-        return planningStatus;
+        stage = Stage.IDLE;
+        plan = null;
+        activeMode = null;
+        activeLevel = null;
+        activePlayer = null;
+        requestedRotation = null;
+        requestedStage = null;
+        bowUseTicks = 0;
+        bowImpactDeadline = Integer.MAX_VALUE;
+        originalSlot = -1;
+        nextActionNanos = 0L;
+        preview = null;
+        auraPreview = null;
+        previewTick = Integer.MIN_VALUE;
+        auraPreviewTick = Integer.MIN_VALUE;
+        lockedShot = null;
+        releaseHoldTick = -1;
+        releaseAuthorized = false;
+        releaseCamera = null;
+        crossbowAim = null;
+        auraSelection = null;
+        clearPendingPop();
+        TargetManager.clear(this);
+        InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
     }
 }

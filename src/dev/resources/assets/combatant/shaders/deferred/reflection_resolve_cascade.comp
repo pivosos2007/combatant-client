@@ -60,7 +60,7 @@ vec3 reconstructView(vec2 uv, float depth) {
 }
 
 #define COMBATANT_REFLECTION_CASCADE_FACE(i) u_Cascade.faces[i]
-#include <combatant:deferred_reflection_cascade.glsl>
+#include <combatant:shaders/world/includes/deferred_reflection_cascade.glsl>
 #undef COMBATANT_REFLECTION_CASCADE_FACE
 
 void main() {

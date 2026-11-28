@@ -7,23 +7,28 @@
 
 package combatant.client.features.gui.hud;
 
-
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassInteraction;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassVisual;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiMaterialInteractionState;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiGlassInteraction;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import net.minecraft.client.Minecraft;
 
 public enum HudRenderUtil {
     ;
-
 
     public static final int GLASS_BG = 0x660C0C0C;
     public static final float GLASS_PANEL_FILL_ALPHA = 0.165f;
@@ -57,9 +62,9 @@ public enum HudRenderUtil {
                                         float radius,
                                         boolean large,
                                         float alpha) {
-        Renderer2D.COLOR.backdropBlurRect(
+        CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.backdropBlurRect(
                 x, y, w, h, radius, large ? 12.0f : 6.0f, 1.0f,
-                AnimationUtility.clamp(alpha, 0.0f, 1.0f));
+                AnimationUtility.clamp(alpha, 0.0f, 1.0f)));
     }
 
     public static void drawBackdropBlurCorners(float x,
@@ -72,10 +77,10 @@ public enum HudRenderUtil {
                                                float radiusBL,
                                                boolean large,
                                                float alpha) {
-        Renderer2D.COLOR.backdropBlurRectCorners(
+        CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.backdropBlurRectCorners(
                 x, y, w, h, radiusTL, radiusTR, radiusBR, radiusBL,
                 large ? 12.0f : 6.0f, 1.0f,
-                AnimationUtility.clamp(alpha, 0.0f, 1.0f));
+                AnimationUtility.clamp(alpha, 0.0f, 1.0f)));
     }
 
     public static void drawReactiveGlass(float x, float y, float w, float h,
@@ -144,12 +149,12 @@ public enum HudRenderUtil {
                         ? HudClimateSurface.glassVisual(true) : visual);
         Runnable draw = () -> drawLiquidGlass(x, y, w, h, radius, scale, large,
                 blurAlpha, glassAlpha);
-        Renderer2D renderer = Renderer2D.COLOR;
-        Runnable materialDraw = () -> renderer.withLiquidGlassBlurProfile(
-                Renderer2D.BlurQuality.LIQUID_GLASS, HUD_GLASS_KAWASE_OFFSET_PX,
-                () -> renderer.withLiquidGlassMaterial(material, draw));
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
+        Runnable materialDraw = () -> renderer.backdrop().withLiquidGlassBlurProfile(
+                UiBlurQuality.LIQUID_GLASS, HUD_GLASS_KAWASE_OFFSET_PX,
+                () -> renderer.backdrop().withLiquidGlassMaterial(material, draw));
         if (stacked) {
-            renderer.withLiquidGlassSceneSource(
+            renderer.backdrop().withLiquidGlassSceneSource(
                     UiBackdropRequest.SceneSource.STACKED_LENSES, materialDraw);
         } else {
             materialDraw.run();
@@ -181,17 +186,16 @@ public enum HudRenderUtil {
         float materialAlpha = AnimationUtility.clamp(glassAlpha, 0.0f, 1.0f);
         float safeScale = Math.max(0.001f, scale);
         if (materialAlpha <= 0.001f) return;
-        Renderer2D.LiquidGlassPreset preset = large
-                ? Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE
-                : Renderer2D.LiquidGlassPreset.HUD_SURFACE_SMALL;
+        LiquidGlassPreset preset = large
+                ? LiquidGlassPreset.HUD_SURFACE_LARGE
+                : LiquidGlassPreset.HUD_SURFACE_SMALL;
 
-        Renderer2D.COLOR.withLiquidGlassBlurProfile(
-                Renderer2D.BlurQuality.LIQUID_GLASS, HUD_GLASS_KAWASE_OFFSET_PX,
-                () -> Renderer2D.COLOR.liquidGlassRect(
+        CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassBlurProfile(
+                UiBlurQuality.LIQUID_GLASS, HUD_GLASS_KAWASE_OFFSET_PX,
+                () -> CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassRect(
                         x, y, w, h, radius, 0xFFFFFFFF, materialAlpha, 1.0f,
-                        preset, safeScale, 0.0f));
+                        preset, safeScale, 0.0f)));
     }
-
 
     public static void drawLiquidGlassCorners(float x,
                                               float y,
@@ -253,15 +257,15 @@ public enum HudRenderUtil {
         float materialAlpha = AnimationUtility.clamp(glassAlpha, 0.0f, 1.0f);
         float safeScale = Math.max(0.001f, scale);
         if (materialAlpha <= 0.001f) return;
-        Renderer2D.LiquidGlassPreset preset = large
-                ? Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE
-                : Renderer2D.LiquidGlassPreset.HUD_SURFACE_SMALL;
+        LiquidGlassPreset preset = large
+                ? LiquidGlassPreset.HUD_SURFACE_LARGE
+                : LiquidGlassPreset.HUD_SURFACE_SMALL;
 
-        Renderer2D.COLOR.withLiquidGlassBlurProfile(
-                Renderer2D.BlurQuality.LIQUID_GLASS, HUD_GLASS_KAWASE_OFFSET_PX,
-                () -> Renderer2D.COLOR.liquidGlassRectCorners(
+        CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassBlurProfile(
+                UiBlurQuality.LIQUID_GLASS, HUD_GLASS_KAWASE_OFFSET_PX,
+                () -> CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassRectCorners(
                         x, y, w, h, radiusTL, radiusTR, radiusBR, radiusBL,
-                        tintArgb, materialAlpha, 1.0f, preset, safeScale, 0.0f));
+                        tintArgb, materialAlpha, 1.0f, preset, safeScale, 0.0f)));
     }
 
     public static final String PANEL_STYLE_DEFAULT = "Default";
@@ -342,7 +346,7 @@ public enum HudRenderUtil {
     /**
      * Draws an optional HUD stroke. Theme-gradient mode is explicitly vertical: top -> bottom.
      */
-    public static void drawHudStroke(Renderer2D renderer,
+    public static void drawHudStroke(UiDrawContext renderer,
                                      float x, float y, float w, float h,
                                      float radius, float softness, float thickness,
                                      int solidColor, boolean themeGradient,
@@ -354,24 +358,24 @@ public enum HudRenderUtil {
 
         if (themeGradient) {
             ThemeGradient gradient = themeAccentGradient(resolvedAlpha);
-            renderer.roundedRectStrokeGradient(
+            renderer.submit(UiBoxComponent.roundedRectStrokeGradient(
                     x, y, w, h, radius, softness, thickness,
                     gradient.start(), gradient.end(), gradient.angleDeg()
-            );
+            ));
             return;
         }
 
-        renderer.roundedRectStroke(
+        renderer.submit(UiBoxComponent.roundedRectStroke(
                 x, y, w, h, radius, softness, thickness,
                 setAlpha(solidColor, resolvedAlpha)
-        );
+        ));
     }
 
     /**
      * Uses the theme accent gradient when available in theme-colored mode;
      * otherwise uses the solid accent color.
      */
-    public static void drawHudShadow(Renderer2D renderer,
+    public static void drawHudShadow(UiDrawContext renderer,
                                      float x, float y, float w, float h,
                                      float radius, float scale,
                                      boolean themeColored, int alpha, float alphaFactor) {
@@ -379,7 +383,7 @@ public enum HudRenderUtil {
                 themeColored, alpha, alphaFactor, 1.0f);
     }
 
-    public static void drawHudShadow(Renderer2D renderer,
+    public static void drawHudShadow(UiDrawContext renderer,
                                      float x, float y, float w, float h,
                                      float radius, float scale,
                                      boolean themeColored, int alpha, float alphaFactor,
@@ -393,9 +397,9 @@ public enum HudRenderUtil {
         float blur = 6.0f * safeScale;
         float innerAlpha = 0.055f;
         if (!themeColored) {
-            renderer.roundedRectSoftShadow(
+            renderer.submit(UiGlowComponent.roundedRectSoftShadow(
                     x, y, w, h, radius, blur, innerAlpha, setAlpha(0xFF000000, resolvedAlpha)
-            );
+            ));
             return;
         }
 
@@ -405,16 +409,16 @@ public enum HudRenderUtil {
         int start = setAlpha(mixColor(black, gradient.start(), colorStrength), resolvedAlpha);
         int end = setAlpha(mixColor(black, gradient.end(), colorStrength), resolvedAlpha);
         if ((start & 0x00FFFFFF) == (end & 0x00FFFFFF)) {
-            renderer.roundedRectSoftShadow(x, y, w, h, radius, blur, innerAlpha, start);
+            renderer.submit(UiGlowComponent.roundedRectSoftShadow(x, y, w, h, radius, blur, innerAlpha, start));
         } else {
-            renderer.roundedRectSoftShadowGradient(
+            renderer.submit(UiGlowComponent.roundedRectSoftShadowGradient(
                     x, y, w, h, radius, blur, innerAlpha,
                     start, end, gradient.angleDeg()
-            );
+            ));
         }
     }
 
-    public static void drawHudBackground(Renderer2D renderer,
+    public static void drawHudBackground(UiDrawContext renderer,
                                          float x, float y,
                                          float w, float h,
                                          float radius, float softness,
@@ -426,9 +430,9 @@ public enum HudRenderUtil {
             Themes.GradientSpec gradient = Themes.hudBackgroundGradient();
             int start = setAlpha(gradient.start(), alpha);
             int end = setAlpha(gradient.end(), alpha);
-            renderer.roundedRectGradient(x, y, w, h, radius, softness, start, end, gradient.angleDeg());
+            renderer.submit(UiBoxComponent.roundedRectGradient(x, y, w, h, radius, softness, start, end, gradient.angleDeg()));
         } else {
-            renderer.roundedRect(x, y, w, h, radius, softness, solidColor);
+            renderer.submit(UiBoxComponent.roundedRect(x, y, w, h, radius, softness, solidColor));
         }
     }
 

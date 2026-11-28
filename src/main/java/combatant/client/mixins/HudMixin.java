@@ -7,6 +7,31 @@
 
 package combatant.client.mixins;
 
+import combatant.client.events.Events;
+import combatant.client.events.impl.PvpOverlayEvent;
+import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
+import combatant.client.features.gui.hud.draggable.impl.Potions;
+import combatant.client.features.gui.hud.draggable.impl.Scoreboard;
+import combatant.client.features.gui.hud.nondraggable.impl.CustomBar;
+import combatant.client.features.gui.hud.nondraggable.impl.CustomHealthBar;
+import combatant.client.features.gui.hud.nondraggable.impl.CustomHotbar;
+import combatant.client.features.gui.hud.nondraggable.impl.SwapTooltip;
+import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.misc.MessageFilter;
+import combatant.client.features.module.modules.visuals.Crosshair;
+import combatant.client.features.module.modules.visuals.NoRender;
+import combatant.client.mixininterface.IGuiGraphics;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.RenderPhase;
+import combatant.client.render.engine.core.RenderPhaseScope;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.util.item.IllegalItemUtil;
+import combatant.client.util.item.RarityColorUtil;
+import combatant.client.util.item.TopEnchantUtil;
+import combatant.client.util.player.inventory.InventorySlotLocks;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -15,8 +40,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.world.item.ItemStack;
-import combatant.client.util.player.inventory.InventorySlotLocks;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -30,34 +53,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import combatant.client.events.Events;
-import combatant.client.events.impl.PvpOverlayEvent;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.gui.hud.draggable.impl.Potions;
-import combatant.client.features.gui.hud.draggable.impl.Scoreboard;
-import combatant.client.features.gui.hud.nondraggable.impl.SwapTooltip;
-import combatant.client.features.gui.hud.nondraggable.impl.CustomBar;
-import combatant.client.features.gui.hud.nondraggable.impl.CustomHealthBar;
-import combatant.client.features.gui.hud.nondraggable.impl.CustomHotbar;
-import combatant.client.features.module.Modules;
-import combatant.client.features.module.modules.misc.MessageFilter;
-import combatant.client.features.module.modules.visuals.Crosshair;
-import combatant.client.features.module.modules.visuals.NoRender;
-import combatant.client.mixininterface.IGuiGraphics;
-import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.core.RenderPhase;
-import combatant.client.render.engine.core.RenderPhaseScope;
-import combatant.client.render.engine.core.ViewportContext;
-
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.runtime.RuntimeGate;
-import combatant.client.util.item.IllegalItemUtil;
-import combatant.client.util.item.RarityColorUtil;
-import combatant.client.util.item.TopEnchantUtil;
 
 @Mixin(Hud.class)
 public abstract class HudMixin {
-
 
     @Shadow
     private int toolHighlightTimer;
@@ -66,7 +64,6 @@ public abstract class HudMixin {
     @Shadow
     @Final
     private Minecraft minecraft;
-
 
     @Unique
     private static void combatant$renderCustomBarOnly(GuiGraphicsExtractor ctx,
@@ -79,19 +76,19 @@ public abstract class HudMixin {
 
         CombatantRenderSystem.ensureFrameContext();
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:hud:custom_bar")) {
-            Renderer2D.withDeferredLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
+            UiDeferredScheduler.withLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
                 ViewportContext.beginUnscaled(ctx);
-                Renderer2D.COLOR.begin();
+                CombatantRenderSystem.ui().drawContext().beginLayer();
                 if (drawXp) {
-                    CustomBar.renderXpBarBackground(Renderer2D.COLOR, mc);
+                    CustomBar.renderXpBarBackground(CombatantRenderSystem.ui().drawContext(), mc);
                 }
                 if (useJump) {
-                    CustomBar.renderJumpBarBackground(Renderer2D.COLOR, mc);
+                    CustomBar.renderJumpBarBackground(CombatantRenderSystem.ui().drawContext(), mc);
                 }
                 if (useLocator) {
-                    CustomBar.renderLocatorBackground(Renderer2D.COLOR, mc);
+                    CustomBar.renderLocatorBackground(CombatantRenderSystem.ui().drawContext(), mc);
                 }
-                Renderer2D.COLOR.render();
+                CombatantRenderSystem.ui().drawContext().endLayer();
                 ViewportContext.end(ctx);
 
                 if (drawXp) {
@@ -103,8 +100,8 @@ public abstract class HudMixin {
     }
 
     @Unique
-    private static final Renderer2D.Deferred2DLayer COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER =
-            Renderer2D.Deferred2DLayer.HUD_AFTER_MISC_OVERLAYS;
+    private static final UiLayer COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER =
+            UiLayer.HUD_AFTER_MISC_OVERLAYS;
 
     @Unique
     private static void combatant$appendVanillaHudReplacementMarker(GuiGraphicsExtractor ctx) {
@@ -170,7 +167,6 @@ public abstract class HudMixin {
         if (mc.player.getActiveEffects().isEmpty()) return;
         ci.cancel();
     }
-
 
     @Inject(
             method = "extractCrosshair(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
@@ -246,22 +242,22 @@ public abstract class HudMixin {
 
         CombatantRenderSystem.ensureFrameContext();
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:hud:custom_hotbar")) {
-            Renderer2D.withDeferredLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
+            UiDeferredScheduler.withLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
                 ViewportContext.beginUnscaled(ctx);
-                Renderer2D.COLOR.begin();
+                CombatantRenderSystem.ui().drawContext().beginLayer();
                 if (hotbarEnabled) {
-                    CustomHotbar.renderBackground(Renderer2D.COLOR, mc);
+                    CustomHotbar.renderBackground(CombatantRenderSystem.ui().drawContext(), mc);
                 }
                 if (drawXp) {
-                    CustomBar.renderXpBarBackground(Renderer2D.COLOR, mc);
+                    CustomBar.renderXpBarBackground(CombatantRenderSystem.ui().drawContext(), mc);
                 }
                 if (barEnabled && useJump) {
-                    CustomBar.renderJumpBarBackground(Renderer2D.COLOR, mc);
+                    CustomBar.renderJumpBarBackground(CombatantRenderSystem.ui().drawContext(), mc);
                 }
                 if (barEnabled && useLocator) {
-                    CustomBar.renderLocatorBackground(Renderer2D.COLOR, mc);
+                    CustomBar.renderLocatorBackground(CombatantRenderSystem.ui().drawContext(), mc);
                 }
-                Renderer2D.COLOR.render();
+                CombatantRenderSystem.ui().drawContext().endLayer();
                 ViewportContext.end(ctx);
 
                 if (hotbarEnabled) {
@@ -338,12 +334,12 @@ public abstract class HudMixin {
 
         CombatantRenderSystem.ensureFrameContext();
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:hud:custom_health")) {
-            Renderer2D.withDeferredLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
+            UiDeferredScheduler.withLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
                 ViewportContext.beginUnscaled(context);
-                Renderer2D.COLOR.begin();
+                CombatantRenderSystem.ui().drawContext().beginLayer();
                 CustomHealthBar.HealthTextInfo textInfo =
                         CustomHealthBar.renderHealthBarBackground(
-                                Renderer2D.COLOR,
+                                CombatantRenderSystem.ui().drawContext(),
                                 mc,
                                 clientPlayer,
                                 x,
@@ -351,7 +347,7 @@ public abstract class HudMixin {
                                 maxHealth
                         );
                 CustomHealthBar.renderHealthBarText(textInfo);
-                Renderer2D.COLOR.render();
+                CombatantRenderSystem.ui().drawContext().endLayer();
                 ViewportContext.end(context);
             });
             combatant$appendVanillaHudReplacementMarker(context);

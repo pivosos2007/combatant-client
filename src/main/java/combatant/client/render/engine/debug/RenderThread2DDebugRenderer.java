@@ -8,22 +8,26 @@
 package combatant.client.render.engine.debug;
 
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.RenderPhase;
+import combatant.client.render.engine.core.RenderPhaseScope;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.renderer.ui.UiBatchStats;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiLineComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiOutlineRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import org.joml.Matrix4f;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.core.RenderPhase;
-import combatant.client.render.engine.core.RenderPhaseScope;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.util.logging.DebugLog;
 
 /**
  * Render-thread 2D diagnostics.
@@ -31,11 +35,11 @@ import combatant.client.util.logging.DebugLog;
  * <p>There are two independent probes:</p>
  * <ul>
  *     <li>GUI-state probe: writes vanilla {@link GuiGraphicsExtractor#fill} rectangles during HUD extraction.</li>
- *     <li>Immediate probe: draws with {@link Renderer2D} after vanilla {@code GuiRenderer.render()}.</li>
+ *     <li>Immediate probe: draws with {@link UI renderer} after vanilla {@code GuiRenderer.render()}.</li>
  * </ul>
  *
  * <p>This does not move production HUD rendering. It only tells which side is broken:
- * vanilla GUI/root-layer extraction or Combatant immediate Renderer2D/RHI.</p>
+ * vanilla GUI/root-layer extraction or Combatant immediate UI renderer/RHI.</p>
  */
 public enum RenderThread2DDebugRenderer {
     ;
@@ -63,7 +67,6 @@ public enum RenderThread2DDebugRenderer {
     private static long lastGuiStateLogNs;
     private static boolean immediateFailureLogged;
     private static boolean guiStateFailureLogged;
-
 
     private static ProjectionMatrixBuffer debugProjection() {
         ProjectionMatrixBuffer buffer = debugProjection;
@@ -115,8 +118,8 @@ public enum RenderThread2DDebugRenderer {
             recordImmediateFailure("minecraft/gameRenderer null");
             return;
         }
-        if (Renderer2D.COLOR == null) {
-            recordImmediateFailure("Renderer2D.COLOR null");
+        if (!CombatantRenderSystem.ui().isInitialized()) {
+            recordImmediateFailure("UI renderer subsystem is not initialized");
             return;
         }
 
@@ -146,7 +149,7 @@ public enum RenderThread2DDebugRenderer {
             MeshRenderer.setProjection(projection);
             RenderState.rendering3D = false;
 
-            Renderer2D.BatchStats stats = Renderer2D.getBatchStats();
+            UiBatchStats stats = CombatantRenderSystem.ui().batchStats();
             int beforeFrameDraws = stats.getFrameDraws();
             int beforeFrameBatches = stats.getFrameBatches();
             int beforeFrameVertices = stats.getFrameVertices();
@@ -213,7 +216,7 @@ public enum RenderThread2DDebugRenderer {
     }
 
     private static void drawImmediateProbe(int fbw, int fbh) {
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         double panelX = 8.0;
         double panelY = 72.0;
         double panelW = 292.0;
@@ -221,29 +224,29 @@ public enum RenderThread2DDebugRenderer {
         double pulse = (immediateFrame % 120L) / 119.0;
         double markerX = panelX + 110.0 + pulse * 150.0;
 
-        renderer.begin();
+        renderer.beginLayer();
 
-        // Framebuffer-space immediate Renderer2D/RHI probe. No text/glyph dependency.
-        renderer.quad(0, 0, 12, 12, 0xFFFF3355);
-        renderer.quad(fbw - 12.0, 0, 12, 12, 0xFF55FF66);
-        renderer.quad(0, fbh - 12.0, 12, 12, 0xFF5599FF);
-        renderer.quad(fbw - 12.0, fbh - 12.0, 12, 12, 0xFFFFFF55);
+        // Framebuffer-space immediate UI renderer/RHI probe. No text/glyph dependency.
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(0, 0, 12, 12, 0xFFFF3355));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(fbw - 12.0, 0, 12, 12, 0xFF55FF66));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(0, fbh - 12.0, 12, 12, 0xFF5599FF));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(fbw - 12.0, fbh - 12.0, 12, 12, 0xFFFFFF55));
 
-        renderer.quad(panelX, panelY, panelW, panelH, 0xCC050509);
-        renderer.boxLines(panelX, panelY, panelW, panelH, 0xFFFF33FF);
-        renderer.line(panelX, panelY, panelX + panelW, panelY + panelH, 0x80FFFFFF);
-        renderer.line(panelX + panelW, panelY, panelX, panelY + panelH, 0x80FFFFFF);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(panelX, panelY, panelW, panelH, 0xCC050509));
+        CombatantRenderSystem.ui().drawContext().submit(UiOutlineRectComponent.of(panelX, panelY, panelW, panelH, 0xFFFF33FF));
+        CombatantRenderSystem.ui().drawContext().submit(UiLineComponent.between(panelX, panelY, panelX + panelW, panelY + panelH, 0x80FFFFFF));
+        CombatantRenderSystem.ui().drawContext().submit(UiLineComponent.between(panelX + panelW, panelY, panelX, panelY + panelH, 0x80FFFFFF));
 
-        renderer.quad(panelX + 14.0, panelY + 14.0, 24.0, 24.0, 0xFFFF3355);
-        renderer.quad(panelX + 44.0, panelY + 14.0, 24.0, 24.0, 0xFF55FF66);
-        renderer.quad(panelX + 74.0, panelY + 14.0, 24.0, 24.0, 0xFF5599FF);
-        renderer.quad(panelX + 14.0, panelY + 50.0, 244.0, 16.0, 0x66333333);
-        renderer.boxLines(panelX + 14.0, panelY + 50.0, 244.0, 16.0, 0x99FFFFFF);
-        renderer.quad(markerX, panelY + 51.5, 28.0, 13.0, 0xFFFFFF55);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(panelX + 14.0, panelY + 14.0, 24.0, 24.0, 0xFFFF3355));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(panelX + 44.0, panelY + 14.0, 24.0, 24.0, 0xFF55FF66));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(panelX + 74.0, panelY + 14.0, 24.0, 24.0, 0xFF5599FF));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(panelX + 14.0, panelY + 50.0, 244.0, 16.0, 0x66333333));
+        CombatantRenderSystem.ui().drawContext().submit(UiOutlineRectComponent.of(panelX + 14.0, panelY + 50.0, 244.0, 16.0, 0x99FFFFFF));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(markerX, panelY + 51.5, 28.0, 13.0, 0xFFFFFF55));
 
-        renderer.boxLines(18.0, 18.0, Math.max(1.0, fbw - 36.0), Math.max(1.0, fbh - 36.0), 0x55FFFFFF);
+        CombatantRenderSystem.ui().drawContext().submit(UiOutlineRectComponent.of(18.0, 18.0, Math.max(1.0, fbw - 36.0), Math.max(1.0, fbh - 36.0), 0x55FFFFFF));
 
-        renderer.render();
+        renderer.endLayer();
     }
 
     private static void logGuiStateIfDue(int gw, int gh, int rects) {
@@ -260,7 +263,7 @@ public enum RenderThread2DDebugRenderer {
         );
     }
 
-    private static void logImmediateIfDue(int fbw, int fbh, Renderer2D.BatchStats stats) {
+    private static void logImmediateIfDue(int fbw, int fbh, UiBatchStats stats) {
         long now = System.nanoTime();
         if (now - lastImmediateLogNs < LOG_INTERVAL_NS) return;
         lastImmediateLogNs = now;

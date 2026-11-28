@@ -9,11 +9,13 @@ package combatant.client.features.gui.hud.draggable.impl;
 
 import combatant.client.config.values.ModeValue;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiMaterialCatalog;
-import combatant.client.render.engine.renderer.ui.draw.UiPaint;
-import combatant.client.render.engine.renderer.ui.draw.UiPrimitive;
-import combatant.client.render.engine.renderer.ui.draw.UiSurfaceMaterialSpec;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiMaterialComponent;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.UiMaterialCatalog;
+import combatant.client.render.engine.ui.material.UiPaint;
+import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
 
 public final class HudMaterialChoice {
     public static final String DEFAULT = "Default";
@@ -34,34 +36,34 @@ public final class HudMaterialChoice {
         }
     }
 
-    public static boolean draw(Renderer2D renderer, String option, double x, double y,
+    public static boolean draw(UiDrawContext renderer, String option, double x, double y,
                         double width, double height, float radius, int top, int bottom) {
         UiSurfaceMaterialSpec material = UiMaterialCatalog.solid(shaderMode(option));
         if (width <= 0.0 || height <= 0.0) return false;
         if ("Voronoi".equals(option)) {
-            renderer.roundedRectGradient(x, y, width, height, radius, top, bottom, 90f);
-            renderer.cellularPrimitive(UiPrimitive.builder(x, y, width, height)
+            renderer.submit(UiBoxComponent.roundedRectGradient(x, y, width, height, radius, top, bottom, 90f));
+            renderer.submit(UiMaterialComponent.cellularPrimitive(UiPrimitive.builder(x, y, width, height)
                             .roundedCorners(radius, radius, radius, radius).build(),
                     UiPaint.solid(combatant.client.features.theme.Theme.theme().accent()),
-                    combatant.client.render.engine.renderer.ui.draw.UiCellularStructureSpec.CELLS
-                            .withCellSize(32f).withOpacity(0.14f));
+                    combatant.client.render.engine.ui.material.UiCellularStructureSpec.CELLS
+                            .withCellSize(32f).withOpacity(0.14f)));
             combatant.client.features.gui.hud.HudClimateSurface.drawMaterialClimate(renderer,
                     UiPrimitive.builder(x, y, width, height)
                             .roundedCorners(radius, radius, radius, radius).build(), 0.85f);
             return true;
         }
         if (material == null) return false;
-        renderer.materialPrimitive(UiPrimitive.builder(x, y, width, height)
+        renderer.submit(UiMaterialComponent.materialPrimitive(UiPrimitive.builder(x, y, width, height)
                         .roundedCorners(radius, radius, radius, radius).build(),
                 UiPaint.linear(top, bottom, 90f, 0f),
-                material.withAccent(combatant.client.features.theme.Theme.theme().accent()));
+                material.withAccent(combatant.client.features.theme.Theme.theme().accent())));
         combatant.client.features.gui.hud.HudClimateSurface.drawMaterialClimate(renderer,
                 UiPrimitive.builder(x, y, width, height)
                         .roundedCorners(radius, radius, radius, radius).build(), 0.85f);
         return true;
     }
 
-    public static void drawDefaultClimate(Renderer2D renderer, String option,
+    public static void drawDefaultClimate(UiDrawContext renderer, String option,
                                           double x, double y, double width, double height,
                                           float radius) {
         if (!DEFAULT.equals(option) || width <= 0 || height <= 0) return;
@@ -76,7 +78,7 @@ public final class HudMaterialChoice {
      * restrained translucent coat; ICE belongs to the glass visual pipeline.
      * Each caller passes the EXACT silhouette of its existing glass surface.
      */
-    public static boolean drawGlassOverlay(Renderer2D renderer, String option, double x, double y,
+    public static boolean drawGlassOverlay(UiDrawContext renderer, String option, double x, double y,
                                     double width, double height,
                                     float tl, float tr, float br, float bl,
                                     int top, int bottom) {
@@ -85,19 +87,19 @@ public final class HudMaterialChoice {
         UiPrimitive primitive = UiPrimitive.builder(x, y, width, height)
                 .roundedCorners(tl, tr, br, bl).build();
         if ("Voronoi".equals(option)) {
-            renderer.cellularPrimitive(primitive,
+            renderer.submit(UiMaterialComponent.cellularPrimitive(primitive,
                     UiPaint.solid(combatant.client.features.theme.Theme.theme().accent()),
-                    combatant.client.render.engine.renderer.ui.draw.UiCellularStructureSpec.CELLS
-                            .withCellSize(32f).withOpacity(0.14f));
+                    combatant.client.render.engine.ui.material.UiCellularStructureSpec.CELLS
+                            .withCellSize(32f).withOpacity(0.14f)));
             return true;
         }
         UiSurfaceMaterialSpec material = UiMaterialCatalog.solid(shaderMode(option));
         if (material == null) return false;
         // Preserve the refraction beneath this surface coating.
         final float opacity = 0.30f;
-        renderer.materialPrimitive(primitive,
+        renderer.submit(UiMaterialComponent.materialPrimitive(primitive,
                 UiPaint.linear(top, bottom, 90f, 0f).withAlphaScale(opacity),
-                material.withAccent(combatant.client.features.theme.Theme.theme().accent()));
+                material.withAccent(combatant.client.features.theme.Theme.theme().accent())));
         return true;
     }
 

@@ -7,40 +7,36 @@
 
 package combatant.client.features.module;
 
-import combatant.client.runtime.error.FailureBoundary;
-
-import combatant.client.runtime.error.FailureIsolation;
-import combatant.client.features.gui.chat.diagnostics.FailureDiagnostics;
-
-import combatant.client.features.gui.hud.HudRenderSpace;
-
 import com.mojang.blaze3d.vertex.PoseStack;
 import combatant.client.addon.ModuleExtensionManager;
-import combatant.client.util.screen.ClientScreen;
+import combatant.client.events.Events;
+import combatant.client.features.gui.chat.diagnostics.FailureDiagnostics;
+import combatant.client.features.gui.hud.HudRenderSpace;
 import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
+import combatant.client.input.CombatantInput;
+import combatant.client.input.InputScope;
+import combatant.client.render.engine.prewarm.RenderPrewarmManager;
+import combatant.client.render.engine.profiler.ProfilerPhase;
+import combatant.client.render.engine.profiler.RenderProfiler2D;
+import combatant.client.render.engine.profiler.RenderProfiler3D;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.helpers.PlacementPreviewRenderer;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.runtime.RuntimeShutdownContext;
+import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.runtime.error.FailureIsolation;
+import combatant.client.util.logging.DebugLog;
+import combatant.client.util.screen.ClientScreen;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+import java.util.*;
+import java.util.function.BooleanSupplier;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import combatant.client.events.Events;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.RenderProfiler2D;
-import combatant.client.render.engine.profiler.RenderProfiler3D;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.prewarm.RenderPrewarmManager;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.helpers.PlacementPreviewRenderer;
-import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.runtime.RuntimeGate;
-import combatant.client.runtime.RuntimeShutdownContext;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
-import combatant.client.util.logging.DebugLog;
-
-import java.util.*;
-import java.util.function.BooleanSupplier;
 
 public enum ModuleManager {
     ;
@@ -286,7 +282,7 @@ public enum ModuleManager {
         }
     }
 
-    public static void renderHudEngine(HudPhase phase, HudRenderSpace space, Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public static void renderHudEngine(HudPhase phase, HudRenderSpace space, UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!RuntimeGate.canRunHud()) return;
         Module[] phaseModules = HUD_PHASE_SNAPSHOTS.get(phase);
         if (phaseModules == null) return;
@@ -309,7 +305,7 @@ public enum ModuleManager {
         return hasEnabledHudPhaseModule(phase, space);
     }
 
-    public static void renderHudEngineForeground(HudPhase phase, HudRenderSpace space, Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public static void renderHudEngineForeground(HudPhase phase, HudRenderSpace space, UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!RuntimeGate.canRunHud()) return;
         Module[] phaseModules = HUD_PHASE_SNAPSHOTS.get(phase);
         if (phaseModules == null) return;

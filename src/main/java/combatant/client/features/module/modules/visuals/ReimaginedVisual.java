@@ -7,36 +7,41 @@
 
 package combatant.client.features.module.modules.visuals;
 
-
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.values.*;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
-import combatant.client.render.engine.postprocess.*;
 import combatant.client.render.effects.weather.ProceduralRainRenderer;
-import combatant.client.render.engine.rhi.CombatantRhi;
-import combatant.client.render.engine.rhi.shader.RhiStorageImage;
-import combatant.client.render.sky.DreamFroxelCloudRenderer;
-import combatant.client.render.sky.DreamSkyPalette;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.language.I18n;
-import org.joml.Matrix4f;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.depth.WorldSceneDepth;
-import combatant.client.render.engine.pipeline.PostProcessRenderPipelines;
-import combatant.client.render.engine.renderer.FullScreenRenderer;
+import combatant.client.render.engine.pipeline.postprocess.DepthOfFieldPipelines;
+import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
+import combatant.client.render.engine.postprocess.PostProcessContext;
+import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
+import combatant.client.render.engine.postprocess.PostProcessExecutionPolicy;
+import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.depthoffield.DepthOfFieldQuality;
+import combatant.client.render.engine.postprocess.impl.DepthOfFieldComputeBackend;
 import combatant.client.render.engine.profiler.TracyGpuProfiler;
+import combatant.client.render.engine.renderer.FullScreenRenderer;
+import combatant.client.render.engine.rhi.CombatantRhi;
+import combatant.client.render.engine.rhi.shader.RhiStorageImage;
 import combatant.client.render.engine.uniform.impl.DepthOfFieldUniforms;
-import combatant.client.render.iris.IrisSceneDepth;
 import combatant.client.render.iris.IrisRuntime;
+import combatant.client.render.iris.IrisSceneDepth;
+import combatant.client.render.sky.DreamFroxelCloudRenderer;
+import combatant.client.render.sky.DreamSkyPalette;
 import combatant.client.util.logging.DebugLog;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
+import org.joml.Matrix4f;
 
 @ModuleInfo(id = "reimaginedvisual", displayName = "ReimaginedVisual", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.reimaginedvisual.description")
@@ -407,7 +412,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
                 try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:dof:focus")) {
                     FullScreenRenderer.begin("Combatant DepthOfField Focus")
                             .attachment(dofFocusTarget)
-                            .pipeline(PostProcessRenderPipelines.DEPTH_OF_FIELD_FOCUS)
+                            .pipeline(DepthOfFieldPipelines.DEPTH_OF_FIELD_FOCUS)
                             .uniform("DepthOfField", DepthOfFieldUniforms.get())
                             .sampler("u_MainDepth", depth.mainOr(src), PostProcessManager.getSampler())
                             .sampler("u_TranslucentDepth", depth.translucentOr(src), PostProcessManager.getSampler())
@@ -421,7 +426,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
             try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:dof:blur")) {
                 FullScreenRenderer.begin("Combatant DepthOfField Pass")
                         .attachment(dst)
-                        .pipeline(PostProcessRenderPipelines.DEPTH_OF_FIELD)
+                        .pipeline(DepthOfFieldPipelines.DEPTH_OF_FIELD)
                         .uniform("DepthOfField", DepthOfFieldUniforms.get())
                         .sampler("u_Texture", src, PostProcessManager.getSampler())
                         .sampler("u_FocusTexture", focusTextureReady ? dofFocusTarget.getColorTextureView() : src,
@@ -533,7 +538,6 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
         );
     }
 
-
     private boolean isShaderSkyboxSettingsVisible() {
         return isEffectSelected(EFFECT_SHADER_SKY);
     }
@@ -578,7 +582,6 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private boolean isDepthOfFieldSettingsVisible() {
         return isEffectSelected(EFFECT_DEPTH_OF_FIELD);
     }
-
 
     private boolean isEffectSelected(String effect) {
         return effects.get(effect);

@@ -7,44 +7,53 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.modules;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.config.MainConfig;
-import combatant.client.render.engine.renderer.RenderWarpStack;
-import net.minecraft.client.Minecraft;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiSearch;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.module.ModuleComponent;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.gui.clickgui.settings.SettingErrorView;
-import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleSubcategoryDefinition;
-import combatant.client.features.theme.Themes;
 import combatant.client.features.gui.clickgui.settings.SettingRenderContext;
 import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
 import combatant.client.features.gui.clickgui.util.ClickGuiHintOverlay;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
+import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleSubcategoryDefinition;
+import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.RenderWarpStack;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.draw.UiBoxShape;
-import combatant.client.render.engine.renderer.ui.draw.UiCompoundSdf;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-import combatant.client.render.engine.renderer.ui.draw.UiPaint;
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
-import combatant.client.render.engine.renderer.ui.draw.UiStroke;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSurfaceEffectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.geometry.impl.UiCompoundSdf;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
+import combatant.client.render.engine.ui.material.UiPaint;
+import combatant.client.render.engine.ui.material.UiStroke;
 import combatant.client.render.helpers.ClipFunction;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.Minecraft;
 
 public final class ModulesMenuScreen {
+    private UiGeometryComponent<UiCompoundSdf, UiPaint> compoundComponent;
+    private final UiDrawContext commands = CombatantRenderSystem.ui().drawContext();
+
     private static final float INPUT_READY_PROGRESS = 0.72f;
     private static final float PANEL_W = 115.0f;
     private static final float BASE_PANEL_H = 240.0f;
@@ -265,7 +274,6 @@ public final class ModulesMenuScreen {
         float dt = AnimationUtility.deltaTime();
         float target = openTarget ? 1.0f : 0.0f;
 
-
         screenAnim = AnimationUtility.approach(screenAnim, target, dt, openTarget ? 4.8f : 7.5f);
         screenAnim = AnimationUtility.snap(screenAnim, target, 0.01f);
 
@@ -465,9 +473,9 @@ public final class ModulesMenuScreen {
 
     private RenderWarpStack.Scope pushPanelDropWarp(ModulesMenuPanel panel) {
         float t = easeOutCubic(panel.anim);
-        if (t >= 0.999f) return Renderer2D.pushWarp(null);
+        if (t >= 0.999f) return RenderWarpStack.push(null);
         float inv = 1.0f - t;
-        return Renderer2D.pushPerspectiveWarp(
+        return RenderWarpStack.pushPerspectiveWarp(
                 panel.x,
                 panel.y,
                 panel.w,
@@ -637,7 +645,7 @@ public final class ModulesMenuScreen {
         }
         panel.animateSubcategoryIndicator(selectedTargetX, selectedTargetW);
 
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         Themes.GradientSpec buttonGradient = Themes.hudSelectionGradient();
         float gradientAngle = buttonGradient.angleDeg();
         float scroll = panel.subcategorySmoothScroll;
@@ -679,19 +687,19 @@ public final class ModulesMenuScreen {
                 int glassRgb = mix(ModulesMenuStyle.panelBgGlassDark(), themeGlass,
                         0.72f + 0.08f * hover);
                 int glassTint = withAlpha(glassRgb, Math.round(alpha * (108.0f + 18.0f * hover)));
-                renderer.box(shape, UiPaint.linear(glassTint, glassTint, gradientAngle, 0.0f));
+                renderer.submit(UiBoxComponent.box(shape, UiPaint.linear(glassTint, glassTint, gradientAngle, 0.0f)));
 
                 int idleStart = withAlpha(buttonGradient.start(), Math.round(alpha * (7.0f + 5.0f * hover)));
                 int idleEnd = withAlpha(buttonGradient.end(), Math.round(alpha * (5.0f + 5.0f * hover)));
-                renderer.box(shape, UiPaint.linear(idleStart, idleEnd, gradientAngle, 0.0f));
+                renderer.submit(UiBoxComponent.box(shape, UiPaint.linear(idleStart, idleEnd, gradientAngle, 0.0f)));
 
                 int strokeStart = withAlpha(buttonGradient.start(), Math.round(alpha * (17.0f + 10.0f * hover)));
                 int strokeEnd = withAlpha(buttonGradient.end(), Math.round(alpha * (14.0f + 9.0f * hover)));
-                renderer.boxStroke(
+                renderer.submit(UiBoxComponent.boxStroke(
                         shape,
                         UiPaint.linear(strokeStart, strokeEnd, gradientAngle, 0.0f),
                         UiStroke.of(0.22f * scale)
-                );
+                ));
             }
 
             // Faster lead/trail movement. There is still no threshold swap: both lobes converge into
@@ -722,20 +730,21 @@ public final class ModulesMenuScreen {
             int activeThemeGlass = mix(buttonGradient.start(), buttonGradient.end(), 0.50f);
             int activeGlassRgb = mix(ModulesMenuStyle.panelBgGlassDark(), activeThemeGlass, 0.86f);
             int activeGlassTint = withAlpha(activeGlassRgb, Math.round(alpha * 148.0f));
-            renderer.compoundSdf(activeShape,
-                    UiPaint.linear(activeGlassTint, activeGlassTint, gradientAngle, 0.0f));
+            if (compoundComponent == null) compoundComponent = commands.component(UiCompoundSdf.class, UiPaint.class);
+            commands.submit(compoundComponent.set(activeShape, UiPaint.linear(activeGlassTint, activeGlassTint, gradientAngle, 0.0f))
+                    .style(UiStroke.NONE, true));
 
             int activeStart = withAlpha(buttonGradient.start(), Math.round(alpha * 20.0f));
             int activeEnd = withAlpha(buttonGradient.end(), Math.round(alpha * 15.0f));
-            renderer.compoundSdf(activeShape, UiPaint.linear(activeStart, activeEnd, gradientAngle, 0.0f));
+            if (compoundComponent == null) compoundComponent = commands.component(UiCompoundSdf.class, UiPaint.class);
+            commands.submit(compoundComponent.set(activeShape, UiPaint.linear(activeStart, activeEnd, gradientAngle, 0.0f))
+                    .style(UiStroke.NONE, true));
 
             int activeStrokeStart = withAlpha(buttonGradient.start(), Math.round(alpha * 48.0f));
             int activeStrokeEnd = withAlpha(buttonGradient.end(), Math.round(alpha * 40.0f));
-            renderer.compoundSdfStroke(
-                    activeShape,
-                    UiPaint.linear(activeStrokeStart, activeStrokeEnd, gradientAngle, 0.0f),
-                    UiStroke.of(0.30f * scale)
-            );
+            if (compoundComponent == null) compoundComponent = commands.component(UiCompoundSdf.class, UiPaint.class);
+            commands.submit(compoundComponent.set(activeShape, UiPaint.linear(activeStrokeStart, activeStrokeEnd, gradientAngle, 0.0f))
+                    .style(UiStroke.of(0.30f * scale), false));
 
             for (int i = 0; i < subcategories.size(); i++) {
                 ModuleSubcategoryDefinition subcategory = subcategories.get(i);
@@ -806,8 +815,8 @@ public final class ModulesMenuScreen {
         float pulse = (float) Math.sin(AnimationUtility.time(0.0045f, AnimationUtility.Mode.NANOS));
         float travel = pulse * 0.28f * scale * direction * AnimationUtility.clamp01(alpha);
         int iconColor = withAlpha(ModulesMenuStyle.text(), Math.round(alpha * 216.0f));
-        Renderer2D.COLOR.svg(icon, x + travel, iconY, iconSize, iconSize,
-                SvgRenderOptions.overrideColor(iconColor));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, x + travel, iconY, iconSize, iconSize,
+                SvgRenderOptions.overrideColor(iconColor)));
     }
 
     private void renderModulePage(ModulesMenuPanel panel, float mouseX, float mouseY, float alpha) {
@@ -1053,14 +1062,14 @@ public final class ModulesMenuScreen {
         float check = 6.0f * scale;
         float checkX = x + rowW - 15.0f * scale - 2.0f * scale * enabled;
         float checkY = y + 7.0f * scale;
-        Renderer2D.COLOR.svg(
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
                 "check",
                 checkX,
                 checkY,
                 check,
                 check,
                 SvgRenderOptions.overrideColor(checkColor)
-        );
+        ));
     }
 
     private void renderModuleRowHover(ModulesMenuPanel panel,
@@ -1085,7 +1094,7 @@ public final class ModulesMenuScreen {
         float clipBottom = panel.y + panel.h - 0.5f * scale;
         if (ry + rh <= clipTop || ry >= clipBottom) return;
 
-        Renderer2D.COLOR.moduleCategorySurface(
+        CombatantRenderSystem.ui().drawContext().submit(UiSurfaceEffectComponent.moduleCategorySurface(
                 rx,
                 ry,
                 rw,
@@ -1106,9 +1115,8 @@ public final class ModulesMenuScreen {
                 ModulesMenuStyle.categoryFxSecondary(panel.category, alpha),
                 ModulesMenuStyle.categoryFxHighlight(panel.category, alpha),
                 1.0f
-        );
+        ));
     }
-
 
     private static int categoryEffectMode(ModulesMenuCategory category) {
         return switch (category) {
@@ -1206,7 +1214,7 @@ public final class ModulesMenuScreen {
         UiBackdropRequest backdrop = UiBackdropRequest.currentTargetGlass(
                 glassBounds,
                 UiBlurQuality.LIQUID_GLASS,
-                Renderer2D.LIQUID_GLASS_KAWASE_OFFSET_PX
+                UiBlurQuality.GLASS_OFFSET_PX
         );
 
         if (!marquee) {
@@ -1392,8 +1400,8 @@ public final class ModulesMenuScreen {
                         withAlpha(ModulesMenuStyle.textMuted(), alpha * 0.28f)
                 );
                 float icon = 7.0f * scale;
-                Renderer2D.COLOR.svg("combatant:svg/eye", settingsX + 8.0f * scale, y + (actionH - icon) * 0.5f, icon, icon,
-                        SvgRenderOptions.overrideColor(withAlpha(ModulesMenuStyle.text(), alpha)));
+                CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("combatant:svg/eye", settingsX + 8.0f * scale, y + (actionH - icon) * 0.5f, icon, icon,
+                        SvgRenderOptions.overrideColor(withAlpha(ModulesMenuStyle.text(), alpha))));
                 String previewLabel = previewAction.label();
                 float previewSize = 7.2f * scale;
                 float previewWidth = Math.max(1.0f, settingsW - 28.0f * scale);
@@ -1535,17 +1543,17 @@ public final class ModulesMenuScreen {
         if (alpha <= 0.001f) return;
 
         float materialAlpha = AnimationUtility.clamp(alpha, 0.0f, 1.0f);
-        Renderer2D.COLOR.withLiquidGlassBlurProfile(
-                Renderer2D.BlurQuality.LIQUID_GLASS,
+        CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassBlurProfile(
+                UiBlurQuality.LIQUID_GLASS,
                 1.65f,
-                () -> Renderer2D.COLOR.withLiquidGlassMaterial(climateGlass(material), () -> Renderer2D.COLOR.liquidGlassRect(
+                () -> CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassMaterial(climateGlass(material), () -> CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassRect(
                         x, y, w, h,
                         radius,
                         0xFFB4DBF3,
                         materialAlpha,
                         1.0f,
-                        Renderer2D.LiquidGlassPreset.HUD_LARGE
-                ))
+                        LiquidGlassPreset.HUD_LARGE
+                )))
         );
     }
 
@@ -1554,7 +1562,7 @@ public final class ModulesMenuScreen {
         float ix = panel.x + panel.w - 10.0f * scale - icon;
         float iy = panel.y + middle(icon, BASE_HEADER_H * scale) + 0.5f * scale;
 
-        Renderer2D.COLOR.svg(panel.category.icon(), ix, iy, icon, icon, SvgRenderOptions.overrideColor(color));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(panel.category.icon(), ix, iy, icon, icon, SvgRenderOptions.overrideColor(color)));
     }
 
     private void renderScrollbar(ModulesMenuPanel panel, float scroll, float maxScroll, float clipY, float clipH, float alpha, float mouseX, float mouseY) {

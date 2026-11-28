@@ -7,10 +7,27 @@
 
 package combatant.client.mixins;
 
-import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.sugar.Local;
+import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
+import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
+import combatant.client.features.gui.clickgui.ClickGuiRenderer;
+import combatant.client.features.gui.clickgui.ClickGuiScreen;
+import combatant.client.features.gui.hud.nondraggable.impl.CustomBar;
+import combatant.client.features.gui.hud.nondraggable.impl.DebugHudReplacement;
+import combatant.client.features.gui.hud.nondraggable.impl.DynamicIsland;
+import combatant.client.features.gui.preview.VisualPreviewRenderer;
+import combatant.client.features.gui.preview.VisualPreviewRuntime;
+import combatant.client.features.gui.preview.VisualPreviewScreen;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.modules.misc.ClickGui;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.RenderPhase;
+import combatant.client.render.engine.core.RenderPhaseScope;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -22,22 +39,6 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
-import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.clickgui.ClickGuiScreen;
-import combatant.client.features.gui.preview.VisualPreviewRenderer;
-import combatant.client.features.gui.preview.VisualPreviewRuntime;
-import combatant.client.features.gui.preview.VisualPreviewScreen;
-import combatant.client.features.gui.hud.nondraggable.impl.CustomBar;
-import combatant.client.features.gui.hud.nondraggable.impl.DynamicIsland;
-import combatant.client.features.gui.hud.nondraggable.impl.DebugHudReplacement;
-import combatant.client.features.module.modules.misc.ClickGui;
-import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.core.RenderPhase;
-import combatant.client.render.engine.core.RenderPhaseScope;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.util.player.inventory.InventorySwap;
 
 @Mixin(Gui.class)
 public abstract class GuiMixin {
@@ -64,9 +65,9 @@ public abstract class GuiMixin {
 
         CombatantRenderSystem.ensureFrameContext();
         try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "2d:hud:custom_bar_heads")) {
-            Renderer2D.withDeferredLayer(Renderer2D.Deferred2DLayer.AFTER_VANILLA_GUI, () -> {
+            UiDeferredScheduler.withLayer(UiLayer.AFTER_VANILLA_GUI, () -> {
                 CustomBar.renderLocatorHeads(drawContext, tickCounter, mc);
-                Renderer2D.COLOR.render();
+                CombatantRenderSystem.ui().drawContext().endLayer();
             });
         }
     }

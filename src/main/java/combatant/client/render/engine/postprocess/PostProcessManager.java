@@ -8,26 +8,26 @@
 package combatant.client.render.engine.postprocess;
 
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.minecraft.client.Minecraft;
-import org.joml.Matrix4f;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.pipeline.PostProcessRenderPipelines;
+import combatant.client.render.engine.pipeline.postprocess.CopyPipelines;
 import combatant.client.render.engine.postprocess.graph.PostProcessGraph;
+import combatant.client.render.engine.postprocess.impl.TemporalAntiAliasingPass;
 import combatant.client.render.engine.profiler.RenderCostProfiler;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.runtime.RuntimeGate;
-
 import java.util.OptionalDouble;
 import java.util.function.Predicate;
+import net.minecraft.client.Minecraft;
+import org.joml.Matrix4f;
 
 public enum PostProcessManager {
     ;
@@ -126,8 +126,8 @@ public enum PostProcessManager {
                     FullscreenDrawCommand.builder("Combatant PostProcess Copy")
                             .colorAttachment(dst)
                             .pipeline(dst.texture().getFormat() == com.mojang.renderpearl.api.GpuFormat.RGBA16_FLOAT
-                                    ? PostProcessRenderPipelines.POSTPROCESS_COPY_HDR
-                                    : PostProcessRenderPipelines.POSTPROCESS_COPY)
+                                    ? CopyPipelines.POSTPROCESS_COPY_HDR
+                                    : CopyPipelines.POSTPROCESS_COPY)
                             .sampler("u_Texture", src, sampler)
                             .build()
             );

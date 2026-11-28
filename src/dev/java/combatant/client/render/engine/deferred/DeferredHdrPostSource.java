@@ -19,11 +19,7 @@ import combatant.client.render.engine.rhi.shader.RhiShaderStage;
 import combatant.client.render.engine.rhi.shader.RhiStorageBuffer;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
 import combatant.client.render.engine.rhi.shader.SampledTextureBinding;
-import combatant.client.render.engine.rhi.shader.ShaderResourceKind;
 import combatant.client.render.engine.rhi.shader.ShaderResourceLayout;
-import combatant.client.render.engine.rhi.shader.ShaderResourceSlot;
-import combatant.client.render.engine.rhi.shader.Std430StructLayout;
-import combatant.client.render.engine.rhi.shader.Std430Type;
 import combatant.client.render.engine.rhi.shader.Std430Writer;
 import combatant.client.render.engine.rhi.shader.StorageAccess;
 import combatant.client.render.engine.rhi.shader.StorageBinding;
@@ -31,14 +27,13 @@ import combatant.client.render.engine.rhi.shader.StorageBufferDescriptor;
 import combatant.client.render.engine.rhi.shader.StorageImageBinding;
 import combatant.client.render.engine.world.environment.ExposureProfile;
 import combatant.client.render.engine.world.environment.ExposureProfileRegistry;
-import net.minecraft.resources.Identifier;
-
-import static combatant.client.render.engine.hdr.HdrPostKernels.*;
-
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.resources.Identifier;
+
+import static combatant.client.render.engine.hdr.HdrPostKernels.*;
 
 /**
  * Foundational post-TAA HDR stages: log-luminance eye adaptation and an HDR bloom pyramid.

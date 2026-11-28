@@ -18,7 +18,6 @@ import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.profiler.TracyGpuProfiler;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
 import combatant.client.util.FastFps;
 import org.spongepowered.asm.mixin.Mixin;
@@ -100,7 +99,7 @@ public abstract class GpuSurfaceMixin {
             TracyGpuProfiler.onFrameEnd();
         }
         CombatantRenderSystem.onFramePresented();
-        Renderer2D.getBatchStats().onFrameStart();
+        CombatantRenderSystem.ui().batchStats().onFrameStart();
         UiBlurResources.invalidateWorldSource();
     }
 }

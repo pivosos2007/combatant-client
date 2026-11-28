@@ -10,20 +10,14 @@ package combatant.client.config.profile;
 import combatant.client.config.ConfigPaths;
 import combatant.client.config.persist.AtomicFileStore;
 import combatant.client.events.EventHandler;
-import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.events.impl.GameTickEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.util.logging.DebugLog;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.resources.language.I18n;
-import net.minecraft.world.level.storage.LevelResource;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -33,6 +27,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TreeMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.world.level.storage.LevelResource;
 
 /**
  * Tracks loaded profiles and their bindings to multiplayer servers or singleplayer save folders.

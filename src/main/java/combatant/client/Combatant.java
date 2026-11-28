@@ -7,30 +7,15 @@
 
 package combatant.client;
 
-import combatant.client.util.combat.ClientAttackEffectListener;
-
-import combatant.client.features.map.heuristic.HeuristicRuntime;
-import combatant.client.compat.seedcracker.SeedCrackerRuntime;
-import combatant.client.compat.xaero.XaeroWaypointHudOverlay;
-import combatant.client.render.map.PlayerLocationHudOverlay;
-import combatant.client.events.impl.GameTickEvent;
-import combatant.client.runtime.*;
-import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
-import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.resources.Identifier;
-import combatant.client.automation.AutomationRuntime;
 import combatant.client.addon.AddonManager;
 import combatant.client.addon.AddonRenderPipelineManager;
 import combatant.client.api.v0.render.CombatantRenderStage;
+import combatant.client.automation.AutomationRuntime;
+import combatant.client.compat.seedcracker.SeedCrackerRuntime;
+import combatant.client.compat.xaero.XaeroWaypointHudOverlay;
 import combatant.client.config.MainConfig;
 import combatant.client.events.Events;
+import combatant.client.events.impl.GameTickEvent;
 import combatant.client.features.account.AccountConfig;
 import combatant.client.features.command.CommandManager;
 import combatant.client.features.command.VanillaChatRuntimeCleanup;
@@ -42,12 +27,15 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.nondraggable.StaticHudElementBootstrap;
 import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.gui.hud.nondraggable.impl.SwapTooltip;
+import combatant.client.features.map.heuristic.HeuristicRuntime;
+import combatant.client.features.map.runtime.MapLocationRuntime;
+import combatant.client.features.maplink.runtime.MapLinkRuntime;
 import combatant.client.features.module.HudPhase;
 import combatant.client.features.module.ModuleAutoLoader;
 import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.WorldPhase;
-import combatant.client.input.ModuleBindInputHandler;
 import combatant.client.input.CombatantInput;
+import combatant.client.input.ModuleBindInputHandler;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
 import combatant.client.input.minecraft.MinecraftInputAdapter;
 import combatant.client.mixininterface.IGuiGraphics;
@@ -55,46 +43,58 @@ import combatant.client.render.effects.NetherPortalRiftPass;
 import combatant.client.render.effects.SleepOverlayPass;
 import combatant.client.render.effects.mask.WorldPostProcessMasks;
 import combatant.client.render.effects.orbit.WorldOrbitGravity;
-import combatant.client.render.effects.shockwave.WorldJumpShockwaves;
 import combatant.client.render.effects.shockwave.WorldBlastShockwaves;
+import combatant.client.render.effects.shockwave.WorldJumpShockwaves;
 import combatant.client.render.engine.CombatantRenderEngineBootstrap;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.prewarm.RenderPrewarmContributors;
+import combatant.client.render.engine.prewarm.RenderPrewarmManager;
 import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.profiler.RenderProfiler2D;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
-import combatant.client.render.engine.prewarm.RenderPrewarmContributors;
-import combatant.client.render.engine.prewarm.RenderPrewarmManager;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import combatant.client.render.engine.renderer.ui.runtime.script.JavetRuntimeBootstrap;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.render.helpers.TickDelta;
+import combatant.client.render.map.PlayerLocationHudOverlay;
+import combatant.client.runtime.*;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.block.bed.SelfBedTracker;
 import combatant.client.util.click.AttackPressing;
 import combatant.client.util.combat.AntiBotTracker;
-import combatant.client.util.combat.protocol.CombatProtocolHeuristics;
+import combatant.client.util.combat.ClientAttackEffectListener;
 import combatant.client.util.combat.SprintController;
 import combatant.client.util.combat.VulcanReachController;
+import combatant.client.util.combat.protocol.CombatProtocolHeuristics;
 import combatant.client.util.entity.simulation.BoatSimulationCache;
-import combatant.client.render.engine.renderer.ui.runtime.script.JavetRuntimeBootstrap;
 import combatant.client.util.media.MediaSessionService;
-import combatant.client.features.maplink.runtime.MapLinkRuntime;
-import combatant.client.features.map.runtime.MapLocationRuntime;
 import combatant.client.util.network.BacktrackController;
 import combatant.client.util.network.BlinkManager;
-import combatant.client.util.proxy.ProxyBackend;
 import combatant.client.util.network.FakeLagController;
 import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.player.simulation.PlayerSimulationCache;
+import combatant.client.util.proxy.ProxyBackend;
 import combatant.client.util.pvp.PvpTargetTracker;
 import combatant.client.util.pvp.PvpTracker;
 import combatant.client.util.session.SessionStatisticsTracker;
 import combatant.client.util.target.TargetManager;
 import combatant.client.util.time.TimerController;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.resources.Identifier;
 
 public class Combatant implements ClientModInitializer {
 
@@ -229,7 +229,7 @@ public class Combatant implements ClientModInitializer {
         if (!RuntimeGate.canRunHud()) return;
         float tickProgress = TickDelta.tickProgress(tickCounter, false);
         ModuleManager.renderHud(phase, ctx, tickProgress);
-        Renderer2D.Deferred2DLayer layer = deferredLayerForHudPhase(phase);
+        UiLayer layer = deferredLayerForHudPhase(phase);
         if (renderHudEngine(phase, layer, ctx, tickCounter)) {
             appendHudDeferredMarker(layer, ctx);
             DraggableHudElementRegistry.renderNativeHudOverlays(phase, ctx);
@@ -237,7 +237,7 @@ public class Combatant implements ClientModInitializer {
     }
 
     private static boolean renderHudEngine(HudPhase phase,
-                                           Renderer2D.Deferred2DLayer layer,
+                                           UiLayer layer,
                                            GuiGraphicsExtractor ctx,
                                            DeltaTracker tickCounter) {
         boolean rawMain = hasHudMainPassWork(phase, HudRenderSpace.UNSCALED)
@@ -275,110 +275,110 @@ public class Combatant implements ClientModInitializer {
         ViewportContext.beginUnscaled(ctx);
         refreshHudFrameTiming(tickCounter);
 
-        Renderer2D.withDeferredLayer(layer, () -> {
+        UiDeferredScheduler.withLayer(layer, () -> {
             SystemCursor.beginFrame(ctx);
             try (RenderPhaseScope hudPhase = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:phase:" + phase.name())) {
                 // Raw HUD pass
                 if (rawMain) {
                     if (moduleRawMain) {
-                        Renderer2D.withHudBackdropContribution(() -> {
-                            Renderer2D.COLOR.begin();
-                            ModuleManager.renderHudEngine(phase, HudRenderSpace.UNSCALED, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                            Renderer2D.COLOR.render();
+                        CombatantRenderSystem.ui().withHudBackdropContribution(() -> {
+                            CombatantRenderSystem.ui().drawContext().beginLayer();
+                            ModuleManager.renderHudEngine(phase, HudRenderSpace.UNSCALED, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                            CombatantRenderSystem.ui().drawContext().endLayer();
                         });
                     }
-                    Renderer2D.COLOR.begin();
-                    StaticHudElementRegistry.renderAllEngine(phase, HudRenderSpace.UNSCALED, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_RAW, phase, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    Renderer2D.COLOR.render();
+                    CombatantRenderSystem.ui().drawContext().beginLayer();
+                    StaticHudElementRegistry.renderAllEngine(phase, HudRenderSpace.UNSCALED, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_RAW, phase, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    CombatantRenderSystem.ui().drawContext().endLayer();
                 }
 
                 // Scaled fixed HUD pass
                 if (scaledMain) {
                     ViewportContext.beginScaled(ctx);
                     if (moduleScaledMain) {
-                        Renderer2D.withHudBackdropContribution(() -> {
-                            Renderer2D.COLOR.begin();
-                            ModuleManager.renderHudEngine(phase, HudRenderSpace.SCALED, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                            Renderer2D.COLOR.render();
+                        CombatantRenderSystem.ui().withHudBackdropContribution(() -> {
+                            CombatantRenderSystem.ui().drawContext().beginLayer();
+                            ModuleManager.renderHudEngine(phase, HudRenderSpace.SCALED, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                            CombatantRenderSystem.ui().drawContext().endLayer();
                         });
                     }
-                    Renderer2D.COLOR.begin();
-                    StaticHudElementRegistry.renderAllEngine(phase, HudRenderSpace.SCALED, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_SCALED, phase, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    Renderer2D.COLOR.render();
+                    CombatantRenderSystem.ui().drawContext().beginLayer();
+                    StaticHudElementRegistry.renderAllEngine(phase, HudRenderSpace.SCALED, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_SCALED, phase, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    CombatantRenderSystem.ui().drawContext().endLayer();
                 }
 
                 // Logical HUD pass
                 if (logicalMain) {
                     ViewportContext.beginUnscaledLogical(ctx);
                     if (moduleLogicalMain) {
-                        Renderer2D.withHudBackdropContribution(() -> {
-                            Renderer2D.COLOR.begin();
-                            ModuleManager.renderHudEngine(phase, HudRenderSpace.UNSCALED_LOGICAL, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                            Renderer2D.COLOR.render();
+                        CombatantRenderSystem.ui().withHudBackdropContribution(() -> {
+                            CombatantRenderSystem.ui().drawContext().beginLayer();
+                            ModuleManager.renderHudEngine(phase, HudRenderSpace.UNSCALED_LOGICAL, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                            CombatantRenderSystem.ui().drawContext().endLayer();
                         });
                     }
-                    Renderer2D.COLOR.begin();
-                    StaticHudElementRegistry.renderAllEngine(phase, HudRenderSpace.UNSCALED_LOGICAL, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    DraggableHudElementRegistry.renderAllEngine(phase, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
+                    CombatantRenderSystem.ui().drawContext().beginLayer();
+                    StaticHudElementRegistry.renderAllEngine(phase, HudRenderSpace.UNSCALED_LOGICAL, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    DraggableHudElementRegistry.renderAllEngine(phase, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
                     if (xaeroWaypointHudWork) {
-                        XaeroWaypointHudOverlay.renderBackground(Renderer2D.COLOR, textRenderer, tickProgress);
+                        XaeroWaypointHudOverlay.renderBackground(CombatantRenderSystem.ui().drawContext(), textRenderer, tickProgress);
                     }
                     if (playerLocationHudWork) {
-                        PlayerLocationHudOverlay.renderBackground(Renderer2D.COLOR, textRenderer, tickProgress);
+                        PlayerLocationHudOverlay.renderBackground(CombatantRenderSystem.ui().drawContext(), textRenderer, tickProgress);
                     }
-                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_LOGICAL, phase, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    Renderer2D.COLOR.render();
+                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_LOGICAL, phase, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    CombatantRenderSystem.ui().drawContext().endLayer();
                 }
 
                 // Raw foreground
                 if (rawForeground) {
                     ViewportContext.beginUnscaled(ctx);
                     if (moduleRawForeground) {
-                        Renderer2D.withHudBackdropContribution(() -> {
-                            Renderer2D.COLOR.begin();
-                            ModuleManager.renderHudEngineForeground(phase, HudRenderSpace.UNSCALED, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                            Renderer2D.COLOR.render();
+                        CombatantRenderSystem.ui().withHudBackdropContribution(() -> {
+                            CombatantRenderSystem.ui().drawContext().beginLayer();
+                            ModuleManager.renderHudEngineForeground(phase, HudRenderSpace.UNSCALED, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                            CombatantRenderSystem.ui().drawContext().endLayer();
                         });
                     }
-                    Renderer2D.COLOR.begin();
-                    StaticHudElementRegistry.renderAllEngineForeground(phase, HudRenderSpace.UNSCALED, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_RAW_FOREGROUND, phase, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    Renderer2D.COLOR.render();
+                    CombatantRenderSystem.ui().drawContext().beginLayer();
+                    StaticHudElementRegistry.renderAllEngineForeground(phase, HudRenderSpace.UNSCALED, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_RAW_FOREGROUND, phase, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    CombatantRenderSystem.ui().drawContext().endLayer();
                 }
 
                 // Scaled fixed HUD foreground
                 if (scaledForeground) {
                     ViewportContext.beginScaled(ctx);
                     if (moduleScaledForeground) {
-                        Renderer2D.withHudBackdropContribution(() -> {
-                            Renderer2D.COLOR.begin();
-                            ModuleManager.renderHudEngineForeground(phase, HudRenderSpace.SCALED, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                            Renderer2D.COLOR.render();
+                        CombatantRenderSystem.ui().withHudBackdropContribution(() -> {
+                            CombatantRenderSystem.ui().drawContext().beginLayer();
+                            ModuleManager.renderHudEngineForeground(phase, HudRenderSpace.SCALED, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                            CombatantRenderSystem.ui().drawContext().endLayer();
                         });
                     }
-                    Renderer2D.COLOR.begin();
-                    StaticHudElementRegistry.renderAllEngineForeground(phase, HudRenderSpace.SCALED, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_SCALED_FOREGROUND, phase, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    Renderer2D.COLOR.render();
+                    CombatantRenderSystem.ui().drawContext().beginLayer();
+                    StaticHudElementRegistry.renderAllEngineForeground(phase, HudRenderSpace.SCALED, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_SCALED_FOREGROUND, phase, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    CombatantRenderSystem.ui().drawContext().endLayer();
                 }
 
                 // Logical foreground
                 if (logicalForeground) {
                     ViewportContext.beginUnscaledLogical(ctx);
                     if (moduleLogicalForeground) {
-                        Renderer2D.withHudBackdropContribution(() -> {
-                            Renderer2D.COLOR.begin();
-                            ModuleManager.renderHudEngineForeground(phase, HudRenderSpace.UNSCALED_LOGICAL, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                            Renderer2D.COLOR.render();
+                        CombatantRenderSystem.ui().withHudBackdropContribution(() -> {
+                            CombatantRenderSystem.ui().drawContext().beginLayer();
+                            ModuleManager.renderHudEngineForeground(phase, HudRenderSpace.UNSCALED_LOGICAL, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                            CombatantRenderSystem.ui().drawContext().endLayer();
                         });
                     }
-                    Renderer2D.COLOR.begin();
-                    StaticHudElementRegistry.renderAllEngineForeground(phase, HudRenderSpace.UNSCALED_LOGICAL, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    DraggableHudElementRegistry.renderAllEngineForeground(phase, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_LOGICAL_FOREGROUND, phase, Renderer2D.COLOR, textRenderer, ctx, tickProgress);
-                    Renderer2D.COLOR.render();
+                    CombatantRenderSystem.ui().drawContext().beginLayer();
+                    StaticHudElementRegistry.renderAllEngineForeground(phase, HudRenderSpace.UNSCALED_LOGICAL, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    DraggableHudElementRegistry.renderAllEngineForeground(phase, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    AddonRenderPipelineManager.render2D(CombatantRenderStage.HUD_LOGICAL_FOREGROUND, phase, CombatantRenderSystem.ui().drawContext(), textRenderer, ctx, tickProgress);
+                    CombatantRenderSystem.ui().drawContext().endLayer();
                     if (xaeroWaypointHudWork) {
                         XaeroWaypointHudOverlay.renderForeground(textRenderer);
                     }
@@ -403,22 +403,22 @@ public class Combatant implements ClientModInitializer {
 
         float tickProgress = TickDelta.tickProgress(tickCounter, false);
         TextRenderer textRenderer = TextRenderer.get();
-        Renderer2D.Deferred2DLayer layer = Renderer2D.Deferred2DLayer.HUD_AFTER_MISC_OVERLAYS;
+        UiLayer layer = UiLayer.HUD_AFTER_MISC_OVERLAYS;
 
         FullScreenRenderer.ensureInit();
         ViewportContext.beginUnscaled(ctx);
         refreshHudFrameTiming(tickCounter);
 
-        Renderer2D.withDeferredLayer(layer, () -> {
+        UiDeferredScheduler.withLayer(layer, () -> {
             SystemCursor.beginFrame(ctx);
             try (RenderPhaseScope hudPhase = CombatantRenderSystem.phase(RenderPhase.HUD_EFFECTS, "2d:after_hotbar")) {
                 // Raw pass
                 if (swapTooltipWork) {
                     try (ProfilerPhase.Scope tooltipsScope = ProfilerPhase.scope("2d:after_hotbar:swap_tooltip");
                          RenderProfiler2D.Section ignoredTooltips = RenderProfiler2D.section("swap_tooltip")) {
-                        Renderer2D.COLOR.begin();
+                        CombatantRenderSystem.ui().drawContext().beginLayer();
                         SwapTooltip.render();
-                        Renderer2D.COLOR.render();
+                        CombatantRenderSystem.ui().drawContext().endLayer();
                     }
                 }
 
@@ -427,15 +427,15 @@ public class Combatant implements ClientModInitializer {
                     ViewportContext.beginUnscaledLogical(ctx);
                     try (ProfilerPhase.Scope targetHudScope = ProfilerPhase.scope("2d:after_hotbar:target_hud");
                          RenderProfiler2D.Section ignoredTargetHud = RenderProfiler2D.section("target_hud")) {
-                        Renderer2D.COLOR.begin();
+                        CombatantRenderSystem.ui().drawContext().beginLayer();
                         DraggableHudElementRegistry.renderEngineWidget(
                                 "target_hud",
-                                Renderer2D.COLOR,
+                                CombatantRenderSystem.ui().drawContext(),
                                 textRenderer,
                                 ctx,
                                 tickProgress
                         );
-                        Renderer2D.COLOR.render();
+                        CombatantRenderSystem.ui().drawContext().endLayer();
                     }
                 }
             } finally {
@@ -446,7 +446,7 @@ public class Combatant implements ClientModInitializer {
         appendHudDeferredMarker(layer, ctx);
     }
 
-    private static void appendHudDeferredMarker(Renderer2D.Deferred2DLayer layer, GuiGraphicsExtractor ctx) {
+    private static void appendHudDeferredMarker(UiLayer layer, GuiGraphicsExtractor ctx) {
         if (!(ctx instanceof IGuiGraphics graphics)
                 || !combatant.client.render.engine.renderer.ui.UiDeferredScheduler.markNewHudWork(layer)) return;
         ctx.nextStratum();
@@ -454,22 +454,21 @@ public class Combatant implements ClientModInitializer {
         ctx.nextStratum();
     }
 
-    private static Renderer2D.Deferred2DLayer deferredLayerForHudPhase(HudPhase phase) {
-        if (phase == null) return Renderer2D.Deferred2DLayer.BEFORE_VANILLA_GUI;
+    private static UiLayer deferredLayerForHudPhase(HudPhase phase) {
+        if (phase == null) return UiLayer.BEFORE_VANILLA_GUI;
         return switch (phase) {
-            case NONE -> Renderer2D.Deferred2DLayer.BEFORE_VANILLA_GUI;
-            case FIRST -> Renderer2D.Deferred2DLayer.HUD_FIRST;
-            case BEFORE_MISC_OVERLAYS -> Renderer2D.Deferred2DLayer.HUD_BEFORE_MISC_OVERLAYS;
-            case AFTER_MISC_OVERLAYS -> Renderer2D.Deferred2DLayer.HUD_AFTER_MISC_OVERLAYS;
-            case BEFORE_HOTBAR -> Renderer2D.Deferred2DLayer.HUD_AFTER_MISC_OVERLAYS;
-            case AFTER_BOSS_BAR -> Renderer2D.Deferred2DLayer.HUD_AFTER_BOSS_BAR;
-            case BEFORE_DEMO_TIMER -> Renderer2D.Deferred2DLayer.HUD_BEFORE_DEMO_TIMER;
-            case BEFORE_CHAT -> Renderer2D.Deferred2DLayer.HUD_BEFORE_CHAT;
-            case AFTER_SUBTITLES -> Renderer2D.Deferred2DLayer.HUD_AFTER_SUBTITLES;
-            case LAST -> Renderer2D.Deferred2DLayer.HUD_LAST;
+            case NONE -> UiLayer.BEFORE_VANILLA_GUI;
+            case FIRST -> UiLayer.HUD_FIRST;
+            case BEFORE_MISC_OVERLAYS -> UiLayer.HUD_BEFORE_MISC_OVERLAYS;
+            case AFTER_MISC_OVERLAYS -> UiLayer.HUD_AFTER_MISC_OVERLAYS;
+            case BEFORE_HOTBAR -> UiLayer.HUD_AFTER_MISC_OVERLAYS;
+            case AFTER_BOSS_BAR -> UiLayer.HUD_AFTER_BOSS_BAR;
+            case BEFORE_DEMO_TIMER -> UiLayer.HUD_BEFORE_DEMO_TIMER;
+            case BEFORE_CHAT -> UiLayer.HUD_BEFORE_CHAT;
+            case AFTER_SUBTITLES -> UiLayer.HUD_AFTER_SUBTITLES;
+            case LAST -> UiLayer.HUD_LAST;
         };
     }
-
 
     private static boolean hasPlayerLocationHudWork(HudPhase phase) {
         // Projected world HUD must remain under the vanilla/custom hotbar. BEFORE_HOTBAR is an
@@ -571,9 +570,6 @@ public class Combatant implements ClientModInitializer {
         Events.BUS.register(combatant.client.config.profile.ConfigServerBindings.INSTANCE);
         Events.BUS.register(combatant.client.features.relations.VanishProbe.INSTANCE);
 
-
-
-
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             MinecraftInputAdapter.refreshFocus();
             if (!client.isWindowActive()) {
@@ -643,8 +639,6 @@ public class Combatant implements ClientModInitializer {
                 ctx.poseStack(),
                 ctx.submitNodeCollector()
         ));
-
-
 
         HudElementRegistry.addFirst(
                 Identifier.fromNamespaceAndPath("combatant", "hud_first"),

@@ -7,26 +7,30 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiPathAreaFill;
-import combatant.client.render.engine.renderer.ui.draw.UiPathCap;
-import combatant.client.render.engine.renderer.ui.draw.UiPathCurve;
-import combatant.client.render.engine.renderer.ui.draw.UiPathJoin;
-import combatant.client.render.engine.renderer.ui.draw.UiPathStrokeLayer;
+import combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
-
+import combatant.client.render.engine.ui.geometry.UiPathCap;
+import combatant.client.render.engine.ui.geometry.UiPathCurve;
+import combatant.client.render.engine.ui.geometry.UiPathJoin;
+import combatant.client.render.engine.ui.geometry.impl.UiStreamPath;
+import combatant.client.render.engine.ui.material.UiPathAreaFill;
+import combatant.client.render.engine.ui.material.UiPathPaint;
+import combatant.client.render.engine.ui.material.UiPathStrokeLayer;
 import java.util.Locale;
 
 final class UiPathNodeRenderer {
+    private final UiStreamPath path = new UiStreamPath();
+    private final UiPathPaint paint = new UiPathPaint();
+    private UiGeometryComponent<UiStreamPath, UiPathPaint> component;
     private final UiPathGeometry geometry = new UiPathGeometry();
 
     void render(UiNode node, UiBounds bounds, UiRenderContext context) {
-        if (node == null || bounds == null || context == null || context.renderer() == null) return;
+        if (node == null || bounds == null || context == null || context.commands() == null) return;
         UiProps props = node.props();
         UiStyle style = node.style();
         float alpha = context.alpha();
@@ -106,8 +110,8 @@ final class UiPathNodeRenderer {
             area = new UiPathAreaFill(baseline, fillStart, fillEnd, bottomStart, bottomEnd);
         }
 
-        Renderer2D renderer = context.renderer();
-        renderer.path(points, count, curve, closed, area, glow, stroke);
+        if (component == null) component = context.commands().component(UiStreamPath.class, UiPathPaint.class);
+        context.commands().submit(component.set(path.bind(points, count, curve, closed), paint.set(area, glow, stroke)));
     }
 
     private static UiPathCurve pathCurve(String value) {

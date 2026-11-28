@@ -12,23 +12,26 @@ import combatant.client.features.map.location.PlayerLocationSnapshot;
 import combatant.client.features.map.location.PlayerLocationSource;
 import combatant.client.features.relations.CategoryService;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.render.helpers.PlayerHeadRenderer;
 import combatant.client.render.helpers.ScreenProjection;
 import combatant.client.runtime.RuntimeGate;
-import net.minecraft.client.Minecraft;
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.phys.Vec3;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * World-space HUD for exact remote player locations which are outside the client's entity tracking range.
@@ -58,7 +61,7 @@ public enum PlayerLocationHudOverlay {
                 && !PlayerLocationService.get().snapshot().bestByPlayer().isEmpty();
     }
 
-    public static void renderBackground(Renderer2D renderer, TextRenderer fallback, float tickDelta) {
+    public static void renderBackground(UiDrawContext renderer, TextRenderer fallback, float tickDelta) {
         if (renderer == null || fallback == null || !hasHudWork()) {
             frameEntries = List.of();
             return;
@@ -70,18 +73,18 @@ public enum PlayerLocationHudOverlay {
         // The background and relation border must be submitted before the immediate textured head pass.
         for (Layout entry : frameEntries) {
             if (entry.hovered()) {
-                renderer.quadGradientLinear(
+                renderer.submit(UiBoxComponent.quadGradientLinear(
                         entry.cardX(), entry.cardY(), entry.cardWidth(), entry.cardHeight(),
                         0xD80B1016, 0x100B1016, 0.0f
-                );
-                renderer.quad(
+                ));
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                         entry.cardX(), entry.cardY(), 1.5f, entry.cardHeight(),
                         withAlpha(entry.accentArgb(), 224)
-                );
+                ));
             }
             drawQuadBorder(renderer, entry.headX(), entry.headY(), HEAD_SIZE, BORDER, entry.accentArgb());
         }
-        Renderer2D.flushBatch();
+        UiRenderDispatcher.flushBatch();
 
         for (Layout entry : frameEntries) {
             PlayerHeadRenderer.drawRect(
@@ -299,16 +302,16 @@ public enum PlayerLocationHudOverlay {
         }
     }
 
-    private static void drawQuadBorder(Renderer2D renderer,
+    private static void drawQuadBorder(UiDrawContext renderer,
                                        float x,
                                        float y,
                                        float size,
                                        float thickness,
                                        int argb) {
-        renderer.quad(x, y, size, thickness, argb);
-        renderer.quad(x, y + size - thickness, size, thickness, argb);
-        renderer.quad(x, y + thickness, thickness, size - thickness * 2.0f, argb);
-        renderer.quad(x + size - thickness, y + thickness, thickness, size - thickness * 2.0f, argb);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, size, thickness, argb));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y + size - thickness, size, thickness, argb));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y + thickness, thickness, size - thickness * 2.0f, argb));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x + size - thickness, y + thickness, thickness, size - thickness * 2.0f, argb));
     }
 
     private static String formatDistance(double distance) {

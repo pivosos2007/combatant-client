@@ -10,22 +10,13 @@ package combatant.client.render.engine.svg;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
-import net.minecraft.client.Minecraft;
-import net.minecraft.resources.Identifier;
-import org.jetbrains.annotations.Nullable;
-import org.lwjgl.system.MemoryUtil;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
 import combatant.client.render.engine.Texture;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.encoder.impl.UiSvgEncoder;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgQuad;
+import combatant.client.render.engine.renderer.ui.primitive.UiTexturedQuadComponent;
 import combatant.client.util.logging.DebugLog;
-
-import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import java.awt.*;
 import java.awt.geom.*;
 import java.awt.image.BufferedImage;
@@ -36,6 +27,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.List;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import org.jetbrains.annotations.Nullable;
+import org.lwjgl.system.MemoryUtil;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 
 public enum SvgMeshBackend {
     ;
@@ -98,28 +100,28 @@ public enum SvgMeshBackend {
         }
     }
 
-    public static void draw(Renderer2D renderer, Identifier svg, double x, double y, double w, double h) {
-        draw(renderer, svg, x, y, w, h, SvgRenderOptions.DEFAULT);
+    public static void draw(UiDrawContext context, Identifier svg, double x, double y, double w, double h) {
+        draw(context, svg, x, y, w, h, SvgRenderOptions.DEFAULT);
     }
 
-    public static void draw(Renderer2D renderer, Identifier svg, double x, double y, double w, double h, SvgRenderOptions options) {
-        if (renderer == null || svg == null || w == 0.0 || h == 0.0) return;
+    public static void draw(UiDrawContext context, Identifier svg, double x, double y, double w, double h, SvgRenderOptions options) {
+        if (context == null || svg == null || w == 0.0 || h == 0.0) return;
         SvgRenderOptions resolved = options == null ? SvgRenderOptions.DEFAULT : options;
-        if (SvgMsdfRegistry.draw(renderer, svg, x, y, w, h, resolved)) return;
+        if (SvgMsdfRegistry.draw(context, svg, x, y, w, h, resolved)) return;
         SvgDoc doc = loadFromResource(svg);
         if (doc == null) return;
-        render(renderer, doc, x, y, w, h, resolved);
+        render(context, doc, x, y, w, h, resolved);
     }
 
-    public static void draw(Renderer2D renderer, Path svgPath, double x, double y, double w, double h) {
-        draw(renderer, svgPath, x, y, w, h, SvgRenderOptions.DEFAULT);
+    public static void draw(UiDrawContext context, Path svgPath, double x, double y, double w, double h) {
+        draw(context, svgPath, x, y, w, h, SvgRenderOptions.DEFAULT);
     }
 
-    public static void draw(Renderer2D renderer, Path svgPath, double x, double y, double w, double h, SvgRenderOptions options) {
-        if (renderer == null || svgPath == null || w == 0.0 || h == 0.0) return;
+    public static void draw(UiDrawContext context, Path svgPath, double x, double y, double w, double h, SvgRenderOptions options) {
+        if (context == null || svgPath == null || w == 0.0 || h == 0.0) return;
         SvgDoc doc = loadFromFile(svgPath);
         if (doc == null) return;
-        render(renderer, doc, x, y, w, h, options == null ? SvgRenderOptions.DEFAULT : options);
+        render(context, doc, x, y, w, h, options == null ? SvgRenderOptions.DEFAULT : options);
     }
 
     private static @Nullable SvgDoc loadFromResource(Identifier id) {
@@ -339,7 +341,7 @@ public enum SvgMeshBackend {
         return out;
     }
 
-    private static void render(Renderer2D renderer,
+    private static void render(UiDrawContext context,
                                SvgDoc doc,
                                double x,
                                double y,
@@ -354,7 +356,8 @@ public enum SvgMeshBackend {
                 traceOnce("svg-texture-draw:" + doc.cacheKey + ':' + texture.widthPx + 'x' + texture.heightPx + ':' + texture.scale,
                         "[Combatant][SVG] GPU texture path active: doc=%s tex=%dx%d logical=%.2fx%.2f scale=%d",
                         doc.cacheKey, texture.widthPx, texture.heightPx, Math.abs(width), Math.abs(height), texture.scale);
-                renderer.textureQuad(texture.texture.getTextureView(), texture.texture.getSampler(), x, y, width, height, textureTint(options));
+                context.submit(UiTexturedQuadComponent.quad(texture.texture.getTextureView(),
+                        texture.texture.getSampler(), x, y, width, height, textureTint(options)));
                 return;
             }
 
@@ -364,11 +367,7 @@ public enum SvgMeshBackend {
         }
 
         CompiledGeometry geometry = getOrCompile(doc, width, height, options);
-        renderer.quadBatch(batch -> {
-            for (QuadCmd quad : geometry.quads) {
-                batch.quad(x + quad.x, y + quad.y, quad.w, quad.h, quad.argb);
-            }
-        });
+        UiSvgEncoder.drawGeometry(context, geometry.quads, x, y);
     }
 
     private static @Nullable CompiledTexture getOrRasterize(SvgDoc doc,
@@ -732,8 +731,8 @@ public enum SvgMeshBackend {
                                                     double width,
                                                     double height,
                                                     SvgRenderOptions options) {
-        ArrayList<QuadCmd> quads = new ArrayList<>(512);
-        QuadSink sink = (x, y, w, h, argb) -> quads.add(new QuadCmd(x, y, w, h, argb));
+        ArrayList<UiSvgQuad> quads = new ArrayList<>(512);
+        QuadSink sink = (x, y, w, h, argb) -> quads.add(new UiSvgQuad(x, y, w, h, argb));
 
         AffineTransform view = new AffineTransform();
         view.scale(width / doc.vw, height / doc.vh);
@@ -981,9 +980,6 @@ public enum SvgMeshBackend {
                                int flatnessQ1024) {
     }
 
-    private record QuadCmd(double x, double y, double w, double h, int argb) {
-    }
-
     private record CompiledTexture(Texture texture, int widthPx, int heightPx, int scale) {
 
         private boolean isReady() {
@@ -1001,10 +997,10 @@ public enum SvgMeshBackend {
     }
 
     private static final class CompiledGeometry {
-        private final List<QuadCmd> quads;
+        private final List<UiSvgQuad> quads;
         private int hits;
 
-        private CompiledGeometry(List<QuadCmd> quads) {
+        private CompiledGeometry(List<UiSvgQuad> quads) {
             this.quads = quads;
         }
 

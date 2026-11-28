@@ -6,28 +6,45 @@
  */
 package combatant.client.compat.sodium.gui;
 
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.subsystem.VisualConfig;
-import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
+import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.theme.Theme;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiTexturedQuadComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.text.LegacyTextUtil;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import net.caffeinemc.mods.sodium.api.config.option.SteppedValidator;
 import net.caffeinemc.mods.sodium.client.config.structure.BooleanOption;
 import net.caffeinemc.mods.sodium.client.config.structure.EnumOption;
@@ -50,6 +67,8 @@ import net.caffeinemc.mods.sodium.client.gui.widgets.ScrollableTooltip;
 import net.caffeinemc.mods.sodium.client.gui.widgets.ScrollbarWidget;
 import net.caffeinemc.mods.sodium.client.gui.widgets.SearchWidget;
 import net.caffeinemc.mods.sodium.client.util.Dim2i;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -62,22 +81,6 @@ import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.Identifier;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.ModContainer;
-
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.WeakHashMap;
-
 
 public final class SodiumGraphicsGuiRenderer {
     private static final Map<Object, Motion> MOTION = Collections.synchronizedMap(new WeakHashMap<>());
@@ -170,7 +173,7 @@ public final class SodiumGraphicsGuiRenderer {
             CombatantRenderSystem.ensureFrameContext();
             ViewportContext.beginCurrentStratumUnscaledLogical(ctx);
             projectionActive = true;
-            Renderer2D.COLOR.begin();
+            CombatantRenderSystem.ui().drawContext().beginLayer();
             batchActive = true;
 
             SettingsGuiPalette palette = SettingsGuiPalette.current();
@@ -190,7 +193,7 @@ public final class SodiumGraphicsGuiRenderer {
             drawInfoPanel(frame, screen, style);
             if (prompt != null) drawPrompt(frame, prompt, style);
 
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
             batchActive = false;
             ViewportContext.endCurrentStratum(ctx);
             projectionActive = false;
@@ -199,7 +202,7 @@ public final class SodiumGraphicsGuiRenderer {
             DebugLog.errorOnce("sodium-modern-gui-render-failed",
                     "[SodiumGui] Modern renderer failed; falling back to Sodium's native renderer", t);
             try {
-                if (batchActive) Renderer2D.COLOR.render();
+                if (batchActive) CombatantRenderSystem.ui().drawContext().endLayer();
             } catch (Throwable ignored) {
             }
             try {
@@ -405,46 +408,46 @@ public final class SodiumGraphicsGuiRenderer {
     }
 
     private static void drawBackdrop(FixedCanvas c, VisualStyle s) {
-        Renderer2D.COLOR.quad(0f, 0f, c.logicalWidth, c.logicalHeight, 0x76000000);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(0f, 0f, c.logicalWidth, c.logicalHeight, 0x76000000));
     }
 
     private static void drawWindow(FrameLayout f, VisualStyle s) {
         Rect root = f.root;
-        Renderer2D.COLOR.roundedRectSoftShadow(root.x, root.y + 4f, root.w, root.h,
-                8f, 32f, 0.026f, s.shadow);
-        Renderer2D.COLOR.quad(root.x, root.y, root.w, root.h,
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectSoftShadow(root.x, root.y + 4f, root.w, root.h,
+                8f, 32f, 0.026f, s.shadow));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(root.x, root.y, root.w, root.h,
                 withAlpha(s.contentTop, 238), withAlpha(s.contentTop, 232),
-                withAlpha(s.contentBottom, 245), withAlpha(s.contentBottom, 240));
+                withAlpha(s.contentBottom, 245), withAlpha(s.contentBottom, 240)));
 
-        Renderer2D.COLOR.quad(f.navViewport.x, f.navViewport.y, f.navViewport.w, f.navViewport.h,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.navViewport.x, f.navViewport.y, f.navViewport.w, f.navViewport.h,
                 withAlpha(s.navTop, 212), withAlpha(s.navTop, 205),
-                withAlpha(s.navBottom, 224), withAlpha(s.navBottom, 218));
-        Renderer2D.COLOR.quad(f.optionViewport.x, f.optionViewport.y, f.optionViewport.w, f.optionViewport.h,
+                withAlpha(s.navBottom, 224), withAlpha(s.navBottom, 218)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.optionViewport.x, f.optionViewport.y, f.optionViewport.w, f.optionViewport.h,
                 withAlpha(s.contentTop, 174), withAlpha(s.contentTop, 166),
-                withAlpha(s.contentBottom, 196), withAlpha(s.contentBottom, 188));
-        Renderer2D.COLOR.quad(f.infoViewport.x, f.infoViewport.y, f.infoViewport.w, f.infoViewport.h,
+                withAlpha(s.contentBottom, 196), withAlpha(s.contentBottom, 188)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.infoViewport.x, f.infoViewport.y, f.infoViewport.w, f.infoViewport.h,
                 withAlpha(mix(s.contentTop, s.accentSoft, 0.025f), 142),
                 withAlpha(mix(s.contentTop, s.accentSoft, 0.035f), 150),
-                withAlpha(s.contentBottom, 180), withAlpha(s.contentBottom, 172));
+                withAlpha(s.contentBottom, 180), withAlpha(s.contentBottom, 172)));
 
         drawVerticalDivider(f.root.x + NAV_W, f.root.y + BODY_Y, 2f, NAV_H, s);
         drawVerticalDivider(f.root.x + INFO_X, f.root.y + BODY_Y, 2f, NAV_H, s);
-        Renderer2D.COLOR.quad(root.x, root.y + SEARCH_H, root.w, 2f,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(root.x, root.y + SEARCH_H, root.w, 2f,
                 withAlpha(s.strokeBright, 94), withAlpha(s.stroke, 78),
-                withAlpha(s.stroke, 64), withAlpha(s.strokeBright, 82));
-        Renderer2D.COLOR.quad(root.x, root.y + root.h - 1f, root.w, 1f, withAlpha(s.strokeBright, 80));
-        Renderer2D.COLOR.quad(root.x, root.y, 1f, root.h, withAlpha(s.strokeBright, 72));
-        Renderer2D.COLOR.quad(root.x + root.w - 1f, root.y, 1f, root.h, withAlpha(s.stroke, 66));
+                withAlpha(s.stroke, 64), withAlpha(s.strokeBright, 82)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(root.x, root.y + root.h - 1f, root.w, 1f, withAlpha(s.strokeBright, 80)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(root.x, root.y, 1f, root.h, withAlpha(s.strokeBright, 72)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(root.x + root.w - 1f, root.y, 1f, root.h, withAlpha(s.stroke, 66)));
     }
 
     private static void drawVerticalDivider(float x, float y, float w, float h, VisualStyle s) {
-        Renderer2D.COLOR.quad(x - 8f, y, 8f, h,
-                0x00000000, withAlpha(s.accentSoft, 12), withAlpha(s.accentSoft, 7), 0x00000000);
-        Renderer2D.COLOR.quad(x, y, w, h,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - 8f, y, 8f, h,
+                0x00000000, withAlpha(s.accentSoft, 12), withAlpha(s.accentSoft, 7), 0x00000000));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, h,
                 withAlpha(s.strokeBright, 104), withAlpha(s.strokeBright, 92),
-                withAlpha(s.stroke, 70), withAlpha(s.stroke, 76));
-        Renderer2D.COLOR.quad(x + w, y, 8f, h,
-                withAlpha(s.accentSoft, 10), 0x00000000, 0x00000000, withAlpha(s.accentSoft, 6));
+                withAlpha(s.stroke, 70), withAlpha(s.stroke, 76)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x + w, y, 8f, h,
+                withAlpha(s.accentSoft, 10), 0x00000000, 0x00000000, withAlpha(s.accentSoft, 6)));
     }
 
     private static void drawSearch(FrameLayout f, SearchWidget search, VisualStyle s) {
@@ -463,16 +466,16 @@ public final class SodiumGraphicsGuiRenderer {
 
         int left = mix(s.control, s.controlHover, h * 0.52f + a * 0.16f);
         int right = mix(s.control, s.accentSoft, 0.04f + a * 0.11f + h * 0.05f);
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                 withAlpha(left, 238), withAlpha(right, 238),
-                withAlpha(right, 224), withAlpha(left, 224));
+                withAlpha(right, 224), withAlpha(left, 224)));
 
         float iconSize = 22f;
         float iconX = r.x + 24f;
         float iconY = r.y + 29f;
-        Renderer2D.COLOR.svg("search", iconX, iconY, iconSize, iconSize,
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("search", iconX, iconY, iconSize, iconSize,
                 SvgRenderOptions.overrideColor(withAlpha(focused ? s.accentBright : s.textMuted,
-                        focused ? 236 : Math.round(170f + h * 35f))));
+                        focused ? 236 : Math.round(170f + h * 35f)))));
 
         float textX = r.x + 62f;
         float textY = r.y + 27f;
@@ -489,7 +492,7 @@ public final class SodiumGraphicsGuiRenderer {
             float caretX = hasQuery
                     ? Math.min(textX + LayoutRender2D.textWidth(fontMedium(), fit, textSize) + 3f, r.x + r.w - 76f)
                     : textX;
-            Renderer2D.COLOR.quad(caretX, r.y + 21f, 2f, 38f, withAlpha(s.accentBright, 252));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(caretX, r.y + 21f, 2f, 38f, withAlpha(s.accentBright, 252)));
         }
 
         if (hasQuery) {
@@ -497,8 +500,8 @@ public final class SodiumGraphicsGuiRenderer {
             if (clearHover) SystemCursor.set(SystemCursor.CursorType.HAND);
             Motion clearMotion = motion(f.searchClear, clearHover, false);
             float ch = AnimationUtility.easeOutCubic(clearMotion.hover);
-            Renderer2D.COLOR.svg("x", f.searchClear.x + 8f, f.searchClear.y + 8f, 18f, 18f,
-                    SvgRenderOptions.overrideColor(withAlpha(s.textMuted, Math.round(165f + ch * 72f))));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("x", f.searchClear.x + 8f, f.searchClear.y + 8f, 18f, 18f,
+                    SvgRenderOptions.overrideColor(withAlpha(s.textMuted, Math.round(165f + ch * 72f)))));
         }
     }
 
@@ -572,16 +575,16 @@ public final class SodiumGraphicsGuiRenderer {
         Rect r = new Rect(selectedSlot.rect.x, y, selectedSlot.rect.w, selectedSlot.rect.h);
         if (!r.intersects(f.navViewport)) return;
 
-        Renderer2D.COLOR.quad(r.x, r.y + 2f, r.w, r.h - 4f,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + 2f, r.w, r.h - 4f,
                 scaleAlpha(s.categorySelectedLeft, 0.64f),
                 scaleAlpha(s.categorySelectedRight, 0.70f),
                 scaleAlpha(s.categorySelectedRight, 0.56f),
-                scaleAlpha(s.categorySelectedLeft, 0.50f));
-        Renderer2D.COLOR.quad(r.x, r.y + 11f, 4f, r.h - 22f,
-                withAlpha(s.accentBright, 226));
-        Renderer2D.COLOR.quad(r.x + 4f, r.y + 11f, 16f, r.h - 22f,
+                scaleAlpha(s.categorySelectedLeft, 0.50f)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + 11f, 4f, r.h - 22f,
+                withAlpha(s.accentBright, 226)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x + 4f, r.y + 11f, 16f, r.h - 22f,
                 withAlpha(s.accentSoft, 31), 0x00000000,
-                0x00000000, withAlpha(s.accentSoft, 18));
+                0x00000000, withAlpha(s.accentSoft, 18)));
     }
 
     private static void updateCategoryHoverFeedback(VideoSettingsScreen screen, AbstractWidget hoveredCategory) {
@@ -618,12 +621,12 @@ public final class SodiumGraphicsGuiRenderer {
         if (header) {
             int left = mix(s.headerMod, s.accentSoft, 0.045f + h * 0.025f);
             int right = mix(s.headerModRight, s.accent, 0.030f + h * 0.020f);
-            Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                     withAlpha(left, 226), withAlpha(right, 210),
-                    withAlpha(right, 188), withAlpha(left, 202));
-            Renderer2D.COLOR.quad(r.x, r.y + r.h - 2f, r.w, 2f,
+                    withAlpha(right, 188), withAlpha(left, 202)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + r.h - 2f, r.w, 2f,
                     withAlpha(s.strokeBright, 96), withAlpha(s.accentSoft, 82),
-                    withAlpha(s.accentSoft, 70), withAlpha(s.stroke, 78));
+                    withAlpha(s.accentSoft, 70), withAlpha(s.stroke, 78)));
             drawModIcon(widget, r.x + 18f, r.y + 30f, 48f, s, 1f);
             Component label = access.combatant$getLabel();
             Component subtitle = access.combatant$getSubtitle();
@@ -636,11 +639,11 @@ public final class SodiumGraphicsGuiRenderer {
             return;
         }
 
-        Renderer2D.COLOR.quad(r.x, r.y + 2f, r.w, r.h - 4f,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + 2f, r.w, r.h - 4f,
                 motionAlpha(s.categoryHoverLeft, h * 0.62f),
                 motionAlpha(s.categoryHoverRight, h * 0.66f),
                 motionAlpha(s.categoryHoverRight, h * 0.52f),
-                motionAlpha(s.categoryHoverLeft, h * 0.48f));
+                motionAlpha(s.categoryHoverLeft, h * 0.48f)));
 
         Component label = access.combatant$getLabel();
         Component subtitle = access.combatant$getSubtitle();
@@ -681,32 +684,32 @@ public final class SodiumGraphicsGuiRenderer {
         if (title == null) title = "";
 
         if (slot.modHeader) {
-            Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                     withAlpha(s.headerMod, 218), withAlpha(s.headerModRight, 202),
-                    withAlpha(s.headerModRight, 178), withAlpha(s.headerMod, 192));
-            Renderer2D.COLOR.quad(r.x, r.y + r.h - 3f, r.w, 3f,
+                    withAlpha(s.headerModRight, 178), withAlpha(s.headerMod, 192)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + r.h - 3f, r.w, 3f,
                     withAlpha(s.accentSoft, 74), withAlpha(s.strokeBright, 98),
-                    withAlpha(s.stroke, 72), withAlpha(s.accentSoft, 64));
+                    withAlpha(s.stroke, 72), withAlpha(s.accentSoft, 64)));
             drawModIcon(widget, r.x + 18f, r.y + 15f, 42f, s, 1f);
             drawStyledComponent(Component.literal(title), fontBold(), r.x + 76f, r.y + 22f, 22f,
                     withAlpha(s.textPrimary, 248), r.w - 132f);
         } else if (slot.pageHeader) {
-            Renderer2D.COLOR.quad(r.x, r.y, 5f, r.h,
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, 5f, r.h,
                     withAlpha(s.accent, 210), withAlpha(s.accentBright, 220),
-                    withAlpha(s.accent, 178), withAlpha(s.accent, 188));
-            Renderer2D.COLOR.quad(r.x + 5f, r.y, r.w - 5f, r.h,
+                    withAlpha(s.accent, 178), withAlpha(s.accent, 188)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x + 5f, r.y, r.w - 5f, r.h,
                     withAlpha(mix(s.rowBase, s.accentSoft, 0.035f), 112),
                     withAlpha(mix(s.rowBaseRight, s.accentSoft, 0.045f), 118),
-                    withAlpha(s.rowBaseRight, 82), withAlpha(s.rowBase, 78));
+                    withAlpha(s.rowBaseRight, 82), withAlpha(s.rowBase, 78)));
             drawStyledComponent(Component.literal(title), fontBold(), r.x + 22f, r.y + 23f, 20f,
                     withAlpha(s.textPrimary, 242), r.w - 74f);
         } else {
-            Renderer2D.COLOR.quad(r.x + 14f, r.y + 12f, 3f, r.h - 24f,
-                    withAlpha(s.strokeBright, 112));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x + 14f, r.y + 12f, 3f, r.h - 24f,
+                    withAlpha(s.strokeBright, 112)));
             drawStyledComponent(Component.literal(title), fontMedium(), r.x + 30f, r.y + 24f, 17f,
                     withAlpha(s.textMuted, 236), r.w - 82f);
-            Renderer2D.COLOR.quad(r.x + 30f, r.y + r.h - 7f, r.w - 46f, 1f,
-                    withAlpha(s.stroke, 58));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x + 30f, r.y + r.h - 7f, r.w - 46f, 1f,
+                    withAlpha(s.stroke, 58)));
         }
 
         ResetButton reset = header.combatant$getResetButton();
@@ -717,11 +720,11 @@ public final class SodiumGraphicsGuiRenderer {
             Motion mo = motion(reset, hover, false);
             float h = AnimationUtility.easeOutCubic(mo.hover);
             if (h > 0.002f) {
-                Renderer2D.COLOR.quad(rr.x, rr.y, rr.w, rr.h,
-                        scaleAlpha(s.controlHover, 0.25f + h * 0.35f));
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(rr.x, rr.y, rr.w, rr.h,
+                        scaleAlpha(s.controlHover, 0.25f + h * 0.35f)));
             }
-            Renderer2D.COLOR.svg("rotate-ccw", rr.x + 8f, rr.y + 8f, 18f, 18f,
-                    SvgRenderOptions.overrideColor(withAlpha(s.textMuted, Math.round(160f + h * 70f))));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("rotate-ccw", rr.x + 8f, rr.y + 8f, 18f, 18f,
+                    SvgRenderOptions.overrideColor(withAlpha(s.textMuted, Math.round(160f + h * 70f)))));
         }
     }
 
@@ -749,12 +752,12 @@ public final class SodiumGraphicsGuiRenderer {
             left = mix(left, s.accentSoft, 0.09f + c * 0.08f);
             right = mix(right, s.accentSoft, 0.12f + c * 0.10f);
         }
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                 scaleAlpha(left, 0.90f), scaleAlpha(right, 0.91f),
-                scaleAlpha(right, 0.76f), scaleAlpha(left, 0.74f));
+                scaleAlpha(right, 0.76f), scaleAlpha(left, 0.74f)));
         if (h > 0.002f || c > 0.002f) {
-            Renderer2D.COLOR.quad(r.x, r.y + 10f, 3f, r.h - 20f,
-                    withAlpha(s.accent, Math.round(h * 86f + c * 116f)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + 10f, 3f, r.h - 20f,
+                    withAlpha(s.accent, Math.round(h * 86f + c * 116f))));
         }
 
         Rect controlRect = slot.controlRect;
@@ -775,9 +778,9 @@ public final class SodiumGraphicsGuiRenderer {
                 if (!popupBlocks(screen) && rr.contains(f.canvas.mouseX, f.canvas.mouseY)) {
                     SystemCursor.set(SystemCursor.CursorType.HAND);
                 }
-                Renderer2D.COLOR.quad(rr.x, rr.y, rr.w, rr.h, withAlpha(s.control, 182));
-                Renderer2D.COLOR.svg("rotate-ccw", rr.x + 9f, rr.y + 9f, 18f, 18f,
-                        SvgRenderOptions.overrideColor(withAlpha(s.textMuted, 208)));
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(rr.x, rr.y, rr.w, rr.h, withAlpha(s.control, 182)));
+                CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("rotate-ccw", rr.x + 9f, rr.y + 9f, 18f, 18f,
+                        SvgRenderOptions.overrideColor(withAlpha(s.textMuted, 208))));
             }
             return;
         }
@@ -802,11 +805,11 @@ public final class SodiumGraphicsGuiRenderer {
         Rect box = new Rect(r.x + r.w - 112f, r.y + 15f, 104f, 42f);
         int off = enabled ? mix(s.control, s.controlHover, hoverAnim * 0.44f) : withAlpha(s.control, 98);
         int active = enabled ? mix(mix(s.accentSoft, s.accent, 0.20f), s.accentBright, hoverAnim * 0.08f) : off;
-        Renderer2D.COLOR.quad(box.x, box.y, box.w, box.h,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(box.x, box.y, box.w, box.h,
                 mix(off, active, a), mix(off, active, a * 0.92f),
-                mix(withAlpha(off, 176), withAlpha(active, 204), a), withAlpha(off, 166));
-        Renderer2D.COLOR.quad(box.x, box.y, box.w, 1f,
-                withAlpha(on ? s.accentBright : s.strokeBright, on ? 128 : 58));
+                mix(withAlpha(off, 176), withAlpha(active, 204), a), withAlpha(off, 166)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(box.x, box.y, box.w, 1f,
+                withAlpha(on ? s.accentBright : s.strokeBright, on ? 128 : 58)));
         String label = on ? "ON" : "OFF";
         float tw = LayoutRender2D.textWidth(fontBold(), label, 15f);
         drawText(fontBold(), label, box.x + (box.w - tw) * 0.5f, box.y + 12f, 15f,
@@ -826,20 +829,20 @@ public final class SodiumGraphicsGuiRenderer {
         float trackX = r.x + 4f;
         float trackW = r.w - 8f;
         float trackY = r.y + 35f;
-        Renderer2D.COLOR.quad(trackX, trackY, trackW, 4f, withAlpha(s.stroke, enabled ? 94 : 42));
-        Renderer2D.COLOR.quad(trackX, trackY, Math.max(4f, trackW * ratio), 4f,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(trackX, trackY, trackW, 4f, withAlpha(s.stroke, enabled ? 94 : 42)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(trackX, trackY, Math.max(4f, trackW * ratio), 4f,
                 withAlpha(s.accent, enabled ? 206 : 78), withAlpha(s.accentBright, enabled ? 224 : 84),
-                withAlpha(s.accentBright, enabled ? 214 : 82), withAlpha(s.accent, enabled ? 192 : 72));
+                withAlpha(s.accentBright, enabled ? 214 : 82), withAlpha(s.accent, enabled ? 192 : 72)));
         float cx = trackX + trackW * ratio;
         float knob = 14f + 2f * hoverAnim;
-        Renderer2D.COLOR.roundedRectSoftShadow(cx - knob * 0.5f, trackY - 6f, knob, knob,
-                knob * 0.5f, 10f, 0.018f, withAlpha(s.accent, enabled ? 120 : 48));
-        Renderer2D.COLOR.roundedRectGradientQuad(cx - knob * 0.5f, trackY - 6f, knob, knob,
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectSoftShadow(cx - knob * 0.5f, trackY - 6f, knob, knob,
+                knob * 0.5f, 10f, 0.018f, withAlpha(s.accent, enabled ? 120 : 48)));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(cx - knob * 0.5f, trackY - 6f, knob, knob,
                 knob * 0.5f, 0.65f,
                 enabled ? s.accentBright : withAlpha(s.textMuted, 90),
                 enabled ? s.accent : withAlpha(s.textMuted, 76),
                 enabled ? s.accent : withAlpha(s.textMuted, 70),
-                enabled ? s.accentBright : withAlpha(s.textMuted, 86));
+                enabled ? s.accentBright : withAlpha(s.textMuted, 86)));
         drawText(fontMedium(), LayoutRender2D.fitText(fontMedium(), valueText, 15f, valueW),
                 r.x - valueW - 20f, r.y + 26f, 15f,
                 enabled ? withAlpha(s.textPrimary, 228) : withAlpha(s.textMuted, 112));
@@ -862,12 +865,12 @@ public final class SodiumGraphicsGuiRenderer {
                 enabled ? withAlpha(s.textPrimary, 230) : withAlpha(s.textMuted, 108), r.w - 52f);
         int chevronColor = enabled ? withAlpha(s.textMuted, 202) : withAlpha(s.textMuted, 92);
         if (openAnim < 0.995f) {
-            Renderer2D.COLOR.svg("chevron-down", r.x + r.w - 30f, r.y + 27f, 14f, 14f,
-                    SvgRenderOptions.overrideColor(scaleAlpha(chevronColor, 1f - openAnim)));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("chevron-down", r.x + r.w - 30f, r.y + 27f, 14f, 14f,
+                    SvgRenderOptions.overrideColor(scaleAlpha(chevronColor, 1f - openAnim))));
         }
         if (openAnim > 0.005f) {
-            Renderer2D.COLOR.svg("chevron-up", r.x + r.w - 30f, r.y + 27f, 14f, 14f,
-                    SvgRenderOptions.overrideColor(scaleAlpha(chevronColor, openAnim)));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("chevron-up", r.x + r.w - 30f, r.y + 27f, 14f, 14f,
+                    SvgRenderOptions.overrideColor(scaleAlpha(chevronColor, openAnim))));
         }
     }
 
@@ -880,27 +883,27 @@ public final class SodiumGraphicsGuiRenderer {
         int right = mix(s.control, s.controlHoverRight, h * 0.90f);
         left = mix(left, s.accentSoft, a * 0.13f);
         right = mix(right, s.accent, a * 0.09f);
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                 motionAlpha(withAlpha(left, 232), opacity),
                 motionAlpha(withAlpha(right, 228), opacity),
                 motionAlpha(withAlpha(right, 198), opacity),
-                motionAlpha(withAlpha(left, 202), opacity));
-        Renderer2D.COLOR.quad(r.x, r.y + r.h - 1f, r.w, 1f,
-                motionAlpha(mix(withAlpha(s.strokeBright, 62), withAlpha(s.accentBright, 158), a), opacity));
+                motionAlpha(withAlpha(left, 202), opacity)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + r.h - 1f, r.w, 1f,
+                motionAlpha(mix(withAlpha(s.strokeBright, 62), withAlpha(s.accentBright, 158), a), opacity)));
     }
 
     private static void drawExternalControl(Rect r, boolean enabled, float hoverAnim, VisualStyle s) {
         float h = enabled ? hoverAnim : 0f;
         int left = mix(s.control, s.controlHover, h);
         int right = mix(s.control, mix(s.controlHoverRight, s.accentSoft, 0.10f), h);
-        Renderer2D.COLOR.quad(r.x, r.y + 11f, r.w, 50f,
-                withAlpha(left, 228), withAlpha(right, 220), withAlpha(right, 194), withAlpha(left, 198));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + 11f, r.w, 50f,
+                withAlpha(left, 228), withAlpha(right, 220), withAlpha(right, 194), withAlpha(left, 198)));
         String value = Component.translatable("sodium.options.open_external_page_button").getString();
         drawText(fontMedium(), LayoutRender2D.fitText(fontMedium(), value, 15f, r.w - 52f),
                 r.x + 14f, r.y + 27f, 15f,
                 enabled ? withAlpha(s.textPrimary, 226) : withAlpha(s.textMuted, 108));
-        Renderer2D.COLOR.svg("chevron-right", r.x + r.w - 30f, r.y + 27f, 14f, 14f,
-                SvgRenderOptions.overrideColor(enabled ? withAlpha(s.accentBright, 210) : withAlpha(s.textMuted, 82)));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("chevron-right", r.x + r.w - 30f, r.y + 27f, 14f, 14f,
+                SvgRenderOptions.overrideColor(enabled ? withAlpha(s.accentBright, 210) : withAlpha(s.textMuted, 82))));
     }
 
     private static void drawGenericStatefulControl(StatefulOption<?> option, Rect r,
@@ -908,8 +911,8 @@ public final class SodiumGraphicsGuiRenderer {
         float h = enabled ? hoverAnim : 0f;
         int left = mix(s.control, s.controlHover, h);
         int right = mix(s.control, s.controlHoverRight, h);
-        Renderer2D.COLOR.quad(r.x, r.y + 11f, r.w, 50f,
-                withAlpha(left, 226), withAlpha(right, 220), withAlpha(right, 190), withAlpha(left, 194));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y + 11f, r.w, 50f,
+                withAlpha(left, 226), withAlpha(right, 220), withAlpha(right, 190), withAlpha(left, 194)));
         String value = String.valueOf(option.getValidatedValue());
         drawText(fontMedium(), LayoutRender2D.fitText(fontMedium(), value, 15f, r.w - 28f),
                 r.x + 14f, r.y + 27f, 15f,
@@ -942,13 +945,13 @@ public final class SodiumGraphicsGuiRenderer {
         if (primary && enabled) {
             left = mix(left, s.accentSoft, 0.15f + a * 0.08f);
             right = mix(right, s.accent, 0.10f + a * 0.06f);
-            Renderer2D.COLOR.roundedRectSoftShadow(r.x, r.y, r.w, r.h, 5f, 18f,
-                    0.014f + h * 0.012f, withAlpha(s.accent, Math.round(76f + h * 42f)));
+            CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectSoftShadow(r.x, r.y, r.w, r.h, 5f, 18f,
+                    0.014f + h * 0.012f, withAlpha(s.accent, Math.round(76f + h * 42f))));
         }
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, r.h,
-                withAlpha(left, 236), withAlpha(right, 230), withAlpha(right, 202), withAlpha(left, 206));
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, 1f,
-                withAlpha(primary ? s.accentBright : s.strokeBright, enabled ? 80 : 28));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
+                withAlpha(left, 236), withAlpha(right, 230), withAlpha(right, 202), withAlpha(left, 206)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, 1f,
+                withAlpha(primary ? s.accentBright : s.strokeBright, enabled ? 80 : 28)));
 
         Component label = access.combatant$getLabel() != null ? access.combatant$getLabel() : Component.empty();
         String plain = LegacyTextUtil.stripLegacy(label.getString());
@@ -991,8 +994,8 @@ public final class SodiumGraphicsGuiRenderer {
                         f.infoViewport.x + 32f, f.infoViewport.y + 70f, 15f,
                         withAlpha(s.textMuted, 178));
             }
-            Renderer2D.COLOR.quad(f.infoViewport.x + 32f, f.infoViewport.y + 104f,
-                    f.infoViewport.w - 64f, 1f, withAlpha(s.stroke, 70));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.infoViewport.x + 32f, f.infoViewport.y + 104f,
+                    f.infoViewport.w - 64f, 1f, withAlpha(s.stroke, 70)));
             return;
         }
 
@@ -1017,8 +1020,8 @@ public final class SodiumGraphicsGuiRenderer {
                     withAlpha(s.accentBright, 220), f.infoViewport.w - 64f);
             y += 34f;
         }
-        Renderer2D.COLOR.quad(f.infoViewport.x + 32f, y, f.infoViewport.w - 64f, 1f,
-                withAlpha(s.stroke, 68));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.infoViewport.x + 32f, y, f.infoViewport.w - 64f, 1f,
+                withAlpha(s.stroke, 68)));
         y += 24f;
 
         if (option instanceof ExternalButtonOption) {
@@ -1028,12 +1031,12 @@ public final class SodiumGraphicsGuiRenderer {
             Motion actionMotion = motion(action, actionHover, false);
             float ah = AnimationUtility.easeOutCubic(actionMotion.hover);
             int bg = mix(s.control, s.controlHover, ah * 0.68f);
-            Renderer2D.COLOR.quad(action.x, action.y, action.w, action.h,
-                    withAlpha(bg, 235), withAlpha(bg, 230), withAlpha(bg, 218), withAlpha(bg, 222));
-            Renderer2D.COLOR.quad(action.x, action.y + action.h - 2f, action.w, 2f,
-                    withAlpha(s.accent, Math.round(54f + 86f * ah)));
-            Renderer2D.COLOR.svg("external-link", action.x + 18f, action.y + 16f, 20f, 20f,
-                    SvgRenderOptions.overrideColor(withAlpha(actionHover ? s.accentBright : s.textMuted, 226)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(action.x, action.y, action.w, action.h,
+                    withAlpha(bg, 235), withAlpha(bg, 230), withAlpha(bg, 218), withAlpha(bg, 222)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(action.x, action.y + action.h - 2f, action.w, 2f,
+                    withAlpha(s.accent, Math.round(54f + 86f * ah))));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("external-link", action.x + 18f, action.y + 16f, 20f, 20f,
+                    SvgRenderOptions.overrideColor(withAlpha(actionHover ? s.accentBright : s.textMuted, 226))));
             drawText(fontMedium(), Component.translatable("sodium.options.open_external_page_button").getString(),
                     action.x + 50f, action.y + 16f, 16f, withAlpha(s.textPrimary, 232));
         }
@@ -1152,12 +1155,12 @@ public final class SodiumGraphicsGuiRenderer {
 
         // Modal popup uses the exact same flat select-quad component/palette as the anchor.
         // Shadow/glow stay rectangular as well; there is no separate glass/rounded popup skin.
-        Renderer2D.COLOR.quad(r.x - 5f, r.y + 5f, r.w + 10f, r.h + 5f,
-                motionAlpha(s.shadow, reveal * 0.54f));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x - 5f, r.y + 5f, r.w + 10f, r.h + 5f,
+                motionAlpha(s.shadow, reveal * 0.54f)));
         drawSelectQuad(r, 0f, 0f, reveal, s);
-        Renderer2D.COLOR.quad(r.x, r.y, r.w, 1f, motionAlpha(withAlpha(s.strokeBright, 102), reveal));
-        Renderer2D.COLOR.quad(r.x, r.y, 1f, r.h, motionAlpha(withAlpha(s.strokeBright, 82), reveal));
-        Renderer2D.COLOR.quad(r.x + r.w - 1f, r.y, 1f, r.h, motionAlpha(withAlpha(s.stroke, 74), reveal));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, 1f, motionAlpha(withAlpha(s.strokeBright, 102), reveal)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, 1f, r.h, motionAlpha(withAlpha(s.strokeBright, 82), reveal)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x + r.w - 1f, r.y, 1f, r.h, motionAlpha(withAlpha(s.stroke, 74), reveal)));
 
         boolean clipped = ScissorFunction.pushRaw(r.x + 4f, r.y + 5f,
                 Math.max(1f, r.w - 8f), Math.max(1f, r.h - 10f));
@@ -1180,8 +1183,8 @@ public final class SodiumGraphicsGuiRenderer {
                 Rect itemSurface = new Rect(ir.x + 4f, ir.y + 2f, ir.w - 8f, ir.h - 4f);
                 drawSelectQuad(itemSurface, h, a * 0.72f, reveal * (selected ? 0.90f : 0.72f), s);
                 if (selected) {
-                    Renderer2D.COLOR.quad(itemSurface.x, itemSurface.y + 7f, 3f, itemSurface.h - 14f,
-                            motionAlpha(withAlpha(s.accentBright, 224), reveal));
+                    CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(itemSurface.x, itemSurface.y + 7f, 3f, itemSurface.h - 14f,
+                            motionAlpha(withAlpha(s.accentBright, 224), reveal)));
                 }
 
                 Component label = enumElementName(popup.option, value);
@@ -1199,24 +1202,24 @@ public final class SodiumGraphicsGuiRenderer {
                     / Math.max(popup.bounds.h - 12f, popup.contentHeight));
             float handleH = Math.max(28f, track.h * visibleRatio);
             float handleY = track.y + (track.h - handleH) * clamp01(popup.scrollCurrent / popup.scrollMax);
-            Renderer2D.COLOR.quad(track.x, track.y, track.w, track.h,
-                    motionAlpha(withAlpha(s.scrollTrack, 58), reveal));
-            Renderer2D.COLOR.quad(track.x, handleY, track.w, handleH,
-                    motionAlpha(withAlpha(s.scrollHandleBright, 166), reveal));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(track.x, track.y, track.w, track.h,
+                    motionAlpha(withAlpha(s.scrollTrack, 58), reveal)));
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(track.x, handleY, track.w, handleH,
+                    motionAlpha(withAlpha(s.scrollHandleBright, 166), reveal)));
         }
     }
 
     private static void drawPrompt(FrameLayout f, ScreenPrompt prompt, VisualStyle s) {
         if (!(prompt instanceof SodiumPromptAccess access)) return;
-        Renderer2D.COLOR.quad(0f, 0f, f.canvas.logicalWidth, f.canvas.logicalHeight, 0x90000000);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(0f, 0f, f.canvas.logicalWidth, f.canvas.logicalHeight, 0x90000000));
         Rect modal = f.promptBounds;
         if (modal == null) return;
-        Renderer2D.COLOR.roundedRectSoftShadow(modal.x, modal.y + 6f, modal.w, modal.h, 10f, 34f, 0.032f, s.shadow);
-        Renderer2D.COLOR.liquidGlassRect(modal.x, modal.y, modal.w, modal.h, 10f, s.glassTint,
-                0.56f, 0.82f, Renderer2D.LiquidGlassPreset.BALANCED, 0.96f, 0f);
-        Renderer2D.COLOR.roundedRectGradientQuad(modal.x, modal.y, modal.w, modal.h, 10f, 0.7f,
+        CombatantRenderSystem.ui().drawContext().submit(UiGlowComponent.roundedRectSoftShadow(modal.x, modal.y + 6f, modal.w, modal.h, 10f, 34f, 0.032f, s.shadow));
+        CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassRect(modal.x, modal.y, modal.w, modal.h, 10f, s.glassTint,
+                0.56f, 0.82f, LiquidGlassPreset.BALANCED, 0.96f, 0f));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradientQuad(modal.x, modal.y, modal.w, modal.h, 10f, 0.7f,
                 withAlpha(s.strokeBright, 96), withAlpha(s.strokeBright, 80),
-                withAlpha(s.stroke, 50), withAlpha(s.stroke, 66));
+                withAlpha(s.stroke, 50), withAlpha(s.stroke, 66)));
 
         float y = modal.y + 34f;
         float maxW = modal.w - 68f;
@@ -1756,15 +1759,15 @@ public final class SodiumGraphicsGuiRenderer {
         Motion mo = motion(state, hover || state.dragging, state.dragging);
         float h = AnimationUtility.easeOutCubic(mo.hover);
         float a = AnimationUtility.easeOutCubic(mo.active);
-        Renderer2D.COLOR.quad(track.x, track.y, track.w, track.h,
-                withAlpha(s.scrollTrack, Math.round(54f + h * 30f + a * 18f)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(track.x, track.y, track.w, track.h,
+                withAlpha(s.scrollTrack, Math.round(54f + h * 30f + a * 18f))));
         float handleH = scrollbarHandleHeight(track, contentHeight, viewportHeight);
         float handleY = scrollbarHandleY(track, state.current, contentHeight, viewportHeight);
-        Renderer2D.COLOR.quad(track.x, handleY, track.w, handleH,
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(track.x, handleY, track.w, handleH,
                 withAlpha(s.scrollHandle, Math.round(130f + h * 62f + a * 34f)),
                 withAlpha(s.scrollHandleBright, Math.round(146f + h * 70f + a * 28f)),
                 withAlpha(s.scrollHandleBright, Math.round(128f + h * 64f + a * 30f)),
-                withAlpha(s.scrollHandle, Math.round(118f + h * 58f + a * 30f)));
+                withAlpha(s.scrollHandle, Math.round(118f + h * 58f + a * 30f))));
     }
 
     private static void drawModIcon(Object source, float x, float y, float size, VisualStyle s, float alpha) {
@@ -1779,7 +1782,7 @@ public final class SodiumGraphicsGuiRenderer {
         GpuSampler sampler = texture.getSampler();
         if (view == null || sampler == null) return;
         int tint = withAlpha(0xFFFFFFFF, Math.round(255f * clamp01(alpha)));
-        Renderer2D.COLOR.textureQuad(view, sampler, x, y, size, size, tint);
+        CombatantRenderSystem.ui().drawContext().submit(UiTexturedQuadComponent.quad(view, sampler, x, y, size, size, tint));
     }
 
     /**
@@ -1895,10 +1898,10 @@ public final class SodiumGraphicsGuiRenderer {
                 drawText(font, text, cursor[0], y, size, color);
                 float width = LayoutRender2D.textWidth(font, text, size);
                 if (style != null && style.isUnderlined()) {
-                    Renderer2D.COLOR.quad(cursor[0], y + size + 1f, width, 1f, color);
+                    CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(cursor[0], y + size + 1f, width, 1f, color));
                 }
                 if (style != null && style.isStrikethrough()) {
-                    Renderer2D.COLOR.quad(cursor[0], y + size * 0.56f, width, 1f, color);
+                    CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(cursor[0], y + size * 0.56f, width, 1f, color));
                 }
                 cursor[0] += width;
                 return java.util.Optional.empty();
@@ -2002,10 +2005,10 @@ public final class SodiumGraphicsGuiRenderer {
             drawText(font, run.text, cursor, y, size, color);
             float width = LayoutRender2D.textWidth(font, run.text, size);
             if (run.style != null && run.style.isUnderlined()) {
-                Renderer2D.COLOR.quad(cursor, y + size + 1f, width, 1f, color);
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(cursor, y + size + 1f, width, 1f, color));
             }
             if (run.style != null && run.style.isStrikethrough()) {
-                Renderer2D.COLOR.quad(cursor, y + size * 0.56f, width, 1f, color);
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(cursor, y + size * 0.56f, width, 1f, color));
             }
             cursor += width;
         }

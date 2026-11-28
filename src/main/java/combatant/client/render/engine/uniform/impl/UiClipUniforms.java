@@ -11,15 +11,15 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiClipStack;
-import combatant.client.render.engine.renderer.ui.draw.UiChamferRadii;
-import combatant.client.render.engine.renderer.ui.draw.UiCornerMode;
-import combatant.client.render.engine.renderer.ui.draw.UiCornerRadii;
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
-import combatant.client.render.engine.renderer.ui.draw.UiShape;
-import combatant.client.render.engine.renderer.ui.draw.UiShapeKind;
 import combatant.client.render.engine.rhi.uniform.CombatantUniformAllocator;
+import combatant.client.render.engine.ui.geometry.UiCornerKind;
+import combatant.client.render.engine.ui.geometry.UiCornerSpec;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.geometry.impl.UiCircle;
+import combatant.client.render.engine.ui.geometry.impl.UiPolyline;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
-
 import java.util.Arrays;
 
 /** Std140 writer for the fixed-size analytic UI clip intersection. */
@@ -82,24 +82,31 @@ public enum UiClipUniforms {
             bounds[index][2] = b.width();
             bounds[index][3] = b.height();
 
-            if (shape.kind() == UiShapeKind.CIRCLE) {
+            if (shape instanceof UiCircle) {
                 kinds[index] = 3f;
                 return;
             }
-            if (shape.kind() != UiShapeKind.RECT) {
-                throw new IllegalArgumentException("Unsupported analytic clip shape: " + shape.kind());
+            if (shape instanceof UiPolyline polygon && polygon.supportsAnalyticClip()) {
+                kinds[index] = 4f;
+                for (int i = 0; i < 4; i++) {
+                    params0[index][i] = (float) (polygon.coordinates().x(i) - b.x());
+                    params1[index][i] = (float) (polygon.coordinates().y(i) - b.y());
+                }
+                return;
             }
-            if (shape.cornerMode() == UiCornerMode.ROUNDED) {
-                kinds[index] = 1f;
-                UiCornerRadii r = shape.roundedRadii();
-                set4(params0[index], r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft());
-            } else if (shape.cornerMode() == UiCornerMode.CHAMFERED) {
-                kinds[index] = 2f;
-                UiChamferRadii r = shape.chamferRadii();
-                set4(params0[index], r.topLeftX(), r.topRightX(), r.bottomRightX(), r.bottomLeftX());
-                set4(params1[index], r.topLeftY(), r.topRightY(), r.bottomRightY(), r.bottomLeftY());
-            } else {
-                kinds[index] = 0f;
+            if (!(shape instanceof UiBoxShape box) || !box.supportsAnalyticClip()) {
+                throw new IllegalArgumentException("Unsupported analytic clip geometry: " + shape.getClass().getName());
+            }
+            for (int cornerIndex = 0; cornerIndex < 4; cornerIndex++) {
+                UiCornerSpec corner = box.corner(cornerIndex);
+                if (corner.kind() == UiCornerKind.ROUNDED) {
+                    kinds[index] = 1f;
+                    params0[index][cornerIndex] = corner.radiusX();
+                } else if (corner.kind() == UiCornerKind.CHAMFERED) {
+                    kinds[index] = 2f;
+                    params0[index][cornerIndex] = corner.cutX();
+                    params1[index][cornerIndex] = corner.cutY();
+                }
             }
         }
 

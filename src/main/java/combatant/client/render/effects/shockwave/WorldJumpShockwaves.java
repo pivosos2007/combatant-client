@@ -8,15 +8,16 @@
 package combatant.client.render.effects.shockwave;
 
 import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderFrameContext;
-import combatant.client.render.engine.pipeline.PostProcessRenderPipelines;
+import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
@@ -24,14 +25,12 @@ import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.uniform.impl.JumpShockwaveUniforms;
-import combatant.client.mixininterface.IMsaaTexture;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
-
-import java.util.ArrayList;
-import java.util.List;
 
 public final class WorldJumpShockwaves implements PostProcessPass {
     public static final WorldJumpShockwaves INSTANCE = new WorldJumpShockwaves();
@@ -186,8 +185,8 @@ public final class WorldJumpShockwaves implements PostProcessPass {
                     FullscreenDrawCommand.builder("Combatant jump shockwave")
                             .colorAttachment(destination)
                             .pipeline(destination.texture().getFormat() == GpuFormat.RGBA16_FLOAT
-                                    ? PostProcessRenderPipelines.POSTPROCESS_JUMP_SHOCKWAVE_HDR
-                                    : PostProcessRenderPipelines.POSTPROCESS_JUMP_SHOCKWAVE)
+                                    ? ScreenEffectPipelines.POSTPROCESS_JUMP_SHOCKWAVE_HDR
+                                    : ScreenEffectPipelines.POSTPROCESS_JUMP_SHOCKWAVE)
                             .uniform("JumpShockwave", JumpShockwaveUniforms.get())
                             .sampler("u_Texture", source, linear)
                             .sampler("u_Depth", useDepth ? depth : source, nearest)

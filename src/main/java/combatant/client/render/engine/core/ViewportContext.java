@@ -8,17 +8,18 @@
 package combatant.client.render.engine.core;
 
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.math.HudScale;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import org.joml.Matrix4f;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.renderer.Renderer2D;
 
 /**
  * Unified 2D viewport/projection runtime state.
@@ -50,7 +51,6 @@ public record ViewportContext(
     private static float activeUiScale = 1.0f;
     private static GuiGraphicsExtractor currentContext;
     private static ProjectionMode activeMode = ProjectionMode.SCALED;
-
 
     private static ProjectionMatrixBuffer matrixBuffer() {
         ProjectionMatrixBuffer buffer = matrixBuffer;
@@ -213,9 +213,8 @@ public record ViewportContext(
         apply(ProjectionMode.SCALED);
     }
 
-
     /**
-     * Apply an already captured 2D viewport/projection without causing Renderer2D flushes.
+     * Apply an already captured 2D viewport/projection without causing UI renderer flushes.
      * Used by render-thread replay of 2D batches recorded during GUI extraction.
      */
     public static void applyCaptured(ViewportContext next) {
@@ -256,7 +255,7 @@ public record ViewportContext(
             return;
         }
 
-        Renderer2D.flushBatch(Renderer2D.FlushReason.PROJECTION);
+        UiRenderDispatcher.flushBatch(UiFlushReason.PROJECTION);
         bindProjection(matrix);
         MeshRenderer.setProjection(matrix);
 
@@ -292,7 +291,7 @@ public record ViewportContext(
             return;
         }
 
-        if (flush) Renderer2D.flushBatch(Renderer2D.FlushReason.PROJECTION);
+        if (flush) UiRenderDispatcher.flushBatch(UiFlushReason.PROJECTION);
         bindProjection(next.projectionMatrix);
         MeshRenderer.setProjection(next.projectionMatrix);
         activeUiScale = next.uiScale;
@@ -341,5 +340,13 @@ public record ViewportContext(
          * Explicit caller-provided projection size.
          */
         CUSTOM
+    }
+
+    public static float getUnscaledItemRatio() {
+        float scaleFactor = ViewportContext.getScaleFactor();
+        if (scaleFactor == 0.0f) {
+            return 1.0f;
+        }
+        return ViewportContext.getUiScale() / scaleFactor;
     }
 }

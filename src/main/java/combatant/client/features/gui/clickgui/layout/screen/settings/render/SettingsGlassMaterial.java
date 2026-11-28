@@ -7,15 +7,18 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.render;
 
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.features.gui.hud.HudClimateSurface;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.misc.ClickGui;
-import combatant.client.render.engine.renderer.ui.draw.UiPrimitive;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 
 /** Semantic material layers shared by Settings and its controls. */
 public enum SettingsGlassMaterial {
@@ -62,7 +65,7 @@ public enum SettingsGlassMaterial {
                 LayoutRender2D.alpha(palette.menuWindowBgLeft(), 0.30f)
         );
         float railW = Math.min(w, Math.max(0f, railWidth));
-        Renderer2D.COLOR.roundedRectCornersQuad(
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectCornersQuad(
                 x, y, railW, h,
                 radius, 0f, 0f, radius,
                 1.0f,
@@ -70,7 +73,7 @@ public enum SettingsGlassMaterial {
                 palette.workspaceWashLeft(),
                 palette.workspaceWashRight(),
                 palette.workspaceWashRight()
-        );
+        ));
         drawClimateCoat(x, y, w, h, radius, lifecycleAlpha, false);
     }
 
@@ -81,22 +84,22 @@ public enum SettingsGlassMaterial {
         if (module == null || !module.hasCustomGlassOptics()) {
             // Restore the existing Settings blur pipeline and its opacity/quality.
             // The liquid glass lens is opt-in, not a replacement for blurRect.
-            Renderer2D.COLOR.blurRect(x, y, w, h, radius,
-                    LayoutRender2D.clickGuiBlurQuality(), 1.0f, blurAlpha, 0xFFFFFF);
+            CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurRect(x, y, w, h, radius,
+                    LayoutRender2D.clickGuiBlurQuality(), 1.0f, blurAlpha, 0xFFFFFF));
             return;
         }
-        var material = combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial.DEFAULT
+        var material = combatant.client.render.engine.ui.material.UiLiquidGlassMaterial.DEFAULT
                 .withOptics(module.glassOptics(
-                        combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec.LIQUID));
+                        combatant.client.render.engine.ui.material.UiGlassOpticsSpec.LIQUID));
         if (module.environmentalEffectsEnabled()) {
             var climate = HudClimateSurface.glassVisual(true);
             if (climate.custom()) material = material.withVisual(climate);
         }
         var resolvedMaterial = material;
-        Renderer2D.COLOR.withLiquidGlassMaterial(resolvedMaterial, () ->
-                Renderer2D.COLOR.liquidGlassRect(x, y, w, h, radius,
+        CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassMaterial(resolvedMaterial, () ->
+                CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassRect(x, y, w, h, radius,
                         0xFFFFFFFF, blurAlpha, blurAlpha,
-                        Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE));
+                        LiquidGlassPreset.HUD_SURFACE_LARGE)));
     }
 
     /** Weather is an opt-in coat over the existing Settings blur, never a blur replacement. */
@@ -106,7 +109,7 @@ public enum SettingsGlassMaterial {
         if (module == null || !module.environmentalEffectsEnabled()
                 || (!solidSurface && module.hasCustomGlassOptics())) return;
         HudClimateSurface.withEnabled(true, () -> HudClimateSurface.drawMaterialClimate(
-                Renderer2D.COLOR,
+                CombatantRenderSystem.ui().drawContext(),
                 UiPrimitive.builder(x, y, w, h)
                         .roundedCorners(radius, radius, radius, radius).build(),
                 opacity));

@@ -7,23 +7,22 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.theme;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.features.theme.Theme;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.ClickGuiSearch;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.features.gui.clickgui.layout.screen.settings.render.SettingsCardTransition;
+import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
+import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.svg.SvgRenderOptions;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -370,7 +369,7 @@ public final class ThemeComponent {
             float tw = LayoutRender2D.textWidth(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), title, titleSize);
             float iconSize = 14f;
             float iconX = Math.min(x + w - 56f, x + 14f + tw + 6f);
-            Renderer2D.COLOR.svg("paintbrush", iconX, y + 10.6f, iconSize, iconSize, SvgRenderOptions.overrideColor(SettingsGuiPalette.withAlpha(t.accent(), 230)));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("paintbrush", iconX, y + 10.6f, iconSize, iconSize, SvgRenderOptions.overrideColor(SettingsGuiPalette.withAlpha(t.accent(), 230))));
             drawCardDeleteButton(x, y, w, mx, my, palette);
         }
 
@@ -438,14 +437,14 @@ public final class ThemeComponent {
                 : SettingsGuiPalette.withAlpha(palette.moduleDividerEnd(), 80);
         LayoutRender2D.roundedQuad(bx, by, size, size, 7f, bg, bg, bg, bg);
         LayoutRender2D.roundedStroke(bx, by, size, size, 7f, 0.9f, stroke);
-        Renderer2D.COLOR.svg(
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
                 "trash-2",
                 bx + 4.8f,
                 by + 4.6f,
                 14.4f,
                 14.4f,
                 SvgRenderOptions.overrideColor(SettingsGuiPalette.withAlpha(hover ? 0xFFFFC4C7 : 0xFFFFFFFF, hover ? 245 : 160))
-        );
+        ));
     }
 
     private void drawAddCard(float x, float y, float w, float h, SettingsGuiPalette palette) {

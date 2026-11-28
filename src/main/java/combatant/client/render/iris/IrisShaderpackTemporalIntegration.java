@@ -7,31 +7,30 @@ package combatant.client.render.iris;
 
 import com.google.common.collect.ImmutableSet;
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import combatant.client.config.MainConfig;
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.postprocess.TemporalAntiAliasingPass;
+import combatant.client.render.engine.postprocess.impl.TemporalAntiAliasingPass;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
 import combatant.client.render.engine.rhi.shader.StorageAccess;
 import combatant.client.render.engine.rhi.shader.StorageImageDescriptor;
 import combatant.client.render.iris.patch.ShaderPatchEngine;
 import combatant.client.util.logging.DebugLog;
+import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
 import net.irisshaders.iris.targets.RenderTarget;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.irisshaders.iris.uniforms.CameraUniforms;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
-import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL30C;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryStack;
-
-import java.nio.ByteBuffer;
-import java.nio.FloatBuffer;
-import java.nio.IntBuffer;
-import net.minecraft.world.phys.Vec3;
 
 /** Shaderpack-agnostic temporal runtime. All pass/resource mappings come from the active manifest adapter. */
 public enum IrisShaderpackTemporalIntegration {

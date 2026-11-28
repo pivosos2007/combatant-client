@@ -8,53 +8,52 @@
 package combatant.client.features.module.modules.visuals;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
-import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.Vec3;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
 import combatant.client.config.values.BooleanValue;
-import combatant.client.events.EventHandler;
-import combatant.client.events.impl.PacketEvent;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.PacketEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
+import combatant.client.features.playeranimator.render.PlayerRigSurfaceEmitter;
 import combatant.client.mixins.accessors.ClientLevelAccessor;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.TextureStorage;
-import combatant.client.render.engine.color.ColorUtils;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
-import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.postprocess.FullScreenBlur;
-import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
-import combatant.client.render.engine.postprocess.PostProcessPass;
-import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.effects.emitter.BoxSurfaceEmitter;
 import combatant.client.render.effects.emitter.SurfaceEmitterSample;
 import combatant.client.render.effects.particle.ParticleEmitterDescriptor;
-import combatant.client.features.playeranimator.render.PlayerRigSurfaceEmitter;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.TextureStorage;
+import combatant.client.render.engine.color.ColorUtils;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
+import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
+import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.effects.KillBlur;
+import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
-import combatant.client.util.time.Timer;
 import combatant.client.util.sound.SoundAsset;
 import combatant.client.util.sound.SoundCatalog;
 import combatant.client.util.sound.SoundKey;
 import combatant.client.util.sound.SoundOptions;
-
+import combatant.client.util.time.Timer;
 import java.awt.*;
 import java.util.*;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 @ModuleInfo(id = "killeffect", displayName = "KillEffect", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.killeffect.description")
@@ -244,7 +243,7 @@ public class KillEffect extends Module implements PostProcessPass {
         float strength = getKillBlurStrength(System.currentTimeMillis());
         if (strength <= 0.001f) return false;
 
-        return FullScreenBlur.render("Combatant Kill Blur", src, dst, strength);
+        return KillBlur.render(src, dst, strength);
     }
 
     @Override

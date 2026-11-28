@@ -8,15 +8,16 @@
 package combatant.client.features.gui.preview.render;
 
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import combatant.client.features.gui.preview.VisualPreviewSceneContext;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.pipeline.PostProcessRenderPipelines;
+import combatant.client.render.engine.pipeline.postprocess.CopyPipelines;
+import combatant.client.render.engine.pipeline.ui.VisualPreviewPipelines;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.MeshRenderer;
@@ -94,7 +95,7 @@ public enum VisualPreviewBackgroundRenderer {
             if (updateVolume) {
                 FullScreenRenderer.begin("Combatant Visual Preview Cloud Panorama")
                         .attachment(volumeTarget)
-                        .pipeline(PostProcessRenderPipelines.VISUAL_PREVIEW_CLOUDS)
+                        .pipeline(VisualPreviewPipelines.VISUAL_PREVIEW_CLOUDS)
                         .uniform("VisualPreviewBackground", VisualPreviewBackgroundUniforms.get())
                         .end();
                 lastVolumeFrame = frame;
@@ -103,7 +104,7 @@ public enum VisualPreviewBackgroundRenderer {
             }
             FullScreenRenderer.begin("Combatant Visual Preview Cloud Upscale")
                     .attachment(mc.gameRenderer.mainRenderTarget())
-                    .pipeline(PostProcessRenderPipelines.POSTPROCESS_COPY)
+                    .pipeline(CopyPipelines.POSTPROCESS_COPY)
                     .sampler("u_Texture", volumeTarget.getColorTextureView(), PostProcessManager.getSampler())
                     .end();
         } finally {

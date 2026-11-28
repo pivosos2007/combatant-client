@@ -7,11 +7,10 @@
 
 package combatant.client.render.engine.profiler;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import combatant.client.render.engine.command.UiStatsSnapshot;
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.UiBatchStats;
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.rhi.RhiStatsSnapshot;
 import combatant.client.render.engine.rhi.resource.RenderResourceStatsSnapshot;
@@ -20,8 +19,9 @@ import combatant.client.render.engine.text.TextCommandStatsSnapshot;
 import combatant.client.render.engine.text.TextRenderSystem;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.runtime.RuntimeGate;
-
 import java.util.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
 public enum DevRenderProfiler2D {
     ;
@@ -208,7 +208,7 @@ public enum DevRenderProfiler2D {
             ));
         }
 
-        UiStatsSnapshot uiDraw = Renderer2D.getUiStatsSnapshot();
+        UiStatsSnapshot uiDraw = CombatantRenderSystem.ui().statsSnapshot();
         if (uiDraw.recordedCommands() > 0 || uiDraw.compiledPasses() > 0) {
             lines.add(String.format(
                     "ui commands: total %d, shape/path/tex/item/effect %d/%d/%d/%d/%d, passes/ordered/capture %d/%d/%d, rhi/backend %d/%d",
@@ -226,12 +226,12 @@ public enum DevRenderProfiler2D {
             ));
         }
 
-        Renderer2D.BatchStats batch = Renderer2D.getBatchStats();
+        UiBatchStats batch = CombatantRenderSystem.ui().batchStats();
         int frameBatches = batch.getFrameBatches();
         int frameDraws = batch.getFrameDraws();
         int frameVertices = batch.getFrameVertices();
         int frameIndices = batch.getFrameIndices();
-        Map<Renderer2D.FlushReason, Integer> flushReasons = batch.getFrameFlushReasons();
+        Map<UiFlushReason, Integer> flushReasons = batch.getFrameFlushReasons();
         if (frameBatches > 0 || frameDraws > 0 || frameVertices > 0 || frameIndices > 0 || !flushReasons.isEmpty()) {
             lines.add(String.format(
                     "ui batch: batches %d, draws %d, vertices %d, indices %d, pool %d, last %d/%d/%d, flush %s %s",
@@ -272,10 +272,10 @@ public enum DevRenderProfiler2D {
         appendCostCounters(lines);
     }
 
-    private static String formatFlushReasons(Map<Renderer2D.FlushReason, Integer> reasons) {
+    private static String formatFlushReasons(Map<UiFlushReason, Integer> reasons) {
         if (reasons == null || reasons.isEmpty()) return "{}";
         List<String> parts = new ArrayList<>();
-        for (Map.Entry<Renderer2D.FlushReason, Integer> entry : reasons.entrySet()) {
+        for (Map.Entry<UiFlushReason, Integer> entry : reasons.entrySet()) {
             if (entry.getValue() != null && entry.getValue() > 0) {
                 parts.add(entry.getKey().name().toLowerCase(Locale.ROOT) + "=" + entry.getValue());
             }

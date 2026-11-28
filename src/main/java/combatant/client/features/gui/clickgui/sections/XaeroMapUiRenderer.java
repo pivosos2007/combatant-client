@@ -7,10 +7,6 @@
 
 package combatant.client.features.gui.clickgui.sections;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.map.location.PlayerLocationEvent;
 import combatant.client.features.map.location.PlayerLocationEventType;
@@ -19,19 +15,27 @@ import combatant.client.features.map.location.PlayerLocationSnapshot;
 import combatant.client.features.map.location.PlayerLocationSource;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiBoxShape;
-import combatant.client.render.engine.renderer.ui.draw.UiCompoundSdf;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-import combatant.client.render.engine.renderer.ui.draw.UiPaint;
-import combatant.client.render.engine.renderer.ui.draw.UiPrimitive;
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.encoder.impl.UiPolygonLowering;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.geometry.impl.UiCompoundSdf;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
+import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.helpers.SystemCursor;
-import net.minecraft.client.resources.language.I18n;
-
 import java.util.EnumMap;
 import java.util.List;
+import net.minecraft.client.resources.language.I18n;
 
 /**
  * Visual ownership boundary for the map screen chrome.
@@ -53,7 +57,6 @@ final class XaeroMapUiRenderer {
 
     private XaeroMapUiRenderer() {
     }
-
 
     static void layoutButtons(List<XaeroMapSurface.UiButton> out,
                               float areaX, float areaY, float areaWidth, float areaHeight,
@@ -128,8 +131,8 @@ final class XaeroMapUiRenderer {
         float cardHeight = MAP_INFO_FONT_SIZE + MAP_INFO_PAD_Y * 2.0f;
         float cardX = areaX + (areaWidth - cardWidth) * 0.5f;
         float cardY = areaY + areaHeight - MAP_INFO_EDGE_INSET - cardHeight;
-        Renderer2D.COLOR.roundedRect(cardX, cardY, cardWidth, cardHeight,
-                MAP_INFO_RADIUS, palette.panelBgLeft());
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(cardX, cardY, cardWidth, cardHeight,
+                MAP_INFO_RADIUS, palette.panelBgLeft()));
         LayoutRender2D.drawText(
                 BuiltinFontCatalog.ONEST_MEDIUM.renderer(), zoom,
                 cardX + MAP_INFO_PAD_X, cardY + MAP_INFO_PAD_Y,
@@ -191,7 +194,7 @@ final class XaeroMapUiRenderer {
                 ? (aButton.enabled() ? 1.0f : 0.0f)
                 : ((aButton.enabled() ? 1.0f : 0.0f) + (bButton.enabled() ? 1.0f : 0.0f)) * 0.5f;
 
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
 
         // blurAlpha is the opacity of the prepared blur layer, not the blur radius/quality.
         // Keeping it below 1.0 preserves recognizable terrain while the source is still fully blurred.
@@ -216,16 +219,16 @@ final class XaeroMapUiRenderer {
                         UiRect.of(b.x, b.y, b.size, b.size), CONTROL_SQUIRCLE_EXPONENT,
                         smoothing
                 );
-                renderer.liquidGlassCompound(field, glassTint, glassAlpha, blurAlpha,
-                        Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE);
+                renderer.submit(UiGlassComponent.liquidGlassCompound(field, glassTint, glassAlpha, blurAlpha,
+                        LiquidGlassPreset.HUD_SURFACE_LARGE));
             } else {
                 // Use the explicit whole-box squircle path. Passing a positive squircle
                 // exponent to liquidGlassRect is rounded-rect smoothness and radius=0 therefore
                 // degenerates to a square (most visible when Radar is the only overlay control).
-                renderer.liquidGlassSquircle(
+                renderer.submit(UiGlassComponent.liquidGlassSquircle(
                         UiBoxShape.squircle(a.x, a.y, a.size, a.size, CONTROL_SQUIRCLE_EXPONENT),
                         glassTint, glassAlpha, blurAlpha,
-                        Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE);
+                        LiquidGlassPreset.HUD_SURFACE_LARGE));
             }
         });
 
@@ -240,7 +243,7 @@ final class XaeroMapUiRenderer {
         }
     }
 
-    private static void drawControlActiveOverlay(Renderer2D renderer,
+    private static void drawControlActiveOverlay(UiDrawContext renderer,
                                                  XaeroMapSurface.UiButton button,
                                                  VisualControl visual,
                                                  ControlMotion motion) {
@@ -249,12 +252,12 @@ final class XaeroMapUiRenderer {
         int accent = Themes.hudAccentGradient().start();
         int activeFill = SettingsGuiPalette.withAlpha(
                 accent, Math.round(10.0f + 22.0f * active));
-        renderer.box(UiBoxShape.squircle(
+        renderer.submit(UiBoxComponent.box(UiBoxShape.squircle(
                         visual.x, visual.y, visual.size, visual.size, CONTROL_SQUIRCLE_EXPONENT),
-                UiPaint.solid(activeFill));
+                UiPaint.solid(activeFill)));
     }
 
-    private static void drawControlIcon(Renderer2D renderer,
+    private static void drawControlIcon(UiDrawContext renderer,
                                         XaeroMapSurface.UiButton button,
                                         VisualControl visual,
                                         ControlMotion motion,
@@ -269,11 +272,11 @@ final class XaeroMapUiRenderer {
         int iconColor = button.enabled()
                 ? SettingsGuiPalette.mix(palette.panelMuted(), palette.panelText(), Math.max(hover, active))
                 : SettingsGuiPalette.withAlpha(palette.panelMuted(), 92);
-        renderer.svg(button.icon(),
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(button.icon(),
                 visual.centerX - iconSize * 0.5f + iconPullX,
                 visual.centerY - iconSize * 0.5f + iconPullY,
                 iconSize, iconSize,
-                SvgRenderOptions.overrideColor(iconColor));
+                SvgRenderOptions.overrideColor(iconColor)));
     }
 
     private static VisualControl visual(XaeroMapSurface.UiButton button, ControlMotion motion) {
@@ -310,7 +313,6 @@ final class XaeroMapUiRenderer {
             return controls.computeIfAbsent(action, ignored -> new ControlMotion());
         }
     }
-
 
     private static final class DrawerMotion {
         final Spring reveal = new Spring();
@@ -524,7 +526,7 @@ final class XaeroMapUiRenderer {
                     .rounding(4.8f)
                     .build();
 
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         int glassBase = anchor.enabled()
                 ? SettingsGuiPalette.mix(palette.panelBgRight(), palette.controlSurfaceHover(), 0.08f)
                 : SettingsGuiPalette.mix(palette.panelBgRight(), 0xFF050608, 0.42f);
@@ -539,13 +541,13 @@ final class XaeroMapUiRenderer {
                         tooltipShape, tint,
                         eased,
                         1.0f * eased,
-                        Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE));
+                        LiquidGlassPreset.HUD_SURFACE_LARGE));
 
         // A very small directional gleam at the body-side edge makes the pointer shape read
         // against both ocean and terrain without adding a conventional border.
         int gleam = SettingsGuiPalette.withAlpha(palette.panelText(), Math.round(26.0f * eased));
         float gleamX = opensRight ? x + tip + 1.5f : x + totalWidth - tip - 2.5f;
-        renderer.roundedRect(gleamX, y + 7.0f, 1.0f, height - 14.0f, 0.5f, gleam);
+        renderer.submit(UiBoxComponent.roundedRect(gleamX, y + 7.0f, 1.0f, height - 14.0f, 0.5f, gleam));
 
         int textColor = SettingsGuiPalette.withAlpha(
                 anchor.enabled() ? palette.panelText() : palette.panelMuted(),
@@ -590,9 +592,9 @@ final class XaeroMapUiRenderer {
                                      SettingsGuiPalette palette) {
         float size = 16.0f;
         float width = LayoutRender2D.textWidth(BuiltinFontCatalog.ONEST_BOLD.renderer(), text, size);
-        Renderer2D.COLOR.roundedRect(centerX - width * 0.5f - 8.0f,
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(centerX - width * 0.5f - 8.0f,
                 centerY - 5.0f, width + 16.0f, size + 10.0f,
-                8.0f, palette.panelBgLeft());
+                8.0f, palette.panelBgLeft()));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_BOLD.renderer(), text,
                 centerX - width * 0.5f, centerY, size, palette.panelText(), false);
     }
@@ -606,8 +608,8 @@ final class XaeroMapUiRenderer {
         float cardHeight = MAP_INFO_FONT_SIZE + MAP_INFO_PAD_Y * 2.0f;
         float cardX = areaX + (areaWidth - cardWidth) * 0.5f;
         float cardY = Math.max(areaY + MAP_INFO_EDGE_INSET, chromeBottom + MAP_INFO_TOP_GAP);
-        Renderer2D.COLOR.roundedRect(cardX, cardY, cardWidth, cardHeight,
-                MAP_INFO_RADIUS, palette.panelBgLeft());
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(cardX, cardY, cardWidth, cardHeight,
+                MAP_INFO_RADIUS, palette.panelBgLeft()));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), coordinates,
                 cardX + MAP_INFO_PAD_X, cardY + MAP_INFO_PAD_Y,
                 MAP_INFO_FONT_SIZE, palette.panelText(), false);
@@ -683,7 +685,7 @@ final class XaeroMapUiRenderer {
                 .rounding(5.5f)
                 .build();
 
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         int tintBase = SettingsGuiPalette.mix(
                 palette.panelBgRight(), palette.controlSurfaceHover(), 0.038f);
         int tint = SettingsGuiPalette.withAlpha(tintBase, Math.round(95.0f * eased));
@@ -693,7 +695,7 @@ final class XaeroMapUiRenderer {
         XaeroMapGlass.withMaterial(renderer, material, () ->
                 drawLiquidGlassPrimitive(renderer, shell, tint,
                         eased, eased,
-                        Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE));
+                        LiquidGlassPreset.HUD_SURFACE_LARGE));
 
         float contentRight = x + bodyWidth;
         float headerX = x + 17.0f;
@@ -719,8 +721,8 @@ final class XaeroMapUiRenderer {
             case NONE -> "";
         };
 
-        renderer.roundedRect(headerX, y + 16.0f, 2.0f, 28.0f, 1.0f,
-                SettingsGuiPalette.withAlpha(accent, Math.round(170.0f * eased)));
+        renderer.submit(UiBoxComponent.roundedRect(headerX, y + 16.0f, 2.0f, 28.0f, 1.0f,
+                SettingsGuiPalette.withAlpha(accent, Math.round(170.0f * eased))));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_BOLD.renderer(), title,
                 headerX + 10.0f, y + 13.0f, 16.5f, titleColor, false);
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), subtitle,
@@ -757,12 +759,12 @@ final class XaeroMapUiRenderer {
             float a = clamp01(state.hoverAlpha.value) * eased;
             int fadeA = SettingsGuiPalette.withAlpha(accent, Math.round(24.0f * a));
             int fadeB = SettingsGuiPalette.withAlpha(accent, 0);
-            renderer.quadGradientLinear(x + 7.0f, bandY + 2.0f,
+            renderer.submit(UiBoxComponent.quadGradientLinear(x + 7.0f, bandY + 2.0f,
                     bodyWidth - 14.0f, rowHeight - 4.0f,
-                    fadeB, fadeA, 0.0f, 0.0f);
-            renderer.roundedRect(x + 7.0f, bandY + 8.0f,
+                    fadeB, fadeA, 0.0f, 0.0f));
+            renderer.submit(UiBoxComponent.roundedRect(x + 7.0f, bandY + 8.0f,
                     2.0f, rowHeight - 16.0f, 1.0f,
-                    SettingsGuiPalette.withAlpha(accent, Math.round(185.0f * a)));
+                    SettingsGuiPalette.withAlpha(accent, Math.round(185.0f * a))));
         }
 
         if (rowCount == 0) {
@@ -782,10 +784,10 @@ final class XaeroMapUiRenderer {
                 boolean hasPosition = target.location() != null && target.location().hasPosition();
                 boolean exact = hasPosition && target.location().exact();
                 int targetColor = exact ? 0xFF55D6BE : hasPosition ? 0xFFFFB85C : muted;
-                renderer.svg(exact ? "navigation" : hasPosition ? "locate" : "circle-dashed",
+                CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(exact ? "navigation" : hasPosition ? "locate" : "circle-dashed",
                         x + 18.0f + shift, rowY + 11.0f, 18.0f, 18.0f,
                         SvgRenderOptions.overrideColor(SettingsGuiPalette.withAlpha(targetColor,
-                                Math.round(235.0f * eased))));
+                                Math.round(235.0f * eased)))));
                 LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), target.name(),
                         x + 47.0f + shift, rowY + 7.0f, 14.0f, titleColor, false);
                 String meta = targetMeta(target);
@@ -810,8 +812,8 @@ final class XaeroMapUiRenderer {
             int iconColor = element.disabled()
                     ? muted
                     : SettingsGuiPalette.withAlpha(element.color(), Math.round(235.0f * eased));
-            renderer.svg(icon, x + 18.0f + shift, rowY + 11.0f,
-                    18.0f, 18.0f, SvgRenderOptions.overrideColor(iconColor));
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, x + 18.0f + shift, rowY + 11.0f,
+                    18.0f, 18.0f, SvgRenderOptions.overrideColor(iconColor)));
 
             String name = element.plainName();
             if (name == null || name.isBlank()) name = element.kind() == XaeroMapElements.Kind.ENTITY
@@ -837,7 +839,7 @@ final class XaeroMapUiRenderer {
 
         float footerY = y + height - footerHeight;
         int separator = SettingsGuiPalette.withAlpha(palette.panelText(), Math.round(18.0f * eased));
-        renderer.quad(x + 16.0f, footerY, bodyWidth - 31.0f, 1.0f, separator);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x + 16.0f, footerY, bodyWidth - 31.0f, 1.0f, separator));
         String footer = rendered == XaeroMapSurface.Drawer.PLAYERS
                 ? tr("gui.combatant.map.drawer.target_hint", "LMB teleport when exact · otherwise focus")
                 : tr("gui.combatant.map.drawer.element_hint", "LMB focus · RMB actions");
@@ -938,7 +940,7 @@ final class XaeroMapUiRenderer {
                     .rounding(5.0f)
                     .build();
 
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         int tintBase = SettingsGuiPalette.mix(
                 palette.panelBgRight(), palette.controlSurfaceHover(), 0.035f);
         int tint = SettingsGuiPalette.withAlpha(tintBase, Math.round(94.0f * eased));
@@ -948,7 +950,7 @@ final class XaeroMapUiRenderer {
         XaeroMapGlass.withMaterial(renderer, material, () ->
                 drawLiquidGlassPrimitive(renderer, shell, tint,
                         eased, eased,
-                        Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE));
+                        LiquidGlassPreset.HUD_SURFACE_LARGE));
 
         float bodyX = opensLeft ? x : x + tip;
         float bodyW = width - tip;
@@ -957,8 +959,8 @@ final class XaeroMapUiRenderer {
         int muted = SettingsGuiPalette.withAlpha(palette.panelMuted(), Math.round(218.0f * eased));
         int accent = SettingsGuiPalette.withAlpha(Themes.hudAccentGradient().start(), Math.round(230.0f * eased));
 
-        renderer.svg("circle-question-mark", left, y + 17.0f, 24.0f, 24.0f,
-                SvgRenderOptions.overrideColor(accent));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("circle-question-mark", left, y + 17.0f, 24.0f, 24.0f,
+                SvgRenderOptions.overrideColor(accent)));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_BOLD.renderer(),
                 tr("gui.combatant.map.help.title", "Map controls"),
                 left + 35.0f, y + 13.0f, 18.0f, text, false);
@@ -1038,7 +1040,7 @@ final class XaeroMapUiRenderer {
                     .rounding(5.0f)
                     .build();
 
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         int tintBase = SettingsGuiPalette.mix(
                 palette.panelBgRight(), palette.controlSurfaceHover(), 0.035f);
         int tint = SettingsGuiPalette.withAlpha(tintBase, Math.round(92.0f * eased));
@@ -1048,7 +1050,7 @@ final class XaeroMapUiRenderer {
         XaeroMapGlass.withMaterial(renderer, material, () ->
                 drawLiquidGlassPrimitive(renderer, shell, tint,
                         eased, eased,
-                        Renderer2D.LiquidGlassPreset.HUD_SURFACE_LARGE));
+                        LiquidGlassPreset.HUD_SURFACE_LARGE));
 
         int titleColor = SettingsGuiPalette.withAlpha(
                 palette.panelText(), Math.round(255.0f * eased));
@@ -1061,9 +1063,9 @@ final class XaeroMapUiRenderer {
         if (headerCount > 0) {
             XaeroMapSurface.MenuEntry primary = entries.get(0);
             String icon = primary.icon() == null ? "mouse-pointer-2" : primary.icon();
-            renderer.svg(icon, headerX, y + 16.0f, 18.0f, 18.0f,
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, headerX, y + 16.0f, 18.0f, 18.0f,
                     SvgRenderOptions.overrideColor(
-                            SettingsGuiPalette.withAlpha(accent, Math.round(220.0f * eased))));
+                            SettingsGuiPalette.withAlpha(accent, Math.round(220.0f * eased)))));
             LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_BOLD.renderer(), primary.label(),
                     headerX + 27.0f, y + 13.0f, 15.5f, titleColor, false);
             if (headerCount > 1) {
@@ -1075,8 +1077,8 @@ final class XaeroMapUiRenderer {
         if (layout.firstActionIndex > 0) {
             int divider = SettingsGuiPalette.withAlpha(
                     palette.panelText(), Math.round(18.0f * eased));
-            renderer.quad(bodyX + 15.0f, y + layout.rowStartOffset - 1.0f,
-                    bodyWidth - 30.0f, 1.0f, divider);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(bodyX + 15.0f, y + layout.rowStartOffset - 1.0f,
+                    bodyWidth - 30.0f, 1.0f, divider));
         }
 
         int hoveredIndex = -1;
@@ -1104,13 +1106,13 @@ final class XaeroMapUiRenderer {
             int bandA = SettingsGuiPalette.withAlpha(accent, Math.round(22.0f * a));
             int bandB = SettingsGuiPalette.withAlpha(accent, 0);
             float gradAngle = layout.opensRight ? 0.0f : 180.0f;
-            renderer.quadGradientLinear(bodyX + 7.0f, bandY + 2.0f,
+            renderer.submit(UiBoxComponent.quadGradientLinear(bodyX + 7.0f, bandY + 2.0f,
                     bodyWidth - 14.0f, layout.rowHeight - 4.0f,
-                    bandB, bandA, gradAngle, 0.0f);
+                    bandB, bandA, gradAngle, 0.0f));
             float lineX = layout.opensRight ? bodyX + 7.0f : bodyX + bodyWidth - 9.0f;
-            renderer.roundedRect(lineX, bandY + 9.0f, 2.0f,
+            renderer.submit(UiBoxComponent.roundedRect(lineX, bandY + 9.0f, 2.0f,
                     layout.rowHeight - 18.0f, 1.0f,
-                    SettingsGuiPalette.withAlpha(accent, Math.round(190.0f * a)));
+                    SettingsGuiPalette.withAlpha(accent, Math.round(190.0f * a))));
         }
 
         for (int i = layout.firstActionIndex; i < entries.size(); i++) {
@@ -1132,8 +1134,8 @@ final class XaeroMapUiRenderer {
                 baseColor = SettingsGuiPalette.mix(baseColor, accent, hoverWeight * 0.18f);
             }
             if (entry.icon() != null) {
-                renderer.svg(entry.icon(), bodyX + 16.0f + shift, rowY + 9.0f,
-                        17.0f, 17.0f, SvgRenderOptions.overrideColor(baseColor));
+                CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(entry.icon(), bodyX + 16.0f + shift, rowY + 9.0f,
+                        17.0f, 17.0f, SvgRenderOptions.overrideColor(baseColor)));
             }
             LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), entry.label(),
                     bodyX + 43.0f + shift, rowY + 9.0f, 13.5f, baseColor, false);
@@ -1227,22 +1229,22 @@ final class XaeroMapUiRenderer {
      * take the whole ClickGUI down. Preserve the optical surface with a rounded analytic-rect
      * fallback while keeping the intended primitive whenever it is shader-eligible.
      */
-    private static void drawLiquidGlassPrimitive(Renderer2D renderer,
+    private static void drawLiquidGlassPrimitive(UiDrawContext renderer,
                                                  UiPrimitive primitive,
                                                  int tint,
                                                  float glassAlpha,
                                                  float blurAlpha,
-                                                 Renderer2D.LiquidGlassPreset preset) {
+                                                 LiquidGlassPreset preset) {
         if (renderer == null || primitive == null) return;
-        if (primitive.shaderEligible()) {
-            renderer.liquidGlassPrimitive(primitive, tint, glassAlpha, blurAlpha, preset);
+        if (UiPolygonLowering.supportsAnalytic(primitive)) {
+            renderer.submit(UiGlassComponent.liquidGlassPrimitive(primitive, tint, glassAlpha, blurAlpha, preset));
             return;
         }
         UiRect bounds = primitive.bounds();
-        renderer.liquidGlassRect(
+        renderer.submit(UiGlassComponent.liquidGlassRect(
                 bounds.x(), bounds.y(), bounds.width(), bounds.height(),
                 primitive.rounding(),
-                tint, glassAlpha, blurAlpha, preset);
+                tint, glassAlpha, blurAlpha, preset));
     }
 
     private static float clamp01(float value) {

@@ -55,8 +55,9 @@ public enum BetterChatSearch {
         return text;
     }
 
-    public static void setText(String value) {
+    public static synchronized void setText(String value) {
         if (value == null || value.isEmpty()) {
+            REQUEST.incrementAndGet();
             text = "";
             results = null;
             busy = false;
@@ -93,7 +94,8 @@ public enum BetterChatSearch {
         text += cleaned.length() > room ? cleaned.substring(0, room) : cleaned;
     }
 
-    public static void clearText() {
+    public static synchronized void clearText() {
+        REQUEST.incrementAndGet();
         text = "";
         results = null;
         busy = false;
@@ -101,10 +103,11 @@ public enum BetterChatSearch {
 
     public static void backspace() {
         if (text.isEmpty()) return;
-        text = text.substring(0, text.length() - 1);
+        text = text.substring(0, text.offsetByCodePoints(text.length(), -1));
     }
 
-    public static void reset() {
+    public static synchronized void reset() {
+        REQUEST.incrementAndGet();
         text = "";
         busy = false;
         results = null;
@@ -113,7 +116,7 @@ public enum BetterChatSearch {
     /**
      * Start async search across full store.
      */
-    public static void startSearch(BetterChatStore store) {
+    public static synchronized void startSearch(BetterChatStore store) {
         if (store == null) {
             busy = false;
             return;
@@ -134,10 +137,12 @@ public enum BetterChatSearch {
                     out.add(line);
                 }
             }
-            if (REQUEST.get() == req) {
-                results = out;
-                busy = false;
-            }
+            publish(req, out);
         });
+    }
+    private static synchronized void publish(long request, List<ChatLine> matches) {
+        if (REQUEST.get() != request) return;
+        results = List.copyOf(matches);
+        busy = false;
     }
 }

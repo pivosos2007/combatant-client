@@ -7,13 +7,12 @@
 
 package combatant.client.features.gui.clickgui.sections.settings;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import combatant.client.features.gui.clickgui.layout.screen.settings.MenuScreen;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
-
 import java.nio.file.Path;
 import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public enum SettingsTabRuntime {
     ;
@@ -63,7 +62,7 @@ public enum SettingsTabRuntime {
         return SCREEN.onFilesDrop(paths);
     }
 
-    public static void renderEditor(Renderer2D rendererIn,
+    public static void renderEditor(UiDrawContext rendererIn,
                                     TextRenderer fallback,
                                     GuiGraphicsExtractor ctx,
                                     float tickDelta,

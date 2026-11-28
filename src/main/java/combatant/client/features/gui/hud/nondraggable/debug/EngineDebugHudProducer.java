@@ -5,12 +5,11 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.features.gui.hud.nondraggable.debug;
-
+import combatant.client.render.engine.renderer.ui.UiBatchStats;
 import combatant.client.config.MainConfig;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.debug.RenderThread2DDebugRenderer;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.text.FontDebugStats;
 import combatant.client.render.iris.IrisAaIntegration;
 import combatant.client.util.logging.DebugMode;
@@ -46,7 +45,6 @@ final class EngineDebugHudProducer {
             msaa = "msaa: unavailable";
         }
 
-
         lines.add("§cCombatant Engine");
         lines.add("status:§aok");
         lines.add(msaa);
@@ -71,7 +69,7 @@ final class EngineDebugHudProducer {
                 debug2d.immediateError() == null || debug2d.immediateError().isBlank() ? "none" : debug2d.immediateError()
         ));
 
-        Renderer2D.BatchStats batchStats = Renderer2D.getBatchStats();
+        UiBatchStats batchStats = CombatantRenderSystem.ui().batchStats();
         lines.add(String.format("ui batch: %s, last %d draws / %d batches",
                 batchStats.isActive() ? "active" : "idle",
                 batchStats.getLastDraws(),

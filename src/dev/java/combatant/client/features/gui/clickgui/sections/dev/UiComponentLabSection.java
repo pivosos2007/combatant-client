@@ -15,13 +15,12 @@ import combatant.client.input.InputDevice;
 import combatant.client.input.InputKeys;
 import combatant.client.input.InputModifierMask;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
-import combatant.client.util.text.SingleLineTextInput;
-import combatant.client.util.text.TextSelection;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiPointerEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiScrollEvent;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
@@ -29,23 +28,24 @@ import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
-import combatant.client.render.engine.text.FontInfo;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
-import net.minecraft.client.Minecraft;
-
-import java.util.LinkedHashMap;
-import java.util.Arrays;
-import java.util.ArrayList;
-import java.util.ArrayDeque;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import combatant.client.util.text.SingleLineTextInput;
+import combatant.client.util.text.TextSelection;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.client.Minecraft;
 
 @ClickGuiSectionInfo(id = "combatant:component_lab", label = "UI Kits", order = 50)
 public final class UiComponentLabSection implements ClickGuiSection {
@@ -745,49 +745,22 @@ public final class UiComponentLabSection implements ClickGuiSection {
     }
 
     private float caretOffset() {
-        TextRenderer renderer = Fonts.renderer("adobe".equals(kit) ? "SourceSans3" : "Roboto",
-                FontInfo.Type.Regular, combatant.client.render.engine.text.BuiltinFontCatalog.ONEST_MEDIUM.renderer());
-        if (renderer == null) return textInput.cursor() * 8f;
-        renderer.beginSize("adobe".equals(kit) ? 17f : 18f, true, false);
-        try {
-            String content = textInput.text();
-            return (float) renderer.getWidth(content.substring(0, Math.max(0, Math.min(content.length(), textInput.cursor()))), false);
-        } finally {
-            renderer.end();
-        }
+        TextRenderer font = Fonts.renderer("adobe".equals(kit) ? "SourceSans3" : "Roboto");
+        String content = textInput.text();
+        return LayoutRender2D.textWidth(font,
+                content.substring(0, Math.max(0, Math.min(content.length(), textInput.cursor()))),
+                "adobe".equals(kit) ? 17f : 18f);
     }
 
     private float adobeEditorCaretOffset(SingleLineTextInput editor) {
-        TextRenderer renderer = Fonts.renderer("SourceSans3", FontInfo.Type.Regular,
-                combatant.client.render.engine.text.BuiltinFontCatalog.ONEST_MEDIUM.renderer());
-        if (renderer == null) return editor.cursor() * 8f;
-        renderer.beginSize(17f, true, false);
-        try {
-            String value = editor.text();
-            return (float) renderer.getWidth(value.substring(0,
-                    Math.max(0, Math.min(value.length(), editor.cursor()))), false);
-        } finally {
-            renderer.end();
-        }
+        TextRenderer font = Fonts.renderer("SourceSans3");
+        String value = editor.text();
+        return LayoutRender2D.textWidth(font,
+                value.substring(0, Math.max(0, Math.min(value.length(), editor.cursor()))), 17f);
     }
 
     private float adobeSearchCaretOffset() {
-        TextRenderer renderer = Fonts.renderer("SourceSans3", FontInfo.Type.Regular,
-                combatant.client.render.engine.text.BuiltinFontCatalog.ONEST_MEDIUM.renderer());
-        if (renderer == null) return adobeSearchInput.cursor() * 8f;
-        renderer.beginSize(17f, true, false);
-        try {
-            String value = adobeSearchInput.text();
-            return (float) renderer.getWidth(value.substring(0,
-                    Math.max(0, Math.min(value.length(), adobeSearchInput.cursor()))), false);
-        } finally {
-            renderer.end();
-        }
-    }
-
-    /** Use precisely the same font metrics as SingleLineTextInput.hit/keepCursorVisible. */
-    private float catalogTextWidth(TextRenderer font, String text) {
-        return font == null ? text.length() * 7f : combatant.client.render.engine.renderer.ui.draw.LayoutRender2D.textWidth(font, text, 15f);
+        return adobeEditorCaretOffset(adobeSearchInput);
     }
 
     private void putCatalogTextModel(Map<String, Object> model) {
@@ -808,11 +781,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
             model.put("catalogCompositionWidth", 0f);
             return;
         }
-        // The kit-neutral catalog uses Onest in JS in both kits.
-        TextRenderer font = Fonts.renderer("Onest", FontInfo.Type.Regular,
-                combatant.client.render.engine.text.BuiltinFontCatalog.ONEST_MEDIUM.renderer());
-        // Keep the editor viewport in sync before baking the tree, including after
-        // keyboard navigation, selection, pasting and IME commits.
+        TextRenderer font = BuiltinFontCatalog.ONEST_REGULAR.renderer();
         if (focused && runtime != null) {
             UiNode node = find(runtime.root(), "catalog:search");
             if (node != null) {
@@ -821,11 +790,11 @@ public final class UiComponentLabSection implements ClickGuiSection {
             }
         }
         float scroll = focused ? editor.viewportOffset() : 0f;
-        float caret = catalogTextWidth(font, value.substring(0, editor.cursor()));
+        float caret = LayoutRender2D.textWidth(font, value.substring(0, editor.cursor()), 15f);
         String composition = focused ? editor.compositionText() : "";
-        float compositionWidth = catalogTextWidth(font, composition);
-        float compositionCaret = catalogTextWidth(font, composition.substring(0,
-                Math.max(0, Math.min(editor.compositionCaret(), composition.length()))));
+        float compositionWidth = LayoutRender2D.textWidth(font, composition, 15f);
+        float compositionCaret = LayoutRender2D.textWidth(font, composition.substring(0,
+                Math.max(0, Math.min(editor.compositionCaret(), composition.length()))), 15f);
         String painted = composition.isEmpty() ? value
                 : value.substring(0, editor.cursor()) + composition + value.substring(editor.cursor());
         catalogPaintSelection.clear();
@@ -837,12 +806,12 @@ public final class UiComponentLabSection implements ClickGuiSection {
         model.put("catalogDisplay", painted);
         model.put("catalogFocused", focused);
         model.put("catalogScroll", scroll);
-        model.put("catalogTextWidth", catalogTextWidth(font, painted));
+        model.put("catalogTextWidth", LayoutRender2D.textWidth(font, painted, 15f));
         model.put("catalogCaretOffset", caret + (composition.isEmpty() ? 0f : compositionCaret));
         model.put("catalogSelectionStart", catalogPaintSelection.hasRange()
-                ? catalogTextWidth(font, value.substring(0, catalogPaintSelection.start())) : 0f);
+                ? LayoutRender2D.textWidth(font, value.substring(0, catalogPaintSelection.start()), 15f) : 0f);
         model.put("catalogSelectionEnd", catalogPaintSelection.hasRange()
-                ? catalogTextWidth(font, value.substring(0, catalogPaintSelection.end())) : 0f);
+                ? LayoutRender2D.textWidth(font, value.substring(0, catalogPaintSelection.end()), 15f) : 0f);
         model.put("catalogHasSelection", catalogPaintSelection.hasRange());
         model.put("catalogCompositionStart", caret);
         model.put("catalogCompositionWidth", compositionWidth);
@@ -904,8 +873,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
         if (!Float.isFinite(animatedAdobeTab)) animatedAdobeTab = adobeTarget;
         animatedAdobeTab += (adobeTarget - animatedAdobeTab) * response;
         Map<String, Object> m = model();
-        TextRenderer font = Fonts.renderer("adobe".equals(kit) ? "SourceSans3" : "Roboto",
-                FontInfo.Type.Regular, combatant.client.render.engine.text.BuiltinFontCatalog.ONEST_MEDIUM.renderer());
+        TextRenderer font = Fonts.renderer("adobe".equals(kit) ? "SourceSans3" : "Roboto");
         long signature = CachedUiScriptRuntime.signature(m);
         if ("adobe".equals(kit) && "accordion".equals(page)
                 && signature != adobeAccordionLastSignature) {
@@ -919,7 +887,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
         // The runtime's smooth-scroll tick performs a full retained layout at render time.
         // Patch the Accordion *after* that layout; otherwise scrolling temporarily restores
         // the JS template's initial row positions until the scroll animation settles.
-        runtime.render(new UiRenderContext(Renderer2D.COLOR, font, null, 0f, UiProjectionMode.CURRENT, 1f), () -> {
+        runtime.render(new UiRenderContext(CombatantRenderSystem.ui().drawContext(), font, null, 0f, UiProjectionMode.CURRENT, 1f), () -> {
             patchAdobeProgressCircles();
             patchAdobeAccordion();
             if (runtime != actionsRuntime) {
@@ -2014,9 +1982,8 @@ public final class UiComponentLabSection implements ClickGuiSection {
         }
         UiBounds bounds = field.bounds();
         TextRenderer font = "catalog-search".equals(focus)
-                ? Fonts.renderer("Onest", FontInfo.Type.Regular, combatant.client.render.engine.text.BuiltinFontCatalog.ONEST_MEDIUM.renderer())
-                : Fonts.renderer("adobe".equals(kit) ? "SourceSans3" : "Roboto",
-                    FontInfo.Type.Regular, combatant.client.render.engine.text.BuiltinFontCatalog.ONEST_MEDIUM.renderer());
+                ? BuiltinFontCatalog.ONEST_REGULAR.renderer()
+                : Fonts.renderer("adobe".equals(kit) ? "SourceSans3" : "Roboto");
         SingleLineTextInput editor = focusedEditor();
         float left = "catalog-search".equals(focus) ? 32f :
                 "search".equals(focus) ? 56f : "adobe-search".equals(focus) ? 43f :

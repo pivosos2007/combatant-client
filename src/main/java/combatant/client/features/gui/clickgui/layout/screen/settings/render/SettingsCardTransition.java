@@ -7,11 +7,9 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.render;
 
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
-import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 
 /**
  * Card-local transition used when switching Settings sections.
@@ -34,9 +32,9 @@ public enum SettingsCardTransition {
 
     public static CardScope beginCard() {
         float alpha = arrivalAlpha(progress);
-        double previousRendererAlpha = Renderer2D.COLOR.getAlpha();
+        double previousRendererAlpha = CombatantRenderSystem.ui().drawContext().colorOpacity();
         float previousGuiAlpha = LayoutRender2D.getRenderAlphaMultiplier();
-        Renderer2D.COLOR.setAlpha(previousRendererAlpha * alpha);
+        CombatantRenderSystem.ui().drawContext().colorOpacity(previousRendererAlpha * alpha);
         LayoutRender2D.setRenderAlphaMultiplier(previousGuiAlpha * alpha);
         return new CardScope(previousRendererAlpha, previousGuiAlpha);
     }
@@ -76,7 +74,7 @@ public enum SettingsCardTransition {
             if (closed) return;
             closed = true;
             LayoutRender2D.restoreRenderAlphaMultiplier(previousGuiAlpha);
-            Renderer2D.COLOR.setAlpha(previousRendererAlpha);
+            CombatantRenderSystem.ui().drawContext().colorOpacity(previousRendererAlpha);
         }
     }
 }

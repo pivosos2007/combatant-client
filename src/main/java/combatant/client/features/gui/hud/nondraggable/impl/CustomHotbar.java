@@ -7,36 +7,38 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-
+import combatant.client.config.SettingDef;
+import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
+import combatant.client.features.gui.hud.AbstractHudElement;
+import combatant.client.features.gui.hud.HudClimateSurface;
+import combatant.client.features.gui.hud.HudElementRegister;
+import combatant.client.features.gui.hud.HudGlassSettings;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.hud.draggable.impl.HudMaterialChoice;
+import combatant.client.features.gui.preview.api.HudPreviewCanvas;
+import combatant.client.features.gui.preview.api.PreviewCatalog;
+import combatant.client.mixins.accessors.PlayerInventoryAccessor;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.math.ColorMath;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
+import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.util.player.inventory.InventorySlotLocks;
+import java.util.List;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Util;
 import net.minecraft.world.item.ItemStack;
-import combatant.client.config.SettingDef;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.features.gui.hud.AbstractHudElement;
-import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.preview.api.PreviewCatalog;
-import combatant.client.features.gui.preview.api.HudPreviewCanvas;
-import combatant.client.features.gui.hud.HudGlassSettings;
-import combatant.client.features.gui.hud.HudClimateSurface;
-import combatant.client.features.gui.hud.draggable.impl.HudMaterialChoice;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassVisual;
-import combatant.client.render.engine.renderer.ui.draw.UiIceMaterialSpec;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.mixins.accessors.PlayerInventoryAccessor;
-import combatant.client.util.player.inventory.InventorySlotLocks;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.math.ColorMath;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.runtime.RuntimeGate;
-
-import java.util.List;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -99,7 +101,7 @@ public final class CustomHotbar extends AbstractHudElement {
                         new HotbarSelection(slot, slot, slot, 1f), true), PreviewCatalog.PreviewSpace.FRAMEBUFFER);
     }
 
-    public static void renderBackground(Renderer2D r2d, Minecraft mc) {
+    public static void renderBackground(UiDrawContext r2d, Minecraft mc) {
         LocalPlayer player = mc.player;
         if (player == null) return;
         CustomHotbar bm = CustomHotbar.get();
@@ -114,7 +116,7 @@ public final class CustomHotbar extends AbstractHudElement {
         drawBackground(r2d, i, h, s, selection, hasOffhand);
     }
 
-    private static void drawBackground(Renderer2D r2d, float i, float h, float s,
+    private static void drawBackground(UiDrawContext r2d, float i, float h, float s,
                                        HotbarSelection selection, boolean hasOffhand) {
         CustomHotbar bm = CustomHotbar.get();
         float baseY = h - 22f;
@@ -129,7 +131,7 @@ public final class CustomHotbar extends AbstractHudElement {
             drawGlass((i - 111f) * s, baseY * s, 201f * s, 20f * s, RADIUS * s);
             float divX = (i - 91f) * s;
             float divY = (baseY + (20f - DIVIDER_HEIGHT) * 0.5f) * s;
-            r2d.quad(divX, divY, DIVIDER_WIDTH_PX, DIVIDER_HEIGHT * s, dividerColor);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(divX, divY, DIVIDER_WIDTH_PX, DIVIDER_HEIGHT * s, dividerColor));
         } else {
             drawGlass((i - 90f) * s, baseY * s, 180f * s, 20f * s, RADIUS * s);
             drawGlass((i - 112.5f) * s, baseY * s, 20f * s, 20f * s, RADIUS * s);
@@ -150,7 +152,7 @@ public final class CustomHotbar extends AbstractHudElement {
         );
     }
 
-    private static void drawSelectionStroke(Renderer2D r2d,
+    private static void drawSelectionStroke(UiDrawContext r2d,
                                             float x,
                                             float y,
                                             float w,
@@ -165,10 +167,10 @@ public final class CustomHotbar extends AbstractHudElement {
         float softness = SELECT_STROKE_SOFTNESS * Math.min(scale, 1.25f);
         int fillStart = HudRenderUtil.scaleAlpha(startArgb, SELECT_FILL_ALPHA);
         int fillEnd = HudRenderUtil.scaleAlpha(endArgb, SELECT_FILL_ALPHA * 0.82f);
-        r2d.roundedRectGradient(x, y, w, h, radius, softness, fillStart, fillEnd, gradientAngleDeg);
+        r2d.submit(UiBoxComponent.roundedRectGradient(x, y, w, h, radius, softness, fillStart, fillEnd, gradientAngleDeg));
 
         float t = (Util.getMillis() % 2200L) / 2200.0f;
-        r2d.roundedRectStrokeAngularGradient(
+        r2d.submit(UiBoxComponent.roundedRectStrokeAngularGradient(
                 x,
                 y,
                 w,
@@ -179,9 +181,9 @@ public final class CustomHotbar extends AbstractHudElement {
                 startArgb,
                 endArgb,
                 t
-        );
+        ));
         int halo = HudRenderUtil.scaleAlpha(HudRenderUtil.mixColor(startArgb, endArgb, 0.5f), 0.22f);
-        r2d.roundedRectStroke(x, y, w, h, radius, softness + 0.4f, thickness + 0.55f, halo);
+        r2d.submit(UiBoxComponent.roundedRectStroke(x, y, w, h, radius, softness + 0.4f, thickness + 0.55f, halo));
     }
 
     public static void renderItems(GuiGraphicsExtractor ctx, DeltaTracker tickCounter, Minecraft mc) {
@@ -283,7 +285,7 @@ public final class CustomHotbar extends AbstractHudElement {
         float f = (float) stack.getPopTime() - tickCounter.getGameTimeDeltaPartialTick(false);
         if (f > 0.0F) {
             float g = 1.0F + f / 5.0F;
-            Renderer2D.COLOR.itemPivot(
+            CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.pivot(
                     stack,
                     x,
                     y,
@@ -292,12 +294,12 @@ public final class CustomHotbar extends AbstractHudElement {
                     8.0f,
                     12.0f,
                     seed,
-                    Renderer2D.ITEM_OVERLAY_NONE,
+                    UiItemComponent.ITEM_OVERLAY_NONE,
                     null
-            );
-            Renderer2D.COLOR.itemOverlay(stack, x, y, 1.0f, Renderer2D.ITEM_OVERLAY_ALL, null);
+            ));
+            CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.overlay(stack, x, y, 1.0f, UiItemComponent.ITEM_OVERLAY_ALL, null));
         } else {
-            Renderer2D.COLOR.item(stack, x, y, 1.0f, seed, Renderer2D.ITEM_OVERLAY_ALL, null);
+            CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(stack, x, y, 1.0f, seed, UiItemComponent.ITEM_OVERLAY_ALL, null));
         }
     }
 
@@ -320,7 +322,7 @@ public final class CustomHotbar extends AbstractHudElement {
                 : HudClimateSurface.glassVisual(config.environmentalEffects.get());
         HudRenderUtil.drawReactiveGlass(x, y, w, h, radius, glassScale, false,
                 1f, 1f, null, config.glassSettings.apply(HOTBAR_GLASS), false, 0f, 0f, visual);
-        HudMaterialChoice.drawGlassOverlay(Renderer2D.COLOR, selected,
+        HudMaterialChoice.drawGlassOverlay(CombatantRenderSystem.ui().drawContext(), selected,
                 x, y, w, h, radius, radius, radius, radius,
                 HudRenderUtil.glassBackground(), theme().accentSoft());
     }

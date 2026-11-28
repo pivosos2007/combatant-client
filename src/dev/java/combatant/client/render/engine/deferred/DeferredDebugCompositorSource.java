@@ -6,11 +6,12 @@
  */
 package combatant.client.render.engine.deferred;
 
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.pipeline.postprocess.CopyPipelines;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.shader.ComputeDispatchCommand;
@@ -33,11 +34,10 @@ import combatant.client.render.engine.rhi.shader.StorageBufferDescriptor;
 import combatant.client.render.engine.rhi.shader.StorageImageBinding;
 import combatant.client.render.engine.rhi.shader.StorageVolumeBinding;
 import combatant.client.util.logging.DebugLog;
-import net.minecraft.resources.Identifier;
-
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import net.minecraft.resources.Identifier;
 
 /** Generic typed debug decoder. It never mutates the resource being inspected. */
 final class DeferredDebugCompositorSource implements AutoCloseable {
@@ -316,7 +316,7 @@ final class DeferredDebugCompositorSource implements AutoCloseable {
         context.rhi().drawFullscreen(
                 FullscreenDrawCommand.builder("Combatant deferred debug presentation")
                         .colorAttachment(target)
-                        .pipeline(combatant.client.render.engine.pipeline.PostProcessRenderPipelines.POSTPROCESS_COPY_HDR)
+                        .pipeline(CopyPipelines.POSTPROCESS_COPY_HDR)
                         .sampler("u_Texture", source, nearest)
                         .build()
         );

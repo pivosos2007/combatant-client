@@ -7,16 +7,57 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.util.text.FastFormat;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.compat.xaero.XaeroMinimapIntegration;
-import combatant.client.config.values.*;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
+import combatant.client.compat.xaero.XaeroMinimapIntegration;
+import combatant.client.config.SettingDef;
+import combatant.client.config.common.CommonSettingSchemas;
+import combatant.client.config.values.*;
+import combatant.client.events.impl.RenderPrewarmCollectEvent;
+import combatant.client.features.gui.hud.HudClimateSurface;
+import combatant.client.features.gui.hud.HudElementRegister;
+import combatant.client.features.gui.hud.HudGlassSettings;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.hud.draggable.DraggableHudElement;
+import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
+import combatant.client.features.theme.Themes;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.math.HudScale;
+import combatant.client.render.engine.profiler.ProfilerPhase;
+import combatant.client.render.engine.profiler.RenderProfiler2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiLineComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRoundedTextureComponent;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiMaterialInteractionState;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
+import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
+import combatant.client.render.helpers.ScissorFunction;
+import combatant.client.util.player.PlayerHealthResolver;
+import combatant.client.util.player.PlayerSkinResolver;
+import combatant.client.util.player.effect.StatusEffectTracker;
+import combatant.client.util.player.effect.StatusEffectView;
+import combatant.client.util.pvp.opponents.TotemPopCounter;
+import combatant.client.util.pvp.opponents.TotemPopSnapshot;
 import combatant.client.util.screen.ClientScreen;
+import combatant.client.util.target.TargetingUtil;
+import combatant.client.util.target.hud.TargetHudStatusRegistry;
+import combatant.client.util.text.FastFormat;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -30,54 +71,15 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import combatant.client.config.SettingDef;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.hud.HudGlassSettings;
-import combatant.client.features.gui.hud.HudClimateSurface;
-import combatant.client.features.gui.hud.draggable.DraggableHudElement;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.theme.Themes;
-import combatant.client.util.target.hud.TargetHudStatusRegistry;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.RenderProfiler2D;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassVisual;
-import combatant.client.render.engine.renderer.ui.draw.UiPrimitive;
-import combatant.client.render.engine.renderer.ui.draw.UiIceMaterialSpec;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiMaterialInteractionState;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.helpers.ScissorFunction;
-import combatant.client.util.player.PlayerHealthResolver;
-import combatant.client.util.player.PlayerSkinResolver;
-import combatant.client.util.player.effect.StatusEffectTracker;
-import combatant.client.util.player.effect.StatusEffectView;
-import combatant.client.util.pvp.opponents.TotemPopCounter;
-import combatant.client.util.pvp.opponents.TotemPopSnapshot;
-import combatant.client.util.target.TargetingUtil;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 import static combatant.client.features.theme.Theme.theme;
 
 @HudElementRegister(order = 60)
 public final class TargetHud extends DraggableHudElement {
 
-
     {
         defaultLayout(7.6799927f, 721.12f, "CENTER", "FREE");
     }
-
 
     private final UiMaterialInteractionState mainGlassFluid = new UiMaterialInteractionState();
     private long lastGlassHitTime;
@@ -358,7 +360,7 @@ public final class TargetHud extends DraggableHudElement {
         return colors;
     }
 
-    private static void drawAnimatedArcGradient(Renderer2D renderer,
+    private static void drawAnimatedArcGradient(UiDrawContext renderer,
                                                 float centerX,
                                                 float centerY,
                                                 float radius,
@@ -387,7 +389,7 @@ public final class TargetHud extends DraggableHudElement {
         int drawEnd = HudRenderUtil.scaleAlpha(c1, alphaFactor);
         float offsetPx = (float) Math.sin(phase * 0.71f) * radius * 0.58f;
 
-        renderer.arcStrokeGradient(
+        renderer.submit(UiRadialComponent.arcStrokeGradient(
                 centerX,
                 centerY,
                 radius,
@@ -399,7 +401,7 @@ public final class TargetHud extends DraggableHudElement {
                 drawEnd,
                 animatedAngle,
                 offsetPx
-        );
+        ));
 
     }
 
@@ -530,7 +532,7 @@ public final class TargetHud extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -762,7 +764,7 @@ public final class TargetHud extends DraggableHudElement {
         uiHitInner = hitInner.getArgb();
     }
 
-    private void drawBackground(Renderer2D renderer,
+    private void drawBackground(UiDrawContext renderer,
                                 float x,
                                 float y,
                                 float width,
@@ -785,18 +787,18 @@ public final class TargetHud extends DraggableHudElement {
 
         if (isThemeMode()) {
             if (isAccentPanelStyle() || isGradientPanelStyle()) {
-                renderer.roundedRectGradient(x, y, width, height, radius, 1.0f, primary, secondary, 90.0f);
+                renderer.submit(UiBoxComponent.roundedRectGradient(x, y, width, height, radius, 1.0f, primary, secondary, 90.0f));
             } else {
                 HudRenderUtil.drawHudBackground(renderer, x, y, width, height, radius, 1.0f, primary, true);
             }
         } else {
-            renderer.roundedRectGradientQuad(x, y, width, height, radius, 1.0f, primary, secondary, primary, secondary);
+            renderer.submit(UiBoxComponent.roundedRectGradientQuad(x, y, width, height, radius, 1.0f, primary, secondary, primary, secondary));
         }
         HudMaterialChoice.drawDefaultClimate(renderer, surfaceMaterial.get(),
                 x, y, width, height, radius);
     }
 
-    private void drawFace(Renderer2D renderer,
+    private void drawFace(UiDrawContext renderer,
                           TextRenderer textRenderer,
                           GuiGraphicsExtractor ctx,
                           LivingEntity target,
@@ -858,7 +860,7 @@ public final class TargetHud extends DraggableHudElement {
         totemPopTextPulse = AnimationUtility.snap(totemPopTextPulse, 0.0f, 0.001f);
     }
 
-    private void drawTotemPopBadge(Renderer2D renderer,
+    private void drawTotemPopBadge(UiDrawContext renderer,
                                    TextRenderer textRenderer,
                                    TotemPopSnapshot snapshot,
                                    float faceX,
@@ -916,23 +918,23 @@ public final class TargetHud extends DraggableHudElement {
         Identifier skin = PlayerSkinResolver.resolveProfileSkin(player.getGameProfile());
         if (skin == null) return;
 
-        Renderer2D.TEXTURE.roundedTexRect(
+        CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(
                 x, y, size, size,
                 radius, 1.0f,
                 FACE_U0, FACE_V0, FACE_U1, FACE_V1,
                 tint,
                 skin
-        );
+        ));
 
         float hatSize = size * 1.1f;
         float hatOffset = (hatSize - size) * 0.5f;
-        Renderer2D.TEXTURE.roundedTexRect(
+        CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(
                 x - hatOffset, y - hatOffset, hatSize, hatSize,
                 radius * 1.05f, 1.0f,
                 HAT_U0, HAT_V0, HAT_U1, HAT_V1,
                 tint,
                 skin
-        );
+        ));
     }
 
     private boolean drawXaeroEntityFace(LivingEntity target,
@@ -951,14 +953,14 @@ public final class TargetHud extends DraggableHudElement {
             double vSpan = icon.v1() - icon.v0();
             double uInset = uSpan * XAERO_FACE_UV_CROP;
             double vInset = vSpan * XAERO_FACE_UV_CROP;
-            Renderer2D.TEXTURE.roundedTexRect(
+            CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(
                     x, y, size, size,
                     radius, 1.0f,
                     icon.u0() + uInset, icon.v0() + vInset,
                     icon.u1() - uInset, icon.v1() - vInset,
                     tint,
                     icon.textureView(), xaeroRadarIconSampler()
-            );
+            ));
             return true;
         } catch (LinkageError ignored) {
             return false;
@@ -972,7 +974,7 @@ public final class TargetHud extends DraggableHudElement {
         );
     }
 
-    private void drawPlaceholderFace(Renderer2D renderer,
+    private void drawPlaceholderFace(UiDrawContext renderer,
                                      TextRenderer textRenderer,
                                      LivingEntity target,
                                      float x,
@@ -983,12 +985,12 @@ public final class TargetHud extends DraggableHudElement {
                                      float hurtPercent) {
         int light = HudRenderUtil.scaleAlpha(HudRenderUtil.mixColor(uiBgSecondary, uiHealthEnd, 0.28f), alphaFactor);
         int dark = HudRenderUtil.scaleAlpha(HudRenderUtil.mixColor(uiBgPrimary, 0xFF000000, 0.22f), alphaFactor);
-        renderer.roundedRectGradient(x, y, size, size, radius, 1.0f, light, dark, 90.0f);
-        renderer.roundedRectStroke(
+        renderer.submit(UiBoxComponent.roundedRectGradient(x, y, size, size, radius, 1.0f, light, dark, 90.0f));
+        renderer.submit(UiBoxComponent.roundedRectStroke(
                 x, y, size, size, radius, 1.0f,
                 0.65f * size / FACE_SIZE,
                 HudRenderUtil.scaleAlpha(uiStroke, alphaFactor)
-        );
+        ));
 
         String name = target.getName().getString();
         String letter = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
@@ -1013,7 +1015,7 @@ public final class TargetHud extends DraggableHudElement {
         }
     }
 
-    private void drawContent(Renderer2D renderer,
+    private void drawContent(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              LivingEntity target,
                              float x,
@@ -1150,10 +1152,10 @@ public final class TargetHud extends DraggableHudElement {
         float barHeight = BAR_HEIGHT * scaleFactor;
         float barRadius = BAR_RADIUS * scaleFactor;
 
-        renderer.roundedRect(
+        renderer.submit(UiBoxComponent.roundedRect(
                 barX, barY, barWidth, barHeight, barRadius, 1.0f,
                 HudRenderUtil.scaleAlpha(uiBarBackground, alphaFactor)
-        );
+        ));
 
         float trailPercent = AnimationUtility.clamp01(trailAnimation);
         float healthPercent = AnimationUtility.clamp01(healthAnimation);
@@ -1189,7 +1191,7 @@ public final class TargetHud extends DraggableHudElement {
     }
 
     private static void drawScissoredHealthBar(
-            Renderer2D renderer,
+            UiDrawContext renderer,
             float x,
             float y,
             float width,
@@ -1206,7 +1208,7 @@ public final class TargetHud extends DraggableHudElement {
         }
 
         if (clampedProgress >= 0.9999f) {
-            renderer.roundedRectGradient(x, y, width, height, radius, 1.0f, startColor, endColor, angle, 0.0f);
+            renderer.submit(UiBoxComponent.roundedRectGradient(x, y, width, height, radius, 1.0f, startColor, endColor, angle, 0.0f));
             return;
         }
 
@@ -1215,7 +1217,7 @@ public final class TargetHud extends DraggableHudElement {
             return;
         }
         try {
-            renderer.roundedRectGradient(x, y, width, height, radius, 1.0f, startColor, endColor, angle, 0.0f);
+            renderer.submit(UiBoxComponent.roundedRectGradient(x, y, width, height, radius, 1.0f, startColor, endColor, angle, 0.0f));
         } finally {
             ScissorFunction.pop();
         }
@@ -1277,7 +1279,7 @@ public final class TargetHud extends DraggableHudElement {
         }
     }
 
-    private void drawHealthArc(Renderer2D renderer,
+    private void drawHealthArc(UiDrawContext renderer,
                                TextRenderer textRenderer,
                                float x,
                                float y,
@@ -1297,7 +1299,7 @@ public final class TargetHud extends DraggableHudElement {
                 HudRenderUtil.mixColor(uiBarBackground, 0xFF000000, 0.34f),
                 alphaFactor * 0.55f
         );
-        renderer.arcStroke(centerX, centerY, radius, thickness, 0.0f, 360.0f, softness, ringBackground);
+        renderer.submit(UiRadialComponent.arcStroke(centerX, centerY, radius, thickness, 0.0f, 360.0f, softness, ringBackground));
 
         float healthPercent = AnimationUtility.clamp01(healthAnimation);
 
@@ -1365,7 +1367,7 @@ public final class TargetHud extends DraggableHudElement {
         }
     }
 
-    private void drawEquipment(Renderer2D renderer,
+    private void drawEquipment(UiDrawContext renderer,
                                TextRenderer textRenderer,
                                GuiGraphicsExtractor ctx,
                                EquipmentLayout layout,
@@ -1407,15 +1409,15 @@ public final class TargetHud extends DraggableHudElement {
         for (EquipmentEntry entry : layout.entries()) {
             if (glassEnabled) {
                 drawGlassCard(cursorX, rowY, entry.width(), slotHeight, radius, scaleFactor, alphaFactor);
-                renderer.roundedRect(cursorX, rowY, entry.width(), slotHeight, radius, 1.0f,
-                        HudRenderUtil.glassSmallBackground(alphaFactor));
+                renderer.submit(UiBoxComponent.roundedRect(cursorX, rowY, entry.width(), slotHeight, radius, 1.0f,
+                        HudRenderUtil.glassSmallBackground(alphaFactor)));
             } else {
-                renderer.roundedRectGradientQuad(
+                renderer.submit(UiBoxComponent.roundedRectGradientQuad(
                         cursorX, rowY, entry.width(), slotHeight, radius, 1.0f,
                         slotFillLeft, slotFillRight, slotFillRight, slotFillLeft
-                );
-                renderer.roundedRectStroke(cursorX, rowY, entry.width(), slotHeight, radius, 1.0f, 0.5f * scaleFactor, slotStroke);
-                renderer.roundedRect(
+                ));
+                renderer.submit(UiBoxComponent.roundedRectStroke(cursorX, rowY, entry.width(), slotHeight, radius, 1.0f, 0.5f * scaleFactor, slotStroke));
+                renderer.submit(UiBoxComponent.roundedRect(
                         cursorX + 0.75f * scaleFactor,
                         rowY + 0.75f * scaleFactor,
                         Math.max(0.0f, entry.width() - 1.5f * scaleFactor),
@@ -1423,7 +1425,7 @@ public final class TargetHud extends DraggableHudElement {
                         Math.max(0.5f, radius * 0.45f),
                         1.0f,
                         slotHighlight
-                );
+                ));
             }
 
             if (entry.stack() != null && !entry.stack().isEmpty()) {
@@ -1444,7 +1446,7 @@ public final class TargetHud extends DraggableHudElement {
         }
     }
 
-    private void drawEffects(Renderer2D renderer,
+    private void drawEffects(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              EffectLayout layout,
                              float x,
@@ -1480,15 +1482,15 @@ public final class TargetHud extends DraggableHudElement {
                 if (glassEnabled) {
                     drawGlassCard(cursorX, rowY, chip.width(), chipHeight, radius, scaleFactor, alphaFactor);
                 }
-                renderer.roundedRect(cursorX, rowY, chip.width(), chipHeight, radius, 1.0f, fill);
+                renderer.submit(UiBoxComponent.roundedRect(cursorX, rowY, chip.width(), chipHeight, radius, 1.0f, fill));
                 if (!glassEnabled) {
-                    renderer.roundedRectStroke(cursorX, rowY, chip.width(), chipHeight, radius, 1.0f, 0.45f * scaleFactor, stroke);
+                    renderer.submit(UiBoxComponent.roundedRectStroke(cursorX, rowY, chip.width(), chipHeight, radius, 1.0f, 0.45f * scaleFactor, stroke));
                 }
 
                 float iconX = cursorX + EFFECTS_CHIP_PAD_X * scaleFactor;
                 float iconY = rowY + (chipHeight - EFFECTS_ICON_SIZE * scaleFactor) * 0.5f;
                 if (chip.iconId() != null) {
-                    Renderer2D.TEXTURE.roundedTexRect(
+                    CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(
                             iconX,
                             iconY,
                             EFFECTS_ICON_SIZE * scaleFactor,
@@ -1497,7 +1499,7 @@ public final class TargetHud extends DraggableHudElement {
                             1.0f,
                             iconColor,
                             chip.iconId()
-                    );
+                    ));
                 }
 
                 if (!chip.text().isEmpty()) {
@@ -1513,7 +1515,7 @@ public final class TargetHud extends DraggableHudElement {
         }
     }
 
-    private void drawHitPulse(Renderer2D renderer,
+    private void drawHitPulse(UiDrawContext renderer,
                               float x,
                               float y,
                               float width,
@@ -1528,7 +1530,7 @@ public final class TargetHud extends DraggableHudElement {
         int outerColor = HudRenderUtil.scaleAlpha(uiHitOuter, 0.58f * scaledPulse * alphaFactor);
         int innerColor = HudRenderUtil.scaleAlpha(uiHitInner, 0.92f * scaledPulse * alphaFactor);
 
-        renderer.roundedRectStroke(
+        renderer.submit(UiBoxComponent.roundedRectStroke(
                 x - spread * 0.4f,
                 y - spread * 0.4f,
                 width + spread * 0.8f,
@@ -1537,8 +1539,8 @@ public final class TargetHud extends DraggableHudElement {
                 1.0f,
                 0.85f + scaledPulse,
                 outerColor
-        );
-        renderer.roundedRectStroke(x, y, width, height, radius, 1.0f, 0.9f + scaledPulse, innerColor);
+        ));
+        renderer.submit(UiBoxComponent.roundedRectStroke(x, y, width, height, radius, 1.0f, 0.9f + scaledPulse, innerColor));
     }
 
     private void updateGlassHitReaction(LivingEntity target, long now, float deltaSeconds) {
@@ -1597,18 +1599,18 @@ public final class TargetHud extends DraggableHudElement {
             HudRenderUtil.ThemeGradient panelGradient = HudRenderUtil.themePanelGradient(
                     Math.round(72.0f * strength * AnimationUtility.clamp01(alphaFactor))
             );
-            Renderer2D.COLOR.roundedRectGradient(
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradient(
                     x, y, width, height, radius, 1.0f,
                     panelGradient.start(), panelGradient.end(), panelGradient.angleDeg()
-            );
+            ));
         } else if (isAccentPanelStyle()) {
             HudRenderUtil.ThemeGradient accentGradient = HudRenderUtil.themeAccentGradient(
                     Math.round(42.0f * AnimationUtility.clamp01(alphaFactor))
             );
-            Renderer2D.COLOR.roundedRectGradient(
+            CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradient(
                     x, y, width, height, radius, 1.0f,
                     accentGradient.start(), accentGradient.end(), accentGradient.angleDeg()
-            );
+            ));
         }
     }
 
@@ -1627,7 +1629,7 @@ public final class TargetHud extends DraggableHudElement {
                 null, chipOptics, true, 0f, 0f, targetClimateVisual());
     }
 
-    private void drawItem(Renderer2D renderer,
+    private void drawItem(UiDrawContext renderer,
                           ItemStack stack,
                           float x,
                           float y,
@@ -1638,12 +1640,12 @@ public final class TargetHud extends DraggableHudElement {
             return;
         }
 
-        double previousAlpha = renderer.getAlpha();
-        renderer.setAlpha(previousAlpha * AnimationUtility.clamp01(alphaFactor));
+        double previousAlpha = renderer.colorOpacity();
+        renderer.colorOpacity(previousAlpha * AnimationUtility.clamp01(alphaFactor));
         try {
-            renderer.item(stack, x, y, itemScale, seed, Renderer2D.ITEM_OVERLAY_NONE, null);
+            CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(stack, x, y, itemScale, seed, UiItemComponent.ITEM_OVERLAY_NONE, null));
         } finally {
-            renderer.setAlpha(previousAlpha);
+            renderer.colorOpacity(previousAlpha);
         }
     }
 
@@ -1885,7 +1887,7 @@ public final class TargetHud extends DraggableHudElement {
         return HP_MODE_ARC.equals(hpMode.get());
     }
 
-    private void drawEmptyEquipmentCross(Renderer2D renderer,
+    private void drawEmptyEquipmentCross(UiDrawContext renderer,
                                          float x,
                                          float y,
                                          float width,
@@ -1895,12 +1897,12 @@ public final class TargetHud extends DraggableHudElement {
         float inset = Math.max(2.0f * scaleFactor, width * 0.28f);
         float stroke = Math.max(0.6f, 0.85f * scaleFactor);
         int color = HudRenderUtil.scaleAlpha(uiTextSecondary, alphaFactor);
-        renderer.line(x + inset, y + inset, x + width - inset, y + height - inset, color);
-        renderer.line(x + width - inset, y + inset, x + inset, y + height - inset, color);
+        CombatantRenderSystem.ui().drawContext().submit(UiLineComponent.between(x + inset, y + inset, x + width - inset, y + height - inset, color));
+        CombatantRenderSystem.ui().drawContext().submit(UiLineComponent.between(x + width - inset, y + inset, x + inset, y + height - inset, color));
         if (stroke > 1.0f) {
             float nudge = stroke * 0.35f;
-            renderer.line(x + inset + nudge, y + inset, x + width - inset + nudge, y + height - inset, color);
-            renderer.line(x + width - inset - nudge, y + inset, x + inset - nudge, y + height - inset, color);
+            CombatantRenderSystem.ui().drawContext().submit(UiLineComponent.between(x + inset + nudge, y + inset, x + width - inset + nudge, y + height - inset, color));
+            CombatantRenderSystem.ui().drawContext().submit(UiLineComponent.between(x + width - inset - nudge, y + inset, x + inset - nudge, y + height - inset, color));
         }
     }
 

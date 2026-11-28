@@ -6,21 +6,21 @@
  */
 package combatant.client.render.map;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
-import combatant.client.features.account.SkinManager;
 import com.mojang.authlib.GameProfile;
+import combatant.client.features.account.SkinManager;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.helpers.PlayerHeadRenderer;
 import combatant.client.util.player.PlayerSkinResolver;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.resources.Identifier;
-
-import java.util.UUID;
 
 public final class MapPlayerMarkerRenderer {
     private MapPlayerMarkerRenderer() {}
@@ -34,7 +34,7 @@ public final class MapPlayerMarkerRenderer {
                              float size,
                              float alpha) {
         float extent = drawMarker(centerX, centerY, playerUuid, playerName, accentArgb, sourceGlyph, size, alpha, false);
-        Renderer2D.flushBatch();
+        UiRenderDispatcher.flushBatch();
         drawLabel(centerX, centerY, playerUuid, playerName, accentArgb, size, alpha, false);
         return extent;
     }
@@ -75,12 +75,12 @@ public final class MapPlayerMarkerRenderer {
         float radius = Math.max(4.2f, visualSize * 0.24f);
 
         float halo = hovered ? 0.28f : 0.16f;
-        Renderer2D.COLOR.roundedRect(
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(
                 x - 1.25f, y - 1.25f, visualSize + 2.5f, visualSize + 2.5f,
-                radius + 1.25f, withAlpha(accentArgb, halo * alpha));
-        Renderer2D.COLOR.roundedRect(
+                radius + 1.25f, withAlpha(accentArgb, halo * alpha)));
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(
                 x, y, visualSize, visualSize, radius,
-                withAlpha(0xFF0B1016, (hovered ? 0.46f : 0.34f) * alpha));
+                withAlpha(0xFF0B1016, (hovered ? 0.46f : 0.34f) * alpha)));
 
         PlayerHeadRenderer.drawRounded(null, x, y, visualSize, radius, skin,
                 new RenderColor(255, 255, 255, Math.round(255.0f * alpha)), true,
@@ -151,11 +151,11 @@ public final class MapPlayerMarkerRenderer {
         float labelX = centerX - labelW * 0.5f;
         float labelY = markerTop - labelH - 2.5f;
 
-        Renderer2D.COLOR.roundedRect(labelX, labelY, labelW, labelH, labelH * 0.36f,
-                withAlpha(0xFF0B1016, (hovered ? 0.82f : 0.68f) * alpha));
-        Renderer2D.COLOR.circle(labelX + padLeft + dot * 0.5f,
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(labelX, labelY, labelW, labelH, labelH * 0.36f,
+                withAlpha(0xFF0B1016, (hovered ? 0.82f : 0.68f) * alpha)));
+        CombatantRenderSystem.ui().drawContext().submit(UiRadialComponent.circle(labelX + padLeft + dot * 0.5f,
                 labelY + labelH * 0.5f, dot * 0.5f,
-                withAlpha(accentArgb, (hovered ? 1.0f : 0.88f) * alpha));
+                withAlpha(accentArgb, (hovered ? 1.0f : 0.88f) * alpha)));
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), name,
                 labelX + padLeft + dot + gap,
                 labelY + 1.95f,

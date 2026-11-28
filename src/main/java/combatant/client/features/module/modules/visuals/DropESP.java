@@ -7,22 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.config.values.*;
-import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Rarity;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import combatant.client.config.SettingDef;
+import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.HudRenderSpace;
 import combatant.client.features.module.HudPhase;
@@ -32,15 +18,21 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
 import combatant.client.mixininterface.IEntity;
-import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
-import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.RuntimeTextLayout;
+import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.VanillaTextRenderer;
 import combatant.client.render.engine.text.WorldTextRenderer;
 import combatant.client.render.engine.world.WorldBillboardRenderer;
@@ -51,6 +43,19 @@ import combatant.client.util.item.IllegalItemUtil;
 import combatant.client.util.item.RarityColorUtil;
 import combatant.client.util.item.TopEnchantUtil;
 import combatant.client.util.text.TextRenderUtil;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Rarity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(id = "dropesp", displayName = "DropESP", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.dropesp.description")
@@ -237,7 +242,7 @@ public class DropESP extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
         if (presentationMode.get() == WorldUiPresentationService.Mode.WORLD) return;
 
@@ -329,18 +334,18 @@ public class DropESP extends Module {
         } else {
             for (DropVanillaEntry entry : vanillaEntries) {
                 renderSingleLabel(labelRenderer, entry.label(), textScale, entry.alpha());
-                Renderer2D.flushBatch(Renderer2D.FlushReason.EXPLICIT);
+                UiRenderDispatcher.flushBatch(UiFlushReason.EXPLICIT);
             }
         }
     }
 
-    private void renderOverlayEntryPass(Renderer2D renderer,
+    private void renderOverlayEntryPass(UiDrawContext renderer,
                                         TextRenderer labelRenderer,
                                         DropOverlayEntry entry,
                                         boolean matteMode,
                                         double textScale) {
-        double previousAlpha = renderer.getAlpha();
-        renderer.setAlpha(previousAlpha * entry.alpha());
+        double previousAlpha = renderer.colorOpacity();
+        renderer.colorOpacity(previousAlpha * entry.alpha());
         try {
             ScreenSpaceOverlay2D.ScreenRect rect = entry.rect();
             if (frameValue.get()) {
@@ -352,10 +357,10 @@ public class DropESP extends Module {
             if (matteMode) {
                 DropLabelEntry label = entry.matteLabel();
                 if (label == null) return;
-                renderer.roundedRect(label.x(), label.y(), label.width(), label.height(),
-                        MATTE_LABEL_RADIUS, 0.0f, withAlpha(0x000000, MATTE_BACKDROP_ALPHA));
+                renderer.submit(UiBoxComponent.roundedRect(label.x(), label.y(), label.width(), label.height(),
+                        MATTE_LABEL_RADIUS, 0.0f, withAlpha(0x000000, MATTE_BACKDROP_ALPHA)));
                 if (label.icon()) {
-                    renderer.item(label.stack(), label.iconX(), label.iconY(), MATTE_ICON_SCALE, 0, Renderer2D.ITEM_OVERLAY_NONE, null);
+                    CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(label.stack(), label.iconX(), label.iconY(), MATTE_ICON_SCALE, 0, UiItemComponent.ITEM_OVERLAY_NONE, null));
                 }
                 renderSingleDropLabel(labelRenderer, label, textScale, entry.alpha());
             } else {
@@ -364,10 +369,10 @@ public class DropESP extends Module {
                 renderSingleLabel(labelRenderer, label, textScale, entry.alpha());
             }
         } finally {
-            renderer.setAlpha(previousAlpha);
+            renderer.colorOpacity(previousAlpha);
         }
 
-        Renderer2D.flushBatch(Renderer2D.FlushReason.EXPLICIT);
+        UiRenderDispatcher.flushBatch(UiFlushReason.EXPLICIT);
     }
 
     private void renderSingleDropLabel(TextRenderer labelRenderer, DropLabelEntry label, double textScale, float alpha) {
@@ -712,7 +717,6 @@ public class DropESP extends Module {
             return e.position();
         }
     }
-
 
     private record DropOverlayEntry(int sortPriority, double distSq, ScreenSpaceOverlay2D.ScreenRect rect, int color,
                                     DropLabelEntry matteLabel, ScreenSpaceOverlay2D.LabelEntry label, float alpha) {

@@ -33,7 +33,7 @@ layout(std430, binding = 8) readonly buffer ReflectionTraceData {
     vec4 resolveParams;
 } u_Trace;
 
-#include <combatant:deferred_reflection_trace.glsl>
+#include <combatant:shaders/world/includes/deferred_reflection_trace.glsl>
 
 void storeMiss(ivec2 pixel) {
     imageStore(u_ReflectionTrace, pixel, vec4(0.0));

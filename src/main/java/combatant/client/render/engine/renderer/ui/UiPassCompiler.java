@@ -6,29 +6,28 @@
  */
 
 package combatant.client.render.engine.renderer.ui;
-
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.render.engine.command.UiSemanticCommandBuffer;
 import combatant.client.render.engine.command.UiCommandKind;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
+import combatant.client.render.engine.command.UiSemanticCommandBuffer;
 import combatant.client.render.engine.profiler.UiPipelineTelemetry;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
+import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.text.TextRenderSystem;
 import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-import combatant.client.render.engine.uniform.impl.UiGlassFrameUniforms;
 import combatant.client.render.engine.uniform.impl.UiClipUniforms;
+import combatant.client.render.engine.uniform.impl.UiGlassFrameUniforms;
 import combatant.client.util.logging.DebugLog;
-import net.minecraft.client.Minecraft;
-
 import java.util.ArrayList;
-import java.util.List;
 import java.util.LinkedHashMap;
+import java.util.List;
+import net.minecraft.client.Minecraft;
 
 /** Compiles queued UI work into render passes. */
 public final class UiPassCompiler {
@@ -91,7 +90,7 @@ public final class UiPassCompiler {
         int captureAwarePasses = 0;
         for (UiBatchPlan.Pass pass : executablePasses) {
             orderedBatches += pass.orderedBatchCount();
-            if (pass.label().startsWith("Renderer2D.CaptureAwareSequence")) {
+            if (pass.label().startsWith("Ui.CaptureAwareSequence")) {
                 captureAwarePasses++;
             }
         }
@@ -125,7 +124,7 @@ public final class UiPassCompiler {
         if (kind == OrderedKind.ITEMS) {
             UiPipelineTelemetry.recordItemPass();
             return new UiBatchPlan.Pass(
-                    "Renderer2D.ItemSequence",
+                    "Ui.ItemSequence",
                     orderedBatchCount,
                     (frame, rhi) -> batcher.executeCompiledItems(finish)
             );
@@ -134,7 +133,7 @@ public final class UiPassCompiler {
         if (kind == OrderedKind.MIXED_ITEMS) {
             UiPipelineTelemetry.recordMixedItemPass();
             return new UiBatchPlan.Pass(
-                    "Renderer2D.MixedItemSequence",
+                    "Ui.MixedItemSequence",
                     orderedBatchCount,
                     (frame, rhi) -> batcher.executeCompiledMixedItems(finish)
             );
@@ -212,8 +211,8 @@ public final class UiPassCompiler {
                     }
                     builder.uniform("UIBatch", uiBatch);
                 }
-                if (batch.type == UiBatchType.MATERIAL_PRIMITIVE
-                        || batch.type == UiBatchType.MATERIAL_TEXTURED_PRIMITIVE) {
+                if (batch.type == UiBatchDescriptors.MATERIAL_PRIMITIVE
+                        || batch.type == UiBatchDescriptors.MATERIAL_TEXTURED_PRIMITIVE) {
                     builder.uniform(UiGlassFrameUniforms.BLOCK_NAME,
                             UiGlassFrameUniforms.update(mc, screenW, screenH));
                     if (batch.type.usesMaterialTexture()) {
@@ -227,7 +226,7 @@ public final class UiPassCompiler {
                 if (batch.type.usesSampler) {
                     builder.sampler("u_Texture", batch.view, batch.sampler);
                 }
-                if (batch.type == UiBatchType.SVG_MSDF) {
+                if (batch.type.usesMsdf()) {
                     MsdfTextUniforms.update(batch.msdfPxRange, batch.msdfAtlasWidth, batch.msdfAtlasHeight);
                     builder.uniform("MsdfText", MsdfTextUniforms.get());
                 }
@@ -251,7 +250,7 @@ public final class UiPassCompiler {
 
         UiPipelineTelemetry.recordDirectPass();
         return new UiBatchPlan.Pass(
-                "Renderer2D.RhiDrawSequence",
+                "Ui.RhiDrawSequence",
                 orderedBatchCount,
                 compiledDraws,
                 (frame, rhi) -> completeDirect(
@@ -274,7 +273,7 @@ public final class UiPassCompiler {
         ArrayList<UiBatchPlan.Pass> output = new ArrayList<>(input.size());
         for (int cursor = 0; cursor < input.size(); ) {
             UiBatchPlan.Pass first = input.get(cursor);
-            if (!"Renderer2D.RhiDrawSequence".equals(first.label())) {
+            if (!"Ui.RhiDrawSequence".equals(first.label())) {
                 output.add(first);
                 cursor++;
                 continue;
@@ -282,7 +281,7 @@ public final class UiPassCompiler {
 
             int end = cursor + 1;
             while (end < input.size()
-                    && "Renderer2D.RhiDrawSequence".equals(input.get(end).label())) {
+                    && "Ui.RhiDrawSequence".equals(input.get(end).label())) {
                 end++;
             }
             if (end == cursor + 1) {
@@ -304,7 +303,7 @@ public final class UiPassCompiler {
             List<UiBatchPlan.Pass> callbacks = List.copyOf(merged);
             UiPipelineTelemetry.recordDirectCoalescing(callbacks.size());
             output.add(new UiBatchPlan.Pass(
-                    "Renderer2D.RhiDrawSequence[x" + callbacks.size() + "]",
+                    "Ui.RhiDrawSequence[x" + callbacks.size() + "]",
                     orderedBatches,
                     groupedDraws,
                     mergedTransientTargets(callbacks),
@@ -343,9 +342,9 @@ public final class UiPassCompiler {
                 if (textBatch.liquidGlass) return OrderedKind.CAPTURE_AWARE;
                 hasDraws = true;
             } else if (entry instanceof DrawBatch batch) {
-                if (batch.type == UiBatchType.BLUR || batch.type == UiBatchType.BLUR_CORNERS
+                if (batch.type.usesBlur()
                         || batch.type.usesPreparedGlass() || batch.type.requiresMaterialScene()
-                        || batch.type == UiBatchType.CLIMATE_PRIMITIVE) {
+                        || batch.type.usesClimate()) {
                     return OrderedKind.CAPTURE_AWARE;
                 }
                 hasDraws = true;
@@ -371,7 +370,7 @@ public final class UiPassCompiler {
                 orderedBatchCount
         );
         return new UiBatchPlan.Pass(
-                "Renderer2D.CaptureAwareSequence[" + normalizedReason + "]",
+                "Ui.CaptureAwareSequence[" + normalizedReason + "]",
                 orderedBatchCount,
                 List.of(),
                 transientTargetsFor(batcher),
@@ -411,18 +410,18 @@ public final class UiPassCompiler {
             if (entry instanceof TextBatch textBatch && textBatch.liquidGlass) {
                 needsCapturedScene = true;
                 declareBlurChain(descriptors, "captured-world",
-                        Renderer2D.DEFAULT_LIQUID_GLASS_BLUR_QUALITY.iterations,
+                        UiBlurQuality.GLASS.iterations,
                         screenWidth, screenHeight);
                 continue;
             }
             if (!(entry instanceof DrawBatch batch)) continue;
-            needsEffectsTarget |= batch.type == UiBatchType.BLUR || batch.type == UiBatchType.BLUR_CORNERS;
+            needsEffectsTarget |= batch.type.usesBlur();
             if (batch.type.requiresMaterialScene()) {
                 needsMaterialOutput = true;
                 needsCurrentTargetSnapshot |= batch.materialLightingSource
-                        == combatant.client.render.engine.renderer.ui.draw.UiMaterialLightingSpec.Source.CURRENT_TARGET;
+                        == combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.CURRENT_TARGET;
                 needsCapturedScene |= batch.materialLightingSource
-                        == combatant.client.render.engine.renderer.ui.draw.UiMaterialLightingSpec.Source.CAPTURED_SCENE;
+                        == combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.CAPTURED_SCENE;
             }
             needsCapturedScene |= batch.backdropRequest.requiresCapturedScene();
             needsCurrentTargetSnapshot |=
@@ -430,7 +429,7 @@ public final class UiPassCompiler {
                             || batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.STACKED_LENSES)
                             && batch.type.usesPreparedGlass();
             needsUiUnderlay |= batch.backdropRequest.requiresUiUnderlayCapture();
-            if (batch.type == UiBatchType.BLUR || batch.type == UiBatchType.BLUR_CORNERS
+            if (batch.type.usesBlur()
                     || batch.type.usesPreparedGlass() && batch.backdropRequest.sceneBlur().enabled()) {
                 String sceneDomain = batch.backdropRequest.usesUiUnderlayAsScene()
                         ? "ui-underlay"
@@ -443,52 +442,52 @@ public final class UiPassCompiler {
             }
             if (batch.type.usesPreparedGlass()
                     && batch.backdropRequest.uiUnderlayMode() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.UiUnderlayMode.BLUR) {
-                Renderer2D.BlurQuality quality = rendererQuality(batch.backdropRequest.uiBlur().quality());
+                UiBlurQuality quality = rendererQuality(batch.backdropRequest.uiBlur().quality());
                 declareBlurChain(descriptors, "ui-underlay", quality.iterations, screenWidth, screenHeight);
             }
         }
         if (needsMaterialOutput) {
             TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
-                    "combatant-ui-material-output", screenWidth, screenHeight, false, "Renderer2D.materialOutput");
+                    "combatant-ui-material-output", screenWidth, screenHeight, false, "Ui.materialOutput");
             descriptors.putIfAbsent(descriptor.logicalKey(), descriptor);
         }
         if (needsEffectsTarget) {
             TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
-                    "combatant-ui-effects", screenWidth, screenHeight, false, "Renderer2D.effects"
+                    "combatant-ui-effects", screenWidth, screenHeight, false, "Ui.effects"
             );
             descriptors.putIfAbsent(descriptor.logicalKey(), descriptor);
         }
         if (needsCapturedScene) {
             TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
-                    "combatant-ui-glass-source", screenWidth, screenHeight, false, "Renderer2D.glassSource"
+                    "combatant-ui-glass-source", screenWidth, screenHeight, false, "Ui.glassSource"
             );
             descriptors.putIfAbsent(descriptor.logicalKey(), descriptor);
         }
         if (needsCurrentTargetSnapshot) {
             TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
                     "combatant-ui-current-target-snapshot", screenWidth, screenHeight, false,
-                    "Renderer2D.currentTargetSnapshot"
+                    "Ui.currentTargetSnapshot"
             );
             descriptors.putIfAbsent(descriptor.logicalKey(), descriptor);
         }
         if (needsUiUnderlay) {
             TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
-                    "combatant-ui-underlay", screenWidth, screenHeight, false, "Renderer2D.uiUnderlay"
+                    "combatant-ui-underlay", screenWidth, screenHeight, false, "Ui.uiUnderlay"
             );
             descriptors.putIfAbsent(descriptor.logicalKey(), descriptor);
         }
         return descriptors.isEmpty() ? List.of() : List.copyOf(descriptors.values());
     }
 
-    private static Renderer2D.BlurQuality rendererQuality(
-            combatant.client.render.engine.renderer.ui.draw.UiBlurQuality quality) {
+    private static UiBlurQuality rendererQuality(
+            UiBlurQuality quality) {
         return switch (quality != null ? quality
-                : combatant.client.render.engine.renderer.ui.draw.UiBlurQuality.LOW) {
-            case LOW -> Renderer2D.BlurQuality.LOW;
-            case MEDIUM -> Renderer2D.BlurQuality.MEDIUM;
-            case HIGH -> Renderer2D.BlurQuality.HIGH;
-            case ULTRA -> Renderer2D.BlurQuality.ULTRA;
-            case LIQUID_GLASS -> Renderer2D.BlurQuality.LIQUID_GLASS;
+                : UiBlurQuality.LOW) {
+            case LOW -> UiBlurQuality.LOW;
+            case MEDIUM -> UiBlurQuality.MEDIUM;
+            case HIGH -> UiBlurQuality.HIGH;
+            case ULTRA -> UiBlurQuality.ULTRA;
+            case LIQUID_GLASS -> UiBlurQuality.LIQUID_GLASS;
         };
     }
 
@@ -497,7 +496,7 @@ public final class UiPassCompiler {
                                          int iterations,
                                          int screenWidth,
                                          int screenHeight) {
-        int levels = Math.max(1, Math.min(Renderer2D.BlurQuality.ULTRA.iterations, iterations));
+        int levels = Math.max(1, Math.min(UiBlurQuality.ULTRA.iterations, iterations));
         for (int level = 0; level < levels; level++) {
             declareBlurTarget(output, sourceDomain, level, screenWidth, screenHeight);
         }
@@ -532,9 +531,9 @@ public final class UiPassCompiler {
             } else if (entry instanceof TextBatch textBatch) {
                 preparedGlass |= textBatch.liquidGlass;
             } else if (entry instanceof DrawBatch batch) {
-                blur |= batch.type == UiBatchType.BLUR || batch.type == UiBatchType.BLUR_CORNERS;
+                blur |= batch.type.usesBlur();
                 preparedGlass |= batch.type.usesPreparedGlass();
-                climateRefraction |= batch.type == UiBatchType.CLIMATE_PRIMITIVE;
+                climateRefraction |= batch.type.usesClimate();
             } else {
                 unknown = true;
             }
@@ -563,7 +562,7 @@ public final class UiPassCompiler {
                                        int indices) {
         if (batcher == null || !batcher.active) return;
 
-        Renderer2D.BATCH_STATS.update(
+        batcher.stats().update(
                 batcher.active,
                 orderedBatchCount,
                 logicalDraws,
@@ -571,7 +570,7 @@ public final class UiPassCompiler {
                 indices,
                 batcher.poolTotal()
         );
-        Renderer2D.BATCH_STATS.addFrame(orderedBatchCount, logicalDraws, vertices, indices);
+        batcher.stats().addFrame(orderedBatchCount, logicalDraws, vertices, indices);
 
         if (batcher.hudBackdropContribution) {
             UiBlurResources.backdropContributionsSubmitted();
@@ -581,7 +580,7 @@ public final class UiPassCompiler {
         if (finish) {
             batcher.resetSharedBlur();
             batcher.active = false;
-            Renderer2D.BATCH_STATS.setActive(false);
+            batcher.stats().setActive(false);
         }
     }
 

@@ -7,17 +7,17 @@
 
 package combatant.client.features.gui.clickgui.editor;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.svg.SvgRenderOptions;
-import combatant.client.render.helpers.SystemCursor;
 import combatant.client.features.gui.clickgui.settings.TextEditorOwner;
 import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
+import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ScissorFunction;
+import combatant.client.render.helpers.SystemCursor;
 import combatant.client.util.text.ClipboardUtil;
 import combatant.client.util.text.GuiTextCaret;
 import combatant.client.util.text.TextSelection;
@@ -315,8 +315,8 @@ public final class ClickGuiTextEditorState {
         TextRenderer textFont = BuiltinFontCatalog.ONEST_MEDIUM.renderer();
         float titleSize = 16f;
         float icon = 15f;
-        Renderer2D.COLOR.svg(singleLine ? "pencil" : "clipboard", modalX + PADDING, modalY + 13f, icon, icon,
-                SvgRenderOptions.overrideColor(LayoutRender2D.mixColor(theme().textMuted(), accent, 0.48f)));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(singleLine ? "pencil" : "clipboard", modalX + PADDING, modalY + 13f, icon, icon,
+                SvgRenderOptions.overrideColor(LayoutRender2D.mixColor(theme().textMuted(), accent, 0.48f))));
         LayoutRender2D.drawText(titleFont, title, modalX + PADDING + icon + 8f, modalY + 12f,
                 titleSize, theme().textPrimary(), false);
 
@@ -451,8 +451,8 @@ public final class ClickGuiTextEditorState {
         float iconSize = 11f;
         float tx = x + 10f;
         float iy = y + (h - iconSize) * 0.5f;
-        Renderer2D.COLOR.svg(iconName, tx, iy, iconSize, iconSize,
-                SvgRenderOptions.overrideColor(primary ? theme().textPrimary() : theme().textMuted()));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(iconName, tx, iy, iconSize, iconSize,
+                SvgRenderOptions.overrideColor(primary ? theme().textPrimary() : theme().textMuted())));
         float size = 12.5f;
         float ty = y + (h - LayoutRender2D.textHeight(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), size)) * 0.5f;
         LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), label, tx + iconSize + 6f, ty, size,

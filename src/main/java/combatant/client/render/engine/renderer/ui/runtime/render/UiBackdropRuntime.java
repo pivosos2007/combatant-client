@@ -7,32 +7,31 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiMaterialCatalog;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassInteraction;
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
-import combatant.client.render.engine.core.ViewportContext;
-import net.minecraft.client.Minecraft;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
-
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.material.UiGlassInteraction;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
+import combatant.client.render.engine.ui.material.UiMaterialCatalog;
 import java.util.Locale;
+import net.minecraft.client.Minecraft;
 
 /** Script-facing selection of automatic, sharp or independently blurred UI underlay. */
 final class UiBackdropRuntime {
     private UiBackdropRuntime() {
     }
 
-    static void drawLiquidGlass(Renderer2D renderer, UiProps props, Runnable draw) {
+    static void drawLiquidGlass(UiDrawContext renderer, UiProps props, Runnable draw) {
         drawLiquidGlass(renderer, null, null, props, draw);
     }
 
-    static void drawLiquidGlass(Renderer2D renderer, UiNode node, UiRect bounds,
+    static void drawLiquidGlass(UiDrawContext renderer, UiNode node, UiRect bounds,
                                 UiProps props, Runnable draw) {
         if (renderer == null || draw == null) return;
 
@@ -83,8 +82,8 @@ final class UiBackdropRuntime {
         if (props != null && (props.bool("glassIce", false)
                 || "ice".equalsIgnoreCase(props.string("glassMaterial", ""))
                 || "ice".equalsIgnoreCase(props.string("materialMode", "")))) {
-            var baseIce = combatant.client.render.engine.renderer.ui.draw.UiIceMaterialSpec.LIGHT;
-            material = material.withIce(new combatant.client.render.engine.renderer.ui.draw.UiIceMaterialSpec(
+            var baseIce = combatant.client.render.engine.ui.material.UiIceMaterialSpec.LIGHT;
+            material = material.withIce(new combatant.client.render.engine.ui.material.UiIceMaterialSpec(
                     props.number("iceSeed", baseIce.seed()),
                     props.number("iceDensity", baseIce.density()),
                     props.number("iceFrost", baseIce.frost()),
@@ -133,11 +132,11 @@ final class UiBackdropRuntime {
                 ? props.string("uiUnderlay", props.string("uiBackdropMode", "auto"))
                 : "auto";
         String modeName = configured == null ? "auto" : configured.trim().toLowerCase(Locale.ROOT);
-        Runnable glassDraw = () -> renderer.withLiquidGlassMaterial(resolvedMaterial, draw);
+        Runnable glassDraw = () -> renderer.backdrop().withLiquidGlassMaterial(resolvedMaterial, draw);
         if (props != null && props.bool("glassStacked", false)) {
             // Ordered CURRENT_TARGET snapshot: lower UI/glass layers are refracted, no feedback.
             Runnable sourceDraw = glassDraw;
-            glassDraw = () -> renderer.withLiquidGlassSceneSource(
+            glassDraw = () -> renderer.backdrop().withLiquidGlassSceneSource(
                     UiBackdropRequest.SceneSource.STACKED_LENSES, sourceDraw);
         }
         if (modeName.isEmpty() || "auto".equals(modeName)) {
@@ -161,7 +160,7 @@ final class UiBackdropRuntime {
         float offset = props != null ? props.number("uiUnderlayBlurOffset", 0.85f) : 0.85f;
         float mix = props != null ? props.number("uiUnderlayMix", 1.0f) : 1.0f;
         Runnable finalDraw = glassDraw;
-        renderer.withLiquidGlassUiUnderlay(mode, quality, offset, mix, finalDraw);
+        renderer.backdrop().withLiquidGlassUiUnderlay(mode, quality, offset, mix, finalDraw);
     }
 
     private static int materialColor(Object value, int fallback) {

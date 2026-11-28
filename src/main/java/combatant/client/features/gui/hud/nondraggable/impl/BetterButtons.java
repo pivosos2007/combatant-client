@@ -7,8 +7,32 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
+import combatant.client.config.SettingDef;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.EnumValue;
+import combatant.client.config.values.NumberValue;
+import combatant.client.config.values.RGBAColorValue;
+import combatant.client.features.gui.hud.AbstractHudElement;
+import combatant.client.features.gui.hud.HudElementRegister;
+import combatant.client.features.gui.hud.HudRenderUtil;
+import combatant.client.features.gui.preview.api.HudPreviewCanvas;
+import combatant.client.features.gui.preview.api.PreviewCatalog;
+import combatant.client.features.theme.Themes;
+import combatant.client.mixins.accessors.TextIconButtonWidgetAccessor;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.RenderWarpStack;
+import combatant.client.render.engine.renderer.ui.primitive.UiRoundedTextureComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSurfaceEffectComponent;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.helpers.ScissorFunction;
+import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.screen.ClientScreen;
+import combatant.client.util.text.LegacyTextUtil;
+import combatant.client.util.text.TextRenderUtil;
+import java.util.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
@@ -19,29 +43,6 @@ import net.minecraft.data.AtlasIds;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
-import combatant.client.config.SettingDef;
-import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.EnumValue;
-import combatant.client.config.values.NumberValue;
-import combatant.client.config.values.RGBAColorValue;
-import combatant.client.features.gui.hud.AbstractHudElement;
-import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.preview.api.PreviewCatalog;
-import combatant.client.features.gui.preview.api.HudPreviewCanvas;
-import combatant.client.features.theme.Themes;
-import combatant.client.mixins.accessors.TextIconButtonWidgetAccessor;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.RenderWarpStack;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.helpers.ScissorFunction;
-import combatant.client.runtime.RuntimeGate;
-import combatant.client.util.text.LegacyTextUtil;
-import combatant.client.util.text.TextRenderUtil;
-
-import java.util.*;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -214,11 +215,9 @@ public final class BetterButtons extends AbstractHudElement {
         ScissorFunction.pop();
     }
 
-
     public static boolean hasPending() {
         return !QUEUE.isEmpty();
     }
-
 
     public static void enqueueButton(AbstractWidget widget,
                                      Component text,
@@ -316,15 +315,14 @@ public final class BetterButtons extends AbstractHudElement {
 
     private static RenderWarpStack.Scope pushParallaxWarp(ButtonParallax parallax, float x, float y, float w, float h) {
         if (parallax == null || !parallax.active || Math.abs(w) <= 0.0001f || Math.abs(h) <= 0.0001f) {
-            return Renderer2D.pushWarp(null);
+            return RenderWarpStack.push(null);
         }
-        return Renderer2D.pushPerspectiveWarp(
+        return RenderWarpStack.pushPerspectiveWarp(
                 x, y, w, h,
                 parallax.yawDeg, parallax.pitchDeg, parallax.rollDeg,
                 PARALLAX_DEPTH, PARALLAX_PERSPECTIVE, parallax.scale
         );
     }
-
 
     public static void renderButton(GuiGraphicsExtractor ctx,
                                     AbstractWidget widget,
@@ -376,7 +374,7 @@ public final class BetterButtons extends AbstractHudElement {
 
         if (manageProjection) ViewportContext.beginUnscaled(null);
         try (RenderWarpStack.Scope ignored = pushParallaxWarp(parallax, xb, yb, wb, hb)) {
-            Renderer2D.COLOR.widgetSurface(
+            CombatantRenderSystem.ui().drawContext().submit(UiSurfaceEffectComponent.widgetSurface(
                     xb, yb, wb, hb,
                     radius * scale,
                     0,
@@ -395,7 +393,7 @@ public final class BetterButtons extends AbstractHudElement {
                     palette.gradientAngle(),
                     palette.gradientIntensity(),
                     palette.fieldStrength()
-            );
+            ));
         }
         if (manageProjection) ViewportContext.end(null);
 
@@ -511,7 +509,7 @@ public final class BetterButtons extends AbstractHudElement {
 
         ViewportContext.beginUnscaled(null);
         try (RenderWarpStack.Scope ignored = pushParallaxWarp(parallax, xb, yb, wb, hb)) {
-            Renderer2D.COLOR.widgetSurface(
+            CombatantRenderSystem.ui().drawContext().submit(UiSurfaceEffectComponent.widgetSurface(
                     xb, yb, wb, hb,
                     radius * scale,
                     1,
@@ -528,7 +526,7 @@ public final class BetterButtons extends AbstractHudElement {
                     palette.gradientAngle(),
                     palette.gradientIntensity(),
                     palette.fieldStrength()
-            );
+            ));
         }
         ViewportContext.end(null);
 
@@ -808,8 +806,6 @@ public final class BetterButtons extends AbstractHudElement {
         }
     }
 
-
-
     private static void drawGuiSpriteWarped(Identifier spriteId,
                                             float x, float y, float w, float h, float alpha,
                                             ButtonParallax parallax,
@@ -827,16 +823,15 @@ public final class BetterButtons extends AbstractHudElement {
         ViewportContext.beginUnscaled(null);
         try (RenderWarpStack.Scope ignored = pushParallaxWarp(parallax,
                 buttonX * scale, buttonY * scale, buttonW * scale, buttonH * scale)) {
-            Renderer2D.TEXTURE.roundedTexRect(
+            CombatantRenderSystem.ui().drawContext().submit(UiRoundedTextureComponent.roundedTexRect(
                     x * scale, y * scale, w * scale, h * scale,
                     0.0f, 0.0f,
                     sprite.getU0(), sprite.getV0(), sprite.getU1(), sprite.getV1(),
                     argb, atlas.location()
-            );
+            ));
         }
         ViewportContext.end(null);
     }
-
 
     @Override
     protected void defineSettings(List<SettingDef> defs) {
@@ -970,5 +965,4 @@ public final class BetterButtons extends AbstractHudElement {
     private record ScissorRect(int x1, int y1, int x2, int y2) {
     }
 }
-
 

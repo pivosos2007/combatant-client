@@ -8,7 +8,6 @@
 package combatant.client.events.impl;
 
 import combatant.client.events.Event;
-import lombok.Getter;
 
 /** Local player interaction before vanilla processing; cancellation returns PASS. */
 public final class InteractionBlockEvent extends Event {

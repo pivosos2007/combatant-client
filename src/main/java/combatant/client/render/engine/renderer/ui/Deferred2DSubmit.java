@@ -7,13 +7,13 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.Renderer2D.Deferred2DLayer;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 
 public interface Deferred2DSubmit {
-    Deferred2DLayer layer();
+    UiLayer layer();
 
     ViewportContext viewport();
 

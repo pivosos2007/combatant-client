@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -262,8 +263,146 @@ public final class CodegenSmoke {
             put(shaders.resolve("rain.vert"), Files.readString(shaders.resolve("rain.comp"))
                     .replace("buffer RainVisible", "readonly buffer RainVisible"));
             run(workspace, javaCommand(), generator.toString(), "discover", shaders.toString(), classes.toString());
+            // Cache is process-persistent, not a JVM static map: these commands launch new JVMs.
+            Path cacheDirectory = temp.resolve("parse-cache");
+            Path includedSource = shaders.resolve("include/cache_layout.glsl");
+            Path includeConsumer = shaders.resolve("cache_consumer.vert");
+            put(includedSource, "struct CachedFields { vec4 value; }; "
+                    + "layout(std140) uniform CacheDependency { CachedFields fields; };\n");
+            put(includeConsumer, "#include <combatant:cache_layout.glsl>\n");
+            String[] cacheCommand = { javaCommand(), generator.toString(), "discover",
+                    shaders.toString(), classes.toString(), cacheDirectory.toString(), generator.toString() };
+            expectOutput(workspace, "0 hits,", cacheCommand);
+            String initialMetadata = Files.readString(classes.resolve("combatant/uniform-bindings-v3.tsv"));
+            Path metadata = classes.resolve("combatant/uniform-bindings-v3.tsv");
+            FileTime sentinel = FileTime.fromMillis(1_000L);
+            Files.setLastModifiedTime(metadata, sentinel);
+            expectOutput(workspace, "0 misses; source graph:", cacheCommand);
+            expectOutput(workspace, "0 reads, 0 expansions", cacheCommand);
+            if (!Files.getLastModifiedTime(metadata).equals(sentinel)) throw new AssertionError("cache hit rewrote metadata");
+            // Parser edits must invalidate even if no GLSL source changed.
+            Path changedGenerator = temp.resolve("UniformCodegen-source.txt");
+            put(changedGenerator, Files.readString(generator) + "\n// synthetic generator change\n");
+            String[] changedGeneratorCommand = cacheCommand.clone();
+            changedGeneratorCommand[changedGeneratorCommand.length - 1] = changedGenerator.toString();
+            expectOutput(workspace, "0 hits,", changedGeneratorCommand);
+            expectOutput(workspace, "0 misses", changedGeneratorCommand);
+            expectOutput(workspace, "0 hits,", cacheCommand);
+            put(shaders.resolve("sample.frag"), Files.readString(shaders.resolve("sample.frag")) + "\n// unrelated shader change\n");
+            expectOutput(workspace, "1 misses", cacheCommand);
+            if (!Files.readString(metadata).equals(initialMetadata)) throw new AssertionError("shader comment changed metadata");
+            if (!Files.getLastModifiedTime(metadata).equals(sentinel)) throw new AssertionError("unchanged metadata rewritten");
+            put(includedSource, Files.readString(includedSource).replace("vec4 value;", "vec4 value; vec4 added;"));
+            expectOutput(workspace, "2 misses", cacheCommand);
+            if (!Files.readString(metadata).contains("member\tfields.added\tvec4"))
+                throw new AssertionError("include edit did not update metadata");
+            try (Stream<Path> cached = Files.list(cacheDirectory)) {
+                Path oneEntry = cached.filter(p -> p.toString().endsWith(".bin")).findFirst().orElseThrow();
+                Files.writeString(oneEntry, "corrupt", StandardCharsets.UTF_8);
+            }
+            expectOutput(workspace, "1 misses", cacheCommand);
+            if (!Files.readString(metadata).contains("member\tfields.added\tvec4"))
+                throw new AssertionError("corrupt cache was not recovered");
+            Files.delete(includeConsumer);
+            Files.delete(includedSource);
+            expectOutput(workspace, "0 misses", cacheCommand);
+            if (Files.readString(metadata).contains("CacheDependency"))
+                throw new AssertionError("removed shader survived in metadata");
+            try (Stream<Path> cached = Files.list(cacheDirectory)) {
+                if (cached.filter(p -> p.toString().endsWith(".bin")).count() != 9)
+                    throw new AssertionError("removed shader cache entries not pruned");
+            }
+            // The reorganized shader tree imports from <combatant:shaders/...> as well.
+            Path nestedRoot = Files.createDirectories(temp.resolve("namespaced-shaders"));
+            Path nestedInclude = nestedRoot.resolve("common/layouts/nested.glsl");
+            put(nestedInclude, "layout(std140) uniform NamespacedLayout { vec4 first; };\n");
+            put(nestedRoot.resolve("ui/main.frag"), "#include <combatant:shaders/common/layouts/nested.glsl>\n");
+            Path nestedOutput = temp.resolve("namespaced-output");
+            Path nestedCache = temp.resolve("namespaced-cache");
+            String[] nestedCommand = { javaCommand(), generator.toString(), "discover",
+                    nestedRoot.toString(), nestedOutput.toString(), nestedCache.toString(), generator.toString() };
+            expectOutput(workspace, "2 misses", nestedCommand);
+            expectOutput(workspace, "0 misses", nestedCommand);
+            Path nestedMetadata = nestedOutput.resolve("combatant/uniform-bindings-v3.tsv");
+            if (!Files.readString(nestedMetadata).contains("block\tNamespacedLayout\t"))
+                throw new AssertionError("namespaced include not discovered");
+            put(nestedInclude, "layout(std140) uniform NamespacedLayout { vec4 first; vec4 second; };\n");
+            expectOutput(workspace, "2 misses", nestedCommand);
+            if (!Files.readString(nestedMetadata).contains("member\tsecond\tvec4"))
+                throw new AssertionError("namespaced include edit did not invalidate cached layouts");
+            run(workspace, javaCommand(), generator.toString(), "discover",
+                    nestedRoot.toString(), nestedOutput.toString());
+
+            Path graphRoot = temp.resolve("fanout-shaders");
+            Path shared = graphRoot.resolve("include/shared.glsl");
+            put(shared, "layout(std140) uniform Fanout { vec4 a; };\n");
+            put(graphRoot.resolve("first.vert"), "#include <combatant:shared.glsl>\n");
+            put(graphRoot.resolve("second.frag"), "#include <combatant:shared.glsl>\n");
+            put(graphRoot.resolve("independent.comp"),
+                    "layout(std430) buffer Independent { vec4 b; };\n");
+            Path graphCache = temp.resolve("fanout-cache");
+            Path graphOut = temp.resolve("fanout-output");
+            String[] graphCommand = {javaCommand(), generator.toString(), "discover", graphRoot.toString(),
+                    graphOut.toString(), graphCache.toString(), generator.toString()};
+            expectOutput(workspace, "0 hits, 4 misses; source graph: 0 stat hits, 4 reads, 4 expansions", graphCommand);
+            expectOutput(workspace, "4 hits, 0 misses; source graph: 4 stat hits, 0 reads, 0 expansions", graphCommand);
+            put(shared, "layout(std140) uniform Fanout { vec4 a; vec4 extra; };\n");
+            expectOutput(workspace, "1 hits, 3 misses; source graph: 3 stat hits, 3 reads, 3 expansions", graphCommand);
+            if (!Files.readString(graphOut.resolve("combatant/uniform-bindings-v3.tsv"))
+                    .contains("member\textra\tvec4")) throw new AssertionError("fan-out import did not invalidate dependents");
+            Files.move(graphRoot.resolve("first.vert"), graphRoot.resolve("renamed.vert"));
+            expectOutput(workspace, "3 hits, 1 misses", graphCommand);
+            Path preservedStamp = graphRoot.resolve("independent.comp");
+            FileTime timestamp = Files.getLastModifiedTime(preservedStamp);
+            put(preservedStamp, Files.readString(preservedStamp).replace("vec4 b", "vec4 c"));
+            Files.setLastModifiedTime(preservedStamp, timestamp);
+            String[] forcedGraphCommand = java.util.Arrays.copyOf(graphCommand, graphCommand.length + 2);
+            forcedGraphCommand[graphCommand.length] = "--changed";
+            forcedGraphCommand[graphCommand.length + 1] = preservedStamp.toAbsolutePath().toString();
+            expectOutput(workspace, "3 hits, 1 misses", forcedGraphCommand);
+            if (!Files.readString(graphOut.resolve("combatant/uniform-bindings-v3.tsv"))
+                    .contains("member\tc\tvec4")) throw new AssertionError("Gradle-detected same-stamp GLSL change ignored");
+            expectOutput(workspace, "4 hits, 0 misses", graphCommand);
+            try (Stream<Path> cacheFiles = Files.list(graphCache)) {
+                if (cacheFiles.filter(f -> f.toString().endsWith(".bin")).count() != 4)
+                    throw new AssertionError("renamed shader cache entry not pruned");
+            }
+            Files.writeString(graphCache.resolve("source-graph.idx"), "invalid graph", StandardCharsets.UTF_8);
+            expectOutput(workspace, "4 hits, 0 misses; source graph: 0 stat hits, 4 reads, 0 expansions", graphCommand);
+            Files.delete(shared);
+            runExpectFailure(workspace, "Shader import is missing", graphCommand);
+
             Path contract = classes.resolve("combatant/uniform-bindings-v3.tsv");
             run(workspace, javaCommand(), generator.toString(), "verify", contract.toString(), testSources.toString());
+            Path verificationCache = temp.resolve("reference-cache");
+            String[] verifierCommand = {javaCommand(), generator.toString(), "verify", contract.toString(),
+                    testSources.toString(), verificationCache.toString(), generator.toString()};
+            expectOutput(workspace, "0 hits, 1 misses, 0 previously validated", verifierCommand);
+            expectOutput(workspace, "1 hits, 0 misses, 7 previously validated", verifierCommand);
+            String originalContract = Files.readString(contract);
+            String alteredContract = originalContract.replace("member\tuBlendTone0\tvec4", "member\tuBlendToneZero\tvec4");
+            if (alteredContract.equals(originalContract)) throw new AssertionError("fixture member absent from metadata");
+            put(contract, alteredContract);
+            runExpectFailure(workspace, "RuntimeBlock.uBlendTone0 is missing", verifierCommand);
+            put(contract, originalContract);
+            expectOutput(workspace, "1 hits, 0 misses, 7 previously validated", verifierCommand);
+            FileTime javaTimestamp = Files.getLastModifiedTime(contractSource);
+            put(contractSource, Files.readString(contractSource).replace("uBlendTone0", "uBlendTone9"));
+            Files.setLastModifiedTime(contractSource, javaTimestamp);
+            String[] forcedVerifyCommand = java.util.Arrays.copyOf(verifierCommand, verifierCommand.length + 2);
+            forcedVerifyCommand[verifierCommand.length] = "--changed";
+            forcedVerifyCommand[verifierCommand.length + 1] = contractSource.toAbsolutePath().toString();
+            runExpectFailure(workspace, "RuntimeBlock.uBlendTone9 is missing", forcedVerifyCommand);
+            put(contractSource, Files.readString(contractSource).replace("uBlendTone9", "uBlendTone0"));
+            Files.setLastModifiedTime(contractSource, javaTimestamp);
+            expectOutput(workspace, "1 hits, 0 misses, 7 previously validated", verifierCommand);
+            Path unusedJava = testSources.resolve("WithoutUniforms.java");
+            put(unusedJava, "class WithoutUniforms {}\n");
+            expectOutput(workspace, "1 hits, 1 misses, 7 previously validated", verifierCommand);
+            Files.delete(unusedJava);
+            expectOutput(workspace, "1 hits, 0 misses, 7 previously validated", verifierCommand);
+            Files.writeString(verificationCache.resolve("java-references.idx"), "bad index", StandardCharsets.UTF_8);
+            expectOutput(workspace, "0 hits, 1 misses, 0 previously validated", verifierCommand);
             put(contractSource, Files.readString(contractSource).replace("uBlendParams", "u_BlendParams"));
             runExpectFailure(workspace, "RuntimeBlock.u_BlendParams is missing",
                     javaCommand(), generator.toString(), "verify", contract.toString(), testSources.toString());
@@ -274,7 +413,7 @@ public final class CodegenSmoke {
             put(shaders.resolve("rain.vert"), Files.readString(shaders.resolve("rain.vert"))
                     .replace("vec4 motion", "vec3 motion"));
             runExpectFailure(workspace, "Incompatible GLSL layout for block RainVisible@std430",
-                    javaCommand(), generator.toString(), "discover", shaders.toString(), classes.toString());
+                    cacheCommand);
             List<String> compile = new ArrayList<>(List.of(javacCommand(), "--release", "17", "-d", classes.toString(),
                     type.toString(), struct.toString(), runtime.toString()));
             try (Stream<Path> sources = Files.walk(temp)) {
@@ -299,8 +438,29 @@ public final class CodegenSmoke {
     private static String javaCommand() { return Path.of(System.getProperty("java.home"), "bin", "java").toString(); }
     private static String javacCommand() { return Path.of(System.getProperty("java.home"), "bin", "javac").toString(); }
 
+    private static String[] compiledCommand(String... command) {
+        if (command.length >= 2 && command[0].equals(javaCommand())
+                && command[1].endsWith("UniformCodegen.java")) {
+            List<String> compiled = new ArrayList<>(List.of(javaCommand(), "-cp",
+                    System.getProperty("java.class.path"), "UniformCodegen"));
+            compiled.addAll(List.of(command).subList(2, command.length));
+            return compiled.toArray(String[]::new);
+        }
+        return command;
+    }
+
+    private static void expectOutput(Path workdir, String expected, String... command) throws Exception {
+        Process process = new ProcessBuilder(compiledCommand(command)).directory(workdir.toFile())
+                .redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        int exit = process.waitFor();
+        if (exit != 0 || !output.contains(expected)) {
+            throw new AssertionError("Expected codegen output '" + expected + "', got exit=" + exit + ": " + output);
+        }
+    }
+
     private static void runExpectFailure(Path workdir, String expectedError, String... command) throws Exception {
-        Process process = new ProcessBuilder(command).directory(workdir.toFile())
+        Process process = new ProcessBuilder(compiledCommand(command)).directory(workdir.toFile())
                 .redirectErrorStream(true).start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         int exit = process.waitFor();
@@ -311,7 +471,7 @@ public final class CodegenSmoke {
     }
 
     private static void run(Path workdir, String... command) throws Exception {
-        Process process = new ProcessBuilder(command).directory(workdir.toFile())
+        Process process = new ProcessBuilder(compiledCommand(command)).directory(workdir.toFile())
                 .inheritIO().start();
         int exit = process.waitFor();
         if (exit != 0) throw new IllegalStateException("Command exited " + exit + ": " + String.join(" ", command));

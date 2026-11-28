@@ -7,9 +7,9 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import combatant.client.render.engine.renderer.Renderer2D;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -21,15 +21,15 @@ import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
  * recorded them.
  */
 public final class HudDeferredGuiElement implements GuiElementRenderState {
-    private final Renderer2D.Deferred2DLayer layer;
+    private final UiLayer layer;
     private final ScreenRectangle bounds;
 
-    public HudDeferredGuiElement(Renderer2D.Deferred2DLayer layer, ScreenRectangle bounds) {
+    public HudDeferredGuiElement(UiLayer layer, ScreenRectangle bounds) {
         this.layer = layer;
         this.bounds = bounds;
     }
 
-    public Renderer2D.Deferred2DLayer layer() {
+    public UiLayer layer() {
         return layer;
     }
 

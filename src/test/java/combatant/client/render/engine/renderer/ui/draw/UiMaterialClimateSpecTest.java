@@ -6,6 +6,7 @@
  */
 package combatant.client.render.engine.renderer.ui.draw;
 
+import combatant.client.render.engine.ui.material.UiMaterialClimateSpec;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

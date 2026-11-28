@@ -7,13 +7,13 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiPathMeshComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
-
 import java.util.Locale;
 import java.util.Map;
 
@@ -23,12 +23,12 @@ final class UiConnectorRenderer {
     private final double[] points = new double[512];
 
     void render(UiNode node, UiBounds logicalBounds, UiRenderContext context) {
-        if (node == null || logicalBounds == null || context == null || context.renderer() == null) return;
+        if (node == null || logicalBounds == null || context == null || context.commands() == null) return;
 
         UiBounds bounds = context.renderBounds(logicalBounds);
         UiProps props = node.props();
         UiStyle style = node.style();
-        Renderer2D renderer = context.renderer();
+        UiDrawContext renderer = context.commands();
         float alpha = context.alpha();
         if (alpha <= 0.001f) return;
 
@@ -68,7 +68,7 @@ final class UiConnectorRenderer {
             );
             case "cable" -> {
                 if (gradient) {
-                    renderer.cableGradient(
+                    renderer.submit(UiPathMeshComponent.cableGradient(
                             x1, y1, x2, y2,
                             thickness,
                             props.get("outerStartColor") != null
@@ -83,9 +83,9 @@ final class UiConnectorRenderer {
                             props.get("innerEndColor") != null
                                     ? UiRenderColors.resolve(props.get("innerEndColor"), 0, alpha)
                                     : end
-                    );
+                    ));
                 } else {
-                    renderer.cable(
+                    renderer.submit(UiPathMeshComponent.cable(
                             x1, y1, x2, y2,
                             thickness,
                             props.get("outer") != null
@@ -94,7 +94,7 @@ final class UiConnectorRenderer {
                             props.get("inner") != null
                                     ? UiRenderColors.resolve(props.get("inner"), 0, alpha)
                                     : stroke
-                    );
+                    ));
                 }
             }
             case "bezier", "bezier-connector", "bezier_connector" -> {
@@ -103,33 +103,33 @@ final class UiConnectorRenderer {
                 double cx2 = bounds.x() + context.renderLength(props.number("cx2", props.number("x2", logicalBounds.width()) - logicalBounds.width() * 0.33f));
                 double cy2 = bounds.y() + context.renderLength(props.number("cy2", props.number("y2", logicalBounds.height() * 0.5f)));
                 if (gradient) {
-                    renderer.bezierConnectorGradient(x1, y1, cx1, cy1, cx2, cy2, x2, y2, thickness, start, end);
+                    renderer.submit(UiPathMeshComponent.bezierConnectorGradient(x1, y1, cx1, cy1, cx2, cy2, x2, y2, thickness, start, end));
                 } else {
-                    renderer.bezierConnector(x1, y1, cx1, cy1, cx2, cy2, x2, y2, thickness, stroke);
+                    renderer.submit(UiPathMeshComponent.bezierConnector(x1, y1, cx1, cy1, cx2, cy2, x2, y2, thickness, stroke));
                 }
             }
             case "orthogonal", "orthogonal-connector", "orthogonal_connector" -> {
                 double midX = bounds.x() + context.renderLength(props.number("midX", logicalBounds.width() * 0.5f));
                 if (gradient) {
-                    renderer.orthogonalConnectorGradient(x1, y1, x2, y2, midX, thickness, start, end);
+                    renderer.submit(UiPathMeshComponent.orthogonalConnectorGradient(x1, y1, x2, y2, midX, thickness, start, end));
                 } else {
-                    renderer.orthogonalConnector(x1, y1, x2, y2, midX, thickness, stroke);
+                    renderer.submit(UiPathMeshComponent.orthogonalConnector(x1, y1, x2, y2, midX, thickness, stroke));
                 }
             }
             case "node-edge", "node_edge", "edge" -> {
                 if (gradient) {
-                    renderer.nodeGraphEdgeGradient(x1, y1, x2, y2, thickness, start, end);
+                    renderer.submit(UiPathMeshComponent.nodeGraphEdgeGradient(x1, y1, x2, y2, thickness, start, end));
                 } else {
-                    renderer.nodeGraphEdge(x1, y1, x2, y2, thickness, stroke);
+                    renderer.submit(UiPathMeshComponent.nodeGraphEdge(x1, y1, x2, y2, thickness, stroke));
                 }
             }
             case "spline" -> {
                 int count = readPoints(props.get("points"), bounds.x(), bounds.y(), context.transform().scale());
                 if (count >= 2) {
                     if (gradient) {
-                        renderer.splineGradient(points, count, thickness, props.bool("closed", false), start, end);
+                        renderer.submit(UiPathMeshComponent.splineGradient(points, count, thickness, props.bool("closed", false), start, end));
                     } else {
-                        renderer.spline(points, count, thickness, props.bool("closed", false), stroke);
+                        renderer.submit(UiPathMeshComponent.spline(points, count, thickness, props.bool("closed", false), stroke));
                     }
                 }
             }
@@ -149,17 +149,17 @@ final class UiConnectorRenderer {
                     int bottomEnd = props.get("fillBottomEndColor") != null
                             ? UiRenderColors.resolve(props.get("fillBottomEndColor"), 0, alpha)
                             : (fillEnd & 0x00FFFFFF);
-                    renderer.splineAreaGradient(points, count, baseline, fillStart, fillEnd, bottomStart, bottomEnd);
+                    renderer.submit(UiPathMeshComponent.splineAreaGradient(points, count, baseline, fillStart, fillEnd, bottomStart, bottomEnd));
                 }
             }
             default -> {
-                if (gradient) renderer.connectorGradient(x1, y1, x2, y2, thickness, start, end);
-                else renderer.connector(x1, y1, x2, y2, thickness, stroke);
+                if (gradient) renderer.submit(UiPathMeshComponent.connectorGradient(x1, y1, x2, y2, thickness, start, end));
+                else renderer.submit(UiPathMeshComponent.connector(x1, y1, x2, y2, thickness, stroke));
             }
         }
     }
 
-    private static void renderRoundedConnector(Renderer2D renderer,
+    private static void renderRoundedConnector(UiDrawContext renderer,
                                                UiBounds logicalBounds,
                                                UiBounds bounds,
                                                UiProps props,
@@ -184,34 +184,34 @@ final class UiConnectorRenderer {
         switch (mode) {
             case NODE_EDGE -> {
                 if (gradient)
-                    renderer.roundedRectNodeGraphEdgeGradient(sx, sy, sw, sh, sr, tx, ty, tw, th, tr, thickness, start, end);
-                else renderer.roundedRectNodeGraphEdge(sx, sy, sw, sh, sr, tx, ty, tw, th, tr, thickness, stroke);
+                    renderer.submit(UiPathMeshComponent.roundedRectNodeGraphEdgeGradient(sx, sy, sw, sh, sr, tx, ty, tw, th, tr, thickness, start, end));
+                else renderer.submit(UiPathMeshComponent.roundedRectNodeGraphEdge(sx, sy, sw, sh, sr, tx, ty, tw, th, tr, thickness, stroke));
             }
             case ORTHOGONAL -> {
                 double midX = bounds.x() + context.renderLength(props.number("midX", logicalBounds.width() * 0.5f));
                 if (gradient) {
-                    renderer.roundedRectOrthogonalConnectorGradient(
+                    renderer.submit(UiPathMeshComponent.roundedRectOrthogonalConnectorGradient(
                             sx, sy, sw, sh, sr,
                             tx, ty, tw, th, tr,
                             midX,
                             thickness,
                             start,
                             end
-                    );
+                    ));
                 } else {
-                    renderer.roundedRectOrthogonalConnector(
+                    renderer.submit(UiPathMeshComponent.roundedRectOrthogonalConnector(
                             sx, sy, sw, sh, sr,
                             tx, ty, tw, th, tr,
                             midX,
                             thickness,
                             stroke
-                    );
+                    ));
                 }
             }
             default -> {
                 if (gradient)
-                    renderer.roundedRectConnectorGradient(sx, sy, sw, sh, sr, tx, ty, tw, th, tr, thickness, start, end);
-                else renderer.roundedRectConnector(sx, sy, sw, sh, sr, tx, ty, tw, th, tr, thickness, stroke);
+                    renderer.submit(UiPathMeshComponent.roundedRectConnectorGradient(sx, sy, sw, sh, sr, tx, ty, tw, th, tr, thickness, start, end));
+                else renderer.submit(UiPathMeshComponent.roundedRectConnector(sx, sy, sw, sh, sr, tx, ty, tw, th, tr, thickness, stroke));
             }
         }
     }

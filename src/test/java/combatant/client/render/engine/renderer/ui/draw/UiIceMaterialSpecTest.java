@@ -6,6 +6,10 @@
  */
 package combatant.client.render.engine.renderer.ui.draw;
 
+import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
+import combatant.client.render.engine.ui.material.UiMaterialSpec;
+import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;

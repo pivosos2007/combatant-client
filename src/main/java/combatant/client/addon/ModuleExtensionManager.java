@@ -11,17 +11,16 @@ import combatant.client.api.v0.module.CombatantModuleExtension;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
 import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.renderer.Renderer2D;
 import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.logging.DebugLog;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public enum ModuleExtensionManager {
     ;
@@ -88,7 +87,7 @@ public enum ModuleExtensionManager {
     }
 
     public static boolean beforeHudRender(Module module,
-                                          Renderer2D renderer,
+                                          UiDrawContext renderer,
                                           TextRenderer textRenderer,
                                           GuiGraphicsExtractor ctx,
                                           float tickDelta) {
@@ -96,7 +95,7 @@ public enum ModuleExtensionManager {
     }
 
     public static void afterHudRender(Module module,
-                                      Renderer2D renderer,
+                                      UiDrawContext renderer,
                                       TextRenderer textRenderer,
                                       GuiGraphicsExtractor ctx,
                                       float tickDelta) {

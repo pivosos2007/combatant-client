@@ -12,11 +12,10 @@ import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.text.backend.TextBackendRouter;
 import combatant.client.render.engine.text.backend.TextDrawCommand;
-
 import java.util.ArrayList;
 import java.util.List;
 
-/** Buffers text commands for the current frame independently of Renderer2D. */
+/** Buffers text commands for the current frame independently of UI. */
 public final class TextCommandBuffer {
     private final List<TextDrawCommand> commands = new ArrayList<>();
     private final TextCommandStats stats;

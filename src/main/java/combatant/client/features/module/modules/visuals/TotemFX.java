@@ -7,38 +7,36 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.events.impl.TotemActivationEvent;
-
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.AttackEntityEvent;
+import combatant.client.events.impl.TotemActivationEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.effects.CurrentTransientEffectBackend;
 import combatant.client.render.effects.EffectBudget;
 import combatant.client.render.effects.kernels.TransientAttackKernels;
 import combatant.client.render.effects.mask.WorldPostProcessMasks;
 import combatant.client.render.effects.surface.CurrentSurfaceWaveRenderer;
-import net.minecraft.client.Minecraft;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.util.Mth;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
-
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.uniform.MeshBuilder;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(id = "totemfx", displayName = "TotemFX", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.totemfx.description")

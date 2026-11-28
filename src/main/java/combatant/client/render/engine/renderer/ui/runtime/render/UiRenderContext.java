@@ -7,15 +7,15 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.text.TextRenderer;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Rendering context passed through the retained UI tree, including logical-to-render transforms.
  */
-public record UiRenderContext(Renderer2D renderer,
+public record UiRenderContext(UiDrawContext commands,
                               TextRenderer textRenderer,
                               GuiGraphicsExtractor drawContext,
                               float tickDelta,
@@ -28,49 +28,49 @@ public record UiRenderContext(Renderer2D renderer,
         transform = transform != null ? transform : UiRenderTransform.IDENTITY;
     }
 
-    public UiRenderContext(Renderer2D renderer,
+    public UiRenderContext(UiDrawContext commands,
                            TextRenderer textRenderer,
                            GuiGraphicsExtractor drawContext,
                            float tickDelta) {
-        this(renderer, textRenderer, drawContext, tickDelta, UiProjectionMode.CURRENT, 1.0f, UiRenderTransform.IDENTITY, null);
+        this(commands, textRenderer, drawContext, tickDelta, UiProjectionMode.CURRENT, 1.0f, UiRenderTransform.IDENTITY, null);
     }
 
-    public UiRenderContext(Renderer2D renderer,
+    public UiRenderContext(UiDrawContext commands,
                            TextRenderer textRenderer,
                            GuiGraphicsExtractor drawContext,
                            float tickDelta,
                            UiProjectionMode projectionMode) {
-        this(renderer, textRenderer, drawContext, tickDelta, projectionMode, 1.0f, UiRenderTransform.IDENTITY, null);
+        this(commands, textRenderer, drawContext, tickDelta, projectionMode, 1.0f, UiRenderTransform.IDENTITY, null);
     }
 
-    public UiRenderContext(Renderer2D renderer,
+    public UiRenderContext(UiDrawContext commands,
                            TextRenderer textRenderer,
                            GuiGraphicsExtractor drawContext,
                            float tickDelta,
                            UiProjectionMode projectionMode,
                            float alpha) {
-        this(renderer, textRenderer, drawContext, tickDelta, projectionMode, alpha, UiRenderTransform.IDENTITY, null);
+        this(commands, textRenderer, drawContext, tickDelta, projectionMode, alpha, UiRenderTransform.IDENTITY, null);
     }
 
-    public UiRenderContext(Renderer2D renderer,
+    public UiRenderContext(UiDrawContext commands,
                            TextRenderer textRenderer,
                            GuiGraphicsExtractor drawContext,
                            float tickDelta,
                            UiProjectionMode projectionMode,
                            float alpha,
                            UiRenderTransform transform) {
-        this(renderer, textRenderer, drawContext, tickDelta, projectionMode, alpha, transform, null);
+        this(commands, textRenderer, drawContext, tickDelta, projectionMode, alpha, transform, null);
     }
 
     public UiRenderContext withTransform(UiRenderTransform nextTransform) {
         UiRenderTransform resolved = nextTransform != null ? nextTransform : UiRenderTransform.IDENTITY;
         if (resolved.equals(transform)) return this;
-        return new UiRenderContext(renderer, textRenderer, drawContext, tickDelta, projectionMode, alpha, resolved, vectorSpace);
+        return new UiRenderContext(commands, textRenderer, drawContext, tickDelta, projectionMode, alpha, resolved, vectorSpace);
     }
 
     public UiRenderContext withVectorSpace(UiVectorSpace nextVectorSpace) {
         if (nextVectorSpace == vectorSpace) return this;
-        return new UiRenderContext(renderer, textRenderer, drawContext, tickDelta, projectionMode, alpha, transform, nextVectorSpace);
+        return new UiRenderContext(commands, textRenderer, drawContext, tickDelta, projectionMode, alpha, transform, nextVectorSpace);
     }
 
     public UiRenderContext at(float x, float y, float scale) {
@@ -104,6 +104,6 @@ public record UiRenderContext(Renderer2D renderer,
     public UiRenderContext multiplyAlpha(float multiplier) {
         float resolved = Math.max(0.0f, Math.min(1.0f, multiplier));
         if (resolved >= 0.9999f) return this;
-        return new UiRenderContext(renderer, textRenderer, drawContext, tickDelta, projectionMode, alpha * resolved, transform, vectorSpace);
+        return new UiRenderContext(commands, textRenderer, drawContext, tickDelta, projectionMode, alpha * resolved, transform, vectorSpace);
     }
 }

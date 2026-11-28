@@ -15,38 +15,37 @@ import combatant.client.config.values.RGBAColorValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.uniform.MeshBuilder;
-import combatant.client.util.schematic.SchematicDiff;
-import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.modules.player.schematic.ChestIndex;
 import combatant.client.features.module.modules.player.schematic.SchematicBuilder;
 import combatant.client.features.module.modules.player.schematic.SupplyPoint;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.util.schematic.SchematicDiff;
 import combatant.client.util.schematic.SchematicMaterials;
 import combatant.client.util.schematic.SchematicState;
 import combatant.client.util.schematic.SchematicState.LayerMode;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
-import net.minecraft.client.multiplayer.ClientLevel;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.Vec3;
-
-import java.util.Arrays;
-import java.util.HashSet;
-import java.util.Set;
 
 @ModuleInfo(
         id = "schematicprojection",
@@ -415,7 +414,6 @@ public final class SchematicProjection extends Module {
         }
     }
 
-
     /**
      * Boxes ({@link #SUPPLY_STRIDE} doubles each: min xyz, max xyz, kind) of the marked supply container and every
      * container the builder has indexed within the render distance. Tick thread only; frames read the snapshot.
@@ -497,7 +495,6 @@ public final class SchematicProjection extends Module {
             boxEdges(core, glow, x1 - grow, y1 - grow, z1 - grow, x2 + grow, y2 + grow, z2 + grow, 0, rgb, coreA, glowA);
         }
     }
-
 
     private void drawBoxes(MeshBuilder tris, MeshBuilder core, MeshBuilder glow, Vec3 cam, float time) {
         float fillOpacity = opacity.get() / 100.0f;
@@ -660,7 +657,6 @@ public final class SchematicProjection extends Module {
         if ((mask & 32) == 0) quad(tris, x2, y1, z1, x2, y2, z1, x2, y2, z2, x2, y1, z2, rgb, FACE_SHADE[5], a);
     }
 
-
     private void drawEdges(MeshBuilder core, MeshBuilder glow, SchematicGhostModel m, int x, int y, int z,
                            int mask, int rgb, float alpha, double dist) {
         int coreA = clampAlpha(alpha);
@@ -708,7 +704,6 @@ public final class SchematicProjection extends Module {
         if (glowA > 0) line(glow, x1, y1, z1, x2, y2, z2, rgb, glowA);
         line(core, x1, y1, z1, x2, y2, z2, rgb, coreA);
     }
-
 
     private void drawLayerPlane(MeshBuilder tris, MeshBuilder lines, Vec3 cam) {
         int color = planeColor.getArgb();
@@ -810,7 +805,6 @@ public final class SchematicProjection extends Module {
             }
         }
     }
-
 
     private static void flatPlane(MeshBuilder tris, double x1, double y, double z1, double x2, double z2, int rgb,
                                   float alpha) {

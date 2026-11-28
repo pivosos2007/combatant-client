@@ -7,38 +7,36 @@
 
 package combatant.client.render.engine.text;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.render.engine.text.backend.*;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
-import combatant.client.render.engine.pipeline.UiRenderPipelines;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
-import combatant.client.render.engine.renderer.ui.draw.UiRect;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.resource.GlyphAtlasManager;
+import combatant.client.render.engine.text.backend.*;
+import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
 import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.render.engine.uniform.impl.UiGlassFrameUniforms;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 
 /**
  * Stage 10 text owner: command buffer, backend router and RHI mesh submission for glyph text.
@@ -126,14 +124,14 @@ public enum TextRenderSystem {
         UiRect bounds = UiRect.of(boundsX, boundsY, boundsWidth, boundsHeight);
         TextPlacementMode uiPlacement = placement != null ? placement : TextPlacementMode.UI;
         if (uiPlacement == TextPlacementMode.UI || uiPlacement == TextPlacementMode.SCREEN_SPACE) {
-            if (Renderer2D.enqueueLiquidGlassTextMesh(
+            if (UiRenderDispatcher.enqueueLiquidGlassTextMesh(
                     label, font, mesh, pipeline, uiPlacement, bounds, null, backdrop)) {
                 return;
             }
             boolean auto = UiRenderDispatcher.beginAutoBatch();
             if (auto) {
                 try {
-                    if (Renderer2D.enqueueLiquidGlassTextMesh(
+                    if (UiRenderDispatcher.enqueueLiquidGlassTextMesh(
                             label, font, mesh, pipeline, uiPlacement, bounds, null, backdrop)) {
                         return;
                     }
@@ -144,8 +142,8 @@ public enum TextRenderSystem {
         }
 
         submitGlyphMeshImmediate(label, font, mesh,
-                font instanceof GlyphMaskFont ? UiRenderPipelines.UI_TEXT_MASK_FAST
-                        : (font.isMsdf() ? UiRenderPipelines.UI_TEXT_MSDF_FAST : UiRenderPipelines.UI_TEXT_FAST),
+                font instanceof GlyphMaskFont ? UiTextPipelines.UI_TEXT_MASK_FAST
+                        : (font.isMsdf() ? UiTextPipelines.UI_TEXT_MSDF_FAST : UiTextPipelines.UI_TEXT_FAST),
                 uiPlacement);
     }
 
@@ -167,20 +165,20 @@ public enum TextRenderSystem {
         UiBackdropRequest request = backdrop != null
                 ? backdrop.withCaptureBounds(bounds)
                 : UiBackdropRequest.currentTargetGlass(
-                bounds, UiBlurQuality.LIQUID_GLASS, Renderer2D.LIQUID_GLASS_KAWASE_OFFSET_PX);
+                bounds, UiBlurQuality.LIQUID_GLASS, UiBlurQuality.GLASS_OFFSET_PX);
         UiBackdropBlendSpec material = blend != null ? blend : UiBackdropBlendSpec.NORMAL;
         TextPlacementMode uiPlacement = placement != null ? placement : TextPlacementMode.UI;
-        RenderPipeline pipeline = UiRenderPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST;
+        RenderPipeline pipeline = UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST;
 
         if (uiPlacement == TextPlacementMode.UI || uiPlacement == TextPlacementMode.SCREEN_SPACE) {
-            if (Renderer2D.enqueueLiquidGlassTextMesh(
+            if (UiRenderDispatcher.enqueueLiquidGlassTextMesh(
                     label, font, mesh, pipeline, uiPlacement, bounds, material, request)) {
                 return;
             }
             boolean auto = UiRenderDispatcher.beginAutoBatch();
             if (auto) {
                 try {
-                    if (Renderer2D.enqueueLiquidGlassTextMesh(
+                    if (UiRenderDispatcher.enqueueLiquidGlassTextMesh(
                             label, font, mesh, pipeline, uiPlacement, bounds, material, request)) {
                         return;
                     }
@@ -191,8 +189,8 @@ public enum TextRenderSystem {
         }
 
         submitGlyphMeshImmediate(label, font, mesh,
-                font instanceof GlyphMaskFont ? UiRenderPipelines.UI_TEXT_MASK_FAST
-                        : (font.isMsdf() ? UiRenderPipelines.UI_TEXT_MSDF_FAST : UiRenderPipelines.UI_TEXT_FAST),
+                font instanceof GlyphMaskFont ? UiTextPipelines.UI_TEXT_MASK_FAST
+                        : (font.isMsdf() ? UiTextPipelines.UI_TEXT_MSDF_FAST : UiTextPipelines.UI_TEXT_FAST),
                 uiPlacement);
     }
 
@@ -205,21 +203,21 @@ public enum TextRenderSystem {
         if (mesh.isBuilding()) mesh.end();
         if (mesh.getIndicesCount() <= 0) return;
 
-        // When UI rendering is inside a Renderer2D batch, text becomes an ordered batch entry.
+        // When UI rendering is inside a UI renderer batch, text becomes an ordered batch entry.
         // It may merge only with adjacent compatible text runs; it must never be moved across shapes,
         // items, scissor/marquee boundaries or world/placement-specific text.
         if (placement == null || placement == TextPlacementMode.UI || placement == TextPlacementMode.SCREEN_SPACE) {
             TextPlacementMode uiPlacement = placement != null ? placement : TextPlacementMode.UI;
-            boolean enqueued = Renderer2D.enqueueTextMesh(label, font, mesh, pipeline, uiPlacement);
+            boolean enqueued = UiRenderDispatcher.enqueueTextMesh(label, font, mesh, pipeline, uiPlacement);
             if (enqueued) return;
 
             // UI text must not bypass the UI compiler/executor just because no caller-owned
-            // Renderer2D batch is active. Create the same short-lived ordered batch used by
+            // UI renderer batch is active. Create the same short-lived ordered batch used by
             // ordinary auto-batched primitives; deferred recording is handled by that batcher too.
             boolean auto = UiRenderDispatcher.beginAutoBatch();
             if (auto) {
                 try {
-                    if (Renderer2D.enqueueTextMesh(label, font, mesh, pipeline, uiPlacement)) {
+                    if (UiRenderDispatcher.enqueueTextMesh(label, font, mesh, pipeline, uiPlacement)) {
                         return;
                     }
                 } finally {
@@ -302,8 +300,8 @@ public enum TextRenderSystem {
                 command.uniform("UIClip", UiClipUniforms.write(clip));
             }
 
-            if (font.isMsdf() && pipeline != UiRenderPipelines.UI_TEXT_OUTLINE_FAST
-                    && pipeline != UiRenderPipelines.UI_TEXT_OUTLINE_FAST_ANALYTIC_CLIP) {
+            if (font.isMsdf() && pipeline != UiTextPipelines.UI_TEXT_OUTLINE_FAST
+                    && pipeline != UiTextPipelines.UI_TEXT_OUTLINE_FAST_ANALYTIC_CLIP) {
                 MsdfTextUniforms.update(font.getPxRange(), font.getAtlasWidth(), font.getAtlasHeight());
                 command.uniform("MsdfText", MsdfTextUniforms.get());
             }
@@ -362,7 +360,7 @@ public enum TextRenderSystem {
                     .sampler("u_BlurTexture", blurView, blurSampler)
                     .uniform("UIBatch", UIBatchUniforms.get())
                     .uniform("MsdfText", MsdfTextUniforms.get());
-            if (pipeline == UiRenderPipelines.UI_TEXT_MSDF_GLASS_FAST) {
+            if (pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_FAST) {
                 command.uniform(UiGlassFrameUniforms.BLOCK_NAME,
                         UiGlassFrameUniforms.update(mc, framebufferWidth, framebufferHeight));
             } else {
@@ -413,7 +411,7 @@ public enum TextRenderSystem {
 
             RhiDrawCommand.Builder command = RhiDrawCommand.builder(
                             label != null ? label : "Combatant Backdrop Blend Text")
-                    .pipeline(UiRenderPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST)
+                    .pipeline(UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST)
                     .colorAttachment(UiMsaaClipLayer.currentColorAttachment(
                             mc.gameRenderer.mainRenderTarget().getColorTextureView()))
                     .mesh(handle)
@@ -451,7 +449,7 @@ public enum TextRenderSystem {
     }
 
     public static RenderPipeline uiPipelineFor(GlyphFont font) {
-        if (font instanceof GlyphMaskFont) return UiRenderPipelines.UI_TEXT_MASK;
-        return font != null && font.isMsdf() ? UiRenderPipelines.UI_TEXT_MSDF : UiRenderPipelines.UI_TEXT;
+        if (font instanceof GlyphMaskFont) return UiTextPipelines.UI_TEXT_MASK;
+        return font != null && font.isMsdf() ? UiTextPipelines.UI_TEXT_MSDF : UiTextPipelines.UI_TEXT;
     }
 }

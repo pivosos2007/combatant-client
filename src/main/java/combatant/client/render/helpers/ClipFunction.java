@@ -8,15 +8,29 @@
 package combatant.client.render.helpers;
 
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.profiler.UiPipelineTelemetry;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
-import combatant.client.render.engine.renderer.ui.draw.*;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiClipStack;
 import combatant.client.render.engine.renderer.ui.clip.UiClipStrategy;
 import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
-import combatant.client.render.engine.profiler.UiPipelineTelemetry;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
+import combatant.client.render.engine.renderer.ui.primitive.UiOutlineRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiPathMeshComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.rhi.clip.ShapeClipBackend;
+import combatant.client.render.engine.ui.geometry.UiChamferRadii;
+import combatant.client.render.engine.ui.geometry.UiCornerKind;
+import combatant.client.render.engine.ui.geometry.UiCornerRadii;
+import combatant.client.render.engine.ui.geometry.UiCornerSpec;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.geometry.impl.UiCircle;
+import combatant.client.render.engine.ui.geometry.impl.UiPolyline;
 import combatant.client.util.logging.DebugLog;
 
 /** Renderer-owned shape clipping stack, independent from {@link ScissorFunction}. */
@@ -110,7 +124,7 @@ public enum ClipFunction {
             return false;
         }
 
-        Renderer2D.flushBatch(Renderer2D.FlushReason.SCISSOR);
+        UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
         // A clipped liquid-glass consumer must refresh the shared blur before this
         // shape installs its clip state. The refresh remains on the normal
         // shared Kawase chain and therefore never needs a clip-state bypass.
@@ -138,10 +152,10 @@ public enum ClipFunction {
         boolean clear = parent == 0;
         boolean rebuildFromAnalyticParent = parentSnapshot.usesAnalyticPipeline();
         boolean beginsLocalMsaaLayer = !parentSnapshot.usesMsaaStencil();
-        String attachmentReason = "ClipFunction.push kind=" + shape.kind() + " bounds=" + bounds;
+        String attachmentReason = "ClipFunction.push kind=" + shape.getClass().getSimpleName() + " bounds=" + bounds;
 
-        if (Renderer2D.isDeferredExtractRecording()) {
-            Renderer2D.deferRenderThreadAction(() -> {
+        if (UiDeferredScheduler.shouldDefer()) {
+            UiDeferredScheduler.deferAction(() -> {
                 if (beginsLocalMsaaLayer) {
                     UiMsaaClipLayer.begin(snapshot);
                 }
@@ -193,7 +207,7 @@ public enum ClipFunction {
     public static void pop() {
         if (STACK.depth() == 0) return;
         // Flush while the closing scope is still current so deferred submit metadata captures it.
-        Renderer2D.flushBatch(Renderer2D.FlushReason.SCISSOR);
+        UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
         UiClipStack.Layer layer = STACK.pop();
         if (layer == null) return;
         UiClipSnapshot previous = STACK.current();
@@ -203,8 +217,8 @@ public enum ClipFunction {
         int previousReference = previous.stencilReference();
         boolean returnsToAnalytic = previous.usesAnalyticPipeline();
         boolean endsLocalMsaaLayer = !previous.usesMsaaStencil();
-        if (Renderer2D.isDeferredExtractRecording()) {
-            Renderer2D.deferRenderThreadAction(() -> {
+        if (UiDeferredScheduler.shouldDefer()) {
+            UiDeferredScheduler.deferAction(() -> {
                 ShapeClipBackend renderClip = clipBackend();
                 if (returnsToAnalytic || previousReference == 0) {
                     renderClip.disable();
@@ -214,7 +228,7 @@ public enum ClipFunction {
                     return;
                 }
                 renderStencilDebugProbe(layer.shape(), layer.reference(), true);
-                Renderer2D.flushBatch(Renderer2D.FlushReason.SCISSOR);
+                UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
                 renderClip.beginRestore(layer.reference(), layer.parentReference());
                 UiPipelineTelemetry.recordStencilRestorePass();
                 renderMaskShape(layer.shape());
@@ -236,7 +250,7 @@ public enum ClipFunction {
             return;
         }
         renderStencilDebugProbe(layer.shape(), layer.reference(), true);
-        Renderer2D.flushBatch(Renderer2D.FlushReason.SCISSOR);
+        UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
         clip.beginRestore(layer.reference(), layer.parentReference());
         UiPipelineTelemetry.recordStencilRestorePass();
         renderMaskShape(layer.shape());
@@ -270,10 +284,10 @@ public enum ClipFunction {
         UiRect bounds = shape.bounds();
         DebugLog.warnOnChange(
                 "clipfunction.shape.unsupported",
-                reason + "|" + shape.kind() + "|" + bounds + "|" + STACK.depth() + "|" + backend,
+                reason + "|" + shape.getClass().getSimpleName() + "|" + bounds + "|" + STACK.depth() + "|" + backend,
                 "ClipFunction: shape push rejected: %s. kind=%s bounds=%s depth=%d backend=%s",
                 reason,
-                shape.kind(),
+                shape.getClass().getSimpleName(),
                 bounds,
                 STACK.depth(),
                 backend
@@ -290,7 +304,7 @@ public enum ClipFunction {
         if (warnedAnalyticRequired) return;
         warnedAnalyticRequired = true;
         DebugLog.warn("ClipFunction: ANALYTIC_REQUIRED clip rejected instead of falling back. kind=%s bounds=%s depth=%d",
-                shape != null ? shape.kind() : null,
+                shape != null ? shape.getClass().getSimpleName() : null,
                 shape != null ? shape.bounds() : null,
                 STACK.depth());
     }
@@ -304,7 +318,6 @@ public enum ClipFunction {
         }
     }
 
-
     private static void renderStencilDebugProbe(UiShape shape, int reference, boolean overlay) {
         if (!DebugLog.isStencilDebugEnabled() || !STENCIL_DEBUG_OVERLAY) return;
         UiRect b = shape.bounds();
@@ -312,21 +325,21 @@ public enum ClipFunction {
 
         int fill = overlay ? 0x5AFF2A2A : 0x2600FF7A;
         int border = overlay ? 0xFFFFE600 : 0xC000FF7A;
-        boolean auto = !Renderer2D.isBatching();
-        if (auto) Renderer2D.COLOR.begin();
-        Renderer2D.COLOR.quad(b.x(), b.y(), b.width(), b.height(), fill);
-        Renderer2D.COLOR.boxLines(b.x(), b.y(), b.width(), b.height(), border);
+        boolean auto = !CombatantRenderSystem.ui().batcher().isActive();
+        if (auto) CombatantRenderSystem.ui().drawContext().beginLayer();
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(b.x(), b.y(), b.width(), b.height(), fill));
+        CombatantRenderSystem.ui().drawContext().submit(UiOutlineRectComponent.of(b.x(), b.y(), b.width(), b.height(), border));
         if (auto) {
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
         } else {
-            Renderer2D.flushBatch(Renderer2D.FlushReason.SCISSOR);
+            UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
         }
         DebugLog.stencilOnChange(
                 "clipfunction.debug.probe",
-                (overlay ? "overlay|" : "push|") + shape.kind() + "|" + reference + "|" + b,
+                (overlay ? "overlay|" : "push|") + shape.getClass().getSimpleName() + "|" + reference + "|" + b,
                 "ClipFunction debug probe rendered through stencil ref=%d kind=%s overlay=%s bounds=%s",
                 reference,
-                shape.kind(),
+                shape.getClass().getSimpleName(),
                 overlay,
                 b
         );
@@ -342,13 +355,13 @@ public enum ClipFunction {
 
     private static void renderMaskShape(UiShape shape) {
         UiPipelineTelemetry.recordStencilMaskPass(1);
-        boolean auto = !Renderer2D.isBatching();
-        if (auto) Renderer2D.COLOR.begin();
-        emitMaskShape(Renderer2D.COLOR, shape);
+        boolean auto = !CombatantRenderSystem.ui().batcher().isActive();
+        if (auto) CombatantRenderSystem.ui().drawContext().beginLayer();
+        emitMaskShape(CombatantRenderSystem.ui().drawContext(), shape);
         if (auto) {
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
         } else {
-            Renderer2D.flushBatch(Renderer2D.FlushReason.SCISSOR);
+            UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
         }
     }
 
@@ -368,60 +381,43 @@ public enum ClipFunction {
         UiPipelineTelemetry.recordStencilTestTransition();
     }
 
-    private static void emitMaskShape(Renderer2D renderer, UiShape shape) {
-        UiRect b = shape.bounds();
-        switch (shape.kind()) {
-            case RECT -> emitRectMask(renderer, shape, b);
-            case CIRCLE -> emitCircleMask(renderer, b, shape.radius());
-            case POLYGON -> emitPolygonMask(renderer, shape);
-            case FLEXIBLE_BOX -> emitBoxMask(renderer, shape.box(), b);
-            default -> renderer.quad(b.x(), b.y(), b.width(), b.height(), MASK_COLOR);
-        }
+    private static void emitMaskShape(UiDrawContext renderer, UiShape shape) {
+        UiRect bounds = shape.bounds();
+        if (shape instanceof UiBoxShape box) emitBoxMask(renderer, box, bounds);
+        else if (shape instanceof UiCircle circle) emitCircleMask(renderer, bounds, (float) circle.radius());
+        else if (shape instanceof UiPolyline polygon) emitPolygonMask(renderer, polygon);
+        else CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(bounds.x(), bounds.y(), bounds.width(), bounds.height(), MASK_COLOR));
     }
 
-    private static void emitRectMask(Renderer2D renderer, UiShape shape, UiRect b) {
-        if (shape.cornerMode() == UiCornerMode.ROUNDED) {
-            int count = buildRoundedRectPolygon(b, shape.roundedRadii());
-            renderer.polygon(POINTS, count, MASK_COLOR);
-            return;
-        }
-        if (shape.cornerMode() == UiCornerMode.CHAMFERED) {
-            int count = buildChamferedRectPolygon(b, shape.chamferRadii());
-            renderer.polygon(POINTS, count, MASK_COLOR);
-            return;
-        }
-        renderer.quad(b.x(), b.y(), b.width(), b.height(), MASK_COLOR);
-    }
-
-    private static void emitCircleMask(Renderer2D renderer, UiRect b, float radius) {
+    private static void emitCircleMask(UiDrawContext renderer, UiRect b, float radius) {
         float cx = b.x() + b.width() * 0.5f;
         float cy = b.y() + b.height() * 0.5f;
         float r = radius > 0.0001f ? radius : Math.min(b.width(), b.height()) * 0.5f;
         int count = buildEllipsePolygon(cx, cy, r, r, 40);
-        renderer.polygon(POINTS, count, MASK_COLOR);
+        renderer.submit(UiPathMeshComponent.polygon(POINTS, count, MASK_COLOR));
     }
 
-    private static void emitPolygonMask(Renderer2D renderer, UiShape shape) {
-        double[] points = shape.points();
-        int count = Math.min(shape.pointCount(), points != null ? points.length / 2 : 0);
+    private static void emitPolygonMask(UiDrawContext renderer, UiPolyline shape) {
+        double[] points = shape.coordinates().copy();
+        int count = shape.coordinates().size();
         if (!shape.closed() || count < 3) {
             UiRect b = shape.bounds();
-            renderer.quad(b.x(), b.y(), b.width(), b.height(), MASK_COLOR);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(b.x(), b.y(), b.width(), b.height(), MASK_COLOR));
             return;
         }
-        renderer.polygon(points, count, MASK_COLOR);
+        renderer.submit(UiPathMeshComponent.polygon(points, count, MASK_COLOR));
     }
 
-    private static void emitBoxMask(Renderer2D renderer, UiBoxShape box, UiRect fallbackBounds) {
+    private static void emitBoxMask(UiDrawContext renderer, UiBoxShape box, UiRect fallbackBounds) {
         if (box == null || !box.hasOnlyStraightEdges()) {
-            renderer.quad(fallbackBounds.x(), fallbackBounds.y(), fallbackBounds.width(), fallbackBounds.height(), MASK_COLOR);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(fallbackBounds.x(), fallbackBounds.y(), fallbackBounds.width(), fallbackBounds.height(), MASK_COLOR));
             return;
         }
         int count = buildBoxPolygon(box);
         if (count >= 3) {
-            renderer.polygon(POINTS, count, MASK_COLOR);
+            renderer.submit(UiPathMeshComponent.polygon(POINTS, count, MASK_COLOR));
         } else {
-            renderer.quad(fallbackBounds.x(), fallbackBounds.y(), fallbackBounds.width(), fallbackBounds.height(), MASK_COLOR);
+            CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(fallbackBounds.x(), fallbackBounds.y(), fallbackBounds.width(), fallbackBounds.height(), MASK_COLOR));
         }
     }
 

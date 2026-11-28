@@ -7,18 +7,17 @@
 package combatant.client.render.engine.hdr;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import net.minecraft.client.renderer.RenderPipelines;
-import org.junit.jupiter.api.Test;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashSet;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.minecraft.client.renderer.RenderPipelines;
+import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.util.shaderc.Shaderc.*;
@@ -37,7 +36,7 @@ final class HdrShaderTest {
 
     @Test
     void compilesSceneVariantsForOpenGlAndVulkan() throws Exception {
-        String functions = resource("assets/combatant/shaders/include/scene_color.glsl");
+        String functions = resource("assets/combatant/shaders/include/shared/scene_color.glsl");
         String oitDefines = RenderPipelines.OIT_ACCUMULATE_SNIPPET.shaderDefines().orElseThrow().asSourceDirectives();
         List<String> shaders = List.of("sky", "stars", "clouds", "entity", "block", "terrain",
                 "particle", "world_border", "rendertype_end_portal", "rendertype_lines", "position",
@@ -66,18 +65,18 @@ final class HdrShaderTest {
                     }
                 }
                 for (String path : List.of("assets/sodium/shaders/blocks/block_layer_opaque.fsh",
-                        "assets/combatant/shaders/core/entity_dither.fsh", "assets/combatant/shaders/sodium/block_layer_opaque.fsh", "assets/combatant/shaders/pos_color.frag")) {
+                        "assets/combatant/shaders/core/entity_dither.fsh", "assets/combatant/shaders/sodium/block_layer_opaque.fsh", "assets/combatant/shaders/common/geometry/pos_color.frag")) {
                     String source = HdrShaderSources.linearize(expand(path, new HashSet<>()), functions);
                     compile(compiler, options, path, source, "#define USE_FOG\n");
                     if (path.contains("combatant/shaders/sodium")) compile(compiler, options, path + " MRT", source,
                             "#define USE_FOG\n#define COMBATANT_DEFERRED_GBUFFER\n");
-                    if (!path.endsWith("pos_color.frag")) compile(compiler, options, path + " OIT", source,
+                    if (!path.endsWith("common/geometry/pos_color.frag")) compile(compiler, options, path + " OIT", source,
                             "#define USE_FOG\n" + oitDefines);
                 }
                 compileItemPermutations(compiler, options, functions);
                 compileWorldMaterials(compiler, options, functions);
-                for (String name : List.of("scene_present.frag", "dream_sky_present.frag",
-                        "dream_cloud_composite.frag", "dream_cloud_composite_hdr.frag", "reimagined_skybox.frag")) {
+                for (String name : List.of("postprocess/copy/scene_present.frag", "world/environment/dream_sky_present.frag",
+                        "world/environment/dream_cloud_composite.frag", "world/environment/dream_cloud_composite_hdr.frag", "world/environment/reimagined_skybox.frag")) {
                     compile(compiler, options, name, expand("assets/combatant/shaders/" + name, new HashSet<>()), "");
                 }
                 try (var files = Files.list(Path.of("src/main/resources/assets/combatant/shaders/hdr"))) {
@@ -94,7 +93,7 @@ final class HdrShaderTest {
 
     private static void compileWorldMaterials(long compiler, long options, String functions) throws Exception {
         String pipelines = Files.readString(Path.of(
-                "src/main/java/combatant/client/render/engine/pipeline/WorldRenderPipelines.java"));
+                "src/main/java/combatant/client/render/engine/pipeline/world/WorldRenderPipelines.java"));
         var fragments = Pattern.compile("\\.withFragmentShader\\(shader\\(\"([^\"]+)\"\\)\\)(.*?)\\.build\\(\\)",
                 Pattern.DOTALL).matcher(pipelines);
         var permutations = new HashSet<String>();
@@ -123,15 +122,15 @@ final class HdrShaderTest {
         }
         assertTrue(count >= 20, "world material matrix must include managed and numeric outputs");
         compile(compiler, options, "legacy premultiplied texture",
-                HdrShaderSources.linearize(expand("assets/combatant/shaders/pos_tex_color.frag", new HashSet<>()), functions),
+                HdrShaderSources.linearize(expand("assets/combatant/shaders/common/texture/pos_tex_color.frag", new HashSet<>()), functions),
                 "#define " + HdrPipelineVariants.LEGACY_COLOR + "\n#define " + HdrPipelineVariants.PREMULTIPLIED_COLOR + "\n");
-        for (String name : List.of("asset_compat.frag", "rig_trail_classic.frag", "rig_entity_cutout.frag",
-                "rig_entity_translucent.frag", "rig_player_lit_cutout.frag", "rig_player_lit_translucent.frag",
-                "jump_shockwave.frag", "blast_shockwave.frag", "orbit_gravity.frag", "world_mask_distortion.frag")) {
+        for (String name : List.of("common/geometry/asset_compat.frag", "entity/rig/rig_trail_classic.frag", "entity/rig/rig_entity_cutout.frag",
+                "entity/rig/rig_entity_translucent.frag", "entity/rig/rig_player_lit_cutout.frag", "entity/rig/rig_player_lit_translucent.frag",
+                "postprocess/distortion/jump_shockwave.frag", "postprocess/distortion/blast_shockwave.frag", "postprocess/distortion/orbit_gravity.frag", "world/effects/world_mask_distortion.frag")) {
             String source = expand("assets/combatant/shaders/" + name, new HashSet<>());
             compile(compiler, options, name, source,
                     "#define COMBATANT_RIG_SCENE_LINEAR\n#define " + HdrPipelineVariants.LINEAR_COLOR + "\n"
-                            + (name.equals("rig_trail_classic.frag") ? "#define " + HdrPipelineVariants.DISPLAY_OPACITY + "\n" : ""));
+                            + (name.equals("entity/rig/rig_trail_classic.frag") ? "#define " + HdrPipelineVariants.DISPLAY_OPACITY + "\n" : ""));
             compile(compiler, options, name + " SDR", source, "");
         }
     }
@@ -187,7 +186,8 @@ final class HdrShaderTest {
                 include = Path.of(path).getParent().resolve(name).normalize().toString().replace('\\', '/');
             } else {
                 String[] parts = name.split(":", 2);
-                include = "assets/" + parts[0] + "/shaders/include/" + parts[1];
+                include = "assets/" + parts[0] + "/"
+                        + (parts[1].startsWith("shaders/") ? parts[1] : "shaders/include/" + parts[1]);
             }
             matcher.appendReplacement(out, Matcher.quoteReplacement(included.add(include) ? expand(include, included) : ""));
         }

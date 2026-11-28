@@ -19,18 +19,23 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
 import combatant.client.mixininterface.ILocalPlayer;
+import combatant.client.render.effects.shockwave.WorldBlastShockwaves;
+import combatant.client.render.effects.surface.CurrentSurfaceWaveRenderer;
+import combatant.client.render.effects.surface.SurfaceWaveDescriptor;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.effects.surface.CurrentSurfaceWaveRenderer;
-import combatant.client.render.effects.shockwave.WorldBlastShockwaves;
-import combatant.client.render.effects.surface.SurfaceWaveDescriptor;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.helpers.Particle3D;
 import combatant.client.render.helpers.ParticleTextureMode;
+import java.awt.Color;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Random;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -42,12 +47,6 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-
-import java.awt.Color;
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Random;
 
 @ModuleInfo(id = "hiteffect", displayName = "HitEffect", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.hiteffect.description")
@@ -655,6 +654,5 @@ public class HitEffect extends Module {
 
     private record ParticleTexture(net.minecraft.resources.Identifier texture, int index) {
     }
-
 
 }

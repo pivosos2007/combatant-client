@@ -7,18 +7,18 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.config;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-
 import combatant.client.config.profile.ConfigProfileDateFormatter;
 import combatant.client.config.profile.ConfigProfileMeta;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.features.gui.clickgui.layout.screen.settings.render.SettingsCardTransition;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
-
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,7 +66,7 @@ public final class ConfigProfileCardComponent {
         float iconBox = 30f;
         float iconBoxX = x + 12f;
         float iconBoxY = y + 8.4f;
-        Renderer2D.COLOR.roundedRectCorners(
+        CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectCorners(
                 iconBoxX,
                 iconBoxY,
                 iconBox,
@@ -77,15 +77,15 @@ public final class ConfigProfileCardComponent {
                 8f,
                 1.1f,
                 LayoutRender2D.alpha(palette.menuCategorySelectedRight(), selected ? 0.88f : 0.62f)
-        );
-        Renderer2D.COLOR.svg(
+        ));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
                 "folder-cog",
                 iconBoxX + 6.4f,
                 iconBoxY + 6.4f,
                 17.2f,
                 17.2f,
                 SvgRenderOptions.overrideColor(palette.menuCategoryText())
-        );
+        ));
 
         float textX = x + 50f;
         float titleSize = 17.6f;
@@ -140,9 +140,9 @@ public final class ConfigProfileCardComponent {
 
         if (!boundContexts.isEmpty()) {
             float contextY = y + 102f;
-            Renderer2D.COLOR.svg("map-pin", x + 14f, contextY - 0.6f,
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("map-pin", x + 14f, contextY - 0.6f,
                     14f, 14f, SvgRenderOptions.overrideColor(
-                            LayoutRender2D.alpha(palette.menuCategorySelectedRight(), currentBound ? 0.95f : 0.75f)));
+                            LayoutRender2D.alpha(palette.menuCategorySelectedRight(), currentBound ? 0.95f : 0.75f))));
             String summary = boundContexts.getFirst();
             if (boundContexts.size() > 1) summary += "  +" + (boundContexts.size() - 1);
             LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_REGULAR.renderer(),
@@ -191,14 +191,14 @@ public final class ConfigProfileCardComponent {
         }
         LayoutRender2D.roundedQuad(x, y, size, size, 8f, bgA, bgB, bgB, bgA);
         float inset = size >= 30f ? 8f : 5.2f;
-        Renderer2D.COLOR.svg(
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
                 icon,
                 x + inset,
                 y + inset,
                 size - inset * 2f,
                 size - inset * 2f,
                 SvgRenderOptions.overrideColor(palette.menuCategoryText())
-        );
+        ));
     }
 
     public enum CardActionType {SELECT, RENAME, DIFF, APPLY, DELETE, EXPORT, BIND}

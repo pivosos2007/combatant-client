@@ -5,27 +5,27 @@
  */
 package combatant.client.render.engine.asset.model.render;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import combatant.client.render.engine.asset.model.gpu.ModelGpuAssetResidency;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.asset.model.ModelRuntimeAsset;
+import combatant.client.render.engine.asset.model.data.AlphaMode;
+import combatant.client.render.engine.asset.model.gpu.ModelGpuAssetResidency;
 import combatant.client.render.engine.asset.model.gpu.ModelGpuPrimitive;
 import combatant.client.render.engine.asset.model.gpu.ModelGpuResidencyManager;
 import combatant.client.render.engine.asset.model.gpu.ModelGpuTexture;
 import combatant.client.render.engine.asset.model.material.ModelMaterialBinding;
-import combatant.client.render.engine.asset.model.data.AlphaMode;
 import combatant.client.render.engine.asset.model.runtime.ModelPrimitivePlacement;
 import combatant.client.render.engine.asset.model.runtime.ModelSceneInstanceAsset;
-import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.policy.VanillaWorldFogProvider;
-import combatant.client.render.engine.pipeline.RigRenderPipelines;
+import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
+import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
-import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.scene.SceneDrawClass;
 import combatant.client.render.engine.scene.instance.SceneAssetInstance;
 import combatant.client.render.engine.scene.visibility.SceneViewContext;
@@ -34,14 +34,13 @@ import combatant.client.render.engine.uniform.impl.AssetCompatibilityMaterialUni
 import combatant.client.render.engine.uniform.impl.AssetInstanceUniforms;
 import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
-import net.minecraft.world.phys.Vec3;
-import net.minecraft.client.renderer.fog.FogRenderer;
-import org.joml.Matrix4f;
-import org.joml.Matrix4fc;
-
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import net.minecraft.client.renderer.fog.FogRenderer;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 
 /**
  * Shaderpack-off world-entity path for imported static assets.

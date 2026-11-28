@@ -7,7 +7,11 @@
 
 package combatant.client.render.engine.renderer.ui.draw;
 
+import combatant.client.render.engine.ui.material.UiMaterialLightingSpec;
+import combatant.client.render.engine.ui.material.UiMaterialTextureSpec;
+import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
 import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 final class UiMaterialTextureSpecTest {

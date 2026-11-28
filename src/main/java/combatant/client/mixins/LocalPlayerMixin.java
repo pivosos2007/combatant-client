@@ -20,22 +20,33 @@ package combatant.client.mixins;
  */
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import org.spongepowered.asm.mixin.injection.ModifyArgs;
-import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
+import combatant.client.events.Events;
 import combatant.client.events.impl.*;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.movement.*;
-import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+import combatant.client.features.module.modules.player.XCarry;
+import combatant.client.features.module.modules.visuals.Freecam;
+import combatant.client.mixininterface.ILocalPlayer;
+import combatant.client.mixins.accessors.EntityAccessor;
+import combatant.client.mixins.accessors.InputAccessor;
+import combatant.client.mixins.accessors.LocalPlayerAccessor;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.RotationUtil;
+import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.combat.SprintController;
 import combatant.client.util.screen.ClientScreen;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PortalProcessor;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.Vec2;
@@ -45,24 +56,11 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import combatant.client.events.Events;
-import combatant.client.features.module.Modules;
-import combatant.client.features.module.modules.player.XCarry;
-import combatant.client.features.module.modules.visuals.Freecam;
-import combatant.client.mixininterface.ILocalPlayer;
-import combatant.client.mixins.accessors.EntityAccessor;
-import combatant.client.mixins.accessors.InputAccessor;
-import combatant.client.mixins.accessors.LocalPlayerAccessor;
-import combatant.client.runtime.RuntimeGate;
-import combatant.client.util.aiming.RotationManager;
-import combatant.client.util.aiming.data.Rotation;
-import combatant.client.util.aiming.RotationUtil;
-
-import java.util.ArrayList;
-import java.util.List;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 @Mixin(LocalPlayer.class)
 public abstract class LocalPlayerMixin implements ILocalPlayer {

@@ -11,11 +11,10 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.renderer.FullScreenRenderer;
-import combatant.client.render.engine.pipeline.PostProcessRenderPipelines;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
+import combatant.client.render.engine.pipeline.postprocess.CopyPipelines;
+import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.iris.IrisRuntime;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -72,7 +71,7 @@ public final class HdrScene {
         RenderTarget source = scene;
         RenderTarget destination = output;
         reset();
-        FullScreenRenderer.draw(destination, PostProcessRenderPipelines.SCENE_PRESENT)
+        FullScreenRenderer.draw(destination, CopyPipelines.SCENE_PRESENT)
                 .sampler("u_Texture", source.getColorTextureView(),
                         RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))
                 .end();

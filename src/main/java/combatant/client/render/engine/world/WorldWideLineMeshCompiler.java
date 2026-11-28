@@ -8,9 +8,8 @@
 package combatant.client.render.engine.world;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.uniform.MeshBuilder;
-
 import java.nio.ByteBuffer;
 
 import static org.lwjgl.system.MemoryUtil.memAddress0;
@@ -18,14 +17,6 @@ import static org.lwjgl.system.MemoryUtil.memGetByte;
 import static org.lwjgl.system.MemoryUtil.memGetFloat;
 import static org.lwjgl.system.MemoryUtil.memGetInt;
 
-/**
- * Converts DEBUG_LINES world meshes into screen-space wide-line triangle meshes.
- *
- * <p>Modern GL core profiles do not guarantee line widths above 1px. The renderer therefore keeps native line
- * primitives for thin 1px lines only and expands configurable thick outlines into quads before the mesh is uploaded.
- * The generated vertex format is consumed by {@code shaders/wide_line.vert}, which performs the final clip-space
- * offset using the active projection/model-view matrices and framebuffer size.</p>
- */
 public enum WorldWideLineMeshCompiler {
     ;
 

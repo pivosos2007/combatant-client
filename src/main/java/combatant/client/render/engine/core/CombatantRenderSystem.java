@@ -6,29 +6,26 @@
  */
 
 package combatant.client.render.engine.core;
-
 import com.mojang.blaze3d.systems.RenderSystem;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.asset.model.gpu.ModelGpuResidencyManager;
+import combatant.client.render.engine.asset.model.gpu.ModelGpuResidencyStats;
 import combatant.client.render.engine.compat.immediatelyfast.ImmediatelyFastRuntime;
 import combatant.client.render.engine.compat.immediatelyfast.ImmediatelyFastRuntimeSnapshot;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
-import combatant.client.render.engine.renderer.ui.UiBlurResources;
-import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.iris.IrisRuntime;
-import combatant.client.render.iris.IrisRuntimeSnapshot;
-import combatant.client.render.sodium.SodiumTerrainInteropStatsSnapshot;
-import combatant.client.render.sodium.SodiumVisibilityStatsSnapshot;
-import org.joml.Matrix4f;
-import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.policy.LightPolicy;
 import combatant.client.render.engine.core.policy.VanillaWorldFogProvider;
 import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.framegraph.CombatantFrameGraph;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.profiler.FrameRateLog;
 import combatant.client.render.engine.profiler.FrameStutterProfiler;
 import combatant.client.render.engine.profiler.RenderFrameProfiler;
 import combatant.client.render.engine.profiler.TracyProfiler;
 import combatant.client.render.engine.profiler.UiPipelineTelemetry;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
+import combatant.client.render.engine.renderer.ui.UiBlurResources;
+import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStatsSnapshot;
@@ -37,25 +34,26 @@ import combatant.client.render.engine.rhi.backend.vulkan.CombatantVulkanBackend;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.rhi.resource.RenderResourceStatsSnapshot;
 import combatant.client.render.engine.rhi.uniform.CombatantUniformAllocator;
-import combatant.client.render.engine.scene.spatial.SceneSpatialRegistry;
+import combatant.client.render.engine.rhi.uniform.UniformAllocatorStatsSnapshot;
 import combatant.client.render.engine.scene.instance.SceneInstanceRegistry;
 import combatant.client.render.engine.scene.instance.SceneInstanceStatsSnapshot;
-import combatant.client.render.engine.asset.model.gpu.ModelGpuResidencyManager;
-import combatant.client.render.engine.asset.model.gpu.ModelGpuResidencyStats;
+import combatant.client.render.engine.scene.spatial.SceneSpatialRegistry;
 import combatant.client.render.engine.scene.spatial.SceneSpatialStatsSnapshot;
 import combatant.client.render.engine.scene.visibility.SceneViewContext;
 import combatant.client.render.engine.scene.visibility.SceneVisibilityService;
 import combatant.client.render.engine.scene.visibility.SceneVisibilityStatsSnapshot;
-import combatant.client.render.engine.rhi.uniform.UniformAllocatorStatsSnapshot;
 import combatant.client.render.engine.text.TextCommandStatsSnapshot;
 import combatant.client.render.engine.text.TextRenderSystem;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.world.WorldRenderStatsSnapshot;
+import combatant.client.render.iris.IrisRuntime;
+import combatant.client.render.iris.IrisRuntimeSnapshot;
 import combatant.client.render.sodium.SodiumFrameContext;
 import combatant.client.render.sodium.SodiumRenderBridge;
+import combatant.client.render.sodium.SodiumTerrainInteropStatsSnapshot;
+import combatant.client.render.sodium.SodiumVisibilityStatsSnapshot;
 import combatant.client.util.logging.DebugLog;
-
 import java.util.Locale;
+import org.joml.Matrix4f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -75,6 +73,13 @@ public enum CombatantRenderSystem {
     private static final SceneSpatialRegistry SCENE_SPATIAL = new SceneSpatialRegistry();
     private static final SceneVisibilityService SCENE_VISIBILITY = new SceneVisibilityService(SCENE_SPATIAL);
     private static final SceneInstanceRegistry SCENE_INSTANCES = new SceneInstanceRegistry(SCENE_SPATIAL, SCENE_VISIBILITY);
+
+    private static final combatant.client.render.engine.renderer.ui.UiRendererSubsystem UI =
+            new combatant.client.render.engine.renderer.ui.UiRendererSubsystem();
+
+    public static combatant.client.render.engine.renderer.ui.UiRendererSubsystem ui() {
+        return UI;
+    }
 
     private static CombatantRhi rhi;
     private static BackendKind backendKind = BackendKind.UNKNOWN;
@@ -147,7 +152,7 @@ public enum CombatantRenderSystem {
         rhi = next;
         backendKind = desired;
         try {
-            combatant.client.render.engine.renderer.ui.UiClimateField.release();
+            combatant.client.render.engine.renderer.ui.impl.UiClimateField.release();
             UiBlurResources.onBackendChanged();
             PostProcessManager.releaseBackendResources(previous);
             ModelGpuResidencyManager.global().releaseBackend(previous);
@@ -514,7 +519,7 @@ public enum CombatantRenderSystem {
         if (!initialized) return;
         try {
             UiMsaaClipLayer.shutdown();
-            combatant.client.render.engine.renderer.ui.UiClimateField.release();
+            combatant.client.render.engine.renderer.ui.impl.UiClimateField.release();
             UiBlurResources.onBackendChanged();
             PostProcessManager.releaseBackendResources(rhi);
             ModelGpuResidencyManager.global().releaseBackend(rhi);

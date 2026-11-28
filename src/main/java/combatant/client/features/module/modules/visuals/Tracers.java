@@ -9,9 +9,26 @@ package combatant.client.features.module.modules.visuals;
 
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ModeValue;
+import combatant.client.config.values.NumberValue;
+import combatant.client.config.values.RGBAColorValue;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
+import combatant.client.features.relations.CategoryService;
+import combatant.client.mixininterface.IEntity;
+import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
+import combatant.client.render.engine.renderer.MeshRenderer;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.util.render.ArrowPlacement;
 import combatant.client.util.screen.ClientScreen;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -22,23 +39,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import combatant.client.config.values.RGBAColorValue;
-import combatant.client.util.render.ArrowPlacement;
-import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.ModeValue;
-import combatant.client.config.values.NumberValue;
-import combatant.client.features.relations.CategoryService;
-import combatant.client.mixininterface.IEntity;
-import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.pipeline.UiRenderPipelines;
-import combatant.client.render.engine.renderer.MeshRenderer;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.engine.uniform.MeshBuilder;
-
-import java.util.List;
 
 @ModuleInfo(id = "tracers", displayName = "Tracers", aliases = {"arrows", "lines"}, category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.tracers.description")
@@ -68,7 +68,7 @@ public class Tracers extends Module {
     private static final float ARROW_RADIUS_MIN_FACTOR = 0.55f;
     private static final float ARROW_RADIUS_MAX_FACTOR = 1.0f;
     private static final MeshBuilder ARROW_MESH =
-            new MeshBuilder(UiRenderPipelines.UI_TEXTURED_ADDITIVE_TRANSFORMED);
+            new MeshBuilder(UiTexturePipelines.UI_TEXTURED_ADDITIVE_TRANSFORMED);
     private static final Matrix4f IDENTITY = new Matrix4f();
     private static final int ARROW_STRIDE = 4;
     private static float[] arrowData = new float[64 * ARROW_STRIDE];
@@ -143,7 +143,7 @@ public class Tracers extends Module {
     /** Submits the queued arrow geometry as one batched draw for the frame. */
     private static void flushArrows(Identifier textureId, int count) {
         if (textureId == null || count <= 0) return;
-        Renderer2D.deferRenderThreadAction(() -> drawArrows(textureId, count));
+        UiDeferredScheduler.deferAction(() -> drawArrows(textureId, count));
     }
 
     private static void drawArrows(Identifier textureId, int count) {
@@ -183,7 +183,7 @@ public class Tracers extends Module {
 
         MeshRenderer.begin()
                 .attachments(mc.gameRenderer.mainRenderTarget())
-                .pipeline(UiRenderPipelines.UI_TEXTURED_ADDITIVE_TRANSFORMED)
+                .pipeline(UiTexturePipelines.UI_TEXTURED_ADDITIVE_TRANSFORMED)
                 .mesh(ARROW_MESH)
                 .transform(IDENTITY)
                 .sampler("u_Texture", view, sampler)
@@ -229,7 +229,7 @@ public class Tracers extends Module {
     }
 
     @Override
-    public void onRenderHudEngineForeground(Renderer2D renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
         if (!isArrowsMode()) return;
         if (!mc.options.getCameraType().isFirstPerson()) return;

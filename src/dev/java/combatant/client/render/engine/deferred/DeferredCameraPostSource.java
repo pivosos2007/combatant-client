@@ -10,6 +10,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.pipeline.postprocess.CopyPipelines;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.shader.ComputeDispatchCommand;
@@ -29,12 +30,11 @@ import combatant.client.render.engine.rhi.shader.StorageAccess;
 import combatant.client.render.engine.rhi.shader.StorageBinding;
 import combatant.client.render.engine.rhi.shader.StorageBufferDescriptor;
 import combatant.client.render.engine.rhi.shader.StorageImageBinding;
-import net.minecraft.resources.Identifier;
-
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.resources.Identifier;
 
 /**
  * Produces output-resolution HDR post-processing from the post-TAA color and final motion inputs.
@@ -460,7 +460,7 @@ final class DeferredCameraPostSource implements AutoCloseable {
         context.rhi().drawFullscreen(
                 FullscreenDrawCommand.builder("Combatant camera post HDR publish")
                         .colorAttachment(target)
-                        .pipeline(combatant.client.render.engine.pipeline.PostProcessRenderPipelines.POSTPROCESS_COPY_HDR)
+                        .pipeline(CopyPipelines.POSTPROCESS_COPY_HDR)
                         .sampler("u_Texture", source, linear)
                         .build()
         );

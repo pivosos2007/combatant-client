@@ -7,16 +7,18 @@
 
 package combatant.client.render.helpers;
 
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.RuntimeTextLayout;
+import combatant.client.render.engine.text.TextRenderer;
+import java.util.List;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.engine.text.RuntimeTextLayout;
-
-import java.util.List;
 
 public enum ScreenSpaceOverlay2D {
     ;
@@ -109,11 +111,11 @@ public enum ScreenSpaceOverlay2D {
         return new LabelEntry(text, null, x, y, color, color, 0.0, 0.0, 0.0, 0.0);
     }
 
-    public static void drawFrame(Renderer2D renderer, ScreenRect rect, int color) {
+    public static void drawFrame(UiDrawContext renderer, ScreenRect rect, int color) {
         drawFrame(renderer, rect.minX, rect.minY, rect.width(), rect.height(), withAlpha(color, FRAME_ALPHA));
     }
 
-    public static void renderLabelBackplate(Renderer2D renderer, LabelEntry label) {
+    public static void renderLabelBackplate(UiDrawContext renderer, LabelEntry label) {
         double x = label.x - LABEL_PAD_X;
         double y = label.y - LABEL_PAD_Y;
         double width = label.totalWidth + LABEL_PAD_X * 2.0;
@@ -121,7 +123,7 @@ public enum ScreenSpaceOverlay2D {
         if (width <= 0.0 || height <= 0.0) return;
 
         int shadowColor = withAlpha(0x000000, LABEL_SHADOW_ALPHA);
-        renderer.roundedRectSoftShadow(x, y, width, height, LABEL_RADIUS, LABEL_BLUR, LABEL_INNER_ALPHA, shadowColor);
+        renderer.submit(UiGlowComponent.roundedRectSoftShadow(x, y, width, height, LABEL_RADIUS, LABEL_BLUR, LABEL_INNER_ALPHA, shadowColor));
     }
 
     public static void renderLabels(TextRenderer textRenderer, List<LabelEntry> labels, boolean shadow) {
@@ -143,7 +145,7 @@ public enum ScreenSpaceOverlay2D {
         }
     }
 
-    private static void drawFrame(Renderer2D renderer, double x, double y, double width, double height, int argb) {
+    private static void drawFrame(UiDrawContext renderer, double x, double y, double width, double height, int argb) {
         if (width <= 1.0 || height <= 1.0) return;
         double x1 = x;
         double y1 = y;
@@ -156,15 +158,15 @@ public enum ScreenSpaceOverlay2D {
         drawMonoOutline(renderer, x1 + BOX_THICKNESS, y1 + BOX_THICKNESS, x2 - BOX_THICKNESS, y2 - BOX_THICKNESS, BOX_OUTLINE_THICKNESS, outline);
     }
 
-    private static void drawMonoOutline(Renderer2D renderer, double x1, double y1, double x2, double y2, double thickness, int argb) {
+    private static void drawMonoOutline(UiDrawContext renderer, double x1, double y1, double x2, double y2, double thickness, int argb) {
         double width = x2 - x1;
         double height = y2 - y1;
         if (width <= 0.0 || height <= 0.0 || thickness <= 0.0) return;
 
-        renderer.quad(x1, y1, width, thickness, argb);
-        renderer.quad(x1, y2 - thickness, width, thickness, argb);
-        renderer.quad(x1, y1, thickness, height, argb);
-        renderer.quad(x2 - thickness, y1, thickness, height, argb);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x1, y1, width, thickness, argb));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x1, y2 - thickness, width, thickness, argb));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x1, y1, thickness, height, argb));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x2 - thickness, y1, thickness, height, argb));
     }
 
     private static int withAlpha(int argb, int alpha) {

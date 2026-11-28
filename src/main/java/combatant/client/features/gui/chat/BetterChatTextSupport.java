@@ -6,6 +6,7 @@
 package combatant.client.features.gui.chat;
 
 import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextBackendPreference;
 import combatant.client.render.engine.text.TextGlyphFallback;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
@@ -141,7 +142,7 @@ final class BetterChatTextSupport {
                 if (next != current) {
                     if (current != null) current.end();
                     current = next;
-                    current.begin(scale, true, false);
+                    current.begin(scale, true, false, TextBackendPreference.MSDF);
                 }
                 width += (float) current.getWidth(glyph, false);
                 i += Character.charCount(codePoint);
@@ -154,7 +155,7 @@ final class BetterChatTextSupport {
 
     static float height(TextRenderer renderer, float size) {
         if (renderer == null) return 0f;
-        renderer.begin(scale(size), true, false);
+        renderer.begin(scale(size), true, false, TextBackendPreference.MSDF);
         try {
             return (float) renderer.getHeight(false);
         } finally {

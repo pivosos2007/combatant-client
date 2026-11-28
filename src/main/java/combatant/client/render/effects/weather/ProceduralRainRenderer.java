@@ -37,7 +37,6 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-
 import java.util.Arrays;
 import java.util.List;
 
@@ -56,10 +55,10 @@ import java.util.List;
 public final class ProceduralRainRenderer implements PostProcessPass, PostProcessBackendResourceOwner {
     private static final int INSTANCE_COUNT = 40960 + 64000 + 51200;
     private static final int COMPUTE_GROUP_SIZE = 256;
-    private static final Identifier RESET = Identifier.fromNamespaceAndPath("combatant", "rain_reset");
-    private static final Identifier COMPACT = Identifier.fromNamespaceAndPath("combatant", "rain_compact");
-    private static final Identifier VERTEX = Identifier.fromNamespaceAndPath("combatant", "rain_instanced.vert");
-    private static final Identifier FRAGMENT = Identifier.fromNamespaceAndPath("combatant", "rain_instanced.frag");
+    private static final Identifier RESET = Identifier.fromNamespaceAndPath("combatant", "world/environment/rain_reset");
+    private static final Identifier COMPACT = Identifier.fromNamespaceAndPath("combatant", "world/environment/rain_compact");
+    private static final Identifier VERTEX = Identifier.fromNamespaceAndPath("combatant", "world/environment/rain_instanced.vert");
+    private static final Identifier FRAGMENT = Identifier.fromNamespaceAndPath("combatant", "world/environment/rain_instanced.frag");
     private static final Std430StructLayout VISIBLE_LAYOUT = Std430StructLayout.builder()
             .member("center", Std430Type.VEC4).member("motion", Std430Type.VEC4).build();
     private static final Std430StructLayout DRAW_LAYOUT = Std430StructLayout.builder()

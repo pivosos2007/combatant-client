@@ -7,14 +7,17 @@
 
 package combatant.client.render.marker;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.util.text.TextRenderUtil;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -93,7 +96,7 @@ public enum WorldMarkerHudRenderer {
         return List.copyOf(layouts);
     }
 
-    public static void renderBackground(Renderer2D renderer, List<Layout> layouts) {
+    public static void renderBackground(UiDrawContext renderer, List<Layout> layouts) {
         if (renderer == null || layouts == null || layouts.isEmpty()) return;
         for (Layout layout : layouts) {
             Marker marker = layout.marker();
@@ -101,7 +104,7 @@ public enum WorldMarkerHudRenderer {
 
             // Match DropESP's matte labels: one calm translucent backdrop, no optical rim or
             // second overlay. The accent remains on the icon where it cannot fight the text.
-            renderer.roundedRect(
+            renderer.submit(UiBoxComponent.roundedRect(
                     layout.plateX(),
                     layout.plateY(),
                     layout.plateWidth(),
@@ -109,16 +112,16 @@ public enum WorldMarkerHudRenderer {
                     MATTE_RADIUS,
                     0.0f,
                     withAlpha(0x000000, Math.round(MATTE_BACKDROP_ALPHA * opacity))
-            );
+            ));
 
-            renderer.svg(
+            CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(
                     marker.iconId(),
                     layout.iconX(),
                     layout.iconY(),
                     layout.iconSize(),
                     layout.iconSize(),
                     SvgRenderOptions.overrideColor(withAlpha(marker.accent(), Math.round(246.0f * opacity)))
-            );
+            ));
         }
     }
 
@@ -132,8 +135,8 @@ public enum WorldMarkerHudRenderer {
         boolean hasDecorations = layouts.stream()
                 .flatMap(layout -> layout.marker().titleParts().stream())
                 .anyMatch(part -> part.underline() || part.strikethrough());
-        if (hasDecorations && !Renderer2D.isBatching()) {
-            Renderer2D.COLOR.begin();
+        if (hasDecorations && !CombatantRenderSystem.ui().batcher().isActive()) {
+            CombatantRenderSystem.ui().drawContext().beginLayer();
             ownDecorationBatch = true;
         }
         try {
@@ -167,7 +170,7 @@ public enum WorldMarkerHudRenderer {
                 }
             }
         } finally {
-            if (ownDecorationBatch) Renderer2D.COLOR.render();
+            if (ownDecorationBatch) CombatantRenderSystem.ui().drawContext().endLayer();
         }
     }
 
@@ -208,22 +211,22 @@ public enum WorldMarkerHudRenderer {
                 font.end();
             }
             if (part.underline()) {
-                Renderer2D.COLOR.quad(
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                         cursor,
                         y + size + 0.3f,
                         width,
                         0.75f,
                         withAlpha(part.color(), Math.round(255.0f * opacity))
-                );
+                ));
             }
             if (part.strikethrough()) {
-                Renderer2D.COLOR.quad(
+                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
                         cursor,
                         y + size * 0.55f,
                         width,
                         0.75f,
                         withAlpha(part.color(), Math.round(255.0f * opacity))
-                );
+                ));
             }
             cursor += width;
         }

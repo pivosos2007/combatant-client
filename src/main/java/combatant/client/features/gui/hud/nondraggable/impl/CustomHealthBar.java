@@ -7,42 +7,47 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
+import combatant.client.config.SettingDef;
+import combatant.client.config.values.ModeValue;
+import combatant.client.config.values.NumberValue;
+import combatant.client.features.gui.hud.AbstractHudElement;
+import combatant.client.features.gui.hud.HudElementRegister;
+import combatant.client.features.gui.hud.HudGlassSettings;
+import combatant.client.features.gui.hud.script.HudScriptLayouts;
+import combatant.client.features.gui.preview.api.HudPreviewCanvas;
+import combatant.client.features.gui.preview.api.PreviewCatalog;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.math.RenderMath;
+import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
+import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
+import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
+import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptColor;
+import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
+import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
+import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptPatchSet;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
+import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.resources.asset.UiScriptAsset;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
-import combatant.client.config.SettingDef;
-import combatant.client.config.values.ModeValue;
-import combatant.client.config.values.NumberValue;
-import combatant.client.features.gui.hud.AbstractHudElement;
-import combatant.client.features.gui.hud.HudGlassSettings;
-import combatant.client.features.gui.preview.api.HudPreviewCanvas;
-import combatant.client.features.gui.preview.api.PreviewCatalog;
-import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.script.HudScriptLayouts;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.math.RenderMath;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassOpticsSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
-import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
-import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
-import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
-import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
-import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
-import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptPatchSet;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.runtime.RuntimeGate;
-
-import java.util.List;
-import java.util.Map;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -114,7 +119,7 @@ private static final float HEALTH_BAR_WIDTH = 81f;
         return true;
     }
 
-    public static HealthTextInfo renderHealthBarBackground(Renderer2D r2d,
+    public static HealthTextInfo renderHealthBarBackground(UiDrawContext r2d,
                                                            Minecraft mc,
                                                            LocalPlayer player,
                                                            int x,
@@ -183,7 +188,7 @@ private static final float HEALTH_BAR_WIDTH = 81f;
         if (ctx == null || info == null || info.text.isEmpty()) return;
         ViewportContext.beginUnscaled(ctx);
         renderHealthBarText(info);
-        Renderer2D.flushBatch(Renderer2D.FlushReason.EXPLICIT);
+        UiRenderDispatcher.flushBatch(UiFlushReason.EXPLICIT);
         ViewportContext.end(ctx);
     }
 
@@ -198,7 +203,7 @@ private static final float HEALTH_BAR_WIDTH = 81f;
         return (argb & 0x00FFFFFF) | ((na & 0xFF) << 24);
     }
 
-    public static void renderPreview(Renderer2D r2d, float x, float y, float scale, float healthRatio, float absorbRatio) {
+    public static void renderPreview(UiDrawContext r2d, float x, float y, float scale, float healthRatio, float absorbRatio) {
         CustomHealthBar bm = CustomHealthBar.get();
         if (bm == null) return;
         float baseRatio = Mth.clamp(healthRatio, 0.0f, 1.0f);
@@ -229,7 +234,7 @@ private static final float HEALTH_BAR_WIDTH = 81f;
         return new HealthTextInfo(text, tx, ty, color, textScale);
     }
 
-    private static void drawBar(Renderer2D r2d, float barX, float barY, float scale,
+    private static void drawBar(UiDrawContext r2d, float barX, float barY, float scale,
                                 float baseRatio, float absorbRatio, CustomHealthBar bm) {
         if (r2d == null || bm == null) return;
 
@@ -244,16 +249,16 @@ private static final float HEALTH_BAR_WIDTH = 81f;
         float roundFb = radius * scale;
 
         float glassScale = HEALTH_BAR_RADIUS <= 0.0f ? 1.0f : roundFb / HEALTH_BAR_RADIUS;
-        Runnable draw = () -> Renderer2D.COLOR.liquidGlassRect(
+        Runnable draw = () -> CombatantRenderSystem.ui().drawContext().submit(UiGlassComponent.liquidGlassRect(
                 xFb, yFb, wFb, hFb, roundFb, 0xFFFFFFFF,
                 bm.getHudHealthAlphaFactor(),
-                Renderer2D.LiquidGlassPreset.HEALTH_BAR, glassScale, 0.0f);
+                LiquidGlassPreset.HEALTH_BAR, glassScale, 0.0f));
         UiLiquidGlassMaterial material = UiLiquidGlassMaterial.DEFAULT
                 .withOptics(bm.glassSettings.apply(UiGlassOpticsSpec.LIQUID));
         Runnable original = draw;
-        draw = () -> Renderer2D.COLOR.withLiquidGlassMaterial(material, original);
-        Renderer2D.COLOR.withLiquidGlassBlurProfile(
-                Renderer2D.BlurQuality.LIQUID_GLASS,
+        draw = () -> CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassMaterial(material, original);
+        CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassBlurProfile(
+                UiBlurQuality.LIQUID_GLASS,
                 combatant.client.features.gui.hud.HudRenderUtil.HUD_GLASS_KAWASE_OFFSET_PX,
                 draw);
         bm.renderScriptedBar(r2d, xFb, yFb, wFb, hFb, roundFb, baseRatio, absorbRatio);
@@ -340,7 +345,7 @@ private static final float HEALTH_BAR_WIDTH = 81f;
         return 0xFF000000 | (resolveTextRgb() & 0x00FFFFFF);
     }
 
-    private void renderScriptedBar(Renderer2D r2d,
+    private void renderScriptedBar(UiDrawContext r2d,
                                    float x,
                                    float y,
                                    float width,

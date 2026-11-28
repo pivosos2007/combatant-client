@@ -7,8 +7,6 @@
 
 package combatant.client.render.engine.prewarm;
 
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-
 import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.addon.ClickGuiSectionManager;
 import combatant.client.events.Events;
@@ -18,20 +16,20 @@ import combatant.client.features.gui.clickgui.picker.PickerCatalogFactory;
 import combatant.client.features.gui.clickgui.picker.PickerEntryData;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
+import combatant.client.render.engine.pipeline.ui.UiGlassVisualPipelines;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
 import combatant.client.render.engine.renderer.ui.UiPbrTextureSets;
-import combatant.client.render.engine.pipeline.UiGlassVisualPipelines;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.svg.SvgMsdfRegistry;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.resources.RenderResourceReadiness;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
-
-import java.util.ArrayList;
-import java.util.List;
 
 public enum RenderPrewarmManager {
     ;

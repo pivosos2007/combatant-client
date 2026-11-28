@@ -5,7 +5,6 @@
  */
 package combatant.client.render.engine.asset.model;
 
-import combatant.client.render.engine.asset.model.ModelRuntimeAsset;
 import combatant.client.render.engine.asset.model.runtime.ModelSceneInstanceAsset;
 import combatant.client.render.engine.asset.model.runtime.ModelSceneInstances;
 import combatant.client.render.engine.scene.SceneDrawClass;

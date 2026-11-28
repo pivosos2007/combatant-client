@@ -6,7 +6,7 @@
 package combatant.client.render.engine.uniform.impl;
 
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassVisual;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 
 public enum UiGlassVisualUniforms {;

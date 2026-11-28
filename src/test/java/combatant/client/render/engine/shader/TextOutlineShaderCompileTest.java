@@ -11,12 +11,10 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.junit.jupiter.api.Test;
-
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.util.shaderc.Shaderc.*;
 
@@ -43,7 +41,7 @@ final class TextOutlineShaderCompileTest {
                 shaderc_compile_options_set_target_env(options,
                         vulkan ? shaderc_target_env_vulkan : shaderc_target_env_opengl,
                         vulkan ? shaderc_env_version_vulkan_1_2 : shaderc_env_version_opengl_4_5);
-                for (String name : new String[]{"text_outline.frag", "ui_text_outline.vert"}) {
+                for (String name : new String[]{"ui/text/text_outline.frag", "ui/geometry/ui_text_outline.vert"}) {
                     for (int variant = 0; variant < (name.endsWith(".frag") ? 2 : 1); variant++) {
                         Identifier id = Identifier.fromNamespaceAndPath("combatant", "shaders/" + name);
                         if ((variant & 1) != 0) id = CombatantShaderSources.analyticClipVariantId(id);

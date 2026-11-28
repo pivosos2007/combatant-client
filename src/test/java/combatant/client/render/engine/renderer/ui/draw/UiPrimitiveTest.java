@@ -7,6 +7,13 @@
 
 package combatant.client.render.engine.renderer.ui.draw;
 
+import combatant.client.render.engine.renderer.ui.encoder.impl.UiPolygonLowering;
+import combatant.client.render.engine.ui.geometry.UiCornerSpec;
+import combatant.client.render.engine.ui.geometry.UiEdgeKind;
+import combatant.client.render.engine.ui.geometry.UiEdgeSpec;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxPathBuilder;
+import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -22,7 +29,7 @@ final class UiPrimitiveTest {
 
         assertEquals(6, primitive.pointCount());
         assertTrue(primitive.isConvex());
-        assertTrue(primitive.shaderEligible());
+        assertTrue(UiPolygonLowering.supportsAnalytic(primitive));
         assertEquals(2.0f, primitive.rounding());
         assertPoint(primitive, 0, 20, 20);
         assertPoint(primitive, 1, 100, 20);
@@ -41,7 +48,7 @@ final class UiPrimitiveTest {
         assertPoint(primitive, 3, -12, 48);
         assertEquals(-12.0f, primitive.bounds().x());
         assertEquals(132.0f, primitive.bounds().width());
-        assertTrue(primitive.shaderEligible());
+        assertTrue(UiPolygonLowering.supportsAnalytic(primitive));
     }
 
     @Test
@@ -55,7 +62,7 @@ final class UiPrimitiveTest {
         assertPoint(primitive, 0, 8, 0);
         assertPoint(primitive, 1, 88, 0);
         assertPoint(primitive, 2, 100, 12);
-        assertTrue(primitive.shaderEligible());
+        assertTrue(UiPolygonLowering.supportsAnalytic(primitive));
     }
 
     @Test
@@ -67,7 +74,7 @@ final class UiPrimitiveTest {
 
         assertTrue(primitive.pointCount() >= 8);
         assertFalse(primitive.isConvex());
-        assertFalse(primitive.shaderEligible());
+        assertFalse(UiPolygonLowering.supportsAnalytic(primitive));
     }
 
     @Test
@@ -80,7 +87,7 @@ final class UiPrimitiveTest {
         assertEquals(4, primitive.pointCount());
         assertPoint(primitive, 0, 40, 30);
         assertPoint(primitive, 2, 200, 130);
-        assertTrue(primitive.shaderEligible());
+        assertTrue(UiPolygonLowering.supportsAnalytic(primitive));
     }
 
     @Test

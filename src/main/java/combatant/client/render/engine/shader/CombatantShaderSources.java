@@ -15,7 +15,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.FileUtil;
 import org.apache.commons.io.IOUtils;
 import combatant.client.util.logging.DebugLog;
-
 import java.io.Reader;
 import java.io.IOException;
 import java.util.HashSet;
@@ -143,7 +142,6 @@ public enum CombatantShaderSources {
         return id.withPath(path);
     }
 
-
     /**
      * Loads native compute/tessellation/geometry stages through Combatant's include resolver.
      * These stages remain outside ShaderManager: RenderPearl handles only vertex/fragment stages.
@@ -219,7 +217,7 @@ public enum CombatantShaderSources {
                                Resource resource, boolean analyticClip, boolean uiUnderlay) {
         try (Reader reader = resource.openAsReader()) {
             String raw = IOUtils.toString(reader);
-            if (sourceId.getPath().endsWith("asset_compat_instanced.vert")) {
+            if (sourceId.getPath().endsWith("common/geometry/asset_compat_instanced.vert")) {
                 var device = com.mojang.blaze3d.systems.RenderSystem.tryGetDevice();
                 if (device != null && device.getDeviceInfo().backendName() != null
                         && device.getDeviceInfo().backendName().toLowerCase(java.util.Locale.ROOT).contains("vulkan")) {
@@ -291,7 +289,9 @@ public enum CombatantShaderSources {
                     Identifier parent = sourceId.withPath(FileUtil::getFullResourcePath);
                     includeId = parent.withPath(path -> FileUtil.normalizeResourcePath(path + name));
                 } else {
-                    includeId = Identifier.parse(name).withPrefix("shaders/include/");
+                    Identifier absolute = Identifier.parse(name);
+                    includeId = absolute.getPath().startsWith(SHADER_PREFIX)
+                            ? absolute : absolute.withPrefix("shaders/include/");
                 }
             } catch (IdentifierException error) {
                 throw new IOException("Invalid shader include '" + name + "' in " + sourceId, error);

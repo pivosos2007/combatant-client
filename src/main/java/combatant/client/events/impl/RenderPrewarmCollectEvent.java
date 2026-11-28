@@ -8,15 +8,14 @@
 package combatant.client.events.impl;
 
 import combatant.client.events.Event;
-import combatant.client.render.engine.renderer.ui.draw.UiSurfaceMaterialSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiIceMaterialSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiLiquidGlassMaterial;
-import combatant.client.render.engine.renderer.ui.draw.UiGlassVisual;
+import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
+import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
+import combatant.client.render.engine.ui.material.UiGlassVisual;
 import combatant.client.render.engine.svg.SvgRegistry;
 import combatant.client.render.engine.text.FontInfo;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
-
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;

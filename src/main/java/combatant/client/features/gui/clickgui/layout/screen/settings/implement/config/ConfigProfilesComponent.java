@@ -7,27 +7,24 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.config;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import net.minecraft.client.Minecraft;
-
-import combatant.client.util.text.SingleLineTextInput;
-
 import combatant.client.config.profile.*;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiSearch;
-import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.config.ConfigProfileCardComponent.CardHit;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
 import combatant.client.render.engine.animation.AnimationUtility;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.util.logging.DebugLog;
-
+import combatant.client.util.text.SingleLineTextInput;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -36,6 +33,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
 
 public final class ConfigProfilesComponent {
     private static final DateTimeFormatter GENERATED_NAME_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss");
@@ -456,7 +454,7 @@ public final class ConfigProfilesComponent {
         );
 
         int iconColor = SettingsGuiPalette.mix(palette.panelText(), palette.menuCategoryText(), 0.22f + hover * 0.34f + pulse * 0.34f);
-        Renderer2D.COLOR.svg("save", x + 12.4f, y + 8f, 14f, 14f, SvgRenderOptions.overrideColor(iconColor));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("save", x + 12.4f, y + 8f, 14f, 14f, SvgRenderOptions.overrideColor(iconColor)));
         String label = ClickGuiI18n.tr("clickgui.settings.config.save", "Save");
         float textSize = 13.4f;
         int textColor = SettingsGuiPalette.mix(palette.panelText(), palette.menuCategoryText(), hover * 0.24f + pulse * 0.24f);
@@ -487,7 +485,7 @@ public final class ConfigProfilesComponent {
         LayoutRender2D.roundedQuad(rect.x(), rect.y(), rect.w(), rect.h(), 7.2f, bgA, bgB, bgB, bgA);
         int iconColor = SettingsGuiPalette.mix(palette.panelText(), palette.menuCategoryText(), 0.2f + h * 0.35f);
         float inset = 8f;
-        Renderer2D.COLOR.svg(icon, rect.x() + inset, rect.y() + inset, rect.w() - inset * 2f, rect.h() - inset * 2f, SvgRenderOptions.overrideColor(iconColor));
+        CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, rect.x() + inset, rect.y() + inset, rect.w() - inset * 2f, rect.h() - inset * 2f, SvgRenderOptions.overrideColor(iconColor)));
     }
 
     private void updateCardHint(CardHit hit, List<String> contexts, float mx, float my) {

@@ -7,7 +7,22 @@
 
 package combatant.client.features.gui.clickgui;
 
-import combatant.client.util.text.SingleLineTextInput;
+import combatant.client.addon.ClickGuiSectionManager;
+import combatant.client.config.ConfigSerializer;
+import combatant.client.events.Events;
+import combatant.client.features.gui.clickgui.editor.ClickGuiTextEditorState;
+import combatant.client.features.gui.clickgui.picker.ClickGuiPickerState;
+import combatant.client.features.gui.clickgui.protocol.CombatProtocolHeuristicsEditorState;
+import combatant.client.features.gui.clickgui.sections.ClickGuiSection;
+import combatant.client.features.gui.clickgui.sections.settings.SettingsTabRuntime;
+import combatant.client.features.gui.clickgui.settings.*;
+import combatant.client.features.gui.clickgui.sound.GuiSound;
+import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
+import combatant.client.features.gui.hud.nondraggable.impl.DynamicIsland;
+import combatant.client.features.gui.mainmenu.MainMenuBackgroundRenderer;
+import combatant.client.features.gui.preview.HudPreviewHost;
+import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.modules.misc.ClickGui;
 import combatant.client.input.InputAction;
 import combatant.client.input.InputKey;
 import combatant.client.input.InputKeyCatalog;
@@ -15,52 +30,36 @@ import combatant.client.input.InputKeys;
 import combatant.client.input.InputModifiers;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
 import combatant.client.input.minecraft.CombatantTextInputTarget;
-
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-import combatant.client.addon.ClickGuiSectionManager;
-import combatant.client.features.gui.clickgui.settings.*;
-import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.RenderWarpStack;
-import combatant.client.util.screen.ClientScreen;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
-import combatant.client.features.gui.mainmenu.MainMenuBackgroundRenderer;
-import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.util.StringUtil;
-import net.minecraft.world.item.ItemStack;
-import combatant.client.config.ConfigSerializer;
-import combatant.client.features.gui.clickgui.editor.ClickGuiTextEditorState;
-import combatant.client.features.gui.clickgui.picker.ClickGuiPickerState;
-import combatant.client.features.gui.clickgui.protocol.CombatProtocolHeuristicsEditorState;
-import combatant.client.features.gui.clickgui.sections.ClickGuiSection;
-import combatant.client.features.gui.clickgui.sections.settings.SettingsTabRuntime;
-import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.gui.preview.HudPreviewHost;
-import combatant.client.features.gui.hud.nondraggable.impl.DynamicIsland;
-import combatant.client.features.module.ModuleManager;
-import combatant.client.features.module.modules.misc.ClickGui;
 import combatant.client.mixininterface.IGuiGraphics;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
 import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.profiler.RenderProfiler2D;
 import combatant.client.render.engine.profiler.TracyGpuProfiler;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.RenderWarpStack;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
+import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
+import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
+import combatant.client.util.screen.ClientScreen;
 import combatant.client.util.text.ClipboardUtil;
-import combatant.client.features.gui.clickgui.sound.GuiSound;
-import combatant.client.events.Events;
-
+import combatant.client.util.text.SingleLineTextInput;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.util.StringUtil;
+import net.minecraft.world.item.ItemStack;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -122,7 +121,7 @@ public enum ClickGuiRenderer {
     private static float inlineTextX, inlineTextY, inlineTextW, inlineTextH;
     private static boolean pickerIconScissorActive = false;
     private static float pickerIconScissorX, pickerIconScissorY, pickerIconScissorW, pickerIconScissorH;
-    private static Renderer2D renderer;
+    private static UiDrawContext renderer;
     private static ClickGuiScreen mainScreen;
     private static ClickGuiPickerScreen pickerScreen;
     // A return screen is navigation state, not an alternative to the ClickGui module lifecycle.
@@ -662,7 +661,7 @@ public enum ClickGuiRenderer {
         cursorShown = true;
     }
 
-    public static void renderEngine(Renderer2D rendererIn, TextRenderer fallback, GuiGraphicsExtractor ctx, float tickDelta) {
+    public static void renderEngine(UiDrawContext rendererIn, TextRenderer fallback, GuiGraphicsExtractor ctx, float tickDelta) {
         try (ProfilerPhase.Scope frameScope = ProfilerPhase.scope("2d:clickgui:render");
              RenderProfiler2D.Section ignoredFrame = RenderProfiler2D.section("render")) {
             boolean enabled = isGuiSessionActive();
@@ -774,7 +773,7 @@ public enum ClickGuiRenderer {
         CombatantRenderSystem.ensureFrameContext();
         ViewportContext.beginCurrentStratumUnscaledLogical(ctx);
         try {
-            Renderer2D.COLOR.begin();
+            CombatantRenderSystem.ui().drawContext().beginLayer();
             if (hasMenuReturnScreen()) {
                 MainMenuBackgroundRenderer.render(
                         Math.max(1, Math.round(HudScale.virtualWidth(MC.getWindow().getWidth(), MC.getWindow().getHeight()))),
@@ -782,27 +781,27 @@ public enum ClickGuiRenderer {
                         mouseX, mouseY);
             }
             if (DraggableHudElementRegistry.isForceVisible()) {
-                HudPreviewHost.render(Renderer2D.COLOR, TextRenderer.get(), ctx, tickDelta,
+                HudPreviewHost.render(CombatantRenderSystem.ui().drawContext(), TextRenderer.get(), ctx, tickDelta,
                         Math.max(1, Math.round(HudScale.virtualWidth(MC.getWindow().getWidth(), MC.getWindow().getHeight()))),
                         Math.max(1, Math.round(HudScale.virtualHeight(MC.getWindow().getWidth(), MC.getWindow().getHeight()))));
             }
             // There is no captured world framebuffer in a title-menu session. Snapshot the
             // already drawn menu background at each ordered glass boundary instead.
             if (hasMenuReturnScreen()) {
-                Renderer2D.COLOR.withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.CURRENT_TARGET,
-                        () -> renderEngine(Renderer2D.COLOR, TextRenderer.get(), ctx, tickDelta));
+                CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.CURRENT_TARGET,
+                        () -> renderEngine(CombatantRenderSystem.ui().drawContext(), TextRenderer.get(), ctx, tickDelta));
             } else {
-                renderEngine(Renderer2D.COLOR, TextRenderer.get(), ctx, tickDelta);
+                renderEngine(CombatantRenderSystem.ui().drawContext(), TextRenderer.get(), ctx, tickDelta);
             }
             if (!hasMenuReturnScreen()) DynamicIsland.renderClickGuiShell(
-                    Renderer2D.COLOR,
+                    CombatantRenderSystem.ui().drawContext(),
                     TextRenderer.get(),
                     ctx,
                     tickDelta,
                     fbWidth,
                     fbHeight
             );
-            Renderer2D.COLOR.render();
+            CombatantRenderSystem.ui().drawContext().endLayer();
         } finally {
             ViewportContext.endCurrentStratum(ctx);
         }
@@ -816,7 +815,7 @@ public enum ClickGuiRenderer {
         try (RenderPhaseScope phaseScope = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "2d:clickgui_top")) {
             SystemCursor.beginFrame(ctx);
             try {
-                Renderer2D.COLOR.begin();
+                CombatantRenderSystem.ui().drawContext().beginLayer();
                 if (hasMenuReturnScreen()) {
                     MainMenuBackgroundRenderer.render(
                             Math.max(1, Math.round(HudScale.virtualWidth(MC.getWindow().getWidth(), MC.getWindow().getHeight()))),
@@ -824,23 +823,23 @@ public enum ClickGuiRenderer {
                             mouseX, mouseY);
                 }
                 if (DraggableHudElementRegistry.isForceVisible()) {
-                    HudPreviewHost.render(Renderer2D.COLOR, TextRenderer.get(), ctx, tickDelta,
+                    HudPreviewHost.render(CombatantRenderSystem.ui().drawContext(), TextRenderer.get(), ctx, tickDelta,
                             Math.max(1, Math.round(HudScale.virtualWidth(MC.getWindow().getWidth(), MC.getWindow().getHeight()))),
                             Math.max(1, Math.round(HudScale.virtualHeight(MC.getWindow().getWidth(), MC.getWindow().getHeight()))));
                 }
                 Runnable renderUi = () -> {
                     if (ClientScreen.current() instanceof ClickGuiEditorScreen) {
-                        renderEditor(Renderer2D.COLOR, TextRenderer.get(), ctx, tickDelta);
+                        renderEditor(CombatantRenderSystem.ui().drawContext(), TextRenderer.get(), ctx, tickDelta);
                     } else {
-                        renderEngine(Renderer2D.COLOR, TextRenderer.get(), ctx, tickDelta);
+                        renderEngine(CombatantRenderSystem.ui().drawContext(), TextRenderer.get(), ctx, tickDelta);
                     }
                 };
                 if (hasMenuReturnScreen()) {
-                    Renderer2D.COLOR.withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.CURRENT_TARGET, renderUi);
+                    CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.CURRENT_TARGET, renderUi);
                 } else {
                     renderUi.run();
                 }
-                Renderer2D.COLOR.render();
+                CombatantRenderSystem.ui().drawContext().endLayer();
                 if (ClientScreen.current() instanceof ClickGuiPickerScreen) {
                     processPickerIcons(ctx);
                 }
@@ -851,7 +850,7 @@ public enum ClickGuiRenderer {
         ViewportContext.end(ctx);
     }
 
-    public static void renderEditor(Renderer2D rendererIn, TextRenderer fallback, GuiGraphicsExtractor ctx, float tickDelta) {
+    public static void renderEditor(UiDrawContext rendererIn, TextRenderer fallback, GuiGraphicsExtractor ctx, float tickDelta) {
         if (MC == null || MC.getWindow() == null) return;
         init();
         renderer = rendererIn;
@@ -1017,7 +1016,7 @@ public enum ClickGuiRenderer {
         int activeStrokeLeft = LayoutRender2D.scaleAlpha(LayoutRender2D.mixColor(theme().accentSoft(), theme().textPrimary(), 0.20f), 0.88f * eased);
         int activeStrokeRight = LayoutRender2D.scaleAlpha(theme().accent(), 0.92f * eased);
 
-        try (RenderWarpStack.Scope ignored = Renderer2D.pushPerspectiveWarp(
+        try (RenderWarpStack.Scope ignored = RenderWarpStack.pushPerspectiveWarp(
                 tabBarX,
                 y,
                 tabBarW,
@@ -1226,7 +1225,7 @@ public enum ClickGuiRenderer {
         return 1.0f - inv * inv * inv;
     }
 
-    public static Renderer2D currentRenderer() {
+    public static UiDrawContext currentRenderer() {
         return renderer;
     }
 
@@ -1461,18 +1460,18 @@ public enum ClickGuiRenderer {
                         icon.clipH()
                 );
             }
-            Renderer2D.COLOR.begin();
+            CombatantRenderSystem.ui().drawContext().beginLayer();
             // Picker screen uses beginUnscaledLogical(), so queued icon coordinates are already logical.
-            Renderer2D.COLOR.item(
+            CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(
                     stack,
                     icon.x(),
                     icon.y(),
                     icon.scale(),
                     seed++,
-                    Renderer2D.ITEM_OVERLAY_ALL,
+                    UiItemComponent.ITEM_OVERLAY_ALL,
                     null
-            );
-            Renderer2D.COLOR.render();
+            ));
+            CombatantRenderSystem.ui().drawContext().endLayer();
             if (clippedLocal) ScissorFunction.pop();
             if (clippedGlobal) ScissorFunction.pop();
         }
@@ -1552,7 +1551,6 @@ public enum ClickGuiRenderer {
         if (mainScreen == null) mainScreen = new ClickGuiScreen();
         if (pickerScreen == null) pickerScreen = new ClickGuiPickerScreen();
         BuiltinFontCatalog.ONEST_REGULAR.renderer();
-        BuiltinFontCatalog.ONEST_MEDIUM.renderer();
         BuiltinFontCatalog.ONEST_MEDIUM.renderer();
         BuiltinFontCatalog.ONEST_BOLD.renderer();
         BuiltinFontCatalog.MONSTERRAT.renderer();

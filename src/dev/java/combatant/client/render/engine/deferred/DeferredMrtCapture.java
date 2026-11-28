@@ -16,15 +16,15 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.material.MaterialAtlasManager;
+import combatant.client.render.engine.pipeline.postprocess.CopyPipelines;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
-import org.joml.Vector4f;
-import org.joml.Vector4fc;
-import org.jetbrains.annotations.Nullable;
-
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector4f;
+import org.joml.Vector4fc;
 
 /**
  * 26.3 RenderPearl MRT geometry capture; only Sodium opaque/cutout pipelines write slots 1..5.
@@ -122,7 +122,7 @@ final class DeferredMrtCapture {
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(com.mojang.renderpearl.api.textures.FilterMode.NEAREST);
         CombatantRenderSystem.rhi().drawFullscreen(FullscreenDrawCommand.builder("Deferred 26.3 surface MRT debug")
                 .colorAttachment(sceneColor)
-                .pipeline(combatant.client.render.engine.pipeline.PostProcessRenderPipelines.POSTPROCESS_COPY_HDR)
+                .pipeline(CopyPipelines.POSTPROCESS_COPY_HDR)
                 .sampler("u_Texture", surface, sampler).build());
     }
 

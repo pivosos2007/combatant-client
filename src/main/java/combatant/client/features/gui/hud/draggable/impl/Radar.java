@@ -7,17 +7,9 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-
-import combatant.client.render.engine.text.TextSizing;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.config.values.*;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.util.Mth;
-import net.minecraft.world.entity.player.Player;
 import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
+import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudGlobalConfig;
@@ -26,12 +18,22 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.relations.CategoryService;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.TextSizing;
 import combatant.client.util.player.PlayerHealthResolver;
-
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
 
 import static combatant.client.features.theme.Theme.theme;
 
@@ -142,7 +144,7 @@ public final class Radar extends DraggableHudElement {
     }
 
     @Override
-    public void renderEngine(Renderer2D renderer,
+    public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
                              float tickDelta,
@@ -167,7 +169,7 @@ public final class Radar extends DraggableHudElement {
         }
     }
 
-    private void renderRectMode(Renderer2D renderer, float tickDelta, int screenW, int screenH) {
+    private void renderRectMode(UiDrawContext renderer, float tickDelta, int screenW, int screenH) {
         float scale = HudScale.scale(screenW, screenH)
                 * TextSizing.scaleForSize(hud.getFontSize());
         float size = this.size.get().floatValue() * scale;
@@ -197,14 +199,14 @@ public final class Radar extends DraggableHudElement {
                 baseX, baseY, size, size, radius);
 
         int stroke = HudRenderUtil.setAlpha(theme().accent(), 0x55);
-        renderer.roundedRectStroke(baseX, baseY, size, size, radius, 1.0f,
-                Math.max(1.0f, 1.25f * scale), stroke);
+        renderer.submit(UiBoxComponent.roundedRectStroke(baseX, baseY, size, size, radius, 1.0f,
+                Math.max(1.0f, 1.25f * scale), stroke));
 
         int cross = HudRenderUtil.setAlpha(theme().textMuted(), 0x55);
         float cx = baseX + size * 0.5f;
         float cy = baseY + size * 0.5f;
-        renderer.quad(cx - lineW * 0.5f, baseY + pad, lineW, size - pad * 2f, cross);
-        renderer.quad(baseX + pad, cy - lineW * 0.5f, size - pad * 2f, lineW, cross);
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(cx - lineW * 0.5f, baseY + pad, lineW, size - pad * 2f, cross));
+        CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(baseX + pad, cy - lineW * 0.5f, size - pad * 2f, lineW, cross));
 
         renderBlips(renderer, tickDelta, cx, cy, size * 0.5f - BLIP_MARGIN * scale, scale);
 
@@ -212,7 +214,7 @@ public final class Radar extends DraggableHudElement {
         height = size;
     }
 
-    private void renderBlips(Renderer2D renderer, float tickDelta, float cx, float cy, float half, float scale) {
+    private void renderBlips(UiDrawContext renderer, float tickDelta, float cx, float cy, float half, float scale) {
         if (mc == null || mc.player == null || mc.level == null) return;
 
         float blip = Math.max(2.5f, BLIP_SIZE * scale);
@@ -237,8 +239,8 @@ public final class Radar extends DraggableHudElement {
             rotY = Mth.clamp(rotY, -half, half);
 
             int color = CategoryService.getColor(player);
-            renderer.roundedRect(cx + rotX - blip * 0.5f, cy + rotY - blip * 0.5f,
-                    blip, blip, blipRadius, 1.0f, color);
+            renderer.submit(UiBoxComponent.roundedRect(cx + rotX - blip * 0.5f, cy + rotY - blip * 0.5f,
+                    blip, blip, blipRadius, 1.0f, color));
         }
     }
 
@@ -344,7 +346,7 @@ public final class Radar extends DraggableHudElement {
         float quality = hud.getBlurRadius();
         float brightness = 1.0f;
         float alpha = blurAlpha.get() / 255f;
-        Renderer2D.COLOR.blurRect(x, y, w, h, radius, quality, brightness, alpha, 0xFFFFFF);
+        CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurRect(x, y, w, h, radius, quality, brightness, alpha, 0xFFFFFF));
     }
 
     private enum Mode implements EnumValue.IdProvider {

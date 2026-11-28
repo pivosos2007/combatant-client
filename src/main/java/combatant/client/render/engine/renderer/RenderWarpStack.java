@@ -72,4 +72,19 @@ public enum RenderWarpStack {
             closed = true;
         }
     }
+
+    public static RenderWarpStack.Scope pushPerspectiveWarp(float x,
+                                                            float y,
+                                                            float width,
+                                                            float height,
+                                                            float yawDeg,
+                                                            float pitchDeg,
+                                                            float rollDeg,
+                                                            float depth,
+                                                            float perspective,
+                                                            float scale) {
+        return RenderWarpStack.push(RenderWarp.perspective(
+                x, y, width, height, yawDeg, pitchDeg, rollDeg, depth, perspective, scale
+        ));
+    }
 }

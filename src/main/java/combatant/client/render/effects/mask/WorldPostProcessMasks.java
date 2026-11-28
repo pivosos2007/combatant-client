@@ -7,10 +7,10 @@
 
 package combatant.client.render.effects.mask;
 
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -19,8 +19,8 @@ import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.msaa.MsaaFramebuffer;
-import combatant.client.render.engine.pipeline.WorldRenderPipelines;
-import combatant.client.render.engine.pipeline.PostProcessRenderPipelines;
+import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
@@ -30,6 +30,10 @@ import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.WorldMaskedPostUniforms;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
@@ -39,11 +43,6 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 /**
  * World-space masks for local post effects. Requests are culled before rasterization and can
@@ -289,7 +288,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
         execution.rhi().drawFullscreen(
                 FullscreenDrawCommand.builder("Combatant world masked distortion")
                         .colorAttachment(execution.destination())
-                        .pipeline(PostProcessRenderPipelines.POSTPROCESS_WORLD_MASK_DISTORTION)
+                        .pipeline(ScreenEffectPipelines.POSTPROCESS_WORLD_MASK_DISTORTION)
                         .uniform("WorldMaskedPost", WorldMaskedPostUniforms.get())
                         .sampler("u_Texture", execution.source(), PostProcessManager.getSampler())
                         .sampler("u_Mask", mask, PostProcessManager.getSampler())

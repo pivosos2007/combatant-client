@@ -7,21 +7,6 @@
 
 package combatant.client.features.module.modules.combat;
 
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.multiplayer.MultiPlayerGameMode;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.util.Mth;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.item.CrossbowItem;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec2;
-import net.minecraft.world.phys.Vec3;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.BooleanMapValue;
@@ -39,9 +24,13 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiLineComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiRadialComponent;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ScreenProjection;
 import combatant.client.render.helpers.TickDelta;
@@ -50,15 +39,28 @@ import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.aiming.raytrace.RotationRaytrace;
-import combatant.client.util.projectile.ProjectileAimSolver;
 import combatant.client.util.logging.DebugLog;
+import combatant.client.util.projectile.ProjectileAimSolver;
 import combatant.client.util.target.ScreenRingSelection;
 import combatant.client.util.target.TargetManager;
 import combatant.client.util.target.TargetingUtil;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         id = "autobow",
@@ -296,7 +298,7 @@ public class AutoBow extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(Renderer2D renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || ctx == null) return;
         if (mc.player == null || mc.level == null) return;
         if (!mc.options.getCameraType().isFirstPerson()) return;
@@ -318,7 +320,7 @@ public class AutoBow extends Module {
 
         ViewportContext.beginUnscaledLogical(ctx);
         try {
-            renderer.circleStroke(centerX, centerY, radiusValue, thicknessValue, RING_SOFTNESS, color);
+            renderer.submit(UiRadialComponent.circleStroke(centerX, centerY, radiusValue, thicknessValue, RING_SOFTNESS, color));
             if (snapshot.state().cross) {
                 float halfLength = radiusValue * 0.64f;
                 drawCross(renderer, centerX, centerY, halfLength, Math.max(1.0f, thicknessValue * 0.8f), color);
@@ -759,12 +761,12 @@ public class AutoBow extends Module {
         renderer.end();
     }
 
-    private void drawCross(Renderer2D renderer, float centerX, float centerY, float halfLength, float thickness, int color) {
+    private void drawCross(UiDrawContext renderer, float centerX, float centerY, float halfLength, float thickness, int color) {
         drawThickLine(renderer, centerX - halfLength, centerY - halfLength, centerX + halfLength, centerY + halfLength, thickness, color);
         drawThickLine(renderer, centerX - halfLength, centerY + halfLength, centerX + halfLength, centerY - halfLength, thickness, color);
     }
 
-    private void drawThickLine(Renderer2D renderer, float x1, float y1, float x2, float y2, float thickness, int color) {
+    private void drawThickLine(UiDrawContext renderer, float x1, float y1, float x2, float y2, float thickness, int color) {
         float dx = x2 - x1;
         float dy = y2 - y1;
         float length = Mth.sqrt(dx * dx + dy * dy);
@@ -780,7 +782,7 @@ public class AutoBow extends Module {
             float offset = start + i;
             float ox = nx * offset;
             float oy = ny * offset;
-            renderer.line(x1 + ox, y1 + oy, x2 + ox, y2 + oy, color);
+            CombatantRenderSystem.ui().drawContext().submit(UiLineComponent.between(x1 + ox, y1 + oy, x2 + ox, y2 + oy, color));
         }
     }
 

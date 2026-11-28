@@ -6,7 +6,9 @@
  */
 package combatant.client.render.map;
 
-import combatant.client.render.engine.renderer.Renderer2D;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 
 public final class MapChunkAreaRenderer {
     private MapChunkAreaRenderer() {}
@@ -30,18 +32,18 @@ public final class MapChunkAreaRenderer {
         double width = right - x;
         double height = bottom - y;
         if (width <= 0.0 || height <= 0.0) return;
-        Renderer2D renderer = Renderer2D.COLOR;
+        UiDrawContext renderer = CombatantRenderSystem.ui().drawContext();
         int rgb = argb & 0x00FFFFFF;
-        if (fillAlpha > 0) renderer.quad(x, y, width, height, (fillAlpha << 24) | rgb);
+        if (fillAlpha > 0) CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, width, height, (fillAlpha << 24) | rgb));
         if (outlineAlpha <= 0 || stroke <= 0.0f) return;
         int edge = (outlineAlpha << 24) | rgb;
         // Draw actual chunk borders, not fake borders where a larger area was clipped
         // by the screen bounds. Selection and hovering use exactly the same geometry.
-        if (minY >= screen.y()) renderer.quad(x, y, width, Math.min(height, stroke), edge);
-        if (maxY <= screen.maxY()) renderer.quad(x, bottom - Math.min(height, stroke), width,
-                Math.min(height, stroke), edge);
-        if (minX >= screen.x()) renderer.quad(x, y, Math.min(width, stroke), height, edge);
-        if (maxX <= screen.maxX()) renderer.quad(right - Math.min(width, stroke), y,
-                Math.min(width, stroke), height, edge);
+        if (minY >= screen.y()) CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, width, Math.min(height, stroke), edge));
+        if (maxY <= screen.maxY()) CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, bottom - Math.min(height, stroke), width,
+                Math.min(height, stroke), edge));
+        if (minX >= screen.x()) CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, Math.min(width, stroke), height, edge));
+        if (maxX <= screen.maxX()) CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(right - Math.min(width, stroke), y,
+                Math.min(width, stroke), height, edge));
     }
 }

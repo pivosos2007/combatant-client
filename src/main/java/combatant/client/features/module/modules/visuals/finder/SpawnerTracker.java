@@ -7,6 +7,25 @@
 
 package combatant.client.features.module.modules.visuals.finder;
 
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.NumberValue;
+import combatant.client.config.values.RGBAColorValue;
+import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.helpers.MatteHudStyle;
+import combatant.client.render.helpers.ScreenProjection;
+import combatant.client.util.finder.FinderAlerts;
+import combatant.client.util.finder.FinderRender;
+import combatant.client.util.finder.LoadedChunkScanner;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -19,26 +38,6 @@ import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
 import net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.NumberValue;
-import combatant.client.config.values.RGBAColorValue;
-import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.renderer.Renderer2D;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.helpers.MatteHudStyle;
-import combatant.client.render.helpers.ScreenProjection;
-import combatant.client.util.finder.FinderAlerts;
-import combatant.client.util.finder.FinderRender;
-import combatant.client.util.finder.LoadedChunkScanner;
-
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.Supplier;
 
 /**
  * Spawner ESP with type labels, the 16-block activation ring and alerts for new finds.
@@ -162,7 +161,7 @@ public final class SpawnerTracker {
 
     // Plates go in the main pass and text in the foreground pass, the same split Predictions
     // uses so labels sit above other ESP plates.
-    public void renderHud(Renderer2D renderer, TextRenderer textRenderer, float tickDelta) {
+    public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, float tickDelta) {
         labels.clear();
         LocalPlayer player = mc.player;
         if (!settings.nametags().get() || player == null) return;
@@ -188,7 +187,7 @@ public final class SpawnerTracker {
         }
     }
 
-    public void renderHudForeground(Renderer2D renderer, TextRenderer textRenderer) {
+    public void renderHudForeground(UiDrawContext renderer, TextRenderer textRenderer) {
         if (labels.isEmpty()) return;
         TextRenderer font = BuiltinFontCatalog.ONEST_MEDIUM.renderer(textRenderer);
         font.begin(LABEL_TEXT_SCALE);

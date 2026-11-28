@@ -12,7 +12,7 @@
  */
 
 package combatant.client.render.engine.uniform;
-
+import combatant.client.render.engine.renderer.RenderWarpStack;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.fabricmc.loader.api.FabricLoader;
@@ -21,13 +21,10 @@ import net.minecraft.world.phys.Vec3;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.renderer.RenderWarp;
-import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.util.logging.DebugLog;
-
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Objects;
-
 import static org.lwjgl.system.MemoryUtil.*;
 
 /**
@@ -680,7 +677,6 @@ public final class MeshBuilder implements AutoCloseable {
         return indicesCount * Integer.BYTES;
     }
 
-
     public com.mojang.renderpearl.api.pipeline.IndexType getIndexType() {
         // indices() stores 32-bit values.
         return com.mojang.renderpearl.api.pipeline.IndexType.INT;
@@ -724,7 +720,6 @@ public final class MeshBuilder implements AutoCloseable {
         }
         debugValidateIndices(owner);
     }
-
 
     /**
      * Releases CPU-side native buffers owned by this builder. The builder may be reused later;
