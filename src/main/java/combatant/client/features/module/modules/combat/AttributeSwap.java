@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.compat.geardiff.GearAttributes;
+
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
@@ -1549,37 +1551,7 @@ public class AttributeSwap extends Module {
     }
 
     private double getMainHandAttackSpeed(LocalPlayer player, ItemStack stack) {
-        return estimateMainHandAttributeValue(player, stack, Attributes.ATTACK_SPEED, 4.0);
-    }
-
-    private double estimateMainHandAttributeValue(LocalPlayer player,
-                                                  ItemStack stack,
-                                                  Holder<Attribute> attribute,
-                                                  double fallbackBase) {
-        double base = player != null ? player.getAttributeBaseValue(attribute) : fallbackBase;
-        if (stack == null || stack.isEmpty()) return Math.max(0.1, base);
-
-        final double[] add = {0.0};
-        final double[] mulBase = {0.0};
-        final double[] mulTotal = {1.0};
-        stack.forEachModifier(EquipmentSlotGroup.MAINHAND, (candidateAttribute, modifier, display) -> {
-            if (!candidateAttribute.equals(attribute)) {
-                return;
-            }
-
-            AttributeModifier.Operation op = modifier.operation();
-            double amount = modifier.amount();
-            if (op == AttributeModifier.Operation.ADD_VALUE) {
-                add[0] += amount;
-            } else if (op == AttributeModifier.Operation.ADD_MULTIPLIED_BASE) {
-                mulBase[0] += amount;
-            } else if (op == AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL) {
-                mulTotal[0] *= 1.0 + amount;
-            }
-        });
-
-        double value = (base + add[0] + base * mulBase[0]) * mulTotal[0];
-        return Math.max(0.1, value);
+        return Math.max(0.1, GearAttributes.afterSwap(player, EquipmentSlot.MAINHAND, stack, Attributes.ATTACK_SPEED));
     }
 
     private int findBestDamageWeaponSlot(LocalPlayer player, LivingEntity target) {
