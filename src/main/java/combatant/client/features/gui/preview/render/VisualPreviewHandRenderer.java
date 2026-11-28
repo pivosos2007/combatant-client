@@ -77,6 +77,7 @@ public enum VisualPreviewHandRenderer {
             }
 
             Chams chams = Modules.get(Chams.class);
+            if (chams != null) chams.captureClearGlassScene();
             SubmitNodeStorage maskSubject = chams == null ? null : chams.snapshotPreparedHandScene(subject);
             combatant.client.render.engine.renderer.FeatureTargetRenderer.render(
                     "combatant:visual-preview-hand", dispatcher, subject,

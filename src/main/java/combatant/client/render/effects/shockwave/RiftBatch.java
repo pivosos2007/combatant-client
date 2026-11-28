@@ -1,0 +1,127 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+package combatant.client.render.effects.shockwave;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
+import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
+import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.rhi.FullscreenDrawCommand;
+import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
+import combatant.client.render.engine.uniform.ShaderUniformBindings;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import java.util.List;
+
+public record RiftBatch(List<Rift> rifts, Settings settings) {
+    public static final int MAX_RIFTS = 16;
+    private static final int HALF = MAX_RIFTS / 2;
+    private static final int VECTORS_PER_HALF = HALF * RiftGeometry.MAX_BRANCHES * RiftGeometry.VECTORS_PER_BRANCH;
+    private static final ShaderUniformBindings.Block FRAME = ShaderUniformBindings.block("JumpRifts");
+    private static final ShaderUniformBindings.Block PATHS_A = ShaderUniformBindings.block("RiftPathsA");
+    private static final ShaderUniformBindings.Block PATHS_B = ShaderUniformBindings.block("RiftPathsB");
+    private static final ShaderUniformBindings.Writer HEADER = FRAME.writer();
+    private static final ShaderUniformBindings.Writer A = PATHS_A.writer();
+    private static final ShaderUniformBindings.Writer B = PATHS_B.writer();
+    private static final float[] PATH = new float[32];
+
+    static {
+        if (PATHS_A.member("u_PathsA").count() != VECTORS_PER_HALF
+                || PATHS_B.member("u_PathsB").count() != VECTORS_PER_HALF
+                || FRAME.member("u_Rifts").count() != MAX_RIFTS * 6) {
+            throw new IllegalStateException("Jump Rift shader/CPU capacity mismatch");
+        }
+    }
+
+    public RiftBatch {
+        rifts = List.copyOf(rifts.subList(0, Math.min(MAX_RIFTS, rifts.size())));
+    }
+
+    public record Settings(int branches, float chaos, float width, float glow, float height,
+                           float whiteCore, boolean sparks, float refraction, boolean depthTest) {}
+    public record Rift(Vec3 center, float radius, float progress, float envelope, float seed,
+                       float age, int color0, int color1, int color2, int color3) {}
+
+    boolean render(PostProcessExecutionContext execution) {
+        Vec3 camera = RenderState.cameraPos;
+        if (rifts.isEmpty() || camera == null) return false;
+        int width = execution.context().width(), height = execution.context().height();
+        if (width <= 0 || height <= 0) return false;
+        GpuTextureView depth = execution.context().mainDepth();
+        if (!WorldJumpShockwaves.depthSampleable(depth, width, height)) depth = execution.context().preTranslucentDepth();
+        if (settings.depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) return false;
+        if (!settings.depthTest) depth = execution.source();
+        int branches = Math.max(1, Math.min(RiftGeometry.MAX_BRANCHES, settings.branches));
+        boolean zeroToOne = execution.rhi().capabilities().zeroToOneDepth();
+        Matrix4f view = new Matrix4f().rotation(new Quaternionf(RenderState.cameraRotation).conjugate());
+        HEADER.mat4("u_InvViewProj", 0, new Matrix4f(RenderState.worldProjection).mul(view).invert())
+                .vec4("u_Frame", rifts.size(), branches, settings.width, settings.whiteCore)
+                .vec4("u_DepthTransform", zeroToOne ? 1 : 2, zeroToOne ? 0 : -1, settings.depthTest ? 1 : 0, settings.refraction);
+        for (int i = 0; i < rifts.size(); i++) {
+            Rift rift = rifts.get(i);
+            Vec3 center = rift.center.subtract(camera);
+            int start = i * 6;
+            HEADER.vec4("u_Rifts", start, (float) center.x, (float) center.y, (float) center.z, rift.radius)
+                    .vec4("u_Rifts", start + 1, rift.progress, rift.envelope, rift.age,
+                            RiftGeometry.extent(rift.radius, settings.chaos, settings.width));
+            color(start + 2, rift.color0); color(start + 3, rift.color1);
+            color(start + 4, rift.color2); color(start + 5, rift.color3);
+            for (int b = 0; b < branches; b++) {
+                RiftGeometry.sample(rift.radius, settings.chaos, rift.seed, b, branches,
+                        rift.progress, rift.age, PATH);
+                int offset = ((i % HALF) * RiftGeometry.MAX_BRANCHES + b) * RiftGeometry.VECTORS_PER_BRANCH;
+                for (int k = 0; k < RiftGeometry.VECTORS_PER_BRANCH; k++) {
+                    int p = k * 4;
+                    if (i < HALF) A.vec4("u_PathsA", offset + k, PATH[p], PATH[p + 1], PATH[p + 2], PATH[p + 3]);
+                    else B.vec4("u_PathsB", offset + k, PATH[p], PATH[p + 1], PATH[p + 2], PATH[p + 3]);
+                }
+            }
+        }
+        GpuBufferSlice a = A.upload(1), b = B.upload(1);
+        GpuTextureView glow = null;
+        if (settings.glow > 0 && settings.height > 0) {
+            var target = CombatantRenderSystem.resources().frameTransient(new TransientTargetDescriptor(
+                    "combatant-jump-rift-glow", Math.max(1, (width + 3) / 4), Math.max(1, (height + 3) / 4),
+                    false, execution.destination().texture().getFormat(), 1,
+                    TransientTargetDescriptor.Lifetime.FRAME, "WorldJumpShockwaves"));
+            if (target != null) glow = target.getColorTextureView();
+        }
+        if (glow != null) {
+            HEADER.vec4("u_Material", settings.glow, settings.height, settings.sparks ? 1 : 0, 1);
+            draw(execution, glow, depth, execution.source(), HEADER.upload(2), a, b);
+        }
+        HEADER.vec4("u_Material", settings.glow, settings.height, settings.sparks ? 1 : 0, glow == null ? 0 : 2);
+        draw(execution, execution.destination(), depth, glow == null ? execution.source() : glow,
+                HEADER.upload(2), a, b);
+        return true;
+    }
+
+    private static void draw(PostProcessExecutionContext execution, GpuTextureView target, GpuTextureView depth,
+                             GpuTextureView glow, GpuBufferSlice header, GpuBufferSlice a, GpuBufferSlice b) {
+        execution.rhi().drawFullscreen(FullscreenDrawCommand.builder("Combatant jump rift")
+                .colorAttachment(target)
+                .pipeline(target.texture().getFormat() == GpuFormat.RGBA16_FLOAT
+                        ? ScreenEffectPipelines.POSTPROCESS_JUMP_RIFT_HDR : ScreenEffectPipelines.POSTPROCESS_JUMP_RIFT)
+                .uniform("JumpRifts", header).uniform("RiftPathsA", a).uniform("RiftPathsB", b)
+                .sampler("u_Texture", execution.source(), PostProcessManager.getSampler())
+                .sampler("u_Depth", depth, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))
+                .sampler("u_RiftGlow", glow, PostProcessManager.getSampler()).build());
+    }
+
+    private static void color(int index, int argb) {
+        HEADER.vec4("u_Rifts", index, ((argb >>> 16) & 255) / 255.0f, ((argb >>> 8) & 255) / 255.0f,
+                (argb & 255) / 255.0f, ((argb >>> 24) & 255) / 255.0f);
+    }
+}

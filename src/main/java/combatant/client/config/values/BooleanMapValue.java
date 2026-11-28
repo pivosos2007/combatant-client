@@ -9,15 +9,38 @@ package combatant.client.config.values;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
 
     private final Map<String, Boolean> defaults = new LinkedHashMap<>();
+    private Map<String, String> legacyKeys = Map.of();
 
     public BooleanMapValue(String name, Map<String, Boolean> defaults) {
         super(name, new LinkedHashMap<>());
         this.defaults.putAll(defaults);
         value.putAll(defaults);
+    }
+
+    public BooleanMapValue legacyKeys(Map<String, String> keys) {
+        if (!defaults.keySet().containsAll(keys.keySet())) {
+            throw new IllegalArgumentException("Unknown group option");
+        }
+        legacyKeys = Map.copyOf(keys);
+        return this;
+    }
+
+    public boolean hasLegacyKey(String key) {
+        return legacyKeys.containsValue(key);
+    }
+
+    /** Returns null when no legacy boolean exists. The current grouped key takes precedence at the caller. */
+    public Map<String, Boolean> migrateLegacy(Function<String, Object> lookup) {
+        Map<String, Boolean> migrated = new LinkedHashMap<>();
+        legacyKeys.forEach((option, key) -> {
+            if (lookup.apply(key) instanceof Boolean enabled) migrated.put(option, enabled);
+        });
+        return migrated.isEmpty() ? null : migrated;
     }
 
     public Map<String, Boolean> getAll() {

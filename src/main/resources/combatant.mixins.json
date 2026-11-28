@@ -47,6 +47,10 @@
     "xaero.minimap.RadarStateUpdaterMixin"
   ],
   "client": [
+    "geardiff.GearDiffConfigMixin",
+    "appleskin.AppleSkinConfigMixin",
+    "appleskin.AppleSkinHudMixin",
+    "appleskin.AppleSkinDebugInfoMixin",
     "AbstractClientPlayerMixin",
     "AbstractContainerScreenMixin",
     "AbstractSelectionListMixin",
@@ -103,6 +107,7 @@
     "InputMixin",
     "ItemEntityRendererMixin",
     "ItemEntityRenderStateMixin",
+    "LootViewItemLayerMixin",
     "ItemFeatureRendererMixin",
     "ItemFrameRendererMixin",
     "ItemInHandLayerMixin",

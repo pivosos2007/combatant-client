@@ -1,0 +1,113 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+configurations {
+    appleSkinBundle
+}
+
+dependencies {
+    // Fabric and NeoForge share the version string; the Modrinth version ID pins Fabric.
+    compileOnly("maven.modrinth:appleskin:${project.appleskin_artifact}") { transitive = false }
+    appleSkinBundle("maven.modrinth:appleskin:${project.appleskin_artifact}") { transitive = false }
+}
+
+def metadataDirectory = layout.buildDirectory.dir("generated/appleskin")
+def prepareAppleSkinMetadata = tasks.register("prepareAppleSkinMetadata") {
+    inputs.files(configurations.appleSkinBundle)
+    inputs.property("appleskinVersion", project.appleskin_version)
+    outputs.dir(metadataDirectory)
+    doLast {
+        new java.util.zip.ZipFile(configurations.appleSkinBundle.singleFile).withCloseable { archive ->
+            def metadata = archive.getInputStream(archive.getEntry("fabric.mod.json")).withCloseable {
+                new JsonSlurper().parse(it)
+            }
+            if (metadata.id != "appleskin" || metadata.version != project.appleskin_version) {
+                throw new GradleException("AppleSkin artifact does not match the configured Fabric version")
+            }
+            // Fabric discovers GUI providers before mixins can suppress their methods.
+            metadata.entrypoints.remove("modmenu")
+            metadata.custom?.remove("configured")
+            def target = metadataDirectory.get().file("fabric.mod.json").asFile
+            target.parentFile.mkdirs()
+            target.setText(JsonOutput.prettyPrint(JsonOutput.toJson(metadata)) + "\n", "UTF-8")
+        }
+    }
+}
+
+def appleSkinJar = tasks.register("bundleAppleSkin", Jar) {
+    dependsOn prepareAppleSkinMetadata
+    archiveFileName.set("appleskin-bundled.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("bundled-mods"))
+    manifest { attributes("Fabric-Mapping-Namespace": "official") }
+    from({ zipTree(configurations.appleSkinBundle.singleFile) }) {
+        exclude "fabric.mod.json", "squeek/appleskin/gui/**"
+        exclude "META-INF/MANIFEST.MF", "META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA"
+    }
+    from(metadataDirectory)
+}
+
+dependencies {
+    runtimeOnly files(appleSkinJar)
+    testImplementation files(appleSkinJar)
+}
+
+tasks.named("jar") {
+    from(appleSkinJar) { into "META-INF/jars" }
+    from("THIRD_PARTY_LICENSES/Lucide-ISC.txt") { into "THIRD_PARTY_LICENSES" }
+}
+
+tasks.register("verifyBundledAppleSkin") {
+    group = "verification"
+    description = "Checks the embedded AppleSkin API, runtime and absence of GUI integrations."
+    dependsOn tasks.named("jar")
+    inputs.file(tasks.named("jar").flatMap { it.archiveFile })
+    doLast {
+        new java.util.zip.ZipFile(tasks.named("jar").get().archiveFile.get().asFile).withCloseable { archive ->
+            def metadata = archive.getInputStream(archive.getEntry("fabric.mod.json")).withCloseable {
+                new JsonSlurper().parse(it)
+            }
+            String path = "META-INF/jars/appleskin-bundled.jar"
+            if (metadata.depends.appleskin != "=${project.appleskin_version}"
+                    || !metadata.jars.any { it.file == path }
+                    || !metadata.entrypoints.appleskin.contains("combatant.client.compat.appleskin.CombatantAppleSkinApi")) {
+                throw new GradleException("AppleSkin must be a required embedded API with Combatant's entrypoint")
+            }
+            def entry = archive.getEntry(path)
+            if (entry == null) throw new GradleException("Missing embedded AppleSkin jar")
+            archive.getInputStream(entry).withCloseable { stream ->
+                new java.util.zip.ZipInputStream(stream).withCloseable { nested ->
+                    def names = new HashSet<String>()
+                    def nativeMetadata = null
+                    java.util.zip.ZipEntry file
+                    while ((file = nested.nextEntry) != null) {
+                        names.add(file.name)
+                        if (file.name == "fabric.mod.json") {
+                            nativeMetadata = new JsonSlurper().parseText(new String(nested.readAllBytes(), "UTF-8"))
+                        }
+                        nested.closeEntry()
+                    }
+                    def required = ["squeek/appleskin/api/AppleSkinApi.class",
+                                    "squeek/appleskin/helpers/FoodHelper.class",
+                                    "squeek/appleskin/client/HUDOverlayHandler.class",
+                                    "squeek/appleskin/client/TooltipOverlayHandler.class",
+                                    "squeek/appleskin/network/ClientSyncHandler.class",
+                                    "LICENSE_appleskin-fabric", "appleskin.mixins.json"]
+                    if (!names.containsAll(required) || nativeMetadata?.id != "appleskin"
+                            || nativeMetadata.version != project.appleskin_version) {
+                        throw new GradleException("Embedded AppleSkin runtime is incomplete or has the wrong version")
+                    }
+                    if (names.any { it.startsWith("squeek/appleskin/gui/") }
+                            || nativeMetadata.entrypoints.containsKey("modmenu")
+                            || nativeMetadata.custom?.containsKey("configured")
+                            || nativeMetadata.depends.keySet().any { !["fabricloader", "fabric-api"].contains(it) }
+                            || nativeMetadata.jars) {
+                        throw new GradleException("Embedded AppleSkin must not include GUI providers or extra dependencies")
+                    }
+                }
+            }
+        }
+    }
+}
+
+tasks.named("build") { dependsOn "verifyBundledAppleSkin" }
+tasks.named("check") { dependsOn "verifyBundledAppleSkin" }

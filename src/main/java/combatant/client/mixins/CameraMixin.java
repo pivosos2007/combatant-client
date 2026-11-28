@@ -29,6 +29,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.CameraClip;
+import combatant.client.features.module.modules.visuals.ExplosionWave;
+import combatant.client.features.module.modules.visuals.KillEffect;
 import combatant.client.features.module.modules.visuals.FovControl;
 import combatant.client.features.module.modules.visuals.Freecam;
 import combatant.client.features.module.modules.visuals.FreeLook;
@@ -133,7 +135,7 @@ public abstract class CameraMixin {
 
         boolean hasFovControl = module != null && module.isEnabled();
         boolean hasZoom = zoom != null && zoom.isEnabled() && zoom.shouldApplyZoom();
-        if (!hasFovControl && !hasZoom) return fov;
+
 
         if (hasFovControl && module.useCustomFov()) {
             float base = combatant$getGameFov();
@@ -163,6 +165,9 @@ public abstract class CameraMixin {
             }
         }
 
+        KillEffect kill = Modules.get(KillEffect.class);
+        Freecam freecam = Modules.get(Freecam.class);
+        if (kill != null && kill.isEnabled() && (freecam == null || !freecam.isEnabled())) fov *= kill.scanZoomFactor();
         return fov;
     }
 
@@ -198,7 +203,27 @@ public abstract class CameraMixin {
             CallbackInfo ci
     ) {
         Freecam fc = Modules.get(Freecam.class);
-        if (fc == null || !fc.isEnabled() || fc.camEntity == null) return;
+        if (fc == null || !fc.isEnabled() || fc.camEntity == null) {
+            if (this.initialized) {
+                float yaw = 0, pitch = 0;
+                ExplosionWave wave = Modules.get(ExplosionWave.class);
+                if (wave != null && wave.isEnabled()) {
+                    ExplosionWave.Shake shake = wave.cameraShake();
+                    yaw += shake.yaw(); pitch += shake.pitch();
+                }
+                KillEffect kill = Modules.get(KillEffect.class);
+                if (kill != null && kill.isEnabled()) {
+                    yaw += kill.scanShakeYaw(); pitch += kill.scanShakePitch();
+                }
+                if (yaw != 0 || pitch != 0) {
+                    Camera camera = (Camera) (Object) this;
+                    this.setRotation(camera.yRot() + yaw, Mth.clamp(camera.xRot() + pitch, -90.0f, 90.0f));
+                    this.combatant$prepareCullFrustum(this.getViewRotationMatrix(new Matrix4f()),
+                            this.combatant$createProjectionMatrixForCulling(), camera.position());
+                }
+            }
+            return;
+        }
 
         this.initialized = true;
         if (Minecraft.getInstance().level != null) {

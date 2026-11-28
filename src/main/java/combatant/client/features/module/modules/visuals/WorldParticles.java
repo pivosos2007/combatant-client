@@ -9,6 +9,9 @@ package combatant.client.features.module.modules.visuals;
 
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.WorldChangeEvent;
+import combatant.client.render.effects.particle.AmbientParticleField;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -54,9 +57,6 @@ public class WorldParticles extends Module {
     private static final float QUAD_BREATHE_MULTIPLIER = 0.10f;
     private static final float QUAD_ROLL_SPEED = 0.32f;
     private static final float BUBBLE_FILL_SIZE_MULTIPLIER = 3.15f;
-    // Dense geometry is intentional here: the shell itself owns depth, so the silhouette must not
-    // collapse to a visibly faceted low-poly sphere at close range. 16x32 stays cheap enough for
-    // the module's default particle counts while keeping world-depth intersections stable.
     private static final float QUAD_CULL_EXTENT_MULTIPLIER = 7.0f;
     private static final float BUBBLE_CULL_EXTENT_MULTIPLIER = BUBBLE_FILL_SIZE_MULTIPLIER * 1.18f;
     private static final int BUBBLE_SPHERE_STACKS = 16;
@@ -129,30 +129,30 @@ public class WorldParticles extends Module {
     private final NumberValue<Integer> colorSpread =
             num("worldParticlesColorSpread", "color_spread", 90, -720, 720);
     private final BooleanValue textureGradient =
-            visibleWhen(bool("worldParticlesTextureGradient", "texture_gradient", false), () -> !isBubbleMode());
+            visibleWhen(bool("worldParticlesTextureGradient", "texture_gradient", false), () -> !isBubbleMode() && !isDashMode());
     private final NumberValue<Float> textureGradientAngle =
             visibleWhen(num("worldParticlesTextureGradientAngle", "texture_gradient_angle", 90.0f, -180.0f, 180.0f),
-                    () -> !isBubbleMode() && textureGradient.get());
+                    () -> !isBubbleMode() && !isDashMode() && textureGradient.get());
     private final RGBAColorValue color2 =
-            visibleWhen(color("worldParticlesColor2", "color2", "#FF55FFFF"), () -> usesSecondaryColor() || textureGradient.get());
+            visibleWhen(color("worldParticlesColor2", "color2", "#FF55FFFF"), () -> usesSecondaryColor() || (!isDashMode() && textureGradient.get()));
     private final NumberValue<Integer> maxParticles =
-            num("max_particles", 100, 1, 400);
+            visibleWhen(num("max_particles", 100, 1, 400), this::isLegacyMode);
     private final NumberValue<Integer> spawnPerTick =
-            num("spawn_per_tick", 1, 1, 20);
+            visibleWhen(num("spawn_per_tick", 1, 1, 20), this::isLegacyMode);
     private final NumberValue<Double> radius =
-            num("radius", 20.0, 1.0, 64.0);
+            visibleWhen(num("radius", 20.0, 1.0, 64.0), this::isLegacyMode);
     private final NumberValue<Double> height =
-            num("height", 5.0, 0.5, 16.0);
+            visibleWhen(num("height", 5.0, 0.5, 16.0), this::isLegacyMode);
     private final NumberValue<Integer> lifeMinMs =
-            num("life_min_ms", 1500, 100, 10000);
+            visibleWhen(num("life_min_ms", 1500, 100, 10000), this::isLegacyMode);
     private final NumberValue<Integer> lifeMaxMs =
-            num("life_max_ms", 4500, 100, 15000);
+            visibleWhen(num("life_max_ms", 4500, 100, 15000), this::isLegacyMode);
     private final NumberValue<Double> sizeMin =
-            num("size_min", 0.10, 0.02, 1.0);
+            visibleWhen(num("size_min", 0.10, 0.02, 1.0), this::isLegacyMode);
     private final NumberValue<Double> sizeMax =
-            num("size_max", 0.30, 0.02, 1.5);
+            visibleWhen(num("size_max", 0.30, 0.02, 1.5), this::isLegacyMode);
     private final NumberValue<Double> lineWidth =
-            visibleWhen(num("line_width", 1.0, 0.5, 4.0), () -> !isFunnelMode() && !isBubbleMode());
+            visibleWhen(num("line_width", 1.0, 0.5, 4.0), () -> mode.get() == Mode.QUADS);
     private final EnumValue<ColorBlendMode> funnelTintMode =
             visibleWhen(enumSetting("funnel_tint_mode", "funnel_tint_mode", ColorBlendMode.ORIGINAL), this::isFunnelMode);
     private final BooleanValue funnelTintSyncTheme =
@@ -161,6 +161,32 @@ public class WorldParticles extends Module {
             visibleWhen(colorNoAlpha("funnel_tint_color", "funnel_tint_color", "#78D7FF"), this::isManualFunnelTintVisible);
     private final NumberValue<Float> funnelTintStrength =
             visibleWhen(num("funnel_tint_strength", "funnel_tint_strength", 0.45f, 0.0f, 1.0f), this::isFunnelTintControlsVisible);
+    private final EnumValue<AmbientParticleField.Shape> spriteShape = visibleWhen(
+            enumSetting("sprite_shape", "sprite_shape", AmbientParticleField.Shape.MIXED), this::isSpriteMode);
+    private final NumberValue<Integer> spriteLimit = visibleWhen(num("sprite_limit", 1500, 1, 1500), this::isSpriteMode);
+    private final NumberValue<Integer> spriteCount = visibleWhen(num("sprite_count", 15, 1, 60), this::isSpriteMode);
+    private final NumberValue<Float> spriteRadius = visibleWhen(num("sprite_radius", 50f, 10f, 50f), this::isSpriteMode);
+    private final NumberValue<Float> spriteHeight = visibleWhen(num("sprite_height", 30f, 0.55f, 30f), this::isSpriteMode);
+    private final NumberValue<Integer> spriteSize = visibleWhen(num("sprite_size", 150, 100, 200), this::isSpriteMode);
+    private final BooleanValue spriteScaleAlpha = visibleWhen(bool("sprite_scale_alpha", "sprite_scale_alpha", true), this::isSpriteMode);
+    private final NumberValue<Integer> spriteFade = visibleWhen(num("sprite_fade_ms", 800, 150, 1500), this::isSpriteMode);
+    private final NumberValue<Float> spriteMotion = visibleWhen(num("sprite_motion", 1f, 0.1f, 2f), this::isSpriteMode);
+    private final NumberValue<Float> spriteGravity = visibleWhen(num("sprite_gravity", 0f, -10f, 10f), this::isSpriteMode);
+    private final NumberValue<Float> spriteLateral = visibleWhen(num("sprite_lateral", 0f, -17.5f, 17.5f), this::isSpriteMode);
+    private final NumberValue<Float> spriteLongitudinal = visibleWhen(num("sprite_longitudinal", 17.5f, -17.5f, 17.5f), this::isSpriteMode);
+    private final EnumValue<AmbientParticleField.Collision> spriteCollision = visibleWhen(
+            enumSetting("sprite_collision", "sprite_collision", AmbientParticleField.Collision.BOUNCE), this::isSpriteMode);
+    private final NumberValue<Integer> dashCount = visibleWhen(num("dash_count", 70, 10, 220), this::isDashMode);
+    private final NumberValue<Integer> dashLength = visibleWhen(num("dash_length", 100, 25, 300), this::isDashMode);
+    private final NumberValue<Integer> dashThickness = visibleWhen(num("dash_thickness", 100, 25, 300), this::isDashMode);
+    private final NumberValue<Integer> dashSpeed = visibleWhen(num("dash_speed", 100, 30, 250), this::isDashMode);
+    private final NumberValue<Float> dashRadius = visibleWhen(num("dash_radius", 4f, 1f, 12f), this::isDashMode);
+    private final NumberValue<Integer> dashSpread = visibleWhen(num("dash_spread", 20, 0, 60), this::isDashMode);
+    private final NumberValue<Integer> dashOpacity = visibleWhen(num("dash_opacity", 85, 5, 100), this::isDashMode);
+    private final NumberValue<Integer> dashGlow = visibleWhen(num("dash_glow", 60, 0, 100), this::isDashMode);
+    private final BooleanValue dashMotionOnly = visibleWhen(bool("dash_motion_only", "dash_motion_only", true), this::isDashMode);
+    private final AmbientParticleField ambient = new AmbientParticleField();
+    private Mode activeMode;
     private final List<Particle> particles = new ArrayList<>();
 
     private static double randomDoubleClosed(ThreadLocalRandom random, double min, double max) {
@@ -279,7 +305,6 @@ public class WorldParticles extends Module {
         float cos = (float) Math.cos(rollRadians);
         float sin = (float) Math.sin(rollRadians);
 
-        // right = (baseRight*cos + baseUp*sin) * halfWidth ; up = (baseUp*cos - baseRight*sin) * halfHeight
         float rightX = (baseRight.x() * cos + baseUp.x() * sin) * halfWidth;
         float rightY = (baseRight.y() * cos + baseUp.y() * sin) * halfWidth;
         float rightZ = (baseRight.z() * cos + baseUp.z() * sin) * halfWidth;
@@ -408,10 +433,7 @@ public class WorldParticles extends Module {
         float py = (float) center.y + ny * radius;
         float pz = (float) center.z + nz * radius;
 
-        // POS3_TEXTURE_COLOR_PARAMS2 is reused as a compact world-surface payload:
-        // Params.xyz = unit normal, Params.w = radius; Params2.xy = age/phase.
-        // The custom vertex shader performs the membrane deformation from this data, keeping
-        // deformation and the rasterized depth surface identical.
+        // Params.xyz = unit normal, Params.w = radius; Params2.xy = age in seconds and phase.
         mesh.vec3(px, py, pz)
                 .vec2(0.0, 0.0)
                 .colorArgb(multiplyAlpha(baseColor, alpha))
@@ -433,12 +455,61 @@ public class WorldParticles extends Module {
 
     @Override
     public void onDisable() {
+        clearParticles();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        clearParticles();
+    }
+
+    private void clearParticles() {
         particles.clear();
+        ambient.clear();
+        activeMode = null;
+    }
+
+    private void updateMode() {
+        Mode selected = mode.get();
+        if (activeMode == selected) return;
+        clearParticles();
+        activeMode = selected;
+    }
+
+    private Vec3 playerLook() {
+        double yaw = Math.toRadians(mc.player.getYRot() + (mc.options.getCameraType().isMirrored() ? 180 : 0));
+        double pitch = Math.toRadians(mc.player.getXRot());
+        return new Vec3(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    }
+
+    private int ambientColor(int phase) {
+        return particleColorAtPhase(colorPhase.get() + Math.round(phase * colorSpread.get() / 360f));
+    }
+
+    private int ambientSecondaryColor(int phase) {
+        if (animatedColorMode() == AnimatedRenderColors.Mode.STATIC) return color2.getArgb();
+        return particleColorAtPhase(colorPhase.get() + Math.round(phase * colorSpread.get() / 360f)
+                + (colorSpread.get() == 0 ? 180 : colorSpread.get()));
     }
 
     @Override
     public void onTick() {
         if (!isEnabled() || mc.player == null || mc.level == null) {
+            clearParticles();
+            return;
+        }
+        updateMode();
+        if (isSpriteMode()) {
+            ambient.tickSprites(mc.level, mc.player.position(), playerLook(),
+                    new AmbientParticleField.SpriteSettings(spriteShape.get(), spriteLimit.get(), spriteCount.get(),
+                            spriteRadius.get(), spriteHeight.get(), spriteFade.get(), spriteMotion.get(), spriteGravity.get(),
+                            spriteLateral.get(), spriteLongitudinal.get(), spriteCollision.get()));
+            return;
+        }
+        if (isDashMode()) {
+            ambient.tickDashes(mc.level, mc.player.position(), mc.player.getEyePosition(), playerLook(),
+                    new AmbientParticleField.DashSettings(dashCount.get(), dashRadius.get(), dashLength.get() / 100.0,
+                            dashThickness.get() / 100.0, dashSpeed.get() / 100.0, dashSpread.get(), dashMotionOnly.get()));
             return;
         }
 
@@ -465,7 +536,7 @@ public class WorldParticles extends Module {
 
     @Override
     public void onPrepareWorldPostProcess(float tickDelta) {
-        if (!isEnabled() || !isFunnelMode() || particles.isEmpty() || mc.player == null || mc.level == null) {
+        if (!isEnabled() || activeMode != mode.get() || !isFunnelMode() || particles.isEmpty() || mc.player == null || mc.level == null) {
             return;
         }
         submitFunnelPostMasks(tickDelta);
@@ -473,11 +544,24 @@ public class WorldParticles extends Module {
 
     @Override
     public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
-        if (!isEnabled() || particles.isEmpty() || mc.player == null || mc.level == null) {
+        if (!isEnabled() || mc.player == null || mc.level == null || activeMode != mode.get()) {
             return;
         }
 
         try (RenderCostProfiler.Scope ignored = RenderCostProfiler.worldEffect(profilerLabel())) {
+            if (isSpriteMode()) {
+                ambient.renderSprites(renderer, depthTest.get(), Mth.clamp(tickDelta, 0f, 1f), spriteSize.get(),
+                        spriteScaleAlpha.get(), textureGradient.get(), textureGradientAngle.get(),
+                        this::ambientColor, this::ambientSecondaryColor);
+                return;
+            }
+            if (isDashMode()) {
+                ambient.renderDashes(renderer, depthTest.get(), Mth.clamp(tickDelta, 0f, 1f),
+                        dashOpacity.get() / 100f, dashGlow.get() / 100f,
+                        this::ambientColor, colorSpread.get() == 0 ? 0 : 360);
+                return;
+            }
+            if (particles.isEmpty()) return;
             if (isFunnelMode()) {
                 renderFunnel(renderer, true, Renderer3D.DepthMode.PRE_DEPTH, tickDelta);
                 return;
@@ -775,7 +859,6 @@ public class WorldParticles extends Module {
         float pop = 1.0f + AnimationUtility.smoothstep(pulse) * 0.065f;
         float sphereRadius = particle.size * BUBBLE_FILL_SIZE_MULTIPLIER * pop;
 
-        // Dense shell geometry provides silhouette/depth; the shader adds Fresnel, specular and thin-film motion.
         addSphereShell(shellMesh, pos, sphereRadius, baseColor, alpha, ageSeconds, particle.visualPhase);
     }
 
@@ -788,8 +871,7 @@ public class WorldParticles extends Module {
 
     private static boolean bubbleInFrustum(Particle particle, Vec3 pos) {
         if (RenderState.frustum == null) return true;
-        // A billboard's axis-aligned extent may reach halfSize * sqrt(2). Include the 9% pulse
-        // and a small numerical margin so culling cannot clip a visible glow at a frustum edge.
+        // The culling bound must include the maximum animated shell extent.
         double extent = particle.size * BUBBLE_CULL_EXTENT_MULTIPLIER;
         return Renderer3D.Culling.isInFrustum(new AABB(
                 pos.x - extent, pos.y - extent, pos.z - extent,
@@ -1017,10 +1099,18 @@ public class WorldParticles extends Module {
         return mode.get() == Mode.AIR_BUBBLES;
     }
 
+    private boolean isDashMode() { return mode.get() == Mode.DASH_LINES; }
+
+    private boolean isSpriteMode() { return mode.get() == Mode.SPRITES; }
+
+    private boolean isLegacyMode() { return !isDashMode() && !isSpriteMode(); }
+
     private enum Mode implements EnumValue.AliasProvider {
         QUADS,
         AIR_BUBBLES,
-        FUNNEL;
+        FUNNEL,
+        SPRITES,
+        DASH_LINES;
 
         @Override
         public List<String> aliases() {
@@ -1028,6 +1118,8 @@ public class WorldParticles extends Module {
                 case AIR_BUBBLES -> List.of("AirBubbles");
                 case QUADS -> List.of("Quads");
                 case FUNNEL -> List.of("Funnel");
+                case SPRITES -> List.of("Particles", "Sprites");
+                case DASH_LINES -> List.of("Dash Lines", "DashLines");
             };
         }
     }

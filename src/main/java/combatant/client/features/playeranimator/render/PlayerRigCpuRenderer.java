@@ -12,6 +12,8 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import combatant.client.features.playeranimator.PlayerRigInstance;
 import combatant.client.render.ViewObstructionFadeContext;
+import combatant.client.render.effects.collapse.ModelCollapseCapture;
+import net.minecraft.resources.Identifier;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
 import combatant.client.render.engine.rig.deform.RigDeformDefinition;
 import combatant.client.render.engine.rig.deform.RigDeformFlags;
@@ -29,6 +31,7 @@ import net.minecraft.client.renderer.texture.UvMapping;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.ARGB;
 import org.joml.Matrix4fc;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.Map;
@@ -104,6 +107,85 @@ public final class PlayerRigCpuRenderer {
         submitWithOutline(collector, mesh, rig, matrices, renderType, light, overlay, effectiveTint,
                 sprite, outlineColor, visibility::test);
         return true;
+    }
+
+    public static void capturePlayer(ModelCollapseCapture.Builder output, HumanoidModel<?> model,
+                                     AvatarRenderState state, PlayerRigInstance rig, Identifier texture,
+                                     int tint, java.util.Set<String> onlyParts, float headScale,
+                                     boolean hideHat, float[] headOffset) {
+        if (rig == null || output.full()) return;
+        RigMeshData mesh;
+        synchronized (PLAYER_MESHES) {
+            mesh = PLAYER_MESHES.computeIfAbsent(model, key -> PlayerRigModelCompiler.compile(key, true));
+        }
+        captureRig(output, mesh, rig, output.frame(), texture, tint,
+                name -> playerPartVisible(state, name) && (!hideHat || !"hat".equals(name))
+                        && (onlyParts.isEmpty() || onlyParts.contains(name)), headScale, headOffset);
+    }
+
+    public static void captureArmor(ModelCollapseCapture.Builder output, HumanoidModel<?> model,
+                                    PlayerRigInstance rig, Matrix4fc pose, Identifier texture, int tint) {
+        if (rig == null || output.full()) return;
+        RigMeshData mesh;
+        synchronized (ARMOR_MESHES) {
+            mesh = ARMOR_MESHES.computeIfAbsent(model, key -> PlayerRigModelCompiler.compile(key, true));
+        }
+        ArmorVisibility visibility = new ArmorVisibility(drawable(model.head), drawable(model.hat), drawable(model.body),
+                drawable(model.leftArm), drawable(model.rightArm), drawable(model.leftLeg), drawable(model.rightLeg));
+        captureRig(output, mesh, rig, output.frameForPose(pose), texture, tint, visibility::test, 1f, NO_HEAD_OFFSET);
+    }
+
+    private static void captureRig(ModelCollapseCapture.Builder output, RigMeshData mesh, PlayerRigInstance rig,
+                                   Matrix4fc frame, Identifier texture, int tint, Predicate<String> visible,
+                                   float headScale, float[] headOffset) {
+        rig.solve();
+        RigDeformState deform = rig.rig().deform();
+        SkinScratch scratch = new SkinScratch();
+        for (RigMeshPart part : mesh.parts()) {
+            String name = baseName(part.name());
+            if (!visible.test(name)) continue;
+            boolean head = "head".equals(name) || "hat".equals(name);
+            ModelCollapseCapture.Vertex[] vertices = new ModelCollapseCapture.Vertex[part.vertexCount()];
+            for (int i = 0; i < vertices.length; i++) {
+                RigVertex v = part.vertex(i);
+                deform(v, deform, scratch);
+                if (head) scratch.localPosition.mul(headScale).add(headOffset[0] / 16f,
+                        headOffset[1] / 16f, headOffset[2] / 16f);
+                skin(v, rig, scratch);
+                vertices[i] = output.vertex(frame, scratch.position.x, scratch.position.y,
+                        scratch.position.z, v.u(), v.v());
+            }
+            for (int i = 0; i < part.indexCount() && !output.full(); i += 3) {
+                int a = part.index(i);
+                output.face(texture, ARGB.multiply(tint, part.vertex(a).colorArgb()), vertices[a],
+                        vertices[part.index(i + 1)], vertices[part.index(i + 2)], null);
+            }
+            if (output.full()) return;
+        }
+    }
+
+    public static void captureReplacement(ModelCollapseCapture.Builder output,
+                                          combatant.client.features.playermodel.PlayerModels.Snapshot snapshot,
+                                          int tint) {
+        Matrix4f frame = output.frame().mul(snapshot.fitting());
+        for (var surface : snapshot.asset().surfaces()) {
+            for (RigMeshPart part : surface.mesh().parts()) {
+                if (output.full()) return;
+                float[] skinned = snapshot.skin().vertices(part, snapshot.rig(), snapshot.rig().rig().deform());
+                ModelCollapseCapture.Vertex[] vertices = new ModelCollapseCapture.Vertex[part.vertexCount()];
+                for (int i = 0; i < vertices.length; i++) {
+                    RigVertex v = part.vertex(i);
+                    int base = i * 6;
+                    vertices[i] = output.vertex(frame, skinned[base], skinned[base + 1],
+                            skinned[base + 2], v.u(), v.v());
+                }
+                for (int i = 0; i < part.indexCount() && !output.full(); i += 3) {
+                    int a = part.index(i);
+                    output.face(snapshot.asset().texture(), ARGB.multiply(tint, part.vertex(a).colorArgb()),
+                            vertices[a], vertices[part.index(i + 1)], vertices[part.index(i + 2)], null);
+                }
+            }
+        }
     }
 
     public static void clearCaches() {

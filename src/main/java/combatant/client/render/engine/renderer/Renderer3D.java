@@ -63,6 +63,12 @@ public final class Renderer3D {
         commands.beginFrame();
     }
 
+    public void begin(Vec3 cameraAnchor) {
+        RenderFrameContext ctx = CombatantRenderSystem.ensureFrameContext();
+        WORLD_COMPILER.beginFrame(ctx.frameId());
+        commands.beginFrame(cameraAnchor);
+    }
+
     public MeshBuilder lines() {
         return commands.batch(linesPipeline, DepthMode.MAIN, RenderState.lineWidth, BatchBindings.none());
     }
@@ -305,6 +311,15 @@ public final class Renderer3D {
     /** Submit to the actual world frame-graph attachment when invoked inside a vanilla pass. */
     public void render(PoseStack matrices, RenderTarget target) {
         WORLD_COMPILER.submit(commands, target, matrices);
+    }
+
+    /** Submit opaque geometry to the live color and depth attachments before transparency. */
+    public boolean renderOpaque(RenderTarget target) {
+        return WORLD_COMPILER.submitOpaque(commands, target);
+    }
+
+    public void discardPending() {
+        commands.clearAfterSubmit();
     }
 
     /** Submit selected world primitives now and preserve the rest for late overlays. */

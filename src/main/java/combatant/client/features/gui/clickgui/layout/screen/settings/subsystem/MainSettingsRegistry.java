@@ -33,6 +33,8 @@ public final class MainSettingsRegistry {
         register(new InventorySettingsContributor());
         register(new RuntimeSettingsContributor());
         register(new SeedCrackerSettingsContributor());
+        register(new AppleSkinSettingsContributor());
+        register(new GearDiffSettingsContributor());
     }
 
     public static MainSettingsRegistry get() {

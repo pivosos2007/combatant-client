@@ -13,6 +13,7 @@ import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
+import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
 import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.ShaderDefines;
@@ -104,6 +105,26 @@ final class HdrPipelineVariantsTest {
         assertDrawContract(composite, variant);
         assertEquals(composite.getShaderDefines(), variant.getShaderDefines());
         assertFalse(variant.getShaderDefines().flags().contains(HdrPipelineVariants.LEGACY_COLOR));
+    }
+
+    @Test
+    void worldRigTrailsResolveBeforeRhiValidation() {
+        for (var base : List.of(RigRenderPipelines.RIG_TRAIL_CLASSIC,
+                RigRenderPipelines.RIG_TRAIL_CLASSIC_DEPTH)) {
+            assertEquals(GpuFormat.RGBA8_UNORM, base.getColorTargetStates().getFirst().format());
+            assertSame(base, HdrPipelineVariants.worldVariantFor(base, GpuFormat.RGBA8_UNORM, true));
+            assertSame(base, HdrPipelineVariants.worldVariantFor(base, SceneColor.FORMAT, false));
+            var hdr = HdrPipelineVariants.worldVariantFor(base, SceneColor.FORMAT, true);
+            assertNotSame(base, hdr);
+            assertEquals(SceneColor.FORMAT, hdr.getColorTargetStates().getFirst().format());
+            assertTrue(hdr.getShaderDefines().flags().contains(HdrPipelineVariants.LINEAR_COLOR));
+            assertTrue(hdr.getShaderDefines().flags().contains(HdrPipelineVariants.DISPLAY_OPACITY));
+            assertFalse(hdr.getShaderDefines().flags().contains(HdrPipelineVariants.LEGACY_COLOR));
+            assertDrawContract(base, hdr);
+            assertSame(hdr, HdrPipelineVariants.worldVariantFor(base, SceneColor.FORMAT, true));
+            assertSame(hdr, HdrPipelineVariants.worldVariantFor(hdr, SceneColor.FORMAT, true));
+            assertSame(hdr, HdrPipelineVariants.variantFor(base, List.of(SceneColor.FORMAT), true));
+        }
     }
 
     @Test

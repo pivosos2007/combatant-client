@@ -53,6 +53,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
 
     private static final String MASK_TARGET_NAME = "combatant-world-post-mask";
     private static final String MASK_RESOLVE_NAME = "combatant-world-post-mask-resolve";
+    private static final String REFLECTION_TARGET_NAME = "combatant-world-reflection-mask";
     private static final String MASK_TARGET_OWNER = "WorldPostProcessMasks";
     /** The mask shader outputs premultiplied RGBA; transparent black is the only valid clear. */
     private static final int NEUTRAL_CLEAR_ARGB = 0x00000000;
@@ -122,7 +123,14 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                                       float swirl,
                                       float opacity,
                                       boolean depthTest) {
-        INSTANCE.enqueue(texture, p0, p1, p2, p3, strength, swirl, opacity, depthTest);
+        INSTANCE.enqueue(texture, p0, p1, p2, p3, strength, swirl, 0.0f, opacity, depthTest);
+    }
+
+    /** Corners run along the strip: p0/p1 on one side, p3/p2 on the other. */
+    public static void glassStrip(Identifier texture, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3,
+                                  float strength, float swirl, float reflection, float opacity,
+                                  boolean depthTest) {
+        INSTANCE.enqueue(texture, p0, p1, p2, p3, strength, swirl, reflection, opacity, depthTest);
     }
 
     public static void distortionVolumeSphere(Vec3 center,
@@ -159,6 +167,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                                       Vec3 p3,
                                       float strength,
                                       float swirl,
+                                      float reflection,
                                       float opacity,
                                       boolean depthTest) {
         if (texture == null || p0 == null || p1 == null || p2 == null || p3 == null) return;
@@ -179,6 +188,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                 p0, p1, p2, p3,
                 Mth.clamp(strength, 0.0f, 1.0f),
                 Mth.clamp(swirl, -1.0f, 1.0f),
+                Mth.clamp(reflection, 0.0f, 1.0f),
                 a,
                 depthTest
         ));
@@ -255,49 +265,54 @@ public final class WorldPostProcessMasks implements PostProcessPass {
         int width = execution.context().width();
         int height = execution.context().height();
         int depthSamples = requests.hasDepthRequests() && depthUsable ? samples(depth) : 1;
-        GpuTextureView mask;
-
-        if (depthSamples > 1) {
-            if (!CombatantRenderSystem.rhi().msaa().supported()) return false;
-            MsaaFramebuffer maskMsaa = CombatantRenderSystem.resources().frameTransientMsaa(
-                    new TransientTargetDescriptor(
-                            MASK_TARGET_NAME + "-" + depthSamples + "x",
-                            width, height, false, GpuFormat.RGBA8_UNORM, depthSamples,
-                            TransientTargetDescriptor.Lifetime.FRAME, MASK_TARGET_OWNER
-                    )
-            );
-            TextureTarget resolved = CombatantRenderSystem.resources().frameTransient(
-                    TransientTargetDescriptor.frame(MASK_RESOLVE_NAME, width, height, false, MASK_TARGET_OWNER)
-            );
-            if (maskMsaa == null || maskMsaa.getColorTextureView() == null
-                    || resolved == null || resolved.getColorTextureView() == null) return false;
-            if (!renderMask(requests, maskMsaa.getColorTextureView(), depthUsable ? depth : null)) return false;
-            if (!CombatantRenderSystem.rhi().msaa().resolveTransient(maskMsaa, resolved, true, false)) return false;
-            mask = resolved.getColorTextureView();
-        } else {
-            TextureTarget maskTarget = CombatantRenderSystem.resources().frameTransient(
-                    TransientTargetDescriptor.frame(MASK_TARGET_NAME, width, height, false, MASK_TARGET_OWNER)
-            );
-            if (maskTarget == null || maskTarget.getColorTextureView() == null) return false;
-            mask = maskTarget.getColorTextureView();
-            if (!renderMask(requests, mask, depthUsable ? depth : null)) return false;
-        }
-
         float timeSeconds = (System.nanoTime() & 0x7FFFFFFFFFFFFFFFL) * 1.0e-9f;
-        WorldMaskedPostUniforms.update(timeSeconds, execution.context().width(), execution.context().height(), 1.0f);
-        execution.rhi().drawFullscreen(
-                FullscreenDrawCommand.builder("Combatant world masked distortion")
-                        .colorAttachment(execution.destination())
-                        .pipeline(ScreenEffectPipelines.POSTPROCESS_WORLD_MASK_DISTORTION)
-                        .uniform("WorldMaskedPost", WorldMaskedPostUniforms.get())
-                        .sampler("u_Texture", execution.source(), PostProcessManager.getSampler())
-                        .sampler("u_Mask", mask, PostProcessManager.getSampler())
-                        .build()
-        );
+        WorldMaskedPostUniforms.update(timeSeconds, width, height, 1.0f);
+        GpuTextureView usableSceneDepth = depthUsable ? depth : null;
+        GpuTextureView mask = requests.hasDistortion()
+                ? buildMask(requests, usableSceneDepth, width, height, depthSamples, false) : null;
+        GpuTextureView reflection = requests.hasReflection()
+                ? buildMask(requests, usableSceneDepth, width, height, depthSamples, true) : null;
+        if (mask == null && reflection == null) return false;
+
+        // Reflection masks have zero blue, so they are a neutral distortion input when used alone.
+        var command = FullscreenDrawCommand.builder("Combatant world masked distortion")
+                .colorAttachment(execution.destination())
+                .pipeline(reflection == null ? ScreenEffectPipelines.POSTPROCESS_WORLD_MASK_DISTORTION
+                        : ScreenEffectPipelines.POSTPROCESS_WORLD_MASK_GLASS)
+                .uniform("WorldMaskedPost", WorldMaskedPostUniforms.get())
+                .sampler("u_Texture", execution.source(), PostProcessManager.getSampler())
+                .sampler("u_Mask", mask != null ? mask : reflection, PostProcessManager.getSampler());
+        if (reflection != null) command.sampler("u_ReflectionMask", reflection, PostProcessManager.getSampler());
+        execution.rhi().drawFullscreen(command.build());
         return true;
     }
 
-    private boolean renderMask(MaskRequests requests, GpuTextureView mask, GpuTextureView depth) {
+    private GpuTextureView buildMask(MaskRequests requests, GpuTextureView depth, int width, int height,
+                                     int depthSamples, boolean reflection) {
+        String name = reflection ? REFLECTION_TARGET_NAME : MASK_TARGET_NAME;
+        if (depthSamples > 1) {
+            if (!CombatantRenderSystem.rhi().msaa().supported()) return null;
+            MsaaFramebuffer maskMsaa = CombatantRenderSystem.resources().frameTransientMsaa(
+                    new TransientTargetDescriptor(name + "-" + depthSamples + "x", width, height, false,
+                            GpuFormat.RGBA8_UNORM, depthSamples, TransientTargetDescriptor.Lifetime.FRAME,
+                            MASK_TARGET_OWNER));
+            TextureTarget resolved = CombatantRenderSystem.resources().frameTransient(
+                    TransientTargetDescriptor.frame(reflection ? REFLECTION_TARGET_NAME + "-resolve" : MASK_RESOLVE_NAME,
+                            width, height, false, MASK_TARGET_OWNER));
+            if (maskMsaa == null || maskMsaa.getColorTextureView() == null
+                    || resolved == null || resolved.getColorTextureView() == null) return null;
+            if (!renderMask(requests, maskMsaa.getColorTextureView(), depth, reflection)) return null;
+            if (!CombatantRenderSystem.rhi().msaa().resolveTransient(maskMsaa, resolved, true, false)) return null;
+            return resolved.getColorTextureView();
+        }
+        TextureTarget target = CombatantRenderSystem.resources().frameTransient(
+                TransientTargetDescriptor.frame(name, width, height, false, MASK_TARGET_OWNER));
+        if (target == null || target.getColorTextureView() == null) return null;
+        GpuTextureView mask = target.getColorTextureView();
+        return renderMask(requests, mask, depth, reflection) ? mask : null;
+    }
+
+    private boolean renderMask(MaskRequests requests, GpuTextureView mask, GpuTextureView depth, boolean reflection) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || RenderState.cameraPos == null) return false;
 
@@ -313,10 +328,11 @@ public final class WorldPostProcessMasks implements PostProcessPass {
         Map<QuadBatchKey, List<DistortionQuad>> byTexture = new LinkedHashMap<>();
         for (DistortionQuad request : requests.quads()) {
             if (request.depthTest() && depth == null) continue;
+            if (reflection ? request.reflection() <= 0.0f : !request.hasDistortion()) continue;
             QuadBatchKey key = new QuadBatchKey(request.texture(), request.depthTest());
             byTexture.computeIfAbsent(key, ignored -> new ArrayList<>()).add(request);
         }
-        boolean anySphere = requests.spheres().stream()
+        boolean anySphere = !reflection && requests.spheres().stream()
                 .anyMatch(s -> !s.depthTest() || attachDepth || sampleDepth);
         if (byTexture.isEmpty() && !anySphere) return false;
 
@@ -337,7 +353,12 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                 AbstractTexture texture = mc.getTextureManager().getTexture(key.texture());
                 if (texture == null || texture.getTextureView() == null || texture.getSampler() == null) continue;
 
-                var pipeline = key.depthTest()
+                var pipeline = reflection
+                        ? key.depthTest()
+                            ? sampleDepth ? WorldRenderPipelines.WORLD_POST_REFLECTION_MASK_SAMPLED_DEPTH
+                                : WorldRenderPipelines.WORLD_POST_REFLECTION_MASK_DEPTH
+                            : WorldRenderPipelines.WORLD_POST_REFLECTION_MASK
+                        : key.depthTest()
                         ? sampleDepth
                         ? WorldRenderPipelines.WORLD_POST_DISTORTION_MASK_SAMPLED_DEPTH
                         : WorldRenderPipelines.WORLD_POST_DISTORTION_MASK_DEPTH
@@ -347,7 +368,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                     mesh.beginWorld(RenderState.cameraPos);
                     List<DistortionQuad> quads = entry.getValue();
                     mesh.ensureCapacity(quads.size() * 4, quads.size() * 6);
-                    for (DistortionQuad q : quads) addQuad(mesh, q);
+                    for (DistortionQuad q : quads) addQuad(mesh, q, reflection);
                     mesh.end();
                     if (mesh.getIndicesCount() <= 0) continue;
 
@@ -360,6 +381,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                     if (key.depthTest() && sampleDepth) {
                         renderer.sampler("u_Depth", depth, depthSampler);
                     }
+                    if (reflection) renderer.uniform("WorldMaskedPost", WorldMaskedPostUniforms.get());
                     renderer.end();
                     first = false;
                     drew = true;
@@ -368,6 +390,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                 }
             }
 
+            if (reflection) return drew;
             for (boolean depthTest : new boolean[]{true, false}) {
                 if (depthTest && depth == null) continue;
                 List<DistortionSphere> spheres = requests.spheres().stream()
@@ -412,16 +435,17 @@ public final class WorldPostProcessMasks implements PostProcessPass {
         return drew;
     }
 
-    private static void addQuad(MeshBuilder mesh, DistortionQuad q) {
+    private static void addQuad(MeshBuilder mesh, DistortionQuad q, boolean reflective) {
         int strength = Mth.clamp(Math.round(q.strength() * 255.0f), 0, 255);
         int swirl = Mth.clamp(Math.round((q.swirl() * 0.5f + 0.5f) * 255.0f), 0, 255);
+        int reflection = reflective ? Mth.clamp(Math.round(q.reflection() * 255.0f), 0, 255) : 128;
         int alpha = Mth.clamp(Math.round(q.opacity() * 255.0f), 0, 255);
 
         mesh.ensureQuadCapacity();
-        int i0 = mesh.vec3(q.p0().x, q.p0().y, q.p0().z).vec2(0.0, 1.0).color(strength, swirl, 128, alpha).next();
-        int i1 = mesh.vec3(q.p1().x, q.p1().y, q.p1().z).vec2(1.0, 1.0).color(strength, swirl, 128, alpha).next();
-        int i2 = mesh.vec3(q.p2().x, q.p2().y, q.p2().z).vec2(1.0, 0.0).color(strength, swirl, 128, alpha).next();
-        int i3 = mesh.vec3(q.p3().x, q.p3().y, q.p3().z).vec2(0.0, 0.0).color(strength, swirl, 128, alpha).next();
+        int i0 = mesh.vec3(q.p0().x, q.p0().y, q.p0().z).vec2(0.0, 1.0).color(strength, swirl, reflection, alpha).next();
+        int i1 = mesh.vec3(q.p1().x, q.p1().y, q.p1().z).vec2(1.0, 1.0).color(strength, swirl, reflection, alpha).next();
+        int i2 = mesh.vec3(q.p2().x, q.p2().y, q.p2().z).vec2(1.0, 0.0).color(strength, swirl, reflection, alpha).next();
+        int i3 = mesh.vec3(q.p3().x, q.p3().y, q.p3().z).vec2(0.0, 0.0).color(strength, swirl, reflection, alpha).next();
         mesh.quad(i0, i1, i2, i3);
     }
 
@@ -533,9 +557,13 @@ public final class WorldPostProcessMasks implements PostProcessPass {
             Vec3 p3,
             float strength,
             float swirl,
+            float reflection,
             float opacity,
             boolean depthTest
     ) {
+        boolean hasDistortion() {
+            return strength > 0.0f || reflection <= 0.0f;
+        }
     }
 
     private record DistortionSphere(
@@ -560,6 +588,14 @@ public final class WorldPostProcessMasks implements PostProcessPass {
 
         private boolean isEmpty() {
             return quads.isEmpty() && spheres.isEmpty();
+        }
+
+        private boolean hasDistortion() {
+            return !spheres.isEmpty() || quads.stream().anyMatch(DistortionQuad::hasDistortion);
+        }
+
+        private boolean hasReflection() {
+            return quads.stream().anyMatch(q -> q.reflection() > 0.0f);
         }
 
         private boolean hasDepthRequests() {

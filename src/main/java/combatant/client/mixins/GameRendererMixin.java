@@ -156,6 +156,10 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
                                           PlayerRenderState playerRenderState,
                                           GpuTextureView depthTextureView, CallbackInfo ci) {
         combatant.client.features.playermodel.PlayerModelGpuRenderer.beginHands();
+        if (!ClickGuiRenderer.suppressesBackgroundRendering() && !VisualPreviewRuntime.isActive()) {
+            Chams chams = Modules.get(Chams.class);
+            if (chams != null) chams.captureClearGlassScene();
+        }
     }
 
     @Inject(

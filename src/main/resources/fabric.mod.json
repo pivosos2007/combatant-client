@@ -16,6 +16,9 @@
     ],
     "seedcrackerx": [
       "combatant.client.compat.seedcracker.SeedCrackerEntrypoint"
+    ],
+    "appleskin": [
+      "combatant.client.compat.appleskin.CombatantAppleSkinApi"
     ]
   },
   "mixins": [
@@ -24,13 +27,21 @@
   "jars": [
     {
       "file": "META-INF/jars/geckolib-bundled.jar"
+    },
+    {
+      "file": "META-INF/jars/appleskin-bundled.jar"
+    },
+    {
+      "file": "META-INF/jars/geardiff-bundled.jar"
     }
   ],
   "depends": {
     "sodium": "0.9.2+mc26.3",
     "fabricloader": ">=0.19.5",
     "minecraft": "${minecraft_version}",
-    "geckolib": ">=${geckolib_version}"
+    "geckolib": ">=${geckolib_version}",
+    "appleskin": "=${appleskin_version}",
+    "geardiff": "=${geardiff_version}"
   },
   "suggests": {
     "iris": "1.11.7+mc26.3",

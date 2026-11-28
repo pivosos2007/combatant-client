@@ -215,6 +215,17 @@ public final class MeshBuilder implements AutoCloseable {
         return this;
     }
 
+    /** Writes a three-component attribute without applying the world camera anchor. */
+    public MeshBuilder raw3(double x, double y, double z) {
+        checkVertexWrite(12, "Raw3");
+        long p = verticesPtr;
+        memPutFloat(p, (float) x);
+        memPutFloat(p + 4, (float) y);
+        memPutFloat(p + 8, (float) z);
+        verticesPtr += 12;
+        return this;
+    }
+
     public MeshBuilder raw2(double x, double y) {
         checkVertexWrite(8, "Raw2");
 

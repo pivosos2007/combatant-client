@@ -11,12 +11,20 @@ import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import combatant.client.render.ViewObstructionFadeState;
+import combatant.client.render.effects.collapse.ModelCollapseCapture;
 import combatant.client.features.playeranimator.PlayerRigInstance;
 import combatant.client.features.playeranimator.PlayerRigRenderState;
 
 @Mixin(LivingEntityRenderState.class)
 public abstract class LivingEntityRenderStateMixin implements ViewObstructionFadeState, PlayerRigRenderState,
-        combatant.client.features.playermodel.PlayerModelRenderState {
+        combatant.client.features.playermodel.PlayerModelRenderState, ModelCollapseCapture.TargetState {
+    @Unique private ModelCollapseCapture.Target combatant$collapseTarget;
+
+    @Override
+    public ModelCollapseCapture.Target combatant$getCollapseTarget() { return combatant$collapseTarget; }
+
+    @Override
+    public void combatant$setCollapseTarget(ModelCollapseCapture.Target target) { combatant$collapseTarget = target; }
     @Unique
     private combatant.client.features.playermodel.PlayerModels.Snapshot combatant$replacement;
     @Unique private boolean combatant$replacementSubmitted;

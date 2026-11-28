@@ -40,6 +40,9 @@ import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.profiler.TracyGpuProfiler;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
+import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
+import combatant.client.mixininterface.IMsaaTexture;
+import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import combatant.client.render.engine.uniform.impl.HandGhostingUniforms;
 import combatant.client.render.engine.uniform.impl.HandGlassUniforms;
 import combatant.client.render.engine.uniform.impl.HandMetallicUniforms;
@@ -124,7 +127,7 @@ public class Chams extends Module {
     private static final String SETTING_FILL_GRADIENT_SPAN = "fill_gradient_span";
     private final Minecraft mc = Minecraft.getInstance();
     private final ModeValue mode =
-            modeSetting("handChamsMode", SETTING_MODE, "Smoke", "Smoke", "Metallic", "Glass", "Rift");
+            modeSetting("handChamsMode", SETTING_MODE, "Smoke", "Smoke", "Metallic", "Glass", "Rift", "ClearGlass");
 
     private final BooleanValue hands =
             bool("chamsHands", SETTING_HANDS, true);
@@ -159,31 +162,31 @@ public class Chams extends Module {
                     && fillColorMode.get() != AnimatedRenderColors.Mode.THEME);
 
     private final ModeValue visualColorSource =
-            visibleWhen(modeSetting("handChamsVisualColorSource", SETTING_VISUAL_COLOR_SOURCE, "Custom", "Custom", "Theme"), this::isHandEffectMode);
+            visibleWhen(modeSetting("handChamsVisualColorSource", SETTING_VISUAL_COLOR_SOURCE, "Custom", "Custom", "Theme"), this::hasSurfaceEffects);
     private final RGBColorValue metallicBase =
             visibleWhen(colorNoAlpha("handChamsMetallicBase", SETTING_METALLIC_BASE, "#B0B4BA"), this::isCustomMetallicVisualColor);
     private final RGBColorValue metallicHighlight =
             visibleWhen(colorNoAlpha("handChamsMetallicHighlight", SETTING_METALLIC_HIGHLIGHT, "#FFFFFF"), this::isCustomMetallicVisualColor);
     private final ModeValue effectColorSource =
-            visibleWhen(modeSetting("handChamsEffectColorSource", SETTING_EFFECT_COLOR_SOURCE, "Theme", "Material", "Theme", "Custom"), this::isHandEffectMode);
+            visibleWhen(modeSetting("handChamsEffectColorSource", SETTING_EFFECT_COLOR_SOURCE, "Theme", "Material", "Theme", "Custom"), this::hasSurfaceEffects);
     private final RGBColorValue glowColor =
             visibleWhen(colorNoAlpha("handChamsGlowColor", SETTING_GLOW_COLOR, "#87DFFF"), this::isCustomEffectColor);
     private final RGBColorValue shadowColor =
             visibleWhen(colorNoAlpha("handChamsShadowColor", SETTING_SHADOW_COLOR, "#10131A"), this::isCustomEffectColor);
     private final BooleanValue glow =
-            visibleWhen(bool("handChamsGlow", SETTING_GLOW, true), this::isHandEffectMode);
+            visibleWhen(bool("handChamsGlow", SETTING_GLOW, true), this::hasSurfaceEffects);
     private final NumberValue<Float> glowAlpha =
             visibleWhen(num("handChamsGlowAlpha", SETTING_GLOW_ALPHA, 0.72f, 0.0f, 1.0f), this::isGlowVisible);
     private final NumberValue<Float> glowStrength =
             visibleWhen(num("handChamsGlowStrength", SETTING_GLOW_STRENGTH, 1.15f, 0.0f, 6.0f), this::isGlowVisible);
     private final BooleanValue shadow =
-            visibleWhen(bool("handChamsShadow", SETTING_SHADOW, true), this::isHandEffectMode);
+            visibleWhen(bool("handChamsShadow", SETTING_SHADOW, true), this::hasSurfaceEffects);
     private final NumberValue<Float> shadowAlpha =
             visibleWhen(num("handChamsShadowAlpha", SETTING_SHADOW_ALPHA, 0.48f, 0.0f, 1.0f), this::isShadowVisible);
     private final NumberValue<Float> shadowStrength =
             visibleWhen(num("handChamsShadowStrength", SETTING_SHADOW_STRENGTH, 1.0f, 0.0f, 4.0f), this::isShadowVisible);
     private final NumberValue<Float> edgeWidth =
-            visibleWhen(num("handChamsEdgeWidth", SETTING_EDGE_WIDTH, 10.0f, 0.0f, 36.0f), this::isEdgeMaterialMode);
+            visibleWhen(num("handChamsEdgeWidth", SETTING_EDGE_WIDTH, 10.0f, 0.0f, 36.0f), () -> isEdgeMaterialMode() || isClearGlassMode());
     private final NumberValue<Integer> quality =
             visibleWhen(num("handChamsQuality", SETTING_QUALITY, 2, 1, 4), this::isHandEffectMode);
     private final NumberValue<Integer> smokeOctaves =
@@ -214,6 +217,16 @@ public class Chams extends Module {
             visibleWhen(num("handChamsMetallicFlakes", SETTING_METALLIC_FLAKES, 0.25f, 0.0f, 1.0f), this::isMetallicMode);
     private final NumberValue<Float> metallicPrism =
             visibleWhen(num("handChamsMetallicPrism", SETTING_METALLIC_PRISM, 0.18f, 0.0f, 1.0f), this::isMetallicMode);
+    private final NumberValue<Float> clearGlassSaturation = visibleWhen(
+            num("handChamsClearGlassSaturation", "clear_glass_saturation", 1.45f, 0.0f, 3.0f), this::isClearGlassMode);
+    private final NumberValue<Float> clearGlassBrightness = visibleWhen(
+            num("handChamsClearGlassBrightness", "clear_glass_brightness", 0.78f, 0.0f, 1.0f), this::isClearGlassMode);
+    private final NumberValue<Float> clearGlassDistortion = visibleWhen(
+            num("handChamsClearGlassDistortion", "clear_glass_distortion", 1.2f, 0.0f, 5.0f), this::isClearGlassMode);
+    private final NumberValue<Float> clearGlassTint = visibleWhen(
+            num("handChamsClearGlassTint", "clear_glass_tint", 0.22f, 0.0f, 1.0f), this::isClearGlassMode);
+    private final NumberValue<Float> clearGlassBlur = visibleWhen(
+            num("handChamsClearGlassBlur", "clear_glass_blur", 8.0f, 0.0f, 24.0f), this::isClearGlassMode);
     private final NumberValue<Float> riftDistortion =
             visibleWhen(num("handChamsRiftDistortion", SETTING_RIFT_DISTORTION, 9.0f, 0.0f, 24.0f), this::isRiftMode);
     private final NumberValue<Float> riftFieldWidth =
@@ -334,6 +347,10 @@ public class Chams extends Module {
     private int metallicOccupancyH = -1;
     private int ghostBufferW = -1;
     private int ghostBufferH = -1;
+    private static final ShaderUniformBindings.Block CLEAR_GLASS_BLOCK = ShaderUniformBindings.block("HandClearGlass");
+    private static final ShaderUniformBindings.Writer CLEAR_GLASS = CLEAR_GLASS_BLOCK.writer();
+    private GpuTextureView clearGlassScene;
+    private long clearGlassSceneFrame = Long.MIN_VALUE;
     private boolean maskReady;
     private boolean ghostMaskReady;
     private boolean ghostHistoryNeedsClear = true;
@@ -381,6 +398,7 @@ public class Chams extends Module {
 
     @Override
     public void onDisable() {
+        clearGlassScene = null;
         maskReady = false;
         ghostMaskReady = false;
         ghostHistoryNeedsClear = true;
@@ -825,7 +843,15 @@ public class Chams extends Module {
     }
 
     private boolean hasColorFill() {
-        return isHandEffectMode() || isGlassMode();
+        return hasSurfaceEffects() || isGlassMode();
+    }
+
+    private boolean isClearGlassMode() {
+        return "ClearGlass".equals(mode.get());
+    }
+
+    private boolean hasSurfaceEffects() {
+        return isHandEffectMode() || isClearGlassMode();
     }
 
     private boolean isHandEffectMode() {
@@ -833,15 +859,15 @@ public class Chams extends Module {
     }
 
     private boolean isGlowVisible() {
-        return isHandEffectMode() && glow.get();
+        return hasSurfaceEffects() && glow.get();
     }
 
     private boolean isShadowVisible() {
-        return isHandEffectMode() && shadow.get();
+        return hasSurfaceEffects() && shadow.get();
     }
 
     private boolean isCustomEffectColor() {
-        return isHandEffectMode() && "Custom".equals(effectColorSource.get());
+        return hasSurfaceEffects() && "Custom".equals(effectColorSource.get());
     }
 
     private boolean isCustomMetallicVisualColor() {
@@ -914,6 +940,69 @@ public class Chams extends Module {
         return forceOpaque(mixRgb(materialRgb, 0xFF05070C, 0.72f));
     }
 
+    public void captureClearGlassScene() {
+        clearGlassScene = null;
+        if (!isClearGlassMode() || !isActiveForHandRender() || mc.player == null || mc.level == null
+                || !hands.get() || !shouldRenderHand() || !isFirstPersonHandContext()) return;
+        var main = mc.gameRenderer.mainRenderTarget();
+        var source = main.getColorTextureView();
+        if (source == null || main.width <= 0 || main.height <= 0) return;
+        var format = source.texture().getFormat();
+        if (format != GpuFormat.RGBA8_UNORM && format != GpuFormat.RGBA16_FLOAT) return;
+        var resources = CombatantRenderSystem.resources();
+        try (TracyGpuProfiler.Scope ignored = TracyGpuProfiler.beginZone("3d:chams:clear_glass_capture")) {
+            var snapshot = resources.frameTransient(new TransientTargetDescriptor("chams-clear-glass-scene",
+                    main.width, main.height, false, format, 1, TransientTargetDescriptor.Lifetime.FRAME, "Chams"));
+            if (source.texture() instanceof IMsaaTexture msaa && msaa.combatant$isMsaa()) {
+                if (!CombatantRenderSystem.rhi().msaa().resolve(main, snapshot, true, false)) return;
+            } else {
+                PostProcessManager.copy(source, snapshot.getColorTextureView());
+            }
+            clearGlassScene = snapshot.getColorTextureView();
+            clearGlassSceneFrame = resources.frameId();
+        } catch (RuntimeException | LinkageError failure) {
+            combatant.client.util.logging.DebugLog.warnOnce("chams.clear_glass.capture", "Clear Glass scene capture failed: %s", failure.toString());
+        }
+    }
+
+    private boolean renderClearGlass(GpuTextureView src, GpuTextureView dst, GpuTextureView maskView, float time) {
+        var scene = clearGlassScene;
+        clearGlassScene = null;
+        if (scene == null || clearGlassSceneFrame != CombatantRenderSystem.resources().frameId()) return false;
+        if (src == null || dst == null || scene.texture().getFormat() != src.texture().getFormat()
+                || scene.getWidth(0) != src.getWidth(0) || scene.getHeight(0) != src.getHeight(0)
+                || maskView.getWidth(0) != src.getWidth(0) || maskView.getHeight(0) != src.getHeight(0)) return false;
+        int fillArgb = fillColor.getArgb();
+        HandPalette palette = materialPalette(AnimatedRenderColors.withAlpha(materialFillRgb(), (fillArgb >>> 24) & 255));
+        int glowRgb = glowRgb(palette.primary());
+        int shadowRgb = shadowRgb(palette.primary());
+        CLEAR_GLASS.vec4("u_Tint", channel(palette.primary(), 16), channel(palette.primary(), 8),
+                        channel(palette.primary(), 0), channel(fillArgb, 24))
+                .vec4("u_Optics", clearGlassSaturation.get(), clearGlassBrightness.get(),
+                        clearGlassDistortion.get() * 0.01f, clearGlassTint.get())
+                .vec4("u_Frame", time, clearGlassBlur.get(), edgeWidth.get(), 0.0f)
+                .vec4("u_Glow", channel(glowRgb, 16), channel(glowRgb, 8), channel(glowRgb, 0),
+                        glow.get() ? glowAlpha.get() : 0.0f)
+                .vec4("u_Shadow", channel(shadowRgb, 16), channel(shadowRgb, 8), channel(shadowRgb, 0),
+                        shadow.get() ? shadowAlpha.get() : 0.0f)
+                .vec4("u_Effects", glowStrength.get(), shadowStrength.get(), 0.0f, 0.0f)
+                .vec4("u_PaletteEnd", channel(palette.secondary(), 16), channel(palette.secondary(), 8),
+                        channel(palette.secondary(), 0), channel(palette.secondary(), 24))
+                .vec4("u_PaletteOptions", palette.mode(), palette.speed(), palette.span(), palette.angle());
+        try (TracyGpuProfiler.Scope ignored = TracyGpuProfiler.beginZone("3d:chams:hands_clear_glass")) {
+            FullScreenRenderer.begin("Combatant Hand Clear Glass")
+                    .attachment(dst)
+                    .pipeline(dst.texture().getFormat() == GpuFormat.RGBA16_FLOAT
+                            ? HandEffectPipelines.HAND_CLEAR_GLASS_HDR : HandEffectPipelines.HAND_CLEAR_GLASS)
+                    .uniform("HandClearGlass", CLEAR_GLASS.upload(16))
+                    .sampler("u_Src", src, PostProcessManager.getSampler())
+                    .sampler("u_Scene", scene, PostProcessManager.getSampler())
+                    .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
+                    .end();
+        }
+        return true;
+    }
+
     private boolean renderHands(GpuTextureView src, GpuTextureView dst, float tickDelta) {
         if (!maskReady) return false;
         if (handMask == null) {
@@ -928,6 +1017,11 @@ public class Chams extends Module {
         }
 
         float rawTime = getRawTime();
+
+        if (isClearGlassMode()) {
+            maskReady = false;
+            return renderClearGlass(src, dst, maskView, rawTime);
+        }
 
         if ("Glass".equals(mode.get())) {
             int fillArgb = fillColor.getArgb();
@@ -1333,6 +1427,7 @@ public class Chams extends Module {
 
         @Override
         public void releaseBackendResources(CombatantRhi owner) {
+            clearGlassScene = null;
             chamsCompute.release(owner);
         }
     }

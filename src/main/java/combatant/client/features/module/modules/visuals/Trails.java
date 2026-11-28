@@ -10,15 +10,25 @@ package combatant.client.features.module.modules.visuals;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.config.values.*;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.WorldPhase;
 import combatant.client.mixins.accessors.PersistentProjectileEntityAccessor;
 import combatant.client.render.effects.particle.ParticleSimulationProfile;
 import combatant.client.render.effects.trail.TrailRibbonCurve;
+import combatant.client.render.effects.trail.EnergyTrail;
+import combatant.client.render.effects.trail.ShardTrail;
+import combatant.client.render.helpers.PlayerPoseCapture;
+import combatant.client.features.module.modules.visuals.lootview.LootViewPipelines;
+import combatant.client.render.engine.profiler.TracyProfiler;
 import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.depth.PreTranslucentDepth;
+import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
 import combatant.client.render.engine.color.RenderColor;
@@ -38,10 +48,12 @@ import combatant.client.render.engine.rig.shader.RigRibbonUniforms;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.helpers.Particle3D;
 import combatant.client.render.helpers.ParticleTextureMode;
+import combatant.client.util.resources.asset.AssetLoad;
 import java.awt.*;
 import java.util.*;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -104,12 +116,12 @@ public class Trails extends Module {
     private final Random random = new Random();
     private final RigInstance trailRig = createTrailRig();
 
-    private final BooleanValue onlySelf = bool("trailsOnlySelf", SETTING_ONLY_SELF, false);
-    private final BooleanValue hideFirstPerson = bool("trailsHideFirstPerson", SETTING_HIDE_FIRST_PERSON, true);
+    private final BooleanMapValue visibility = group("visibility", "visibility", Map.of(SETTING_ONLY_SELF, false, SETTING_HIDE_FIRST_PERSON, true))
+            .legacyKeys(Map.of(SETTING_ONLY_SELF, "trailsOnlySelf", SETTING_HIDE_FIRST_PERSON, "trailsHideFirstPerson"));
     private final BooleanValue depthTest = bool("trailsDepthTest", SETTING_DEPTH_TEST, true);
     private final BooleanValue glowSprites = bool("trailsGlowSprites", "glow_sprites", true);
     private final ModeValue trailMode =
-            modeSetting("trailsTrailMode", SETTING_TRAIL_MODE, "Tail", "Tail", "Trail");
+            modeSetting("trailsTrailMode", SETTING_TRAIL_MODE, "Tail", "Tail", "Trail", "Energy", "Shards");
     private final RGBAColorValue colorValue = color("trailsColor", SETTING_COLOR, "#8800FF00");
     private final ModeValue colorMode =
             modeSetting("trailsColorMode", SETTING_COLOR_MODE, "Static",
@@ -121,13 +133,31 @@ public class Trails extends Module {
     private final NumberValue<Integer> lifeTimeTicks =
             num("trailsLifeTimeTicks", SETTING_LIFE_TIME_TICKS, 10, 1, 40);
     private final NumberValue<Float> trailScale =
-            visibleWhen(num("trailsScale", SETTING_SCALE, 0.95f, 0.25f, 2.4f), this::isTailMode);
+            visibleWhen(num("trailsScale", SETTING_SCALE, 0.95f, 0.25f, 2.4f), () -> isTailMode() || isEnergyMode());
     private final NumberValue<Float> trailDown =
             visibleWhen(num("trailsTrailDown", SETTING_TRAIL_DOWN, 0.5f, 0.0f, 2.0f), this::isTrailMode);
     private final NumberValue<Float> trailHeight =
             visibleWhen(num("trailsTrailHeight", SETTING_TRAIL_HEIGHT, 1.45f, 0.2f, 3.2f), this::isTrailMode);
     private final NumberValue<Float> fxSpeed =
             num("trailsFxSpeed", SETTING_FX_SPEED, 1.0f, 0.2f, 3.0f);
+
+    private final NumberValue<Float> energyShrink =
+            visibleWhen(num("trailsEnergyShrink", "energy_shrink", 0.35f, 0f, 1f), this::isEnergyMode);
+    private final NumberValue<Float> energySpread =
+            visibleWhen(num("trailsEnergySpread", "energy_spread", 1f, 0.9375f, 1.875f), this::isEnergyMode);
+    private final NumberValue<Float> energyRise =
+            visibleWhen(num("trailsEnergyRise", "energy_rise", -0.03125f, -0.75f, 0.75f), this::isEnergyMode);
+    private final BooleanValue energyGlow =
+            visibleWhen(bool("trailsEnergyGlow", "energy_glow", true), this::isEnergyMode);
+
+    private final ModeValue shardSpawn = visibleWhen(modeSetting("trailsShardSpawn", "shard_spawn", "Shards", "Shards", "Lines", "Both"), this::isShardMode);
+    private final NumberValue<Float> shardLength = visibleWhen(num("trailsShardLength", "shard_length", 3f, 0f, 8f), this::isShardMode);
+    private final NumberValue<Integer> shardDensity = visibleWhen(num("trailsShardDensity", "shard_density", 6, 1, 10), this::isShardMode);
+    private final NumberValue<Float> shardOpacity = visibleWhen(num("trailsShardOpacity", "shard_opacity", 0.7f, 0.1f, 1f), this::isShardMode);
+    private final NumberValue<Integer> shardTint = visibleWhen(num("trailsShardTint", "shard_tint", 100, 0, 100), this::isShardMode);
+    private final NumberValue<Float> shardDistortion = visibleWhen(num("trailsShardDistortion", "shard_distortion", 1f, 0f, 3f), this::isShardMode);
+    private final NumberValue<Float> shardReflection = visibleWhen(num("trailsShardReflection", "shard_reflection", 0.4f, 0f, 1f), this::isShardMode);
+    private final BooleanValue shardSparks = visibleWhen(bool("trailsShardSparks", "shard_sparks", true), () -> isShardMode() && !"Lines".equals(shardSpawn.get()));
 
     private final NumberValue<Integer> colorPhase =
             num("trailsColorPhase", SETTING_COLOR_PHASE, 0, 0, 360);
@@ -163,6 +193,17 @@ public class Trails extends Module {
             visibleWhen(num("trailsParticleSize", SETTING_PARTICLE_SIZE, 0.12f, 0.04f, 0.4f), particlesEnabled::get);
     private final NumberValue<Integer> particleLifeMs =
             visibleWhen(num("trailsParticleLifeMs", SETTING_PARTICLE_LIFE, 1600, 200, 5000), particlesEnabled::get);
+
+    private static final int ENERGY_MAX_PLAYERS = 8;
+    private static final int ENERGY_VERTEX_BUDGET = 250_000;
+    private static final double ENERGY_RANGE_SQ = 64.0 * 64.0;
+    private final Map<UUID, EnergyTrail> energyTrails = new HashMap<>();
+    private final List<Player> energyPlayers = new ArrayList<>();
+    private boolean energyCaptureRetained;
+    private long energyCaptureEpoch;
+    private ClientLevel trailWorld;
+    private final Map<UUID, ShardTrail> shardTrails = new HashMap<>();
+    private final List<Player> shardPlayers = new ArrayList<>();
 
     private final Map<UUID, Boolean> groundState = new HashMap<>();
     private final Map<UUID, TrailHistory> histories = new HashMap<>();
@@ -240,7 +281,11 @@ public class Trails extends Module {
 
     @Override
     public void onTick() {
-        if (!isEnabled() || mc.level == null || mc.player == null) return;
+        if (!isEnabled()) return;
+        syncTrailWorld();
+        syncEnergyCapture();
+        if (!isShardMode()) clearShards();
+        if (mc.level == null || mc.player == null) return;
 
         int colorIndex = mc.player.tickCount % 360;
         boolean particlesOn = particlesEnabled.get();
@@ -252,7 +297,7 @@ public class Trails extends Module {
         Set<UUID> active = new HashSet<>();
 
         for (Player player : mc.level.players()) {
-            if (onlySelf.get() && player != mc.player) continue;
+            if (visibility.get(SETTING_ONLY_SELF) && player != mc.player) continue;
             UUID id = player.getUUID();
             active.add(id);
 
@@ -294,6 +339,7 @@ public class Trails extends Module {
 
         double horizontalDistance = horizontalDistanceBetween(previous, current);
         float speed = (float) horizontalDistance;
+        history.horizontalSpeed = speed;
         history.smoothedSpeed += (speed - history.smoothedSpeed) * SPEED_RESPONSE;
 
         boolean moved = horizontalDistance >= HISTORY_MIN_SPACING;
@@ -329,19 +375,97 @@ public class Trails extends Module {
     }
 
     @Override
+    public void onEnable() {
+        syncTrailWorld();
+        syncEnergyCapture();
+    }
+
+    @Override
     public void onDisable() {
+        clearTrailState();
+        releaseEnergyCapture();
+        trailWorld = null;
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        clearTrailState();
+        releaseEnergyCapture();
+        trailWorld = null;
+    }
+
+    @AssetLoad
+    public static void onResourceReload() {
+        Trails module = Modules.get(Trails.class);
+        if (module != null) {
+            module.clearEnergy();
+            module.clearShards();
+        }
+    }
+
+    private void clearTrailState() {
         histories.clear();
         extraParticles.clear();
         groundState.clear();
+        clearEnergy();
+        clearShards();
+    }
+
+    private void clearShards() {
+        shardTrails.clear();
+        shardPlayers.clear();
+    }
+
+    private void clearEnergy() {
+        energyTrails.clear();
+        energyPlayers.clear();
+        energyCaptureEpoch = System.nanoTime();
+    }
+
+    private void syncTrailWorld() {
+        if (trailWorld != mc.level) {
+            clearTrailState();
+            releaseEnergyCapture();
+            trailWorld = mc.level;
+        }
+    }
+
+    private void syncEnergyCapture() {
+        boolean required = isEnergyMode() && mc.level != null && mc.player != null;
+        if (required == energyCaptureRetained) return;
+        clearEnergy();
+        if (required) {
+            PlayerPoseCapture.retain();
+            energyCaptureRetained = true;
+        } else releaseEnergyCapture();
+    }
+
+    private void releaseEnergyCapture() {
+        if (energyCaptureRetained) {
+            PlayerPoseCapture.release();
+            energyCaptureRetained = false;
+        }
     }
 
     @Override
     public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
-        if (!isEnabled() || mc.level == null || mc.player == null) return;
+        if (!isEnabled()) return;
+        syncTrailWorld();
+        syncEnergyCapture();
+        if (!isShardMode()) clearShards();
+        if (mc.level == null || mc.player == null) return;
 
         if (particlesEnabled.get() && !extraParticles.isEmpty()) renderExtraParticles(renderer, tickDelta);
 
         boolean useDepth = depthTest.get();
+        if (isShardMode()) {
+            renderShards(renderer, depthRenderer, tickDelta, useDepth);
+            return;
+        }
+        if (isEnergyMode()) {
+            renderEnergy(renderer, depthRenderer, tickDelta, useDepth);
+            return;
+        }
         if (isTailMode()) {
             renderClassicFireflyTail(renderer, tickDelta, useDepth);
             return;
@@ -350,7 +474,7 @@ public class Trails extends Module {
         RenderPipeline pipeline = useDepth
                 ? RigRenderPipelines.RIG_TRAIL_CLASSIC_DEPTH
                 : RigRenderPipelines.RIG_TRAIL_CLASSIC;
-        Renderer3D.DepthMode depthMode = useDepth ? Renderer3D.DepthMode.PRE_DEPTH : Renderer3D.DepthMode.NONE;
+        Renderer3D.DepthMode depthMode = classicDepthMode(useDepth);
         int phaseBase = currentColorPhase(tickDelta);
         float time = (mc.player.tickCount - 1 + tickDelta) * 0.05f * fxSpeed.get();
 
@@ -364,6 +488,120 @@ public class Trails extends Module {
             if (!pathVisible(path, cullPadding)) continue;
             renderRiggedTrail(renderer, pipeline, depthMode, history, path, tickDelta, phaseBase, time);
         }
+    }
+
+    private void renderShards(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta, boolean useDepth) {
+        Vec3 camera = RenderState.cameraPos;
+        if (camera == null) return;
+        try (TracyProfiler.Scope ignored = TracyProfiler.beginZone("trails:shards")) {
+            shardPlayers.clear();
+            for (Player player : mc.level.players()) {
+                if (shouldRenderPlayer(player) && !player.isInvisible()
+                        && player.position().distanceToSqr(camera) <= ENERGY_RANGE_SQ) shardPlayers.add(player);
+            }
+            shardPlayers.sort(Comparator.comparingDouble(p -> p.position().distanceToSqr(camera)));
+            if (shardPlayers.size() > ENERGY_MAX_PLAYERS) {
+                shardPlayers.subList(ENERGY_MAX_PLAYERS, shardPlayers.size()).clear();
+            }
+            shardTrails.keySet().removeIf(id -> shardPlayers.stream().noneMatch(p -> p.getUUID().equals(id)));
+            if (shardPlayers.isEmpty()) return;
+
+            String spawn = shardSpawn.get();
+            ShardTrail.Options options = new ShardTrail.Options(lifeTimeTicks.get()*0.05f, shardLength.get(),
+                    shardDensity.get(), shardOpacity.get(), shardTint.get()/100f, shardDistortion.get(), shardReflection.get(),
+                    shardSparks.get(), !"Lines".equals(spawn), !"Shards".equals(spawn), fxSpeed.get());
+            Renderer3D target = useDepth ? depthRenderer : renderer;
+            if (target == null) return;
+            RenderPipeline pipeline = useDepth ? WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE_DEPTH
+                    : WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE;
+            Renderer3D.DepthMode depthMode = useDepth ? Renderer3D.DepthMode.MAIN : Renderer3D.DepthMode.NONE;
+            MeshBuilder glow = null, sparks = null;
+            Vector3f right = new Vector3f(1,0,0).rotate(RenderState.cameraRotation);
+            Vector3f up = new Vector3f(0,1,0).rotate(RenderState.cameraRotation);
+            Vec3 cameraRight = new Vec3(right.x, right.y, right.z), cameraUp = new Vec3(up.x, up.y, up.z);
+            double now = (mc.level.getGameTime() + (double) tickDelta)*0.05;
+            int maskBudget = ShardTrail.MASK_BUDGET;
+            int phase = currentColorPhase(tickDelta);
+            for (Player player : shardPlayers) {
+                ShardTrail trail = shardTrails.computeIfAbsent(player.getUUID(), id -> new ShardTrail(id.getMostSignificantBits() ^ id.getLeastSignificantBits()));
+                trail.update(player.getPosition(tickDelta), player.getDeltaMovement(),
+                        Mth.rotLerp(tickDelta, player.yBodyRotO, player.yBodyRot), now, options);
+                if (!trail.hasBursts()) continue;
+                if (glow == null) {
+                    glow = target.batchTextured(pipeline, ShardTrail.GLOW, depthMode);
+                    if (glow == null) return;
+                    if (options.sparks() && options.shards()) {
+                        sparks = target.batchTextured(pipeline, TextureStorage.FIRE_FLY, depthMode);
+                    }
+                }
+                maskBudget -= trail.render(glow, sparks, camera, now, options,
+                        index -> getColorArgb(phase + index), useDepth, maskBudget, cameraRight, cameraUp);
+            }
+        }
+    }
+
+    private void renderEnergy(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta, boolean useDepth) {
+        Vec3 camera = RenderState.cameraPos;
+        if (camera == null) return;
+        try (TracyProfiler.Scope ignored = TracyProfiler.beginZone("trails:energy")) {
+            energyPlayers.clear();
+            for (Player player : mc.level.players()) {
+                if (shouldRenderPlayer(player) && !player.isInvisible()
+                        && player.position().distanceToSqr(camera) <= ENERGY_RANGE_SQ) energyPlayers.add(player);
+            }
+            energyPlayers.sort(Comparator.comparingDouble(p -> p.position().distanceToSqr(camera)));
+            if (energyPlayers.size() > ENERGY_MAX_PLAYERS) {
+                energyPlayers.subList(ENERGY_MAX_PLAYERS, energyPlayers.size()).clear();
+            }
+            energyTrails.keySet().removeIf(id -> energyPlayers.stream().noneMatch(p -> p.getUUID().equals(id)));
+            if (energyPlayers.isEmpty()) return;
+
+            EnergyTrail.Options options = new EnergyTrail.Options(lifeTimeTicks.get() * 0.05f,
+                    trailScale.get() / 0.95f, energyShrink.get(), energySpread.get(), energyRise.get(), fxSpeed.get());
+            RenderPipeline pipeline = energyGlow.get()
+                    ? (useDepth ? WorldRenderPipelines.WORLD_COLORED_ADDITIVE_DEPTH : LootViewPipelines.ADDITIVE_NO_DEPTH)
+                    : (useDepth ? WorldRenderPipelines.WORLD_COLORED_DEPTH : WorldRenderPipelines.WORLD_COLORED);
+            Renderer3D target = useDepth ? depthRenderer : renderer;
+            if (target == null) return;
+            MeshBuilder mesh = null;
+            int share = ENERGY_VERTEX_BUDGET / energyPlayers.size();
+            int phase = currentColorPhase(tickDelta);
+            int head = getColorArgb(phase + colorLengthSpread.get());
+            int tail = getColorArgb(phase + colorAgeSpread.get());
+            if (animatedColorMode() == AnimatedRenderColors.Mode.STATIC) {
+                tail = AnimatedRenderColors.brighten(head, 0.4f);
+            }
+            long captureNow = System.nanoTime();
+            double now = (mc.level.getGameTime() + (double) tickDelta) * 0.05;
+            for (Player player : energyPlayers) {
+                EnergyTrail trail = energyTrails.computeIfAbsent(player.getUUID(), id -> new EnergyTrail());
+                var pose = PlayerPoseCapture.latest(player.getId());
+                TrailHistory movement = histories.get(player.getUUID());
+                if (pose != null && pose.captureNanos() >= energyCaptureEpoch
+                        && captureNow - pose.captureNanos() <= 150_000_000L
+                        && pose.origin().distanceToSqr(player.position()) < 4.0) {
+                    trail.update(pose, now, movement == null ? 0f : movement.horizontalSpeed, options);
+                }
+                if (!trail.hasHistory(now, options.lifetime())
+                        || !Renderer3D.Culling.isInFrustum(trail.bounds(options.spread() + Math.abs(options.rise()) + 0.5f))) continue;
+                if (mesh == null) {
+                    mesh = target.batch(pipeline, useDepth ? Renderer3D.DepthMode.MAIN : Renderer3D.DepthMode.NONE);
+                    if (mesh == null) return;
+                }
+                trail.render(mesh, camera, now, options, head, tail, share);
+            }
+        }
+    }
+
+    private Renderer3D.DepthMode classicDepthMode(boolean useDepth) {
+        if (!useDepth) return Renderer3D.DepthMode.NONE;
+        var target = mc.gameRenderer.mainRenderTarget();
+        var color = target != null ? target.getColorTextureView() : null;
+        if (color != null && (SeeInvisiblesVisualDepth.preDepthViewFor(color) != null
+                || PreTranslucentDepth.getDepthViewFor(color) != null)) {
+            return Renderer3D.DepthMode.PRE_DEPTH;
+        }
+        return Renderer3D.DepthMode.MAIN;
     }
 
     private MeshBuilder fireflyMesh(Renderer3D renderer, RenderPipeline texturedPipeline, boolean useDepth,
@@ -380,7 +618,7 @@ public class Trails extends Module {
         RenderPipeline pipeline = useDepth
                 ? WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE_DEPTH
                 : WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE;
-        Renderer3D.DepthMode depthMode = useDepth ? Renderer3D.DepthMode.PRE_DEPTH : Renderer3D.DepthMode.NONE;
+        Renderer3D.DepthMode depthMode = classicDepthMode(useDepth);
         MeshBuilder mesh = fireflyMesh(renderer, pipeline, useDepth, depthMode);
         if (mesh == null) return;
 
@@ -396,8 +634,11 @@ public class Trails extends Module {
             if (path.size() < 2) continue;
             if (!pathVisible(path, Math.max(0.25f, trailScale.get() * 1.35f))) continue;
 
+            Vec3 camera = RenderState.cameraPos;
+            if (camera == null) continue;
             ArrayList<Vector3f> points = new ArrayList<>(path.size());
-            for (Vec3 p : path) points.add(new Vector3f((float) p.x, (float) p.y, (float) p.z));
+            for (Vec3 p : path) points.add(new Vector3f((float) (p.x - camera.x),
+                    (float) (p.y - camera.y), (float) (p.z - camera.z)));
 
             TrailRibbonCurve curve;
             try {
@@ -406,8 +647,7 @@ public class Trails extends Module {
                 continue;
             }
 
-            Vec3 camera = RenderState.cameraPos;
-            double cameraDistance = camera != null ? camera.distanceTo(player.position()) : 0.0;
+            double cameraDistance = camera.distanceTo(player.position());
             float distanceSpacing = (float) Math.max(0.0, (cameraDistance - 18.0) * 0.0045);
             float spacing = Math.max(FIREFLY_MIN_SPACING, Math.max(baseScale * 0.24f, distanceSpacing));
             int stamps = Math.max(2, Math.min(FIREFLY_MAX_STAMPS, (int) Math.ceil(curve.totalLength() / spacing) + 1));
@@ -427,14 +667,15 @@ public class Trails extends Module {
                 float size = baseScale * breathing * headGain * (0.82f + speedResponse * 0.12f);
 
                 int core = AnimatedRenderColors.scaleAlpha(color, 0.72f * envelope * lengthFade);
-                addBillboardQuad(mesh, sampled.x, sampled.y + 0.9f, sampled.z, size * 0.72f, camRot, core);
+                addBillboardQuad(mesh, camera.x + sampled.x, camera.y + sampled.y + 0.9,
+                        camera.z + sampled.z, size * 0.72f, camRot, core);
             }
         }
     }
 
     private boolean shouldRenderPlayer(Player player) {
-        if (onlySelf.get() && player != mc.player) return false;
-        return !(hideFirstPerson.get()
+        if (visibility.get(SETTING_ONLY_SELF) && player != mc.player) return false;
+        return !(visibility.get(SETTING_HIDE_FIRST_PERSON)
                 && player == mc.player
                 && mc.options.getCameraType().isFirstPerson());
     }
@@ -507,7 +748,7 @@ public class Trails extends Module {
         for (Vec3 p : worldPath) {
             curvePoints.add(new Vector3f(
                     (float) (p.x - camera.x),
-                    (float) p.y,
+                    (float) (p.y - camera.y),
                     (float) (p.z - camera.z)
             ));
         }
@@ -581,9 +822,9 @@ public class Trails extends Module {
                                  float normalZ,
                                  int argb,
                                  float time) {
-        return mesh.vec3(0.0f, 0.0f, 0.0f)
+        return mesh.raw3(0.0f, 0.0f, 0.0f)
                 .raw2(u, v)
-                .vec3(0.0f, normalY, normalZ)
+                .raw3(0.0f, normalY, normalZ)
                 .colorArgb(argb)
                 .u8x4(0, 0, 0, 0)
                 .unorm8x4(1.0f, 0.0f, 0.0f, 0.0f)
@@ -753,10 +994,10 @@ public class Trails extends Module {
 
     private void renderExtraParticles(Renderer3D renderer, float tickDelta) {
         boolean useDepth = depthTest.get();
-        RenderPipeline pipeline = useDepth
-                ? WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE_LIQUID_IGNORE
-                : WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE;
-        Renderer3D.DepthMode depthMode = useDepth ? Renderer3D.DepthMode.PRE_DEPTH : Renderer3D.DepthMode.NONE;
+        Renderer3D.DepthMode depthMode = classicDepthMode(useDepth);
+        RenderPipeline pipeline = !useDepth ? WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE
+                : depthMode == Renderer3D.DepthMode.PRE_DEPTH ? WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE_LIQUID_IGNORE
+                : WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE_DEPTH;
         Quaternionf camRot = RenderState.cameraRotation;
 
         if (particleTexture.get() == ParticleTextureMode.BLOOM) {
@@ -815,7 +1056,15 @@ public class Trails extends Module {
     }
 
     private boolean isTailMode() {
-        return !"Trail".equals(trailMode.get());
+        return "Tail".equals(trailMode.get());
+    }
+
+    private boolean isShardMode() {
+        return "Shards".equals(trailMode.get());
+    }
+
+    private boolean isEnergyMode() {
+        return "Energy".equals(trailMode.get());
     }
 
     private boolean isTrailMode() {
@@ -859,6 +1108,7 @@ public class Trails extends Module {
         private final List<TrailSample> samples = new ArrayList<>();
         private Vec3 lastTickPosition;
         private float smoothedSpeed;
+        private float horizontalSpeed;
         private float lastMovedTick;
         private float currentTick;
 
@@ -867,6 +1117,7 @@ public class Trails extends Module {
             samples.add(new TrailSample(position, color, tick, 0.0f));
             lastTickPosition = position;
             smoothedSpeed = 0.0f;
+            horizontalSpeed = 0.0f;
             lastMovedTick = tick;
             currentTick = tick;
         }

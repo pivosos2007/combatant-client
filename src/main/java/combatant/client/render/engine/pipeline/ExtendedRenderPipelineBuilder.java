@@ -362,6 +362,7 @@ public class ExtendedRenderPipelineBuilder {
             case "shaders/common/geometry/pos_local_color_rect_params6_generic.vert" -> CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS6;
             case "shaders/common/geometry/pos_local_color_rect_params7_generic.vert" -> CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS7;
             case "shaders/entity/rig/rig_textured.vert" -> CombatantVertexFormats.RIG_POSITION_TEXTURE_NORMAL_COLOR_BONES_DEFORM;
+            case "shaders/common/geometry/world_lit.vert" -> CombatantVertexFormats.WORLD_LIT_SURFACE;
             default -> null;
         };
         if (expected != null && vertexFormat != expected) {

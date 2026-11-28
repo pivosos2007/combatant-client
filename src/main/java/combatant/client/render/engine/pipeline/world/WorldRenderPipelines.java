@@ -148,37 +148,6 @@ public final class WorldRenderPipelines {
             .withCull(true)
             .build();
 
-    /** Analytic world-surface shell overlay used by HitEffect wave and TotemFX world-contact outlines. */
-    @PipelineRegister
-    public static final RenderPipeline WORLD_SURFACE_SHELL = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_surface_shell"))
-            .withDomain(PipelineDomain.WORLD)
-            .withVertexFormat(CombatantVertexFormats.POS3_TEXTURE_COLOR_PARAMS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("world/effects/world_surface_shell.vert"))
-            .withFragmentShader(shader("world/effects/world_surface_shell.frag"))
-            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(false)
-            .build();
-
-    /** Depth-tested world-surface shell overlay. Depth bias keeps the analytic shell coplanar-safe. */
-    @PipelineRegister
-    public static final RenderPipeline WORLD_SURFACE_SHELL_DEPTH = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_surface_shell_depth"))
-            .withDomain(PipelineDomain.WORLD)
-            .withVertexFormat(CombatantVertexFormats.POS3_TEXTURE_COLOR_PARAMS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("world/effects/world_surface_shell.vert"))
-            .withFragmentShader(shader("world/effects/world_surface_shell.frag"))
-            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
-            .withDepthTestFunction(DepthTestFunction.GEQUAL_DEPTH_TEST)
-            .withDepthBias(COPLANAR_SURFACE_DEPTH_BIAS_SLOPE, COPLANAR_SURFACE_DEPTH_BIAS_CONSTANT)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(false)
-            .build();
-
     // World (3D)
     /**
      * No depth test; translucent; lines.
@@ -288,6 +257,19 @@ public final class WorldRenderPipelines {
             .withBlend(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA)
             .withCull(true)
             .build();
+    @PipelineRegister
+    public static final RenderPipeline WORLD_COLORED_ADDITIVE = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_colored_additive"))
+            .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/geometry/pos_color.vert"))
+            .withFragmentShader(shader("common/geometry/pos_color.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withBlend(BlendFunctions.ALPHA_ADDITIVE)
+            .withCull(false)
+            .build();
+
     /**
      * Depth test (GEQUAL); additive; colored triangles.
      */
@@ -592,6 +574,52 @@ public final class WorldRenderPipelines {
             .withVertexShader(shader("common/texture/pos_tex_color.vert"))
             .withFragmentShader(shader("world/effects/world_post_distortion_mask_sampled_depth.frag"))
             .withShaderDefine(HdrPipelineVariants.DATA_OUTPUT)
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withBlend(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline WORLD_POST_REFLECTION_MASK = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_post_reflection_mask"))
+            .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/texture/pos_tex_color.vert"))
+            .withFragmentShader(shader("world/effects/world_post_reflection_mask.frag"))
+            .withShaderDefine(HdrPipelineVariants.DATA_OUTPUT)
+            .withUniform("WorldMaskedPost", UniformType.UNIFORM_BUFFER)
+            .withSampler("u_Texture")
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withBlend(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline WORLD_POST_REFLECTION_MASK_DEPTH = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_post_reflection_mask_depth"))
+            .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/texture/pos_tex_color.vert"))
+            .withFragmentShader(shader("world/effects/world_post_reflection_mask.frag"))
+            .withShaderDefine(HdrPipelineVariants.DATA_OUTPUT)
+            .withUniform("WorldMaskedPost", UniformType.UNIFORM_BUFFER)
+            .withSampler("u_Texture")
+            .withDepthTestFunction(DepthTestFunction.GEQUAL_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withBlend(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline WORLD_POST_REFLECTION_MASK_SAMPLED_DEPTH = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_post_reflection_mask_sampled_depth"))
+            .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/texture/pos_tex_color.vert"))
+            .withFragmentShader(shader("world/effects/world_post_reflection_mask_sampled_depth.frag"))
+            .withShaderDefine(HdrPipelineVariants.DATA_OUTPUT)
+            .withUniform("WorldMaskedPost", UniformType.UNIFORM_BUFFER)
             .withSampler("u_Texture")
             .withSampler("u_Depth")
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)

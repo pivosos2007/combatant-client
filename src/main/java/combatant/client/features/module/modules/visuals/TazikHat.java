@@ -12,6 +12,8 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -52,8 +54,15 @@ public final class TazikHat extends Module {
     private static final float BOWL_TOP_RADIUS = 0.245f;
     private static final float BOWL_HEIGHT = 0.18f;
     private static final float BOWL_RIM_WIDTH = 0.052f;
+    private static final int CHINA_SEGMENTS = 144;
+    private static final int CHINA_RIM_SIDES = 16;
+    private static final double[] CHINA_RING = unitCircle(CHINA_SEGMENTS);
+    private static final double[] CHINA_RIM = unitCircle(CHINA_RIM_SIDES);
+    private static final float CHINA_HEIGHT = 0.30f;
+    private static final float CHINA_RIM_RADIUS = 0.01f;
     private final Minecraft mc = Minecraft.getInstance();
     private final Random random = new Random();
+    private final EnumValue<HatStyle> style = enumMode("style", HatStyle.TAZIK);
     private final EnumValue<RenderTarget> renderTarget =
             enumMode(
                     "render_target",
@@ -338,6 +347,12 @@ public final class TazikHat extends Module {
         flying.clear();
     }
 
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        handledDeaths.clear();
+        flying.clear();
+    }
+
     @Override
     public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
@@ -408,10 +423,12 @@ public final class TazikHat extends Module {
         Palette palette = resolvePalette(player);
         Wobble wobble = resolveWobble(player, tickDelta);
 
-        buildTazik(
+        buildHat(
                 buffers,
+                style.get(),
                 anchor,
                 size,
+                Math.max(0.30f, player.getBbWidth()),
                 0.0f,
                 wobble.pitchDeg,
                 wobble.rollDeg,
@@ -434,10 +451,12 @@ public final class TazikHat extends Module {
                     AnimationUtility.lerp(tazik.prevPos.z, tazik.pos.z, tickDelta)
             );
 
-            buildFlyingTazik(
+            buildHat(
                     buffers,
-                    pos,
+                    tazik.style,
+                    HeadAnchor.world(pos),
                     tazik.scale,
+                    tazik.chinaRadius,
                     tazik.yaw,
                     tazik.pitch,
                     tazik.roll,
@@ -524,26 +543,100 @@ public final class TazikHat extends Module {
         drawTazikMesh(buffers, rimOuter, rimInner, topOuter, topInner, topCenter, palette, alphaMul);
     }
 
-    private void buildFlyingTazik(RenderBuffers buffers,
-                                  Vec3 center,
-                                  float size,
-                                  float yawDeg,
-                                  float pitchDeg,
-                                  float rollDeg,
-                                  Palette palette,
-                                  float alphaMul,
-                                  int seed) {
-        buildTazik(
-                buffers,
-                HeadAnchor.world(center),
-                size,
-                yawDeg,
-                pitchDeg,
-                rollDeg,
-                palette,
-                alphaMul,
-                seed
-        );
+    private void buildHat(RenderBuffers buffers,
+                          HatStyle style,
+                          HeadAnchor anchor,
+                          float size,
+                          float chinaRadius,
+                          float yawDeg,
+                          float pitchDeg,
+                          float rollDeg,
+                          Palette palette,
+                          float alphaMul,
+                          int seed) {
+        if (style == HatStyle.CHINA_HAT) {
+            buildChinaHat(buffers.tris, anchor, size, chinaRadius * size,
+                    yawDeg, pitchDeg, rollDeg, palette, alphaMul);
+        } else {
+            buildTazik(buffers, anchor, size, yawDeg, pitchDeg, rollDeg, palette, alphaMul, seed);
+        }
+    }
+
+    private void buildChinaHat(MeshBuilder mesh,
+                               HeadAnchor anchor,
+                               float size,
+                               float radius,
+                               float yawDeg,
+                               float pitchDeg,
+                               float rollDeg,
+                               Palette palette,
+                               float alphaMul) {
+        if (alphaMul <= 0.0f) return;
+
+        Vec3 origin = anchor.origin();
+        Vec3 right = anchor.localRotated(1, 0, 0, yawDeg, pitchDeg, rollDeg).subtract(origin);
+        Vec3 up = anchor.localRotated(0, 1, 0, yawDeg, pitchDeg, rollDeg).subtract(origin);
+        Vec3 forward = anchor.localRotated(0, 0, 1, yawDeg, pitchDeg, rollDeg).subtract(origin);
+        AnimatedRenderColors.Mode mode = animatedColorMode();
+        int speed = colorSpeed.get();
+        int apexColor = AnimatedRenderColors.resolve(mode, speed, 0, palette.primary, palette.secondary, true);
+        int vertexCount = 1 + CHINA_SEGMENTS * (1 + CHINA_RIM_SIDES);
+        int indexCount = CHINA_SEGMENTS * (3 + CHINA_RIM_SIDES * 6);
+        mesh.ensureCapacity(vertexCount, indexCount);
+
+        int apex = chinaVertex(mesh, origin, right, up, forward, 0.0, CHINA_HEIGHT * size, 0.0,
+                AnimatedRenderColors.scaleAlpha(apexColor, alphaMul));
+        int coneStart = apex + 1;
+        for (int i = 0; i < CHINA_SEGMENTS; i++) {
+            int color = AnimatedRenderColors.resolve(mode, speed, i * 720 / CHINA_SEGMENTS,
+                    palette.primary, palette.secondary, true);
+            chinaVertex(mesh, origin, right, up, forward,
+                    CHINA_RING[i * 2] * radius, 0.0, CHINA_RING[i * 2 + 1] * radius,
+                    AnimatedRenderColors.scaleAlpha(color, alphaMul * 0.5f));
+        }
+        for (int i = 0; i < CHINA_SEGMENTS; i++) {
+            mesh.triangle(coneStart + i, coneStart + (i + 1) % CHINA_SEGMENTS, apex);
+        }
+
+        int tubeStart = coneStart + CHINA_SEGMENTS;
+        double tubeRadius = CHINA_RIM_RADIUS * size;
+        for (int i = 0; i < CHINA_SEGMENTS; i++) {
+            double x = CHINA_RING[i * 2];
+            double z = CHINA_RING[i * 2 + 1];
+            int color = AnimatedRenderColors.scaleAlpha(AnimatedRenderColors.resolve(mode, speed,
+                    i * 720 / CHINA_SEGMENTS, palette.rim, palette.secondary, true), alphaMul);
+            for (int j = 0; j < CHINA_RIM_SIDES; j++) {
+                double r = radius + tubeRadius * CHINA_RIM[j * 2];
+                chinaVertex(mesh, origin, right, up, forward, x * r,
+                        tubeRadius * CHINA_RIM[j * 2 + 1], z * r, color);
+            }
+        }
+        for (int i = 0; i < CHINA_SEGMENTS; i++) {
+            int current = tubeStart + i * CHINA_RIM_SIDES;
+            int next = tubeStart + ((i + 1) % CHINA_SEGMENTS) * CHINA_RIM_SIDES;
+            for (int j = 0; j < CHINA_RIM_SIDES; j++) {
+                int side = (j + 1) % CHINA_RIM_SIDES;
+                mesh.quad(current + j, next + j, next + side, current + side);
+            }
+        }
+    }
+
+    private static int chinaVertex(MeshBuilder mesh, Vec3 origin, Vec3 right, Vec3 up, Vec3 forward,
+                                   double x, double y, double z, int argb) {
+        mesh.vec3(origin.x + right.x * x + up.x * y + forward.x * z,
+                origin.y + right.y * x + up.y * y + forward.y * z,
+                origin.z + right.z * x + up.z * y + forward.z * z).colorArgb(argb);
+        return mesh.next();
+    }
+
+    private static double[] unitCircle(int segments) {
+        double[] points = new double[segments * 2];
+        for (int i = 0; i < segments; i++) {
+            double angle = Math.PI * 2.0 * i / segments;
+            points[i * 2] = Math.cos(angle);
+            points[i * 2 + 1] = Math.sin(angle);
+        }
+        return points;
     }
 
     private void drawTazikMesh(RenderBuffers buffers,
@@ -622,6 +715,8 @@ public final class TazikHat extends Module {
                 base,
                 velocity,
                 size,
+                style.get(),
+                Math.max(0.30f, player.getBbWidth()),
                 resolvePalette(player),
                 random.nextInt()
         ));
@@ -712,6 +807,22 @@ public final class TazikHat extends Module {
         return min + random.nextFloat() * (max - min);
     }
 
+    public enum HatStyle implements EnumValue.IdProvider {
+        TAZIK("tazik"),
+        CHINA_HAT("china_hat");
+
+        private final String id;
+
+        HatStyle(String id) {
+            this.id = id;
+        }
+
+        @Override
+        public String id() {
+            return id;
+        }
+    }
+
     public enum RenderTarget implements EnumValue.IdProvider {
         SELF("self"),
         PLAYERS("players"),
@@ -762,6 +873,8 @@ public final class TazikHat extends Module {
 
     private final class FlyingTazik {
         private final float scale;
+        private final HatStyle style;
+        private final float chinaRadius;
         private final Palette palette;
         private final int seed;
         private final long createdAtMs;
@@ -775,11 +888,14 @@ public final class TazikHat extends Module {
         private float pitchVelocity;
         private float rollVelocity;
 
-        private FlyingTazik(Vec3 pos, Vec3 velocity, float scale, Palette palette, int seed) {
+        private FlyingTazik(Vec3 pos, Vec3 velocity, float scale, HatStyle style, float chinaRadius,
+                            Palette palette, int seed) {
             this.pos = pos;
             this.prevPos = pos;
             this.velocity = velocity;
             this.scale = scale;
+            this.style = style;
+            this.chinaRadius = chinaRadius;
             this.palette = palette;
             this.seed = seed;
             this.createdAtMs = System.currentTimeMillis();

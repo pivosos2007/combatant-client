@@ -20,8 +20,8 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
 import combatant.client.mixininterface.ILocalPlayer;
 import combatant.client.render.effects.shockwave.WorldBlastShockwaves;
-import combatant.client.render.effects.surface.CurrentSurfaceWaveRenderer;
-import combatant.client.render.effects.surface.SurfaceWaveDescriptor;
+import combatant.client.render.effects.shockwave.WorldHitBubbles;
+import net.minecraft.client.multiplayer.ClientLevel;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
@@ -59,8 +59,6 @@ public class HitEffect extends Module {
     private static final String SETTING_COLOR_SPEED = "color_speed";
     private static final String SETTING_COLOR = "color";
     private static final String SETTING_COLOR2 = "color2";
-    private static final String SETTING_WAVE_RADIUS = "wave_radius";
-    private static final String SETTING_WAVE_DURATION = "wave_duration";
     private static final String SETTING_HIT_PARTICLES = "hit_particles";
     private static final String SETTING_HIT_PARTICLE_COUNT = "hit_particle_count";
     private static final String SETTING_HIT_PARTICLE_SIZE = "hit_particle_size";
@@ -72,13 +70,6 @@ public class HitEffect extends Module {
     private static final String SETTING_BLAST_STRENGTH = "blast_strength";
 
     private static final float CHARGED_THRESHOLD = 0.9f;
-
-    private static final float WAVE_WIDTH = 0.48f;
-    private static final float WAVE_FILL_TRAIL = 1.20f;
-    private static final float WAVE_FILL_ALPHA = 0.18f;
-    private static final float WAVE_TRAIL_ALPHA = 0.055f;
-    private static final int WAVE_MAX_PER_FRAME = 1800;
-    private static final float WAVE_MIN_ALPHA = 0.012f;
 
     private static final float HIT_PARTICLE_GRAVITY_MIN = 0.006f;
     private static final float HIT_PARTICLE_GRAVITY_MAX = 0.012f;
@@ -108,13 +99,20 @@ public class HitEffect extends Module {
     private final RGBAColorValue colorValue2 =
             visibleWhen(color("hitEffectColor2", SETTING_COLOR2, "#FFFF7D9A"),
                     () -> usesColorSettings() && usesSecondaryColor());
-    private final BooleanValue depthTest = bool("hitEffectDepthTest", SETTING_DEPTH_TEST, true);
+    private final BooleanValue depthTest = visibleWhen(bool("hitEffectDepthTest", SETTING_DEPTH_TEST, true),
+            () -> isBlastMode() || hitParticlesEnabled.get());
     private final BooleanValue onlyPlayers = bool("hitEffectOnlyPlayers", SETTING_ONLY_PLAYERS, true);
 
-    private final NumberValue<Integer> waveRadius =
-            visibleWhen(num("hitEffectWaveRadius", SETTING_WAVE_RADIUS, 12, 3, 32), this::isWaveMode);
-    private final NumberValue<Integer> waveDurationMs =
-            visibleWhen(num("hitEffectWaveDuration", SETTING_WAVE_DURATION, 1500, 200, 6000), this::isWaveMode);
+    private final NumberValue<Float> bubbleStrength = visibleWhen(num("bubble_strength", 1.5f, 0.2f, 3.0f), this::isBubbleMode);
+    private final NumberValue<Float> bubbleSize = visibleWhen(num("bubble_size", 0.2f, 0.1f, 0.6f), this::isBubbleMode);
+    private final NumberValue<Integer> bubbleDuration = visibleWhen(num("bubble_duration", 1000, 300, 2000), this::isBubbleMode);
+    private final BooleanValue bubbleWarp = visibleWhen(bool("bubble_warp", false), this::isBubbleMode);
+    private final NumberValue<Float> bubbleWarpStrength = visibleWhen(num("bubble_warp_strength", 0.5f, 0.1f, 2.0f),
+            () -> isBubbleMode() && bubbleWarp.get());
+    private final NumberValue<Float> bubbleSaturation = visibleWhen(num("bubble_saturation", 1.0f, -1.0f, 1.0f), this::isBubbleMode);
+    private final BooleanValue bubbleTint = visibleWhen(bool("bubble_tint", true), this::isBubbleMode);
+    private final NumberValue<Integer> bubbleTintStrength = visibleWhen(num("bubble_tint_strength", 100, 0, 100),
+            () -> isBubbleMode() && bubbleTint.get());
 
     private final NumberValue<Integer> hitParticleCount =
             visibleWhen(num("hitEffectParticleCount", SETTING_HIT_PARTICLE_COUNT, 18, 1, 80), hitParticlesEnabled::get);
@@ -134,7 +132,8 @@ public class HitEffect extends Module {
     private final NumberValue<Float> blastStrength =
             visibleWhen(num("hitEffectBlastStrength", SETTING_BLAST_STRENGTH, 0.5f, 0.1f, 2.0f), this::isBlastMode);
 
-    private final List<SurfaceWaveDescriptor> waves = new ArrayList<>();
+    private final List<HitBubble> bubbles = new ArrayList<>();
+    private ClientLevel bubbleLevel;
     private final List<BlastShockwave> blastShockwaves = new ArrayList<>();
     private final List<Particle3D> hitParticles = new ArrayList<>();
     private final List<Particle3D>[] hitParticleBuckets = createBuckets();
@@ -211,7 +210,9 @@ public class HitEffect extends Module {
 
     @Override
     public void onDisable() {
-        waves.clear();
+        bubbles.clear();
+        bubbleLevel = null;
+        WorldHitBubbles.clear();
         blastShockwaves.clear();
         WorldBlastShockwaves.clear();
         hitParticles.clear();
@@ -224,8 +225,10 @@ public class HitEffect extends Module {
         if (!(target instanceof LivingEntity living)) return;
         if (onlyPlayers.get() && !(target instanceof Player)) return;
 
-        if (isWaveMode()) {
-            addWave(target.position().add(0.0, -0.1, 0.0));
+        if (isBubbleMode()) {
+            syncBubbles();
+            if (bubbles.size() >= WorldHitBubbles.MAX_BUBBLES) bubbles.remove(0);
+            bubbles.add(new HitBubble(target.position().add(0.0, target.getBbHeight() * 0.5, 0.0), bubbleTime()));
         } else if (isBlastMode()) {
             addBlast(target.position().add(0.0, 0.02, 0.0));
         }
@@ -239,6 +242,7 @@ public class HitEffect extends Module {
 
     @Override
     public void onTick() {
+        syncBubbles();
         if (!isEnabled() || mc.player == null || mc.level == null) return;
 
         if (!hitParticlesEnabled.get()) {
@@ -258,7 +262,10 @@ public class HitEffect extends Module {
 
     @Override
     public void onPrepareWorldPostProcess(float tickDelta) {
-        if (!isEnabled() || !isBlastMode() || blastShockwaves.isEmpty()) return;
+        syncBubbles();
+        if (!isEnabled() || mc.player == null || mc.level == null) return;
+        if (isBubbleMode()) prepareBubbles();
+        if (!isBlastMode() || blastShockwaves.isEmpty()) return;
         long now = System.currentTimeMillis();
         Iterator<BlastShockwave> iterator = blastShockwaves.iterator();
         while (iterator.hasNext()) {
@@ -282,28 +289,39 @@ public class HitEffect extends Module {
     public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.player == null || mc.level == null) return;
 
-        if (isWaveMode()) {
-            renderWaveEffect(renderer);
-        }
-
         if (hitParticlesEnabled.get() && !hitParticles.isEmpty()) {
             renderHitParticles(renderer, tickDelta);
         }
     }
 
-    private void renderWaveEffect(Renderer3D renderer) {
-        if (waves.isEmpty() || mc.level == null) return;
+    private static long bubbleTime() {
+        return System.nanoTime() / 1_000_000L;
+    }
 
-        long nowMs = System.currentTimeMillis();
-        Iterator<SurfaceWaveDescriptor> iterator = waves.iterator();
-        while (iterator.hasNext()) {
-            SurfaceWaveDescriptor wave = iterator.next();
-            if (wave.isExpired(nowMs)) {
-                iterator.remove();
-                continue;
-            }
-            CurrentSurfaceWaveRenderer.render(renderer, mc.level, wave, nowMs, this::getColorArgb);
+    private void syncBubbles() {
+        if (bubbleLevel != mc.level || mc.player == null || !isBubbleMode() || !isEnabled()) {
+            bubbles.clear();
+            WorldHitBubbles.clear();
+            bubbleLevel = mc.level;
         }
+        long now = bubbleTime();
+        bubbles.removeIf(bubble -> now - bubble.startedAt() >= bubbleDuration.get());
+    }
+
+    private void prepareBubbles() {
+        if (bubbles.isEmpty()) return;
+        long now = bubbleTime();
+        List<WorldHitBubbles.Ripple> batch = new ArrayList<>(bubbles.size());
+        for (HitBubble bubble : bubbles) {
+            float progress = Mth.clamp((now - bubble.startedAt()) / (float) bubbleDuration.get(), 0.0f, 1.0f);
+            if (progress >= 1.0f) continue;
+            batch.add(new WorldHitBubbles.Ripple(bubble.center(), progress));
+        }
+        float tint = bubbleTint.get() ? bubbleTintStrength.get() / 100.0f : 0.0f;
+        WorldHitBubbles.submit(batch, bubbleSize.get(), bubbleStrength.get(),
+                bubbleWarp.get() ? bubbleWarpStrength.get() : 0.0f, bubbleSaturation.get(), tint,
+                tint > 0 ? new int[]{getColorArgb(0), getColorArgb(90), getColorArgb(180), getColorArgb(270)} : null,
+                now);
     }
 
     private void addBlast(Vec3 center) {
@@ -317,23 +335,6 @@ public class HitEffect extends Module {
         while (blastShockwaves.size() > 12) {
             blastShockwaves.remove(0);
         }
-    }
-
-    private void addWave(Vec3 pos) {
-        if (mc.level == null || pos == null) return;
-        waves.add(new SurfaceWaveDescriptor(
-                pos,
-                System.currentTimeMillis(),
-                Math.max(1L, waveDurationMs.get()),
-                Math.max(1, waveRadius.get()),
-                WAVE_WIDTH,
-                WAVE_FILL_TRAIL,
-                WAVE_FILL_ALPHA,
-                WAVE_TRAIL_ALPHA,
-                WAVE_MAX_PER_FRAME,
-                WAVE_MIN_ALPHA,
-                depthTest.get()
-        ));
     }
 
     private void spawnHitParticles(LivingEntity target, Vec3 hitPoint, boolean critical) {
@@ -536,11 +537,11 @@ public class HitEffect extends Module {
     }
 
     private boolean usesColorSettings() {
-        return isWaveMode() || hitParticlesEnabled.get();
+        return (isBubbleMode() && bubbleTint.get()) || hitParticlesEnabled.get();
     }
 
-    private boolean isWaveMode() {
-        return effectMode.get() == EffectMode.WAVE;
+    private boolean isBubbleMode() {
+        return effectMode.get() == EffectMode.HIT_BUBBLES;
     }
 
     private boolean isBlastMode() {
@@ -627,7 +628,7 @@ public class HitEffect extends Module {
 
     public enum EffectMode implements EnumValue.IdProvider, EnumValue.AliasProvider {
         NONE("none", List.of("particles", "bubbles")),
-        WAVE("wave", List.of()),
+        HIT_BUBBLES("hit_bubbles", List.of("wave")),
         BLAST("blast", List.of());
 
         private final String id;
@@ -648,6 +649,8 @@ public class HitEffect extends Module {
             return aliases;
         }
     }
+
+    private record HitBubble(Vec3 center, long startedAt) {}
 
     private record BlastShockwave(Vec3 center, long startedAt, long durationMs, float maxRadius, float strength) {
     }

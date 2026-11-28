@@ -15,8 +15,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.attributes.Attribute;
-import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -43,11 +41,11 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.mixins.accessors.MultiPlayerGameModeAccessor;
 import combatant.client.mixins.accessors.PlayerInventoryAccessor;
 import combatant.client.util.player.BreakSpeedUtil;
+import combatant.client.compat.geardiff.GearAttributes;
 import combatant.client.util.player.ToolSelection;
 import combatant.client.util.player.inventory.InventorySwap;
 
 import java.util.Set;
-import java.util.function.BiConsumer;
 
 @ModuleInfo(
         id = "autotool",
@@ -79,18 +77,6 @@ public class AutoTool extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
     private final ToolSelection picker = new ToolSelection();
-
-    // Scratch for weaponScore: forEachModifier takes a callback, and a fresh lambda per slot per tick adds up.
-    private double scratchDamage;
-    private double scratchAttackSpeed;
-    private final BiConsumer<Holder<Attribute>, AttributeModifier> weaponCollector = (attribute, modifier) -> {
-        if (modifier.operation() != AttributeModifier.Operation.ADD_VALUE) return;
-        if (attribute.is(Attributes.ATTACK_DAMAGE)) {
-            scratchDamage += modifier.amount();
-        } else if (attribute.is(Attributes.ATTACK_SPEED)) {
-            scratchAttackSpeed += modifier.amount();
-        }
-    };
 
     /** Lease slack in ticks; the action renews it every tick, so it only lapses if the runtime stops ticking. */
     private static final int LEASE_TICKS = 3;
@@ -197,7 +183,9 @@ public class AutoTool extends Module {
         if (player == null || level == null) return -1;
 
         Holder<Enchantment> sharpness = enchantmentHolder(level, Enchantments.SHARPNESS);
-        picker.reset(ToolSelection.weaponScore(0.0, 0.0), heldSlot(), guardFraction(), 0.0f);
+        double handDamage = GearAttributes.afterSwap(player, EquipmentSlot.MAINHAND, ItemStack.EMPTY, Attributes.ATTACK_DAMAGE);
+        double handSpeed = GearAttributes.afterSwap(player, EquipmentSlot.MAINHAND, ItemStack.EMPTY, Attributes.ATTACK_SPEED);
+        picker.reset((float) (handDamage * handSpeed), heldSlot(), guardFraction(), 0.0f);
         for (int slot = 0; slot < 9; slot++) {
             ItemStack stack = player.getInventory().getItem(slot);
             if (stack.isEmpty()) continue;
@@ -209,19 +197,18 @@ public class AutoTool extends Module {
     private float weaponScore(LocalPlayer player, ItemStack stack, Holder<Enchantment> sharpness) {
         // A smash attack with a mace dwarfs every other weapon; its slow dps proxy would never pick it.
         if (stack.is(Items.MACE) && MaceItem.canSmashAttack(player)) return MACE_SMASH_SCORE;
-        scratchDamage = 0.0;
-        scratchAttackSpeed = 0.0;
-        stack.forEachModifier(EquipmentSlot.MAINHAND, weaponCollector);
+        double damage = GearAttributes.afterSwap(player, EquipmentSlot.MAINHAND, stack, Attributes.ATTACK_DAMAGE);
+        double attackSpeed = GearAttributes.afterSwap(player, EquipmentSlot.MAINHAND, stack, Attributes.ATTACK_SPEED);
         if (sharpness != null) {
             int level = EnchantmentHelper.getItemEnchantmentLevel(sharpness, stack);
-            if (level > 0) scratchDamage += 0.5 * level + 0.5;
+            if (level > 0) damage += 0.5 * level + 0.5;
         }
         // Swapping to another item resets the attack cooldown, so it is scored by damage per second; the weapon
         // already in hand with a charged cooldown lands its next hit at full strength at once.
         if (stack == player.getMainHandItem() && player.getAttackStrengthScale(0.0f) >= CHARGED_STRENGTH) {
-            return ToolSelection.chargedHitScore(scratchDamage);
+            return ToolSelection.chargedHitScore(damage - ToolSelection.HAND_DAMAGE);
         }
-        return ToolSelection.weaponScore(scratchDamage, scratchAttackSpeed);
+        return ToolSelection.weaponScore(damage - ToolSelection.HAND_DAMAGE, attackSpeed - ToolSelection.HAND_ATTACK_SPEED);
     }
 
     private Holder<Enchantment> preferredEnchantment(ClientLevel level) {

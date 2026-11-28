@@ -43,6 +43,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.BlockHighlight;
+import combatant.client.features.module.modules.visuals.KillEffect;
 import combatant.client.features.module.modules.visuals.MotionBlur;
 import combatant.client.features.module.modules.visuals.ReimaginedVisual;
 import combatant.client.features.module.modules.visuals.WorldTweaks;
@@ -312,6 +313,7 @@ public abstract class LevelRendererMixin {
         // Must draw on the SAME opaque color/depth attachments before they are copied
         // for water and post-processing. GameRenderer's world hook is too late.
         combatant.client.features.playermodel.PlayerModelGpuRenderer.renderBeforeTranslucency(framebuffer);
+        combatant$renderCollapseOpaque(framebuffer);
         PreTranslucentDepth.captureFrom(framebuffer);
         combatant$renderDreamClouds(framebuffer);
         VanillaBeforeTranslucentPass.render(framebuffer);
@@ -325,6 +327,12 @@ public abstract class LevelRendererMixin {
         combatant.client.features.playermodel.PlayerModelGpuRenderer.renderAfterTranslucency(framebuffer);
     }
 
+    @Unique
+    private static void combatant$renderCollapseOpaque(RenderTarget target) {
+        KillEffect killEffect = Modules.get(KillEffect.class);
+        if (killEffect != null) killEffect.renderCollapseBeforeTransparency(target);
+    }
+
     /** In the OIT path executeOit starts AFTER the opaque RenderPass has closed. */
     @Inject(method = "executeOit", at = @At("HEAD"))
     private void combatant$snapshotBeforeOit(ChunkSectionsToRender sections,
@@ -333,6 +341,7 @@ public abstract class LevelRendererMixin {
         if (!IrisRuntime.isShaderpackRendererActive()) {
             RenderTarget mainFramebuffer = combatant$getFramebuffer(targets.main);
             combatant.client.features.playermodel.PlayerModelGpuRenderer.renderBeforeTranslucency(mainFramebuffer);
+            combatant$renderCollapseOpaque(mainFramebuffer);
             PreTranslucentDepth.captureFrom(mainFramebuffer);
             combatant$renderDreamClouds(mainFramebuffer);
             VanillaBeforeTranslucentPass.render(mainFramebuffer);

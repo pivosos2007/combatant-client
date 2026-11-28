@@ -9,10 +9,13 @@ package combatant.client.features.module.modules.visuals;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.config.common.CommonSettingSchemas;
+import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -20,6 +23,10 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
 import combatant.client.render.effects.mask.WorldPostProcessMasks;
 import combatant.client.render.effects.shockwave.WorldJumpShockwaves;
+import combatant.client.render.effects.shockwave.DistortionRippleBatch;
+import combatant.client.render.effects.shockwave.RippleAnimation;
+import combatant.client.render.effects.shockwave.RiftBatch;
+import combatant.client.render.effects.shockwave.RiftGeometry;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
 import combatant.client.render.engine.math.ColorMath;
@@ -55,10 +62,10 @@ public class JumpCircles extends Module {
     // Exactly one visual treatment is active at a time. Only REFRACTION needs a scene post-pass.
     private final EnumValue<TextureEffect> textureEffect = visibleWhen(
             enumSetting("jumpCirclesTextureEffect", "texture_effect", TextureEffect.CLASSIC),
-            () -> !isShockwaveMode());
+            () -> !isPostProcessMode());
     private final NumberValue<Float> textureIntensity = visibleWhen(
             num("jumpCirclesTextureIntensity", "texture_intensity", 0.85f, 0.0f, 2.0f),
-            () -> !isShockwaveMode() && textureEffect.get() != TextureEffect.CLASSIC);
+            () -> !isPostProcessMode() && textureEffect.get() != TextureEffect.CLASSIC);
     private final BooleanValue easeOut = visibleWhen(
             bool("jumpCirclesEaseOut", "ease_out", true), this::isLegacyMode);
     private final NumberValue<Float> rotateSpeed = visibleWhen(
@@ -66,7 +73,7 @@ public class JumpCircles extends Module {
     private final NumberValue<Float> circleScale = visibleWhen(common(
             num("jumpCirclesCircleScale", "circle_scale", 1f, 0.5f, 5f),
             CommonSettingSchemas.RENDER_SCALE.commonI18nKey()
-    ), () -> !isShockwaveMode());
+    ), () -> !isPostProcessMode());
     private final NumberValue<Float> pulseMaxSize = visibleWhen(num(
             "jumpCirclesPulseMaxSize", "pulse_max_size", 2.5f, 1.0f, 3.0f
     ), this::isPulseMode);
@@ -88,6 +95,56 @@ public class JumpCircles extends Module {
             num("jumpCirclesShockExpand", "shock_expand", 800, 100, 800), this::isShockwaveMode);
     private final NumberValue<Integer> shockFadeMs = visibleWhen(
             num("jumpCirclesShockFade", "shock_fade", 1500, 200, 1500), this::isShockwaveMode);
+    private final NumberValue<Integer> rippleLifetime = visibleWhen(
+            num("jumpCirclesRippleLifetime", "ripple_lifetime", 1950, 500, 5000), this::isRippleMode);
+    private final NumberValue<Float> rippleSize = visibleWhen(
+            num("jumpCirclesRippleSize", "ripple_size", 1.0f, 0.5f, 3.0f), this::isRippleMode);
+    private final EnumValue<RippleAnimation.Easing> rippleEasing = visibleWhen(
+            enumSetting("jumpCirclesRippleEasing", "ripple_easing", RippleAnimation.Easing.ELASTIC), this::isRippleMode);
+    private final NumberValue<Float> rippleStrength = visibleWhen(
+            num("jumpCirclesRippleStrength", "ripple_strength", 3.0f, 0.2f, 3.0f), this::isRippleMode);
+    private final NumberValue<Float> rippleThickness = visibleWhen(
+            num("jumpCirclesRippleThickness", "ripple_thickness", 0.6f, 0.3f, 0.8f), this::isRippleMode);
+    private final NumberValue<Float> rippleSaturation = visibleWhen(
+            num("jumpCirclesRippleSaturation", "ripple_saturation", 1.0f, -1.0f, 1.0f), this::isRippleMode);
+    private final BooleanMapValue rippleEffects = visibleWhen(group("ripple_effects", "ripple_effects", Map.of("warp", true, "glow", true, "tint", true))
+            .legacyKeys(Map.of("warp", "jumpCirclesRippleWarp", "glow", "jumpCirclesRippleGlow", "tint", "jumpCirclesRippleTint")), this::isRippleMode);
+    private final NumberValue<Float> rippleWarpStrength = visibleWhen(
+            num("jumpCirclesRippleWarpStrength", "ripple_warp_strength", 0.9f, 0.1f, 2.0f),
+            () -> isRippleMode() && rippleEffects.get("warp"));
+    private final NumberValue<Float> rippleChromatic = visibleWhen(
+            num("jumpCirclesRippleChromatic", "ripple_chromatic", 0.0f, 0.0f, 1.0f), this::isRippleMode);
+    private final NumberValue<Float> rippleGlowHeight = visibleWhen(
+            num("jumpCirclesRippleGlowHeight", "ripple_glow_height", 0.45f, 0.15f, 0.45f), this::hasRippleGlow);
+    private final NumberValue<Float> rippleGlowWidth = visibleWhen(
+            num("jumpCirclesRippleGlowWidth", "ripple_glow_width", 0.30f, 0.10f, 0.30f), this::hasRippleGlow);
+    private final NumberValue<Float> rippleGlowTint = visibleWhen(
+            num("jumpCirclesRippleGlowTint", "ripple_glow_tint", 1.0f, 0.30f, 1.0f), this::hasRippleGlow);
+    private final NumberValue<Float> rippleGlowAlpha = visibleWhen(
+            num("jumpCirclesRippleGlowAlpha", "ripple_glow_alpha", 0.80f, 0.20f, 0.80f), this::hasRippleGlow);
+    private final NumberValue<Float> rippleTintStrength = visibleWhen(
+            num("jumpCirclesRippleTintStrength", "ripple_tint_strength", 1.0f, 0.0f, 1.0f),
+            () -> isRippleMode() && rippleEffects.get("tint"));
+    private final NumberValue<Integer> riftLifetime = visibleWhen(
+            num("jumpCirclesRiftLifetime", "rift_lifetime", 1950, 500, 5000), this::isRiftMode);
+    private final NumberValue<Float> riftSize = visibleWhen(
+            num("jumpCirclesRiftSize", "rift_size", 1.0f, 0.5f, 3.0f), this::isRiftMode);
+    private final NumberValue<Integer> riftBranches = visibleWhen(
+            num("jumpCirclesRiftBranches", "rift_branches", 10, 4, 16), this::isRiftMode);
+    private final NumberValue<Float> riftChaos = visibleWhen(
+            num("jumpCirclesRiftChaos", "rift_chaos", 1.0f, 0.3f, 2.0f), this::isRiftMode);
+    private final NumberValue<Float> riftWidth = visibleWhen(
+            num("jumpCirclesRiftWidth", "rift_width", 1.0f, 0.5f, 2.0f), this::isRiftMode);
+    private final BooleanMapValue riftEffects = visibleWhen(group("rift_effects", "rift_effects", Map.of("glow", true, "sparks", true))
+            .legacyKeys(Map.of("glow", "jumpCirclesRiftGlow", "sparks", "jumpCirclesRiftSparks")), this::isRiftMode);
+    private final NumberValue<Float> riftGlowStrength = visibleWhen(
+            num("jumpCirclesRiftGlowStrength", "rift_glow_strength", 1.0f, 0.1f, 2.5f), this::hasRiftGlow);
+    private final NumberValue<Float> riftGlowHeight = visibleWhen(
+            num("jumpCirclesRiftGlowHeight", "rift_glow_height", 0.30f, 0.10f, 1.0f), this::hasRiftGlow);
+    private final NumberValue<Float> riftWhiteCore = visibleWhen(
+            num("jumpCirclesRiftWhiteCore", "rift_white_core", 1.0f, 0.0f, 1.0f), this::isRiftMode);
+    private final NumberValue<Float> riftRefraction = visibleWhen(
+            num("jumpCirclesRiftRefraction", "rift_refraction", 0.0f, 0.0f, 1.0f), this::isRiftMode);
     private final EnumValue<ColorMode> colorMode =
             enumCommon("jumpCirclesColorMode", "color_mode",
                     CommonSettingSchemas.RENDER_COLOR_MODE.commonI18nKey(), ColorMode.STATIC);
@@ -140,7 +197,7 @@ public class JumpCircles extends Module {
                 if (rising) {
                     circles.add(new Circle(
                             new Vec3(grounded.x, resolveSurfaceY(grounded.x, grounded.y, grounded.z), grounded.z),
-                            new Timer()
+                            new Timer(), java.util.concurrent.ThreadLocalRandom.current().nextFloat() * 6.2831855f
                     ));
                 }
             }
@@ -181,6 +238,15 @@ public class JumpCircles extends Module {
 
     @Override
     public void onDisable() {
+        clearCircles();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        clearCircles();
+    }
+
+    private void clearCircles() {
         circles.clear();
         groundState.clear();
         groundedPosition.clear();
@@ -190,7 +256,15 @@ public class JumpCircles extends Module {
     @Override
     public void onPrepareWorldPostProcess(float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null || circles.isEmpty()) return;
-        if (textureEffect.get() == TextureEffect.REFRACTION && !isShockwaveMode()) {
+        if (isRiftMode()) {
+            submitRifts();
+            return;
+        }
+        if (isRippleMode()) {
+            submitRipples();
+            return;
+        }
+        if (textureEffect.get() == TextureEffect.REFRACTION && !isPostProcessMode()) {
             submitTextureRefraction();
             return;
         }
@@ -237,6 +311,70 @@ public class JumpCircles extends Module {
         }
     }
 
+    private void submitRipples() {
+        float footprint = rippleSize.get() * 0.75f;
+        float width = Math.max(0.15f, footprint * rippleThickness.get() * 0.5f);
+        var settings = new DistortionRippleBatch.Settings(
+                rippleEffects.get("warp") ? rippleWarpStrength.get() * 0.01f : 0.0f,
+                1.0f + rippleSaturation.get(), rippleEffects.get("tint") ? rippleTintStrength.get() : 0.0f,
+                rippleEffects.get("glow") ? rippleGlowHeight.get() * 1.6f : 0.0f,
+                rippleGlowWidth.get(), rippleGlowTint.get(), rippleGlowAlpha.get(),
+                rippleChromatic.get(), depthTest.get());
+        List<DistortionRippleBatch.Ripple> ripples = new ArrayList<>(DistortionRippleBatch.MAX_RIPPLES);
+        float colorPhase = 0.0f;
+        for (int i = circles.size() - 1; i >= 0 && ripples.size() < DistortionRippleBatch.MAX_RIPPLES; i--) {
+            Circle circle = circles.get(i);
+            float progress = circle.timer.getPassedTimeMs() / (float) rippleLifetime.get();
+            if (progress <= 0.0f || progress >= 1.0f) continue;
+            float envelope = RippleAnimation.envelope(progress);
+            float radius = footprint * RippleAnimation.radius(progress, rippleEasing.get());
+            if (envelope <= 0.001f || radius <= 0.001f) continue;
+            float height = footprint * settings.glowHeight() * envelope;
+            float wallHalf = Math.max(width * 1.6f, footprint * 0.10f) * settings.glowWidth();
+            float extent = radius + Math.max(width, wallHalf * 2.3f + footprint * 0.07f) + 0.05f;
+            Vec3 center = circle.pos;
+            AABB bounds = new AABB(center.x - extent, center.y - 0.04, center.z - extent,
+                    center.x + extent, center.y + height + 0.04, center.z + extent);
+            if (!Renderer3D.Culling.isInFrustum(bounds)) continue;
+            int phase = (int) colorPhase;
+            ripples.add(new DistortionRippleBatch.Ripple(center, radius, width, footprint,
+                    envelope, 0.018f * rippleStrength.get() * envelope, circle.seed,
+                    getColorArgb(phase), getColorArgb(phase + 90),
+                    getColorArgb(phase + 180), getColorArgb(phase + 270)));
+            colorPhase += 45.0f * (1.0f - progress);
+        }
+        WorldJumpShockwaves.submitRipples(ripples, settings);
+    }
+
+    private void submitRifts() {
+        float radius = riftSize.get() * 0.75f;
+        float extent = RiftGeometry.extent(radius, riftChaos.get(), riftWidth.get());
+        float height = riftEffects.get("glow") ? radius * riftGlowHeight.get() * 1.2f : 0.0f;
+        var settings = new RiftBatch.Settings(riftBranches.get(), riftChaos.get(), riftWidth.get(),
+                riftEffects.get("glow") ? riftGlowStrength.get() : 0.0f, height,
+                riftWhiteCore.get(), riftEffects.get("sparks"), riftRefraction.get(), depthTest.get());
+        List<RiftBatch.Rift> rifts = new ArrayList<>(RiftBatch.MAX_RIFTS);
+        float colorPhase = 0.0f;
+        for (int i = circles.size() - 1; i >= 0 && rifts.size() < RiftBatch.MAX_RIFTS; i--) {
+            Circle circle = circles.get(i);
+            long age = circle.timer.getPassedTimeMs();
+            float progress = age / (float) riftLifetime.get();
+            if (progress <= 0.0f || progress >= 1.0f) continue;
+            float envelope = RiftGeometry.envelope(progress);
+            if (envelope <= 0.001f) continue;
+            Vec3 center = circle.pos;
+            AABB bounds = new AABB(center.x - extent, center.y - 0.04, center.z - extent,
+                    center.x + extent, center.y + height + 0.04, center.z + extent);
+            if (!Renderer3D.Culling.isInFrustum(bounds)) continue;
+            int phase = (int) colorPhase;
+            rifts.add(new RiftBatch.Rift(center, radius, progress, envelope, circle.seed,
+                    age * 0.001f, getColorArgb(phase), getColorArgb(phase + 90),
+                    getColorArgb(phase + 180), getColorArgb(phase + 270)));
+            colorPhase += 45.0f * (1.0f - progress);
+        }
+        WorldJumpShockwaves.submitRifts(rifts, settings);
+    }
+
     private void submitTextureRefraction() {
         boolean pulse = isPulseMode();
         boolean useDepth = depthTest.get();
@@ -280,11 +418,11 @@ public class JumpCircles extends Module {
     }
 
     public boolean needsEarlyShockwavePass() {
-        return needsEarlyPass() && isShockwaveMode();
+        return needsEarlyPass() && isPostProcessMode();
     }
 
     public void renderBeforeTranslucent(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
-        if (!needsEarlyPass() || isShockwaveMode()) return;
+        if (!needsEarlyPass() || isPostProcessMode()) return;
         renderSpriteCircles(renderer);
     }
 
@@ -292,7 +430,7 @@ public class JumpCircles extends Module {
     public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         // Early world submission is authoritative. Retain the legacy late path only for
         // shaderpack/preview paths which have no opaque-to-translucent interception.
-        if (VanillaBeforeTranslucentPass.jumpCirclesRenderedEarly() || !needsEarlyPass() || isShockwaveMode()) return;
+        if (VanillaBeforeTranslucentPass.jumpCirclesRenderedEarly() || !needsEarlyPass() || isPostProcessMode()) return;
         renderSpriteCircles(renderer);
     }
 
@@ -391,12 +529,34 @@ public class JumpCircles extends Module {
         return mode.get() == CircleMode.SHOCKWAVE;
     }
 
+    private boolean isRippleMode() {
+        return mode.get() == CircleMode.DISTORTION_RIPPLE;
+    }
+
+    private boolean isPostProcessMode() {
+        return isShockwaveMode() || isRippleMode() || isRiftMode();
+    }
+
+    private boolean isRiftMode() {
+        return mode.get() == CircleMode.RIFT;
+    }
+
+    private boolean hasRiftGlow() {
+        return isRiftMode() && riftEffects.get("glow");
+    }
+
+    private boolean hasRippleGlow() {
+        return isRippleMode() && rippleEffects.get("glow");
+    }
+
     private boolean isLegacyMode() {
         return mode.get() == CircleMode.DEFAULT || mode.get() == CircleMode.BUBBLE;
     }
 
     private long lifetimeMs() {
         if (isShockwaveMode()) return shockExpandMs.get() + shockFadeMs.get();
+        if (isRippleMode()) return rippleLifetime.get();
+        if (isRiftMode()) return riftLifetime.get();
         return isPulseMode() ? pulseLifetime.get() : (easeOut.get() ? 5000L : 6000L);
     }
 
@@ -427,7 +587,7 @@ public class JumpCircles extends Module {
         return switch (mode.get()) {
             case BUBBLE -> TextureStorage.BUBBLE;
             case PULSE -> TextureStorage.JUMP_CIRCLE;
-            case DEFAULT, SHOCKWAVE -> TextureStorage.DEFAULT_CIRCLE;
+            case DEFAULT, SHOCKWAVE, DISTORTION_RIPPLE, RIFT -> TextureStorage.DEFAULT_CIRCLE;
         };
     }
 
@@ -494,7 +654,9 @@ public class JumpCircles extends Module {
         SHOCKWAVE,
         DEFAULT,
         BUBBLE,
-        PULSE
+        PULSE,
+        DISTORTION_RIPPLE,
+        RIFT
     }
 
     private enum ColorMode implements EnumValue.AliasProvider {
@@ -518,6 +680,6 @@ public class JumpCircles extends Module {
         }
     }
 
-    private record Circle(Vec3 pos, Timer timer) {
+    private record Circle(Vec3 pos, Timer timer, float seed) {
     }
 }

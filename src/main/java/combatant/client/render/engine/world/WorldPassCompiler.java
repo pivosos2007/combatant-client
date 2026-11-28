@@ -22,6 +22,7 @@ import combatant.client.render.engine.core.policy.DepthProvider;
 import combatant.client.render.engine.depth.PreTranslucentDepth;
 import combatant.client.render.engine.depth.EntityDepthLayer;
 import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
+import combatant.client.render.engine.hdr.HdrPipelineVariants;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
@@ -55,15 +56,26 @@ public final class WorldPassCompiler {
     }
 
     public void submit(WorldCommandBuffer buffer, @Nullable RenderTarget framebuffer, @Nullable PoseStack matrices) {
-        if (buffer == null || buffer.size() == 0) return;
+        submit(buffer, framebuffer, matrices, false);
+    }
+
+    public boolean submitOpaque(WorldCommandBuffer buffer, RenderTarget framebuffer) {
+        return framebuffer != null && submit(buffer, framebuffer, null, true);
+    }
+
+    private boolean submit(WorldCommandBuffer buffer, @Nullable RenderTarget framebuffer,
+                        @Nullable PoseStack matrices, boolean opaque) {
+        if (buffer == null || buffer.size() == 0) return false;
         RenderFrameContext ctx = CombatantRenderSystem.ensureFrameContext();
         RenderTarget target = framebuffer != null
                 ? framebuffer
                 : (ctx.framebuffer() != null ? ctx.framebuffer().mainFramebuffer() : null);
-        if (target == null) return;
+        if (target == null) return false;
 
         GpuTextureView colorView = target.getColorTextureView();
-        if (colorView == null) return;
+        if (colorView == null) return false;
+        if (opaque && (target.getDepthTextureView() == null
+                || samples(target.getDepthTextureView()) != samples(colorView))) return false;
 
         Matrix4f transform = matrices != null ? matrices.last().pose() : null;
         Minecraft mc = Minecraft.getInstance();
@@ -72,10 +84,11 @@ public final class WorldPassCompiler {
         try {
             for (WorldDrawCommand command : commands) {
                 stats.recordedCommand();
-                RhiDrawCommand draw = compileOne(ctx, mc, target, colorView, transform, command);
+                RhiDrawCommand draw = compileOne(ctx, mc, target, colorView, transform, command, opaque);
                 if (draw != null) compiled.add(draw);
             }
             CombatantRenderSystem.rhi().drawMeshes(compiled);
+            return !compiled.isEmpty();
         } finally {
             // Arena-backed handles are non-owning; temporary emergency handles are idempotently released.
             // This also covers commands after a backend exception before their pass was opened.
@@ -114,7 +127,7 @@ public final class WorldPassCompiler {
                            RenderTarget framebuffer,
                            GpuTextureView colorView,
                            @Nullable Matrix4f transform,
-                           WorldDrawCommand command) {
+                           WorldDrawCommand command, boolean opaque) {
         MeshBuilder mesh = command.mesh();
         if (mesh == null) {
             stats.skippedEmptyCommand();
@@ -143,9 +156,21 @@ public final class WorldPassCompiler {
                 return null;
             }
 
+            drawPipeline = HdrPipelineVariants.forWorldAttachment(drawPipeline, colorView);
+            if (opaque && (command.depthMode() != Renderer3D.DepthMode.MAIN
+                    || drawPipeline.getDepthStencilState() == null
+                    || drawPipeline.getDepthStencilState().depthTest() == null
+                    || !drawPipeline.getDepthStencilState().writeDepth()
+                    || drawPipeline.getColorTargetStates().size() != 1
+                    || drawPipeline.getColorTargetStates().getFirst().blendFunction().isPresent())) {
+                throw new IllegalArgumentException("Opaque world pass requires depth-writing, non-blended geometry: "
+                        + drawPipeline.getLocation());
+            }
             uploaded = CombatantRenderSystem.rhi().dynamicMeshes().upload(drawMesh);
             RenderPipelineSpec spec = RenderPipelineRegistry.global().require(drawPipeline);
-            GpuTextureView depthAttachment = resolveDepthView(ctx, command.depthMode(), spec, framebuffer, colorView);
+            GpuTextureView depthAttachment = opaque ? framebuffer.getDepthTextureView()
+                    : resolveDepthView(ctx, command.depthMode(), spec, framebuffer, colorView);
+            if (opaque) stats.depthMainBinding();
             // PRE_TRANSLUCENT is an explicit depth contract, never an alias for X-ray.
             // A pipeline can request it through its spec even if depthMode != PRE_DEPTH.
             DepthPolicy depthPolicy = effectiveDepthPolicy(command.depthMode(), spec);

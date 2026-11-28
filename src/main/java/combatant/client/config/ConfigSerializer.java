@@ -11,6 +11,7 @@ import com.google.gson.*;
 import de.marhali.json5.*;
 import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.config.subsystem.ConfigSubsystem;
+import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudGlobalConfig;
@@ -275,6 +276,12 @@ public enum ConfigSerializer {
                 if (lookup.element() != null) {
                     v.fromJson(unwrapJsonElement(lookup.element()));
                     usedLegacyAlias |= lookup.alias();
+                } else if (v instanceof BooleanMapValue group) {
+                    Map<String, Boolean> migrated = group.migrateLegacy(key -> unwrapJsonElement(root.get(key)));
+                    if (migrated != null) {
+                        group.fromJson(migrated);
+                        usedLegacyAlias = true;
+                    }
                 }
             }
 

@@ -10,6 +10,7 @@ package combatant.client.config.profile;
 
 import combatant.client.features.theme.Theme;
 import combatant.client.config.ConfigObject;
+import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.addon.AddonManager;
 import combatant.client.features.gui.hud.BaseHudElement;
@@ -64,7 +65,7 @@ public final class ConfigProfileApplier {
                 if (value != null && value.getName() != null && !value.isSensitive()) byName.put(value.getName(), value);
             }
             for (String key : entry.values().keySet()) {
-                if (byName.containsKey(key)) knownValues++;
+                if (byName.containsKey(key) || legacyGroupKey(byName, key)) knownValues++;
                 else unknownValues++;
             }
         }
@@ -131,9 +132,16 @@ public final class ConfigProfileApplier {
         for (ConfigValue<?> value : owner.getConfigValues()) {
             if (value != null && value.getName() != null && !value.isSensitive()) byName.put(value.getName(), value);
         }
+        for (ConfigValue<?> value : byName.values()) {
+            if (value instanceof BooleanMapValue group && !entry.values().containsKey(group.getName())) {
+                Map<String, Boolean> migrated = group.migrateLegacy(entry.values()::get);
+                if (migrated != null) group.fromJson(migrated);
+            }
+        }
         for (Map.Entry<String, Object> saved : entry.values().entrySet()) {
             ConfigValue<?> value = byName.get(saved.getKey());
             if (value == null) {
+                if (legacyGroupKey(byName, saved.getKey())) continue;
                 counter.missingValues++;
                 continue;
             }
@@ -144,6 +152,10 @@ public final class ConfigProfileApplier {
                 DebugLog.error("Failed to apply profile value %s.%s", t, entry.ownerId(), saved.getKey());
             }
         }
+    }
+
+    private static boolean legacyGroupKey(Map<String, ConfigValue<?>> values, String key) {
+        return values.values().stream().anyMatch(value -> value instanceof BooleanMapValue group && group.hasLegacyKey(key));
     }
 
     private ConfigObject resolveOwner(String ownerId) {

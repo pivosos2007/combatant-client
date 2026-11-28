@@ -8,6 +8,8 @@
 package combatant.client.mixins;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import combatant.client.runtime.error.FailureIsolation;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -46,6 +48,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.NameTags;
+import combatant.client.features.module.modules.visuals.KillEffect;
+import combatant.client.render.effects.collapse.ModelCollapseCapture;
+import combatant.client.features.playermodel.PlayerModelRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Unique;
 import combatant.client.features.module.modules.visuals.NoRender;
 import combatant.client.features.module.modules.visuals.SeeInvisibles;
 import combatant.client.render.ViewObstructionFadeContext;
@@ -112,6 +120,10 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
             at = @At("TAIL")
     )
     private void combatant$updateViewObstructionFadeState(T entity, S state, float tickProgress, CallbackInfo ci) {
+        if (state instanceof ModelCollapseCapture.TargetState collapseState) {
+            KillEffect killEffect = Modules.get(KillEffect.class);
+            collapseState.combatant$setCollapseTarget(killEffect == null ? null : killEffect.collapseTarget(entity, tickProgress));
+        }
         if (!(state instanceof ViewObstructionFadeState fadeState)) {
             return;
         }
@@ -159,6 +171,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
             int outlineColor,
             Operation<Void> original
     ) {
+        if (combatant$captureCollapse(model, modelState, matrices, tint, sprite, renderType)) return;
         PlayerPoseCapture.capture(model, modelState, matrices);
         if (model instanceof PlayerModel playerModel) {
             var skinOverlay = combatant.client.features.playermodel.PlayerModels.skinBacked(modelState);
@@ -217,12 +230,75 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
                 sprite, outlineColor);
     }
 
+    @WrapMethod(method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V")
+    private void combatant$collapseScope(S state, PoseStack matrices, SubmitNodeCollector collector,
+                                         CameraRenderState cameraState, Operation<Void> original) {
+        KillEffect effect = Modules.get(KillEffect.class);
+        ModelCollapseCapture.Target target = state instanceof ModelCollapseCapture.TargetState capture
+                ? capture.combatant$getCollapseTarget() : null;
+        Vec3 camera = cameraState == null ? null : cameraState.pos;
+        var mainCamera = Minecraft.getInstance().gameRenderer.mainCamera();
+        if (effect == null || !effect.capturesCollapse() || target == null || camera == null || mainCamera == null
+                || camera.distanceToSqr(mainCamera.position()) > 0.25 || SeeInvisiblesVisualDepth.isCapturing()) target = null;
+        if (target == null && ModelCollapseCapture.current() == null) {
+            original.call(state, matrices, collector, cameraState);
+            return;
+        }
+        try (var scope = new ModelCollapseCapture.Scope(target, camera, target != null && effect.hidesCollapse(target))) {
+            original.call(state, matrices, collector, cameraState);
+            if (scope.failure != null) FailureIsolation.reportModule(effect, "model collapse capture", scope.failure);
+            else if (scope.builder != null) effect.collapse().finish(scope.builder);
+        }
+    }
+
+    @Unique
+    private boolean combatant$captureCollapse(Model<?> model, Object modelState, PoseStack matrices,
+                                              int tint, UvMapping sprite, RenderType renderType) {
+        var scope = ModelCollapseCapture.current();
+        if (scope == null || scope.target == null) return false;
+        if (scope.hide) return true;
+        if (scope.builder != null || scope.failure != null || IrisRuntime.isRenderingShadowPass()
+                || renderType.isOutline() || sprite != null) return false;
+        KillEffect effect = Modules.get(KillEffect.class);
+        if (effect == null || !effect.capturesCollapse()) return false;
+        var builder = effect.collapse().begin(scope.target, matrices.last().pose(), scope.camera);
+        if (builder == null) return false;
+        try {
+            Identifier texture = getTextureLocation((S) modelState);
+            if (model instanceof PlayerModel playerModel && modelState instanceof AvatarRenderState avatar) {
+                var replacement = modelState instanceof PlayerModelRenderState r ? r.combatant$getReplacement() : null;
+                if (replacement != null) {
+                    PlayerRigCpuRenderer.captureReplacement(builder, replacement, tint);
+                    var asset = replacement.asset();
+                    if (asset.usesPlayerSkin()) {
+                        var fit = asset.skinFit();
+                        if (!asset.skinParts().isEmpty()) PlayerRigCpuRenderer.capturePlayer(builder, playerModel, avatar,
+                                replacement.rig(), texture, tint, asset.skinParts(), fit.headScale(), fit.hideHat(), fit.headOffset());
+                        if (!asset.clothingParts().isEmpty()) for (Identifier clothing : asset.clothingSprites()) {
+                            PlayerRigCpuRenderer.capturePlayer(builder, playerModel, avatar, replacement.rig(), clothing,
+                                    tint, asset.clothingParts(), fit.headScale(), fit.hideHat(), fit.headOffset());
+                        }
+                    }
+                } else if (avatar instanceof PlayerRigRenderState rig && rig.combatant$getPlayerRig() != null) {
+                    PlayerRigCpuRenderer.capturePlayer(builder, playerModel, avatar, rig.combatant$getPlayerRig(),
+                            texture, tint, java.util.Set.of(), 1f, false, new float[3]);
+                } else builder.vanilla(model, modelState, texture, tint);
+            } else builder.vanilla(model, modelState, texture, tint);
+            scope.builder = builder;
+        } catch (RuntimeException failure) {
+            scope.fail(failure);
+        }
+        return false;
+    }
+
     @WrapOperation(method = "submit", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/entity/layers/RenderLayer;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/client/renderer/entity/state/EntityRenderState;FF)V"))
     private void combatant$replacementLayers(net.minecraft.client.renderer.entity.layers.RenderLayer<?, ?> layer,
             PoseStack matrices, SubmitNodeCollector collector, int light,
             net.minecraft.client.renderer.entity.state.EntityRenderState state, float yaw, float pitch,
             Operation<Void> original) {
+        var collapse = ModelCollapseCapture.current();
+        if (collapse != null && collapse.hide) return;
         if (combatant.client.features.playermodel.PlayerModels.replacesBody(state)
                 && (layer instanceof net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer<?, ?, ?>
                 || layer instanceof net.minecraft.client.renderer.entity.layers.CapeLayer

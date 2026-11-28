@@ -41,6 +41,8 @@ public final class WorldJumpShockwaves implements PostProcessPass {
     private static final String TEMP_B = "combatant-jump-shockwave-b";
 
     private final List<Request> pending = new ArrayList<>();
+    private DistortionRippleBatch rippleBatch;
+    private RiftBatch riftBatch;
     private long pendingFrameId = Long.MIN_VALUE;
 
     private WorldJumpShockwaves() {
@@ -53,6 +55,30 @@ public final class WorldJumpShockwaves implements PostProcessPass {
                               float strength,
                               boolean depthTest) {
         INSTANCE.enqueue(center, radius, thickness, argb, strength, depthTest);
+    }
+
+    public static void submitRipples(List<DistortionRippleBatch.Ripple> ripples,
+                                     DistortionRippleBatch.Settings settings) {
+        INSTANCE.enqueueRipples(ripples, settings);
+    }
+
+    private synchronized void enqueueRipples(List<DistortionRippleBatch.Ripple> ripples,
+                                              DistortionRippleBatch.Settings settings) {
+        pendingFrameId = currentFrameId();
+        pending.clear();
+        riftBatch = null;
+        rippleBatch = ripples.isEmpty() ? null : new DistortionRippleBatch(ripples, settings);
+    }
+
+    public static void submitRifts(List<RiftBatch.Rift> rifts, RiftBatch.Settings settings) {
+        INSTANCE.enqueueRifts(rifts, settings);
+    }
+
+    private synchronized void enqueueRifts(List<RiftBatch.Rift> rifts, RiftBatch.Settings settings) {
+        pendingFrameId = currentFrameId();
+        pending.clear();
+        rippleBatch = null;
+        riftBatch = rifts.isEmpty() ? null : new RiftBatch(rifts, settings);
     }
 
     public static void clear() {
@@ -77,8 +103,11 @@ public final class WorldJumpShockwaves implements PostProcessPass {
         long frameId = currentFrameId();
         if (pendingFrameId != frameId) {
             pending.clear();
+            rippleBatch = null;
             pendingFrameId = frameId;
         }
+        rippleBatch = null;
+        riftBatch = null;
         if (pending.size() >= MAX_SHOCKWAVES) return;
         pending.add(new Request(
                 center,
@@ -92,7 +121,7 @@ public final class WorldJumpShockwaves implements PostProcessPass {
 
     @Override
     public synchronized boolean isActive() {
-        return !pending.isEmpty() && pendingFrameId == currentFrameId();
+        return (!pending.isEmpty() || rippleBatch != null || riftBatch != null) && pendingFrameId == currentFrameId();
     }
 
     @Override
@@ -108,10 +137,14 @@ public final class WorldJumpShockwaves implements PostProcessPass {
     @Override
     public boolean render(PostProcessExecutionContext execution) {
         if (execution == null || execution.context() == null || execution.source() == null || execution.destination() == null) {
-            drain();
+            clearPending();
             return false;
         }
 
+        RiftBatch rifts = drainRifts();
+        if (rifts != null) return rifts.render(execution);
+        DistortionRippleBatch batch = drainRipples();
+        if (batch != null) return batch.render(execution);
         List<Request> requests = drain();
         if (requests.isEmpty()) return false;
 
@@ -197,10 +230,23 @@ public final class WorldJumpShockwaves implements PostProcessPass {
         return true;
     }
 
+    private synchronized RiftBatch drainRifts() {
+        RiftBatch batch = pendingFrameId == currentFrameId() ? riftBatch : null;
+        riftBatch = null;
+        return batch;
+    }
+
+    private synchronized DistortionRippleBatch drainRipples() {
+        DistortionRippleBatch batch = pendingFrameId == currentFrameId() ? rippleBatch : null;
+        rippleBatch = null;
+        return batch;
+    }
+
     private synchronized List<Request> drain() {
         long frameId = currentFrameId();
         if (pendingFrameId != frameId || pending.isEmpty()) {
             pending.clear();
+            rippleBatch = null;
             pendingFrameId = frameId;
             return List.of();
         }
@@ -211,10 +257,12 @@ public final class WorldJumpShockwaves implements PostProcessPass {
 
     private synchronized void clearPending() {
         pending.clear();
+        rippleBatch = null;
+        riftBatch = null;
         pendingFrameId = Long.MIN_VALUE;
     }
 
-    private static boolean depthSampleable(GpuTextureView depth, int width, int height) {
+    static boolean depthSampleable(GpuTextureView depth, int width, int height) {
         return depth != null && depth.getWidth(0) == width && depth.getHeight(0) == height
                 && !(depth.texture() instanceof IMsaaTexture msaa
                     && msaa.combatant$isMsaa() && msaa.combatant$getSamples() > 1);

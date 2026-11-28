@@ -268,6 +268,14 @@ public enum CombatantVertexFormats {
             .addAttribute("Params10", CombatantVertexFormatElements.PARAMS10)
             .build();
 
+    public static final VertexFormat WORLD_LIT_SURFACE = VertexFormat.builder(0)
+            .addAttribute("Position", CombatantVertexFormatElements.POS3)
+            .addAttribute("UV0", CombatantVertexFormatElements.TEXTURE)
+            .addAttribute("Color", CombatantVertexFormatElements.COLOR)
+            .addAttribute("Normal", CombatantVertexFormatElements.NORMAL)
+            .addAttribute("LightCoord", CombatantVertexFormatElements.TEXTURE)
+            .build();
+
     /**
      * Canonical imported PBR surface vertex. The layout is shaderpack-neutral and intentionally
      * carries both glTF UV sets so adapter code can honor per-texture texCoord selection.

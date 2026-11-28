@@ -1,0 +1,68 @@
+import groovy.json.JsonSlurper
+
+configurations {
+    gearDiffBundle
+}
+
+dependencies {
+    implementation("curse.maven:geardiff-1748849:${project.geardiff_file}") { transitive = false }
+    gearDiffBundle("curse.maven:geardiff-1748849:${project.geardiff_file}") { transitive = false }
+}
+
+tasks.named("jar") {
+    from({ configurations.gearDiffBundle.files }) {
+        into "META-INF/jars"
+        rename { "geardiff-bundled.jar" }
+    }
+}
+
+tasks.register("verifyBundledGearDiff") {
+    group = "verification"
+    description = "Checks the required embedded GearDiff runtime, math API and license."
+    dependsOn tasks.named("jar")
+    inputs.file(tasks.named("jar").flatMap { it.archiveFile })
+    inputs.property("geardiffVersion", project.geardiff_version)
+    doLast {
+        new java.util.zip.ZipFile(tasks.named("jar").get().archiveFile.get().asFile).withCloseable { archive ->
+            def metadata = archive.getInputStream(archive.getEntry("fabric.mod.json")).withCloseable {
+                new JsonSlurper().parse(it)
+            }
+            String path = "META-INF/jars/geardiff-bundled.jar"
+            def entry = archive.getEntry(path)
+            if (metadata.depends.geardiff != "=${project.geardiff_version}"
+                    || !metadata.jars.any { it.file == path } || entry == null) {
+                throw new GradleException("GearDiff must be a required embedded Fabric mod")
+            }
+            archive.getInputStream(entry).withCloseable { stream ->
+                new java.util.zip.ZipInputStream(stream).withCloseable { nested ->
+                    def names = new HashSet<String>()
+                    def nativeMetadata = null
+                    java.util.zip.ZipEntry file
+                    while ((file = nested.nextEntry) != null) {
+                        names.add(file.name)
+                        if (file.name == "fabric.mod.json") {
+                            nativeMetadata = new JsonSlurper().parseText(new String(nested.readAllBytes(), "UTF-8"))
+                        }
+                        nested.closeEntry()
+                    }
+                    if (nativeMetadata?.id != "geardiff" || nativeMetadata.version != project.geardiff_version
+                            || nativeMetadata.depends.minecraft != project.minecraft_version
+                            || nativeMetadata.entrypoints.client != ["com.fnt.geardiff.GearDiff"]
+                            || !names.containsAll(["com/fnt/geardiff/AttributeMath.class",
+                                "com/fnt/geardiff/GearCompare.class", "com/fnt/geardiff/GearDiffConfig.class",
+                                "LICENSE_GearDiff"])) {
+                        throw new GradleException("Embedded GearDiff is incomplete or targets a different runtime")
+                    }
+                    if (nativeMetadata.entrypoints.containsKey("modmenu") || nativeMetadata.jars
+                            || nativeMetadata.depends.keySet().any {
+                                !["fabricloader", "fabric-api", "minecraft", "java"].contains(it)
+                            }) {
+                        throw new GradleException("Unexpected GearDiff GUI provider or dependency")
+                    }
+                }
+            }
+        }
+    }
+}
+
+tasks.named("check") { dependsOn "verifyBundledGearDiff" }

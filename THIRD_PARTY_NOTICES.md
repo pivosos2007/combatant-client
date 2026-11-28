@@ -2,6 +2,31 @@
 
 This file accompanies Combatant's source-level credits. File-level provenance headers identify adapted code where applicable.
 
+## GearDiff 1.3.0 for Minecraft 26.3
+
+Combatant embeds the unmodified Fabric GearDiff mod by FNT_1 under the MIT license.
+Its AttributeMath API is used for equipment attribute projections. Combatant's
+configuration mixin supplies live settings and suppresses native config-file I/O.
+Source artifact: https://www.curseforge.com/minecraft/mc-mods/geardiff/files/9864751
+SHA-256: `9042ff37a165c18cc07b2171997bcbea0f519c215d7a55098cab06a37b2b4a40`.
+The complete license is retained as `LICENSE_GearDiff` in the embedded jar.
+
+## AppleSkin 3.0.10 for Minecraft 26.3
+
+Combatant embeds AppleSkin by squeek502 under the Unlicense, retaining its API,
+HUD, tooltips, networking and upstream license. The bundled derivative removes
+the GUI integration classes and Mod Menu / Configured provider metadata.
+Combatant mixins replace native configuration persistence and AutoConfig registration.
+Source: https://github.com/squeek502/AppleSkin
+Artifact: https://cdn.modrinth.com/data/EsAfCjCV/versions/PHjDtQay/appleskin-fabric-mc26.3-3.0.10.jar
+Upstream SHA-1: `3d19e40c5f97186857db98e622c01c2cd0030497`.
+
+## Lucide apple icon
+
+`assets/combatant/svg/apple.svg` is from Lucide 0.468.0, under the ISC license.
+Source: https://github.com/lucide-icons/lucide/blob/0.468.0/icons/apple.svg
+License: `THIRD_PARTY_LICENSES/Lucide-ISC.txt`.
+
 ## ambientCG UI material textures
 
 Combatant bundles packed derivatives of ambientCG Metal027, Plastic012B, Metal032,

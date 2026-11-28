@@ -32,6 +32,8 @@ public enum TextureStorage {
             Identifier.fromNamespaceAndPath("combatant", "textures/particles/funnel/funnel_eye.png");
     public static final Identifier FUNNEL_DISTORTION =
             Identifier.fromNamespaceAndPath("combatant", "textures/particles/funnel/distortion.png");
+    public static final Identifier AMBIENT_PARTICLE_ATLAS =
+            Identifier.fromNamespaceAndPath("combatant", "textures/particles/ambient_atlas.png");
     public static final Identifier PARTICLE_STARS =
             Identifier.fromNamespaceAndPath("combatant", "textures/particles/star.png");
     public static final Identifier[] RANDOM_PARTICLES = new Identifier[]{

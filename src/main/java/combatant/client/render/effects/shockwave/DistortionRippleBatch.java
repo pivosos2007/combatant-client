@@ -1,0 +1,101 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+package combatant.client.render.effects.shockwave;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
+import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
+import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.rhi.FullscreenDrawCommand;
+import combatant.client.render.engine.uniform.ShaderUniformBindings;
+import java.util.List;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+
+public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
+    public static final int MAX_RIPPLES = 16;
+    private static final int VECTORS_PER_RIPPLE = 7;
+    private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("DistortionRipples");
+    private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
+
+    static {
+        if (BLOCK.member("u_Ripples").count() != MAX_RIPPLES * VECTORS_PER_RIPPLE) {
+            throw new IllegalStateException("DistortionRipples shader/CPU array capacity mismatch");
+        }
+    }
+
+    public DistortionRippleBatch {
+        ripples = List.copyOf(ripples.subList(0, Math.min(MAX_RIPPLES, ripples.size())));
+    }
+
+    public record Settings(float warp, float saturation, float tint, float glowHeight,
+                           float glowWidth, float glowTint, float glowAlpha,
+                           float chromatic, boolean depthTest) {}
+
+    public record Ripple(Vec3 center, float radius, float width, float footprint,
+                         float envelope, float strength, float seed,
+                         int color0, int color1, int color2, int color3) {}
+
+    boolean render(PostProcessExecutionContext execution) {
+        if (ripples.isEmpty() || RenderState.cameraPos == null) return false;
+        int width = execution.context().width();
+        int height = execution.context().height();
+        if (width <= 0 || height <= 0) return false;
+        GpuTextureView depth = execution.context().mainDepth();
+        if (!WorldJumpShockwaves.depthSampleable(depth, width, height)) {
+            depth = execution.context().preTranslucentDepth();
+        }
+        if (settings.depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) return false;
+        boolean reverseZ = execution.rhi().capabilities().zeroToOneDepth();
+        Matrix4f view = new Matrix4f().rotation(new Quaternionf(RenderState.cameraRotation).conjugate());
+        Matrix4f inverseViewProjection = new Matrix4f(RenderState.worldProjection).mul(view).invert();
+        Vec3 camera = RenderState.cameraPos;
+        float time = (System.nanoTime() % 628_318_530_718L) * 1.0e-9f;
+        WRITER.mat4("u_InvViewProj", 0, inverseViewProjection)
+                .vec4("u_Frame", ripples.size(), time, settings.warp, settings.chromatic)
+                .vec4("u_Material", settings.saturation, settings.tint, settings.glowHeight, settings.glowWidth)
+                .vec4("u_Glow", settings.glowTint, settings.glowAlpha, settings.depthTest ? 1.0f : 0.0f, 0.0f)
+                .vec4("u_DepthTransform", reverseZ ? 1.0f : 2.0f, reverseZ ? 0.0f : -1.0f, 0.0f, 0.0f);
+        int index = 0;
+        for (Ripple ripple : ripples) {
+            Vec3 center = ripple.center.subtract(camera);
+            WRITER.vec4("u_Ripples", index++, (float) center.x, (float) center.y, (float) center.z, ripple.radius);
+            WRITER.vec4("u_Ripples", index++, ripple.width, ripple.footprint, ripple.envelope, ripple.strength);
+            WRITER.vec4("u_Ripples", index++, ripple.seed, 0.0f, 0.0f, 0.0f);
+            putColor(index++, ripple.color0);
+            putColor(index++, ripple.color1);
+            putColor(index++, ripple.color2);
+            putColor(index++, ripple.color3);
+        }
+        while (index < MAX_RIPPLES * VECTORS_PER_RIPPLE) {
+            WRITER.vec4("u_Ripples", index++, 0.0f, 0.0f, 0.0f, 0.0f);
+        }
+        var uniform = WRITER.upload(1);
+        execution.rhi().drawFullscreen(FullscreenDrawCommand.builder("Combatant distortion ripples")
+                .colorAttachment(execution.destination())
+                .pipeline(execution.destination().texture().getFormat() == GpuFormat.RGBA16_FLOAT
+                        ? ScreenEffectPipelines.POSTPROCESS_DISTORTION_RIPPLE_HDR
+                        : ScreenEffectPipelines.POSTPROCESS_DISTORTION_RIPPLE)
+                .uniform("DistortionRipples", uniform)
+                .sampler("u_Texture", execution.source(), PostProcessManager.getSampler())
+                .sampler("u_Depth", settings.depthTest ? depth : execution.source(),
+                        RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))
+                .build());
+        return true;
+    }
+
+    private static void putColor(int index, int argb) {
+        WRITER.vec4("u_Ripples", index, ((argb >>> 16) & 255) / 255.0f, ((argb >>> 8) & 255) / 255.0f,
+                (argb & 255) / 255.0f, ((argb >>> 24) & 255) / 255.0f);
+    }
+}

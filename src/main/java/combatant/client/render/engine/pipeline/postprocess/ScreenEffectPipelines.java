@@ -31,20 +31,6 @@ public final class ScreenEffectPipelines {
     private ScreenEffectPipelines() {}
 
     @PipelineRegister
-    public static final RenderPipeline HEAT_FX = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/heat_fx"))
-            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
-            .withFragmentShader(shader("postprocess/distortion/heat_fx.frag"))
-            .withSampler("u_Texture")
-            .withUniform("Heat", UniformType.UNIFORM_BUFFER)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(false)
-            .build();
-
-    @PipelineRegister
     public static final RenderPipeline PORTAL_RIFT = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/portal_rift"))
             .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
@@ -116,6 +102,23 @@ public final class ScreenEffectPipelines {
             .build();
 
     @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_WORLD_MASK_GLASS = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_world_mask_glass"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("world/effects/world_mask_distortion.frag"))
+            .withSampler("u_Texture")
+            .withSampler("u_Mask")
+            .withSampler("u_ReflectionMask")
+            .withShaderDefine("COMBATANT_WORLD_REFLECTION")
+            .withUniform("WorldMaskedPost", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withBlend(BlendFunction.TRANSLUCENT)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
     public static final RenderPipeline POSTPROCESS_JUMP_SHOCKWAVE = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_jump_shockwave"))
             .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
@@ -149,6 +152,80 @@ public final class ScreenEffectPipelines {
             .build();
 
     @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_DISTORTION_RIPPLE = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_distortion_ripple"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/distortion_ripple.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withUniform("DistortionRipples", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_DISTORTION_RIPPLE_HDR = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_distortion_ripple_hdr"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/distortion_ripple.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withShaderDefine(HdrPipelineVariants.LINEAR_COLOR)
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withUniform("DistortionRipples", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withColorTarget(0, GpuFormat.RGBA16_FLOAT)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_JUMP_RIFT = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_jump_rift"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/jump_rift.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withSampler("u_RiftGlow")
+            .withUniform("JumpRifts", UniformType.UNIFORM_BUFFER)
+            .withUniform("RiftPathsA", UniformType.UNIFORM_BUFFER)
+            .withUniform("RiftPathsB", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_JUMP_RIFT_HDR = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_jump_rift_hdr"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/jump_rift.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withShaderDefine(HdrPipelineVariants.LINEAR_COLOR)
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withSampler("u_RiftGlow")
+            .withUniform("JumpRifts", UniformType.UNIFORM_BUFFER)
+            .withUniform("RiftPathsA", UniformType.UNIFORM_BUFFER)
+            .withUniform("RiftPathsB", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withColorTarget(0, GpuFormat.RGBA16_FLOAT)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
     public static final RenderPipeline POSTPROCESS_BLAST_SHOCKWAVE = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_blast_shockwave"))
             .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
@@ -172,6 +249,133 @@ public final class ScreenEffectPipelines {
             .withSampler("u_Texture")
             .withSampler("u_Depth")
             .withUniform("JumpShockwave", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withColorTarget(0, GpuFormat.RGBA16_FLOAT)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_EXPLOSION_WAVE = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_explosion_wave"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/explosion_wave.frag"))
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withUniform("ExplosionWaves", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_EXPLOSION_WAVE_HDR = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_explosion_wave_hdr"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/explosion_wave.frag"))
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withUniform("ExplosionWaves", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withColorTarget(0, GpuFormat.RGBA16_FLOAT)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_HIT_BUBBLES = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_hit_bubbles"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/hit_bubbles.frag"))
+            .withSampler("u_Texture")
+            .withUniform("HitBubbles", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_HIT_BUBBLES_HDR = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_hit_bubbles_hdr"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/hit_bubbles.frag"))
+            .withSampler("u_Texture")
+            .withUniform("HitBubbles", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withShaderDefine(HdrPipelineVariants.LINEAR_COLOR)
+            .withColorTarget(0, GpuFormat.RGBA16_FLOAT)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_SCAN_WAVE = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_scan_wave"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/scan_wave.frag"))
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withUniform("ScanWaves", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_SCAN_WAVE_HDR = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_scan_wave_hdr"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/scan_wave.frag"))
+            .withShaderDefine(HdrPipelineVariants.LINEAR_COLOR)
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withUniform("ScanWaves", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withColorTarget(0, GpuFormat.RGBA16_FLOAT)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_GLASS_VAPOR = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_glass_vapor"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/glass_vapor.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withUniform("GlassVapor", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_GLASS_VAPOR_HDR = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_glass_vapor_hdr"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/glass_vapor.frag"))
+            .withShaderDefine(HdrPipelineVariants.MANAGED_COLOR)
+            .withShaderDefine(HdrPipelineVariants.LINEAR_COLOR)
+            .withSampler("u_Texture")
+            .withSampler("u_Depth")
+            .withUniform("GlassVapor", UniformType.UNIFORM_BUFFER)
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withoutBlend()

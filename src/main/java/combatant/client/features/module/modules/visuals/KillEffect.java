@@ -8,7 +8,19 @@
 package combatant.client.features.module.modules.visuals;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.BooleanMapValue;
+import combatant.client.features.module.Modules;
+import combatant.client.render.effects.collapse.ModelCollapse;
+import combatant.client.render.effects.burst.BurstColors;
+import combatant.client.render.effects.burst.DissolveSurface;
+import combatant.client.render.effects.burst.EnergyBurst;
+import combatant.client.render.engine.animation.AnimatedRenderColors;
+import combatant.client.features.relations.CategoryService;
+import combatant.client.render.effects.collapse.ModelCollapseCapture;
+import combatant.client.util.resources.asset.AssetLoad;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -19,59 +31,34 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
-import combatant.client.features.playeranimator.render.PlayerRigSurfaceEmitter;
-import combatant.client.mixins.accessors.ClientLevelAccessor;
-import combatant.client.render.effects.emitter.BoxSurfaceEmitter;
-import combatant.client.render.effects.emitter.SurfaceEmitterSample;
-import combatant.client.render.effects.particle.ParticleEmitterDescriptor;
-import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.TextureStorage;
-import combatant.client.render.engine.color.ColorUtils;
-import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.effects.KillBlur;
 import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.world.WorldOpaqueGeometryPass;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.runtime.error.FailureIsolation;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import combatant.client.util.sound.SoundAsset;
 import combatant.client.util.sound.SoundCatalog;
 import combatant.client.util.sound.SoundKey;
 import combatant.client.util.sound.SoundOptions;
-import combatant.client.util.time.Timer;
-import java.awt.*;
 import java.util.*;
-import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
 
 @ModuleInfo(id = "killeffect", displayName = "KillEffect", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.killeffect.description")
 public class KillEffect extends Module implements PostProcessPass {
-    private static final int MAX_EMBERS = 26;
-    private static final int MIN_EMBERS = 16;
-    private static final int LIGHTNING_POINTS = 200;
-    private static final double LIGHTNING_STEP_Y = 0.25;
-    private static final float LIGHTNING_STEP_SPREAD = 0.25f;
-    private static final long LIGHTNING_APPEAR_MS = 1200L;
-    private static final long LIGHTNING_FADE_MS = 250L;
-    private static final long LIGHTNING_LIFE_MS = LIGHTNING_APPEAR_MS + LIGHTNING_FADE_MS;
-    private static final float LIGHTNING_MIN_SIZE = 0.26f;
-    private static final float LIGHTNING_MAX_SIZE = 0.78f;
-    private static final float LIGHTNING_ALPHA = 0.40f;
     private static final long KILL_BLUR_ATTACK_MS = 55L;
-    private static final int FALLING_LAVA_MIN_SAMPLES = 48;
-    private static final int FALLING_LAVA_MAX_SAMPLES = 96;
     private static final long KILL_BLUR_DURATION_MS = 520L;
     private static final long DAMAGE_CREDIT_TTL_MS = 30_000L;
     private static final double EFFECT_DETECTION_RADIUS = 192.0;
@@ -81,12 +68,13 @@ public class KillEffect extends Module implements PostProcessPass {
     private static final String SETTING_SOUND_VOLUME = "sound_volume";
     private static final String SETTING_COLOR = "color";
     private static final String SETTING_MOBS = "mobs";
-    private static final String SETTING_KILL_BLUR = "kill_blur";
-    private static final long EMBER_GROUND_EXTRA_MS = 0;
     private final Minecraft mc = Minecraft.getInstance();
-    private final Random random = new Random();
-    private final ModeValue mode =
-            modeSetting("killEffectMode", SETTING_MODE, "Orthodox", "Orthodox", "FallingLava", "EmbersArc", "Lightning");
+    private final ModeValue mode = new ModeValue("killEffectMode", "Orthodox", "Orthodox", "Scan", "Dissolve", "None") {
+        @Override public void fromJson(Object json) {
+            super.fromJson(json instanceof String value && !getOptions().contains(value) ? "None" : json);
+        }
+    };
+    { setting(SettingDef.mode(SETTING_MODE, mode)); }
     private final NumberValue<Integer> ySpeed =
             visibleWhen(num("killEffectYSpeed", SETTING_Y_SPEED, 0, -10, 10), () -> "Orthodox".equals(mode.get()));
     private final BooleanValue playSound =
@@ -96,29 +84,117 @@ public class KillEffect extends Module implements PostProcessPass {
                     () -> "Orthodox".equals(mode.get()) && playSound.get());
     private final RGBAColorValue color =
             visibleWhen(color("killEffectColor", SETTING_COLOR, "#FFFF9600"),
-                    () -> "Orthodox".equals(mode.get()) || "Lightning".equals(mode.get()));
+                    () -> "Orthodox".equals(mode.get()));
     private final BooleanValue mobs = bool("killEffectMobs", SETTING_MOBS, false);
-    private final BooleanValue killBlur = bool("killEffectKillBlur", SETTING_KILL_BLUR, true);
-    private final Map<Integer, Long> handled = new HashMap<>();
+    private final BooleanMapValue effects = new BooleanMapValue("killEffectKillBlur",
+            effectDefaults()) {
+        @Override public void fromJson(Object json) {
+            super.fromJson(json instanceof Boolean legacy ? Map.of("blur", legacy, "model_collapse", false) : json);
+        }
+    };
+    { setting(SettingDef.group("effects", effects)); }
+    private final ModeValue collapseDirection = visibleWhen(modeSetting("killEffectCollapseDirection", "collapse_direction",
+            "BottomUp", "BottomUp", "TopDown"), this::collapseEnabled);
+    private final NumberValue<Integer> collapseWave = visibleWhen(num("killEffectCollapseWave", "collapse_wave", 350, 100, 1000), this::collapseEnabled);
+    private final NumberValue<Integer> collapseSize = visibleWhen(num("killEffectCollapseSize", "collapse_size", 55, 30, 120), this::collapseEnabled);
+    private final NumberValue<Double> collapseImpulse = visibleWhen(num("killEffectCollapseImpulse", "collapse_impulse", 1.0, 0.0, 3.0), this::collapseEnabled);
+    private final NumberValue<Integer> collapseBounce = visibleWhen(num("killEffectCollapseBounce", "collapse_bounce", 35, 0, 80), this::collapseEnabled);
+    private final NumberValue<Double> collapseLife = visibleWhen(num("killEffectCollapseLife", "collapse_life", 6.0, 1.0, 15.0), this::collapseEnabled);
+    private final NumberValue<Integer> collapseRange = visibleWhen(num("killEffectCollapseRange", "collapse_range", 64, 16, 128), this::collapseEnabled);
+    private final BooleanValue collapseHide = visibleWhen(bool("killEffectCollapseHide", "collapse_hide", true), this::collapseEnabled);
+    private final BooleanValue localOnly = visibleWhen(bool("new_effect_local_only", true), this::newMode);
+    private final NumberValue<Integer> scanDuration = visibleWhen(num("scan_duration", 3200, 600, 6400), this::scanEnabled);
+    private final NumberValue<Integer> scanRadius = visibleWhen(num("scan_radius", 96, 8, 192), this::scanEnabled);
+    private final NumberValue<Float> scanDistortion = visibleWhen(num("scan_distortion", 0.0f, 0.0f, 2.0f), this::scanEnabled);
+    private final BooleanMapValue scanEffects = visibleWhen(group("scan_effects", "scan_effects", Map.of("spikes", true, "saturation", false, "zoom", false, "shake", false))
+            .legacyKeys(Map.of("spikes", "scan_spikes", "saturation", "scan_saturation", "zoom", "scan_zoom", "shake", "scan_shake")), this::scanEnabled);
+    private final NumberValue<Integer> dissolveCount = visibleWhen(num("dissolve_count", 280, 80, 650), this::dissolveEnabled);
+    private final NumberValue<Float> dissolveSize = visibleWhen(num("dissolve_size", 0.115f, 0.045f, 0.22f), this::dissolveEnabled);
+    private final NumberValue<Integer> dissolveHold = visibleWhen(num("dissolve_hold", 200, 0, 500), this::dissolveEnabled);
+    private final NumberValue<Integer> dissolveFade = visibleWhen(num("dissolve_fade", 1050, 250, 2400), this::dissolveEnabled);
+    private final NumberValue<Float> dissolveRise = visibleWhen(num("dissolve_rise", 1.75f, 0.35f, 4.0f), this::dissolveEnabled);
+    private final NumberValue<Float> dissolveChaos = visibleWhen(num("dissolve_chaos", 0.75f, 0.0f, 1.75f), this::dissolveEnabled);
+    private final BooleanValue dissolveDepth = visibleWhen(bool("dissolve_depth", true), this::dissolveEnabled);
+    private final ModeValue burstColorMode = visibleWhen(mode("burst_color_mode", "Theme", "Theme", "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Relations"), this::newMode);
+    private final RGBAColorValue burstPrimary = visibleWhen(color("burst_color", "#FFFFFFFF"), () -> newMode() && !"Theme".equals(burstColorMode.get()) && !"Relations".equals(burstColorMode.get()));
+    private final RGBAColorValue burstSecondary = visibleWhen(color("burst_color_2", "#FFFFFFFF"), () -> newMode() && AnimatedRenderColors.usesSecondary(BurstColors.mode(burstColorMode.get())));
+    private final NumberValue<Integer> burstColorSpeed = visibleWhen(num("burst_color_speed", 18, 2, 54), () -> newMode() && !"Relations".equals(burstColorMode.get()) && AnimatedRenderColors.animated(BurstColors.mode(burstColorMode.get())));
+    private final EnergyBurst burst = new EnergyBurst();
+    private final Map<UUID, PendingDissolve> pendingDissolves = new LinkedHashMap<>();
+    private String previousMode;
+    private volatile long cameraStartedMs;
+    private record PendingDissolve(Vec3 origin, long start, long seed, EnergyBurst.DissolveStyle style) {}
+    private final ModelCollapse collapse = new ModelCollapse();
+    private long collapseOpaqueFrame = Long.MIN_VALUE;
+    private boolean collapseWasEnabled;
+
+    private static Map<String, Boolean> effectDefaults() {
+        Map<String, Boolean> result = new LinkedHashMap<>();
+        result.put("blur", true);
+        result.put("model_collapse", false);
+        return result;
+    }
+
+    @Override
+    public void applyLegacySettings(Object json) {
+        super.applyLegacySettings(json);
+        if (json instanceof Map<?, ?> legacy && !legacy.containsKey("effects")
+                && legacy.get("kill_blur") instanceof Boolean blur) effects.set("blur", blur);
+    }
+
+    private boolean scanEnabled() { return "Scan".equals(mode.get()); }
+    private boolean dissolveEnabled() { return "Dissolve".equals(mode.get()); }
+    private boolean newMode() { return scanEnabled() || dissolveEnabled(); }
+    private boolean captureEnabled() { return collapseEnabled() || dissolveEnabled(); }
+    private boolean collapseEnabled() { return effects.get("model_collapse"); }
+    private boolean blurEnabled() { return effects.get("blur"); }
+    private ModelCollapse.Settings collapseSettings() {
+        return new ModelCollapse.Settings(collapseSize.get() / 1000.0, collapseImpulse.get(), collapseBounce.get() / 100.0,
+                collapseLife.get(), collapseWave.get() / 1000.0, "TopDown".equals(collapseDirection.get()), collapseRange.get());
+    }
+
+    public ModelCollapseCapture.Target collapseTarget(LivingEntity entity, float delta) {
+        if (!isEnabled() || !captureEnabled() || mc.level == null || mc.player == null
+                || entity == mc.player || entity.level() != mc.level || (!mobs.get() && !(entity instanceof Player))
+                || entity.isInvisible() || entity.distanceToSqr(mc.player) > Math.pow(Math.max(collapseEnabled() ? collapseRange.get() : 0, dissolveEnabled() ? 64 : 0), 2)) return null;
+        boolean dead = entity.isDeadOrDying();
+        ModelCollapseCapture.Target target = new ModelCollapseCapture.Target(entity.getUUID(), entity.getId(), collapse.generation(),
+                entity.getPosition(delta), entity.getDeltaMovement(), entity.getBbHeight(), dead,
+                dead || entity.getHealth() <= Math.max(6f, entity.getMaxHealth() * 0.3f));
+        return !dead || collapse.wantsDeadCapture(target.uuid()) || collapse.hiding(target) ? target : null;
+    }
+
+    public ModelCollapse collapse() { return collapse; }
+    public boolean hidesCollapse(ModelCollapseCapture.Target target) {
+        return isEnabled() && collapseEnabled() && collapseHide.get() && collapse.hiding(target);
+    }
+    public boolean capturesCollapse() { return isEnabled() && captureEnabled(); }
+
+    @AssetLoad
+    public static void onResourceReload() {
+        KillEffect module = Modules.get(KillEffect.class);
+        if (module != null) {
+            module.collapse.clear();
+            module.burst.clear();
+        }
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        if (mc.isSameThread()) resetState(mc.level);
+        else mc.execute(() -> resetState(mc.level));
+    }
+    private final Map<UUID, Long> handled = new HashMap<>();
     private final Map<Integer, DamageCredit> damageCredits = new HashMap<>();
     private final List<OrthodoxMark> orthodoxMarks = new ArrayList<>();
-    private final List<Ember> embers = new ArrayList<>();
-    private final List<FlashRing> flashes = new ArrayList<>();
-    private final List<LightningStrike> lightningStrikes = new ArrayList<>();
     private volatile long killBlurStartedMs;
-    private ClientLevel stateLevel;
+    private volatile ClientLevel stateLevel;
     private volatile long stateGeneration;
     // Published frames contain values, never mutable simulation objects or live collections.
     private volatile EffectFrame publishedFrame = EffectFrame.EMPTY;
 
-    private record EmberFrame(Vec3 previous, Vec3 current, float size, float life) {
-        Vec3 interpolate(float delta) { return previous.lerp(current, delta); }
-    }
-    private record FlashFrame(Vec3 pos, float progress) { }
-    private record LightningFrame(List<Vec3> points, int colorArgb, float alpha) { }
-    private record EffectFrame(List<OrthodoxMark> marks, List<EmberFrame> embers,
-                               List<FlashFrame> flashes, List<LightningFrame> lightning) {
-        private static final EffectFrame EMPTY = new EffectFrame(List.of(), List.of(), List.of(), List.of());
+    private record EffectFrame(List<OrthodoxMark> marks) {
+        private static final EffectFrame EMPTY = new EffectFrame(List.of());
     }
 
     private void resetState(ClientLevel nextLevel) {
@@ -127,85 +203,21 @@ public class KillEffect extends Module implements PostProcessPass {
         handled.clear();
         damageCredits.clear();
         orthodoxMarks.clear();
-        embers.clear();
-        flashes.clear();
-        lightningStrikes.clear();
+        collapse.clear();
+        pendingDissolves.clear();
+        burst.clear();
+        cameraStartedMs = 0;
+        previousMode = mode.get();
+        collapseWasEnabled = collapseEnabled();
         killBlurStartedMs = 0L;
         publishedFrame = EffectFrame.EMPTY;
     }
 
     private void publishFrame() {
-        List<EmberFrame> emberFrames = new ArrayList<>(embers.size());
-        for (Ember e : embers) {
-            emberFrames.add(new EmberFrame(e.prevPos, e.pos, e.size, e.getLifeProgress()));
-        }
-        List<FlashFrame> flashFrames = new ArrayList<>(flashes.size());
-        for (FlashRing ring : flashes) {
-            flashFrames.add(new FlashFrame(ring.pos, Math.min(1f, ring.timer.getPassedTimeMs() / (float) ring.lifeMs)));
-        }
-        List<LightningFrame> lightningFrames = new ArrayList<>(lightningStrikes.size());
-        for (LightningStrike strike : lightningStrikes) {
-            lightningFrames.add(new LightningFrame(List.copyOf(strike.points), strike.colorArgb, strike.getAlpha()));
-        }
-        publishedFrame = new EffectFrame(List.copyOf(orthodoxMarks), List.copyOf(emberFrames),
-                List.copyOf(flashFrames), List.copyOf(lightningFrames));
+        publishedFrame = new EffectFrame(List.copyOf(orthodoxMarks));
     }
 
-    {
-        PostProcessManager.register(this);
-    }
-
-    private static void addBillboardQuad(MeshBuilder mesh, double cx, double cy, double cz,
-                                         float size, Quaternionf camRot, int argb) {
-        Vector3f right = new Vector3f(1, 0, 0).rotate(camRot).mul(size);
-        Vector3f up = new Vector3f(0, 1, 0).rotate(camRot).mul(size);
-
-        double p1x = cx - right.x() - up.x();
-        double p1y = cy - right.y() - up.y();
-        double p1z = cz - right.z() - up.z();
-        double p2x = cx + right.x() - up.x();
-        double p2y = cy + right.y() - up.y();
-        double p2z = cz + right.z() - up.z();
-        double p3x = cx + right.x() + up.x();
-        double p3y = cy + right.y() + up.y();
-        double p3z = cz + right.z() + up.z();
-        double p4x = cx - right.x() + up.x();
-        double p4y = cy - right.y() + up.y();
-        double p4z = cz - right.z() + up.z();
-
-        mesh.ensureQuadCapacity();
-        int i1 = mesh.vec3(p1x, p1y, p1z).vec2(0, 1).colorArgb(argb).next();
-        int i2 = mesh.vec3(p2x, p2y, p2z).vec2(1, 1).colorArgb(argb).next();
-        int i3 = mesh.vec3(p3x, p3y, p3z).vec2(1, 0).colorArgb(argb).next();
-        int i4 = mesh.vec3(p4x, p4y, p4z).vec2(0, 0).colorArgb(argb).next();
-        mesh.quad(i1, i2, i3, i4);
-    }
-
-    private static void addGroundQuad(MeshBuilder mesh, Vec3 center, float size, float angleDeg, int argb) {
-        double radians = Math.toRadians(angleDeg);
-        float cos = (float) Math.cos(radians);
-        float sin = (float) Math.sin(radians);
-
-        Vec3 right = new Vec3(cos, 0.0, -sin);
-        Vec3 forward = new Vec3(sin, 0.0, cos);
-
-        Vec3 p1 = center.add(right.scale(-size)).add(forward.scale(size));
-        Vec3 p2 = center.add(right.scale(size)).add(forward.scale(size));
-        Vec3 p3 = center.add(right.scale(size)).add(forward.scale(-size));
-        Vec3 p4 = center.add(right.scale(-size)).add(forward.scale(-size));
-
-        mesh.ensureQuadCapacity();
-        int i1 = mesh.vec3(p1.x, p1.y, p1.z).vec2(0, 1).colorArgb(argb).next();
-        int i2 = mesh.vec3(p2.x, p2.y, p2.z).vec2(1, 1).colorArgb(argb).next();
-        int i3 = mesh.vec3(p3.x, p3.y, p3.z).vec2(1, 0).colorArgb(argb).next();
-        int i4 = mesh.vec3(p4.x, p4.y, p4.z).vec2(0, 0).colorArgb(argb).next();
-        mesh.quad(i1, i2, i3, i4);
-    }
-
-    private static int withAlpha(int argb, int alpha) {
-        int a = Math.max(0, Math.min(255, alpha));
-        return (a << 24) | (argb & 0x00FFFFFF);
-    }
+    { PostProcessManager.register(this); }
 
     private static float smoothProgress(float value) {
         float clamped = Math.max(0f, Math.min(1f, value));
@@ -219,7 +231,7 @@ public class KillEffect extends Module implements PostProcessPass {
 
     @Override
     public boolean isActive() {
-        return isEnabled() && killBlur.get() && mc.player != null && mc.level != null
+        return isEnabled() && blurEnabled() && mc.player != null && mc.level != null
                 && getKillBlurStrength(System.currentTimeMillis()) > 0.001f;
     }
 
@@ -238,7 +250,7 @@ public class KillEffect extends Module implements PostProcessPass {
         if (execution == null) return false;
         GpuTextureView src = execution.source();
         GpuTextureView dst = execution.destination();
-        if (!isEnabled() || !killBlur.get() || src == null || dst == null) return false;
+        if (!isEnabled() || !blurEnabled() || src == null || dst == null) return false;
 
         float strength = getKillBlurStrength(System.currentTimeMillis());
         if (strength <= 0.001f) return false;
@@ -265,8 +277,19 @@ public class KillEffect extends Module implements PostProcessPass {
         }
         if (stateLevel != mc.level) resetState(mc.level);
 
+        boolean collapseActive = collapseEnabled();
+        if (collapseWasEnabled && !collapseActive) {
+            if (dissolveEnabled()) collapse.clearPiles(); else collapse.clear();
+        }
+        if (!Objects.equals(previousMode, mode.get())) {
+            burst.clear(); pendingDissolves.clear(); collapse.cancelDissolveRequests(); cameraStartedMs = 0;
+            if (!captureEnabled()) collapse.clear();
+            previousMode = mode.get();
+        }
+        collapseWasEnabled = collapseActive;
+        if (!blurEnabled()) killBlurStartedMs = 0L;
         long now = System.currentTimeMillis();
-        handled.entrySet().removeIf(e -> now - e.getValue() > 6000);
+        handled.entrySet().removeIf(e -> now - e.getValue() > DAMAGE_CREDIT_TTL_MS);
         damageCredits.entrySet().removeIf(e -> now - e.getValue().recordedAtMs() > DAMAGE_CREDIT_TTL_MS);
 
         List<LivingEntity> candidates = new ArrayList<>(mc.level.getEntitiesOfClass(
@@ -274,16 +297,19 @@ public class KillEffect extends Module implements PostProcessPass {
         for (LivingEntity entity : candidates) {
             if (entity == mc.player) continue;
             if (!mobs.get() && !(entity instanceof Player)) continue;
-            if (entity.isAlive() || entity.getHealth() > 0) continue;
+            UUID uuid = entity.getUUID();
+            if (entity.isAlive() || entity.getHealth() > 0) {
+                handled.remove(uuid);
+                continue;
+            }
 
             int id = entity.getId();
-            if (handled.containsKey(id)) continue;
-            handled.put(id, now);
+            if (handled.put(uuid, now) != null) continue;
             DamageCredit damageCredit = damageCredits.remove(id);
             boolean killedByLocalPlayer = damageCredit != null
                     && damageCredit.byLocalPlayer()
                     && now - damageCredit.recordedAtMs() <= DAMAGE_CREDIT_TTL_MS;
-            if (killBlur.get() && killedByLocalPlayer) {
+            if (blurEnabled() && killedByLocalPlayer) {
                 killBlurStartedMs = now;
             }
 
@@ -294,31 +320,79 @@ public class KillEffect extends Module implements PostProcessPass {
                 if (playSound.get()) {
                     KillSound.ORTHODOX.play(SoundOptions.at(pos).withGain(soundVolume.get()));
                 }
-            } else if ("FallingLava".equals(mode.get())) {
-                spawnFallingLava(entity);
-            } else if ("EmbersArc".equals(mode.get())) {
-                spawnEmbers(pos);
-            } else if ("Lightning".equals(mode.get())) {
-                lightningStrikes.add(new LightningStrike(pos, color.getArgb(), now));
+            }
+            if (newMode() && (!localOnly.get() || killedByLocalPlayer)) spawnNewEffect(entity, now);
+            if (collapseActive && entity.distanceToSqr(mc.player) <= (double)collapseRange.get() * collapseRange.get()) {
+                collapse.confirmDeath(entity.getUUID(), pos, collapseSettings());
             }
         }
-
-        if (!embers.isEmpty()) {
-            embers.removeIf(e -> e.update(mc.level));
-        }
-
-        if (!flashes.isEmpty()) {
-            flashes.removeIf(f -> f.timer.passedMs(f.lifeMs));
-        }
-
-        if (!lightningStrikes.isEmpty()) {
-            lightningStrikes.removeIf(LightningStrike::isExpired);
-        }
+        if (dissolveEnabled()) pollDissolves(now);
+        if (captureEnabled()) collapse.tick(mc.level, mc.player.position());
+        burst.tick(now);
 
         if (!orthodoxMarks.isEmpty()) {
             orthodoxMarks.removeIf(m -> now - m.createdAtMs > 3000);
         }
         publishFrame();
+    }
+
+    private void spawnNewEffect(LivingEntity entity, long now) {
+        String colorMode = burstColorMode.get();
+        int c0, c1;
+        if ("Relations".equals(colorMode) && entity instanceof Player player) {
+            c0 = CategoryService.getColor(player);
+            c1 = AnimatedRenderColors.mixArgb(c0, 0xFFFFFFFF, 0.35f);
+        } else {
+            String resolvedMode = "Relations".equals(colorMode) ? "Theme" : colorMode;
+            c0 = BurstColors.resolve(resolvedMode, burstColorSpeed.get(), 0, burstPrimary.getArgb(), burstSecondary.getArgb());
+            c1 = BurstColors.resolve(resolvedMode, burstColorSpeed.get(), 180, burstPrimary.getArgb(), burstSecondary.getArgb());
+        }
+        long seed = now ^ entity.getUUID().getMostSignificantBits() ^ entity.getUUID().getLeastSignificantBits();
+        if (scanEnabled()) {
+            burst.spawn(entity.getEyePosition(), now, seed, new EnergyBurst.Style(scanRadius.get(), scanDuration.get(),
+                    1.0f, 22, c0, c1, true, scanDistortion.get(), scanEffects.get("spikes"), scanEffects.get("saturation"), false));
+            cameraStartedMs = now;
+        } else if (dissolveEnabled() && entity.distanceToSqr(mc.player) <= 64 * 64
+                && collapse.requestDissolve(entity.getUUID(), entity.position())) {
+            pendingDissolves.put(entity.getUUID(), new PendingDissolve(entity.position(), now, seed,
+                    new EnergyBurst.DissolveStyle(dissolveHold.get(), dissolveFade.get(), dissolveSize.get(),
+                            dissolveRise.get(), dissolveChaos.get(), dissolveCount.get(), c0, c1, dissolveDepth.get())));
+        }
+    }
+
+    private void pollDissolves(long now) {
+        var iterator = pendingDissolves.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            PendingDissolve request = entry.getValue();
+            var snapshot = collapse.pollDissolve(entry.getKey());
+            if (snapshot != null) {
+                burst.dissolve(request.origin(), DissolveSurface.sample(snapshot, request.style().count(), request.seed()),
+                        now, request.seed(), request.style());
+                iterator.remove();
+            } else if (now - request.start() > 600 || now < request.start()) iterator.remove();
+        }
+    }
+
+    @Override public void onPrepareWorldPostProcess(float tickDelta) {
+        if (isEnabled() && scanEnabled() && mc.level != null && mc.level == stateLevel) burst.prepare(System.currentTimeMillis());
+    }
+
+    private float cameraProgress() {
+        long started = cameraStartedMs;
+        long age = System.currentTimeMillis() - started;
+        return !isEnabled() || !scanEnabled() || started == 0 || age < 0 || age >= 650 ? 1 : age / 650f;
+    }
+    public float scanZoomFactor() {
+        if (!scanEffects.get("zoom")) return 1;
+        float t = cameraProgress();
+        return t >= 1 ? 1 : 1 - 0.15f * (float)Math.sin(t * Math.PI);
+    }
+    public float scanShakeYaw() { return scanEffects.get("shake") ? shakeAxis(19, 0.0f) : 0; }
+    public float scanShakePitch() { return scanEffects.get("shake") ? shakeAxis(23, 1.7f) : 0; }
+    private float shakeAxis(float frequency, float offset) {
+        float t = cameraProgress();
+        return t >= 1 ? 0 : (float)(Math.sin(t * Math.PI) * Math.sin(t * frequency + offset) * 1.25);
     }
 
     @SoundCatalog(namespace = "combatant", root = "sounds/misc", idPrefix = "kill_effect")
@@ -378,6 +452,21 @@ public class KillEffect extends Module implements PostProcessPass {
         else mc.execute(() -> { if (!isEnabled()) resetState(null); });
     }
 
+    public void renderCollapseBeforeTransparency(RenderTarget target) {
+        if (!RuntimeGate.canRunRender() || !isEnabled() || !collapseEnabled() || mc.level == null || !collapse.hasGeometry()) return;
+        long frame = CombatantRenderSystem.ensureFrameContext().frameId();
+        if (collapseOpaqueFrame == frame) return;
+        float delta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        try {
+            if (WorldOpaqueGeometryPass.render(target, renderer -> collapse.render(renderer, delta))) {
+                collapseOpaqueFrame = frame;
+            }
+        } catch (RuntimeException failure) {
+            collapseOpaqueFrame = frame;
+            FailureIsolation.reportModule(this, "opaque collapse", failure);
+        }
+    }
+
     @Override
     public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
@@ -385,11 +474,10 @@ public class KillEffect extends Module implements PostProcessPass {
         EffectFrame frame = publishedFrame;
         if ("Orthodox".equals(mode.get())) {
             renderOrthodox(renderer, frame.marks());
-        } else if ("Lightning".equals(mode.get())) {
-            renderLightning(renderer, frame.lightning());
-        } else if ("EmbersArc".equals(mode.get())) {
-            renderEmbers(renderer, tickDelta, frame.embers());
-            renderFlashRings(renderer, frame.flashes());
+        }
+        if (newMode() && stateLevel == mc.level) burst.render(renderer, depthRenderer, System.currentTimeMillis());
+        if (collapseEnabled() && collapseOpaqueFrame != CombatantRenderSystem.ensureFrameContext().frameId()) {
+            collapse.render(renderer, tickDelta);
         }
     }
 
@@ -413,148 +501,6 @@ public class KillEffect extends Module implements PostProcessPass {
         }
     }
 
-    private void renderEmbers(Renderer3D renderer, float tickDelta, List<EmberFrame> emberFrames) {
-        if (emberFrames.isEmpty()) return;
-
-        MeshBuilder mesh = renderer.batchTextured(
-                WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE,
-                TextureStorage.FIRE_FLY,
-                Renderer3D.DepthMode.MAIN
-        );
-        if (mesh == null) return;
-
-        Quaternionf camRot = RenderState.cameraRotation;
-
-        for (EmberFrame e : emberFrames) {
-            Vec3 pos = e.interpolate(tickDelta);
-            float lifeT = e.life();
-            Color base = new Color(255, 20, 0, 255);
-            Color hot = new Color(255, 220, 80, 255);
-            Color col = ColorUtils.interpolateColorC(base, hot, 1f - lifeT);
-
-            int alpha = (int) (255f * (1f - lifeT));
-            int argb = withAlpha(col.getRGB(), alpha);
-
-            float size = e.size() * (1f - lifeT);
-            if (size <= 0.01f) continue;
-
-            addBillboardQuad(mesh, pos.x, pos.y, pos.z, size, camRot, argb);
-        }
-
-    }
-
-    private void renderFlashRings(Renderer3D renderer, List<FlashFrame> flashFrames) {
-        if (flashFrames.isEmpty()) return;
-
-        MeshBuilder mesh = renderer.batchTextured(
-                WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE,
-                TextureStorage.DEFAULT_CIRCLE,
-                Renderer3D.DepthMode.MAIN
-        );
-        if (mesh == null) return;
-
-        for (FlashFrame ring : flashFrames) {
-            float t = ring.progress();
-            float size = 0.4f + t * 1.8f;
-            float alpha = (float) Math.pow(1f - t, 1.6);
-
-            Color base = new Color(255, 60, 0, 255);
-            Color hot = new Color(255, 220, 120, 255);
-            Color col = ColorUtils.interpolateColorC(hot, base, t);
-            int argb = withAlpha(col.getRGB(), (int) (255f * alpha));
-
-            float angle = t * 180f;
-            addGroundQuad(mesh, ring.pos, size, angle, argb);
-        }
-
-    }
-
-    private void renderLightning(Renderer3D renderer, List<LightningFrame> lightningFrames) {
-        if (lightningFrames.isEmpty()) return;
-
-        MeshBuilder mesh = renderer.batchTextured(
-                WorldRenderPipelines.WORLD_TEXTURED_ADDITIVE,
-                TextureStorage.FIRE_FLY,
-                Renderer3D.DepthMode.MAIN
-        );
-        if (mesh == null) return;
-
-        Quaternionf camRot = RenderState.cameraRotation;
-
-        for (LightningFrame strike : lightningFrames) {
-            float alpha = strike.alpha();
-            if (alpha <= 0.01f) continue;
-
-            int colorArgb = withAlpha(strike.colorArgb, (int) (255f * alpha * LIGHTNING_ALPHA));
-            int pointCount = Math.max(1, strike.points.size() - 1);
-
-            for (int i = 0; i < strike.points.size(); i++) {
-                float progress = i / (float) pointCount;
-                float size = LIGHTNING_MIN_SIZE + (LIGHTNING_MAX_SIZE - LIGHTNING_MIN_SIZE) * progress;
-                Vec3 point = strike.points.get(i);
-                addBillboardQuad(mesh, point.x, point.y, point.z, size, camRot, colorArgb);
-            }
-        }
-    }
-
-    private void spawnEmbers(Vec3 pos) {
-        int count = MIN_EMBERS + random.nextInt(MAX_EMBERS - MIN_EMBERS + 1);
-        for (int i = 0; i < count; i++) {
-            double angle = random.nextDouble() * Math.PI * 2.0;
-            double speed = 0.18 + random.nextDouble() * 0.18;
-            double vx = Math.cos(angle) * speed;
-            double vz = Math.sin(angle) * speed;
-            double vy = 0.28 + random.nextDouble() * 0.20;
-
-            long life = 4000 + random.nextInt(401);
-            float size = 0.24f + random.nextFloat() * 0.18f;
-            embers.add(new Ember(pos, new Vec3(vx, vy, vz), life, size));
-        }
-        flashes.add(new FlashRing(pos, 240));
-    }
-
-    private void spawnFallingLava(LivingEntity entity) {
-        if (mc.level == null || entity == null) return;
-
-        int count = Math.max(FALLING_LAVA_MIN_SAMPLES, Math.min(FALLING_LAVA_MAX_SAMPLES,
-                Math.round((entity.getBbHeight() + entity.getBbWidth() * 2.0f) * 24.0f)));
-        long seed = random.nextLong() ^ ((long) entity.getId() << 32) ^ System.nanoTime();
-        ParticleEmitterDescriptor emitter;
-        if (entity instanceof AbstractClientPlayer player) {
-            emitter = new ParticleEmitterDescriptor.RigSurface(
-                    entity.getId(), PlayerRigSurfaceEmitter.SOURCE_ID, count, seed);
-        } else {
-            var box = entity.getBoundingBox();
-            emitter = new ParticleEmitterDescriptor.AabbSurface(
-                    new Vec3(box.minX, box.minY, box.minZ),
-                    new Vec3(box.maxX, box.maxY, box.maxZ),
-                    count, seed);
-        }
-
-        for (int i = 0; i < emitter.count(); i++) {
-            SurfaceEmitterSample sample;
-            if (emitter instanceof ParticleEmitterDescriptor.RigSurface rigSurface
-                    && entity instanceof AbstractClientPlayer player) {
-                sample = PlayerRigSurfaceEmitter.sample(player, rigSurface.seed(), i);
-            } else if (emitter instanceof ParticleEmitterDescriptor.AabbSurface aabb) {
-                sample = BoxSurfaceEmitter.sample(aabb.min(), aabb.max(), aabb.seed(), i);
-            } else {
-                continue;
-            }
-
-            Vec3 normal = sample.normal();
-            Vec3 position = sample.position().add(normal.scale(0.015));
-            double outward = 0.012 + random.nextDouble() * 0.018;
-            ((ClientLevelAccessor) mc.level).invokeAddParticle(
-                    ParticleTypes.FALLING_LAVA,
-                    false,
-                    true,
-                    position.x, position.y, position.z,
-                    normal.x * outward, -0.01 + normal.y * outward, normal.z * outward
-            );
-        }
-    }
-
     private float getKillBlurStrength(long nowMs) {
         if (killBlurStartedMs <= 0L) return 0.0f;
         long age = nowMs - killBlurStartedMs;
@@ -570,116 +516,7 @@ public class KillEffect extends Module implements PostProcessPass {
         return (float) Math.pow(Math.max(0.0f, eased), 1.25);
     }
 
-    private float randomRange(float min, float max) {
-        return min + random.nextFloat() * (max - min);
-    }
-
-    // textured rendering handled by Renderer3D batching
-
-    private record OrthodoxMark(Vec3 pos, long createdAtMs) {
-    }
-
-    private static class Ember {
-        private final Timer timer;
-        private final long lifeMs;
-        private final float size;
-        private Vec3 pos;
-        private Vec3 prevPos;
-        private Vec3 velocity;
-        private boolean grounded;
-        private long groundExtraMs;
-
-        private Ember(Vec3 pos, Vec3 velocity, long lifeMs, float size) {
-            this.pos = pos;
-            this.prevPos = pos;
-            this.velocity = velocity;
-            this.timer = new Timer();
-            this.lifeMs = lifeMs;
-            this.size = size;
-        }
-
-        private boolean update(ClientLevel world) {
-            prevPos = pos;
-            pos = pos.add(velocity);
-
-            if (!grounded && world != null) {
-                var blockPos = net.minecraft.core.BlockPos.containing(pos.x, pos.y - 0.02, pos.z);
-                boolean solid = !world.getBlockState(blockPos).isAir();
-                if (solid) {
-                    grounded = true;
-                    velocity = new Vec3(0.0, 0.0, 0.0);
-                    groundExtraMs = EMBER_GROUND_EXTRA_MS;
-                    pos = new Vec3(pos.x, blockPos.getY() + 1.001, pos.z);
-                }
-            }
-
-            if (!grounded) {
-                velocity = velocity.multiply(0.97, 0.97, 0.97).add(0.0, -0.055, 0.0);
-            }
-
-            long totalLife = lifeMs + groundExtraMs;
-            return timer.passedMs(totalLife);
-        }
-
-        private Vec3 interpolate(float tickDelta) {
-            return prevPos.lerp(pos, tickDelta);
-        }
-
-        private float getLifeProgress() {
-            long totalLife = lifeMs + groundExtraMs;
-            return Math.min(1f, timer.getPassedTimeMs() / (float) totalLife);
-        }
-    }
-
-    private static class FlashRing {
-        private final Vec3 pos;
-        private final Timer timer;
-        private final long lifeMs;
-
-        private FlashRing(Vec3 pos, long lifeMs) {
-            this.pos = pos;
-            this.timer = new Timer();
-            this.lifeMs = lifeMs;
-        }
-    }
-
-    private class LightningStrike {
-        private final List<Vec3> points;
-        private final int colorArgb;
-        private final long createdAtMs;
-
-        private LightningStrike(Vec3 startPos, int colorArgb, long createdAtMs) {
-            this.colorArgb = colorArgb;
-            this.createdAtMs = createdAtMs;
-            List<Vec3> points = new ArrayList<>(LIGHTNING_POINTS);
-
-            Vec3 current = startPos;
-            for (int i = 0; i < LIGHTNING_POINTS; i++) {
-                current = current.add(
-                        randomRange(-LIGHTNING_STEP_SPREAD, LIGHTNING_STEP_SPREAD),
-                        LIGHTNING_STEP_Y,
-                        randomRange(-LIGHTNING_STEP_SPREAD, LIGHTNING_STEP_SPREAD)
-                );
-                points.add(current);
-            }
-            this.points = List.copyOf(points);
-        }
-
-        private boolean isExpired() {
-            return System.currentTimeMillis() - createdAtMs > LIGHTNING_LIFE_MS;
-        }
-
-        private float getAlpha() {
-            long age = System.currentTimeMillis() - createdAtMs;
-            float appear = smoothProgress(Math.min(1f, age / (float) LIGHTNING_APPEAR_MS));
-            float fade = 1f;
-            if (age > LIGHTNING_APPEAR_MS) {
-                float fadeProgress = Math.min(1f, (age - LIGHTNING_APPEAR_MS) / (float) LIGHTNING_FADE_MS);
-                fade = 1f - smoothProgress(fadeProgress);
-            }
-            return Math.max(0f, Math.min(1f, appear * fade));
-        }
-    }
+    private record OrthodoxMark(Vec3 pos, long createdAtMs) {}
 
     private record DamageCredit(boolean byLocalPlayer, long recordedAtMs) {
     }

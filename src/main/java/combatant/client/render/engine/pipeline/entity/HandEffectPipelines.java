@@ -14,6 +14,8 @@
 package combatant.client.render.engine.pipeline.entity;
 
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.GpuFormat;
+import combatant.client.render.engine.hdr.HdrPipelineVariants;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
@@ -40,6 +42,40 @@ public final class HandEffectPipelines {
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline HAND_CLEAR_GLASS = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/hand_clear_glass"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("entity/hand/hand_clear_glass.frag"))
+            .withSampler("u_Src")
+            .withSampler("u_Scene")
+            .withSampler("u_Mask")
+            .withUniform("HandClearGlass", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline HAND_CLEAR_GLASS_HDR = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/hand_clear_glass_hdr"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("entity/hand/hand_clear_glass.frag"))
+            .withShaderDefine(HdrPipelineVariants.LINEAR_COLOR)
+            .withSampler("u_Src")
+            .withSampler("u_Scene")
+            .withSampler("u_Mask")
+            .withUniform("HandClearGlass", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withColorTarget(0, GpuFormat.RGBA16_FLOAT)
             .withCull(false)
             .build();
 

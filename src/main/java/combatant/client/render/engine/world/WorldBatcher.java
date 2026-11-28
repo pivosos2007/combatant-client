@@ -30,6 +30,7 @@ public final class WorldBatcher {
     private final List<WorldDrawCommand> commands = new ArrayList<>();
     private final IdentityHashMap<RenderPipeline, MeshPool> pools = new IdentityHashMap<>();
     private WorldDrawCommand lastCommand;
+    private Vec3 explicitCameraAnchor;
 
     private static boolean isLineMode(RenderPipeline pipeline) {
         com.mojang.renderpearl.api.pipeline.PrimitiveTopology mode = pipeline.getPrimitiveTopology();
@@ -39,7 +40,12 @@ public final class WorldBatcher {
     }
 
     public void beginFrame() {
-        commands.clear();
+        beginFrame(null);
+    }
+
+    public void beginFrame(Vec3 cameraAnchor) {
+        explicitCameraAnchor = cameraAnchor;
+        clearAfterSubmit();
         for (MeshPool pool : pools.values()) pool.cursor = 0;
         lastCommand = null;
     }
@@ -61,7 +67,7 @@ public final class WorldBatcher {
         }
         MeshBuilder mesh = acquireMesh(pipeline);
         if (mesh == null) return null;
-        mesh.beginWorld(currentCameraAnchor());
+        mesh.beginWorld(explicitCameraAnchor != null ? explicitCameraAnchor : currentCameraAnchor());
         WorldDrawCommand command = new WorldDrawCommand(pipeline, resolvedDepth, lineBits, resolvedBindings, mesh);
         commands.add(command);
         lastCommand = command;
@@ -88,6 +94,9 @@ public final class WorldBatcher {
     }
 
     public void clearAfterSubmit() {
+        for (WorldDrawCommand command : commands) {
+            if (command.mesh().isBuilding()) command.mesh().close();
+        }
         commands.clear();
         lastCommand = null;
     }

@@ -7,6 +7,8 @@
 
 package combatant.client.mixins;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -25,8 +27,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.visuals.LootView;
+import combatant.client.features.module.modules.visuals.lootview.LootViewCapture;
 import combatant.client.features.module.modules.visuals.WorldTweaks;
 import combatant.client.mixininterface.IItemEntityRenderState;
+import combatant.client.runtime.error.FailureIsolation;
+import net.minecraft.world.item.Item;
 
 @Mixin(ItemEntityRenderer.class)
 public abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity, ItemEntityRenderState> {
@@ -43,7 +49,41 @@ public abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity,
             at = @At("TAIL")
     )
     private void combatant$captureOnGround(ItemEntity itemEntity, ItemEntityRenderState state, float tickDelta, CallbackInfo ci) {
-        ((IItemEntityRenderState) state).combatant$setOnGround(itemEntity.onGround());
+        IItemEntityRenderState data = (IItemEntityRenderState) state;
+        data.combatant$setOnGround(itemEntity.onGround());
+        LootView lootView = Modules.get(LootView.class);
+        if (lootView == null || !lootView.isEnabled() || itemEntity.getItem().isEmpty()) {
+            data.combatant$setLootViewSource(null);
+            return;
+        }
+        LootViewCapture.Source previous = data.combatant$getLootViewSource();
+        Item item = itemEntity.getItem().getItem();
+        if (previous == null || previous.id() != itemEntity.getId() || !previous.uuid().equals(itemEntity.getUUID())
+                || previous.item() != item) {
+            data.combatant$setLootViewSource(new LootViewCapture.Source(itemEntity.getId(), itemEntity.getUUID(), item));
+        }
+    }
+
+    @WrapMethod(method = "submit(Lnet/minecraft/client/renderer/entity/state/ItemEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V")
+    private void combatant$lootViewCapture(ItemEntityRenderState state, PoseStack matrices,
+                                           SubmitNodeCollector queue, CameraRenderState cameraState,
+                                           Operation<Void> original) {
+        LootView lootView = Modules.get(LootView.class);
+        LootViewCapture.Source source = ((IItemEntityRenderState) state).combatant$getLootViewSource();
+        if (lootView == null || !lootView.isEnabled() || source == null
+                || !lootView.shouldCapture(state.x, state.y, state.z)) {
+            original.call(state, matrices, queue, cameraState);
+            return;
+        }
+        try (LootViewCapture.Session session = LootViewCapture.begin()) {
+            original.call(state, matrices, queue, cameraState);
+            try {
+                if (session.failure() != null) throw session.failure();
+                lootView.capture(source, session.sprites());
+            } catch (RuntimeException failure) {
+                FailureIsolation.reportModule(lootView, "loot view capture", failure);
+            }
+        }
     }
 
     @Inject(

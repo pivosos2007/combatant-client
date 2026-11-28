@@ -8,6 +8,7 @@
 package combatant.client.render.engine.world;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.world.phys.Vec3;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
@@ -21,6 +22,10 @@ public final class WorldCommandBuffer {
 
     public void beginFrame() {
         batcher.beginFrame();
+    }
+
+    public void beginFrame(Vec3 cameraAnchor) {
+        batcher.beginFrame(cameraAnchor);
     }
 
     public MeshBuilder batch(RenderPipeline pipeline,

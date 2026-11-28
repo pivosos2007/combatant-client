@@ -11,6 +11,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.*;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import combatant.client.mixininterface.IRenderPipeline;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
@@ -66,6 +67,23 @@ public final class HdrPipelineVariants {
         RenderPipeline variant = variantFor(base, formats,
                 HdrScene.ownsColorAttachment(attachments.getFirst().textureView()));
         return variant == base ? compiled : RenderSystem.getCompiledPipeline(variant);
+    }
+
+    /** Resolves the logical pipeline before RHI command validation, only for owned world targets. */
+    public static RenderPipeline forWorldAttachment(RenderPipeline base, GpuTextureView attachment) {
+        if (!HdrScene.active() || IrisRuntime.isModLoaded() || attachment == null) return base;
+        RenderPipeline variant = worldVariantFor(base, attachment.texture().getFormat(),
+                HdrScene.ownsColorAttachment(attachment));
+        if (variant != base) {
+            RenderPipelineRegistry registry = RenderPipelineRegistry.global();
+            if (registry.get(variant) == null) registry.registerNative(variant);
+        }
+        return variant;
+    }
+
+    static RenderPipeline worldVariantFor(RenderPipeline base, GpuFormat format, boolean sceneAttachment) {
+        if (!sceneAttachment || format != SceneColor.FORMAT) return base;
+        return variantFor(base, List.of(format), true);
     }
 
     static RenderPipeline variantFor(RenderPipeline base, List<GpuFormat> formats, boolean sceneAttachment) {

@@ -7,8 +7,14 @@
 
 package combatant.client.mixininterface;
 
+import combatant.client.features.module.modules.visuals.lootview.LootViewCapture;
+
 public interface IItemEntityRenderState {
     boolean combatant$isOnGround();
 
     void combatant$setOnGround(boolean onGround);
+
+    LootViewCapture.Source combatant$getLootViewSource();
+
+    void combatant$setLootViewSource(LootViewCapture.Source source);
 }

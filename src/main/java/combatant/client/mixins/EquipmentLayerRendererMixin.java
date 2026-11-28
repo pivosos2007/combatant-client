@@ -25,6 +25,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import combatant.client.render.ViewObstructionFadeContext;
+import combatant.client.render.effects.collapse.ModelCollapseCapture;
 import combatant.client.render.iris.IrisRuntime;
 
 @Mixin(EquipmentLayerRenderer.class)
@@ -50,6 +51,21 @@ public abstract class EquipmentLayerRendererMixin {
             Operation<Void> original
     ) {
         PlayerRigInstance rig = PlayerRigRenderContext.current();
+        var collapse = ModelCollapseCapture.current();
+        if (collapse != null && collapse.builder != null) {
+            Identifier texture = collapse.takeArmorTexture(renderType);
+            if (texture != null && uvMapping == null && !renderType.isOutline()) {
+                try {
+                    if (rig != null && model instanceof HumanoidModel<?> humanoid) {
+                        PlayerRigCpuRenderer.captureArmor(collapse.builder, humanoid, rig, matrices.last().pose(), texture, tint);
+                    } else {
+                        collapse.builder.vanilla(model, modelState, texture, tint, collapse.builder.frameForPose(matrices.last().pose()));
+                    }
+                } catch (RuntimeException failure) {
+                    collapse.fail(failure);
+                }
+            }
+        }
         if (rig != null && model instanceof HumanoidModel<?> humanoid
                 && PlayerRigCpuRenderer.submitArmor(
                         collector, humanoid, rig, matrices, renderType, light, overlay, tint, uvMapping,
@@ -66,17 +82,16 @@ public abstract class EquipmentLayerRendererMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/rendertype/RenderTypes;armorCutoutNoCull(Lnet/minecraft/resources/Identifier;)Lnet/minecraft/client/renderer/rendertype/RenderType;")
     )
     private RenderType combatant$useTranslucentArmorWhenViewFaded(Identifier texture) {
-        // The private SeeInvisibles depth pass must include opaque armor, too.
-        // Do not inherit the visible player's translucent equipment pipeline.
-        if (combatant.client.render.engine.depth.SeeInvisiblesVisualDepth.isCapturing()) {
-            return RenderTypes.armorCutoutNoCull(texture);
+        RenderType result;
+        if (combatant.client.render.engine.depth.SeeInvisiblesVisualDepth.isCapturing() || IrisRuntime.isRenderingShadowPass()) {
+            result = RenderTypes.armorCutoutNoCull(texture);
+        } else if (ViewObstructionFadeContext.isActive() && ViewObstructionFadeContext.alpha() < 0.99f) {
+            result = RenderTypes.entityTranslucent(texture);
+        } else {
+            result = RenderTypes.armorCutoutNoCull(texture);
         }
-        if (IrisRuntime.isRenderingShadowPass()) {
-            return RenderTypes.armorCutoutNoCull(texture);
-        }
-        if (ViewObstructionFadeContext.isActive() && ViewObstructionFadeContext.alpha() < 0.99f) {
-            return RenderTypes.entityTranslucent(texture);
-        }
-        return RenderTypes.armorCutoutNoCull(texture);
+        var collapse = ModelCollapseCapture.current();
+        if (collapse != null) collapse.armorTexture(result, texture);
+        return result;
     }
 }
