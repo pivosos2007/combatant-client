@@ -167,7 +167,7 @@ final class BetterChatMessageLayout {
                     paragraph, paragraphStart, charIndex, maxWidth, lines);
         } else if (charIndex == 0) {
             lines.add(new CachedLine(0, 0, List.of(new Glyph(
-                    0f, 2f, 0, 1, baseColor, null, "iosevka_medium", " ", Style.EMPTY, null))));
+                    0f, 2f, 0, 1, baseColor, null, "montserrat_medium", " ", Style.EMPTY, null))));
         }
         return List.copyOf(lines);
     }

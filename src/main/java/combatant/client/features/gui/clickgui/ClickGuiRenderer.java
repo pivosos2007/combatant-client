@@ -277,6 +277,8 @@ public enum ClickGuiRenderer {
     }
 
     private static void handleMouseButton(int button, boolean pressed) {
+        if (pressed && button == combatant.client.input.InputKeys.MOUSE_RIGHT
+                && DraggableHudElementRegistry.editorMouseButton(mouseX, mouseY, button, true)) return;
         if (!pressed && button == combatant.client.input.InputKeys.MOUSE_LEFT) {
             SingleLineTextInput.mouseReleased();
             TextSetting.endMouseSelection();
@@ -1553,7 +1555,7 @@ public enum ClickGuiRenderer {
         BuiltinFontCatalog.ONEST_REGULAR.renderer();
         BuiltinFontCatalog.ONEST_MEDIUM.renderer();
         BuiltinFontCatalog.ONEST_BOLD.renderer();
-        BuiltinFontCatalog.MONSTERRAT.renderer();
+        BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer();
         combatant.client.render.engine.logo.LogoRenderer.prewarm();
     }
     public static void openClickGuiScreen() {

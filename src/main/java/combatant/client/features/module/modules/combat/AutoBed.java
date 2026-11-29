@@ -940,7 +940,7 @@ public class AutoBed extends Module {
         if (mainText.isEmpty()) return;
 
         int mainArgb = ExplosionRenderUtil.applyOpacity(textColor.getArgb(), alpha);
-        TextRenderer bold = BuiltinFontCatalog.IOSEVKA_BOLD.renderer(TextRenderer.get());
+        TextRenderer bold = BuiltinFontCatalog.MONTSERRAT_BOLD.renderer(TextRenderer.get());
         WorldTextRenderer.Options baseOptions = WorldTextRenderer.Options.defaults()
                 .withScale(TEXT_SCALE)
                 .withWorldScale(billboardWorldScale)
@@ -960,7 +960,7 @@ public class AutoBed extends Module {
         }
 
         String tailText = " / " + ExplosionRenderUtil.formatDamage(renderSelfDamageValue);
-        TextRenderer medium = BuiltinFontCatalog.IOSEVKA_REGULAR.renderer(TextRenderer.get());
+        TextRenderer medium = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(TextRenderer.get());
         double mainWidth = ExplosionRenderUtil.measureWidth(bold, mainText, TEXT_SCALE);
         double tailWidth = ExplosionRenderUtil.measureWidth(medium, tailText, TEXT_GAP_SCALE);
         double startX = -(mainWidth + tailWidth) * 0.5;

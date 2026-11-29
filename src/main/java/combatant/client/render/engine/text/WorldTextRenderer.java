@@ -334,7 +334,7 @@ public enum WorldTextRenderer {
         public static Options defaults() {
             return new Options(
                     new RenderColor(255, 255, 255, 255),
-                    new RenderColor(60, 60, 60, 180),
+                    new RenderColor(0, 0, 0, 255),
                     1.0,
                     0.025,
                     0.0,

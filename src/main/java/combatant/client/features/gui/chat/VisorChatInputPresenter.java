@@ -183,7 +183,7 @@ final class VisorChatInputPresenter {
         inputLinesSnapshot = List.copyOf(lines);
         inputSearchSnapshot = searchMode;
 
-        TextRenderer tr = BetterChatTextSupport.iosevkaRegular();
+        TextRenderer tr = BetterChatTextSupport.montserratMedium();
         float textScale = BetterChatTextSupport.scale(fontSize);
         try (var clip = VisorChatProjection.clip(textX, inputY, textClipW, h)) {
         int min = Math.min(selStart, selEnd);
@@ -196,8 +196,8 @@ final class VisorChatInputPresenter {
                 int selA = Math.max(min, lineStart);
                 int selB = Math.min(max, lineEnd);
                 if (selB > selA) {
-                    float selX = textX + BetterChatTextSupport.width(BetterChatTextSupport.iosevkaRegular(), safeSub(text, lineStart, selA), fontSize);
-                    float selW = BetterChatTextSupport.width(BetterChatTextSupport.iosevkaRegular(), safeSub(text, selA, selB), fontSize);
+                    float selX = textX + BetterChatTextSupport.width(BetterChatTextSupport.montserratMedium(), safeSub(text, lineStart, selA), fontSize);
+                    float selW = BetterChatTextSupport.width(BetterChatTextSupport.montserratMedium(), safeSub(text, selA, selB), fontSize);
                     float sy = inputY + padY + i * lineHeight;
                     paint.drawBlur(selX, sy, selW, lineHeight, cfg.blurOpacity());
                     paint.drawRect(selX, sy, selW, lineHeight, withAlpha(theme().accent(), 0x72));
@@ -251,7 +251,7 @@ final class VisorChatInputPresenter {
             String remStr = String.valueOf(Math.max(0, remaining));
             float remSize = fontSize * 0.74f;
             int remColor = remaining <= 5 ? withAlpha(theme().accent(), 0xFF) : withAlpha(theme().textMuted(), 0xCC);
-            paint.drawText(BetterChatTextSupport.iosevkaRegular(), remStr, searchX + 2.0f,
+            paint.drawText(BetterChatTextSupport.montserratMedium(), remStr, searchX + 2.0f,
                     inputY + h + 3.0f,
                     remSize, remColor, false);
         }
@@ -383,7 +383,7 @@ final class VisorChatInputPresenter {
         float advance = 0f;
         int index = Mth.clamp(line.start(), 0, text.length());
         int lineEnd = Mth.clamp(line.end(), index, text.length());
-        TextRenderer tr = BetterChatTextSupport.iosevkaRegular();
+        TextRenderer tr = BetterChatTextSupport.montserratMedium();
 
         while (index < lineEnd) {
             int cp = text.codePointAt(index);

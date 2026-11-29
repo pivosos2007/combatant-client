@@ -23,7 +23,7 @@ public enum SkyboxShaderUniforms {
             .putMat4f().putMat4f().putVec4().putVec4().putVec4().putVec4()
             .putVec4().putVec4().putVec4().putVec4()
             .putVec4().putVec4().putVec4().putVec4().putVec4()
-            .putVec4().putVec4().putVec4().putVec4().putVec4().get();
+            .putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().get();
     private static final Data DATA = new Data();
 
     public static void update(Matrix4f inverseProjection, Matrix4f inverseView,
@@ -35,7 +35,8 @@ public enum SkyboxShaderUniforms {
                               float baseHeight, float thickness, float coverage, float scale,
                               float starSeedX, float starSeedY, float cloudSeedX, float cloudSeedZ,
                               boolean distantClouds, boolean cirrus, float cloudDensity,
-                              DreamSkyPalette palette, float thunder, float auroraIntensity, float auroraSpeed) {
+                              DreamSkyPalette palette, float thunder, float auroraIntensity, float auroraSpeed,
+                              int skyMode, float brightness, int tintMode, int primary, int secondary) {
         DATA.inverseProjection.set(inverseProjection);
         DATA.inverseView.set(inverseView);
         DATA.sky[0] = skyR;
@@ -44,7 +45,8 @@ public enum SkyboxShaderUniforms {
         DATA.sky[3] = night;
         DATA.view[0] = width;
         DATA.view[1] = height;
-        DATA.view[2] = DATA.view[3] = 0f;
+        DATA.view[2] = skyMode;
+        DATA.view[3] = brightness;
         DATA.celestial[0] = sunAngle;
         DATA.celestial[1] = moonAngle;
         DATA.celestial[2] = starAngle;
@@ -78,6 +80,14 @@ public enum SkyboxShaderUniforms {
             DATA.palette[i * 4 + 2] = DreamSkyPalette.linearBlue(colors[i]);
             DATA.palette[i * 4 + 3] = 1f;
         }
+        DATA.ambience[0] = DreamSkyPalette.linearRed(primary);
+        DATA.ambience[1] = DreamSkyPalette.linearGreen(primary);
+        DATA.ambience[2] = DreamSkyPalette.linearBlue(primary);
+        DATA.ambience[3] = tintMode;
+        DATA.ambience[4] = DreamSkyPalette.linearRed(secondary);
+        DATA.ambience[5] = DreamSkyPalette.linearGreen(secondary);
+        DATA.ambience[6] = DreamSkyPalette.linearBlue(secondary);
+        DATA.ambience[7] = 0f;
         CombatantRenderSystem.uniforms().writeCached(NAME, SIZE, 16, 1, true, DATA);
     }
 
@@ -97,6 +107,7 @@ public enum SkyboxShaderUniforms {
         private final float[] layout = new float[4];
         private final float[] cloudOptions = new float[4];
         private final float[] palette = new float[40];
+        private final float[] ambience = new float[8];
 
         @Override
         public void write(ByteBuffer buffer) {
@@ -112,6 +123,7 @@ public enum SkyboxShaderUniforms {
                     .putFloat(layout[0]).putFloat(layout[1]).putFloat(layout[2]).putFloat(layout[3])
                     .putFloat(cloudOptions[0]).putFloat(cloudOptions[1]).putFloat(cloudOptions[2]).putFloat(cloudOptions[3]);
             for (float color : palette) colors.putFloat(color);
+            for (float color : ambience) colors.putFloat(color);
         }
     }
 }

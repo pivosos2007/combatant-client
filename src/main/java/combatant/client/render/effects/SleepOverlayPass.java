@@ -12,12 +12,14 @@ import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.uniform.impl.PostProcessUniforms;
 import combatant.client.runtime.RuntimeGate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 
+@PostProcessRegister
 public final class SleepOverlayPass implements PostProcessPass {
     private static final float FADE_IN_SECONDS = 0.6f;
     private static final float FADE_OUT_SECONDS = 0.6f;

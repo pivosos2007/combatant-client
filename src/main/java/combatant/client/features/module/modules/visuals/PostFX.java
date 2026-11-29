@@ -112,10 +112,6 @@ public class PostFX extends Module implements PostProcessPass {
 
     private final float[] ubo = new float[PostFXUniforms.FLOAT_COUNT];
 
-    {
-        PostProcessManager.register(this);
-    }
-
     public static boolean isActiveStatic() {
         PostFX module = Modules.get(PostFX.class);
         return module != null && module.isActive();

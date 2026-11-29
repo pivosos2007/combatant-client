@@ -554,6 +554,8 @@ public final class DreamFroxelCloudRenderer implements AutoCloseable {
         }
     }
 
+    public void invalidateHistory() { historyReady = false; }
+
     public void reset() {
         failed = false;
         historyReady = false;

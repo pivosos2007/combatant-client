@@ -39,16 +39,6 @@ import combatant.client.input.ModuleBindInputHandler;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
 import combatant.client.input.minecraft.MinecraftInputAdapter;
 import combatant.client.mixininterface.IGuiGraphics;
-import combatant.client.render.effects.NetherPortalRiftPass;
-import combatant.client.render.effects.SleepOverlayPass;
-import combatant.client.render.effects.mask.WorldPostProcessMasks;
-import combatant.client.render.effects.orbit.WorldOrbitGravity;
-import combatant.client.render.effects.shockwave.WorldBlastShockwaves;
-import combatant.client.render.effects.shockwave.WorldExplosionWaves;
-import combatant.client.render.effects.shockwave.WorldGlassVapor;
-import combatant.client.render.effects.shockwave.WorldHitBubbles;
-import combatant.client.render.effects.shockwave.WorldScanWaves;
-import combatant.client.render.effects.shockwave.WorldJumpShockwaves;
 import combatant.client.render.engine.CombatantRenderEngineBootstrap;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
@@ -508,16 +498,7 @@ public class Combatant implements ClientModInitializer {
     public void onInitializeClient() {
         combatant.client.config.ConfigPaths.root();
         CombatantRenderEngineBootstrap.init();
-        PostProcessManager.register(new NetherPortalRiftPass());
-        PostProcessManager.register(new SleepOverlayPass());
-        PostProcessManager.register(WorldPostProcessMasks.INSTANCE);
-        PostProcessManager.register(WorldJumpShockwaves.INSTANCE);
-        PostProcessManager.register(WorldBlastShockwaves.INSTANCE);
-        PostProcessManager.register(WorldExplosionWaves.INSTANCE);
-        PostProcessManager.register(WorldGlassVapor.INSTANCE);
-        PostProcessManager.register(WorldHitBubbles.INSTANCE);
-        PostProcessManager.register(WorldScanWaves.INSTANCE);
-        PostProcessManager.register(WorldOrbitGravity.INSTANCE);
+        PostProcessManager.initialize();
         MainConfig.get(); // Load global settings (debug flag)
         AccountConfig.get();
         ProxyBackend.init();

@@ -32,7 +32,6 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
-import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.effects.KillBlur;
 import combatant.client.render.engine.renderer.Renderer3D;
@@ -216,8 +215,6 @@ public class KillEffect extends Module implements PostProcessPass {
     private void publishFrame() {
         publishedFrame = new EffectFrame(List.copyOf(orthodoxMarks));
     }
-
-    { PostProcessManager.register(this); }
 
     private static float smoothProgress(float value) {
         float clamped = Math.max(0f, Math.min(1f, value));

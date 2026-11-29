@@ -115,6 +115,7 @@ public enum CombatantIndex {
         RESOURCE_CATALOG,
         UI_SCRIPT,
         PIPELINE,
+        POST_PROCESS,
         CONFIG
     }
 }

@@ -135,6 +135,7 @@ public class NameTags extends Module {
     private static final float TOTEM_BADGE_ANIM_SPEED = 10.0f;
     private static final float ENCHANT_TEXT_MIN_GAP = 2.0f;
     private static final double ENCHANT_OUTLINE_OFFSET = 1.0;
+    private static final float NAMEPLATE_OUTLINE_RADIUS = 0.75f;
     private static final float ENCHANT_OUTLINE_ALPHA = 1.0f;
     private static final int ENCHANT_NAME_MAX_CODEPOINTS = 2;
     private static final WorldUiPresentationService.Policy WORLD_PRESENTATION_POLICY =
@@ -1230,25 +1231,9 @@ public class NameTags extends Module {
                                       double worldScale,
                                       int argb,
                                       float alpha) {
-        drawWorldText(renderer, basis, textRenderer, text, anchor, pixelX, pixelY,
-                textScale, worldScale, argb, alpha, false);
-    }
-
-    private static void drawWorldText(Renderer3D renderer,
-                                      WorldBillboardRenderer.Basis basis,
-                                      TextRenderer textRenderer,
-                                      String text,
-                                      Vec3 anchor,
-                                      double pixelX,
-                                      double pixelY,
-                                      double textScale,
-                                      double worldScale,
-                                      int argb,
-                                      float alpha,
-                                      boolean shadow) {
         if (text == null || text.isEmpty() || alpha <= 0.001f) return;
-        WorldBillboardRenderer.text(renderer, basis, textRenderer, text, anchor, pixelX, pixelY,
-                textScale, worldScale, argb, alpha, shadow);
+        WorldBillboardRenderer.outlinedText(renderer, basis, textRenderer, text, anchor,
+                pixelX, pixelY, textScale, worldScale, argb, alpha, NAMEPLATE_OUTLINE_RADIUS, 1.0f);
     }
 
     private static void drawWorldOutlinedText(Renderer3D renderer,
@@ -1440,8 +1425,8 @@ public class NameTags extends Module {
         try {
             double cursor = layout.textX();
             for (TextRenderUtil.Part part : TextRenderUtil.flattenStyled(layout.text(), resolveItemRarityColor(stack))) {
-                cursor = tr.render(part.text(), cursor, layout.textY(),
-                        new RenderColor(foregroundColor(part.color())), false);
+                cursor = tr.renderOutlined(part.text(), cursor, layout.textY(),
+                        new RenderColor(foregroundColor(part.color())), NAMEPLATE_OUTLINE_RADIUS, 1.0f);
             }
         } finally {
             endTextRenderer(tr, started);
@@ -1603,7 +1588,7 @@ public class NameTags extends Module {
 
         badgeRenderer.begin(textScale, false, false);
         try {
-            badgeRenderer.render(text, textX, textY, new RenderColor(textColor), false);
+            badgeRenderer.renderOutlined(text, textX, textY, new RenderColor(textColor), NAMEPLATE_OUTLINE_RADIUS, 1.0f);
         } finally {
             badgeRenderer.end();
         }
@@ -1899,14 +1884,8 @@ public class NameTags extends Module {
     }
 
     private void renderEquipmentText(TextRenderer textRenderer, String text, double x, double y, int color) {
-        int outline = foregroundColor(0xFF000000);
-        for (int ox = -1; ox <= 1; ox++) {
-            for (int oy = -1; oy <= 1; oy++) {
-                if (ox == 0 && oy == 0) continue;
-                textRenderer.render(text, x + ox, y + oy, new RenderColor(outline), false);
-            }
-        }
-        textRenderer.render(text, x, y, new RenderColor(foregroundColor(color)), false);
+        textRenderer.renderOutlined(text, x, y, new RenderColor(foregroundColor(color)),
+                (float) ENCHANT_OUTLINE_OFFSET, ENCHANT_OUTLINE_ALPHA);
     }
 
     private NameTagHealthLayout healthTagLayout(TextRenderer hpRenderer, LabelInfo info, float nameScale,
@@ -1991,7 +1970,8 @@ public class NameTags extends Module {
 
     private void renderNameplateText(TextRenderer textRenderer, String text, double x, double y, int color) {
         if (text == null || text.isEmpty()) return;
-        textRenderer.render(text, x, y, new RenderColor(foregroundColor(color)), false);
+        textRenderer.renderOutlined(text, x, y, new RenderColor(foregroundColor(color)),
+                NAMEPLATE_OUTLINE_RADIUS, 1.0f);
     }
 
     private void renderStyledNameplateText(TextRenderer textRenderer, Component text, double x, double y, int defaultColor) {
@@ -2043,14 +2023,14 @@ public class NameTags extends Module {
 
             if (!dur.isEmpty()) {
                 String seg = dur + " ";
-                textRenderer.render(seg, textX, textY, new RenderColor(foregroundColor(0xFFFFFFFF)), false);
+                renderNameplateText(textRenderer, seg, textX, textY, 0xFFFFFFFF);
                 textX += (int) textRenderer.getWidth(seg, false);
             }
-            textRenderer.render(name, textX, textY, new RenderColor(foregroundColor(0xFFFFFFFF)), false);
+            renderNameplateText(textRenderer, name, textX, textY, 0xFFFFFFFF);
             textX += (int) textRenderer.getWidth(name, false);
             if (level > 1) {
                 String lvl = " " + level;
-                textRenderer.render(lvl, textX, textY, new RenderColor(foregroundColor(EFFECT_LEVEL_COLOR)), false);
+                renderNameplateText(textRenderer, lvl, textX, textY, EFFECT_LEVEL_COLOR);
             }
             cursorY += EFFECT_LINE_HEIGHT;
         }
@@ -2083,7 +2063,7 @@ public class NameTags extends Module {
                 int timeW = (int) timeTr.getWidth(dur, false);
                 int timeX = iconX + (ICON_SIZE - timeW) / 2;
                 int timeY = iconY - timeHeight - 1;
-                timeTr.render(dur, timeX, timeY, new RenderColor(foregroundColor(EFFECT_TIME_COLOR)), false);
+                renderNameplateText(timeTr, dur, timeX, timeY, EFFECT_TIME_COLOR);
             }
 
             if (level > 1) {
@@ -2093,7 +2073,7 @@ public class NameTags extends Module {
                 int levelY = !dur.isEmpty()
                         ? (iconY - timeHeight - 1 - levelHeight - 1)
                         : (iconY - levelHeight - 1);
-                levelTr.render(lvl, levelX, levelY, new RenderColor(foregroundColor(EFFECT_LEVEL_STACK_COLOR)), false);
+                renderNameplateText(levelTr, lvl, levelX, levelY, EFFECT_LEVEL_STACK_COLOR);
             }
             cursorY += EFFECT_LINE_HEIGHT;
         }
@@ -2139,7 +2119,7 @@ public class NameTags extends Module {
                 int timeY = (level > 1)
                         ? (iconY - levelHeight - levelGap - timeHeight - timeGap)
                         : (iconY - timeHeight - levelGap);
-                timeTr.render(dur, timeX, timeY, new RenderColor(foregroundColor(EFFECT_TIME_COLOR)), false);
+                renderNameplateText(timeTr, dur, timeX, timeY, EFFECT_TIME_COLOR);
             }
 
             if (level > 1) {
@@ -2147,7 +2127,7 @@ public class NameTags extends Module {
                 int levelW = (int) levelTr.getWidth(lvl, false);
                 int levelX = iconX + (iconSize - levelW) / 2;
                 int levelY = iconY - levelHeight - levelGap;
-                levelTr.render(lvl, levelX, levelY, new RenderColor(foregroundColor(EFFECT_LEVEL_STACK_COLOR)), false);
+                renderNameplateText(levelTr, lvl, levelX, levelY, EFFECT_LEVEL_STACK_COLOR);
             }
         }
 
@@ -2434,8 +2414,8 @@ public class NameTags extends Module {
             if (!prefix.isEmpty()) {
                 int textX = startX + ICON_SIZE + 6;
                 int textY = y + 4;
-                textRenderer.render(prefix + " ", textX, textY,
-                        new RenderColor(foregroundColor(snapshot.cooling() ? timeColor : OPP_TIME_COLOR_GRACE)), false);
+                renderNameplateText(textRenderer, prefix + " ", textX, textY,
+                        snapshot.cooling() ? timeColor : OPP_TIME_COLOR_GRACE);
             }
 
             y += EFFECT_LINE_HEIGHT;

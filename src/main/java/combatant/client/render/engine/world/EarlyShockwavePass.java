@@ -23,7 +23,7 @@ public final class EarlyShockwavePass {
     public static boolean renderedThisFrame() { return rendered; }
 
     public static boolean isShockwave(PostProcessPass pass) {
-        return pass == WorldJumpShockwaves.INSTANCE || pass == WorldBlastShockwaves.INSTANCE;
+        return pass instanceof WorldJumpShockwaves || pass instanceof WorldBlastShockwaves;
     }
 
     public static void render(RenderTarget target, float tickDelta) {
@@ -38,8 +38,8 @@ public final class EarlyShockwavePass {
 
         // A textured/refraction-only circle must not prepare post masks twice per frame.
         if (!VanillaBeforeTranslucentPass.needsEarlyShockwaves()
-                && !WorldJumpShockwaves.INSTANCE.isActive()
-                && !WorldBlastShockwaves.INSTANCE.isActive()) return;
+                && !PostProcessManager.get(WorldJumpShockwaves.class).isActive()
+                && !PostProcessManager.get(WorldBlastShockwaves.class).isActive()) return;
         ModuleManager.prepareWorldPostProcess(tickDelta);
         // The subsequent PRE_HAND graph must not reapply these two passes after
         // the invisible player's alpha has already been composed.

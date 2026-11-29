@@ -1,6 +1,7 @@
 /*
  * This file is part of the Combatant Client distribution.
  * Copyright (c) 2026 pivosos2007.
+ *
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.render.sky;
@@ -13,6 +14,7 @@ import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.ReimaginedVisual;
 import combatant.client.features.module.modules.visuals.WorldTweaks;
 import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.world.EnvironmentPipelines;
@@ -79,6 +81,8 @@ public enum CustomSkyboxRenderer {
                 if (worldTweaks.isFogModifyEnabled()) fogStrength = .72f;
                 else if (worldTweaks.disableOverworldFog()) fogStrength = 0f;
             }
+            ReimaginedVisual.SkyboxMode mode = visual.skyboxMode();
+            boolean blackHole = mode == ReimaginedVisual.SkyboxMode.BLACK_HOLE;
             SkyboxShaderUniforms.update(
                     new Matrix4f(projection).invert(), new Matrix4f(view).invert(),
                     sky.skyColor.x(), sky.skyColor.y(), sky.skyColor.z(),
@@ -94,24 +98,37 @@ public enum CustomSkyboxRenderer {
                     visual.areDreamFarCloudsEnabled(), visual.areDreamCirrusEnabled(),
                     visual.dreamCloudDensity(), visual.dreamSkyPalette(), thunder,
                     visual.isDreamAuroraEnabled() ? visual.dreamAuroraIntensity() : 0f,
-                    visual.dreamAuroraSpeed());
+                    visual.dreamAuroraSpeed(), mode.ordinal(), visual.ambienceSkyBrightness(),
+                    visual.ambienceSkyTintMode(), visual.ambienceSkyPrimary(), visual.ambienceSkySecondary());
             boolean hdrWorld = framebuffer.getColorTextureView().texture().getFormat()
                     == combatant.client.render.engine.hdr.SceneColor.FORMAT;
-            RenderTarget skyTarget = hdrWorld ? framebuffer : CombatantRenderSystem.resources().frameTransientHdr(
-                    "dreamcore-sky-hdr", framebuffer.width, framebuffer.height, false, "dreamcore-sky");
-            FullScreenRenderer.begin("Combatant Dreamcore HDR Sky")
-                    .attachment(skyTarget)
-                    .pipeline(EnvironmentPipelines.WORLD_REIMAGINED_SKYBOX_HDR)
-                    .uniform("Fog", fog)
-                    .uniform("SkyboxShader", SkyboxShaderUniforms.get())
-                    .end();
-            if (!hdrWorld) {
-                FullScreenRenderer.begin("Combatant Dreamcore Sky Presentation")
+            if (blackHole) {
+                var transfer = mc.getTextureManager().getTexture(TextureStorage.BLACK_HOLE_TRANSFER);
+                FullScreenRenderer.begin("Combatant Black Hole Sky")
                         .attachment(framebuffer)
-                        .pipeline(EnvironmentPipelines.WORLD_REIMAGINED_SKY_PRESENT)
-                        .sampler("u_SkyHDR", skyTarget.getColorTextureView(),
-                                RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR))
+                        .pipeline(hdrWorld ? EnvironmentPipelines.BLACK_HOLE_HDR : EnvironmentPipelines.BLACK_HOLE_SDR)
+                        .uniform("SkyboxShader", SkyboxShaderUniforms.get())
+                        .sampler("u_BlackHoleTransfer", transfer.getTextureView(),
+                                RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))
                         .end();
+            } else {
+                RenderTarget skyTarget = hdrWorld ? framebuffer : CombatantRenderSystem.resources().frameTransientHdr(
+                        "dreamcore-sky-hdr", Math.max(1, framebuffer.width), Math.max(1, framebuffer.height),
+                        false, "dreamcore-sky");
+                FullScreenRenderer.begin("Combatant Dreamcore HDR Sky")
+                        .attachment(skyTarget)
+                        .pipeline(EnvironmentPipelines.WORLD_REIMAGINED_SKYBOX_HDR)
+                        .uniform("Fog", fog)
+                        .uniform("SkyboxShader", SkyboxShaderUniforms.get())
+                        .end();
+                if (!hdrWorld) {
+                    FullScreenRenderer.begin("Combatant Dreamcore Sky Presentation")
+                            .attachment(framebuffer)
+                            .pipeline(EnvironmentPipelines.WORLD_REIMAGINED_SKY_PRESENT)
+                            .sampler("u_SkyHDR", skyTarget.getColorTextureView(),
+                                    RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR))
+                            .end();
+                }
             }
         } finally {
             modelView.popMatrix();

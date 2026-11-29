@@ -703,7 +703,7 @@ public final class CustomBar extends AbstractHudElement {
             }
 
             if (labelsEnabled && labels != null && !labels.isEmpty()) {
-                TextRenderer tr = BuiltinFontCatalog.IOSEVKA_REGULAR.renderer();
+                TextRenderer tr = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer();
                 UiDrawContext r2d = CombatantRenderSystem.ui().drawContext();
                 float labelScale = LOCATOR_LABEL_SCALE * scale;
                 float rowH = LOCATOR_LABEL_ROW_HEIGHT * scale;

@@ -41,6 +41,7 @@ import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwne
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.impl.SeparableMaskBlurComputeBackend;
 import combatant.client.render.engine.postprocess.impl.MaskBlurPlan;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
@@ -234,6 +235,7 @@ public class ESP extends Module {
                     () -> isShaderBox() && shaderFill.get());
     private final NumberValue<Float> shaderDarkMultiplier =
             visibleWhen(num("espShaderDarkMultiplier", "shader_dark_multiplier", 0.55f, 0.0f, 1.5f), this::isShaderBox);
+    @PostProcessRegister
     private final PostProcessPass shaderEspPass = new ShaderEspPass();
     private final SubmitNodeStorage shaderEspCommandQueue = new SubmitNodeStorage();
     private TextureTarget shaderMask;
@@ -244,10 +246,6 @@ public class ESP extends Module {
     private RenderBuffers shaderEspRenderBuffers;
     private int shaderBufferW = -1;
     private int shaderBufferH = -1;
-
-    {
-        PostProcessManager.register(shaderEspPass);
-    }
 
     /**
      * Lower-cased, trimmed copy of the user's entity-id list. A configured entry matches either the full

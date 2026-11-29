@@ -18,6 +18,8 @@ import net.minecraft.resources.Identifier;
 @TextureCatalog
 public enum TextureStorage {
     ;
+    public static final Identifier BLACK_HOLE_TRANSFER =
+            Identifier.fromNamespaceAndPath("combatant", "textures/environment/black_hole_transfer.png");
     public static final Identifier BLOOM =
             Identifier.fromNamespaceAndPath("combatant", "textures/bloom.png");
     public static final Identifier FIRE_FLY =

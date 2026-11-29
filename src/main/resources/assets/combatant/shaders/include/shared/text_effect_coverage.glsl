@@ -1,6 +1,7 @@
 /*
  * This file is part of the Combatant Client distribution.
  * Copyright (c) 2026 pivosos2007.
+ *
  * Licensed under the GNU General Public License v3.0.
  */
 
@@ -21,10 +22,8 @@ vec3 textEffectAtlas(vec2 uv, vec4 bounds, vec2 texel, vec2 uvDx, vec2 uvDy) {
 float textEffectCoverage(vec2 uv, vec4 bounds, vec2 texel,
                          vec2 uvDx, vec2 uvDy, float mode, float pxRange) {
     if (mode < 0.0) {
-        // A GlyphMaskFont atlas stores four subpixel coverage samples in RGBA;
-        // its ordinary glyph shader averages these four samples as well.
-        // Subpixel offsets follow the actual projected pixel footprint; fixed
-        // texel offsets break on fractional UI scales and produce stray dots.
+        // GlyphMaskFont stores supersampled grayscale coverage. Reconstruct
+        // coverage in the projected pixel footprint, not in fixed atlas texels.
         vec2 qx = uvDx * 0.25;
         vec2 qy = uvDy * 0.25;
         return 0.25 * (textEffectAtlas(uv - qx - qy, bounds, texel, uvDx, uvDy).r
@@ -40,6 +39,12 @@ float textEffectCoverage(vec2 uv, vec4 bounds, vec2 texel,
     return clamp(sd * pxRange + 0.5, 0.0, 1.0);
 }
 
+const vec2 TEXT_OUTLINE_DIRECTIONS[8] = vec2[8](
+    vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
+    vec2(0.70710678, 0.70710678), vec2(-0.70710678, 0.70710678),
+    vec2(0.70710678, -0.70710678), vec2(-0.70710678, -0.70710678)
+);
+
 vec4 textEffectColor(vec2 uv, vec4 bounds, vec4 baseColor, vec4 effect,
                      vec2 uvDx, vec2 uvDy) {
     // Padded fragments may lie outside the glyph cell: the face samples zero
@@ -50,28 +55,20 @@ vec4 textEffectColor(vec2 uv, vec4 bounds, vec4 baseColor, vec4 effect,
             : 1.0;
     float face = textEffectCoverage(uv, bounds, texel, uvDx, uvDy, effect.w, pxRange);
     float effectCover = 0.0;
-    vec3 effectRgb = vec3(0.0);
-
     if (effect.z < 0.0) {
-        // Directional drop shadow. Only a single shifted glyph sample is needed;
-        // no second quad and no duplicated glyph geometry.
         effectCover = textEffectCoverage(uv - effect.xy, bounds, texel,
                           uvDx, uvDy, effect.w, pxRange) * (-effect.z);
-        effectRgb = vec3(60.0 / 255.0);
-    } else if (effect.z > 0.0) {
-        // Use the same soft outline profile for MSDF and raster masks. A hard
-        // MSDF distance-field expansion produces much heavier chat shadows in
-        // atlas-only releases, where the small-text GlyphMaskFont is absent.
-        // Sampling projected offsets against glyph bounds keeps neighbouring
-        // atlas cells out of the outline, including on fractional UI scales.
-        float around = textEffectCoverage(uv - vec2(effect.x, 0.0), bounds, texel, uvDx, uvDy, effect.w, pxRange)
-                     + textEffectCoverage(uv + vec2(effect.x, 0.0), bounds, texel, uvDx, uvDy, effect.w, pxRange)
-                     + textEffectCoverage(uv - vec2(0.0, effect.y), bounds, texel, uvDx, uvDy, effect.w, pxRange)
-                     + textEffectCoverage(uv + vec2(0.0, effect.y), bounds, texel, uvDx, uvDy, effect.w, pxRange);
-        effectCover = max(0.0, around * 0.25 - face) * effect.z;
+    } else if (effect.z > 0.0 && any(notEqual(effect.xy, vec2(0.0))) && face < 1.0) {
+        float around = 0.0;
+        for (int i = 0; i < 8; ++i) {
+            vec2 offset = TEXT_OUTLINE_DIRECTIONS[i] * effect.xy;
+            around = max(around, textEffectCoverage(uv + offset, bounds, texel,
+                        uvDx, uvDy, effect.w, pxRange));
+        }
+        effectCover = around * effect.z;
     }
     vec4 front = combatantMaterial(baseColor);
-    vec4 back = combatantMaterial(vec4(effectRgb, baseColor.a));
+    vec4 back = combatantMaterial(vec4(0.0, 0.0, 0.0, baseColor.a));
     float frontAlpha = face * front.a;
     float backAlpha = effectCover * back.a * (1.0 - face);
     float alpha = clamp(frontAlpha + backAlpha, 0.0, 1.0);

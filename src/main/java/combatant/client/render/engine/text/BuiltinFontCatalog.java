@@ -34,16 +34,26 @@ public enum BuiltinFontCatalog {
     ONEST_LIGHT,
     @FontAsset(value = "matrix_sans_print.ttf", family = "MatrixSansPrint", prewarm = true, order = 65)
     MATRIX_SANS_PRINT,
-    @FontAsset(value = "iosevka-medium.ttf", family = "Iosevka", type = FontInfo.Type.Regular, order = 70)
-    IOSEVKA_REGULAR,
-    @FontAsset(value = "iosevka-mediumitalic.ttf", family = "Iosevka", type = FontInfo.Type.Italic, order = 71)
-    IOSEVKA_ITALIC,
-    @FontAsset(value = "iosevka-bold.ttf", family = "Iosevka", type = FontInfo.Type.Bold, order = 72)
-    IOSEVKA_BOLD,
-    @FontAsset(value = "iosevka-bolditalic.ttf", family = "Iosevka", type = FontInfo.Type.BoldItalic, order = 73)
-    IOSEVKA_BOLD_ITALIC,
-    @FontAsset(value = "monsterrat.ttf", family = "Monsterrat", prewarm = true, order = 80)
-    MONSTERRAT,
+    @FontAsset(value = "montserrat_regular.ttf", family = "Montserrat", type = FontInfo.Type.Regular, order = 70)
+    MONTSERRAT_REGULAR,
+    @FontAsset(value = "montserrat_regular_italic.ttf", family = "Montserrat", type = FontInfo.Type.Italic, order = 71)
+    MONTSERRAT_ITALIC,
+    @FontAsset(value = "montserrat_medium.ttf", family = "MontserratMedium", type = FontInfo.Type.Regular, prewarm = true, order = 72)
+    MONTSERRAT_MEDIUM,
+    @FontAsset(value = "montserrat_medium_italic.ttf", family = "MontserratMedium", type = FontInfo.Type.Italic, order = 73)
+    MONTSERRAT_MEDIUM_ITALIC,
+    @FontAsset(value = "montserrat_semibold.ttf", family = "MontserratSemiBold", type = FontInfo.Type.Regular, prewarm = true, order = 74)
+    MONTSERRAT_SEMI_BOLD,
+    @FontAsset(value = "montserrat_semibold_italic.ttf", family = "MontserratSemiBold", type = FontInfo.Type.Italic, order = 75)
+    MONTSERRAT_SEMI_BOLD_ITALIC,
+    @FontAsset(value = "montserrat_bold.ttf", family = "Montserrat", type = FontInfo.Type.Bold, order = 76)
+    MONTSERRAT_BOLD,
+    @FontAsset(value = "montserrat_bold_italic.ttf", family = "Montserrat", type = FontInfo.Type.BoldItalic, order = 77)
+    MONTSERRAT_BOLD_ITALIC,
+    @FontAsset(value = "montserrat_extrabold.ttf", family = "MontserratExtraBold", type = FontInfo.Type.Regular, order = 78)
+    MONTSERRAT_EXTRA_BOLD,
+    @FontAsset(value = "montserrat_extrabold_italic.ttf", family = "MontserratExtraBold", type = FontInfo.Type.Italic, order = 79)
+    MONTSERRAT_EXTRA_BOLD_ITALIC,
     @FontAsset(value = "profont.ttf", family = "ProFont", order = 90)
     PROFONT,
     @FontAsset(value = "mainmenuicons.ttf", family = "MainMenuIcons", prewarm = true, order = 100)
@@ -100,14 +110,13 @@ public enum BuiltinFontCatalog {
         return Fonts.renderer(info(), fallback);
     }
 
-    /** Typed style selector for the complete Iosevka family used by rich-text renderers. */
-    public static BuiltinFontCatalog iosevka(FontInfo.Type type) {
+    public static BuiltinFontCatalog montserrat(FontInfo.Type type) {
         FontInfo.Type resolved = type != null ? type : FontInfo.Type.Regular;
         return switch (resolved) {
-            case Bold -> IOSEVKA_BOLD;
-            case Italic -> IOSEVKA_ITALIC;
-            case BoldItalic -> IOSEVKA_BOLD_ITALIC;
-            default -> IOSEVKA_REGULAR;
+            case Bold -> MONTSERRAT_BOLD;
+            case Italic -> MONTSERRAT_MEDIUM_ITALIC;
+            case BoldItalic -> MONTSERRAT_BOLD_ITALIC;
+            default -> MONTSERRAT_MEDIUM;
         };
     }
 }

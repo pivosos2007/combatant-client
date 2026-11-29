@@ -20,6 +20,7 @@ import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
@@ -31,9 +32,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
+@PostProcessRegister
 public final class WorldBlastShockwaves implements PostProcessPass {
-    public static final WorldBlastShockwaves INSTANCE = new WorldBlastShockwaves();
-
     private static final int MAX_SHOCKWAVES = 12;
     private static final String OWNER = "WorldBlastShockwaves";
     private static final String TEMP_A = "combatant-blast-shockwave-a";
@@ -42,15 +42,12 @@ public final class WorldBlastShockwaves implements PostProcessPass {
     private final List<Request> pending = new ArrayList<>();
     private long pendingFrameId = Long.MIN_VALUE;
 
-    private WorldBlastShockwaves() {
-    }
-
     public static void submit(Vec3 center, float radius, float strength, boolean depthTest) {
-        INSTANCE.enqueue(center, radius, strength, depthTest);
+        PostProcessManager.get(WorldBlastShockwaves.class).enqueue(center, radius, strength, depthTest);
     }
 
     public static void clear() {
-        INSTANCE.clearPending();
+        PostProcessManager.get(WorldBlastShockwaves.class).clearPending();
     }
 
     private synchronized void enqueue(Vec3 center, float radius, float strength, boolean depthTest) {

@@ -21,7 +21,13 @@ import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.logo.LogoRenderer;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiMaterialComponent;
+import combatant.client.render.engine.renderer.ui.primitive.UiPathMeshComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
@@ -32,11 +38,16 @@ import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.ui.geometry.UiShape;
 import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
+import combatant.client.render.engine.ui.material.UiMaterialCatalog;
 import combatant.client.render.engine.ui.material.UiPaint;
+import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
 import combatant.client.render.engine.ui.material.UiStroke;
 import combatant.client.render.helpers.PlayerHeadRenderer;
 import combatant.client.runtime.CombatantBuild;
 import combatant.client.runtime.RuntimeGate;
+import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.screen.ClientScreen;
 import java.time.LocalDate;
@@ -63,11 +74,22 @@ public final class CombatantMainMenuScreen extends Screen {
     private final UiDrawContext commands = CombatantRenderSystem.ui().drawContext();
 
     private static final float MENU_SCALE = MainMenuBackdrop.MENU_SCALE;
-    private static final float SQRT_3 = MainMenuBackdrop.SQRT_3;
     private static final UiTextRenderer LED_TEXT_RENDERER = new UiTextRenderer();
 
+    private static final UiSurfaceMaterialSpec NAV_BODY = UiSurfaceMaterialSpec.BRUSHED_METAL
+            .withParameters(.38f, .51f, .78f, 0f)
+            .withDetailSpec(UiSurfaceMaterialSpec.BRUSHED_METAL.texture()
+                    .withTileSize(192f).withMetallic(.68f).withAnisotropy(.64f)
+                    .withNormalStrength(.55f).withHeightStrength(.13f).withSpecularStrength(.88f));
+    private static final UiSurfaceMaterialSpec NAV_LENS = UiSurfaceMaterialSpec.CERAMIC
+            .withParameters(.20f, .35f, .62f, 0f)
+            .withDetailSpec(UiSurfaceMaterialSpec.CERAMIC.texture().withSpecularStrength(.68f));
+    private static final UiLiquidGlassMaterial NAV_OPTICS = UiLiquidGlassMaterial.DEFAULT
+            .withOptics(UiMaterialCatalog.glass("soft-lens").withInteractionStrength(.20f)
+                    .withChromaticAberration(.025f).withThemeBlend(0f))
+            .withTintStrength(.34f);
+
     private static final long MENU_APPEAR_DURATION_MS = 520L;
-    private static final float BUTTON_ROUNDING = 1.15f * MENU_SCALE;
     private static final String[] BUTTON_ICONS = {"a", "b", "x", "", "", "s", "i"};
     private static final String[] BUTTON_SVGS = {null, null, null, "folder-pen", "layout-dashboard", null, null};
     private static final String[] BUTTON_LABEL_KEYS = {
@@ -327,53 +349,45 @@ public final class CombatantMainMenuScreen extends Screen {
 
     private void renderButtons(float opacity) {
         TextRenderer font = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRenderer.get());
+        Themes.Theme theme = Theme.theme();
+        int opticalIndex = -1;
+        float opticalResponse = .02f;
+        for (int index = 0; index < BUTTON_ICONS.length; index++) {
+            float response = easeOutCubic(buttonHoverProgress[index]);
+            if (response > opticalResponse) {
+                opticalIndex = index;
+                opticalResponse = response;
+            }
+        }
         for (int index = 0; index < BUTTON_ICONS.length; index++) {
             float delayed = Mth.clamp((opacity - index * 0.035f) / 0.84f, 0f, 1f);
-            if (delayed > 0.001f) renderNavigationRow(index, easeOutCubic(delayed) * opacity, font);
+            if (delayed > 0.001f) renderNavigationRow(index, easeOutCubic(delayed) * opacity, font, theme,
+                    index == opticalIndex);
         }
     }
 
-    private void renderNavigationRow(int index, float opacity, TextRenderer font) {
+    private void renderNavigationRow(int index, float opacity, TextRenderer font, Themes.Theme theme,
+                                     boolean opticalActive) {
         float hover = easeOutCubic(buttonHoverProgress[index]);
-        float x = showroom.navX(), y = showroom.rowY(index);
-        float w = showroom.navWidth(), h = showroom.rowHeight();
-        float unit = showroom.unit();
-        Themes.Theme theme = Theme.theme();
+        MainMenuNavigationGeometry geometry = MainMenuNavigationGeometry.of(showroom, index, hover);
+        float x = showroom.navX(), w = showroom.navWidth(), unit = geometry.unit();
         int accent = index == BUTTON_ICONS.length - 1
                 ? HudRenderUtil.mixColor(theme.accent(), 0xFFFF384E, hover * .82f) : theme.accent();
-        UiPrimitive row = UiPrimitive.builder(x, y, w, h)
-                .preset(UiPrimitive.Preset.DIRECTIONAL_RIGHT).cut(9f * unit).rounding(2f * unit).build();
-        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
-        commands.submit(polygonComponent.set(row, UiPaint.linear(
-                withAlpha(HudRenderUtil.mixColor(theme.windowBg(), accent, .10f + hover * .36f),
-                        Math.round(opacity * (108f + hover * 100f))),
-                withAlpha(theme.windowBg(), Math.round(opacity * (45f + hover * 70f))), 0f, 0f))
-                .style(UiStroke.NONE, true));
-        float stripWidth = (2f + hover * 2f) * unit;
-        float clipPadding = 4f * unit;
-        try {
-            commands.submit(polygonComponent.set(row, UiPaint.solid(withAlpha(accent,
-                            Math.round(opacity * (85f + hover * 170f)))))
-                    .style(UiStroke.NONE, true)
-                    .clip(UiShape.rect(x - clipPadding, y - clipPadding,
-                            stripWidth + clipPadding, h + 2f * clipPadding)));
-        } finally {
-            polygonComponent.clip(null);
+        renderNavigationSurface(geometry, accent, theme, opacity, hover);
+        if (opticalActive) {
+            commands.backdrop().withLiquidGlassSceneSource(UiBackdropRequest.SceneSource.CURRENT_TARGET,
+                    () -> commands.backdrop().withLiquidGlassBlurProfile(UiBlurQuality.LOW, .72f,
+                            () -> commands.backdrop().withLiquidGlassMaterial(NAV_OPTICS,
+                                    () -> commands.submit(UiGlassComponent.liquidGlassPrimitive(geometry.lens(),
+                                            accent, opacity * hover * .56f, opacity * .70f,
+                                            LiquidGlassPreset.HUD_SURFACE_SMALL)))));
         }
-        commands.submit(polygonComponent.set(row, UiPaint.solid(withAlpha(accent,
-                        Math.round(opacity * (28f + hover * 124f)))))
-                .style(UiStroke.of(unit), false));
+        stroke(geometry.lens(), UiPaint.linear(
+                withAlpha(HudRenderUtil.mixColor(accent, 0xFFFFFFFF, .35f), Math.round(opacity * (146f + 74f * hover))),
+                withAlpha(HudRenderUtil.mixColor(accent, 0xFF11151A, .35f), Math.round(opacity * 168f)), 90f, 0f), .85f * unit);
 
-        float centerX = x + 34f * unit, centerY = y + h * .5f;
-        float radius = Math.min(22f * unit, h * .40f);
-        UiPrimitive hex = pointyHex(centerX, centerY, radius, BUTTON_ROUNDING * unit);
-        commands.submit(polygonComponent.set(hex, UiPaint.solid(withAlpha(accent,
-                        Math.round(opacity * (32f + hover * 66f)))))
-                .style(UiStroke.NONE, true));
-        commands.submit(polygonComponent.set(hex, UiPaint.solid(withAlpha(accent,
-                        Math.round(opacity * (105f + hover * 115f)))))
-                .style(UiStroke.of(unit), false));
-        int iconColor = withAlpha(0xFFFFFFFF, Math.round(opacity * 242f));
+        float centerX = geometry.centerX(), centerY = geometry.centerY();
+        int iconColor = withAlpha(0xFFFFFFFF, Math.round(opacity * 248f));
         String svg = BUTTON_SVGS[index];
         if (svg != null && !svg.isBlank()) {
             float size = 21f * unit;
@@ -388,10 +402,137 @@ public final class CombatantMainMenuScreen extends Screen {
         }
         float labelX = x + 73f * unit;
         float fontSize = 1.36f * MENU_SCALE * unit;
-        String label = ellipsize(font, tr(BUTTON_LABEL_KEYS[index]), fontSize, Math.max(1f, x + w - labelX - 14f * unit));
-        int labelColor = HudRenderUtil.mixColor(theme.textPrimary(), 0xFFFFFFFF, hover * .8f);
+        String label = ellipsize(font, tr(BUTTON_LABEL_KEYS[index]), fontSize,
+                Math.max(1f, x + w - labelX - 38f * unit));
+        int labelColor = HudRenderUtil.mixColor(theme.textPrimary(), 0xFFFFFFFF, .28f + hover * .60f);
         drawText(font, label, labelX, centerY - measureHeight(font, fontSize) * .5f,
                 fontSize, withAlpha(labelColor, Math.round(opacity * 245f)));
+
+        float arrowX = x + w - (24f - hover * 3f) * unit;
+        float arrowHalf = 4f * unit;
+        int arrow = withAlpha(HudRenderUtil.mixColor(0xFF9299A4, accent, hover * .86f),
+                Math.round(opacity * (105f + hover * 137f)));
+        commands.submit(UiPathMeshComponent.connector(arrowX - arrowHalf, centerY - arrowHalf,
+                arrowX, centerY, 1.5f * unit, arrow));
+        commands.submit(UiPathMeshComponent.connector(arrowX, centerY,
+                arrowX - arrowHalf, centerY + arrowHalf, 1.5f * unit, arrow));
+    }
+
+    private void renderNavigationSurface(MainMenuNavigationGeometry g, int accent, Themes.Theme theme,
+                                         float opacity, float hover) {
+        float u = g.unit();
+        float response = g.response();
+        var bounds = g.housing().bounds();
+        float x = bounds.x(), y = bounds.y(), w = bounds.width(), h = bounds.height();
+        commands.submit(UiGlowComponent.roundedRectSoftShadow(x + u, y + 2f * u,
+                w - 2f * u, h - 2f * u, 3f * u, 3.2f * u, .65f,
+                withAlpha(0xFF000000, Math.round(opacity * 142f))));
+        int side = HudRenderUtil.mixColor(0xFF252B34, accent, .12f + hover * .22f);
+        fill(g.housing(), UiPaint.linear(withAlpha(0xFF11151B, Math.round(opacity * 250f)),
+                withAlpha(side, Math.round(opacity * 250f)), 90f, 0f));
+        // Keep the outer shell mostly tonal; the visible stroke should come from the opening/face, not a flat border behind it.
+        stroke(g.housing(), UiPaint.linear(withAlpha(0xFF2A313A, Math.round(opacity * (34f - 22f * response))),
+                withAlpha(0xFF05080D, Math.round(opacity * (124f - 72f * response))), 90f, 0f), .60f * u);
+
+        if (g.faceDrop() > 0.01f) {
+            renderRecessWalls(g.opening(), g.face(), g.faceDrop(), accent, opacity);
+            // Opening rim is the real border when the face is pressed inward.
+            stroke(g.opening(), UiPaint.linear(
+                    withAlpha(0xFF05080D, Math.round(opacity * (250f - 16f * response))),
+                    withAlpha(HudRenderUtil.mixColor(0xFFC0C8D2, accent, .24f), Math.round(opacity * (118f + 12f * response))),
+                    90f, 0f), 1.00f * u);
+            try {
+                commands.submit(polygonComponent.set(g.opening(), UiPaint.linear(
+                                withAlpha(0xFFFFFFFF, Math.round(opacity * (22f + 12f * response))),
+                                withAlpha(0xFFFFFFFF, 0), 90f, 0f))
+                        .style(UiStroke.of(0.42f * u), false)
+                        .clip(UiShape.rect(g.opening().bounds().x(), g.opening().bounds().y(),
+                                g.opening().bounds().width(), g.opening().bounds().height() * .46f)));
+            } finally {
+                polygonComponent.clip(null);
+            }
+        }
+
+        int base = HudRenderUtil.mixColor(0xFF555E6B, theme.windowBg(), .20f);
+        int top = HudRenderUtil.mixColor(base, accent, .07f + hover * .20f);
+        int bottom = HudRenderUtil.mixColor(top, 0xFF10151C, .28f);
+        commands.submit(UiMaterialComponent.materialPrimitive(g.face(),
+                UiPaint.linear(withAlpha(top, Math.round(opacity * 246f)),
+                        withAlpha(bottom, Math.round(opacity * 246f)), 90f, 0f),
+                NAV_BODY.withAccent(accent).withResponse(hover * .78f)));
+        stroke(g.face(), UiPaint.linear(
+                withAlpha(HudRenderUtil.mixColor(0xFFB5BEC9, accent, hover * .40f), Math.round(opacity * (122f + hover * 74f))),
+                withAlpha(0xFF06090D, Math.round(opacity * (190f + hover * 10f))), 90f, 0f), 1.04f * u);
+
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        int stripTop = HudRenderUtil.mixColor(accent, 0xFFFFFFFF, .16f + hover * .28f);
+        try {
+            commands.submit(polygonComponent.set(g.housing(), UiPaint.linear(
+                            withAlpha(stripTop, Math.round(opacity * (193f + hover * 62f))),
+                            withAlpha(HudRenderUtil.mixColor(accent, 0xFF141820, .25f),
+                                    Math.round(opacity * (155f + hover * 100f))), 90f, 0f))
+                    .style(UiStroke.NONE, true)
+                    .clip(UiShape.rect(x - 3f * u, y - 3f * u, g.stripWidth() + 3f * u, h + 6f * u)));
+        } finally {
+            polygonComponent.clip(null);
+        }
+        fill(g.socket(), UiPaint.linear(withAlpha(0xFF080B10, Math.round(opacity * 248f)),
+                withAlpha(0xFF272F38, Math.round(opacity * 248f)), 90f, 0f));
+        stroke(g.socket(), UiPaint.linear(withAlpha(0xFF090C11, Math.round(opacity * 224f)),
+                withAlpha(0xFF9CA5B0, Math.round(opacity * 115f)), 90f, 0f), 1.1f * u);
+        int lensColor = HudRenderUtil.mixColor(0xFF242A34, accent, .38f + hover * .30f);
+        commands.submit(UiMaterialComponent.materialPrimitive(g.lens(),
+                UiPaint.solid(withAlpha(lensColor, Math.round(opacity * 250f))),
+                NAV_LENS.withAccent(accent).withResponse(hover * .65f)));
+        commands.submit(UiPathMeshComponent.connector(g.centerX() + 26f * u, g.centerY() - 12f * u,
+                g.centerX() + 26f * u, g.centerY() + 12f * u, .75f * u,
+                withAlpha(0xFFFFFFFF, Math.round(opacity * (25f + hover * 18f)))));
+    }
+
+    private void renderRecessWalls(UiPrimitive opening, UiPrimitive face, float drop, int accent, float opacity) {
+        double[] top = opening.points();
+        double[] bottom = face.points();
+        int count = Math.min(opening.pointCount(), face.pointCount());
+        if (count < 3) return;
+        double centerX = face.bounds().x() + face.bounds().width() * 0.5;
+        double centerY = face.bounds().y() + face.bounds().height() * 0.5;
+        double halfW = Math.max(1.0, face.bounds().width() * 0.5);
+        double halfH = Math.max(1.0, face.bounds().height() * 0.5);
+        for (int i = 0; i < count; i++) {
+            int j = (i + 1) % count;
+            double x1 = top[i * 2];
+            double y1 = top[i * 2 + 1];
+            double x2 = top[j * 2];
+            double y2 = top[j * 2 + 1];
+            double bx1 = bottom[i * 2];
+            double by1 = bottom[i * 2 + 1];
+            double bx2 = bottom[j * 2];
+            double by2 = bottom[j * 2 + 1];
+            double midX = (x1 + x2 + bx1 + bx2) * 0.25;
+            double midY = (y1 + y2 + by1 + by2) * 0.25;
+            float nx = (float) ((midX - centerX) / halfW);
+            float ny = AnimationUtility.clamp01((float) ((midY - centerY) / halfH));
+            float accentMix = 0.04f + 0.10f * Math.max(0f, nx) + 0.06f * ny;
+            float blackMix = ny > 0.55f ? (nx >= 0f ? 0.82f : 0.90f) : (nx > 0.05f ? 0.87f : 0.92f);
+            int faceAlpha = Math.round(opacity * (210f + Math.min(drop, 4f) * 10f));
+            int wall = withAlpha(HudRenderUtil.mixColor(HudRenderUtil.mixColor(accent, 0xFF2C3641, accentMix), 0xFF05080D, blackMix), faceAlpha);
+            commands.submit(UiPathMeshComponent.polygon(new double[]{
+                    x1, y1,
+                    bx1, by1,
+                    bx2, by2,
+                    x2, y2
+            }, 4, wall));
+        }
+    }
+
+    private void fill(UiPrimitive shape, UiPaint paint) {
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(shape, paint).style(UiStroke.NONE, true));
+    }
+
+    private void stroke(UiPrimitive shape, UiPaint paint, float thickness) {
+        if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
+        commands.submit(polygonComponent.set(shape, paint).style(UiStroke.of(thickness), false));
     }
 
     private void renderStaticClock(float opacity) {
@@ -502,28 +643,13 @@ public final class CombatantMainMenuScreen extends Screen {
         showroomScene = new MainMenuShowroomScene(showroom, fixedWidth, fixedHeight);
     }
 
-    private static UiPrimitive pointyHex(float centerX, float centerY, float radius, float rounding) {
-        float width = SQRT_3 * radius;
-        return UiPrimitive.builder(centerX - width * 0.5f, centerY - radius, width, radius * 2f)
-                .customConvex(
-                        0.5, 0.0,
-                        1.0, 0.25,
-                        1.0, 0.75,
-                        0.5, 1.0,
-                        0.0, 0.75,
-                        0.0, 0.25
-                )
-                .rounding(rounding)
-                .build();
-    }
-
     private int getHoveredButton(float mouseX, float mouseY, float opacity) {
         return canInteract(opacity) && showroom != null
                 ? showroom.hoveredRow(mouseX, mouseY, BUTTON_ICONS.length) : -1;
     }
 
     private void updateAnimations(float deltaTime) {
-        float buttonStep = Math.min(1f, deltaTime * 11f);
+        float buttonStep = 1f - (float) Math.exp(-deltaTime * 11f);
         for (int index = 0; index < buttonHoverProgress.length; index++) {
             float target = hoveredButton == index ? 1f : 0f;
             buttonHoverProgress[index] = Mth.lerp(buttonStep, buttonHoverProgress[index], target);

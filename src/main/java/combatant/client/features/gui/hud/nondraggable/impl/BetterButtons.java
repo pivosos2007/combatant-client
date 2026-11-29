@@ -628,7 +628,7 @@ public final class BetterButtons extends AbstractHudElement {
                                            float x, float y, float w, float h,
                                            float alpha, boolean enabled, float hover,
                                            boolean snapToPixel) {
-        TextRenderer tr = BuiltinFontCatalog.MONSTERRAT.renderer(TextRenderer.get());
+        TextRenderer tr = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(TextRenderer.get());
         if (tr == null) return;
         if (text == null || text.getString().isEmpty()) return;
 
@@ -673,7 +673,7 @@ public final class BetterButtons extends AbstractHudElement {
                                               float x1, float y1,
                                               float alpha, boolean enabled, float hover,
                                               boolean snapToPixel) {
-        TextRenderer tr = BuiltinFontCatalog.MONSTERRAT.renderer(TextRenderer.get());
+        TextRenderer tr = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(TextRenderer.get());
         if (tr == null) return;
         if (text == null || text.getString().isEmpty()) return;
 

@@ -17,6 +17,7 @@ import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
@@ -29,8 +30,8 @@ import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+@PostProcessRegister
 public final class WorldScanWaves implements PostProcessPass {
-    public static final WorldScanWaves INSTANCE = new WorldScanWaves();
     private static final int MAX_WAVES = 16;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("ScanWaves");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
@@ -39,7 +40,6 @@ public final class WorldScanWaves implements PostProcessPass {
     }
     private final Map<Object, List<Wave>> submissions = new LinkedHashMap<>();
     private long frame = Long.MIN_VALUE;
-    private WorldScanWaves() {}
     public record Wave(Vec3 center, float radius, float width, float progress, float intensity,
                        int primary, int secondary, float distortion, float spikes, float desaturate, boolean local) {}
 
@@ -48,10 +48,11 @@ public final class WorldScanWaves implements PostProcessPass {
      * Submit before the post-process pass consumes the frame; requests do not persist across frames.
      */
     public static void submit(Object owner, List<Wave> requests) {
+        WorldScanWaves pass = PostProcessManager.get(WorldScanWaves.class);
         long id = frameId();
-        if (INSTANCE.frame != id) { INSTANCE.submissions.clear(); INSTANCE.frame = id; }
-        if (requests.isEmpty()) INSTANCE.submissions.remove(owner);
-        else INSTANCE.submissions.put(owner, List.copyOf(requests));
+        if (pass.frame != id) { pass.submissions.clear(); pass.frame = id; }
+        if (requests.isEmpty()) pass.submissions.remove(owner);
+        else pass.submissions.put(owner, List.copyOf(requests));
     }
     private static long frameId() {
         var context = CombatantRenderSystem.currentContext();

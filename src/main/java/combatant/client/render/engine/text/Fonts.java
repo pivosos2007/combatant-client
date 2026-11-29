@@ -256,7 +256,8 @@ public enum Fonts {
 
     private static void ensureAliases() {
         if (!FAMILY_ALIASES.isEmpty()) return;
-        FAMILY_ALIASES.put("montserrat", "Monsterrat");
+        FAMILY_ALIASES.put("monsterrat", "MontserratMedium");
+        FAMILY_ALIASES.put("iosevka", "Montserrat");
         FAMILY_ALIASES.put("intermedium", "InterMedium");
         FAMILY_ALIASES.put("inter medium", "InterMedium");
         FAMILY_ALIASES.put("inter_medium", "InterMedium");

@@ -59,7 +59,7 @@ final class VisorChatMessagePainter {
         if (groups == null || groups.isEmpty()) return currentHover;
         HoverTip hover = currentHover;
         float tsScale = BetterChatTextSupport.scale(tsFontSize);
-        float shadowOffset = VisorChatPainter.shadowOffset(tsFontSize);
+        float shadowRadius = VisorChatPainter.shadowRadius(tsFontSize);
         float timestampShadowAlpha = VisorChatPainter.shadowAlpha(settings) * 0.8f;
         tsRenderer.begin(tsScale, false, false, TextBackendPreference.MSDF);
         try {
@@ -72,11 +72,8 @@ final class VisorChatMessagePainter {
                 float textW = (float) tsRenderer.getWidth(ts, false);
                 float tx = group.x() + group.w() - messagePadX - textW;
                 float ty = group.lastLine().y0() + (group.lastLine().y1() - group.lastLine().y0() - tsTextHeight) * 0.5f;
-                int shadowColor = mulAlpha(0xFF000000, alpha * timestampShadowAlpha);
-                applyColor(shadowColor);
-                tsRenderer.render(ts, tx + shadowOffset, ty + shadowOffset, TMP_COLOR, false);
                 applyColor(mulAlpha(tsColor, alpha * settings.metadataOpacity()));
-                tsRenderer.render(ts, tx, ty, TMP_COLOR, false);
+                tsRenderer.renderOutlined(ts, tx, ty, TMP_COLOR, shadowRadius, timestampShadowAlpha);
 
                 if (hover == null && chatOpen && mouseValid) {
                     float hitPad = 2f;
@@ -132,7 +129,7 @@ final class VisorChatMessagePainter {
         float scale = BetterChatTextSupport.scale(fontSize);
         TextRenderer current = null;
         float currentHeight = 0f;
-        float shadowOffset = VisorChatPainter.shadowOffset(fontSize);
+        float shadowRadius = VisorChatPainter.shadowRadius(fontSize);
         float shadowAlpha = VisorChatPainter.shadowAlpha(settings);
         try {
             for (FrameLine line : lines) {
@@ -181,7 +178,7 @@ final class VisorChatMessagePainter {
                             if (!Objects.equals(next.font(), g.font())) break;
                             runEnd++;
                         }
-                        renderCommandPrefixRun(glyphs, gi, runEnd, baseY, lineHeight, scale, alpha, shadowOffset, shadowAlpha, line.message().text());
+                        renderCommandPrefixRun(glyphs, gi, runEnd, baseY, lineHeight, scale, alpha, shadowRadius, shadowAlpha, line.message().text());
                         gi = runEnd - 1;
                         continue;
                     }
@@ -210,12 +207,8 @@ final class VisorChatMessagePainter {
                     }
                     float textY = baseY + (lineHeight - currentHeight) * 0.5f;
                     float gx = g.x0();
-                    if (shadowAlpha > 0.001f) {
-                        applyColor(mulAlpha(0xFF000000, alpha * shadowAlpha));
-                        current.render(g.text(), gx + shadowOffset, textY + shadowOffset, TMP_COLOR, false);
-                    }
                     applyColor(mulAlpha(g.color(), alpha));
-                    current.render(g.text(), gx, textY, TMP_COLOR, false);
+                    current.renderOutlined(g.text(), gx, textY, TMP_COLOR, shadowRadius, shadowAlpha);
                 }
             }
         } finally {
@@ -230,7 +223,7 @@ final class VisorChatMessagePainter {
                                                float lineHeight,
                                                float scale,
                                                float alpha,
-                                               float shadowOffset,
+                                               float shadowRadius,
                                                float shadowAlpha,
                                                Component source) {
         if (from < 0 || to <= from || to > glyphs.size()) return;
@@ -256,11 +249,7 @@ final class VisorChatMessagePainter {
         try {
             float textY = baseY + (lineHeight - (float) tr.getHeight(false)) * 0.5f;
             String value = text.toString();
-            if (shadowAlpha > 0.001f) {
-                applyColor(mulAlpha(0xFF000000, alpha * shadowAlpha));
-                tr.render(value, runX + shadowOffset, textY + shadowOffset, TMP_COLOR, false);
-            }
-            tr.renderQuadGradient(value, runX, textY, (idx, cp, x0, y0, x1, y1, out) -> {
+            tr.renderOutlinedQuadGradient(value, runX, textY, (idx, cp, x0, y0, x1, y1, out) -> {
                 float t0 = (float) ((x0 - runX) / runW);
                 float t1 = (float) ((x1 - runX) / runW);
                 int leftTop = mulAlpha(CommandOutput.mixRgb(start, end, t0), alpha);
@@ -271,7 +260,7 @@ final class VisorChatMessagePainter {
                 out[1] = leftBottom;
                 out[2] = rightBottom;
                 out[3] = rightTop;
-            }, false);
+            }, shadowRadius, shadowAlpha);
         } finally {
             tr.end();
         }

@@ -162,13 +162,19 @@ public interface TextRenderer {
         render(text, x + diagonal, y + diagonal, glow, false);
     }
 
+    /**
+     * Renders a black eight-direction outline in the active UI coordinate space.
+     * Opacity is a multiplier of the foreground alpha in [0, 1].
+     * The returned advance excludes the outline radius.
+     * Backends without glyph-effect support use their native shadow.
+     */
     default double renderOutlined(String text, double x, double y, RenderColor color, float radius, float opacity) {
-        return render(text, x, y, color, true);
+        return render(text, x, y, color, radius > 0.0f && opacity > 0.0f);
     }
 
     default double renderOutlinedQuadGradient(String text, double x, double y, Font.GlyphQuadGradient gradient,
                                               float radius, float opacity) {
-        return renderQuadGradient(text, x, y, gradient, true);
+        return renderQuadGradient(text, x, y, gradient, radius > 0.0f && opacity > 0.0f);
     }
 
     default double render(String text, double x, double y, RenderColor color) {

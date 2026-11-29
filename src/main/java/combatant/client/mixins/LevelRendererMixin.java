@@ -390,7 +390,7 @@ public abstract class LevelRendererMixin {
     private static boolean combatant$replaceVanillaClouds() {
         if (IrisRuntime.isModLoaded()) return false;
         ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
-        if (visual == null || !visual.isShaderSkyboxEnabled()) return false;
+        if (visual == null || !(visual.isShaderSkyboxEnabled() || visual.isDreamCloudsRequested())) return false;
         Minecraft client = Minecraft.getInstance();
         if (client == null || client.level == null) return false;
         LevelRenderer renderer = client.levelRenderer;
@@ -439,15 +439,20 @@ public abstract class LevelRendererMixin {
 
     @Unique
     private void combatant$renderDreamClouds(RenderTarget framebuffer) {
-        if (!combatant$replaceVanillaClouds()) return;
+        ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
+        if (visual == null) return;
+        if (!combatant$replaceVanillaClouds() || !visual.areDreamCloudsEnabled()) {
+            visual.dreamCloudRenderer().invalidateHistory();
+            return;
+        }
         LevelRendererAccessor accessor = (LevelRendererAccessor) this;
         var cameraState = accessor.combatant$getWorldRenderState().cameraRenderState;
-        if (cameraState == null || shouldSkipSky(cameraState)) return;
-        ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
-        if (visual != null && visual.areDreamCloudsEnabled()) {
-            visual.dreamCloudRenderer().render(framebuffer, visual,
-                    accessor.combatant$getWorldRenderState().skyRenderState);
+        if (cameraState == null || shouldSkipSky(cameraState)) {
+            visual.dreamCloudRenderer().invalidateHistory();
+            return;
         }
+        visual.dreamCloudRenderer().render(framebuffer, visual,
+                accessor.combatant$getWorldRenderState().skyRenderState);
     }
 
     @Inject(method = "addSkyPass", at = @At("HEAD"), cancellable = true)

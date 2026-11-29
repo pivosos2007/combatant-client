@@ -21,45 +21,45 @@ final class BetterChatTextSupport {
         return BuiltinFontCatalog.INTER_REGULAR.renderer(TextRenderer.get());
     }
 
-    static TextRenderer iosevkaRegular() {
-        return BuiltinFontCatalog.IOSEVKA_REGULAR.renderer(TextRenderer.get());
+    static TextRenderer montserratMedium() {
+        return BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(TextRenderer.get());
     }
 
-    static TextRenderer iosevkaItalic() {
-        return BuiltinFontCatalog.IOSEVKA_ITALIC.renderer(iosevkaRegular());
+    static TextRenderer montserratMediumItalic() {
+        return BuiltinFontCatalog.MONTSERRAT_MEDIUM_ITALIC.renderer(montserratMedium());
     }
 
-    static TextRenderer iosevkaBold() {
-        return BuiltinFontCatalog.IOSEVKA_BOLD.renderer(iosevkaRegular());
+    static TextRenderer montserratBold() {
+        return BuiltinFontCatalog.MONTSERRAT_BOLD.renderer(montserratMedium());
     }
 
-    static TextRenderer iosevkaBoldItalic() {
-        return BuiltinFontCatalog.IOSEVKA_BOLD_ITALIC.renderer(iosevkaBold());
+    static TextRenderer montserratBoldItalic() {
+        return BuiltinFontCatalog.MONTSERRAT_BOLD_ITALIC.renderer(montserratBold());
     }
 
     static TextRenderer renderer(String key) {
-        if (key == null) return iosevkaRegular();
+        if (key == null) return montserratMedium();
         return switch (key) {
-            case "iosevka_bold" -> iosevkaBold();
-            case "iosevka_bold_italic" -> iosevkaBoldItalic();
-            case "iosevka_medium_italic" -> iosevkaItalic();
-            case "vanilla_symbols" -> TextGlyphFallback.vanillaSymbols(iosevkaRegular());
+            case "montserrat_bold" -> montserratBold();
+            case "montserrat_bold_italic" -> montserratBoldItalic();
+            case "montserrat_medium_italic" -> montserratMediumItalic();
+            case "vanilla_symbols" -> TextGlyphFallback.vanillaSymbols(montserratMedium());
             case "vanilla" -> VanillaTextRenderer.INSTANCE;
-            default -> iosevkaRegular();
+            default -> montserratMedium();
         };
     }
 
     static String fontForStyle(Style style) {
         Style safe = style == null ? Style.EMPTY : style;
-        if (safe.isBold() && safe.isItalic()) return "iosevka_bold_italic";
-        if (safe.isBold()) return "iosevka_bold";
-        if (safe.isItalic()) return "iosevka_medium_italic";
-        return "iosevka_medium";
+        if (safe.isBold() && safe.isItalic()) return "montserrat_bold_italic";
+        if (safe.isBold()) return "montserrat_bold";
+        if (safe.isItalic()) return "montserrat_medium_italic";
+        return "montserrat_medium";
     }
 
     static String fontForGlyph(String baseFont, int codePoint) {
         return TextGlyphFallback.fontKeyForGlyph(
-                baseFont, renderer(baseFont), codePoint, "iosevka_medium");
+                baseFont, renderer(baseFont), codePoint, "montserrat_medium");
     }
 
     static String fontForCluster(String baseFont, String cluster) {
@@ -78,7 +78,7 @@ final class BetterChatTextSupport {
                 }
                 offset += Character.charCount(codePoint);
             }
-            if (complete) return baseFont != null ? baseFont : "iosevka_medium";
+            if (complete) return baseFont != null ? baseFont : "montserrat_medium";
         }
         return TextGlyphFallback.VANILLA_KEY;
     }

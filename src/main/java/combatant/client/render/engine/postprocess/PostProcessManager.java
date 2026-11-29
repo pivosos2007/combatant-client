@@ -18,12 +18,16 @@ import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.pipeline.postprocess.CopyPipelines;
 import combatant.client.render.engine.postprocess.graph.PostProcessGraph;
-import combatant.client.render.engine.postprocess.impl.TemporalAntiAliasingPass;
 import combatant.client.render.engine.profiler.RenderCostProfiler;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.runtime.RuntimeGate;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
@@ -34,8 +38,46 @@ public enum PostProcessManager {
     private static final PostProcessGraph GRAPH = new PostProcessGraph();
     private static GpuSampler sampler;
 
-    static {
-        register(TemporalAntiAliasingPass.INSTANCE);
+    private static volatile Map<Class<? extends PostProcessPass>, PostProcessPass> standalonePasses;
+
+    public static synchronized void initialize() {
+        if (standalonePasses != null) return;
+        var discovered = PostProcessAutoLoader.load();
+        discovered.values().forEach(PostProcessManager::register);
+        standalonePasses = Map.copyOf(discovered);
+    }
+
+    public static <T extends PostProcessPass> T get(Class<T> type) {
+        var passes = standalonePasses;
+        if (passes == null) {
+            initialize();
+            passes = standalonePasses;
+        }
+        PostProcessPass pass = passes.get(type);
+        if (pass == null) throw new IllegalArgumentException("Unregistered post-process pass: " + type.getName());
+        return type.cast(pass);
+    }
+
+    public static void registerOwner(Object owner) {
+        List<PostProcessPass> owned = new ArrayList<>();
+        if (owner instanceof PostProcessPass pass) owned.add(pass);
+        for (Class<?> type = owner.getClass(); type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (!field.isAnnotationPresent(PostProcessRegister.class)) continue;
+                if (Modifier.isStatic(field.getModifiers()) || !PostProcessPass.class.isAssignableFrom(field.getType())) {
+                    throw new IllegalStateException("Invalid owned post-process field: " + field);
+                }
+                try {
+                    field.setAccessible(true);
+                    PostProcessPass pass = (PostProcessPass) field.get(owner);
+                    if (pass == null) throw new IllegalStateException("Null owned post-process field: " + field);
+                    owned.add(pass);
+                } catch (IllegalAccessException error) {
+                    throw new IllegalStateException("Cannot access owned post-process field: " + field, error);
+                }
+            }
+        }
+        owned.forEach(PostProcessManager::register);
     }
 
     public static void register(PostProcessPass pass) {

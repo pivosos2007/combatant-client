@@ -1,15 +1,15 @@
 #version 330 core
 #extension GL_ARB_separate_shader_objects : require
 
-#include <combatant:shaders/ui/includes/ui_aa.glsl>
-#include <combatant:shaders/ui/includes/ui_geometry.glsl>
-
 /*
  * This file is part of the Combatant Client distribution.
  * Copyright (c) 2026 pivosos2007.
  *
  * Licensed under the GNU General Public License v3.0.
  */
+
+#include <combatant:shaders/ui/includes/ui_aa.glsl>
+#include <combatant:shaders/ui/includes/ui_geometry.glsl>
 
 layout(location = 1) in vec4 v_Local;
 

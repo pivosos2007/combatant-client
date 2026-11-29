@@ -63,8 +63,8 @@ final class VisorChatPainter {
         return 1f - remaining * remaining;
     }
 
-    static float shadowOffset(float size) {
-        return Math.max(1.15f, size * 0.075f);
+    static float shadowRadius(float size) {
+        return Math.max(0.65f, size * 0.055f);
     }
 
     void drawText(TextRenderer tr, String text, float x, float y, float size, int argb, boolean shadow) {
@@ -74,7 +74,7 @@ final class VisorChatPainter {
         if (((argb >>> 24) & 0xFF) <= 0) return;
         float scale = BetterChatTextSupport.scale(size);
         float shadowOpacity = shadow ? shadowAlpha(settings) : 0f;
-        float offset = shadowOffset(size);
+        float radius = shadowRadius(size);
         float svgSize = BetterChatTextSupport.svgGlyphSize(tr, size, shadow);
         float svgY = y + (BetterChatTextSupport.height(tr, size) - svgSize) * 0.5f;
         applyColor(argb);
@@ -104,12 +104,9 @@ final class VisorChatPainter {
                     current = next;
                     current.begin(scale, false, false, TextBackendPreference.MSDF);
                 }
-                if (shadowOpacity > 0.001f) {
-                    applyColor(VisorChatSupport.mulAlpha(argb & 0xFF000000, shadowOpacity));
-                    current.render(glyph, cursorX + offset, y + offset, color, false);
-                    applyColor(argb);
-                }
-                cursorX = (float) current.render(glyph, cursorX, y, color, false);
+                cursorX = (float) (shadowOpacity > 0.001f
+                        ? current.renderOutlined(glyph, cursorX, y, color, radius, shadowOpacity)
+                        : current.render(glyph, cursorX, y, color, false));
                 i += Character.charCount(cp);
             }
         } finally {

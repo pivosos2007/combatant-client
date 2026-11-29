@@ -310,11 +310,11 @@ final class VisorChatSuggestionPresenter {
             if (hoverRow || idx == suggestCurrentSelection) {
                 paint.drawHover(rowX, top + 0.6f, rowW, itemH - 1.2f, rowEase);
             }
-            float textH = BetterChatTextSupport.height(BetterChatTextSupport.iosevkaRegular(), baseFont);
+            float textH = BetterChatTextSupport.height(BetterChatTextSupport.montserratMedium(), baseFont);
             float textY = top + (itemH - textH) * 0.5f;
             paint.drawText(
-                    BetterChatTextSupport.iosevkaRegular(),
-                    fitText(BetterChatTextSupport.iosevkaRegular(), snap.texts().get(idx), baseFont, Math.max(1f, rowW - 14f)),
+                    BetterChatTextSupport.montserratMedium(),
+                    fitText(BetterChatTextSupport.montserratMedium(), snap.texts().get(idx), baseFont, Math.max(1f, rowW - 14f)),
                     rowX + 4f + (1f - rowEase) * 5f,
                     textY,
                     baseFont,
@@ -362,7 +362,7 @@ final class VisorChatSuggestionPresenter {
         for (int i = 0; i < count; i++) {
             int idx = start + i;
             if (idx < 0 || idx >= list.size()) break;
-            max = Math.max(max, BetterChatTextSupport.width(BetterChatTextSupport.iosevkaRegular(), list.get(idx), fontSize));
+            max = Math.max(max, BetterChatTextSupport.width(BetterChatTextSupport.montserratMedium(), list.get(idx), fontSize));
         }
         return max;
     }

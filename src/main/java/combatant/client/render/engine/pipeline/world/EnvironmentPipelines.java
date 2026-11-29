@@ -56,6 +56,29 @@ public final class EnvironmentPipelines {
                     .withCull(false).build();
 
     @PipelineRegister
+    public static final RenderPipeline BLACK_HOLE_HDR = blackHolePipeline("black_hole_hdr", true);
+
+    @PipelineRegister
+    public static final RenderPipeline BLACK_HOLE_SDR = blackHolePipeline("black_hole_sdr", false);
+
+    private static RenderPipeline blackHolePipeline(String name, boolean hdr) {
+        ExtendedRenderPipelineBuilder builder = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+                .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/" + name))
+                .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+                .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+                .withFragmentShader(shader("world/environment/reimagined_skybox.frag"))
+                .withColorTarget(0, hdr ? com.mojang.renderpearl.api.GpuFormat.RGBA16_FLOAT
+                        : com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM)
+                .withUniform("SkyboxShader", UniformType.UNIFORM_BUFFER)
+                .withSampler("u_BlackHoleTransfer")
+                .withShaderDefine("COMBATANT_BLACK_HOLE")
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST).withDepthWrite(false)
+                .withCull(false);
+        if (!hdr) builder.withShaderDefine("COMBATANT_BLACK_HOLE_SDR");
+        return builder.build();
+    }
+
+    @PipelineRegister
     public static final RenderPipeline WORLD_REIMAGINED_SKY_PRESENT =
             new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
                     .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/world_reimagined_sky_present"))

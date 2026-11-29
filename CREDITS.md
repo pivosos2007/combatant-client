@@ -41,22 +41,8 @@ The decoder uses **JglTF 2.0.4** by Marco Hutter (`de.javagl`) under the MIT Lic
 
 The dev source set contains Khronos **BoxVertexColors.glb** as a tiny importer smoke fixture. The asset is CC0/public domain and is not part of release resources. The intended full PBR/Photon validation fixture is Khronos **BoomBox** (CC0), loaded externally/dev-only because it is substantially larger.
 
-## Accurate Block Placement: Reborn
-
-The accurate placement state machine in NoDelay is adapted from **Accurate Block
-Placement: Reborn**, commit `f9f1acfbb58add990ca43b778a700a4eacda38ea`, by
-**schwar, KadTheHunter, Flourick and Clayborn**, under the MIT License.
-The port uses Combatant's event bus, block interaction pipeline and rotation manager.
-Source comparison, adaptations and validation limits are recorded in `ABP_PARITY.md` and `ABP_VALIDATION.md`.
-
-Upstream: https://github.com/KadTheHunter/AccurateBlockPlacement-Reborn
-
-The original copyright and license are retained verbatim in
-`THIRD_PARTY_LICENSES/AccurateBlockPlacement-Reborn-MIT.txt` and included in the jar.
-
 ## Other acknowledged upstream work
 
-- **Lucide** by Lucide Contributors, including Feather-derived icons by Cole Bemis: SVG icons used throughout the client interface. ISC and MIT notices are retained in `THIRD_PARTY_LICENSES/Lucide-ISC-and-Feather-MIT.txt`.
 - **MediaPlayerInfo** by Redstonecrafter0: modified Java/native port under AGPL-3.0-only in `java/combatant/client/util/media/**`.
 - **In-Game Account Switcher**: Microsoft authentication backend flow under LGPL-3.0-or-later.
 - **InvMove** by PieKing1215: inventory movement behavior/screen classification under LGPL-3.0.
@@ -64,7 +50,7 @@ The original copyright and license are retained verbatim in
 - **Sodium / Iris**: explicitly noted implementation concepts in the terrain vertex path where applicable.
 - **Hold My Items** by sapling: first-person hand/item pose system and resource-pack animation API adapted for Minecraft 26.2. Port source: the supplied HMI 5.1.1 (Minecraft 1.21.11) jar; project page: https://modrinth.com/mod/hold-my-items. Combatant ports its Lua behavior to the existing Javet/JavaScript runtime in `java/combatant/client/features/hmi/**`, `java/combatant/client/mixins/hmi/**`, and `resources/assets/minecraft/holdmyitems/**`. The supplied jar declares/bundles CC0-1.0; that bundled license text is retained verbatim.
 - **Noto / Noto CJK** by the Noto Project Authors and contributors: bundled OFL-1.1 Unicode fallback fonts for multilingual UI text. GPU glyph pages are populated only for characters encountered at runtime.
-- **Iosevka** by Renzhi Li (Belleve Invis): full OFL-1.1 Iosevka 34.8.1 sources used for BetterChat's broad European/Greek/Cyrillic MSDF coverage. CJK remains delegated to the Noto fallback because upstream Iosevka does not include CJK glyphs.
+- **Montserrat** by the Montserrat Project Authors: bundled static TrueType faces under OFL-1.1. Upstream: https://github.com/JulietaUla/Montserrat. Unsupported glyphs use the existing Unicode fallback.
 
 ## Authorship assessment for this snapshot
 

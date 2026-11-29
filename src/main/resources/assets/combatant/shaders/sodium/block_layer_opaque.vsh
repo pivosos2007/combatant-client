@@ -50,6 +50,11 @@ uniform uint u_RegionID;
 uniform sampler2D u_LightTex;
 #endif
 
+layout(std140) uniform CombatantVegetationWind {
+    vec4 u_VegetationWave;
+    vec4 u_VegetationOrigin;
+};
+
 layout(location = 4) in uint a_CombatantSurfaceFlags;
 #ifdef COMBATANT_DEFERRED_GBUFFER
 layout(location = 5) in uint a_CombatantMaterialData;
@@ -86,6 +91,35 @@ vec3 _get_draw_translation(uint pos) {
     return _get_relative_chunk_coord(pos) * vec3(16.0);
 }
 
+// Wind uses surface flags without vertex color/alpha tagging.
+vec3 vegetationWave(vec3 p, float wind) {
+    float magnitude = sin(wind * 0.0027 + p.x + p.y) * u_VegetationWave.w + 0.04;
+    float d0 = sin(wind * 0.0127);
+    float d1 = sin(wind * 0.0089);
+    float d2 = sin(wind * 0.0114);
+    return magnitude * vec3(
+        sin(wind * 0.0224 + d1 + d2 + p.x - p.z + p.y),
+        sin(wind * 0.0015 + d2 + d0 + p.x),
+        sin(wind * 0.0063 + d0 + d1 - p.x + p.z + p.y));
+}
+
+vec3 vegetationDisplacement(vec3 position) {
+    uint kind = (a_CombatantSurfaceFlags >> 1u) & 3u;
+    float weight = float((a_CombatantSurfaceFlags >> 3u) & 255u) / 255.0;
+    if (kind == 0u || weight <= 0.0 || max(u_VegetationWave.y, u_VegetationWave.z) <= 0.0) return vec3(0.0);
+    vec3 p = mod(position + u_VegetationOrigin.xyz, 50.2654824574);
+    float wind = u_VegetationWave.x * 170.0;
+    if (kind == 1u) {
+        float sky = clamp((_vert_tex_light_coord.y * 256.0 - 8.0) / 240.0, 0.0, 1.0);
+        float gate = clamp(sky - 0.87, 0.0, 0.1);
+        vec3 wave = vegetationWave(p * vec3(1.0, 0.5, 1.0), wind);
+        return vec3(wave.x * 3.0, 0.0, wave.z * 8.0 + wave.y * 4.0)
+                * gate * u_VegetationWave.y * weight;
+    }
+    vec3 wave = vegetationWave(p * vec3(0.75, 0.375, 0.75), wind) * vec3(4.0, 3.0, 8.0);
+    return wave * 0.1 * u_VegetationWave.z * weight * (kind == 3u ? 0.75 : 1.0);
+}
+
 void main() {
     _vert_init();
 
@@ -94,6 +128,7 @@ void main() {
 
     vec3 translation = u_RegionOffset + _get_draw_translation(_draw_id);
     vec3 position = _vert_position + translation;
+    position += vegetationDisplacement(position);
     vec4 viewPosition = u_ModelViewMatrix * vec4(position, 1.0);
 
 #ifdef USE_FOG

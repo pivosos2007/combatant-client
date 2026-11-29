@@ -253,7 +253,7 @@ public final class Radar extends DraggableHudElement {
         }
 
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
-        TextRenderer renderer = BuiltinFontCatalog.IOSEVKA_REGULAR.renderer(fallback);
+        TextRenderer renderer = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(fallback);
 
         float scale = HudScale.scale(screenW, screenH)
                 * TextSizing.scaleForSize(hud.getFontSize())

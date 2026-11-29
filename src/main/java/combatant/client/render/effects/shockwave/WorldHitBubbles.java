@@ -15,6 +15,7 @@ import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
@@ -24,8 +25,8 @@ import org.joml.Vector4f;
 
 import java.util.List;
 
+@PostProcessRegister
 public final class WorldHitBubbles implements PostProcessPass {
-    public static final WorldHitBubbles INSTANCE = new WorldHitBubbles();
     public static final int MAX_BUBBLES = 16;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("HitBubbles");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
@@ -39,17 +40,18 @@ public final class WorldHitBubbles implements PostProcessPass {
     private Batch pending;
     private long frame = Long.MIN_VALUE;
 
-    private WorldHitBubbles() {}
-
     public static void submit(List<Ripple> ripples, float size, float strength, float warp, float saturation,
                               float tint, int[] colors, long time) {
-        if (ripples.isEmpty()) { clear(); return; }
-        INSTANCE.pending = new Batch(List.copyOf(ripples.subList(0, Math.min(MAX_BUBBLES, ripples.size()))),
+        WorldHitBubbles pass = PostProcessManager.get(WorldHitBubbles.class);
+        if (ripples.isEmpty()) { pass.clearPending(); return; }
+        pass.pending = new Batch(List.copyOf(ripples.subList(0, Math.min(MAX_BUBBLES, ripples.size()))),
                 size, strength, warp, saturation, tint, colors == null ? null : colors.clone(), time);
-        INSTANCE.frame = frameId();
+        pass.frame = frameId();
     }
 
-    public static void clear() { INSTANCE.pending = null; INSTANCE.frame = Long.MIN_VALUE; }
+    public static void clear() { PostProcessManager.get(WorldHitBubbles.class).clearPending(); }
+
+    private void clearPending() { pending = null; frame = Long.MIN_VALUE; }
     private static long frameId() {
         var context = CombatantRenderSystem.currentContext();
         return context != null ? context.frameId() : CombatantRenderSystem.resources().frameId();
@@ -60,7 +62,7 @@ public final class WorldHitBubbles implements PostProcessPass {
     @Override public boolean render(PostProcessExecutionContext execution) {
         if (!isActive()) return false;
         Batch batch = pending;
-        clear();
+        clearPending();
         if (execution == null || execution.context() == null || execution.source() == null
                 || execution.destination() == null || RenderState.cameraPos == null) return false;
         int width = execution.context().width(), height = execution.context().height();

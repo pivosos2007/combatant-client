@@ -18,6 +18,7 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.script.CompactHudStatModel;
 import combatant.client.features.gui.hud.script.ScriptableHudStatWidget;
 import combatant.client.features.gui.hud.script.ScriptedCompactHudStatRenderer;
+import combatant.client.features.gui.hud.script.SimpleHudStatRenderer;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
@@ -26,6 +27,7 @@ import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.util.player.PlayerSpeedUtil;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
@@ -63,7 +65,12 @@ public final class SpeedBps extends DraggableHudElement implements ScriptableHud
     private static final long SAMPLE_INTERVAL_MS = 75L;
     private static final int SAMPLE_COUNT = 20;
 
-    private final ModeValue surfaceMaterial = mode("speedbps_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
+    private final ModeValue style = mode("speed_bps_style", "style", SimpleHudStatRenderer.COMPACT,
+            new String[]{SimpleHudStatRenderer.COMPACT, SimpleHudStatRenderer.SIMPLE});
+    {
+        visibleWhen(environmentalEffects, () -> !isSimple());
+    }
+    private final ModeValue surfaceMaterial = visibleWhen(mode("speedbps_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final BooleanValue useBps = bool("speed_bps_bps", true);
@@ -74,40 +81,47 @@ public final class SpeedBps extends DraggableHudElement implements ScriptableHud
             mode("speed_bps_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
                     new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
                             HudRenderUtil.PANEL_STYLE_GRADIENT}),
-            this::isThemeMode
-    );
+            () -> !isSimple() && isThemeMode());
     private final NumberValue<Integer> themeGradientStrength = visibleWhen(
-            num("speed_bps_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
-    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("speed_bps_icon_color", "#FFFFFF"), this::isCustomMode);
+            num("speed_bps_theme_gradient_strength", 72, 0, 100),
+            () -> !isSimple() && isGradientPanelStyle());
+    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("speed_bps_icon_color", "#FFFFFF"),
+            () -> !isSimple() && isCustomMode());
     private final RGBColorValue valueColor = visibleWhen(colorNoAlpha("speed_bps_value_color", "#FFFFFF"), this::isCustomMode);
     private final RGBColorValue metaColor = visibleWhen(colorNoAlpha("speed_bps_meta_color", "#9B9B9B"), this::isCustomMode);
-    private final ModeValue bgEffect = mode("speed_bps_bg_effect", "bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR});
-    private final RGBAColorValue bg = visibleWhen(color("speed_bps_bg", "#F7343434"), () -> isCustomMode());
-    private final RGBAColorValue bg2 = visibleWhen(color("speed_bps_bg_secondary", "#F7161616"), () -> isCustomMode());
-    private final BooleanValue strokeEnabled = bool("speed_bps_stroke_enabled", false);
+    private final ModeValue bgEffect = visibleWhen(mode("speed_bps_bg_effect", "bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR}), () -> !isSimple());
+    private final RGBAColorValue bg = visibleWhen(color("speed_bps_bg", "#F7343434"),
+            () -> !isSimple() && isCustomMode());
+    private final RGBAColorValue bg2 = visibleWhen(color("speed_bps_bg_secondary", "#F7161616"),
+            () -> !isSimple() && isCustomMode());
+    private final BooleanValue strokeEnabled = visibleWhen(bool("speed_bps_stroke_enabled", false), () -> !isSimple());
     private final RGBColorValue stroke = visibleWhen(colorNoAlpha("speed_bps_stroke", "#5A5A5A"),
-            () -> strokeEnabled.get() && isCustomMode());
-    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("speed_bps_stroke_alpha", 160, 0, 255), strokeEnabled::get);
+            () -> !isSimple() && strokeEnabled.get() && isCustomMode());
+    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("speed_bps_stroke_alpha", 160, 0, 255),
+            () -> !isSimple() && strokeEnabled.get());
     private final BooleanValue strokeGradient = visibleWhen(bool("speed_bps_stroke_gradient", true),
-            () -> strokeEnabled.get() && isThemeMode());
-    private final BooleanValue shadowEnabled = bool("speed_bps_shadow_enabled", true);
+            () -> !isSimple() && strokeEnabled.get() && isThemeMode());
+    private final BooleanValue shadowEnabled = visibleWhen(bool("speed_bps_shadow_enabled", true), () -> !isSimple());
     private final ModeValue shadowMode = visibleWhen(
             mode("speed_bps_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
                     new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}),
-            () -> shadowEnabled.get() && isThemeMode()
-    );
+            () -> !isSimple() && shadowEnabled.get() && isThemeMode());
     private final NumberValue<Integer> themeShadowStrength = visibleWhen(
-            num("speed_bps_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
-    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("speed_bps_shadow_alpha", 48, 0, 255), shadowEnabled::get);
-    private final NumberValue<Integer> bgAlpha = visibleWhen(num("speed_bps_bg_alpha", 135, 0, 255), () -> isThemeMode());
-    private final NumberValue<Integer> blurAlpha = visibleWhen(num("speed_bps_blur_alpha", 255, 0, 255), this::hasEffect);
+            num("speed_bps_theme_shadow_strength", 100, 0, 100),
+            () -> !isSimple() && isThemeShadow());
+    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("speed_bps_shadow_alpha", 48, 0, 255),
+            () -> !isSimple() && shadowEnabled.get());
+    private final NumberValue<Integer> bgAlpha = visibleWhen(num("speed_bps_bg_alpha", 135, 0, 255),
+            () -> !isSimple() && isThemeMode());
+    private final NumberValue<Integer> blurAlpha = visibleWhen(num("speed_bps_blur_alpha", 255, 0, 255),
+            () -> !isSimple() && hasEffect());
     private final EnumValue<HudTextEffects.Effect> labelEffect =
-            enumSetting("speed_bps_label_effect", HudTextEffects.Effect.MIX,
+            visibleWhen(enumSetting("speed_bps_label_effect", HudTextEffects.Effect.MIX,
                     HudTextEffects.Effect.NONE, HudTextEffects.Effect.MIX, HudTextEffects.Effect.FLOW,
-                    HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE);
+                    HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE), () -> !isSimple());
     private final NumberValue<Integer> labelEffectSpeed =
             visibleWhen(num("speed_bps_label_effect_speed", 60, 1, 60),
-                    () -> labelEffect.get() != HudTextEffects.Effect.NONE);
+            () -> !isSimple() && labelEffect.get() != HudTextEffects.Effect.NONE);
     private final CompactHudStatModel scriptModel = new CompactHudStatModel("speed_bps");
     private final float[] samples = new float[SAMPLE_COUNT];
     private final StringBuilder valueBuilder = new StringBuilder(16);
@@ -144,10 +158,19 @@ public final class SpeedBps extends DraggableHudElement implements ScriptableHud
         return AnimationUtility.snap(next, target, 0.25f);
     }
 
+    private boolean isSimple() {
+        return SimpleHudStatRenderer.SIMPLE.equals(style.get());
+    }
+
+    @Override
+    public boolean environmentalEffectsEnabled() {
+        return !isSimple() && super.environmentalEffectsEnabled();
+    }
+
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
         super.collectRenderPrewarm(event);
-        HudMaterialChoice.collectPrewarm(event, surfaceMaterial.get());
+        if (!isSimple()) HudMaterialChoice.collectPrewarm(event, surfaceMaterial.get());
     }
 
     @Override
@@ -193,6 +216,16 @@ public final class SpeedBps extends DraggableHudElement implements ScriptableHud
         float valueSpeed = showBps ? displayedSpeed : displayedSpeed * KMH_MULT;
         String value = getSpeedNumber(valueSpeed);
         String unit = showBps ? "b/s" : "km/h";
+        if (isSimple()) {
+            SimpleHudStatRenderer.Size size = SimpleHudStatRenderer.render(textRenderer, x, y,
+                    HudScale.scale(screenW, screenH) * scale.get().floatValue(), isThemeMode(),
+                    showBps ? "BPS" : I18n.get("hud.compact_stat.speed"), showBps ? value : value + " km/h", "",
+                    metaColor.getArgb(), valueColor.getArgb(), valueColor.getArgb());
+            width = size.width();
+            height = size.height();
+            scriptModel.setVisible(false);
+            return;
+        }
         updatePalette();
 
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();

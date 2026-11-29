@@ -1,4 +1,11 @@
 /*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+/*
  * Spatial hand-effect palette shared by raster materials and compute ghosting.
  * 0 = static, 1 = rainbow, 2 = light rainbow, 3 = sky,
  * 4 = fade, 5 = two-color, 6 = analogous, 7 = theme gradient.
@@ -18,13 +25,11 @@ vec4 handPaletteColor(vec2 uv, float time, vec4 startColor, vec4 endColor, vec4 
     float position = dot(uv - 0.5, axis) * 1.41421356;
     float phase = time * settings.y;
 
-    // Theme gradients are taken from the actual theme specification, including its angle.
     if (mode == 7) {
         float u = clamp(0.5 + position + 0.12 * sin(phase * HAND_PALETTE_TAU), 0.0, 1.0);
         return mix(startColor, endColor, smoothstep(0.0, 1.0, u));
     }
 
-    // A full hue wheel should be visible even across a relatively small first-person hand.
     float spatialCycles = max(settings.z, 0.05) * (mode <= 3 ? 2.5 : 1.0);
     float t = fract(0.5 + position * spatialCycles + phase);
     if (mode <= 3) {

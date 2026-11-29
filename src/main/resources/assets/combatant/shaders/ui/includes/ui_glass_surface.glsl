@@ -1,5 +1,3 @@
-#include <combatant:shaders/ui/includes/ui_geometry.glsl>
-
 /*
  * This file is part of the Combatant Client distribution.
  * Copyright (c) 2026 pivosos2007.
@@ -10,6 +8,8 @@
  * refraction direction used by liquidGL 3.0.0 (commit 88f681ab7035fd55b04f63edff1841e32c4199e9),
  * Copyright (c) NaughtyDuk, MIT. See THIRD_PARTY_LICENSES/liquidGL-MIT.txt.
  */
+
+#include <combatant:shaders/ui/includes/ui_geometry.glsl>
 
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 1) in vec4 v_Local;

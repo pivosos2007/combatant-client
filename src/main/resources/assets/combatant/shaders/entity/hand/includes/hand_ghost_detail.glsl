@@ -1,8 +1,10 @@
 /*
- * Density modulation for the temporal hand trail.
- * The history is the smoke's coverage; this field breaks it into drifting,
- * semi-transparent wisps instead of drawing opaque circles over the hand.
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
  */
+
 float handGhostHash(vec2 p) {
     p = fract(p * vec2(123.34, 345.45));
     p += dot(p, p + 34.345);
@@ -20,7 +22,6 @@ float handGhostNoise(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Optional, subdued vortices: they deform the smoke density, not add bright disks.
 float handGhostRingField(vec2 uv, vec2 aspect, float time, vec4 controls) {
     vec2 p = (uv - 0.5) * aspect * max(controls.z, 0.5);
     vec2 cell = floor(p);
@@ -40,8 +41,6 @@ float handGhostDetail(vec2 uv, vec2 aspect, float time, float turbulence,
     float smoke = clamp(controls.x, 0.0, 2.0);
     float body = 1.0;
     if (smoke > 0.001) {
-        // Sheared, moving domains give the noise a directional, filament-like flow.
-        // Low-frequency opacity and finer breakup are mixed with the history flow field.
         vec2 p = (uv - 0.5) * aspect * (max(scale, 0.5) * 1.2);
         p = vec2(p.x + p.y * 0.44, p.y * 0.74);
         float t = time * max(speed, 0.0) * 0.12;
@@ -52,7 +51,6 @@ float handGhostDetail(vec2 uv, vec2 aspect, float time, float turbulence,
         float fine = handGhostNoise(p * 2.7 - drift * 0.72 + warp * 1.15);
         float cloud = large * 0.63 + fine * 0.24 + turbulence * 0.13;
         float veil = smoothstep(0.21, 0.75, cloud);
-        // Never create a hard alpha cutoff; thin parts stay faintly visible.
         body = mix(1.0, 0.09 + 1.17 * veil, min(smoke * 0.86, 1.0));
     }
     if (controls.y > 0.001) {

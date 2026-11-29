@@ -16,6 +16,7 @@ import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
@@ -24,8 +25,8 @@ import org.joml.Quaternionf;
 import org.joml.Vector4f;
 import java.util.List;
 
+@PostProcessRegister
 public final class WorldExplosionWaves implements PostProcessPass {
-    public static final WorldExplosionWaves INSTANCE = new WorldExplosionWaves();
     public static final int MAX_WAVES = 8;
     private List<Shell> shells = List.of();
     private long frame = Long.MIN_VALUE;
@@ -39,17 +40,19 @@ public final class WorldExplosionWaves implements PostProcessPass {
         if (BLOCK.member("u_Shells").count() != MAX_WAVES * 3) throw new IllegalStateException("ExplosionWaves capacity mismatch");
     }
 
-    private WorldExplosionWaves() {}
     public record Shell(Vec3 center, float radius, float thickness, float envelope, float amplitude, float flash) {}
 
     public static void submit(List<Shell> shells, boolean depthTest, float chromatic, int argb) {
-        INSTANCE.shells = List.copyOf(shells.subList(0, Math.min(MAX_WAVES, shells.size())));
-        INSTANCE.frame = frameId();
-        INSTANCE.depthTest = depthTest;
-        INSTANCE.chromatic = chromatic;
-        INSTANCE.argb = argb;
+        WorldExplosionWaves pass = PostProcessManager.get(WorldExplosionWaves.class);
+        pass.shells = List.copyOf(shells.subList(0, Math.min(MAX_WAVES, shells.size())));
+        pass.frame = frameId();
+        pass.depthTest = depthTest;
+        pass.chromatic = chromatic;
+        pass.argb = argb;
     }
-    public static void clear() { INSTANCE.shells = List.of(); INSTANCE.frame = Long.MIN_VALUE; }
+    public static void clear() { PostProcessManager.get(WorldExplosionWaves.class).clearPending(); }
+
+    private void clearPending() { shells = List.of(); frame = Long.MIN_VALUE; }
     private static long frameId() {
         var context = CombatantRenderSystem.currentContext();
         return context != null ? context.frameId() : CombatantRenderSystem.resources().frameId();
@@ -60,7 +63,7 @@ public final class WorldExplosionWaves implements PostProcessPass {
     @Override public boolean render(PostProcessExecutionContext execution) {
         if (!isActive()) return false;
         List<Shell> batch = shells;
-        clear();
+        clearPending();
         if (execution == null || execution.context() == null || execution.source() == null
                 || execution.destination() == null || RenderState.cameraPos == null) return false;
         int width = execution.context().width(), height = execution.context().height();

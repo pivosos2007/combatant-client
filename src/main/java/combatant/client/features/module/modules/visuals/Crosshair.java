@@ -630,7 +630,7 @@ public class Crosshair extends Module {
         String reachText = FastFormat.oneDecimal(snapshot.displayReach());
         String hitsText = Integer.toString(snapshot.longHitsRemaining());
 
-        TextRenderer font = BuiltinFontCatalog.MONSTERRAT.renderer(fallback);
+        TextRenderer font = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(fallback);
         float textScale = VULCAN_REACH_FONT_SIZE / 18.0f;
         float x = centerX + gapPx + lengthPx + 7.0f;
         float y = centerY - VULCAN_REACH_FONT_SIZE * 0.95f;

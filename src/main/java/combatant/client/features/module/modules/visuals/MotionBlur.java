@@ -16,7 +16,6 @@ import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessExecutionPolicy;
-import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.impl.TemporalMotionBlurBackend;
 import combatant.client.render.engine.rhi.CombatantRhi;
@@ -45,10 +44,6 @@ public final class MotionBlur extends Module implements PostProcessPass, PostPro
     private Object previousWorld;
     private boolean historyValid;
     private boolean computeSupported = true;
-
-    public MotionBlur() {
-        PostProcessManager.register(this);
-    }
 
     public static boolean isActiveStatic() {
         MotionBlur module = Modules.get(MotionBlur.class);

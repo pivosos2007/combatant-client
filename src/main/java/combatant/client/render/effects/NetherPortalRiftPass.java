@@ -13,6 +13,7 @@ import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.uniform.impl.HeatUniforms;
 import combatant.client.runtime.RuntimeGate;
@@ -21,6 +22,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.PortalProcessor;
 import net.minecraft.world.level.block.Blocks;
 
+@PostProcessRegister
 public final class NetherPortalRiftPass implements PostProcessPass {
     private static final float FADE_IN_SECONDS = 0.25f;
     private static final float FADE_OUT_SECONDS = 0.35f;

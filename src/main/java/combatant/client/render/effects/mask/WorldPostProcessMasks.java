@@ -24,6 +24,7 @@ import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
@@ -48,9 +49,8 @@ import org.joml.Vector3f;
  * World-space masks for local post effects. Requests are culled before rasterization and can
  * optionally use the current scene depth for occlusion.
  */
+@PostProcessRegister
 public final class WorldPostProcessMasks implements PostProcessPass {
-    public static final WorldPostProcessMasks INSTANCE = new WorldPostProcessMasks();
-
     private static final String MASK_TARGET_NAME = "combatant-world-post-mask";
     private static final String MASK_RESOLVE_NAME = "combatant-world-post-mask-resolve";
     private static final String REFLECTION_TARGET_NAME = "combatant-world-reflection-mask";
@@ -64,9 +64,6 @@ public final class WorldPostProcessMasks implements PostProcessPass {
     private final List<DistortionQuad> pending = new ArrayList<>();
     private final List<DistortionSphere> pendingSpheres = new ArrayList<>();
     private long pendingFrameId = Long.MIN_VALUE;
-
-    private WorldPostProcessMasks() {
-    }
 
     public static void distortionBillboard(Identifier texture,
                                            Vec3 center,
@@ -123,14 +120,14 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                                       float swirl,
                                       float opacity,
                                       boolean depthTest) {
-        INSTANCE.enqueue(texture, p0, p1, p2, p3, strength, swirl, 0.0f, opacity, depthTest);
+        PostProcessManager.get(WorldPostProcessMasks.class).enqueue(texture, p0, p1, p2, p3, strength, swirl, 0.0f, opacity, depthTest);
     }
 
     /** Corners run along the strip: p0/p1 on one side, p3/p2 on the other. */
     public static void glassStrip(Identifier texture, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3,
                                   float strength, float swirl, float reflection, float opacity,
                                   boolean depthTest) {
-        INSTANCE.enqueue(texture, p0, p1, p2, p3, strength, swirl, reflection, opacity, depthTest);
+        PostProcessManager.get(WorldPostProcessMasks.class).enqueue(texture, p0, p1, p2, p3, strength, swirl, reflection, opacity, depthTest);
     }
 
     public static void distortionVolumeSphere(Vec3 center,
@@ -156,7 +153,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                                               float rimWeight,
                                               float warp,
                                               boolean depthTest) {
-        INSTANCE.enqueueSphere(center, radius, phaseRadians, strength, swirl, opacity,
+        PostProcessManager.get(WorldPostProcessMasks.class).enqueueSphere(center, radius, phaseRadians, strength, swirl, opacity,
                 cavityWeight, rimWeight, warp, depthTest);
     }
 

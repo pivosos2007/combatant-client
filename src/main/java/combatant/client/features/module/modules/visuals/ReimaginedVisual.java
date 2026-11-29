@@ -14,6 +14,12 @@ import combatant.client.config.values.*;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
 import combatant.client.render.effects.weather.ProceduralRainRenderer;
+import combatant.client.render.effects.particle.CanopyFireflies;
+import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.WorldChangeEvent;
+import combatant.client.features.theme.Themes;
+import net.fabricmc.loader.api.FabricLoader;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
@@ -25,6 +31,7 @@ import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessExecutionPolicy;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.depthoffield.DepthOfFieldQuality;
 import combatant.client.render.engine.postprocess.impl.DepthOfFieldComputeBackend;
 import combatant.client.render.engine.profiler.TracyGpuProfiler;
@@ -50,7 +57,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     static {
         combatant.client.render.engine.hdr.HdrScene.registerConsumer("reimagined-sky", () -> {
             ReimaginedVisual visual = Modules.get(ReimaginedVisual.class);
-            return visual != null && !IrisRuntime.isModLoaded() && visual.isShaderSkyboxEnabled();
+            return visual != null && !IrisRuntime.isModLoaded() && (visual.isShaderSkyboxEnabled() || visual.areDreamCloudsEnabled());
         });
     }
 
@@ -114,8 +121,8 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
         public int slices() { return slices; }
     }
 
-    private final BooleanValue dreamClouds = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            bool("reimaginedVisualDreamClouds", SETTING_DREAM_CLOUDS, true), this::isShaderSkyboxSettingsVisible));
+    private final BooleanValue dreamClouds = shaderSkyboxNotAppliedWithIris(
+            bool("reimaginedVisualDreamClouds", SETTING_DREAM_CLOUDS, true));
     private final NumberValue<Float> dreamCloudHeight = shaderSkyboxNotAppliedWithIris(visibleWhen(
             num("reimaginedVisualDreamCloudHeight", SETTING_DREAM_CLOUD_HEIGHT, 192.0f, -32.0f, 512.0f), this::areDreamCloudSettingsVisible));
     private final NumberValue<Float> dreamCloudThickness = shaderSkyboxNotAppliedWithIris(visibleWhen(
@@ -133,42 +140,92 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
             bool("reimaginedVisualDreamFarClouds", SETTING_DREAM_FAR_CLOUDS, true), this::areDreamCloudSettingsVisible));
     private final BooleanValue dreamCirrus = shaderSkyboxNotAppliedWithIris(visibleWhen(
             bool("reimaginedVisualDreamCirrus", SETTING_DREAM_CIRRUS, true), this::areDreamCloudSettingsVisible));
+    public enum SkyboxMode implements EnumValue.AliasProvider {
+        DREAMCORE, AURORA, BLACK_HOLE, STARFALL, GRADIENT;
+
+        @Override
+        public java.util.List<String> aliases() {
+            return this == GRADIENT ? java.util.List.of("custom") : java.util.List.of();
+        }
+    }
+    public enum SkyColorMode { THEME, CUSTOM, RAINBOW }
+    public enum FireflyColorMode { THEME, CUSTOM }
+
+    private final EnumValue<SkyboxMode> skyboxMode = shaderSkyboxNotAppliedWithIris(visibleWhen(
+            enumSetting("skybox_mode", "skybox_mode", SkyboxMode.DREAMCORE), this::isShaderSkyboxSettingsVisible));
+    private final EnumValue<SkyColorMode> ambienceSkyColorMode = shaderSkyboxNotAppliedWithIris(visibleWhen(
+            enumSetting("ambience_sky_color_mode", "ambience_sky_color_mode", SkyColorMode.THEME), this::isAlternateSkyVisible));
+    private final BooleanValue ambienceSkySecondColor = shaderSkyboxNotAppliedWithIris(visibleWhen(
+            bool("ambience_sky_second_color", "ambience_sky_second_color", true),
+            () -> isAlternateSkyVisible() && ambienceSkyColorMode.get() != SkyColorMode.RAINBOW));
+    private final RGBColorValue ambienceSkyColor = shaderSkyboxNotAppliedWithIris(visibleWhen(
+            colorNoAlpha("ambience_sky_color", "ambience_sky_color", "#62DCC5"), this::isAlternateCustomColorVisible));
+    private final RGBColorValue ambienceSkyColor2 = shaderSkyboxNotAppliedWithIris(visibleWhen(
+            colorNoAlpha("ambience_sky_color2", "ambience_sky_color2", "#9379EA"),
+            () -> isAlternateCustomColorVisible() && ambienceSkySecondColor.get()));
+    private final NumberValue<Float> ambienceSkyBrightness = shaderSkyboxNotAppliedWithIris(visibleWhen(
+            num("ambience_sky_brightness", "ambience_sky_brightness", 1f, .1f, 2f), this::isAlternateSkyVisible));
+
+    private boolean isDreamcoreSkyVisible() {
+        return isShaderSkyboxSettingsVisible() && skyboxMode.get() == SkyboxMode.DREAMCORE;
+    }
+    private boolean isAlternateSkyVisible() {
+        return isShaderSkyboxSettingsVisible() && skyboxMode.get() != SkyboxMode.DREAMCORE;
+    }
+    private boolean isAlternateCustomColorVisible() {
+        return isAlternateSkyVisible() && ambienceSkyColorMode.get() == SkyColorMode.CUSTOM;
+    }
+    private boolean isDreamPaletteVisible() {
+        return isDreamcoreSkyVisible() || dreamClouds.get();
+    }
+    public SkyboxMode skyboxMode() { return skyboxMode.get(); }
+    public float ambienceSkyBrightness() { return ambienceSkyBrightness.get(); }
+    public int ambienceSkyTintMode() {
+        return ambienceSkyColorMode.get() == SkyColorMode.RAINBOW ? 2 : ambienceSkySecondColor.get() ? 1 : 0;
+    }
+    public int ambienceSkyPrimary() {
+        return ambienceSkyColorMode.get() == SkyColorMode.CUSTOM ? ambienceSkyColor.getArgb() : Themes.hudAccentGradient().start();
+    }
+    public int ambienceSkySecondary() {
+        return ambienceSkyColorMode.get() == SkyColorMode.CUSTOM ? ambienceSkyColor2.getArgb() : Themes.hudAccentGradient().end();
+    }
+
     public enum SkyPaletteMode { THEME, WORLD_TWEAKS, CUSTOM }
 
     private final EnumValue<SkyPaletteMode> dreamSkyPaletteMode = shaderSkyboxNotAppliedWithIris(visibleWhen(
             enumSetting("reimaginedVisualDreamSkyPalette", SETTING_DREAM_SKY_PALETTE,
-                    SkyPaletteMode.WORLD_TWEAKS, SkyPaletteMode.values()), this::isShaderSkyboxSettingsVisible));
+                    SkyPaletteMode.WORLD_TWEAKS, SkyPaletteMode.values()), this::isDreamPaletteVisible));
     private boolean areCustomSkyColorsVisible() {
-        return isShaderSkyboxSettingsVisible() && dreamSkyPaletteMode.get() == SkyPaletteMode.CUSTOM;
+        return isDreamPaletteVisible() && dreamSkyPaletteMode.get() == SkyPaletteMode.CUSTOM;
     }
     private final RGBColorValue dreamDayZenith = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            colorNoAlpha("reimaginedDreamDayZenith", "dream_day_zenith", "#558ECC"), this::areCustomSkyColorsVisible));
+            colorNoAlpha("reimaginedDreamDayZenith", "dream_day_zenith", "#558ECC"), () -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
     private final RGBColorValue dreamDayHorizon = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            colorNoAlpha("reimaginedDreamDayHorizon", "dream_day_horizon", "#B5C9E3"), this::areCustomSkyColorsVisible));
+            colorNoAlpha("reimaginedDreamDayHorizon", "dream_day_horizon", "#B5C9E3"), () -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
     private final RGBColorValue dreamNightZenith = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            colorNoAlpha("reimaginedDreamNightZenith", "dream_night_zenith", "#07122B"), this::areCustomSkyColorsVisible));
+            colorNoAlpha("reimaginedDreamNightZenith", "dream_night_zenith", "#07122B"), () -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
     private final RGBColorValue dreamNightHorizon = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            colorNoAlpha("reimaginedDreamNightHorizon", "dream_night_horizon", "#302E58"), this::areCustomSkyColorsVisible));
+            colorNoAlpha("reimaginedDreamNightHorizon", "dream_night_horizon", "#302E58"), () -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
     private final RGBColorValue dreamSkyGlow = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            colorNoAlpha("reimaginedDreamSkyGlow", "dream_sky_glow", "#F4A9B7"), this::areCustomSkyColorsVisible));
+            colorNoAlpha("reimaginedDreamSkyGlow", "dream_sky_glow", "#F4A9B7"), () -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
     private final RGBColorValue dreamStars = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            colorNoAlpha("reimaginedDreamStars", "dream_stars", "#E4EEFF"), this::areCustomSkyColorsVisible));
+            colorNoAlpha("reimaginedDreamStars", "dream_stars", "#E4EEFF"), () -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
     private final RGBColorValue dreamCloudLight = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            colorNoAlpha("reimaginedDreamCloudLight", "dream_cloud_light", "#F4F7FF"), this::areCustomSkyColorsVisible));
+            colorNoAlpha("reimaginedDreamCloudLight", "dream_cloud_light", "#F4F7FF"), () -> areCustomSkyColorsVisible() && dreamClouds.get()));
     private final RGBColorValue dreamCloudShadow = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            colorNoAlpha("reimaginedDreamCloudShadow", "dream_cloud_shadow", "#8295CC"), this::areCustomSkyColorsVisible));
+            colorNoAlpha("reimaginedDreamCloudShadow", "dream_cloud_shadow", "#8295CC"), () -> areCustomSkyColorsVisible() && dreamClouds.get()));
     private final RGBColorValue dreamAuroraPrimary = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            colorNoAlpha("reimaginedDreamAuroraPrimary", "dream_aurora_primary", "#6BEBD2"), this::areCustomSkyColorsVisible));
+            colorNoAlpha("reimaginedDreamAuroraPrimary", "dream_aurora_primary", "#6BEBD2"), () -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
     private final RGBColorValue dreamAuroraSecondary = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            colorNoAlpha("reimaginedDreamAuroraSecondary", "dream_aurora_secondary", "#9B7CFF"), this::areCustomSkyColorsVisible));
+            colorNoAlpha("reimaginedDreamAuroraSecondary", "dream_aurora_secondary", "#9B7CFF"), () -> areCustomSkyColorsVisible() && isDreamcoreSkyVisible()));
     private final BooleanValue dreamAurora = shaderSkyboxNotAppliedWithIris(visibleWhen(
-            bool("reimaginedDreamAurora", SETTING_DREAM_AURORA, true), this::isShaderSkyboxSettingsVisible));
+            bool("reimaginedDreamAurora", SETTING_DREAM_AURORA, true), this::isDreamcoreSkyVisible));
     private final NumberValue<Float> dreamAuroraIntensity = shaderSkyboxNotAppliedWithIris(visibleWhen(
             num("reimaginedDreamAuroraIntensity", SETTING_DREAM_AURORA_INTENSITY, .55f, 0f, 2f),
-            () -> isShaderSkyboxSettingsVisible() && dreamAurora.get()));
+            () -> isDreamcoreSkyVisible() && dreamAurora.get()));
     private final NumberValue<Float> dreamAuroraSpeed = shaderSkyboxNotAppliedWithIris(visibleWhen(
             num("reimaginedDreamAuroraSpeed", SETTING_DREAM_AURORA_SPEED, 1f, .05f, 3f),
-            () -> isShaderSkyboxSettingsVisible() && dreamAurora.get()));
+            () -> isDreamcoreSkyVisible() && dreamAurora.get()));
 
     public DreamSkyPalette dreamSkyPalette() {
         if (dreamSkyPaletteMode.get() == SkyPaletteMode.THEME) return DreamSkyPalette.fromTheme();
@@ -182,9 +239,65 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     public boolean isDreamWorldTweaksPaletteSelected() {
         return dreamSkyPaletteMode.get() == SkyPaletteMode.WORLD_TWEAKS;
     }
-    public boolean isDreamAuroraEnabled() { return dreamAurora.get(); }
+    public boolean isDreamAuroraEnabled() { return skyboxMode.get() == SkyboxMode.DREAMCORE && dreamAurora.get(); }
     public float dreamAuroraIntensity() { return dreamAuroraIntensity.get(); }
     public float dreamAuroraSpeed() { return dreamAuroraSpeed.get(); }
+
+    private final BooleanValue vegetationWind = windCompatibility(bool("vegetation_wind", "vegetation_wind", true));
+    private final NumberValue<Float> windGrass = windCompatibility(visibleWhen(
+            num("wind_grass", "wind_grass", .60f, 0f, 1f), vegetationWind::get));
+    private final NumberValue<Float> windLeaves = windCompatibility(visibleWhen(
+            num("wind_leaves", "wind_leaves", .45f, 0f, 1f), vegetationWind::get));
+    private final NumberValue<Float> windSpeed = windCompatibility(visibleWhen(
+            num("wind_speed", "wind_speed", .50f, 0f, 1f), vegetationWind::get));
+    private final BooleanValue windGusts = windCompatibility(visibleWhen(
+            bool("wind_gusts", "wind_gusts", true), vegetationWind::get));
+
+    private <V extends ConfigValue<?>> V windCompatibility(V value) {
+        return notAppliedWhen(value, () -> IrisRuntime.isModLoaded() || !FabricLoader.getInstance().isModLoaded("sodium"),
+                () -> I18n.get("setting.reimaginedvisual.vegetation_wind.requires_sodium"));
+    }
+    public boolean isVegetationWindEnabled() { return isEnabled() && vegetationWind.get() && !IrisRuntime.isModLoaded() && FabricLoader.getInstance().isModLoaded("sodium"); }
+    public float windGrassStrength() { return windGrass.get(); }
+    public float windLeavesStrength() { return windLeaves.get(); }
+    public float windSpeed() { return windSpeed.get(); }
+    public boolean hasWindGusts() { return windGusts.get(); }
+
+    private final BooleanValue fireflies = bool("fireflies", "fireflies", true);
+    private final EnumValue<FireflyColorMode> fireflyColorMode = visibleWhen(
+            enumSetting("firefly_color_mode", "firefly_color_mode", FireflyColorMode.THEME), fireflies::get);
+    private final RGBColorValue fireflyColor = visibleWhen(
+            colorNoAlpha("firefly_color", "firefly_color", "#FFD65A"),
+            () -> fireflies.get() && fireflyColorMode.get() == FireflyColorMode.CUSTOM);
+    private final NumberValue<Integer> fireflyCount = visibleWhen(num("firefly_count", "firefly_count", 90, 10, 300), fireflies::get);
+    private final NumberValue<Float> fireflyRadius = visibleWhen(num("firefly_radius", "firefly_radius", 28f, 8f, 48f), fireflies::get);
+    private final NumberValue<Float> fireflySize = visibleWhen(num("firefly_size", "firefly_size", 1f, .3f, 2f), fireflies::get);
+    private final NumberValue<Float> fireflyGlow = visibleWhen(num("firefly_glow", "firefly_glow", 1f, .1f, 2f), fireflies::get);
+    private final NumberValue<Float> fireflySpeed = visibleWhen(num("firefly_speed", "firefly_speed", 1f, .25f, 2f), fireflies::get);
+    private final BooleanValue fireflyNightOnly = visibleWhen(bool("firefly_night_only", "firefly_night_only", true), fireflies::get);
+    private final CanopyFireflies canopyFireflies = new CanopyFireflies();
+
+    @Override
+    public WorldPhase getWorldPhase() { return WorldPhase.END_MAIN; }
+
+    @Override
+    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+        if (!isEnabled() || !fireflies.get() || mc.level == null || mc.player == null) {
+            canopyFireflies.clear();
+            return;
+        }
+        int primary = fireflyColor.getArgb(), secondary = primary;
+        if (fireflyColorMode.get() == FireflyColorMode.THEME) {
+            var accent = Themes.hudAccentGradient();
+            primary = accent.start();
+            secondary = accent.end();
+        }
+        canopyFireflies.render(renderer, mc, fireflyCount.get(), fireflyRadius.get(),
+                fireflySize.get(), fireflyGlow.get(), fireflySpeed.get(), fireflyNightOnly.get(), primary, secondary);
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) { canopyFireflies.clear(); }
 
     private final DreamFroxelCloudRenderer dreamCloudRenderer = new DreamFroxelCloudRenderer();
     private final Minecraft mc = Minecraft.getInstance();
@@ -194,6 +307,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private final NumberValue<Integer> proceduralRainDistance = visibleWhen(
             num("reimaginedVisualRainDistance", SETTING_RAIN_DISTANCE, 96, 32, 120),
             this::isProceduralRainSelected);
+    @PostProcessRegister
     private final ProceduralRainRenderer proceduralRainRenderer = new ProceduralRainRenderer();
     private final NumberValue<Float> dofFarStart =
             depthOfFieldNotAppliedWithIris(visibleWhen(num("reimaginedVisualDofFarStart", SETTING_DOF_FAR_START, 4.0f, 0.0f, 512.0f),
@@ -217,11 +331,6 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private boolean dofFocusResolveSupported = true;
     private boolean dofComputeSupported = true;
 
-    {
-        PostProcessManager.register(this);
-        PostProcessManager.register(proceduralRainRenderer);
-    }
-
     private static Map<String, Boolean> createDefaultEffects() {
         LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
         defaults.put(EFFECT_SHADER_SKY, true);
@@ -238,12 +347,14 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
         return isEnabled() && isEffectSelected(EFFECT_SHADER_SKY);
     }
 
+    public boolean isDreamCloudsRequested() { return isEnabled() && dreamClouds.get(); }
+
     public boolean areDreamCloudsEnabled() {
-        return isShaderSkyboxEnabled() && dreamClouds.get() && dreamCloudCoverage.get() > 0.001f;
+        return isDreamCloudsRequested() && dreamCloudCoverage.get() > 0.001f;
     }
 
     private boolean areDreamCloudSettingsVisible() {
-        return isShaderSkyboxSettingsVisible() && dreamClouds.get();
+        return dreamClouds.get();
     }
 
     public float dreamCloudHeight() { return dreamCloudHeight.get(); }
@@ -494,6 +605,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
 
     @Override
     public void onDisable() {
+        canopyFireflies.clear();
         proceduralRainRenderer.reset();
         dreamCloudRenderer.close();
         closeDofFocusTarget();
@@ -543,7 +655,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     }
 
     private boolean isShaderSkyboxBlockedByIris() {
-        return isEffectSelected(EFFECT_SHADER_SKY) && IrisRuntime.isModLoaded();
+        return IrisRuntime.isModLoaded();
     }
 
     private String shaderSkyboxIrisReason() {

@@ -1,5 +1,12 @@
 #version 430 core
 
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
 /* One invocation owns one 16x16 tile and builds a bounded deterministic light list. */
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 

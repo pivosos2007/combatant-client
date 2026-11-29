@@ -23,7 +23,7 @@ final class BetterChatInputLayout {
             int codePoint = safe.codePointAt(offset);
             int length = Character.charCount(codePoint);
             String glyph = new String(Character.toChars(codePoint));
-            float advance = BetterChatTextSupport.width(BetterChatTextSupport.iosevkaRegular(), glyph, fontSize);
+            float advance = BetterChatTextSupport.width(BetterChatTextSupport.montserratMedium(), glyph, fontSize);
             if (width + advance > maxWidth && width > 0f) {
                 lines.add(new InputLine(start, offset, width));
                 start = offset;
@@ -40,7 +40,7 @@ final class BetterChatInputLayout {
         if (lines == null || lines.isEmpty()) return 0f;
         int lineIndex = visualLineForCursor(lines, cursorIndex);
         InputLine line = lines.get(Mth.clamp(lineIndex, 0, lines.size() - 1));
-        return BetterChatTextSupport.width(BetterChatTextSupport.iosevkaRegular(),
+        return BetterChatTextSupport.width(BetterChatTextSupport.montserratMedium(),
                 safeSubstring(text, line.start(), cursorIndex), fontSize);
     }
 

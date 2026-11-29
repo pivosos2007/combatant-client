@@ -464,7 +464,7 @@ public final class Scoreboard extends DraggableHudElement {
         } else {
             type = FontInfo.Type.Regular;
         }
-        TextRenderer renderer = BuiltinFontCatalog.iosevka(type).renderer(fallback);
+        TextRenderer renderer = BuiltinFontCatalog.montserrat(type).renderer(fallback);
         return renderer != null ? renderer : fallback;
     }
 
@@ -786,8 +786,8 @@ public final class Scoreboard extends DraggableHudElement {
         float titleScale = CUSTOM_TITLE_SCALE * baseScale;
         float textScale = CUSTOM_TEXT_SCALE * baseScale;
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
-        TextRenderer titleRenderer = BuiltinFontCatalog.IOSEVKA_BOLD_ITALIC.renderer(fallback);
-        TextRenderer bodyRenderer = BuiltinFontCatalog.IOSEVKA_REGULAR.renderer(titleRenderer);
+        TextRenderer titleRenderer = BuiltinFontCatalog.MONTSERRAT_BOLD_ITALIC.renderer(fallback);
+        TextRenderer bodyRenderer = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(titleRenderer);
         if (titleRenderer == null) titleRenderer = fallback;
         if (bodyRenderer == null) bodyRenderer = titleRenderer;
 

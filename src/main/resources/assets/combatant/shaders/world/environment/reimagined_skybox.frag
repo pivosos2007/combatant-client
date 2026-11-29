@@ -3,13 +3,10 @@
 /*
  * This file is part of the Combatant Client distribution.
  * Copyright (c) 2026 pivosos2007.
- * Licensed under the GNU General Public License v3.0.
  *
- * Dreamcore direct sky: stable per-launch procedural catalogue, thin distant
- * cloud representations, high cirrus and an actual 3D froxel near field.
- * The sky layers are cheap distant impostors; they never substitute the near
- * volumetric renderer and are hidden by vanilla opaque world geometry.
+ * Licensed under the GNU General Public License v3.0.
  */
+#ifndef COMBATANT_BLACK_HOLE
 layout(std140) uniform Fog {
     vec4 FogColor;
     float FogEnvironmentalStart;
@@ -19,6 +16,7 @@ layout(std140) uniform Fog {
     float FogSkyEnd;
     float FogCloudsEnd;
 };
+#endif
 layout(std140) uniform SkyboxShader {
     mat4 u_InverseProjection;
     mat4 u_InverseView;
@@ -40,8 +38,13 @@ layout(std140) uniform SkyboxShader {
     vec4 u_CloudShadow;
     vec4 u_AuroraPrimary;
     vec4 u_AuroraSecondary;
+    vec4 u_AmbiencePrimary; // linear RGB, tint mode
+    vec4 u_AmbienceSecondary;
 };
 layout(location = 0) out vec4 color;
+#ifdef COMBATANT_BLACK_HOLE
+uniform sampler2D u_BlackHoleTransfer;
+#endif
 
 const float PI = 3.141592653589793;
 const float TAU = 6.283185307179586;
@@ -61,8 +64,7 @@ vec3 orbitDirection(float angle) {
     return vec3(-sin(angle), cos(angle), 0.0);
 }
 
-// The catalogue itself is randomized each client launch, not regenerated each
-// frame. Periodic longitude indexing removes the 0/360-degree seam.
+// Catalogue seed is constant for the client session.
 vec3 stars(vec3 ray, float night, float time) {
     vec2 spherical = vec2(atan(ray.z, ray.x) / TAU + .5,
                           asin(clamp(ray.y, -.99999, .99999)) / PI + .5);
@@ -83,8 +85,6 @@ vec3 stars(vec3 ray, float night, float time) {
     return u_Stars.rgb * mix(.75, 1.25, hash12(seededId + 35.3)) * brightness;
 }
 
-// All actual cloud media remain in depth-aware compute passes. The aurora
-// uses a thin directional curtain model: no fixed 2D cloud texture or sky stain.
 vec3 aurora(vec3 direction, float time) {
     float speed = max(.05, u_CloudOptions.w);
     float heading = hash12(u_Layout.xy * .027) * TAU;
@@ -117,9 +117,52 @@ vec3 aurora(vec3 direction, float time) {
     return light;
 }
 
+vec3 ambienceTint(float axis, float t, float time) {
+    if (u_AmbiencePrimary.w > 1.5) {
+        float hue = fract(axis / TAU + time * 0.02 + t * 0.15);
+        vec3 rgb = clamp(abs(mod(hue * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+        return combatantSrgbToLinear(mix(vec3(1.0), rgb, 0.85));
+    }
+    if (u_AmbiencePrimary.w > 0.5) {
+        float k = clamp(0.5 + 0.5 * sin(axis * 2.0 + time * 0.15) + (t - 0.5) * 0.7, 0.0, 1.0);
+        return mix(u_AmbiencePrimary.rgb, u_AmbienceSecondary.rgb, k);
+    }
+    return u_AmbiencePrimary.rgb;
+}
+#ifdef COMBATANT_BLACK_HOLE
+#include <combatant:ambience/black_hole.glsl>
+#else
+#include <combatant:ambience/aurora.glsl>
+#include <combatant:ambience/starfall.glsl>
+#include <combatant:ambience/gradient.glsl>
+#endif
+
 void main() {
+#ifdef COMBATANT_BLACK_HOLE
+    vec2 uv = gl_FragCoord.xy / max(u_View.xy, vec2(1.0));
+    vec3 ray = worldRay(uv);
+    vec3 linear = ambHole_render(ray, u_Celestial.w, u_View.w);
+#ifdef COMBATANT_BLACK_HOLE_SDR
+    vec3 encoded = combatantOutputTransform(linear);
+    vec2 p = floor(gl_FragCoord.xy);
+    float n0 = fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    float n1 = fract(sin(dot(p + vec2(31.7, 97.1), vec2(269.5, 183.3))) * 47291.274);
+    color = vec4(clamp(encoded + (n0 - n1) / 255., 0., 1.), 1.);
+#else
+    color = vec4(max(linear, vec3(0.0)), 1.0);
+#endif
+#else
     vec2 uv = gl_FragCoord.xy / max(u_View.xy, vec2(1.));
     vec3 ray = worldRay(uv);
+    int skyMode = int(u_View.z + 0.5);
+    if (skyMode != 0) {
+        vec3 alternate = vec3(0.0);
+        if (skyMode == 1) alternate = ambAurora_render(ray, uv, u_Celestial.w, u_View.w);
+        else if (skyMode == 3) alternate = ambStar_render(ray, uv, u_Celestial.w, u_View.w);
+        else alternate = ambienceGradientSky(ray, uv, u_Celestial.w, u_View.w);
+        color = vec4(max(alternate, vec3(0.0)), 1.0);
+        return;
+    }
     float night = clamp(u_Sky.w, 0., 1.);
     float zenith = smoothstep(.19, .94, clamp(ray.y * .5 + .5, 0., 1.));
     float horizon = 1. - smoothstep(.015, .35, abs(ray.y));
@@ -156,11 +199,11 @@ void main() {
     sky = mix(sky, mix(vanillaSky, vanillaFog, .30),
               horizon * clamp(u_Weather.z, 0., 1.) * (1. - storm));
 
-    // Always apply storm attenuation AFTER fog and celestial glow. In particular,
-    // rain at midnight cannot reinstate bright vanilla day-sky colors.
+    // Storm attenuation must follow fog and celestial glow.
     vec3 stormDay = mix(u_DayHorizon.rgb, vec3(.045, .067, .092), .78);
     vec3 stormNight = mix(u_NightZenith.rgb, vec3(.003, .006, .012), .58);
     vec3 stormSky = mix(stormDay, stormNight, night);
     sky = mix(sky, stormSky, storm * (.62 + .33 * thunder));
     color = vec4(max(sky, vec3(0.)), 1.);
+#endif
 }

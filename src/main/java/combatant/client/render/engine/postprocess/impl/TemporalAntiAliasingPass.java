@@ -12,7 +12,9 @@ import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessExecutionPolicy;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
 import combatant.client.render.iris.IrisRuntime;
@@ -27,9 +29,8 @@ import org.joml.Matrix4fc;
  *  through the stable projection: the raster jitter is not cancelled before
  *  history lookup, so a static output pixel accumulates different sub-pixel samples over time.
  */
+@PostProcessRegister
 public final class TemporalAntiAliasingPass implements PostProcessPass, PostProcessBackendResourceOwner {
-    public static final TemporalAntiAliasingPass INSTANCE = new TemporalAntiAliasingPass();
-
     private final TemporalAntiAliasingBackend backend = new TemporalAntiAliasingBackend();
     private Matrix4f previousView;
     private Matrix4f previousProjection;
@@ -39,13 +40,11 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
     private boolean computeSupported = true;
     private boolean wasSelected;
 
-    private TemporalAntiAliasingPass() { }
-
     public static boolean shouldJitter() {
         // Shaderpack raster jitter is injected by the selected data-driven adapter.
         if (!MainConfig.get().isTaaRuntimeActive() || IrisRuntime.isShaderpackRendererActive()) return false;
         try {
-            return INSTANCE.computeSupported && PostProcessExecutionPolicy.useCompute(CombatantRenderSystem.rhi());
+            return PostProcessManager.get(TemporalAntiAliasingPass.class).computeSupported && PostProcessExecutionPolicy.useCompute(CombatantRenderSystem.rhi());
         } catch (Throwable ignored) {
             return false;
         }

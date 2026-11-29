@@ -52,7 +52,7 @@ export class SpectrumCardView {
           ui.text({key:`${key}:card:${id}:format`,text:format,
             color:disabled?p.disabled:formatTint,interactive:false,verticalAlign:'center',
             class:ui.abs(cw-formatW-9,15,formatW-10,22,
-              'font-Iosevka-Regular font-size-13 text-align-center')})
+              'font-MontserratMedium-Regular font-size-13 text-align-center')})
         ]:[]),
         ...(props.marqueeOnHover?[ui.text({key:`${key}:card:${id}:name`,
           text:ui.str(item.label,id),color:fg,interactive:false,stateSource:'parent',

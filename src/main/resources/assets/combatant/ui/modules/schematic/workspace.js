@@ -45,7 +45,7 @@ function formatMark(key,format,x,y,p){
   return {width:w,node:ui.stack({key,interactive:false,class:ui.abs(x,y,w,27),children:[
     bg(`${key}:surface`,0,0,w,27,S.withOpacity(tone,.12),S.withOpacity(tone,.42),4),
     ui.text({key:`${key}:label`,text:label,color:tone,interactive:false,verticalAlign:'center',
-      class:ui.abs(5,1,w-10,24,'font-Iosevka-Regular font-size-13 text-align-center')})
+      class:ui.abs(5,1,w-10,24,'font-MontserratMedium-Regular font-size-13 text-align-center')})
   ]})};
 }
 const rule=(key,x,y,w,p)=>bg(key,x,y,Math.max(1,w),1,p.border);

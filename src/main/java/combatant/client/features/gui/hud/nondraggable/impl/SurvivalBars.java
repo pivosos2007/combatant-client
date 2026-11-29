@@ -372,7 +372,7 @@ public final class SurvivalBars extends AbstractHudElement {
     }
 
     private float rightText(String value, float right, float y, float height, float scale, int color) {
-        TextRenderer tr = BuiltinFontCatalog.IOSEVKA_REGULAR.renderer();
+        TextRenderer tr = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer();
         tr.begin(textScale.get() * scale, false, false);
         try {
             float w = (float) tr.getWidth(value, true);

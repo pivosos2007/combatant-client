@@ -339,6 +339,35 @@ public final class ScreenEffectPipelines {
             .build();
 
     @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_HUD_DRAG_WAVE = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_hud_drag_wave"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/hud_drag_wave.frag"))
+            .withSampler("u_Texture")
+            .withUniform("HudDragWave", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
+    public static final RenderPipeline POSTPROCESS_HUD_DRAG_WAVE_HDR = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_hud_drag_wave_hdr"))
+            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
+            .withFragmentShader(shader("postprocess/distortion/hud_drag_wave.frag"))
+            .withSampler("u_Texture")
+            .withUniform("HudDragWave", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withoutBlend()
+            .withColorTarget(0, GpuFormat.RGBA16_FLOAT)
+            .withCull(false)
+            .build();
+
+    @PipelineRegister
     public static final RenderPipeline POSTPROCESS_SCAN_WAVE = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/postprocess_scan_wave"))
             .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)

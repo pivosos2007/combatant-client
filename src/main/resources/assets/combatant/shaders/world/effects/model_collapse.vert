@@ -1,6 +1,11 @@
 #version 330 core
 #extension GL_ARB_separate_shader_objects : require
-/* Combatant Client, Copyright (c) 2026 pivosos2007. GPLv3. */
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
 #include <minecraft:fog.glsl>
 layout(location = 0) in vec3 Position;
 layout(location = 1) in vec2 UV0;

@@ -1154,8 +1154,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
                 .font("Inter", FontInfo.Type.Regular)
                 .font("Inter", FontInfo.Type.Bold)
                 .font("OnestMedium", FontInfo.Type.Regular)
-                .font("Iosevka", FontInfo.Type.Regular)
-                .font("Iosevka", FontInfo.Type.Bold);
+                .font("MontserratMedium", FontInfo.Type.Regular)
+                .font("Montserrat", FontInfo.Type.Bold);
     }
 
     public void onTick() {

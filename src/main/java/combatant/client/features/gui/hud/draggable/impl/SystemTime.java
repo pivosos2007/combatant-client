@@ -18,6 +18,7 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.script.CompactHudStatModel;
 import combatant.client.features.gui.hud.script.ScriptableHudStatWidget;
 import combatant.client.features.gui.hud.script.ScriptedCompactHudStatRenderer;
+import combatant.client.features.gui.hud.script.SimpleHudStatRenderer;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
@@ -73,7 +74,12 @@ public final class SystemTime extends DraggableHudElement implements ScriptableH
             iconString(0xEA13)
     };
 
-    private final ModeValue surfaceMaterial = mode("systemtime_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
+    private final ModeValue style = mode("system_time_style", "style", SimpleHudStatRenderer.COMPACT,
+            new String[]{SimpleHudStatRenderer.COMPACT, SimpleHudStatRenderer.SIMPLE});
+    {
+        visibleWhen(environmentalEffects, () -> !isSimple());
+    }
+    private final ModeValue surfaceMaterial = visibleWhen(mode("systemtime_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final BooleanValue showSeconds = bool("system_time_seconds", false);
@@ -83,39 +89,46 @@ public final class SystemTime extends DraggableHudElement implements ScriptableH
             mode("system_time_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
                     new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
                             HudRenderUtil.PANEL_STYLE_GRADIENT}),
-            this::isThemeMode
-    );
+            () -> !isSimple() && isThemeMode());
     private final NumberValue<Integer> themeGradientStrength = visibleWhen(
-            num("system_time_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
-    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("system_time_icon_color", "#FFFFFF"), this::isCustomMode);
+            num("system_time_theme_gradient_strength", 72, 0, 100),
+            () -> !isSimple() && isGradientPanelStyle());
+    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("system_time_icon_color", "#FFFFFF"),
+            () -> !isSimple() && isCustomMode());
     private final RGBColorValue valueColor = visibleWhen(colorNoAlpha("system_time_value_color", "#FFFFFF"), this::isCustomMode);
-    private final ModeValue bgEffect = mode("system_time_bg_effect", "bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR});
-    private final RGBAColorValue bg = visibleWhen(color("system_time_bg", "#EB111318"), () -> isCustomMode());
-    private final RGBAColorValue bg2 = visibleWhen(color("system_time_bg_secondary", "#F7161616"), () -> isCustomMode());
-    private final BooleanValue strokeEnabled = bool("system_time_stroke_enabled", false);
+    private final ModeValue bgEffect = visibleWhen(mode("system_time_bg_effect", "bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR}), () -> !isSimple());
+    private final RGBAColorValue bg = visibleWhen(color("system_time_bg", "#EB111318"),
+            () -> !isSimple() && isCustomMode());
+    private final RGBAColorValue bg2 = visibleWhen(color("system_time_bg_secondary", "#F7161616"),
+            () -> !isSimple() && isCustomMode());
+    private final BooleanValue strokeEnabled = visibleWhen(bool("system_time_stroke_enabled", false), () -> !isSimple());
     private final RGBColorValue stroke = visibleWhen(colorNoAlpha("system_time_stroke", "#5A5A5A"),
-            () -> strokeEnabled.get() && isCustomMode());
-    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("system_time_stroke_alpha", 160, 0, 255), strokeEnabled::get);
+            () -> !isSimple() && strokeEnabled.get() && isCustomMode());
+    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("system_time_stroke_alpha", 160, 0, 255),
+            () -> !isSimple() && strokeEnabled.get());
     private final BooleanValue strokeGradient = visibleWhen(bool("system_time_stroke_gradient", true),
-            () -> strokeEnabled.get() && isThemeMode());
-    private final BooleanValue shadowEnabled = bool("system_time_shadow_enabled", true);
+            () -> !isSimple() && strokeEnabled.get() && isThemeMode());
+    private final BooleanValue shadowEnabled = visibleWhen(bool("system_time_shadow_enabled", true), () -> !isSimple());
     private final ModeValue shadowMode = visibleWhen(
             mode("system_time_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
                     new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}),
-            () -> shadowEnabled.get() && isThemeMode()
-    );
+            () -> !isSimple() && shadowEnabled.get() && isThemeMode());
     private final NumberValue<Integer> themeShadowStrength = visibleWhen(
-            num("system_time_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
-    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("system_time_shadow_alpha", 48, 0, 255), shadowEnabled::get);
-    private final NumberValue<Integer> bgAlpha = visibleWhen(num("system_time_bg_alpha", 235, 0, 255), () -> isThemeMode());
-    private final NumberValue<Integer> blurAlpha = visibleWhen(num("system_time_blur_alpha", 140, 0, 255), this::hasEffect);
+            num("system_time_theme_shadow_strength", 100, 0, 100),
+            () -> !isSimple() && isThemeShadow());
+    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("system_time_shadow_alpha", 48, 0, 255),
+            () -> !isSimple() && shadowEnabled.get());
+    private final NumberValue<Integer> bgAlpha = visibleWhen(num("system_time_bg_alpha", 235, 0, 255),
+            () -> !isSimple() && isThemeMode());
+    private final NumberValue<Integer> blurAlpha = visibleWhen(num("system_time_blur_alpha", 140, 0, 255),
+            () -> !isSimple() && hasEffect());
     private final EnumValue<HudTextEffects.Effect> iconEffect =
-            enumSetting("system_time_icon_effect", HudTextEffects.Effect.NONE,
+            visibleWhen(enumSetting("system_time_icon_effect", HudTextEffects.Effect.NONE,
                     HudTextEffects.Effect.NONE, HudTextEffects.Effect.MIX, HudTextEffects.Effect.FLOW,
-                    HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE);
+                    HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE), () -> !isSimple());
     private final NumberValue<Integer> iconEffectSpeed =
             visibleWhen(num("system_time_icon_effect_speed", 18, 1, 60),
-                    () -> iconEffect.get() != HudTextEffects.Effect.NONE);
+            () -> !isSimple() && iconEffect.get() != HudTextEffects.Effect.NONE);
     private final CompactHudStatModel scriptModel = new CompactHudStatModel("system_time");
 
     private int uiBgPrimary;
@@ -147,10 +160,19 @@ public final class SystemTime extends DraggableHudElement implements ScriptableH
         return AnimationUtility.snap(next, target, 0.25f);
     }
 
+    private boolean isSimple() {
+        return SimpleHudStatRenderer.SIMPLE.equals(style.get());
+    }
+
+    @Override
+    public boolean environmentalEffectsEnabled() {
+        return !isSimple() && super.environmentalEffectsEnabled();
+    }
+
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
         super.collectRenderPrewarm(event);
-        HudMaterialChoice.collectPrewarm(event, surfaceMaterial.get());
+        if (!isSimple()) HudMaterialChoice.collectPrewarm(event, surfaceMaterial.get());
     }
 
     @Override
@@ -188,6 +210,16 @@ public final class SystemTime extends DraggableHudElement implements ScriptableH
         LocalTime now = LocalTime.now();
         String icon = CLOCK_ICONS[now.getHour() % 12];
         String timeText = formatTime(now, showSeconds.get());
+        if (isSimple()) {
+            SimpleHudStatRenderer.Size size = SimpleHudStatRenderer.render(textRenderer, x, y,
+                    HudScale.scale(screenW, screenH) * scale.get().floatValue(), isThemeMode(),
+                    "", timeText, "",
+                    valueColor.getArgb(), valueColor.getArgb(), valueColor.getArgb());
+            width = size.width();
+            height = size.height();
+            scriptModel.setVisible(false);
+            return;
+        }
         updatePalette();
 
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();

@@ -18,6 +18,7 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.script.CompactHudStatModel;
 import combatant.client.features.gui.hud.script.ScriptableHudStatWidget;
 import combatant.client.features.gui.hud.script.ScriptedCompactHudStatRenderer;
+import combatant.client.features.gui.hud.script.SimpleHudStatRenderer;
 import combatant.client.features.module.modules.visuals.WorldTweaks;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.math.HudScale;
@@ -27,6 +28,7 @@ import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.util.text.FastFormat;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Util;
@@ -75,7 +77,12 @@ public final class GameTime extends DraggableHudElement implements ScriptableHud
     private static final int ICON_THUNDER_SNOW_DAY = 0xEA02;
     private static final int ICON_THUNDER_SNOW_NIGHT = 0xEA0A;
 
-    private final ModeValue surfaceMaterial = mode("gametime_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
+    private final ModeValue style = mode("game_time_style", "style", SimpleHudStatRenderer.COMPACT,
+            new String[]{SimpleHudStatRenderer.COMPACT, SimpleHudStatRenderer.SIMPLE});
+    {
+        visibleWhen(environmentalEffects, () -> !isSimple());
+    }
+    private final ModeValue surfaceMaterial = visibleWhen(mode("gametime_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final BooleanValue showWeather = bool("game_time_weather", "weather", true);
@@ -85,39 +92,49 @@ public final class GameTime extends DraggableHudElement implements ScriptableHud
             mode("game_time_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
                     new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
                             HudRenderUtil.PANEL_STYLE_GRADIENT}),
-            this::isThemeMode
-    );
+            () -> !isSimple() && isThemeMode());
     private final NumberValue<Integer> themeGradientStrength = visibleWhen(
-            num("game_time_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
-    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("game_time_icon_color", "#FFFFFF"), this::isCustomMode);
+            num("game_time_theme_gradient_strength", 72, 0, 100),
+            () -> !isSimple() && isGradientPanelStyle());
+    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("game_time_icon_color", "#FFFFFF"),
+            () -> !isSimple() && isCustomMode());
     private final RGBColorValue valueColor = visibleWhen(colorNoAlpha("game_time_value_color", "#FFFFFF"), this::isCustomMode);
-    private final ModeValue bgEffect = mode("game_time_bg_effect", "bg_effect", "None", new String[]{EFFECT_NONE, EFFECT_BLUR});
-    private final RGBAColorValue bg = visibleWhen(color("game_time_bg", "#EB111318"), () -> isCustomMode());
-    private final RGBAColorValue bg2 = visibleWhen(color("game_time_bg_secondary", "#F7161616"), () -> isCustomMode());
-    private final BooleanValue strokeEnabled = bool("game_time_stroke_enabled", false);
+    private final RGBColorValue simpleLabelColor = visibleWhen(
+            colorNoAlpha("game_time_simple_label_color", "label_color", "#9B9B9B"),
+            () -> isSimple() && isCustomMode());
+    private final ModeValue bgEffect = visibleWhen(mode("game_time_bg_effect", "bg_effect", "None", new String[]{EFFECT_NONE, EFFECT_BLUR}), () -> !isSimple());
+    private final RGBAColorValue bg = visibleWhen(color("game_time_bg", "#EB111318"),
+            () -> !isSimple() && isCustomMode());
+    private final RGBAColorValue bg2 = visibleWhen(color("game_time_bg_secondary", "#F7161616"),
+            () -> !isSimple() && isCustomMode());
+    private final BooleanValue strokeEnabled = visibleWhen(bool("game_time_stroke_enabled", false), () -> !isSimple());
     private final RGBColorValue stroke = visibleWhen(colorNoAlpha("game_time_stroke", "#5A5A5A"),
-            () -> strokeEnabled.get() && isCustomMode());
-    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("game_time_stroke_alpha", 160, 0, 255), strokeEnabled::get);
+            () -> !isSimple() && strokeEnabled.get() && isCustomMode());
+    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("game_time_stroke_alpha", 160, 0, 255),
+            () -> !isSimple() && strokeEnabled.get());
     private final BooleanValue strokeGradient = visibleWhen(bool("game_time_stroke_gradient", true),
-            () -> strokeEnabled.get() && isThemeMode());
-    private final BooleanValue shadowEnabled = bool("game_time_shadow_enabled", true);
+            () -> !isSimple() && strokeEnabled.get() && isThemeMode());
+    private final BooleanValue shadowEnabled = visibleWhen(bool("game_time_shadow_enabled", true), () -> !isSimple());
     private final ModeValue shadowMode = visibleWhen(
             mode("game_time_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
                     new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}),
-            () -> shadowEnabled.get() && isThemeMode()
-    );
+            () -> !isSimple() && shadowEnabled.get() && isThemeMode());
     private final NumberValue<Integer> themeShadowStrength = visibleWhen(
-            num("game_time_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
-    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("game_time_shadow_alpha", 48, 0, 255), shadowEnabled::get);
-    private final NumberValue<Integer> bgAlpha = visibleWhen(num("game_time_bg_alpha", 235, 0, 255), () -> isThemeMode());
-    private final NumberValue<Integer> blurAlpha = visibleWhen(num("game_time_blur_alpha", 140, 0, 255), this::hasEffect);
+            num("game_time_theme_shadow_strength", 100, 0, 100),
+            () -> !isSimple() && isThemeShadow());
+    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("game_time_shadow_alpha", 48, 0, 255),
+            () -> !isSimple() && shadowEnabled.get());
+    private final NumberValue<Integer> bgAlpha = visibleWhen(num("game_time_bg_alpha", 235, 0, 255),
+            () -> !isSimple() && isThemeMode());
+    private final NumberValue<Integer> blurAlpha = visibleWhen(num("game_time_blur_alpha", 140, 0, 255),
+            () -> !isSimple() && hasEffect());
     private final EnumValue<HudTextEffects.Effect> iconEffect =
-            enumSetting("game_time_icon_effect", HudTextEffects.Effect.MIX,
+            visibleWhen(enumSetting("game_time_icon_effect", HudTextEffects.Effect.MIX,
                     HudTextEffects.Effect.NONE, HudTextEffects.Effect.MIX, HudTextEffects.Effect.FLOW,
-                    HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE);
+                    HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE), () -> !isSimple());
     private final NumberValue<Integer> iconEffectSpeed =
             visibleWhen(num("game_time_icon_effect_speed", 18, 1, 60),
-                    () -> iconEffect.get() != HudTextEffects.Effect.NONE);
+            () -> !isSimple() && iconEffect.get() != HudTextEffects.Effect.NONE);
     private final CompactHudStatModel scriptModel = new CompactHudStatModel("game_time");
 
     private int uiBgPrimary;
@@ -148,10 +165,19 @@ public final class GameTime extends DraggableHudElement implements ScriptableHud
         return AnimationUtility.snap(next, target, 0.25f);
     }
 
+    private boolean isSimple() {
+        return SimpleHudStatRenderer.SIMPLE.equals(style.get());
+    }
+
+    @Override
+    public boolean environmentalEffectsEnabled() {
+        return !isSimple() && super.environmentalEffectsEnabled();
+    }
+
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
         super.collectRenderPrewarm(event);
-        HudMaterialChoice.collectPrewarm(event, surfaceMaterial.get());
+        if (!isSimple()) HudMaterialChoice.collectPrewarm(event, surfaceMaterial.get());
     }
 
     @Override
@@ -187,8 +213,19 @@ public final class GameTime extends DraggableHudElement implements ScriptableHud
         }
 
         long worldTime = mc != null && mc.level != null ? (WorldTweaks.getServerTimeOfDay() % 24000L) : 6000L;
-        String icon = iconString(resolveIcon(worldTime));
+        int iconCode = resolveIcon(worldTime);
+        String icon = iconString(iconCode);
         String timeText = formatTime(worldTime);
+        if (isSimple()) {
+            SimpleHudStatRenderer.Size size = SimpleHudStatRenderer.render(textRenderer, x, y,
+                    HudScale.scale(screenW, screenH) * scale.get().floatValue(), isThemeMode(),
+                    I18n.get("hud.compact_stat.game_time"), timeText, simpleWeatherLabel(iconCode),
+                    simpleLabelColor.getArgb(), valueColor.getArgb(), simpleLabelColor.getArgb());
+            width = size.width();
+            height = size.height();
+            scriptModel.setVisible(false);
+            return;
+        }
         updatePalette();
 
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
@@ -275,6 +312,16 @@ public final class GameTime extends DraggableHudElement implements ScriptableHud
     @Override
     public CompactHudStatModel compactStatModel() {
         return scriptModel;
+    }
+
+    private static String simpleWeatherLabel(int icon) {
+        return switch (icon) {
+            case ICON_RAIN_DAY, ICON_RAIN_NIGHT -> I18n.get("hud.compact_stat.weather.rain");
+            case ICON_SNOW_DAY, ICON_SNOW_NIGHT -> I18n.get("hud.compact_stat.weather.snow");
+            case ICON_THUNDER_DAY, ICON_THUNDER_NIGHT -> I18n.get("hud.compact_stat.weather.thunder");
+            case ICON_THUNDER_SNOW_DAY, ICON_THUNDER_SNOW_NIGHT -> I18n.get("hud.compact_stat.weather.thunder_snow");
+            default -> "";
+        };
     }
 
     private int resolveIcon(long time) {

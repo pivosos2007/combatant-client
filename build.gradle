@@ -1453,9 +1453,6 @@ jar {
     }
     from("THIRD_PARTY_NOTICES.md")
     from("CREDITS.md")
-    from(["THIRD_PARTY_LICENSES/Lucide-ISC.txt", "THIRD_PARTY_LICENSES/Lucide-ISC-and-Feather-MIT.txt"]) {
-        into "THIRD_PARTY_LICENSES"
-    }
     from("THIRD_PARTY_LICENSES/AccurateBlockPlacement-Reborn-MIT.txt") {
         into "THIRD_PARTY_LICENSES"
     }
@@ -1465,7 +1462,7 @@ jar {
     from("THIRD_PARTY_LICENSES/Noto-CJK-OFL-1.1.txt") {
         into "THIRD_PARTY_LICENSES"
     }
-    from("THIRD_PARTY_LICENSES/Iosevka-OFL-1.1.txt") {
+    from("THIRD_PARTY_LICENSES/Montserrat-OFL-1.1.txt") {
         into "THIRD_PARTY_LICENSES"
     }
     from("THIRD_PARTY_LICENSES/SourceSans3-OFL-1.1.txt") {

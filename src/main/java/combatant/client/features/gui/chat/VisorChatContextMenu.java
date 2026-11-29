@@ -132,10 +132,10 @@ final class VisorChatContextMenu {
             int dotColor = hover ? withAlpha(theme().accent(), 0xE0) : withAlpha(theme().textMuted(), 0x70);
             paint.drawRect(x + 14f + (1f - rowEase) * 4f, top + (itemH - dot) * 0.5f, dot, dot, mulAlpha(dotColor, rowEase * menuEase));
 
-            float textY = top + (itemH - BetterChatTextSupport.height(BetterChatTextSupport.iosevkaRegular(), fs)) * 0.5f;
+            float textY = top + (itemH - BetterChatTextSupport.height(BetterChatTextSupport.montserratMedium(), fs)) * 0.5f;
             int textColor = hover ? theme().textPrimary() : withAlpha(theme().textPrimary(), 0xE4);
             paint.drawText(
-                    BetterChatTextSupport.iosevkaRegular(),
+                    BetterChatTextSupport.montserratMedium(),
                     entry.label(),
                     x + 24f + (1f - rowEase) * 5f,
                     textY,
@@ -150,7 +150,7 @@ final class VisorChatContextMenu {
     private float width(float fontSize) {
         float maxText = 0f;
         for (MenuEntry e : entries) {
-            maxText = Math.max(maxText, BetterChatTextSupport.width(BetterChatTextSupport.iosevkaRegular(), e.label(), fontSize));
+            maxText = Math.max(maxText, BetterChatTextSupport.width(BetterChatTextSupport.montserratMedium(), e.label(), fontSize));
         }
         return Math.max(168f, maxText + MENU_PAD_X * 2f + 34f);
     }

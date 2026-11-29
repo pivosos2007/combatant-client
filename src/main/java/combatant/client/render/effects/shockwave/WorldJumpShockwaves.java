@@ -21,6 +21,7 @@ import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
@@ -32,9 +33,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
+@PostProcessRegister
 public final class WorldJumpShockwaves implements PostProcessPass {
-    public static final WorldJumpShockwaves INSTANCE = new WorldJumpShockwaves();
-
     private static final int MAX_SHOCKWAVES = 12;
     private static final String OWNER = "WorldJumpShockwaves";
     private static final String TEMP_A = "combatant-jump-shockwave-a";
@@ -45,21 +45,18 @@ public final class WorldJumpShockwaves implements PostProcessPass {
     private RiftBatch riftBatch;
     private long pendingFrameId = Long.MIN_VALUE;
 
-    private WorldJumpShockwaves() {
-    }
-
     public static void submit(Vec3 center,
                               float radius,
                               float thickness,
                               int argb,
                               float strength,
                               boolean depthTest) {
-        INSTANCE.enqueue(center, radius, thickness, argb, strength, depthTest);
+        PostProcessManager.get(WorldJumpShockwaves.class).enqueue(center, radius, thickness, argb, strength, depthTest);
     }
 
     public static void submitRipples(List<DistortionRippleBatch.Ripple> ripples,
                                      DistortionRippleBatch.Settings settings) {
-        INSTANCE.enqueueRipples(ripples, settings);
+        PostProcessManager.get(WorldJumpShockwaves.class).enqueueRipples(ripples, settings);
     }
 
     private synchronized void enqueueRipples(List<DistortionRippleBatch.Ripple> ripples,
@@ -71,7 +68,7 @@ public final class WorldJumpShockwaves implements PostProcessPass {
     }
 
     public static void submitRifts(List<RiftBatch.Rift> rifts, RiftBatch.Settings settings) {
-        INSTANCE.enqueueRifts(rifts, settings);
+        PostProcessManager.get(WorldJumpShockwaves.class).enqueueRifts(rifts, settings);
     }
 
     private synchronized void enqueueRifts(List<RiftBatch.Rift> rifts, RiftBatch.Settings settings) {
@@ -82,7 +79,7 @@ public final class WorldJumpShockwaves implements PostProcessPass {
     }
 
     public static void clear() {
-        INSTANCE.clearPending();
+        PostProcessManager.get(WorldJumpShockwaves.class).clearPending();
     }
 
     private synchronized void enqueue(Vec3 center,

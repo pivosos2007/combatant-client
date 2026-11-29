@@ -37,6 +37,7 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
             "combatant.client.mixins.sodium.SodiumWorldRendererMixin",
             "combatant.client.mixins.sodium.SodiumSortedRenderListsInvoker",
             "combatant.client.mixins.sodium.SodiumShaderChunkRendererMixin",
+            "combatant.client.mixins.sodium.SodiumVegetationWindRenderMixin",
             "combatant.client.mixins.sodium.SodiumVertexConsumerTrackerMixin",
             "combatant.client.mixins.sodium.gui.SodiumFlatButtonAccessorMixin",
             "combatant.client.mixins.sodium.gui.SodiumCenteredWidgetAccessorMixin",
@@ -86,7 +87,8 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
             "combatant.client.mixins.sodium.SodiumChunkVertexMixin",
             "combatant.client.mixins.sodium.SodiumDefaultFluidRendererMixin",
             "combatant.client.mixins.sodium.SodiumDefaultChunkRendererMixin",
-            "combatant.client.mixins.sodium.SodiumShaderChunkRendererMixin"
+            "combatant.client.mixins.sodium.SodiumShaderChunkRendererMixin",
+            "combatant.client.mixins.sodium.SodiumVegetationWindRenderMixin"
     );
     private static final Set<String> OPTIONAL_XAERO_MINIMAP_MIXINS = Set.of(
             "combatant.client.mixins.xaero.minimap.AbstractWaypointRenderProviderMixin",
@@ -161,7 +163,7 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
             return FabricLoader.getInstance().isModLoaded("iris");
         }
         if (DISABLED_WITH_IRIS_MIXINS.contains(mixinClassName)) {
-            return !FabricLoader.getInstance().isModLoaded("iris");
+            return FabricLoader.getInstance().isModLoaded("sodium") && !FabricLoader.getInstance().isModLoaded("iris");
         }
         if (!OPTIONAL_SODIUM_MIXINS.contains(mixinClassName)) {
             return true;

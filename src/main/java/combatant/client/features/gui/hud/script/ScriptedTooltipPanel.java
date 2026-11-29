@@ -67,7 +67,7 @@ public final class ScriptedTooltipPanel {
         UiScriptModule module = ensureModule(mc);
         if (module == null) return null;
 
-        TextRenderer layoutText = BuiltinFontCatalog.IOSEVKA_REGULAR.renderer(fallbackText);
+        TextRenderer layoutText = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(fallbackText);
         PreparedLines preparedLines = prepareLines(
                 layoutText,
                 lines,

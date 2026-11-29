@@ -23,7 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Public Combatant facade; never loads original SeedCrackerX classes when that mod is absent. */
 public final class SeedCrackerRuntime {
     private static final boolean PRESENT = FabricLoader.getInstance().isModLoaded("seedcrackerx");
     private static final String ACTION_TYPE = "combatant:seedoffer";

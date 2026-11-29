@@ -97,10 +97,6 @@ public class DamageTint extends Module implements PostProcessPass {
     private float smoothLowHealth;
     private long lastLowHealthUpdateMs;
 
-    {
-        PostProcessManager.register(this);
-    }
-
     @Override
     public boolean isActive() {
         if (!isEnabled() || mc.player == null || mc.level == null) return false;

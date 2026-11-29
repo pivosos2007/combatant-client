@@ -16,6 +16,7 @@ import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
 import combatant.client.render.engine.prewarm.RenderPrewarmManager;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.profiler.RenderProfiler2D;
 import combatant.client.render.engine.profiler.RenderProfiler3D;
@@ -114,6 +115,7 @@ public enum ModuleManager {
         cacheWorldPhase(module);
         rebuildSnapshots();
         Events.BUS.register(module);
+        PostProcessManager.registerOwner(module);
         combatant.client.util.target.hud.TargetHudStatusRegistry.register(module);
         ModuleListInfoResolver.prepare(module);
     }

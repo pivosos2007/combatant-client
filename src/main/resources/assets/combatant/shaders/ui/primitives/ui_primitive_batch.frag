@@ -6,11 +6,9 @@
  * Copyright (c) 2026 pivosos2007.
  *
  * Licensed under the GNU General Public License v3.0.
- *
- * Analytic convex-panel primitive. Up to eight clockwise points are supplied
- * as local pixel coordinates. One rounding value softens the complete topology,
- * so presets and warped panels do not need per-corner shader variants.
  */
+
+// Up to eight clockwise vertices in local pixel coordinates.
 
 layout(location = 1) in vec4 v_Local;
 layout(location = 2) in vec4 v_Color;

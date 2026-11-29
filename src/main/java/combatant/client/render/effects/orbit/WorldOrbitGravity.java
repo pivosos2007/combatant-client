@@ -20,6 +20,7 @@ import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.uniform.impl.JumpShockwaveUniforms;
@@ -30,14 +31,10 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
 /** Dedicated black-hole composite for TargetESP Orbit. */
+@PostProcessRegister
 public final class WorldOrbitGravity implements PostProcessPass {
-    public static final WorldOrbitGravity INSTANCE = new WorldOrbitGravity();
-
     private Request pending;
     private long pendingFrameId = Long.MIN_VALUE;
-
-    private WorldOrbitGravity() {
-    }
 
     public static void submit(Vec3 center,
                               float horizonRadius,
@@ -46,11 +43,11 @@ public final class WorldOrbitGravity implements PostProcessPass {
                               float phase,
                               int tintArgb,
                               boolean depthTest) {
-        INSTANCE.enqueue(center, horizonRadius, lensRadius, strength, phase, tintArgb, depthTest);
+        PostProcessManager.get(WorldOrbitGravity.class).enqueue(center, horizonRadius, lensRadius, strength, phase, tintArgb, depthTest);
     }
 
     public static void clear() {
-        INSTANCE.clearPending();
+        PostProcessManager.get(WorldOrbitGravity.class).clearPending();
     }
 
     private synchronized void enqueue(Vec3 center,

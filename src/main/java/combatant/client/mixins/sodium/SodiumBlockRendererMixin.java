@@ -14,6 +14,11 @@ import combatant.client.render.engine.material.MaterialDomain;
 import combatant.client.render.engine.material.MaterialRegistry;
 import combatant.client.render.engine.material.MaterialSurfaceDescriptor;
 import combatant.client.render.helpers.SodiumSurfaceFlagContext;
+import combatant.client.render.sodium.terrain.VegetationWind;
+import net.caffeinemc.mods.sodium.client.render.model.AbstractBlockRenderContext;
+import org.joml.Vector3f;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Final;
 import combatant.client.util.block.BlockObservationHub;
 import combatant.client.render.sodium.fluid.FluidSurfaceMetadataCapture;
 import combatant.client.render.sodium.terrain.CombatantChunkVertexExtension;
@@ -38,7 +43,9 @@ import java.util.ArrayDeque;
 
 @Pseudo
 @Mixin(targets = "net.caffeinemc.mods.sodium.client.render.chunk.compile.pipeline.BlockRenderer")
-public abstract class SodiumBlockRendererMixin {
+public abstract class SodiumBlockRendererMixin extends AbstractBlockRenderContext {
+    @Shadow @Final private Vector3f posOffset;
+
 
     @Unique
     private static final ThreadLocal<ArrayDeque<RenderedBlock>> COMBATANT_BLOCK_STACK =
@@ -51,7 +58,7 @@ public abstract class SodiumBlockRendererMixin {
     @Inject(method = "renderModel", at = @At("HEAD"), remap = false)
     private void combatant$pushSurfaceState(BlockStateModel model, BlockState state, BlockPos pos, BlockPos origin, CallbackInfo ci) {
         SodiumSurfaceFlagContext.pushForState(state, pos, origin);
-        COMBATANT_BLOCK_STACK.get().addLast(new RenderedBlock(pos, state));
+        COMBATANT_BLOCK_STACK.get().addLast(new RenderedBlock(pos, state, VegetationWind.classify(state, pos, level)));
         COMBATANT_METADATA_STACK.get().addLast(new MetadataEntry(
                 state,
                 pos == null ? null : pos.immutable(),
@@ -90,7 +97,11 @@ public abstract class SodiumBlockRendererMixin {
             BlockObservationHub.observeSodiumRenderedBlock(rendered.pos(), rendered.state());
         }
         CombatantChunkVertexExtension extension = (CombatantChunkVertexExtension) vertex;
-        extension.combatant$setSurfaceFlags(SodiumSurfaceFlagContext.getSurfaceFlags(vertex.y));
+        int flags = SodiumSurfaceFlagContext.getSurfaceFlags(vertex.y);
+        if (!stack.isEmpty() && material.pass != DefaultTerrainRenderPasses.TRANSLUCENT) {
+            flags |= VegetationWind.flags(stack.peekLast().wind(), vertex.y - posOffset.y);
+        }
+        extension.combatant$setSurfaceFlags(flags);
 
         TextureAtlasSprite sprite = quad.sprite(SpriteFinderCache.forBlockAtlas());
         MaterialClassification classification = SodiumSurfaceFlagContext.materialClassification(combatant$domain(material));
@@ -135,7 +146,7 @@ public abstract class SodiumBlockRendererMixin {
     }
 
     @Unique
-    private record RenderedBlock(BlockPos pos, BlockState state) {
+    private record RenderedBlock(BlockPos pos, BlockState state, int wind) {
     }
 
     @Unique

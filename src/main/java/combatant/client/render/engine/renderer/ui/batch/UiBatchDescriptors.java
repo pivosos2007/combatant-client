@@ -23,6 +23,7 @@ public final class UiBatchDescriptors {
 
     public static final UiRenderDescriptor TEXTURED = new UiRenderDescriptor("textured", UiTexturePipelines.UI_TEXTURED_FAST, UiTexturePipelines.UI_TEXTURED_FAST_ANALYTIC_CLIP, true, true, 0);
     public static final UiRenderDescriptor SVG_MSDF = new UiRenderDescriptor("svg_msdf", UiSvgPipelines.UI_SVG_MSDF_FAST, UiSvgPipelines.UI_SVG_MSDF_FAST_ANALYTIC_CLIP, true, true, UiRenderDescriptor.MSDF);
+    public static final UiRenderDescriptor DRAG_OVERLAY = new UiRenderDescriptor("drag_overlay", UiGeometryPipelines.UI_DRAG_OVERLAY, UiGeometryPipelines.UI_DRAG_OVERLAY_ANALYTIC_CLIP, true, false, 0);
     public static final UiRenderDescriptor LINES = new UiRenderDescriptor("lines", UiGeometryPipelines.UI_COLORED_LINES_FAST, UiGeometryPipelines.UI_COLORED_LINES_FAST_ANALYTIC_CLIP, true, false, 0);
     public static final UiRenderDescriptor ORBIZ_RING = new UiRenderDescriptor("orbiz_ring", CrosshairPipelines.UI_ORBIZ_RING_BATCH, CrosshairPipelines.UI_ORBIZ_RING_BATCH_ANALYTIC_CLIP, true, false, 0);
     public static final UiRenderDescriptor ROUNDED_FILL_SMOKE = new UiRenderDescriptor("rounded_fill_smoke", UiEffectPipelines.UI_ROUNDED_FILL_SMOKE_BATCH, UiEffectPipelines.UI_ROUNDED_FILL_SMOKE_BATCH_ANALYTIC_CLIP, true, false, 0);
@@ -46,5 +47,5 @@ public final class UiBatchDescriptors {
     public static final UiRenderDescriptor LIQUID_GLASS = new UiRenderDescriptor("liquid_glass", UiGlassPipelines.UI_LIQUID_GLASS_BATCH, UiGlassPipelines.UI_LIQUID_GLASS_BATCH_ANALYTIC_CLIP, true, true, UiRenderDescriptor.GLASS);
 
     public static final java.util.List<UiRenderDescriptor> PREWARM = java.util.List.of(
-            TEXTURED, SVG_MSDF, LINES, ORBIZ_RING, ROUNDED_FILL_SMOKE, MODULE_CATEGORY_SURFACE, WIDGET_SURFACE, HONEYCOMB, MENU_SMOKE, ROUNDED_STROKE_ANGULAR, PATH, SHAPE, PRIMITIVE, MATERIAL_PRIMITIVE, CLIMATE_PRIMITIVE, MATERIAL_SCENE_PRIMITIVE, MATERIAL_TEXTURED_PRIMITIVE, MATERIAL_SCENE_TEXTURED_PRIMITIVE, GLOW, TEXTURED_SHAPE, BLUR, BLUR_CORNERS, LIQUID_GLASS);
+            TEXTURED, SVG_MSDF, LINES, DRAG_OVERLAY, ORBIZ_RING, ROUNDED_FILL_SMOKE, MODULE_CATEGORY_SURFACE, WIDGET_SURFACE, HONEYCOMB, MENU_SMOKE, ROUNDED_STROKE_ANGULAR, PATH, SHAPE, PRIMITIVE, MATERIAL_PRIMITIVE, CLIMATE_PRIMITIVE, MATERIAL_SCENE_PRIMITIVE, MATERIAL_TEXTURED_PRIMITIVE, MATERIAL_SCENE_TEXTURED_PRIMITIVE, GLOW, TEXTURED_SHAPE, BLUR, BLUR_CORNERS, LIQUID_GLASS);
 }

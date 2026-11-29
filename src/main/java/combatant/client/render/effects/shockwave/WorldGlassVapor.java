@@ -19,6 +19,7 @@ import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.profiler.TracyProfiler;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
@@ -29,8 +30,8 @@ import org.joml.Vector4f;
 
 import java.util.List;
 
+@PostProcessRegister
 public final class WorldGlassVapor implements PostProcessPass {
-    public static final WorldGlassVapor INSTANCE = new WorldGlassVapor();
     public static final int MAX_DROPS = VaporTiles.CAPACITY;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("GlassVapor");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
@@ -50,7 +51,6 @@ public final class WorldGlassVapor implements PostProcessPass {
     private Material material;
     private long frame = Long.MIN_VALUE;
 
-    private WorldGlassVapor() {}
     public record Blob(Vec3 center, float horizontal, float vertical, float envelope, int argb, float phase) {}
     public record Material(boolean depthTest, float distortion, float ripple, float rim, float chroma,
                            float reflection, float opacity, float tint) {}
@@ -60,12 +60,15 @@ public final class WorldGlassVapor implements PostProcessPass {
      * Input beyond {@link #MAX_DROPS} is discarded. Submit before the post-process pass.
      */
     public static void submit(List<Blob> blobs, Material material) {
-        INSTANCE.blobs = List.copyOf(blobs.subList(0, Math.min(MAX_DROPS, blobs.size())));
-        INSTANCE.material = material;
-        INSTANCE.frame = frameId();
+        WorldGlassVapor pass = PostProcessManager.get(WorldGlassVapor.class);
+        pass.blobs = List.copyOf(blobs.subList(0, Math.min(MAX_DROPS, blobs.size())));
+        pass.material = material;
+        pass.frame = frameId();
     }
 
-    public static void clear() { INSTANCE.blobs = List.of(); INSTANCE.material = null; INSTANCE.frame = Long.MIN_VALUE; }
+    public static void clear() { PostProcessManager.get(WorldGlassVapor.class).clearPending(); }
+
+    private void clearPending() { blobs = List.of(); material = null; frame = Long.MIN_VALUE; }
 
     private static long frameId() {
         var context = CombatantRenderSystem.currentContext();
@@ -85,7 +88,7 @@ public final class WorldGlassVapor implements PostProcessPass {
     private boolean renderBatch(PostProcessExecutionContext execution) {
         List<Blob> batch = blobs;
         Material optics = material;
-        clear();
+        clearPending();
         if (execution == null || execution.context() == null || execution.source() == null
                 || execution.destination() == null || RenderState.cameraPos == null) return false;
         int width = execution.context().width(), height = execution.context().height();

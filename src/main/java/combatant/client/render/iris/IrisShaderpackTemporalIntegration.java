@@ -11,6 +11,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import combatant.client.config.MainConfig;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.impl.TemporalAntiAliasingPass;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
@@ -50,7 +51,7 @@ public enum IrisShaderpackTemporalIntegration {
         pendingStageReadsFromAlt = null;
         IrisAaOwner owner = state().owner();
         if (owner != previousOwner || integrationEpoch != resourceEpoch) {
-            TemporalAntiAliasingPass.INSTANCE.invalidateHistory();
+            PostProcessManager.get(TemporalAntiAliasingPass.class).invalidateHistory();
             IrisAaIntegration.markNativeTemporalBypass(false);
         }
         previousOwner = owner;
@@ -88,7 +89,7 @@ public enum IrisShaderpackTemporalIntegration {
         previousOwner = IrisAaOwner.NONE;
         resourceEpoch = -1L;
         IrisAaIntegration.resetRuntimeState();
-        TemporalAntiAliasingPass.INSTANCE.invalidateHistory();
+        PostProcessManager.get(TemporalAntiAliasingPass.class).invalidateHistory();
         closeImages();
     }
 
@@ -130,7 +131,7 @@ public enum IrisShaderpackTemporalIntegration {
                 return;
             }
 
-            boolean rendered = TemporalAntiAliasingPass.INSTANCE.renderShaderpack(
+            boolean rendered = PostProcessManager.get(TemporalAntiAliasingPass.class).renderShaderpack(
                     resourceOwner, resolvedOutput, sceneInput.view(), IrisSceneDepth.mainDepthView(),
                     irisView, irisProjection, new Vec3(irisCamera.x, irisCamera.y, irisCamera.z));
             if (!rendered) {
@@ -145,7 +146,7 @@ public enum IrisShaderpackTemporalIntegration {
             // Keep it bit-for-bit on the same temporal branch as Combatant's own history instead
             // of feeding post-TAA FXAA/CAS back into SSR. Its alpha also carries per-pixel history
             // age, except for the origin texel where Photon stores exposure.
-            GpuTextureView canonicalHistory = TemporalAntiAliasingPass.INSTANCE.currentHistoryColorView();
+            GpuTextureView canonicalHistory = PostProcessManager.get(TemporalAntiAliasingPass.class).currentHistoryColorView();
             if (canonicalHistory == null) {
                 fail("Combatant TAA canonical history unavailable at shaderpack temporal boundary");
                 return;
@@ -310,7 +311,7 @@ public enum IrisShaderpackTemporalIntegration {
 
     private static void fail(String reason) {
         IrisAaIntegration.fail(reason);
-        TemporalAntiAliasingPass.INSTANCE.invalidateHistory();
+        PostProcessManager.get(TemporalAntiAliasingPass.class).invalidateHistory();
     }
 
     private static void closeImages() {

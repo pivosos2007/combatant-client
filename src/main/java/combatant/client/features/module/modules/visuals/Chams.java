@@ -35,14 +35,19 @@ import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwne
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.impl.HandChamsComputeBackend;
+import combatant.client.render.engine.postprocess.impl.HandProjectionRenderer;
+import combatant.client.util.item.RarityColorUtil;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.HumanoidArm;
+import java.util.Map;
 import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.profiler.TracyGpuProfiler;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.mixininterface.IMsaaTexture;
-import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import combatant.client.render.engine.uniform.impl.HandGhostingUniforms;
 import combatant.client.render.engine.uniform.impl.HandGlassUniforms;
 import combatant.client.render.engine.uniform.impl.HandMetallicUniforms;
@@ -127,7 +132,7 @@ public class Chams extends Module {
     private static final String SETTING_FILL_GRADIENT_SPAN = "fill_gradient_span";
     private final Minecraft mc = Minecraft.getInstance();
     private final ModeValue mode =
-            modeSetting("handChamsMode", SETTING_MODE, "Smoke", "Smoke", "Metallic", "Glass", "Rift", "ClearGlass");
+            modeSetting("handChamsMode", SETTING_MODE, "Smoke", "Smoke", "Metallic", "Glass", "Rift", "ClearGlass", "GlowOutline", "Flame", "Hologram");
 
     private final BooleanValue hands =
             bool("chamsHands", SETTING_HANDS, true);
@@ -162,7 +167,7 @@ public class Chams extends Module {
                     && fillColorMode.get() != AnimatedRenderColors.Mode.THEME);
 
     private final ModeValue visualColorSource =
-            visibleWhen(modeSetting("handChamsVisualColorSource", SETTING_VISUAL_COLOR_SOURCE, "Custom", "Custom", "Theme"), this::hasSurfaceEffects);
+            visibleWhen(modeSetting("handChamsVisualColorSource", SETTING_VISUAL_COLOR_SOURCE, "Custom", "Custom", "Theme"), () -> hasSurfaceEffects() || isProjectionMode());
     private final RGBColorValue metallicBase =
             visibleWhen(colorNoAlpha("handChamsMetallicBase", SETTING_METALLIC_BASE, "#B0B4BA"), this::isCustomMetallicVisualColor);
     private final RGBColorValue metallicHighlight =
@@ -186,7 +191,7 @@ public class Chams extends Module {
     private final NumberValue<Float> shadowStrength =
             visibleWhen(num("handChamsShadowStrength", SETTING_SHADOW_STRENGTH, 1.0f, 0.0f, 4.0f), this::isShadowVisible);
     private final NumberValue<Float> edgeWidth =
-            visibleWhen(num("handChamsEdgeWidth", SETTING_EDGE_WIDTH, 10.0f, 0.0f, 36.0f), () -> isEdgeMaterialMode() || isClearGlassMode());
+            visibleWhen(num("handChamsEdgeWidth", SETTING_EDGE_WIDTH, 10.0f, 0.0f, 36.0f), this::isEdgeMaterialMode);
     private final NumberValue<Integer> quality =
             visibleWhen(num("handChamsQuality", SETTING_QUALITY, 2, 1, 4), this::isHandEffectMode);
     private final NumberValue<Integer> smokeOctaves =
@@ -217,16 +222,41 @@ public class Chams extends Module {
             visibleWhen(num("handChamsMetallicFlakes", SETTING_METALLIC_FLAKES, 0.25f, 0.0f, 1.0f), this::isMetallicMode);
     private final NumberValue<Float> metallicPrism =
             visibleWhen(num("handChamsMetallicPrism", SETTING_METALLIC_PRISM, 0.18f, 0.0f, 1.0f), this::isMetallicMode);
+    private final ModeValue outlineColorSource = visibleWhen(modeSetting("handChamsOutlineColorSource", "outline_color_source", "Theme", "Theme", "Palette"), this::hasOutlineEffect);
+    private final BooleanMapValue outlineEffects = visibleWhen(group("handChamsOutlineEffects", "outline_effects",
+            Map.of("glass", true, "glow", true, "additive", false)), this::isGlowOutlineMode);
+    private final ModeValue outlineMode = visibleWhen(modeSetting("handChamsOutlineMode", "outline_mode", "Glow", "Glow", "Outline", "Both"), this::hasOutlineEffect);
+    private final NumberValue<Float> outlineRadius = visibleWhen(num("handChamsOutlineRadius", "outline_radius", 6.0f, 1.0f, 12.0f), this::hasOutlineGlow);
+    private final NumberValue<Float> outlineStrength = visibleWhen(num("handChamsOutlineStrength", "outline_strength", 1.8f, 0.1f, 3.0f), this::hasOutlineGlow);
+    private final NumberValue<Float> outlineWidth = visibleWhen(num("handChamsOutlineWidth", "outline_width", 0.3f, 0.1f, 0.5f),
+            () -> hasOutlineEffect() && !"Glow".equals(outlineMode.get()));
+    private final BooleanMapValue flameEffects = visibleWhen(group("handChamsFlameEffects", "flame_effects",
+            Map.of("glass", true, "flame", true, "items_only", false)), this::isFlameMode);
+    private final ModeValue flameColorSource = visibleWhen(modeSetting("handChamsFlameColorSource", "flame_color_source", "Rarity", "Rarity", "Palette"), this::hasFlameEffect);
+    private final NumberValue<Float> flameStrength = visibleWhen(num("handChamsFlameStrength", "flame_strength", 0.85f, 0.0f, 2.0f), this::hasFlameEffect);
+    private final NumberValue<Float> flameRise = visibleWhen(num("handChamsFlameRise", "flame_rise", 0.0f, 0.0f, 2.0f), this::hasFlameEffect);
+    private final NumberValue<Float> flameWobble = visibleWhen(num("handChamsFlameWobble", "flame_wobble", 0.65f, 0.0f, 2.0f), this::hasFlameEffect);
+    private final NumberValue<Float> flameLength = visibleWhen(num("handChamsFlameLength", "flame_length", 0.95f, 0.1f, 2.5f), this::hasFlameEffect);
+    private final NumberValue<Float> flameBrightness = visibleWhen(num("handChamsFlameBrightness", "flame_brightness", 0.9f, 0.0f, 2.0f), this::hasFlameEffect);
+    private final NumberValue<Float> hologramOpacity = visibleWhen(num("handChamsHologramOpacity", "hologram_opacity", 1.0f, 0.0f, 1.0f), this::isHologramMode);
+    private final NumberValue<Float> hologramTransparency = visibleWhen(num("handChamsHologramTransparency", "hologram_transparency", 0.0f, 0.0f, 1.0f), this::isHologramMode);
+    private final NumberValue<Float> hologramScanlines = visibleWhen(num("handChamsHologramScanlines", "hologram_scanlines", 4.0f, 0.0f, 4.0f), this::isHologramMode);
+    private final NumberValue<Float> hologramScanSpeed = visibleWhen(num("handChamsHologramScanSpeed", "hologram_scan_speed", 4.0f, 0.0f, 4.0f),
+            () -> isHologramMode() && hologramScanlines.get() > 0.0f);
+    private final NumberValue<Float> hologramGlitch = visibleWhen(num("handChamsHologramGlitch", "hologram_glitch", 0.52f, 0.0f, 1.0f), this::isHologramMode);
+    private final NumberValue<Float> hologramFlicker = visibleWhen(num("handChamsHologramFlicker", "hologram_flicker", 0.2f, 0.0f, 1.0f), this::isHologramMode);
     private final NumberValue<Float> clearGlassSaturation = visibleWhen(
-            num("handChamsClearGlassSaturation", "clear_glass_saturation", 1.45f, 0.0f, 3.0f), this::isClearGlassMode);
+            num("handChamsClearGlassSaturation", "clear_glass_saturation", 1.45f, 0.0f, 3.0f), this::usesProjectionGlass);
     private final NumberValue<Float> clearGlassBrightness = visibleWhen(
-            num("handChamsClearGlassBrightness", "clear_glass_brightness", 0.78f, 0.0f, 1.0f), this::isClearGlassMode);
+            num("handChamsClearGlassBrightness", "clear_glass_brightness", 0.78f, 0.0f, 1.0f), this::usesProjectionGlass);
     private final NumberValue<Float> clearGlassDistortion = visibleWhen(
-            num("handChamsClearGlassDistortion", "clear_glass_distortion", 1.2f, 0.0f, 5.0f), this::isClearGlassMode);
+            num("handChamsClearGlassDistortion", "clear_glass_distortion", 1.2f, 0.0f, 5.0f), this::usesProjectionGlass);
+    private final ModeValue clearGlassTintSource = visibleWhen(modeSetting("handChamsClearGlassTintSource", "clear_glass_tint_source",
+            "Theme", "Theme", "Palette"), this::usesProjectionGlass);
     private final NumberValue<Float> clearGlassTint = visibleWhen(
-            num("handChamsClearGlassTint", "clear_glass_tint", 0.22f, 0.0f, 1.0f), this::isClearGlassMode);
+            num("handChamsClearGlassTint", "clear_glass_tint", 0.22f, 0.0f, 1.0f), this::usesProjectionGlass);
     private final NumberValue<Float> clearGlassBlur = visibleWhen(
-            num("handChamsClearGlassBlur", "clear_glass_blur", 8.0f, 0.0f, 24.0f), this::isClearGlassMode);
+            num("handChamsClearGlassBlur", "clear_glass_blur", 8.0f, 0.0f, 24.0f), this::usesProjectionGlass);
     private final NumberValue<Float> riftDistortion =
             visibleWhen(num("handChamsRiftDistortion", SETTING_RIFT_DISTORTION, 9.0f, 0.0f, 24.0f), this::isRiftMode);
     private final NumberValue<Float> riftFieldWidth =
@@ -333,7 +363,9 @@ public class Chams extends Module {
             () -> isGhostingVisible() && ghostingRings.get() > 0.0f);
 
     private final HandChamsComputeBackend chamsCompute = new HandChamsComputeBackend();
+    @PostProcessRegister
     private final PostProcessPass handsPass = new HandsPass();
+    @PostProcessRegister
     private final PostProcessPass ghostingPass = new GhostingPass();
     private TextureTarget handMask;
     private TextureTarget metallicOccupancyRaw;
@@ -347,8 +379,7 @@ public class Chams extends Module {
     private int metallicOccupancyH = -1;
     private int ghostBufferW = -1;
     private int ghostBufferH = -1;
-    private static final ShaderUniformBindings.Block CLEAR_GLASS_BLOCK = ShaderUniformBindings.block("HandClearGlass");
-    private static final ShaderUniformBindings.Writer CLEAR_GLASS = CLEAR_GLASS_BLOCK.writer();
+    private final HandProjectionRenderer handProjection = new HandProjectionRenderer();
     private GpuTextureView clearGlassScene;
     private long clearGlassSceneFrame = Long.MIN_VALUE;
     private boolean maskReady;
@@ -358,11 +389,6 @@ public class Chams extends Module {
     private RenderBuffers handMaskRenderBuffers;
     private FeatureRenderDispatcher handMaskFeatureDispatcher;
     private final java.util.ArrayList<SubmitNode> handSnapshotScratch = new java.util.ArrayList<>(32);
-
-    {
-        PostProcessManager.register(handsPass);
-        PostProcessManager.register(ghostingPass);
-    }
 
     private static float channel(int argb, int shift) {
         return ((argb >> shift) & 0xFF) / 255.0f;
@@ -399,6 +425,7 @@ public class Chams extends Module {
     @Override
     public void onDisable() {
         clearGlassScene = null;
+        handProjection.close();
         maskReady = false;
         ghostMaskReady = false;
         ghostHistoryNeedsClear = true;
@@ -410,6 +437,9 @@ public class Chams extends Module {
 
     @Override
     public void onTick() {
+        if (!hasFlameEffect() || !hands.get() || !isFirstPersonHandContext() || !isActive()) {
+            handProjection.invalidate();
+        }
         // Do not carry a stale temporal silhouette across modes where no first-person hand mask
         // is being produced. Buffers are cleared lazily when Ghosting becomes active again.
         if (!hands.get() || !ghosting.get() || !isFirstPersonHandContext()) {
@@ -843,15 +873,25 @@ public class Chams extends Module {
     }
 
     private boolean hasColorFill() {
-        return hasSurfaceEffects() || isGlassMode();
+        return hasSurfaceEffects() || isGlassMode() || isProjectionMode();
     }
 
     private boolean isClearGlassMode() {
         return "ClearGlass".equals(mode.get());
     }
 
+    private boolean isGlowOutlineMode() { return "GlowOutline".equals(mode.get()); }
+    private boolean isFlameMode() { return "Flame".equals(mode.get()); }
+    private boolean isHologramMode() { return "Hologram".equals(mode.get()); }
+    private boolean isProjectionMode() { return isClearGlassMode() || isGlowOutlineMode() || isFlameMode() || isHologramMode(); }
+    private boolean hasOutlineEffect() { return isGlowOutlineMode() && outlineEffects.get("glow"); }
+    private boolean hasOutlineGlow() { return hasOutlineEffect() && !"Outline".equals(outlineMode.get()); }
+    private boolean hasFlameEffect() { return isFlameMode() && flameEffects.get("flame"); }
+    private boolean usesProjectionGlass() { return isClearGlassMode() || (isGlowOutlineMode() && outlineEffects.get("glass"))
+            || (isFlameMode() && flameEffects.get("glass")); }
+
     private boolean hasSurfaceEffects() {
-        return isHandEffectMode() || isClearGlassMode();
+        return isHandEffectMode();
     }
 
     private boolean isHandEffectMode() {
@@ -942,7 +982,7 @@ public class Chams extends Module {
 
     public void captureClearGlassScene() {
         clearGlassScene = null;
-        if (!isClearGlassMode() || !isActiveForHandRender() || mc.player == null || mc.level == null
+        if (!(usesProjectionGlass() || isHologramMode()) || !isActiveForHandRender() || mc.player == null || mc.level == null
                 || !hands.get() || !shouldRenderHand() || !isFirstPersonHandContext()) return;
         var main = mc.gameRenderer.mainRenderTarget();
         var source = main.getColorTextureView();
@@ -965,42 +1005,43 @@ public class Chams extends Module {
         }
     }
 
-    private boolean renderClearGlass(GpuTextureView src, GpuTextureView dst, GpuTextureView maskView, float time) {
-        var scene = clearGlassScene;
+    private boolean renderHandProjection(GpuTextureView src, GpuTextureView dst, GpuTextureView maskView, float time) {
+        var scene = clearGlassSceneFrame == CombatantRenderSystem.resources().frameId() ? clearGlassScene : null;
         clearGlassScene = null;
-        if (scene == null || clearGlassSceneFrame != CombatantRenderSystem.resources().frameId()) return false;
-        if (src == null || dst == null || scene.texture().getFormat() != src.texture().getFormat()
-                || scene.getWidth(0) != src.getWidth(0) || scene.getHeight(0) != src.getHeight(0)
-                || maskView.getWidth(0) != src.getWidth(0) || maskView.getHeight(0) != src.getHeight(0)) return false;
-        int fillArgb = fillColor.getArgb();
-        HandPalette palette = materialPalette(AnimatedRenderColors.withAlpha(materialFillRgb(), (fillArgb >>> 24) & 255));
-        int glowRgb = glowRgb(palette.primary());
-        int shadowRgb = shadowRgb(palette.primary());
-        CLEAR_GLASS.vec4("u_Tint", channel(palette.primary(), 16), channel(palette.primary(), 8),
-                        channel(palette.primary(), 0), channel(fillArgb, 24))
-                .vec4("u_Optics", clearGlassSaturation.get(), clearGlassBrightness.get(),
-                        clearGlassDistortion.get() * 0.01f, clearGlassTint.get())
-                .vec4("u_Frame", time, clearGlassBlur.get(), edgeWidth.get(), 0.0f)
-                .vec4("u_Glow", channel(glowRgb, 16), channel(glowRgb, 8), channel(glowRgb, 0),
-                        glow.get() ? glowAlpha.get() : 0.0f)
-                .vec4("u_Shadow", channel(shadowRgb, 16), channel(shadowRgb, 8), channel(shadowRgb, 0),
-                        shadow.get() ? shadowAlpha.get() : 0.0f)
-                .vec4("u_Effects", glowStrength.get(), shadowStrength.get(), 0.0f, 0.0f)
-                .vec4("u_PaletteEnd", channel(palette.secondary(), 16), channel(palette.secondary(), 8),
-                        channel(palette.secondary(), 0), channel(palette.secondary(), 24))
-                .vec4("u_PaletteOptions", palette.mode(), palette.speed(), palette.span(), palette.angle());
-        try (TracyGpuProfiler.Scope ignored = TracyGpuProfiler.beginZone("3d:chams:hands_clear_glass")) {
-            FullScreenRenderer.begin("Combatant Hand Clear Glass")
-                    .attachment(dst)
-                    .pipeline(dst.texture().getFormat() == GpuFormat.RGBA16_FLOAT
-                            ? HandEffectPipelines.HAND_CLEAR_GLASS_HDR : HandEffectPipelines.HAND_CLEAR_GLASS)
-                    .uniform("HandClearGlass", CLEAR_GLASS.upload(16))
-                    .sampler("u_Src", src, PostProcessManager.getSampler())
-                    .sampler("u_Scene", scene, PostProcessManager.getSampler())
-                    .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
-                    .end();
+        HandPalette colors = isGlowOutlineMode() && "Theme".equals(outlineColorSource.get())
+                ? handPalette(AnimatedRenderColors.Mode.THEME, fillColorSpeed.get(), 0xFFFFFFFF, 0xFFFFFFFF, 1.0f, 90.0f)
+                : materialPalette(forceOpaque(materialFillRgb()));
+        HandProjectionRenderer.Palette palette = new HandProjectionRenderer.Palette(colors.primary(), colors.secondary(),
+                colors.mode(), colors.speed(), colors.span(), colors.angle());
+        HandPalette glassColors = "Theme".equals(clearGlassTintSource.get())
+                ? handPalette(AnimatedRenderColors.Mode.THEME, fillColorSpeed.get(), 0xFFFFFFFF, 0xFFFFFFFF, 1.0f, 90.0f) : materialPalette(forceOpaque(materialFillRgb()));
+        HandProjectionRenderer.Palette glassPalette = new HandProjectionRenderer.Palette(glassColors.primary(), glassColors.secondary(),
+                glassColors.mode(), glassColors.speed(), glassColors.span(), glassColors.angle());
+        HandProjectionRenderer.Glass glass = usesProjectionGlass() ? new HandProjectionRenderer.Glass(
+                clearGlassSaturation.get(), clearGlassBrightness.get(), clearGlassDistortion.get() * 0.01f,
+                clearGlassTint.get(), clearGlassBlur.get() / 8.0f) : null;
+        HandProjectionRenderer.Outline outline = hasOutlineEffect() ? new HandProjectionRenderer.Outline(
+                outlineRadius.get(), hasOutlineGlow() ? outlineStrength.get() : 0.0f,
+                "Glow".equals(outlineMode.get()) ? 0.0f : outlineWidth.get(), outlineEffects.get("additive")) : null;
+        ItemStack main = mc.player.getMainHandItem(), off = mc.player.getOffhandItem();
+        boolean leftHanded = mc.player.getMainArm() == HumanoidArm.LEFT;
+        HandProjectionRenderer.Flame flame = hasFlameEffect() ? new HandProjectionRenderer.Flame(
+                flameStrength.get(), flameRise.get(), flameWobble.get(), flameLength.get(), flameBrightness.get(),
+                "Rarity".equals(flameColorSource.get()), flameEffects.get("items_only"),
+                handItemColor(leftHanded ? main : off), handItemColor(leftHanded ? off : main)) : null;
+        HandProjectionRenderer.Hologram hologram = isHologramMode() ? new HandProjectionRenderer.Hologram(
+                hologramOpacity.get(), hologramTransparency.get(), hologramScanlines.get(), hologramScanSpeed.get(),
+                hologramGlitch.get(), hologramFlicker.get()) : null;
+        try (TracyGpuProfiler.Scope ignored = TracyGpuProfiler.beginZone("3d:chams:hand_projection")) {
+            return handProjection.render(src, dst, maskView, scene, palette, glassPalette, glass, outline, flame, hologram, time,
+                    TickDelta.frameDeltaSeconds(), mc.level, VisualPreviewRuntime.isRenderingSubject());
         }
-        return true;
+    }
+
+    private static float[] handItemColor(ItemStack stack) {
+        float[] color = RarityColorUtil.INSTANCE.getRarityColor(stack);
+        color[3] = stack.isEmpty() ? 0.0f : 1.0f;
+        return color;
     }
 
     private boolean renderHands(GpuTextureView src, GpuTextureView dst, float tickDelta) {
@@ -1018,10 +1059,11 @@ public class Chams extends Module {
 
         float rawTime = getRawTime();
 
-        if (isClearGlassMode()) {
+        if (isProjectionMode()) {
             maskReady = false;
-            return renderClearGlass(src, dst, maskView, rawTime);
+            return renderHandProjection(src, dst, maskView, rawTime);
         }
+        handProjection.close();
 
         if ("Glass".equals(mode.get())) {
             int fillArgb = fillColor.getArgb();
@@ -1428,6 +1470,7 @@ public class Chams extends Module {
         @Override
         public void releaseBackendResources(CombatantRhi owner) {
             clearGlassScene = null;
+            handProjection.close();
             chamsCompute.release(owner);
         }
     }
