@@ -10,6 +10,7 @@ package combatant.client.render.engine.renderer.ui.runtime.core;
  * Accepts property updates for a compiled UI tree on the render thread.
  * Implementations may buffer updates for later application.
  */
+// TODO: Route component property updates through existing typed patch operations. Keep stable keys and invalidation semantics consistent with UiRuntime rather than introducing another patch format.
 public interface UiPatchWriter {
     void put(String nodeKey, String property, Object value);
 
