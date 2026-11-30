@@ -35,7 +35,8 @@ import java.util.Map;
  *     <li>{@code metadata} - extra data for debug/tools.</li>
  *     <li>{@code children} - child specs.</li>
  * </ul>
- */
+ **/
+// TODO: Support reusable component composition, modifiers, content slots and stable identity while preserving immutable declarative specifications. Keep mutable interaction state out of node specs.
 public final class UiNodeSpec {
     private final String key;
     private final UiNodeType type;
