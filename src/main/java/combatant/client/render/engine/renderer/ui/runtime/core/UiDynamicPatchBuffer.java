@@ -26,6 +26,7 @@ import java.util.Objects;
  * but inactive slot cannot cause a patch. Node bindings are cached until the
  * tree revision changes. All methods are render-thread-only.</p>
  */
+// TODO: Integrate dynamic patches with component state and invalidation. Distinguish paint-only, layout and structural updates without unnecessary reconciliation, allocations or loss of retained state.
 public final class UiDynamicPatchBuffer implements UiPatchWriter {
     private static final int OBJECT = 0;
     private static final int FLOAT = 1;
