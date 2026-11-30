@@ -13,7 +13,7 @@ import combatant.client.render.engine.renderer.ui.runtime.animation.UiEasing;
 import combatant.client.render.engine.renderer.ui.runtime.animation.UiMotionSignal;
 
 import java.util.Map;
-
+// TODO: Provide typed component property contracts for native authoring while retaining script-defined properties and dynamic prop slots. Validate supported properties at the authoring boundary.
 public final class UiState {
     private final Map<String, UiAnimationState> animations = new Object2ObjectOpenHashMap<>();
     private final Map<String, UiMotionSignal> motionSignals = new Object2ObjectOpenHashMap<>();
