@@ -28,7 +28,8 @@ import combatant.client.util.text.GuiTextCaret;
 import java.awt.*;
 import java.util.HashSet;
 import java.util.Set;
-
+//todo delete this awful shit ; make ui components
+@Deprecated
 enum UnifiedSettingRenderer {
     ;
     private static final float BIND_MARQUEE_SPEED = 22f;
