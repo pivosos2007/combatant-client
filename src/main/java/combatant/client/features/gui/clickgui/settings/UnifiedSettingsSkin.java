@@ -18,7 +18,7 @@ import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 //todo delete this legacy; make UI components 
-@Deprecated
+@Deprecated(forRemoval = true)
 enum UnifiedSettingsSkin {
     ;
     static final float ROW_GAP = 3f;
