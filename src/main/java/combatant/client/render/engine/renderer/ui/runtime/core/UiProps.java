@@ -18,7 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-
+// TODO: Provide typed component property contracts for native authoring while retaining script-defined properties and dynamic prop slots. Validate supported properties at the authoring boundary.
 public final class UiProps {
     public static final UiProps EMPTY = new UiProps(Map.of());
 
