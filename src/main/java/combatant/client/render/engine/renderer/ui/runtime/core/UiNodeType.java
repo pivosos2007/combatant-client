@@ -16,6 +16,7 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
  * measurement, or renderer bridge. Visual styling is stored in class tokens
  * and {@link UiStyle}.</p>
  */
+// TODO: Define actual runtime behavior for interactive control and extensible viewport nodes, including existing INPUT, INPUT_TEXT, CHECKBOX, SLIDER and CANVAS where appropriate. Do not add primitive node types for visual variants or composite widgets.
 public enum UiNodeType {
     /**
      * Top-level document container.
