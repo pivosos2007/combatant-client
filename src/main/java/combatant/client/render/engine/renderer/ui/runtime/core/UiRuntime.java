@@ -36,6 +36,7 @@ import java.util.List;
  * action registry, asset registry, style cache, and diagnostics. It has no
  * dependency on a concrete HUD element, screen, module, or config system.</p>
  */
+// TODO: Support component-scoped invalidation, state updates, bindings and lifecycle management. Reconcile only affected subtrees, preserve retained state and separate structural, layout and paint invalidation. Own overlay and action cleanup at document teardown.
 public final class UiRuntime {
     private final UiTextRenderer textRenderer;
     private final UiLayoutEngine layoutEngine;
