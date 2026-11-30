@@ -11,6 +11,7 @@ import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidat
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 /** Development-time structural checks for declarative trees before reconciliation mutates state. */
+// TODO: Validate component identity, duplicate keys, property contracts, binding compatibility and lifecycle ownership before reconciliation; report actionable component paths.
 final class UiTreeValidator {
     private UiTreeValidator() {
     }
