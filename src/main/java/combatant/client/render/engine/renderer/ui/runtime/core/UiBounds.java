@@ -6,7 +6,7 @@
  */
 
 package combatant.client.render.engine.renderer.ui.runtime.core;
-
+// TODO: Keep logical bounds as the shared geometry contract for component layout, overlay anchors and viewports. Define coordinate-space conversions explicitly rather than adding screen-specific rectangles.
 public record UiBounds(float x, float y, float width, float height) {
     public static final UiBounds ZERO = new UiBounds(0.0f, 0.0f, 0.0f, 0.0f);
 
