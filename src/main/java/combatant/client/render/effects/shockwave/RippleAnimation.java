@@ -4,7 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-
+//todo unify with AnimationUtility
 package combatant.client.render.effects.shockwave;
 
 public final class RippleAnimation {
