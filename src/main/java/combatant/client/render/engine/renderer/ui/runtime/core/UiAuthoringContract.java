@@ -29,6 +29,7 @@ import java.util.Set;
  * {@code verifyUiApiContract} task. Runtime code reads the same contract instead of carrying
  * duplicate lists of style/promoted/reserved keys.</p>
  */
+// TODO: Define shared native/script authoring contracts for control behavior, bindings, modifiers, events and custom viewports. Keep schema validation, runtime implementation and script declarations synchronized.
 public final class UiAuthoringContract {
     public static final String RESOURCE_PATH = "/assets/combatant/ui/api/ui.contract.json";
 
