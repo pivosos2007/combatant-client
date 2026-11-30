@@ -15,6 +15,7 @@ import combatant.client.render.engine.ui.material.UiGlassInteraction;
  * No static registry, per-fragment time animation or cross-element shared velocity.
  * A node's lifecycle owns its fluid state and an idle node produces no optical motion.
  */
+// TODO: Derive material interaction signals from common hover, press, capture and focus state. Preserve existing ripple and material response without individual screen-owned copies.
 public final class UiMaterialInteractionState {
     private long previousNanos;
     private float x = 0.5f, y = 0.5f, dx, dy, energy, pressed, opening;
