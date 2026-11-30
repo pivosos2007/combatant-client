@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * parent/children links, hover/focus/scroll state, animations, measured size,
  * and local error text.</p>
  */
+// TODO: Retain component identity, resolved properties and runtime-owned interaction state independently of declarative specifications. Preserve compatible state across reconciliation and expose the effective layout/render geometry to controls.
 public final class UiNode {
     private static final AtomicLong NEXT_RUNTIME_ID = new AtomicLong(1L);
 
