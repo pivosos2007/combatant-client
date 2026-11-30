@@ -1,4 +1,4 @@
-/*
+=/*
  * This file is part of the Combatant Client distribution.
  * Copyright (c) 2026 pivosos2007.
  *
@@ -17,6 +17,7 @@ import java.util.Objects;
  * paint, hit-test, or animation data; changes to them must not invalidate layout.
  * Keep this classifier aligned with the reads in UiLayoutEngine.measure().</p>
  */
+// TODO: Track dependencies of component properties, intrinsic measurements and modifiers so paint-only changes do not trigger document relayout.
 public final class UiPropLayoutDependency {
     private UiPropLayoutDependency() { }
 
