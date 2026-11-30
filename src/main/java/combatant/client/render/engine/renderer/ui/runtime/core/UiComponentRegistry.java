@@ -10,7 +10,7 @@ package combatant.client.render.engine.renderer.ui.runtime.core;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
-
+// TODO: Establish shared component registration and resolution for native Java components, script components and design kits. Define duplicate-registration, scope and lifecycle semantics; do not introduce separate runtime implementations.
 public final class UiComponentRegistry {
     private final Map<String, UiComponentFactory> factories = new LinkedHashMap<>();
 
