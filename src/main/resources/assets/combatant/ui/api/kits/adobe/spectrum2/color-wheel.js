@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style UiColorWheel using shared color state and input mapping; retain existing wheel assets and appearance.
 import { SpectrumFoundation } from './foundation.js';
 import { clampColor,hsvHex,colorHandle } from './color-utils.js';
 export class SpectrumColorWheel {
