@@ -9,6 +9,7 @@ package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.values.BooleanValue;
 
+// TODO: Bind BooleanValue to UiToggle/UiCheckbox; retain metadata and persistence only. Remove renderer bridge, imperative input and duplicate presentation state.
 public class BooleanSetting extends Setting {
 
     private final BooleanValue value;
