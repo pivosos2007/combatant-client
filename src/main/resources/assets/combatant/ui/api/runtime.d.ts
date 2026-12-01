@@ -8,6 +8,7 @@
 import type { UiNode } from "./ui";
 
 /** Data passed to script render(ctx). */
+// TODO: Document shared runtime lifecycle, action and state integration for script authors without exposing internal mutable runtime objects.
 export type UiScriptRenderContext<P extends Record<string, unknown> = Record<string, unknown>> = {
   /** Host frame counter. */
   frame: number;
