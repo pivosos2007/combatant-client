@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Reuse common focus and activation behavior for link presentation; keep navigation actions explicit and host-controlled.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumLink {
   static render(props={}) {
