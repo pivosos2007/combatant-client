@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Style shared normalized meter values and labels; use paint-only updates for value changes where geometry permits.
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumProgressBar } from './progress-bar.js';
 export class SpectrumMeter {
