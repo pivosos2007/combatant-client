@@ -7,6 +7,7 @@
 package combatant.client.features.gui.clickgui.settings;
 
 /** One native backend, with independently selectable geometry and appearance presets. */
+// TODO: Replace imperative instanceof-based render, height and event forwarding with declarative settings component creation. Remove this implementation when the replacement registry supports native component composition.
 final class JavaSettingsImplementation implements SettingsImplementation {
     private final String id;
     private final SettingRenderSurface forcedSurface;
