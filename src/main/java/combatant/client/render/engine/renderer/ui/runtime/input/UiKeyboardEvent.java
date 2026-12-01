@@ -7,5 +7,6 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.input;
 
+// TODO: Integrate keyboard events into runtime dispatch with focus ownership, modifiers, repeat and text-input separation.
 public record UiKeyboardEvent(int keyCode, int scanCode, int modifiers) {
 }
