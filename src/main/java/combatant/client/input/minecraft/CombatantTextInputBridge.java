@@ -11,6 +11,7 @@ import combatant.client.input.event.TextCompositionEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
+// TODO: Adapt the target contract to runtime-managed text controls and focus lifecycle instead of individual GUI implementations. Prevent input from leaking into gameplay while a control owns focus.
 public final class CombatantTextInputBridge {
     private static Object owner;
     private static Screen ownerScreen;
