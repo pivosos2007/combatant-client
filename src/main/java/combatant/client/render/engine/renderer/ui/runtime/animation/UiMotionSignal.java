@@ -14,6 +14,7 @@ package combatant.client.render.engine.renderer.ui.runtime.animation;
  * the Java runtime owns interpolation so those states continue to animate even
  * when a cached JS tree is not rebuilt every frame.</p>
  */
+// TODO: Reuse shared animation primitives and persistent component motion; eliminate equivalent per-screen hover/press animation maps after migration.
 public final class UiMotionSignal {
     private boolean initialized;
     private float start;
