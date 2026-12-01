@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui.runtime.input;
 
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 
+// TODO: Track pointer capture, active gestures, focused controls and ownership centrally. Remove stale references to unmounted or disabled nodes and reset transient state at screen teardown.
 public final class UiInputState {
     private UiNode hoveredNode;
     private UiNode pressedNode;
