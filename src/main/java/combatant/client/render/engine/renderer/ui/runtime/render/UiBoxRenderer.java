@@ -20,6 +20,7 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 
+// TODO: Support reusable control surface styles, material modifiers and interaction-driven visuals through current rendering primitives.
 final class UiBoxRenderer {
     public void render(UiNode node, UiStyle style, UiBounds logicalBounds, UiRenderContext context) {
         UiBounds bounds = context.renderBounds(logicalBounds);
