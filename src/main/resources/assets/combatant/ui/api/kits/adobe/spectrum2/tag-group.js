@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose keyed tags in shared wrapping layout with selection/removal callbacks and stable item identity.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumTagGroup {
   static render(props={}) {
