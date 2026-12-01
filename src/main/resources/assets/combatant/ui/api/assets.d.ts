@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+// TODO: Keep component asset slots and custom viewport asset references aligned with existing safe asset-provider contracts.
 /** Asset kind consumed by UiAssetResolver and optional dynamic providers. */
 export type UiAssetKind =
   | "texture"
