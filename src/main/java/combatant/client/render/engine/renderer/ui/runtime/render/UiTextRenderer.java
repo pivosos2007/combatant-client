@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+// TODO: Expose consistent text measurement, caret/selection geometry and rendering contracts for component layouts and editable controls; reuse shaping and font infrastructure.
 public final class UiTextRenderer {
     private static final int HEIGHT_CACHE_LIMIT = 128;
 
