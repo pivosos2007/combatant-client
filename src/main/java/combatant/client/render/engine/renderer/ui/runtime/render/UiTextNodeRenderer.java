@@ -14,6 +14,7 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.text.TextEffectSpec;
 
 /** Owns text-node paint behavior; tree traversal and clipping remain in {@link UiRenderer}. */
+// TODO: Provide common text presentation for controls, including wrapping, truncation, marquee, alignment and selection decorations using the existing text engine.
 final class UiTextNodeRenderer {
     private final UiTextRenderer textRenderer;
 
