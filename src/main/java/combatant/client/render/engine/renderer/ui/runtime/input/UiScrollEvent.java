@@ -7,5 +7,6 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.input;
 
+// TODO: Support nested scroll routing and propagation when a child cannot consume the requested delta, while respecting modal overlays and viewport input ownership.
 public record UiScrollEvent(float x, float y, double amountX, double amountY) {
 }
