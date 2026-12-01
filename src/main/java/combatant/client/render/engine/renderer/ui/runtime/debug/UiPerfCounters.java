@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.debug;
 
+// TODO: Record component updates, layout invalidations, render program compilation, hit tests and allocation-sensitive paths; distinguish native and script authoring costs.
 public final class UiPerfCounters {
     private int nodeCount;
     private long styleNanos;
