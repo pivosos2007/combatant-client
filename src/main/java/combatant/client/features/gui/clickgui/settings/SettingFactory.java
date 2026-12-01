@@ -11,6 +11,7 @@ import combatant.client.config.SettingDef;
 import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.*;
 
+// TODO: Adapt existing SettingDef and ConfigValue metadata into reusable settings form components through registered type mappings. Preserve target filter grouping and custom setting support without duplicating configuration values.
 public enum SettingFactory {
     ;
 
