@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.reconcile;
 
+// TODO: Extend reconciliation diagnostics with component mount, update, reuse, removal and invalidation counts; distinguish structural changes from paint/layout updates.
 public final class UiDiffStats {
     private int mounted;
     private int reused;
