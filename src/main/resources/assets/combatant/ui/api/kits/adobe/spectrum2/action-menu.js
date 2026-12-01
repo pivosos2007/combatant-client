@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Compose an action button and shared anchored UiMenu; delegate placement, focus, selection and dismissal to the overlay runtime.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumActionMenu {
   static render(props={}) {
