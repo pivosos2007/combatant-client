@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+// TODO: Replace per-setting render/height/input overload dispatch with component factory and binding resolution. Migrate unavailable-state visuals and delete the bridge after callers move to the runtime.
 enum SettingRendererBridge {
     ;
     private static final String ICON_WARN = "L";
