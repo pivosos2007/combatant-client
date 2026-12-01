@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+// TODO: Style shared radio selection behavior; do not own an independent checked value or activation path.
 /* Spectrum 2-inspired implementation; not Adobe source code. */
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumRadio {
