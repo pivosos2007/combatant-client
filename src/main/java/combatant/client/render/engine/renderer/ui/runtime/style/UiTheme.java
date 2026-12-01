@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui.runtime.style;
 
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
+// TODO: Support semantic tokens for typography, spacing, sizes, surfaces, materials, interaction states and motion. Preserve existing theme configuration.
 public final class UiTheme {
     private final String id;
     private final int version;
