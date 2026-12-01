@@ -15,6 +15,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /** Loads the canonical script-side UI API used to bootstrap Javet runtimes. */
+// TODO: Expose the common component authoring and action contracts through the existing script host API without bypassing its security or resource boundaries.
 enum UiScriptHostApiSource {
     ;
 
