@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui.runtime.animation;
 
 import net.minecraft.util.Util;
 
+// TODO: Integrate retained animation state with component lifecycle, property transitions and subtree invalidation.
 public final class UiAnimationState {
     private UiAnimationSpec spec;
     private long startMs;
