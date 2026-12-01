@@ -13,6 +13,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
  * Per-render script inputs. width/height are logical UI units in the same coordinate space used by
  * node width/height/padding/fontSize; they are not raw framebuffer pixels.
  */
+// TODO: Expose safe scoped component context and environment to scripts; keep GPU and Minecraft domain operations behind existing host contracts.
 public record UiScriptRenderContext(
         long frame,
         double time,
