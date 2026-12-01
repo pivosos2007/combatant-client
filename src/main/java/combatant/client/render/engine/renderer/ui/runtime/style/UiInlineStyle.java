@@ -25,6 +25,7 @@ import java.util.Set;
  * authored are stored, so an inline declaration can be layered over utility classes without
  * resetting unrelated class-derived values to {@link UiStyle} defaults.</p>
  */
+// TODO: Support sparse modifier composition and overrides consistently for native and scripted components.
 public final class UiInlineStyle {
     public static final UiInlineStyle EMPTY = new UiInlineStyle(Map.of());
 
