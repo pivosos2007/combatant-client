@@ -13,6 +13,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
  * Caches parsed UI class styles by class string and active theme version.
  * {@link #clear()} invalidates parsed entries and resets hit/miss counters.
  */
+// TODO: Cache resolved component styles and invalidate affected entries on theme, locale, scale or style input changes; avoid unbounded cache growth.
 public final class UiStyleCache {
     private final UiStyleParser parser = new UiStyleParser();
     private final Object2ObjectOpenHashMap<String, UiStyle> cache = new Object2ObjectOpenHashMap<>();
