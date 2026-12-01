@@ -18,6 +18,7 @@ import java.util.Map;
  * Keeps one module handle per normalized identifier and aggregates resource-reload results.
  * Reload failures remain associated with their individual handles.
  */
+// TODO: Integrate design kit and component registration with existing module loading; preserve resource identity, reload and disposal semantics.
 public final class UiScriptModuleRegistry {
     private final Map<String, UiScriptModuleHandle> handles = new LinkedHashMap<>();
 
