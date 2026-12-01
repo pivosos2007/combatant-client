@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Style shared determinate/indeterminate progress behavior; reuse existing motion and avoid per-frame structural rebuilds.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumProgressBar {
   static render(props={}) {
