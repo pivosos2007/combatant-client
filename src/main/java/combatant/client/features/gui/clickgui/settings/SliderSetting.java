@@ -10,6 +10,7 @@ package combatant.client.features.gui.clickgui.settings;
 import combatant.client.config.values.NumberValue;
 import combatant.client.util.text.TextSelection;
 
+// TODO: Bind the existing numeric value/range/step contract to UiSlider and UiNumberField. Preserve parsing, snapping, validation and commit semantics; remove renderer-specific drag/edit state.
 public class SliderSetting<N extends Number> extends Setting {
 
     private final NumberValue<N> value;
