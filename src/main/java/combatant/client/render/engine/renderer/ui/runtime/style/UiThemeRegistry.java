@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.style;
 
+// TODO: Support reusable design kits and scoped theme selection independently of individual screen implementations.
 public enum UiThemeRegistry {
     ;
     private static UiTheme current = new UiTheme("default", 1);
