@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Reuse shared color and slider behavior for channel/alpha selection, clamp and commit; keep gradient rendering style-specific.
 import { SpectrumFoundation } from './foundation.js';
 import { clampColor,hsvHex,opacityHex,colorHandle } from './color-utils.js';
 export class SpectrumColorSlider {
