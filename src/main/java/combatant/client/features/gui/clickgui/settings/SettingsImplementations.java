@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * render/measure/input contract. JS-backed implementations may register through the same
  * contract using an adapter; the registry has no dependency on a particular UI language.
  */
+// TODO: Register and resolve settings component providers/design styles instead of independent rendering backends. Preserve persisted implementation IDs through explicit mappings where necessary.
 public final class SettingsImplementations {
     public static final String AUTOMATIC = "native-auto";
     public static final String COMPACT = "native-compact";
