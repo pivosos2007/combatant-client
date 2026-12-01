@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+// TODO: Lower script component descriptions and event references into the same validated native component/node contracts. Preserve stable identity and report invalid props with source/component context.
 public final class UiScriptObjectConverter {
     private static final Set<String> RESERVED_NODE_KEYS = UiAuthoringContract.reservedNodeKeys();
 
