@@ -7,6 +7,7 @@
 package combatant.client.features.gui.clickgui.settings;
 
 /** Complete setting widget implementation: geometry, rendering and input are owned together. */
+// TODO: Replace geometry/render/input-oriented widget provider contract with component/style provider and optional page composition. Preserve documented extension capability or provide an explicit migration path.
 public interface SettingsImplementation {
     String id();
 
