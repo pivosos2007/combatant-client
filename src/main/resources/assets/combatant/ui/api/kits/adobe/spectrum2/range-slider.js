@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style UiRangeSlider over shared two-handle range behavior, preserving handle ordering and focus.
 import { SpectrumFoundation } from './foundation.js';
 
 export class SpectrumRangeSlider {
