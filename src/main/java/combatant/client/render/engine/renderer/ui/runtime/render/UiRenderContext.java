@@ -15,6 +15,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 /**
  * Rendering context passed through the retained UI tree, including logical-to-render transforms.
  */
+// TODO: Provide a scoped custom component context with resolved bounds, clipping, transform, alpha and UiDrawContext access; document batch/pass ownership.
 public record UiRenderContext(UiDrawContext commands,
                               TextRenderer textRenderer,
                               GuiGraphicsExtractor drawContext,
