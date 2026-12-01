@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Use shared Spectrum tabs and keyed selection; remove the duplicate tab implementation.
 import { PlayerModelSpectrumFoundation } from './foundation.js';
 export class PlayerModelSpectrumTabs {
   static render(props={}) {
