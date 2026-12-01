@@ -7,6 +7,7 @@
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumButton } from './button.js';
 
+// TODO: Compose shared buttons using group layout, preserving sizing, alignment and variants without duplicating interaction state.
 export class SpectrumButtonGroup {
   static render(props={}) {
     const key=ui.str(props.key,'s2:button-group');
