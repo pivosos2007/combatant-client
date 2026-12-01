@@ -12,6 +12,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 
 /** Vertical scrollbar geometry shared by input and renderer. */
+// TODO: Use one scrollbar geometry contract for rendering, hit testing, dragging and style-dependent thumb dimensions.
 public record UiScrollbarMetrics(float x,
                                  float y,
                                  float width,
