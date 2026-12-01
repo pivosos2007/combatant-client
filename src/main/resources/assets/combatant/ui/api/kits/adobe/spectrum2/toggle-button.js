@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style shared boolean/selection behavior as a Spectrum toggle button; remove independent pressed/selected state logic.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumToggleButton {
   static render(props={}) {
