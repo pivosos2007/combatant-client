@@ -7,6 +7,7 @@
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumActionButton } from './action-button.js';
 
+// TODO: Compose shared keyed action buttons with group layout and selection; preserve connected borders and orientation.
 export class SpectrumActionGroup {
   static render(props={}) {
     const key=ui.str(props.key,'s2:action-group'),p=SpectrumFoundation.colors(props.colors);
