@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Style shared UiSelect and its option list; delegate open state, anchoring, keyboard navigation, selection and dismissal to the runtime.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumPicker {
   static render(props={}) {
