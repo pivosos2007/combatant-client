@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Implement Spectrum button presentation over UiButton, retaining variants, outline, size, disabled and interaction visuals; delegate activation and focus to shared behavior.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumButton {
   static render(props={}) {
