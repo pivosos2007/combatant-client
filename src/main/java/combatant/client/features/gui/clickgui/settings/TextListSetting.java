@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 /**
  * Button + modal text editor or picker for editing Set-based values.
  */
+// TODO: Bind list values and picker mode to UiEditableList and shared catalog picker composition; preserve selection, item IDs, validation and specialized detail slots.
 public class TextListSetting extends Setting implements TextEditorOwner {
 
     private final ConfigValue<Set<String>> value;
