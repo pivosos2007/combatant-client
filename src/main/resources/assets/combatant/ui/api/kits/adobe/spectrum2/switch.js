@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Style UiToggle as Spectrum switch, preserving thumb/track motion and interaction states through shared behavior.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumSwitch {
   static render(props={}) {
