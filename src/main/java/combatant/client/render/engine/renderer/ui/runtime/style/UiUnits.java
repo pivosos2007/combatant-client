@@ -16,6 +16,7 @@ import combatant.client.render.engine.text.TextSizing;
  * logical UI coordinate space. Text backends still consume their historical multiplicative scale,
  * but that conversion is kept below the script/style boundary.</p>
  */
+// TODO: Define consistent logical sizing, relative measurement and GUI scaling semantics across native and scripted component layouts.
 public final class UiUnits {
     /** A text backend scale of 1.0 corresponds to an authored 18-unit font size. */
     public static final float FONT_REFERENCE_SIZE = TextSizing.REFERENCE_SIZE;
