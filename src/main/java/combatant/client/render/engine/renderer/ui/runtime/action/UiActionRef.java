@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.action;
 
+// TODO: Preserve stable, scoped action identity for native and scripted components; prevent collisions between repeated instances.
 public record UiActionRef(String namespace, String name, String argument) {
     public static UiActionRef parse(String raw) {
         if (raw == null || raw.isBlank()) {
