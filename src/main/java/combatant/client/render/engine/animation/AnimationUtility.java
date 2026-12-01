@@ -10,6 +10,7 @@ package combatant.client.render.engine.animation;
 import net.minecraft.util.Mth;
 import combatant.client.util.FastFps;
 
+// TODO: Consolidate shared easing, interpolation and spring mathematics into the common animation infrastructure. Remove equivalent math from UI runtime and individual effects while preserving existing animation curves.
 public enum AnimationUtility {
     ;
 
