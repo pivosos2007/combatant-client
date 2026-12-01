@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Reuse UiAccordion expansion, layout-aware transitions and content lifecycle; preserve existing retained motion and Spectrum header styling.
 import { SpectrumFoundation } from './foundation.js';
 
 const flatQuad = (key,x,y,w,h,fill,extra={}) => ui.shape({
