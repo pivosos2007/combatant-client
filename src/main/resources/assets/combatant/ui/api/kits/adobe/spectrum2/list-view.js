@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Migrate rows, selection and scrolling to UiListView/UiLazyList; preserve Spectrum density and row content slots.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumListView {
   static render(props={}) {
