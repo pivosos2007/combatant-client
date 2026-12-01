@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose keyed UiRadioGroup/UiRadio controls with shared exclusive selection and keyboard traversal.
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumRadio } from './radio.js';
 export class SpectrumRadioGroup {
