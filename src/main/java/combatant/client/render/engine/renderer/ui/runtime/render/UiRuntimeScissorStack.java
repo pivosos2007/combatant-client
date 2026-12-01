@@ -17,6 +17,7 @@ import java.util.Deque;
  * Retained-tree rectangular scissor stack used while {@link UiRenderer} walks runtime nodes.
  * This is separate from renderer-side analytic/MSAA {@code UiClipStack}.
  */
+// TODO: Unify clipping ownership for nested controls, scroll containers, viewports and overlays. Ensure anchored overlays use the correct overlay-layer clipping boundary.
 public final class UiRuntimeScissorStack {
     private final Deque<Boolean> pushed = new ArrayDeque<>();
 
