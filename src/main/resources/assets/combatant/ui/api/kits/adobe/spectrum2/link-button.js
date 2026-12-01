@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style UiButton/Link behavior with Spectrum link-button variants; do not duplicate activation or disabled handling.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumLinkButton {
   static render(props={}) {
