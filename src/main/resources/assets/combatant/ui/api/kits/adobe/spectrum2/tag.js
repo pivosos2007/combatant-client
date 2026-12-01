@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Compose common label and optional remove/action button; use shared activation and intrinsic layout.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumTag {
   static render(props={}) {
