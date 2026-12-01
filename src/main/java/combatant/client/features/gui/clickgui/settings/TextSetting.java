@@ -10,6 +10,7 @@ package combatant.client.features.gui.clickgui.settings;
 import combatant.client.config.values.StringValue;
 import combatant.client.util.text.TextSelection;
 
+// TODO: Bind the existing text value and validation to UiTextField or UiTextEditor. Preserve editor launch/commit semantics and remove manual focus, caret and renderer bridge handling
 public class TextSetting extends Setting implements TextEditorOwner {
 
     private final StringValue value;
