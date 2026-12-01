@@ -15,6 +15,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
  * <p>Layout, script props and measurements remain in logical units. The transform is applied only
  * at the paint boundary, so widget/HUD scaling never changes the meaning of authored numbers.</p>
  */
+// TODO: Keep rendering and input coordinate transforms consistent for scaled, animated and projected UI. Expose safe inverse mapping where supported and document unsupported projections.
 public record UiRenderTransform(float translateX, float translateY, float scale) {
     public static final UiRenderTransform IDENTITY = new UiRenderTransform(0.0f, 0.0f, 1.0f);
 
