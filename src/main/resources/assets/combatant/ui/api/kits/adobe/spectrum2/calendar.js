@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose date cells with shared grid, selection and button behavior; separate date calculations and range/disabled rules from appearance.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumCalendar {
   static render(props={}) {
