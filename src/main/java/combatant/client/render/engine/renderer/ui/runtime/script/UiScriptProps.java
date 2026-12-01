@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Props builder for JS UI modules. */
+// TODO: Align script properties with typed control contracts and distinguish authoritative values from presentation-only state.
 public final class UiScriptProps {
     private final Map<String, Object> values;
 
