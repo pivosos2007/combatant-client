@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+// TODO: Bind enum/mode selection to UiSelect or UiSegmentedControl; preserve option IDs, i18n and disabled/visibility rules without custom popup input.
 public class ModeSetting extends Setting {
 
     private final ModeValue modeValue;
