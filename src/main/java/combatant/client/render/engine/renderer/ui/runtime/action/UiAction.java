@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.action;
 
-// TODO: Preserve stable, scoped action identity for native and scripted components; prevent collisions between repeated instances.
+// TODO: Retain a common dispatch contract for control events and feature actions, including validation and error isolation where needed.
 @FunctionalInterface
 public interface UiAction {
     boolean run(UiActionContext context);
