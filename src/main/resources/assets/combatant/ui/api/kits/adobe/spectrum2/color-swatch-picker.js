@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose shared color selection, swatches and overlay lifecycle; preserve preset ordering and selected value.
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumColorSwatchGroup } from './color-swatch-group.js';
 export class SpectrumColorSwatchPicker {
