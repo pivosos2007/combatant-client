@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.style;
 
+// TODO: Establish common semantic component styling tokens instead of duplicated palette constants and control metrics.
 public record UiStyleToken(String raw, String variant, String name, String value) {
     public static UiStyleToken parse(String raw) {
         String text = raw != null ? raw.trim() : "";
