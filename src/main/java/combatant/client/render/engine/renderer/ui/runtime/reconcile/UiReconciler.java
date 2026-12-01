@@ -19,6 +19,7 @@ import java.util.List;
  * Reconciles a retained UI node tree with a new specification.
  * Reusable nodes retain their state; replaced and removed subtrees receive unmount callbacks.
  */
+// TODO: Implement component-aware state-preserving reconciliation and scoped invalidation. Audit replacement/removal paths for duplicate unmount callbacks, duplicate key reuse and stale focus/capture/action references; preserve compatible keyed children across filtering and reorder.
 public final class UiReconciler {
     private final UiNodeMatcher matcher = new UiNodeMatcher();
     private UiDiffStats lastStats = new UiDiffStats();
