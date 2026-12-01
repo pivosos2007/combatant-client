@@ -11,6 +11,7 @@ import combatant.client.config.values.ColorValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.util.text.TextSelection;
 
+// TODO: Bind ColorValue to shared UiColorPicker with alpha, preset and preview/commit support; remove independent popup geometry, color editing and drag state.
 public class ColorSetting extends Setting {
 
     private final ColorValue value;
