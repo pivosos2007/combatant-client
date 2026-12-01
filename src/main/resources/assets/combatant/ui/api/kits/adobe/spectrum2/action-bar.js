@@ -7,6 +7,7 @@
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumActionButton } from './action-button.js';
 
+// TODO: Compose common action groups, selection labels and dismiss actions with responsive layout; keep feature selection state outside the style.
 export class SpectrumActionBar {
   static render(props={}) {
     const key=ui.str(props.key,'s2:action-bar');
