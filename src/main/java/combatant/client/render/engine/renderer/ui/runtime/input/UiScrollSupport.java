@@ -10,6 +10,7 @@ package combatant.client.render.engine.renderer.ui.runtime.input;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 
 /** Hit helpers for runtime-owned scroll chrome. */
+// TODO: Centralize scroll ownership, nested scrolling, wheel routing and drag interaction for reusable scroll containers.
 public final class UiScrollSupport {
     private UiScrollSupport() {
     }
