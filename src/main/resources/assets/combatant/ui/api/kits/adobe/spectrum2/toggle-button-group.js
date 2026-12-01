@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Reuse common keyed selection and toggle controls for single/multiple selection and grouped visuals.
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumToggleButton } from './toggle-button.js';
 export class SpectrumToggleButtonGroup {
