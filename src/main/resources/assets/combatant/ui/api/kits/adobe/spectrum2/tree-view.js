@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style shared hierarchical expansion, selection, indentation and keyboard navigation over common collection controls.
 import { SpectrumFoundation } from './foundation.js';
 
 const quad=(key,x,y,w,h,fill,extra={})=>ui.shape({key,shape:'rect',
