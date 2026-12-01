@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Compose shared navigation controls and nested sections using keyed selection and flow layout; keep route state external.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumSideNavigation {
   static render(props={}) {
