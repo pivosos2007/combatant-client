@@ -15,6 +15,7 @@ import combatant.client.render.engine.text.FontInfo;
 import java.util.List;
 import java.util.Locale;
 
+// TODO: Keep parsed style properties and modifier semantics aligned with the authoring contract; reject unsupported values rather than silently accepting incompatible layout behavior.
 public final class UiStyleParser {
     private static float number(String value, float fallback) {
         try {
