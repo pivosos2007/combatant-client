@@ -15,6 +15,7 @@ import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
 import java.util.List;
 import java.util.Locale;
 
+// TODO: Resolve hit testing consistently with layout, clipping, render transforms, animated geometry and overlay ordering. Support interactive descendants and custom viewports without screen-owned hitbox lists.
 public final class UiHitTester {
     private static boolean contains(UiBounds bounds, float x, float y) {
         return x >= bounds.x()
