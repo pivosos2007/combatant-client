@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style UiDisclosure with common expansion behavior and focus/visibility lifecycle.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumDisclosure {
   static render(props={}) {
