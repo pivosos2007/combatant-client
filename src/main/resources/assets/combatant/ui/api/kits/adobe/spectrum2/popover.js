@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Use UiPopover for anchor placement, viewport clamping, dismissal and focus ownership; retain Spectrum surface and content styling.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumPopover {
   static render(props={}) {
