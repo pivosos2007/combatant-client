@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose common text field, date selection and anchored popover; retain validation, locale and formatting behavior.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumDatePicker {
   static render(props={}) {
