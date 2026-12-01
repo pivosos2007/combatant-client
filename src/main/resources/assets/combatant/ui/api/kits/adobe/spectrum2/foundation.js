@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Replace independent absolute-layout helpers and hardcoded control tokens with shared layout, semantic tokens and style contracts; retain Spectrum-specific presentation helpers only.
 export class SpectrumFoundation {
   static CURSOR_UNSUPPORTED = 'cursor-unsupported';
   static cursor(disabled,enabled='cursor-pointer') {
