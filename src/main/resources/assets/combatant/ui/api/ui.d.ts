@@ -6,6 +6,7 @@
  */
 
 /** Node kinds understood by the runtime layout/render/input layers. */
+// TODO: Declare typed props, events, slots, bindings and modifiers for all shared controls; keep declarations synchronized with UiAuthoringContract and runtime validation.
 /** Runtime authoring contract loaded from ui.contract.json. Useful for tooling/diagnostics. */
 export type UiAuthoringContract = {
   readonly version: number;
