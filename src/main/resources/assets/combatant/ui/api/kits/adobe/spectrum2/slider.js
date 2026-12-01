@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Replace click-only slider composition with actual shared UiSlider behavior, including pointer capture, keyboard increments, step/clamp and binding; retain Spectrum track/thumb appearance.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumSlider {
   static render(props={}) {
