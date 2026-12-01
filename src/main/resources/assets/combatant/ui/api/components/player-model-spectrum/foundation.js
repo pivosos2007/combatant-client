@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Merge duplicated Spectrum tokens and layout helpers into the main Spectrum kit; retain only genuine player-model-specific presentation overrides.
 export class PlayerModelSpectrumFoundation {
   static CURSOR_UNSUPPORTED = 'cursor-unsupported';
   static cursor(disabled,enabled='cursor-pointer') {
