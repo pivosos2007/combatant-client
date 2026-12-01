@@ -13,6 +13,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
  * Dispatches named UI actions, resolving exact registered IDs before parsed parameterized IDs.
  * An unresolved action returns {@code false} without invoking a handler.
  */
+// TODO: Scope action registration to document/component ownership and dispose stale registrations on unmount. Preserve existing script action identifiers and ensure actions are dispatched once per gesture.
 public final class UiActionRegistry {
     private final Object2ObjectOpenHashMap<String, UiAction> actions = new Object2ObjectOpenHashMap<>();
 
