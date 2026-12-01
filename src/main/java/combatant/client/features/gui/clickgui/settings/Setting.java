@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 import combatant.client.runtime.error.ErrorHandler;
 
+// TODO: Separate setting metadata, config binding, i18n, availability, grouping and visibility from rendering, geometry, animation and input. Preserve save/load and validation contracts; remove imperative render/getHeight/mouse/key methods once all consumers migrate.
 public abstract class Setting {
 
     protected static final float LABEL_PAD = 6f;
