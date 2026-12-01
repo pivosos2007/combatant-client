@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Consolidate color conversion, clamp and formatting with the existing common color contract; retain pure presentation helpers only where they are not duplicated.
 export const clampColor=(v,min,max)=>Math.max(min,Math.min(max,Number.isFinite(v)?v:min));
 export function hsvToRgb(h,s,v){
   const hue=((h%360)+360)%360, sat=clampColor(s,0,100)/100, val=clampColor(v,0,100)/100;
