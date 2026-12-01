@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Prop patch builder keyed by stable UI node keys. */
+// TODO: Route script updates through existing dynamic patch/invalidation paths rather than creating independent state synchronization.
 public final class UiScriptPatchSet {
     private final Map<String, Map<String, Object>> patches;
 
