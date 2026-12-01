@@ -18,6 +18,7 @@ import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderTransfo
  * Routes pointer, scroll and keyboard input through the retained UI tree.
  * Pointer coordinates are converted from render space to logical UI space before hit testing.
  */
+// TODO: Implement unified keyboard, character, pointer move, drag, capture and cancellation handling through the retained tree. Route overlay and nested control events before the background, track the initiating button, and release capture/focus on hide, disable or unmount.
 public final class UiInputDispatcher {
     private final UiHitTester hitTester = new UiHitTester();
     private final UiFocusManager focusManager = new UiFocusManager();
