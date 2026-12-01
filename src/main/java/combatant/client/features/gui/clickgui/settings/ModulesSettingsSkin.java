@@ -17,6 +17,7 @@ import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 
+// TODO: Express Modules settings appearance as scoped shared control styles and tokens; preserve current glass/material presentation and eliminate independent geometry/input helpers.
 enum ModulesSettingsSkin {
     ;
     static final float HEADER_H = 19f;
