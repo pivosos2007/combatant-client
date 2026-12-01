@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style UiColorArea with common HSV/color binding, pointer capture and handle geometry; remove external drag orchestration.
 import { SpectrumFoundation } from './foundation.js';
 import { clampColor, hsvHex, colorHandle } from './color-utils.js';
 export class SpectrumColorArea {
