@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui.runtime.debug;
 
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 
+// TODO: Expose actionable component lifecycle, binding, input and rendering diagnostics with document and component paths.
 public final class UiRuntimeDiagnostics {
     private final UiPerfCounters counters = new UiPerfCounters();
 
