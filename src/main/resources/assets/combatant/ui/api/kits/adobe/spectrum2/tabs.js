@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Style UiTabs with Spectrum indicators and sizing; delegate selection, navigation and content lifecycle to shared controls.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumTabs {
   static render(props={}) {
