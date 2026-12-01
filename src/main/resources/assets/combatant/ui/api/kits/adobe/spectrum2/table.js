@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Build on shared UiTable and scroll/selection behavior, preserving column metrics, header and row styling; avoid duplicate row hit geometry.
 import { SpectrumFoundation } from './foundation.js';
 
 export class SpectrumTable {
