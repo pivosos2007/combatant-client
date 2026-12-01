@@ -12,6 +12,7 @@ import combatant.client.render.engine.text.FontInfo;
 
 import java.util.Locale;
 
+// TODO: Support composable layout/appearance modifiers with predictable precedence and inheritance. Keep control behavior independent of presentation
 public final class UiStyle {
     public static final UiStyle DEFAULT = builder().build();
 
