@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose semantic alert surface, icon, message and actions using shared controls and tokens; preserve severity variants. Notifier HUD refactor included
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumButton } from './button.js';
 
