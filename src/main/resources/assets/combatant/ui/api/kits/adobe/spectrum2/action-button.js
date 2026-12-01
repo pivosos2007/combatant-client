@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style UiIconButton/UiButton for Spectrum action variants; reuse selection, disabled and tooltip semantics.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumActionButton {
   static render(props={}) {
