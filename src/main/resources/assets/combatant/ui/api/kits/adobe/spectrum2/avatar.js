@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose common image/text/surface slots with Spectrum size and status styling; reuse asset handling.
 import { SpectrumFoundation } from './foundation.js';
 const palette=['#FF426A98','#FF745797','#FF2F7E7E','#FF915F45','#FF596D35','#FF866582'];
 export class SpectrumAvatar {
