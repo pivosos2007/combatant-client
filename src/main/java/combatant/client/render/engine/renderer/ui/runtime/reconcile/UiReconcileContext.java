@@ -12,6 +12,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiLifecycle;
 /**
  * Carries lifecycle callbacks and reconciliation statistics through a tree update.
  */
+// TODO: Carry lifecycle, environment and invalidation context through reconciliation without global mutable state. Ensure mount/update/unmount operations are scoped to the owning document.`
 public final class UiReconcileContext {
     private final UiLifecycle lifecycle;
     private final UiDiffStats stats = new UiDiffStats();
