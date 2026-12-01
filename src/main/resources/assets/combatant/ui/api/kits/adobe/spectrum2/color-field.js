@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose shared text/numeric editing with common color parsing and validation; preserve hex/channel formats and alpha policy.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumColorField {
   static render(props={}){
