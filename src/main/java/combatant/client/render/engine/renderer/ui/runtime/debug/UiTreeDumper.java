@@ -10,6 +10,7 @@ package combatant.client.render.engine.renderer.ui.runtime.debug;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 
+// TODO: Include component identity, resolved props, state ownership, bounds, clipping, focus and overlay hierarchy in diagnostic tree dumps.
 public enum UiTreeDumper {
     ;
 
