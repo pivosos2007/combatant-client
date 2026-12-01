@@ -42,6 +42,7 @@ import java.util.Set;
  * panel shows the focused entry with its colour widget, a "use default colour" action and the full
  * entry list (icon, name, swatch, remove) plus a clear-all action.
  */
+// TODO: Compose keyed color entries, catalog details and add/remove/reset actions from UiEditableList, UiColorPicker and shared buttons. Preserve per-item color rules; remove manual hits, skin calls and scroll geometry.
 public final class ColorListSetting extends TextListSetting implements PickerDetailOwner {
 
     private static final float DETAIL_W = 210f * 2f;
