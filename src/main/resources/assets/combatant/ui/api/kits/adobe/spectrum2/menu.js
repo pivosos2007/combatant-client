@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Style common UiMenu items, separators, selected/disabled states and nested content; delegate focus and overlay lifecycle to runtime.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumMenu {
   static render(props={}) {
