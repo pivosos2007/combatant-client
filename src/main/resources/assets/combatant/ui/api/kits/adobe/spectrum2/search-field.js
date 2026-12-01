@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Compose UiSearchField with Spectrum icons, clear action and tokens; use shared editing and binding instead of independent input state.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumSearchField {
   static render(props={}) {
