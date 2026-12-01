@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style shared UiTooltip with Spectrum surface and arrow geometry; delegate timing, anchor placement and dismissal.
 import { SpectrumFoundation } from './foundation.js';
 
 export class SpectrumTooltip {
