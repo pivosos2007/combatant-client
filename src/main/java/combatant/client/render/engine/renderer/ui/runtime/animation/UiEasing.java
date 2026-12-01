@@ -11,6 +11,7 @@ import combatant.client.render.engine.animation.AnimationUtility;
 
 import java.util.Locale;
 
+//TODO: Delegate common easing mathematics to the engine animation infrastructure rather than maintaining independent implementations.
 public enum UiEasing {
     LINEAR,
     SMOOTHSTEP,
