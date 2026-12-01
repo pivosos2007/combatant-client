@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose shared swatch/selection behavior and Spectrum preview presentation, including transparency and disabled state.
 import { SpectrumFoundation } from './foundation.js';
 
 export class SpectrumColorSwatch {
