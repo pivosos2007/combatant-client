@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose placeholder surfaces with shared layout and motion tokens; avoid independent animation clocks for each placeholder.
 import { SpectrumFoundation } from './foundation.js';
 
 export class SpectrumSkeleton {
