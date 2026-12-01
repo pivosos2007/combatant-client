@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose selectable cards using shared selection model and collection layout; preserve radio/checkbox semantics and visual variants.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumSelectBoxGroup {
   static render(props={}) {
