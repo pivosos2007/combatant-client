@@ -18,6 +18,7 @@ import combatant.client.input.minecraft.CombatantTextInputTarget;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ScissorFunction;
 
+//TODO: Reuse the existing text editing model as the foundation of shared text field behavior. Separate text operations and editing constraints from screen-specific geometry, rendering and focus handling.
 /** Shared single-line editing, selection and horizontal viewport for custom GUI fields. */
 public final class SingleLineTextInput implements CombatantTextInputTarget {
     private static SingleLineTextInput mouseCapture;
