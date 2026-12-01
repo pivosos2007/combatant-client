@@ -17,6 +17,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 
+// TODO: Support extensible component rendering and custom viewport submissions through existing render context. Preserve clipping, transforms, opacity, ordering, batching and backend-independent rendering.
 public final class UiRenderer {
     private final UiRuntimeScissorStack clipStack = new UiRuntimeScissorStack();
     private final UiAssetResolver assetResolver;
