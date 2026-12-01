@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+// TODO: Extend existing dependency tracking for component props, bindings and environment changes; avoid unconditional script template rebuilds.
 // Installed once per V8 isolate. The render function remains the module's own
 // function. Tracking is enabled only for callers using bakeTracked().
 globalThis.__combatant_render_tracked = function (context) {
