@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose common checkboxes with group labels, validation and bound selection; use flow layout rather than manual row positions.
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumCheckbox } from './checkbox.js';
 
