@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Style UiCheckbox with Spectrum check and mixed-state visuals; delegate binding, focus, keyboard and disabled behavior.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumCheckbox {
   static render(props={}) {
