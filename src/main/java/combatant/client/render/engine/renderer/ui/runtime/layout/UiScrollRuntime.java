@@ -12,6 +12,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiState;
 
 /** Advances retained scroll targets independently from cached JS execution. */
+// TODO: Own scroll state, content measurement, viewport constraints and scroll animation for shared scroll containers. Preserve position by stable identity and clamp after content changes.
 public final class UiScrollRuntime {
     private UiScrollRuntime() {
     }
