@@ -11,6 +11,7 @@ import combatant.client.render.helpers.SystemCursor;
 
 import java.util.Locale;
 
+//TODO: Resolve cursor state from the active component, pointer capture and overlay hierarchy. Restore the default cursor when ownership is released.
 public final class UiCursorManager {
     public void apply(String cursor) {
         if (cursor == null || cursor.isBlank()) return;
