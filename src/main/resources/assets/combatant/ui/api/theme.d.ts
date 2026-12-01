@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+// TODO: Declare semantic token and scoped design kit contracts for script components.
 /** Theme color token or direct color string. */
 export type UiColor = `#${string}` | string;
 
