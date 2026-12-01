@@ -22,6 +22,7 @@ import java.util.Map;
  * supplies hover/press/focus and owns interpolation. This keeps cached script
  * trees visually live without leaking component/domain classes into Java.</p>
  */
+// TODO: Resolve visual reactions from common component state and semantic style tokens; retain dynamic prop updates without requiring feature-specific animation maps.
 public final class UiReactiveVisual {
     private UiReactiveVisual() {
     }
