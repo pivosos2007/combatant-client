@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+// TODO: Expose composable semantic controls, bindings, modifiers, content slots and viewport authoring through the existing API. Lower to common runtime contracts and preserve documented existing functions during migration.
 const UI_FRAGMENT = Object.freeze({ __combatantUiFragment: true });
 
 const UI_CONTRACT = globalThis.__combatant_ui_contract;
