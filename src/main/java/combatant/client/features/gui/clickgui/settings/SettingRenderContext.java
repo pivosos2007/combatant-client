@@ -7,6 +7,7 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+// TODO: Replace ThreadLocal surface, scale and overlay state with inherited component environment and document-owned overlay context. Delete transitional scopes after all consumers migrate.
 public enum SettingRenderContext {
     ;
     private static final ThreadLocal<SettingRenderSurface> CURRENT =
