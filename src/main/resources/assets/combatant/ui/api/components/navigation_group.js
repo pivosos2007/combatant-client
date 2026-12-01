@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose reusable navigation using shared keyed selection, layout and transitions; remove manually managed navigation hit geometry where redundant.
 export class NavigationGroup {
   static create(options = {}) {
     const key = ui.str(options.key, "navigation-group");
