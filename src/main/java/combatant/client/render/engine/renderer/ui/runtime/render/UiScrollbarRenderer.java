@@ -13,6 +13,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiScrollbarMetrics;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 
+// TODO: Render shared scrollbar geometry with configurable style, hover and drag state rather than fixed screen-specific appearance.
 final class UiScrollbarRenderer {
     void render(UiNode node, UiRenderContext context) {
         UiScrollbarMetrics metrics = UiScrollbarMetrics.resolve(node);
