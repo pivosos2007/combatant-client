@@ -7,5 +7,6 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.input;
 
+// TODO: Extend pointer events with movement, drag, capture and cancellation semantics using the existing Combatant input abstraction; preserve correct button identity and coordinate space.
 public record UiPointerEvent(float x, float y, int button) {
 }
