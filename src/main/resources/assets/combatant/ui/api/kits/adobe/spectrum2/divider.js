@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style the existing divider primitive using semantic spacing, orientation and color tokens.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumDivider {
   static render(props={}) {
