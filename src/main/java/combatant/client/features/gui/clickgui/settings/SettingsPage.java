@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 /** A complete Settings tab UI, replaceable independently of the native controls renderer. */
+// TODO: Replace imperative page rendering and event forwarding with component/document composition and a minimal page lifecycle contract; retain required external provider capabilities.
 public interface SettingsPage {
     void render(float x, float y, float width, float height, float mouseX, float mouseY);
 
