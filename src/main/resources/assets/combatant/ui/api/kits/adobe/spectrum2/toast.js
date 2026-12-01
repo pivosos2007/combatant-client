@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style shared UiToast presentation and action controls; keep queue, expiry and lifecycle in their owning host/runtime.
 import { SpectrumFoundation } from './foundation.js';
 
 export class SpectrumToast {
