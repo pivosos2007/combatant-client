@@ -14,6 +14,7 @@ package combatant.client.util.text;
  * and ordered from top/oldest to bottom/newest. BetterChat uses the message
  * index inside the currently rendered message list as the context id.
  */
+TextSelection`** — `// TODO: Reuse selection and caret logic for single-line and multiline controls; define Unicode-safe index and selection semantics without duplicating editor operations.
 public final class TextSelection {
     private int anchorContextId = -1;
     private int anchor = -1;
