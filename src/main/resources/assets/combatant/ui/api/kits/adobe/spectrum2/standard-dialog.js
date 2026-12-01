@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Build standard dialog variants by composing the shared dialog and button controls; preserve labels, hierarchy and action semantics.
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumButton } from './button.js';
 export class SpectrumStandardDialog {
