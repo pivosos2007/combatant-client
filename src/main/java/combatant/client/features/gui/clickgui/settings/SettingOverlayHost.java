@@ -13,6 +13,7 @@ import combatant.client.render.engine.animation.AnimationUtility;
  * Shared ownership for setting popovers/dropdowns. Hosts keep a single instance and pass it through
  * {@link SettingRenderContext}; concrete setting renderers own only the control-specific content.
  */
+// TODO: Replace setting-specific popup geometry, rendering and input routing with UiOverlayHost and shared anchored components. Remove direct dependencies on UnifiedSettingRenderer and UnifiedSettingsSkin.
 public final class SettingOverlayHost {
     private Setting active;
     private boolean closing;
