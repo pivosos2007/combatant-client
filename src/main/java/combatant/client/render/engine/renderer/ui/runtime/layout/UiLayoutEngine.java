@@ -21,6 +21,7 @@ import combatant.client.render.engine.text.TextRenderer;
 /**
  * Measures and positions retained UI nodes in logical coordinates using their resolved styles.
  */
+// TODO: Extend the existing engine with intrinsic component measurement, constrained sizing, reusable layout strategies and custom containers. Support grid, lazy collections and component-defined layouts without introducing a second layout engine.
 public final class UiLayoutEngine {
     private final UiTextRenderer textRenderer;
 
