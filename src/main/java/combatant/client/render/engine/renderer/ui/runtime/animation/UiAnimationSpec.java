@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.animation;
 
+// TODO: Define reusable transition specifications for property changes, appearance, removal and interaction states. Keep timing and easing configurable through style/environment.
 public record UiAnimationSpec(String property,
                               float from,
                               float to,
