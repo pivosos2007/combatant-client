@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Use shared keyed swatch selection and wrapping/grid layout instead of manually positioned independent controls.
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumColorSwatch } from './color-swatch.js';
 
