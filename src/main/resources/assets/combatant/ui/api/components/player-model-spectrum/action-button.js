@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Replace duplicate action button with the main Spectrum kit component; preserve the model selector's visual variants.
 import { PlayerModelSpectrumFoundation } from './foundation.js';
 export class PlayerModelSpectrumActionButton {
   static render(props={}) {
