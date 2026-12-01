@@ -21,6 +21,7 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
  *
  * <p>Owned by the render thread. Neither compilation nor execution touches V8.</p>
  */
+// TODO: Extend the compiled render tape with custom viewport operations without reintroducing per-frame traversal or unnecessary command allocation. Recompile only on structural changes that require it.
 final class UiRenderProgram {
     static final byte ENTER = 0;
     static final byte LEAVE = 1;
