@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Style UiTextField instead of requiring externally supplied caret, selection, focus and scroll geometry. Reuse shared editable text presentation and runtime input.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumTextField {
   static render(props={}) {
