@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Compose common UiDialog with Spectrum content/action slots, modal focus and dismissal; remove independent overlay lifecycle.
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumButton } from './button.js';
 export class SpectrumDialog {
