@@ -19,6 +19,7 @@ import java.util.function.BooleanSupplier;
 /**
  * Function bind without toggle(): listens to active state (PRESS/HOLD).
  */
+// TODO: Reuse UiKeybindField and shared binding presentation while preserving action IDs, BindMode, HUD labels/icons, held/toggle semantics and gameplay dispatch.
 public class FunctionBindSetting extends Setting {
 
     private final KeyBindValue value;
