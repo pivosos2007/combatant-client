@@ -4,7 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-/ TODO: Style shared segmented selection behavior; use stable keys, shared motion and keyboard navigation rather than manual hit geometry.
+// TODO: Style shared segmented selection behavior; use stable keys, shared motion and keyboard navigation rather than manual hit geometry.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumSegmentedControl {
   static render(props={}) {
