@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * prevents callers from maintaining parallel data/layout hashes that can silently drift away from
  * the values they are supposed to describe.</p>
  */
+// TODO: Integrate script-authored components with shared control behavior, scoped state and bindings while preserving cached templates, dependency tracking, dynamic patches and worker/thread boundaries. Do not rebuild script trees per pointer movement.
 public final class CachedUiScriptRuntime {
     private static final long FNV_OFFSET = 0xcbf29ce484222325L;
     private static final long FNV_PRIME = 0x100000001b3L;
