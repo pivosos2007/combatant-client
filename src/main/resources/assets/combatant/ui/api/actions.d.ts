@@ -9,6 +9,7 @@
 export type UiActionRef = string;
 
 /** Event name stored in UiNode.events. */
+// TODO: Define scoped typed action references and control event payloads aligned with Java action dispatch.
 export type UiActionEvent =
   | "click"
   | "change"
