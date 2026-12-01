@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose common UiComboBox with bound query/selection, shared text editing and anchored option list; preserve Spectrum appearance.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumComboBox {
   static render(props={}) {
