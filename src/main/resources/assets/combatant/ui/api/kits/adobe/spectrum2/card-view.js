@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Use common grid/collection layout, shared selection and card content slots; virtualize large collections where measured beneficial.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumCardView {
   static render(props={}) {
