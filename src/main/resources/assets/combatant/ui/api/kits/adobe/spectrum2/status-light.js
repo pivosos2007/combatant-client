@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Compose shared status presentation with Spectrum indicators and text; keep domain status calculation outside the component.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumStatusLight {
   static render(props={}) {
