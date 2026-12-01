@@ -12,6 +12,7 @@ import combatant.client.config.values.KeyBindValue;
 import combatant.client.input.CombatantInput;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
 
+// TODO: Bind existing key configuration to UiKeybindField using Combatant input. Preserve clear, cancel, conflict and bind-mode semantics without a separate capture implementation.
 public class KeyBindSetting extends Setting {
 
     private final KeyBindValue value;
