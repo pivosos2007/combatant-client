@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose shared numeric text editing and stepper controls; delegate draft parsing, validation, focus, commit and repeat semantics.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumNumberField {
   static render(props={}) {
