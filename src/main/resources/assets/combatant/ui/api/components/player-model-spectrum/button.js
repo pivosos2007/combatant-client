@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Replace duplicate button implementation with the common Spectrum button style and shared UiButton behavior.
 import { PlayerModelSpectrumFoundation } from './foundation.js';
 export class PlayerModelSpectrumButton {
   static render(props={}) {
