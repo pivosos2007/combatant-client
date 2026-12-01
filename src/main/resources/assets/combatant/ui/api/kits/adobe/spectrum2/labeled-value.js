@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose label/value text slots with shared layout, typography and truncation/wrapping rules.
 import { SpectrumFoundation } from './foundation.js';
 
 export class SpectrumLabeledValue {
