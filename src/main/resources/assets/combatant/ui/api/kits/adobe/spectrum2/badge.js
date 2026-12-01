@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Style common badge/status presentation using semantic tokens and intrinsic content measurement.
 import { SpectrumFoundation } from './foundation.js';
 
 // Semantic colors are intentional sRGB approximations for Combatant's dark palette.
