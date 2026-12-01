@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose reusable empty-state content with asset, text and optional action slots using shared layout and buttons.
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumButtonGroup } from './button-group.js';
 
