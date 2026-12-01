@@ -14,6 +14,7 @@ import combatant.client.config.values.RGBColorValue;
 /**
  * Color setting that persists changes via a ConfigObject (non-Module owner).
  */
+// TODO: Preserve config-backed color value and no-alpha constraints through the shared color picker adapter; remove duplicate visual/input implementation.
 public class ConfigColorSettingNoAlpha extends ColorSettingNoAlpha {
 
     private final ConfigObject owner;
