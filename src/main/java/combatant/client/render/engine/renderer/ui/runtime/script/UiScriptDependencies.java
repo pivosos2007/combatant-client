@@ -22,6 +22,7 @@ import java.util.Objects;
  * correctness then requires comparing the full input graph. An empty list
  * means the output is independent of the render context.
  */
+// TODO: Track component environment, props and binding dependencies so script invalidation is limited to affected templates/subtrees.
 public final class UiScriptDependencies {
     private static final Object MISSING = new Object();
     private static final int MAX_PATHS = 2048;
