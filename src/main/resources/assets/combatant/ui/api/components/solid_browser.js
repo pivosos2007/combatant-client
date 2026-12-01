@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+// TODO: Rebuild browser composition from shared navigation, collection, search and surface controls. Retain feature-provided content and styling slots.
 /** Reusable browser surface for JS-runtime UI consumers. */
 export class SolidBrowserSurface {
   static tokens(overrides = {}) {
