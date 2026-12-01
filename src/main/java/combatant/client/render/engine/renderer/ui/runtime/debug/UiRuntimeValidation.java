@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Central switch for strict UI authoring/runtime contract validation. */
+// TODO: Validate component contracts, invalidation and ownership invariants in development; preserve existing production error policies.
 public enum UiRuntimeValidation {
     ;
 
