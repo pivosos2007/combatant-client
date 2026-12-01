@@ -6,6 +6,7 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
+// TODO: Compose UiCard with Spectrum surface, media, content and action slots; reuse shared activation and selection when interactive.
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumCard {
   static render(props={}) {
