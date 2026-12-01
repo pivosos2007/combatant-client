@@ -11,6 +11,7 @@ import combatant.client.features.gui.clickgui.sections.settings.SettingsTabRunti
 import java.nio.file.Path;
 import java.util.List;
 
+// TODO: Mount the native settings composition through the common page host. Remove duplicated render/input forwarding after SettingsTabRuntime and SettingsPage migrate.
 final class NativeSettingsPage implements SettingsPage {
     static final NativeSettingsPage INSTANCE = new NativeSettingsPage();
 
