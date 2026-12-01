@@ -4,6 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
+// TODO: Compose keyed avatar instances using common overlap/stack layout and overflow presentation.
 import { SpectrumFoundation } from './foundation.js';
 import { SpectrumAvatar } from './avatar.js';
 export class SpectrumAvatarGroup {
