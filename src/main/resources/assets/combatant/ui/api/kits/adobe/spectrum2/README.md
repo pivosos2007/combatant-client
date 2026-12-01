@@ -1,5 +1,6 @@
 # Adobe Spectrum 2 - reusable Combatant component package
 
+// TODO: Document component props, styling, shared behavior, Java/JS authoring and migration contracts; remove stale development-batch notes once superseded by verified implementation.
 This is an independent Combatant JS implementation using Adobe Spectrum 2 design
 specifications, not React Spectrum/React Aria, nor a complete 1:1 port.
 
