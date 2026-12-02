@@ -12,6 +12,7 @@ import net.minecraft.locale.Language;
 import java.util.IllegalFormatException;
 import java.util.Locale;
 
+// TODO: Expose existing localized labels to component environment/feature models; preserve translation keys and eliminate duplicated UI-only translation helpers where possible.
 public enum ClickGuiI18n {
     ;
 
