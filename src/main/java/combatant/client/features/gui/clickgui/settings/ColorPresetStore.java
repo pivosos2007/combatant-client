@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+// TODO: Preserve preset persistence and identity; expose changes to shared color controls through bindings or model notifications rather than renderer state.
 enum ColorPresetStore {
     ;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
