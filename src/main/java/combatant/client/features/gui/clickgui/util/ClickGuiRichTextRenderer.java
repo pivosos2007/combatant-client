@@ -25,6 +25,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 
+@Deprecated
+// TODO: Reuse shared rich text measurement and presentation for module descriptions, hints and tooltips; preserve formatting and remove duplicated wrapping/layout.
+// todo remove this class entirely cuz it is stupid
 public final class ClickGuiRichTextRenderer {
     private static final RenderColor TMP = new RenderColor(255, 255, 255, 255);
 
