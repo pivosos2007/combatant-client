@@ -20,6 +20,7 @@ import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
 import java.util.Locale;
 
+// TODO: Use shared tooltip/overlay placement and Spectrum swatch styles; preserve existing color information and visual presentation.
 /** A non-interactive, rect-anchored tooltip using the Spectrum 2 surface and tip assets. */
 final class SpectrumThemeSwatchTooltip {
     private static final float HOVER_DELAY = 0.14f;
