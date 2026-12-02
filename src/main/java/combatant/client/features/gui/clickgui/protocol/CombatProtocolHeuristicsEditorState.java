@@ -42,6 +42,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
+// TODO: Replace independent source hit lists, inline editor buffers, caret/selection and rendering with ProtocolHeuristicsEditor and shared controls. Preserve source-specific configuration and commit semantics. Rewrite visual design entirely
 public final class CombatProtocolHeuristicsEditorState {
     private static final float SCALE = 2f;
     private static final float WINDOW_W = 470f * SCALE;
