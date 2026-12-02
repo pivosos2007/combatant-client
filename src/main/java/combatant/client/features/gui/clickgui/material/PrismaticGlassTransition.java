@@ -9,6 +9,8 @@ package combatant.client.features.gui.clickgui.material;
 
 import combatant.client.render.engine.animation.AnimationUtility;
 
+@Deprecated
+//TODO delete feature including shader side deletion
 /** A short, one-shot material response used while a large glass surface settles. */
 public record PrismaticGlassTransition(float strength, float phase) {
     public static final PrismaticGlassTransition CALM = new PrismaticGlassTransition(0f, 0f);
