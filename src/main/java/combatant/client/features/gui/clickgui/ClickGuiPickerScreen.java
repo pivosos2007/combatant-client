@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+// TODO: Host shared catalog picker composition through the common screen/document host; preserve parent navigation and cancellation.
 public final class ClickGuiPickerScreen extends Screen {
 
     public ClickGuiPickerScreen() {
