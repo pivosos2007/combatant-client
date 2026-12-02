@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 /**
  * GUI-neutral setting descriptor. UI layer can build actual widgets from these.
  */
+// TODO: Expose sufficient semantic metadata for settings component resolution without embedding screen-specific geometry or rendering. Preserve existing IDs, grouping and serialization.
 public final class SettingDef {
 
     private final Kind kind;
