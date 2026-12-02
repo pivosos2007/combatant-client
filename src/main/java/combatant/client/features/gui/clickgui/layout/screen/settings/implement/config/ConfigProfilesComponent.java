@@ -35,6 +35,7 @@ import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 
+// TODO: Replace manual profile card layout, search/scroll and hit testing with shared keyed collection, profile cards and dialogs; preserve import/export/share, selection and file-drop workflows.
 public final class ConfigProfilesComponent {
     private static final DateTimeFormatter GENERATED_NAME_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss");
     private static final long STATUS_DURATION_MS = 2400L;
