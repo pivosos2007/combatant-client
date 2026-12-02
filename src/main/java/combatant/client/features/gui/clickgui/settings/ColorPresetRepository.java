@@ -7,7 +7,7 @@
 package combatant.client.features.gui.clickgui.settings;
 
 import java.util.List;
-
+// TODO: Expose existing preset data to shared color picker components through an explicit model/service contract; do not add a second preset store.
 public final class ColorPresetRepository {
     private ColorPresetRepository() { }
     public static List<Integer> load() { return List.copyOf(ColorPresetStore.presets()); }
