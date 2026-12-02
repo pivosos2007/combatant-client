@@ -12,6 +12,7 @@ package combatant.client.features.gui.clickgui.layout.screen.settings.implement.
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.clickgui.layout.screen.settings.render.SettingsGlassMaterial;
 
+// TODO: Express the existing background through shared surface/material modifiers or a specialized render slot; remove wrapper if it no longer owns independent behavior.
 public final class BackgroundComponent {
 
     public void render(float x, float y, float w, float h) {
