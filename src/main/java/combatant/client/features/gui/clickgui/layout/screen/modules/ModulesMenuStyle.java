@@ -16,6 +16,7 @@ import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
 import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
 import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 
+// TODO: Move reusable modules appearance into Combatant semantic style tokens and component styles; retain only category-specific visual configuration.
 enum ModulesMenuStyle {
     ;
     static final int MODULE_LIST_ON = 0xFF5DE878;
