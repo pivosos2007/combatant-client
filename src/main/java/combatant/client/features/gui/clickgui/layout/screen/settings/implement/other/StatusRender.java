@@ -10,6 +10,7 @@ package combatant.client.features.gui.clickgui.layout.screen.settings.implement.
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.animation.AnimationUtility;
 
+// TODO: Compose status text/icon presentation with shared status and text components; keep status calculation in the owning model.
 public final class StatusRender {
     private float stateAnim;
 
