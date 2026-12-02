@@ -15,6 +15,7 @@ import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.gui.screens.Screen;
 
 /** Input bridge for ClickGui screens; the Minecraft mixin only publishes input events. */
+// TODO: Route existing Combatant input events to the active UI host/runtime; prevent duplicated screen-level forwarding and preserve gameplay input suppression.
 final class ClickGuiInputEvents {
     static final ClickGuiInputEvents INSTANCE = new ClickGuiInputEvents();
 
