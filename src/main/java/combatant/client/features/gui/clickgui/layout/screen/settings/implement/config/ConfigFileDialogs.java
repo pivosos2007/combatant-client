@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Consumer;
 
+// TODO: Keep native file chooser integration and filesystem operations as host services; expose their actions through reusable path fields/dialogs without reimplementing native dialogs.
 /** Config-specific file operations. Native dialogs are always handled by the shared dialog service. */
 final class ConfigFileDialogs {
     private static final List<NativeFileDialogService.Filter> FILTERS = List.of(
