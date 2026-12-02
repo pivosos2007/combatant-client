@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+// TODO: Host shared editor composition through the same screen lifecycle and input contract instead of dedicated imperative routing.
 public final class ClickGuiEditorScreen extends Screen {
 
     public ClickGuiEditorScreen() {
