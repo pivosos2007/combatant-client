@@ -10,6 +10,7 @@ package combatant.client.config.values;
 /**
  * Base type for configuration values.
  */
+// TODO: Provide a safe binding adapter or change observation contract for existing values while preserving validation, persistence and existing mutation semantics. Do not make configuration depend on UI runtime.
 public abstract class ConfigValue<T> {
 
     private final String name; 
