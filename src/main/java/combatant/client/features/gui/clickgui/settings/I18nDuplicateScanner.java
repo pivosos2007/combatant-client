@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+// TODO: Validate setting/component translation keys against preserved setting identity; keep duplicate detection independent of rendered widget classes.
 public enum I18nDuplicateScanner {
     ;
 
