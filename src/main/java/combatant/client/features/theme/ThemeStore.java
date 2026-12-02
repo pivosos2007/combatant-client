@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
+// TODO: Preserve theme persistence and change notification as the authoritative source for design token invalidation.
 final class ThemeStore {
 
     private static final Path LEGACY_FILE = ConfigPaths.root().resolve("clickgui_themes.json");
