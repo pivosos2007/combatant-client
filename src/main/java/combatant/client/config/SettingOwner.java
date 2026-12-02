@@ -11,6 +11,7 @@ package combatant.client.config;
  * Owner of GUI settings. Allows settings to save config and build i18n keys
  * without tying them to Module.
  */
+// TODO: Keep setting ownership and translation context independent of GUI instances; expose stable identities for component keys and binding lifetimes.
 public interface SettingOwner {
     String name();
 
