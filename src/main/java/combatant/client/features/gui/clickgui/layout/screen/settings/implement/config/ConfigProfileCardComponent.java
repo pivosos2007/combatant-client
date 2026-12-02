@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+// TODO: Compose profile cards through shared card, status, text and action slots; preserve selection, metadata, actions and visual variants.
 public final class ConfigProfileCardComponent {
     private final Map<String, Float> bindingStrokeOpacity = new HashMap<>();
     public CardHit render(ConfigProfileMeta meta,
