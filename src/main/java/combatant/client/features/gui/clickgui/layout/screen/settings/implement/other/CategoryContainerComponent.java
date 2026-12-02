@@ -15,6 +15,7 @@ import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import java.util.ArrayList;
 import java.util.List;
 
+// TODO: Compose category navigation through shared navigation/scroll layout; remove manual child positioning and redundant hit routing.
 public final class CategoryContainerComponent {
     private final List<CategoryComponent> categoryComponents = new ArrayList<>();
 
