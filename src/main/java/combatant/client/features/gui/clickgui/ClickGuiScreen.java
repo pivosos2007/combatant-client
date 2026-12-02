@@ -15,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import java.nio.file.Path;
 import java.util.List;
 
+// TODO: Keep this as a thin Minecraft Screen host for the retained ClickGUI document. Forward normalized input, resize, file drops and lifecycle once through the common host.
 public final class ClickGuiScreen extends Screen {
     private final Screen returnScreen;
 
