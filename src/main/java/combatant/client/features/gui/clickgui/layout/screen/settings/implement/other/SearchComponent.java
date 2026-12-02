@@ -19,6 +19,8 @@ import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.theme.Theme;
 
+// TODO redesign strokes (should not be accent)
+// TODO: Replace custom search widget input and drawing with UiSearchField bound to the existing search model.
 public final class SearchComponent {
     private static final float CORNER_RADIUS = 6f;
     private static final float STROKE_WIDTH = 1f;
