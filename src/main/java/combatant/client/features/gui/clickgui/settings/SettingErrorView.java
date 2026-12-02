@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.IdentityHashMap;
 import java.util.List;
 
+// TODO: Replace diagnostic pseudo-settings, static hover maps and manual action hit testing with a shared alert/error component. Preserve failure reporting, recovery actions and error isolation.
 public final class SettingErrorView {
     private static final int RED = 0xFFFF5656;
     private static final int RED_SOFT = 0xFFFF9696;
