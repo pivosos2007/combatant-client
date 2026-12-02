@@ -36,6 +36,7 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
 
+// TODO: Compose relations management with shared search, filters, keyed lists, selection, editors and confirmation dialogs; preserve relation domain actions and persistence.
 public final class RelationsComponent {
     private enum Tab { FRIENDS, ENEMIES, STAFF }
     private enum Field { NONE, ADD, PREFIX, SUFFIX, CONTAINS }
