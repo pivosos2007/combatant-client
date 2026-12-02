@@ -43,6 +43,7 @@ import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 
+// TODO: Compose binding assignments using keyed editable collections, UiKeybindField and shared dialogs; retain existing conflict/assignment and persistence semantics.
 /** Bindings are edited in the context of a profile selected on its card, never by selecting a second profile here. */
 @UiScriptAsset("combatant:modules/clickgui/config_assignments")
 public final class ConfigBindingsComponent {
