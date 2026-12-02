@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
+// TODO: Keep category identity, localized title and domain metadata independent of widget geometry; expose stable keys to navigation components.
 public enum ModulesMenuCategory {
     COMBAT(ModuleCategory.COMBAT, "Combat", "swords", "combat"),
     MOVEMENT(ModuleCategory.MOVEMENT, "Movement", "accessibility", "movement"),
