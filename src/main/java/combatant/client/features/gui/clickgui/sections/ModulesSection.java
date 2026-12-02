@@ -9,6 +9,7 @@ package combatant.client.features.gui.clickgui.sections;
 
 import combatant.client.features.gui.clickgui.layout.screen.modules.ModulesMenuScreen;
 
+// TODO: Mount the shared Modules workspace as section content; remove duplicated event forwarding and section-local layout orchestration.
 @ClickGuiSectionInfo(id = "combatant:modules", label = "Modules", order = 0)
 public final class ModulesSection implements ClickGuiSection {
     private final ModulesMenuScreen screen = new ModulesMenuScreen();
