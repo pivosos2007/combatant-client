@@ -34,6 +34,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+// TODO: Keep settings/menu entry discovery and filtering as presentation-independent data resolution. Expose stable IDs, localized metadata and bound actions to shared components.
 public enum MenuSettingsResolver {
     ;
     private static final String UI_HOTBAR = "ui_hotbar";
