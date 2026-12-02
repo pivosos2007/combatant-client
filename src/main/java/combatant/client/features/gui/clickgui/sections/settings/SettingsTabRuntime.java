@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
+// TODO: Replace static MenuScreen ownership and manual editor/input forwarding with document/session lifecycle and shared overlay/editor hosting. Preserve dirty notifications and preview interaction.
 public enum SettingsTabRuntime {
     ;
     private static final MenuScreen SCREEN = new MenuScreen();
