@@ -10,6 +10,7 @@ package combatant.client.features.gui.clickgui.sections;
 import java.nio.file.Path;
 import java.util.List;
 
+// TODO: Replace section-specific render/layout/input contract with declarative content composition and explicit section lifecycle. Preserve section visibility, focus and return behavior.
 public interface ClickGuiSection {
     void layout(float x, float y, float w, float h);
 
