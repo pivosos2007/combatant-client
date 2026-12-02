@@ -30,6 +30,7 @@ import java.util.*;
  * picker detail panel. The field rows reuse the regular settings renderer instead
  * of custom miniature buttons, and numeric values use the normal slider setting.
  */
+// TODO: Compose keyed rule editing, nested settings and item picker details with shared collections and SettingsForm. Preserve rule semantics, defaults, add/remove/reset and item IDs; remove ActionHit/SettingHit lists and custom input forwarding.
 public final class CooldownRulesSetting extends TextListSetting implements PickerDetailOwner {
 
     private static final float DETAIL_W = 210f * 2f;
