@@ -24,6 +24,7 @@ import combatant.client.util.text.TextSelection;
 
 import static combatant.client.features.theme.Theme.theme;
 
+// TODO: Replace local caret, selection, hit testing, scrolling and rendering with UiTextEditor and common overlay/page hosting. Preserve multiline text, owner commit/cancel and clipboard behavior.
 public final class ClickGuiTextEditorState {
     private static final float WIDTH = 392f;
     private static final float HEIGHT = 270f;
