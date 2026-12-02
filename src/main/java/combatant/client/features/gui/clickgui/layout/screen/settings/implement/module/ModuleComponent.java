@@ -32,6 +32,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+// TODO: Replace manual card layout, CardHit/BindRect geometry, description wrapping and scrollbar behavior with shared ModuleCard, grid/list and keybind components. Preserve parallax, module status, actions and settings navigation.
 public final class ModuleComponent {
     private static final float PARALLAX_MAX_ANGLE = 4.6f;
     private static final float DESCRIPTION_TEXT_SIZE = 18f;
