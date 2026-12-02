@@ -14,6 +14,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+// TODO: Keep stable section identity, localized title and navigation metadata separate from screen geometry and implementation.
 /** Declares a built-in ClickGUI section discovered automatically at runtime. */
 @UsedImplicitly
 @Retention(RetentionPolicy.RUNTIME)
