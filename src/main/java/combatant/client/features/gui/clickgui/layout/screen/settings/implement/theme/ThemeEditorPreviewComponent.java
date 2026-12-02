@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 
+// TODO: Host preview content as a reusable component with scoped theme environment; reuse the same production styles and preserve live preview without mutating unrelated GUI state.
 @UiScriptAsset("combatant:modules/clickgui/theme_preview")
 public final class ThemeEditorPreviewComponent {
     private static final float DESIGN_W = 320f;
