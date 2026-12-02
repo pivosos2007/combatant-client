@@ -10,6 +10,7 @@ package combatant.client.features.theme;
 import java.util.ArrayList;
 import java.util.List;
 
+// TODO: Preserve existing visual effects; reuse shared animation math where equivalent and expose only presentation hooks needed by component styles.
 final class ThemeWave<T> {
     static final long DURATION_MS = 1150L;
     static final int MAX_IMPULSES = 6;
