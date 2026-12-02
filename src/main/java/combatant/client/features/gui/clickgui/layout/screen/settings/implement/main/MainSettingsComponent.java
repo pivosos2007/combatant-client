@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// TODO: Compose global settings categories and controls through shared SettingsForm, navigation and collection components; preserve registry contributions and existing configuration actions.
 public final class MainSettingsComponent {
     private final MainSettingsRegistry registry = MainSettingsRegistry.get();
     private final Map<String, Section> sectionsById = new LinkedHashMap<>();
