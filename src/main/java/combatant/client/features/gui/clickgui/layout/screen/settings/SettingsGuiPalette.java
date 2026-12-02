@@ -11,6 +11,7 @@ package combatant.client.features.gui.clickgui.layout.screen.settings;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 
+// TODO: Adapt existing theme-derived colors, fonts and metrics into shared Combatant design tokens and scoped style variants. Remove duplicate constants after consumers migrate.
 public final class SettingsGuiPalette {
     private final Themes.Theme theme;
     private final float legacyWeight;
