@@ -26,6 +26,7 @@ import combatant.client.util.logging.DebugLog;
 import combatant.client.util.screen.ClientScreen;
 import java.util.Arrays;
 
+// TODO: Preserve existing visual effects; reuse shared animation math where equivalent and expose only presentation hooks needed by component styles.
 public final class ThemeShockwaveRenderer {
     private static final float[] IMPULSES = new float[ThemeWave.MAX_IMPULSES * 4];
 
