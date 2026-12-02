@@ -13,6 +13,7 @@ import combatant.client.features.gui.clickgui.settings.SettingsPage;
 import java.nio.file.Path;
 import java.util.List;
 
+// TODO: Mount the settings document through the common section host and scoped design style; preserve settings provider selection and lifecycle.
 /** Settings tab host. Rendering, layout and input come from the selected implementation. */
 @ClickGuiSectionInfo(id = "combatant:settings", label = "Settings", order = 100)
 public final class SettingsSection implements ClickGuiSection {
