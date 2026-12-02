@@ -19,6 +19,7 @@ import java.util.List;
  * <p>Subsystems publish this SPI instead of being wired into the screen. The
  * owner remains responsible for persistence and setting translation keys.</p>
  */
+// TODO: Preserve contributor registration and stable setting identities while exposing declarative section/form metadata. Keep UI control selection in the settings component factory.
 public interface MainSettingsContributor {
     String id();
 
