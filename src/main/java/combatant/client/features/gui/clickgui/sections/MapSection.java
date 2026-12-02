@@ -25,6 +25,7 @@ import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 
+// TODO: Mount MapWorkspace with scoped state and custom viewport; keep tab lifecycle and map service integration without direct control rendering.
 @ClickGuiSectionInfo(id = "combatant:map", label = "Map", order = 200, requiredMods = "xaeroworldmap")
 public final class MapSection implements ClickGuiSection {
     private float x;
