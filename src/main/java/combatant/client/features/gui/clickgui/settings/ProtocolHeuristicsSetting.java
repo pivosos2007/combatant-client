@@ -16,6 +16,7 @@ import combatant.client.features.gui.clickgui.ClickGuiRenderer;
  * Compact Edit entry backed by per-module source toggles. The actual regex
  * editor is a dedicated screen and stores its shared rules separately.
  */
+// TODO: Expose existing heuristic source settings through a reusable editor action and bound selection controls; keep protocol evaluation and serialization outside the view. + Redesign visually
 public final class ProtocolHeuristicsSetting extends TextListSetting {
     private final BooleanMapValue sources;
 
