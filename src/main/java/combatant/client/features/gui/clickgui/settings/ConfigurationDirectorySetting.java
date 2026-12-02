@@ -30,6 +30,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.util.Util;
 
+// TODO: Compose path field, browse/reset actions, validation and confirmation dialogs using shared controls. Preserve directory selection, filesystem checks and configuration switching semantics. Fix a lag source when element was loaded (Implemented in Main Config)
 @UiScriptAsset("combatant:modules/clickgui/config_directory_setting")
 public final class ConfigurationDirectorySetting extends Setting {
     private final UiScriptModuleHandle moduleHandle = HudScriptLayouts.handle(ConfigurationDirectorySetting.class);
