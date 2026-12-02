@@ -7,5 +7,6 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.module;
 
+//dummy, delete
 public final class ModuleSettingsWindow {
 }
