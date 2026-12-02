@@ -15,6 +15,8 @@ import combatant.client.render.engine.text.Fonts;
 import combatant.client.features.theme.Theme;
 import combatant.client.render.engine.text.TextRenderer;
 
+// TODO: Compose localized keyboard/context hints using shared tooltip/overlay and text layout components; preserve context-specific hint visibility.
+// TODO: redesign render of hints , as also add hints for setting when hovered
 public enum ClickGuiHintOverlay {
     ;
     private static final float TEXT_ALPHA = 0.84f;
