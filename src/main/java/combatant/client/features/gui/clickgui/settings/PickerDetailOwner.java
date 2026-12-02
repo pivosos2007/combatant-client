@@ -10,6 +10,7 @@ package combatant.client.features.gui.clickgui.settings;
 /**
  * Optional extension for picker-backed settings that need an inline editor inside the picker overlay.
  */
+// TODO: Replace imperative picker detail rendering/input contract with a component content slot and explicit model actions. Preserve specialized item/rule detail support.
 public interface PickerDetailOwner {
     float pickerDetailWidth();
 
