@@ -45,6 +45,8 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 
+// TODO: Replace hybrid script shell plus imperative setting rows with a single component composition. Remove SettingRow/SettingHit geometry, per-row renderSafely calls and manual input forwarding; preserve HUD preview mode, hints, transitions, anchor and settings ownership.
+// TODO redesign visually
 @UiScriptAsset("combatant:modules/clickgui/settings_panel")
 public final class SettingsPanelComponent {
 private static final float DROPDOWN_PANEL_W = 115.0f;
