@@ -11,6 +11,7 @@ import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 
+`// TODO: Express current settings card enter/exit/property motion through shared component transitions; retain the current curve and input lifecycle.
 /**
  * Card-local transition used when switching Settings sections.
  *
