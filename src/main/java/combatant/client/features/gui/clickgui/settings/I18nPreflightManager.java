@@ -17,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
+// TODO: Preserve translation preflight for migrated settings, control labels and overlay actions; ensure hidden/custom settings remain covered.
 public enum I18nPreflightManager {
     ;
 
