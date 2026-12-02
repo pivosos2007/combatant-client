@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+// TODO: Retain category/subcategory, selected module and settings navigation state only. Replace ModuleHit/SettingHit/SubcategoryHit lists, scrollbars, drag handlers and hover/enabled animation maps with runtime components and keyed state.
 final class ModulesMenuPanel {
     final ModulesMenuCategory category;
     final int index;
