@@ -10,6 +10,7 @@ package combatant.client.features.gui.clickgui.sections;
 import combatant.client.features.gui.schematic.SchematicPanel;
 import combatant.client.input.InputKeys;
 
+// TODO: Mount the same SchematicWorkspace used by standalone screens; preserve section state and avoid a second workspace implementation.
 /** ClickGUI tab hosting the schematic menu: the same {@link SchematicPanel} the {@code @schematic} command opens. */
 @ClickGuiSectionInfo(id = "combatant:schematics", label = "Schematics", order = 300,
         requiredMods = "litematica")
