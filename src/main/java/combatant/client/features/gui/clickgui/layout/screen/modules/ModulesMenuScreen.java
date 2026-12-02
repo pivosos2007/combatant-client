@@ -50,6 +50,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 
+// TODO: Rebuild the existing multi-panel modules layout using shared search, category panels, subcategory navigation, module rows, scroll views, settings form and tooltips. Preserve glass passes, category effects, transitions and existing visual design; remove manual row rendering, hit tests and per-control animation state.
 public final class ModulesMenuScreen {
     private UiGeometryComponent<UiCompoundSdf, UiPaint> compoundComponent;
     private final UiDrawContext commands = CombatantRenderSystem.ui().drawContext();
