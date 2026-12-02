@@ -11,6 +11,7 @@ import combatant.client.util.text.SingleLineTextInput;
 
 import java.util.Locale;
 
+// TODO: Keep query/filtering logic as a feature model; bind it to reusable search controls and preserve existing search semantics without owning presentation geometry.
 public enum ClickGuiSearch {
     ;
 
