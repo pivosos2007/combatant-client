@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+// TODO: Retain binding view data/composition only; use the same binding controls and list layout as ConfigBindingsComponent rather than another interaction implementation.
 /** Patch only the mutable state of a profile-scoped bindings view. */
 public final class ConfigBindingsView {
     private final Map<String, UiNode> nodes = new HashMap<>();
