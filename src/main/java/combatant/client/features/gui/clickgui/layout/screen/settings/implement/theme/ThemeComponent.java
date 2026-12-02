@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+// TODO: Compose theme selection and editing with shared swatches, color picker, list/card and settings controls; preserve theme store, preview and save/restore semantics.
 public final class ThemeComponent {
     private static final String ADD_CARD_LABEL = "\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u0442\u0435\u043c\u0443";
 
