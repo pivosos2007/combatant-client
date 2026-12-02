@@ -20,6 +20,7 @@ import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
 import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
 import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 
+// TODO: Expose current settings glass appearance as reusable surface/material styles using existing renderer primitives; remove duplicated control-level material setup.
 /** Semantic material layers shared by Settings and its controls. */
 public enum SettingsGlassMaterial {
     ;
