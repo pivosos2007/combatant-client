@@ -35,6 +35,7 @@ import combatant.client.util.item.TopEnchantUtil;
 import java.util.ArrayList;
 import java.util.List;
 
+// TODO: Collect translation requirements from setting metadata and registered component providers without constructing legacy renderers.
 public enum I18nPreflightContributors {
     INSTANCE;
 
