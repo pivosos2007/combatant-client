@@ -40,6 +40,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+// TODO: Compose the current settings shell using shared navigation, search, module cards, settings panels and content hosts. Preserve logo, theme editor, preview interaction and lifecycle warp; remove manual screen-wide layout and event dispatch.
 public final class MenuScreen {
     private static final float INPUT_READY_PROGRESS = 0.72f;
     private static final float MENU_W = 800f;
