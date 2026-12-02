@@ -14,6 +14,7 @@ import combatant.client.util.sound.SoundCatalog;
 import combatant.client.util.sound.SoundKey;
 import combatant.client.util.sound.SoundOptions;
 
+// TODO: Expose reusable interaction feedback through existing GUI sound service and component environment; preserve configured sound behavior.
 /** ClickGUI's declarative catalog. Registration is performed by SoundRegistry. */
 @SoundCatalog(namespace = "combatant", root = "sounds/gui", idPrefix = "gui")
 public enum GuiSound implements SoundKey {
