@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+//todo redesign visually
 // TODO: Compose configuration differences with shared list/table, filtering, rich text and action controls. Preserve diff calculation and apply/selection semantics outside presentation.
 /** Side-by-side comparison of the live settings and a saved profile. */
 public final class ConfigDiffPanelComponent {
