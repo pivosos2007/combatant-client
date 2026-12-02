@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 
+// TODO: Preserve contributor registration and stable setting identities while exposing declarative section/form metadata. Keep UI control selection in the settings component factory.
 /** Runtime registry plus Java SPI discovery for Main Settings sections. */
 public final class MainSettingsRegistry {
     private static final MainSettingsRegistry INSTANCE = new MainSettingsRegistry();
