@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+// TODO: Bind current editable theme properties to shared color/number controls and isolated preview environment; preserve apply/cancel and persistence.
 public final class EditableClickGuiTheme implements SettingOwner {
     private final String id;
     private final StringValue displayName;
