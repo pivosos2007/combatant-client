@@ -9,6 +9,7 @@ package combatant.client.features.gui.clickgui.util;
 
 import combatant.client.render.engine.animation.AnimationUtility;
 
+// TODO: Expose existing localized labels to component environment/feature models; preserve translation keys and eliminate duplicated UI-only translation helpers where possible.
 public enum ClickGuiMath {
     ;
 
