@@ -63,6 +63,7 @@ import net.minecraft.world.item.ItemStack;
 
 import static combatant.client.features.theme.Theme.theme;
 
+// TODO: Replace the monolithic static GUI implementation with a component document and explicit session/host ownership. Move navigation, tab layout, content, overlays, focus, cursor and lifecycle transitions to shared runtime components; retain Minecraft render-layer integration and existing opening/closing behavior.
 public enum ClickGuiRenderer {
     ;
 
