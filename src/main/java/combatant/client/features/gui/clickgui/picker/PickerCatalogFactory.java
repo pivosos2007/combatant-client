@@ -34,6 +34,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+@Deprecated
+// TODO: Preserve catalog discovery and filtering as a domain/data provider; remove presentation-specific geometry dependencies where present. Make interface instead of factory, features should implement interface ; extensible architecture
 public enum PickerCatalogFactory {
     ;
     private static final Comparator<PickerEntryData> ENTRY_ORDER = Comparator
