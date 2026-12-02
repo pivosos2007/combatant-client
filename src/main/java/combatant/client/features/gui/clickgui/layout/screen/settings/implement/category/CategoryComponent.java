@@ -21,6 +21,7 @@ import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.material.UiPaint;
 
+// TODO: Replace manual category geometry and interaction with a styled UiNavigationItem; preserve selection and existing appearance.
 public final class CategoryComponent {
     private final MenuScreen.Category category;
     private float hoverAnim;
