@@ -30,6 +30,7 @@ import combatant.client.render.helpers.SystemCursor;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
+// TODO: Replace search input, card hit lists, scrolling and listening state with shared CatalogPicker, selection and key capture controls. Retain catalog models and owner-specific actions.
 public final class ClickGuiPickerState {
     private static final float SCALE = 2f;
 
