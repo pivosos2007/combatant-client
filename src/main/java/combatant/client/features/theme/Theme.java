@@ -11,6 +11,7 @@ import java.util.List;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 
+// TODO: Expose existing theme values and variants to scoped UI semantic tokens without introducing a second mutable theme model or changing persisted theme semantics.
 public enum Theme {
     ;
 
