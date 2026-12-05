@@ -1,4 +1,4 @@
-=/*
+/*
  * This file is part of the Combatant Client distribution.
  * Copyright (c) 2026 pivosos2007.
  *
