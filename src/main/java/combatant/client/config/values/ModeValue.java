@@ -12,14 +12,20 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
+import java.util.function.Function;
 
 public class ModeValue extends ConfigValue<String> {
 
     private final List<String> options;
+    private final Supplier<List<String>> dynamicOptions;
+    private final Function<String, String> optionLabels;
 
     public ModeValue(String name, String def, String... opts) {
         super(name, def);
         this.options = new ArrayList<>(Arrays.asList(opts));
+        this.dynamicOptions = null;
+        this.optionLabels = null;
 
         // An invalid default falls back to the first option.
         if (!options.contains(def)) {
@@ -27,14 +33,33 @@ public class ModeValue extends ConfigValue<String> {
         }
     }
 
+    /** Dynamic options retain an unavailable persisted choice until the source returns or the user resets it. */
+    public ModeValue(String name, String def, Supplier<List<String>> options, Function<String, String> labels) {
+        super(name, def);
+        this.options = List.of();
+        this.dynamicOptions = Objects.requireNonNull(options);
+        this.optionLabels = Objects.requireNonNull(labels);
+    }
+
     public List<String> getOptions() {
-        return List.copyOf(options);
+        if (dynamicOptions == null) return List.copyOf(options);
+        List<String> available = dynamicOptions.get();
+        if (available.contains(value)) return available;
+        List<String> withSelection = new ArrayList<>(available);
+        withSelection.add(value);
+        return List.copyOf(withSelection);
+    }
+
+    public String optionLabel(String option) {
+        return optionLabels != null ? optionLabels.apply(option) : null;
     }
 
     public boolean addOption(String option) {
+        if (dynamicOptions != null) throw new UnsupportedOperationException("Provider-owned options");
         String normalized = normalizeOption(option);
         if (normalized.isEmpty() || options.contains(normalized)) return false;
         options.add(normalized);
+        changed();
         return true;
     }
 
@@ -48,15 +73,20 @@ public class ModeValue extends ConfigValue<String> {
     }
 
     public boolean removeOption(String option) {
+        if (dynamicOptions != null) throw new UnsupportedOperationException("Provider-owned options");
         String normalized = normalizeOption(option);
         if (normalized.isEmpty()) return false;
         if (Objects.equals(value, normalized)) return false;
-        return options.remove(normalized);
+        if (!options.remove(normalized)) return false;
+        changed();
+        return true;
     }
 
     public void next() {
-        int i = options.indexOf(value);
-        value = options.get((i + 1) % options.size());
+        List<String> available = getOptions();
+        if (available.isEmpty()) return;
+        int i = available.indexOf(value);
+        set(available.get((i + 1) % available.size()));
     }
 
     @Override
@@ -66,9 +96,19 @@ public class ModeValue extends ConfigValue<String> {
 
     @Override
     public void fromJson(Object json) {
-        if (json instanceof String s && options.contains(s)) {
-            value = s;
+        if (json instanceof String s && (dynamicOptions != null ? validDynamic(s) : options.contains(s))) {
+            set(s);
         }
+    }
+
+    @Override protected String normalizeValue(String candidate) {
+        if (!(dynamicOptions != null ? validDynamic(candidate) : options.contains(candidate)))
+            throw new IllegalArgumentException("Unknown mode: " + getName());
+        return candidate;
+    }
+
+    private static boolean validDynamic(String value) {
+        return value != null && !value.isBlank() && value.length() <= 512;
     }
 
     private static String normalizeOption(String option) {

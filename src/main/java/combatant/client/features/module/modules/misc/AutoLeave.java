@@ -20,7 +20,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.modules.misc.serverutil.AutoLeaveRules;
 import combatant.client.features.module.modules.misc.serverutil.AutoLeaveRules.Trigger;
 import combatant.client.features.module.modules.misc.serverutil.ServerChatText;
@@ -146,7 +148,7 @@ public final class AutoLeave extends Module {
         fired = true;
         String reason = I18n.get("notification.autoleave." + trigger.name().toLowerCase(Locale.ROOT),
                 trigger == Trigger.CHAT && keyword != null ? keyword : "");
-        Notifier.warning(reason);
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoLeave.class, NotificationMessage.Severity.WARNING, reason));
         CommandOutput.warning(reason);
 
         switch (action.get()) {

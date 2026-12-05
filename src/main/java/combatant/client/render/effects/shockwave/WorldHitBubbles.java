@@ -8,7 +8,6 @@
 package combatant.client.render.effects.shockwave;
 
 import com.mojang.renderpearl.api.GpuFormat;
-import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
@@ -20,13 +19,13 @@ import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 import org.joml.Vector4f;
 
 import java.util.List;
 
 @PostProcessRegister
 public final class WorldHitBubbles implements PostProcessPass {
+    private final Matrix4f viewProjection = new Matrix4f();
     public static final int MAX_BUBBLES = 16;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("HitBubbles");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
@@ -64,18 +63,14 @@ public final class WorldHitBubbles implements PostProcessPass {
         Batch batch = pending;
         clearPending();
         if (execution == null || execution.context() == null || execution.source() == null
-                || execution.destination() == null || RenderState.cameraPos == null) return false;
+                || execution.destination() == null) return false;
         int width = execution.context().width(), height = execution.context().height();
         if (width <= 0 || height <= 0) return false;
         float aspect = width / (float) height;
         float thickness = Math.max(0.06f, Math.min(0.22f, batch.size * 0.4f));
-        Matrix4f position = CombatantWorldMatrices.positionMatrix();
-        if (position == null) position = new Matrix4f().rotation(new Quaternionf(RenderState.cameraRotation).conjugate());
-        Matrix4f projection = CombatantWorldMatrices.renderProjectionMatrix();
-        if (projection == null) projection = new Matrix4f(RenderState.worldProjection);
-        Matrix4f viewProjection = projection.mul(position);
-        Vec3 camera = CombatantWorldMatrices.cameraPosition();
-        if (camera == null) camera = RenderState.cameraPos;
+        var matrices = execution.context().worldMatrices();
+        Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
+        if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) return false;
         Vector4f projected = new Vector4f();
         int count = 0;
         for (Ripple ripple : batch.ripples) {

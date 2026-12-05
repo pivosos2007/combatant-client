@@ -7,8 +7,8 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
+import combatant.client.render.engine.text.TextRole;
 import com.mojang.blaze3d.platform.Window;
-import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
@@ -20,10 +20,20 @@ import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.module.HudPhase;
-import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
-import combatant.client.features.module.ModuleStateListener;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationChannelDefinition;
+import combatant.client.runtime.OwnerScope;
+import combatant.client.runtime.discovery.ClientService;
+import combatant.client.runtime.discovery.ClientServiceProvider;
+import combatant.client.runtime.time.MonotonicClock;
+import java.time.Duration;
+import combatant.client.notification.NotificationCollector;
+import combatant.client.notification.NotificationEntry;
+import combatant.client.notification.NotificationMessage;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
@@ -55,9 +65,27 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 
 @HudElementRegister(order = 80)
-public final class HudNotifier extends DraggableHudElement implements ModuleStateListener {
+public final class HudNotifier extends DraggableHudElement {
 
+    private static final long CLOCK_ORIGIN_NANOS = MonotonicClock.nowNanos();
     private static final HudNotifier INSTANCE = new HudNotifier();
+
+    @ClientService(requires = NotificationChannels.class)
+    public static final class Inbox implements ClientServiceProvider {
+        private static NotificationCollector collector;
+
+        @Override
+        public void start(OwnerScope owner) {
+            collector = NotificationChannels.create(ClientNotificationChannel.class, owner,
+                    new NotificationChannelDefinition(64,
+                            new NotificationChannelDefinition.Timed(Duration.ofSeconds(8))));
+            owner.own(() -> collector = null);
+        }
+
+        private static NotificationCollector.Snapshot snapshot() {
+            return collector == null ? null : collector.snapshot();
+        }
+    }
 
     private static final int MAX_TOASTS = 6;
     private static final float BASE_MARGIN = 9f;
@@ -99,17 +127,28 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
     private static final String PREVIEW_LINE = "Fermenting...";
     private static final String PREVIEW_ICON = "vanilla/u1f9ea";
 
-    private final ModeValue surfaceMaterial = HudMaterialChoice.setting("hud_notifier");
-    private final HudGlassSettings glassSettings = new HudGlassSettings("hud_notifier", UiGlassOpticsSpec.LIQUID);
-    private final NumberValue<Integer> durationMs = new NumberValue<>("duration_ms", 2000, 500, 6000);
-    private final NumberValue<Integer> fadeMs = new NumberValue<>("fade_ms", 250, 0, 1500);
-    private final NumberValue<Double> scaleValue = new NumberValue<>("scale", 1.35, 0.5, 3.0);
-    private final BooleanValue soundEnabled = new BooleanValue("sound", true);
-    private final ModeValue soundMode = new ModeValue("sound_mode", "2", "1", "2", "3");
-    private final NumberValue<Double> soundVolume = new NumberValue<>("sound_volume", 0.47, 0.05, 1.0);
+    private final ModeValue surfaceMaterial =
+            common(mode("hud_notifier_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    private final HudGlassSettings glassSettings = declareGlassSettings(new HudGlassSettings("hud_notifier", UiGlassOpticsSpec.LIQUID));
+    private final NumberValue<Integer> durationMs =
+            num("duration_ms", 2000, 500, 6000);
+    private final NumberValue<Integer> fadeMs =
+            num("fade_ms", 250, 0, 1500);
+    private final NumberValue<Double> scaleValue =
+            num("scale", 1.35, 0.5, 3.0);
+    private final BooleanValue soundEnabled =
+            bool("sound", true);
+    private final ModeValue soundMode =
+            visibleWhen(mode("sound_mode", "2", new String[]{"1", "2", "3"}), () -> this.soundEnabled.get());
+    private final NumberValue<Double> soundVolume =
+            visibleWhen(num("sound_volume", 0.47, 0.05, 1.0), () -> this.soundEnabled.get());
 
     private final Minecraft mc = Minecraft.getInstance();
     private final List<Toast> toasts = new ArrayList<>();
+    private final Map<NotificationEntry.Handle, Long> delivered = new HashMap<>();
+    private UUID collectorInstance;
+    private long collectorRevision = -1;
+    private boolean collectorVisible;
     private final RenderColor colorTmp = new RenderColor(0xFFFFFFFF);
     private boolean stackLayoutReady;
     private float stackWidthAnim;
@@ -117,39 +156,6 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
 
     private HudNotifier() {
         super("hud_notifier", "HudNotifier", "hud.draggable.hud_notifier.description", true);
-        ModuleManager.addListener(this);
-    }
-
-    public static void pushMessage(String text) {
-        INSTANCE.enqueue(null, text, null, null);
-    }
-
-    public static void pushMessage(String text, NotifyType type) {
-        INSTANCE.enqueue(null, text, null, type);
-    }
-
-    public static void pushState(String text, boolean enabled) {
-        INSTANCE.enqueue(null, text, enabled, null);
-    }
-
-    public static void pushOrUpdateMessage(String key, String text) {
-        INSTANCE.enqueue(key, text, null, null);
-    }
-
-    public static void pushOrUpdateMessage(String key, String text, NotifyType type) {
-        INSTANCE.enqueue(key, text, null, type);
-    }
-
-    public static void clearMessage(String key) {
-        INSTANCE.clearKey(key);
-    }
-
-    public static void renderEngine(HudPhase phase,
-                                    UiDrawContext renderer,
-                                    TextRenderer textRenderer,
-                                    GuiGraphicsExtractor ctx,
-                                    float tickDelta) {
-        INSTANCE.renderEngineInternal(renderer, textRenderer);
     }
 
     public static void renderPreview(UiDrawContext renderer,
@@ -256,20 +262,6 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         return text.substring(0, end).stripTrailing() + ellipsis;
     }
 
-    private static NotifyType resolveType(String text, Boolean enabled) {
-        if (enabled != null) return enabled ? NotifyType.YES : NotifyType.NO;
-        String lower = text.toLowerCase();
-        if (lower.contains("warn") || lower.contains("warning") || lower.contains("cooldown")) {
-            return NotifyType.WARN;
-        }
-        if (lower.contains("error") || lower.contains("failed")
-                || lower.contains("fail") || lower.contains("denied")
-                || lower.contains("blocked") || lower.contains("disabled")) {
-            return NotifyType.NO;
-        }
-        return NotifyType.INFO;
-    }
-
     private static String iconFor(NotifyType type) {
         return switch (type) {
             case YES -> ICON_YES;
@@ -369,17 +361,6 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         out.b = argb & 0xFF;
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        glassSettings.addSettings(defs);
-        defs.add(SettingDef.number(durationMs));
-        defs.add(SettingDef.number(fadeMs));
-        defs.add(SettingDef.number(scaleValue));
-        defs.add(SettingDef.bool(soundEnabled));
-        defs.add(SettingDef.mode(soundMode).visibleWhen(soundEnabled::get));
-        defs.add(SettingDef.number(soundVolume).visibleWhen(soundEnabled::get));
-    }
 
     @Override
     public void applyDefaultPosition(int screenW, int screenH) {
@@ -403,11 +384,6 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
     }
 
     @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.AFTER_SUBTITLES;
-    }
-
-    @Override
     public void renderEngine(UiDrawContext renderer,
                              TextRenderer textRenderer,
                              GuiGraphicsExtractor ctx,
@@ -426,14 +402,15 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         if (hud == null) return;
 
         boolean preview = DraggableHudElementRegistry.isForceVisible() || ClientScreen.current() instanceof ChatScreen;
-        if (!enabledValue().get() && !preview) return;
-        if (hud.getHeaderMode() == HudGlobalConfig.HeaderMode.NEVER && !preview) return;
 
         int duration = Math.max(1, getDurationMs());
         int fade = Math.max(0, getFadeMs());
-        long now = System.currentTimeMillis();
+        long now = presentationMillis();
 
+        syncNotifications(now, duration);
         pruneExpiredToasts(now, duration);
+        if (!enabledValue().get() && !preview) return;
+        if (hud.getHeaderMode() == HudGlobalConfig.HeaderMode.NEVER && !preview) return;
 
         boolean hasRealToasts = !toasts.isEmpty();
         boolean sample = preview && !hasRealToasts;
@@ -455,7 +432,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         float gap = BASE_GAP * baseScale;
 
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
-        TextRenderer lineRenderer = BuiltinFontCatalog.ONEST_MEDIUM.renderer(fallback);
+        TextRenderer lineRenderer = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRole.BODY, fallback);
         TextRenderer iconRenderer = BuiltinFontCatalog.ICONS.renderer(fallback);
         if (lineRenderer == null) lineRenderer = fallback;
         if (iconRenderer == null) iconRenderer = fallback;
@@ -615,16 +592,17 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         float cursorY = margin;
 
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
-        TextRenderer lineRenderer = BuiltinFontCatalog.ONEST_MEDIUM.renderer(fallback);
+        TextRenderer lineRenderer = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRole.BODY, fallback);
         TextRenderer iconRenderer = BuiltinFontCatalog.ICONS.renderer(fallback);
         if (lineRenderer == null) lineRenderer = fallback;
         if (iconRenderer == null) iconRenderer = fallback;
         float lineScale = baseScale * 0.95f;
         float iconScale = baseScale * 1.08f;
 
-        long now = System.currentTimeMillis();
+        long now = presentationMillis();
         int duration = Math.max(1, getDurationMs());
         int fade = Math.max(0, getFadeMs());
+        syncNotifications(now, duration);
         pruneExpiredToasts(now, duration);
 
         boolean sampleMode = toasts.isEmpty();
@@ -674,61 +652,87 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         }
     }
 
-    @Override
-    public void onModuleStateChanged(String name, boolean enabled) {
-        Module module = ModuleManager.get(name);
-        // HudNotifier module-state info logging disabled; keep only warnings/errors here.
-        if (module == null) {
-            // HudNotifier module-state info logging disabled; keep only warnings/errors here.
+    private static long presentationMillis() {
+        return (MonotonicClock.nowNanos() - CLOCK_ORIGIN_NANOS) / 1_000_000L;
+    }
+
+    private void syncNotifications(long now, int duration) {
+        NotificationCollector.Snapshot snapshot = Inbox.snapshot();
+        if (snapshot == null || snapshot.closed()) {
+            toasts.clear(); delivered.clear(); collectorInstance = null; collectorRevision = -1;
             return;
         }
-        if (!module.isShownInModuleList()) {
-            // HudNotifier module-state info logging disabled; keep only warnings/errors here.
-            return;
+        if (!snapshot.instanceId().equals(collectorInstance)) {
+            toasts.clear(); delivered.clear(); collectorInstance = snapshot.instanceId(); collectorRevision = -1;
         }
-        enqueueModuleState(module.getDisplayName(), enabled);
-    }
-
-    private void enqueueModuleState(String text, boolean enabled) {
-        enqueueInternal(null, text, enabled, enabled ? NotifyType.YES : NotifyType.NO, ToastVisual.MODULE_TOGGLE);
-    }
-
-    private void enqueue(String key, String text, Boolean enabled, NotifyType forcedType) {
-        NotifyType type = forcedType != null ? forcedType : resolveType(text, enabled);
-        enqueueInternal(key, text, enabled, type, ToastVisual.STANDARD);
-    }
-
-    private void enqueueInternal(String key, String text, Boolean enabled, NotifyType type, ToastVisual visual) {
-        if (text == null || text.isBlank()) return;
-
         HudGlobalConfig hud = HudGlobalConfig.get();
-        if (hud == null) return;
-        if (!enabledValue().get()) return;
-        if (hud.getHeaderMode() == HudGlobalConfig.HeaderMode.NEVER) return;
-
-        String line = resolveLine(text, enabled);
-        long now = System.currentTimeMillis();
-
-        if (key != null) {
-            for (Toast toast : toasts) {
-                if (key.equals(toast.key)) {
-                    toast.line = line;
-                    toast.type = type;
-                    toast.visual = visual == null ? ToastVisual.STANDARD : visual;
-                    toast.stateEnabled = enabled;
-                    toast.startMs = now;
-                    return;
-                }
+        boolean visible = enabledValue().get() && hud != null && hud.getHeaderMode() != HudGlobalConfig.HeaderMode.NEVER;
+        if (collectorRevision == snapshot.revision() && visible == collectorVisible) return;
+        collectorRevision = snapshot.revision();
+        collectorVisible = visible;
+        var retained = new java.util.HashSet<NotificationEntry.Handle>();
+        for (NotificationEntry entry : snapshot.entries()) retained.add(entry.handle());
+        delivered.keySet().retainAll(retained);
+        for (Toast toast : toasts) {
+            if (toast.persistent && toast.handle != null && !retained.contains(toast.handle)) {
+                toast.beginExit(now, duration, getFadeMs());
             }
         }
-
-        toasts.add(new Toast(key, line, type, now, visual, enabled));
-        if (toasts.size() > MAX_TOASTS) {
-            toasts.remove(0);
+        if (!visible) {
+            toasts.clear();
+            for (NotificationEntry entry : snapshot.entries()) {
+                if (entry.message().lifetime() == NotificationMessage.Lifetime.UNTIL_REMOVED) {
+                    delivered.remove(entry.handle());
+                } else {
+                    delivered.put(entry.handle(), entry.revision());
+                }
+            }
+            return;
         }
-
-        if (enabled != null) {
-            playSound(enabled);
+        long nanoNow = MonotonicClock.nowNanos();
+        for (NotificationEntry entry : snapshot.entries()) {
+            Long previous = delivered.put(entry.handle(), entry.revision());
+            if (previous != null && previous.longValue() == entry.revision()) continue;
+            long ageMs = Math.max(0, (nanoNow - entry.updatedNanos()) / 1_000_000L);
+            NotificationMessage message = entry.message();
+            boolean persistent = message.lifetime() == NotificationMessage.Lifetime.UNTIL_REMOVED;
+            if (!persistent && ageMs >= duration) continue;
+            String text = switch (message.text()) {
+                case NotificationMessage.Literal literal -> literal.value();
+                case NotificationMessage.Localized localized -> net.minecraft.client.resources.language.I18n.get(
+                        localized.key(), localized.arguments().toArray());
+            };
+            Boolean enabled = message.enabled();
+            NotifyType type = enabled != null ? (enabled ? NotifyType.YES : NotifyType.NO) : switch (message.severity()) {
+                case SUCCESS -> NotifyType.YES;
+                case ERROR -> NotifyType.NO;
+                case WARNING -> NotifyType.WARN;
+                case INFO -> NotifyType.INFO;
+            };
+            boolean silent = message.kind() == NotificationMessage.Kind.SILENT_MODULE_STATE;
+            boolean moduleState = silent || message.kind() == NotificationMessage.Kind.MODULE_STATE;
+            ToastVisual visual = moduleState ? ToastVisual.MODULE_TOGGLE : ToastVisual.STANDARD;
+            Toast existing = null;
+            for (Toast toast : toasts) if (entry.handle().equals(toast.handle)) { existing = toast; break; }
+            if (existing != null) {
+                existing.line = resolveLine(text, enabled);
+                existing.type = type; existing.visual = visual; existing.stateEnabled = enabled;
+                existing.startMs = persistent && existing.persistent && existing.exitStartMs == Long.MIN_VALUE
+                        ? existing.startMs : now - Math.min(ageMs, duration);
+                existing.persistent = persistent;
+                existing.exitStartMs = Long.MIN_VALUE;
+            } else {
+                Toast toast = new Toast(null, resolveLine(text, enabled), type, now - Math.min(ageMs, duration), visual, enabled);
+                toast.handle = entry.handle();
+                toast.persistent = persistent;
+                toasts.add(toast);
+                if (toasts.size() > MAX_TOASTS) {
+                    int oldestTransient = 0;
+                    while (oldestTransient < toasts.size() && toasts.get(oldestTransient).persistent) oldestTransient++;
+                    toasts.remove(oldestTransient < toasts.size() ? oldestTransient : 0);
+                }
+                if (enabled != null && !silent && previous == null) playSound(enabled);
+            }
         }
     }
 
@@ -747,7 +751,7 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         int glassTint = applyAlpha(palette.glassTint, anim);
         int bgLeft = applyAlpha(palette.bgLeft, anim);
         int bgRight = applyAlpha(palette.bgRight, anim);
-        long now = System.currentTimeMillis();
+        long now = presentationMillis();
         float wave = 0.5f + 0.5f * (float) Math.sin(now / 1000.0f * TEXT_ANIM_SPEED);
         float darkenFactor = AnimationUtility.lerp(TEXT_DARKEN_MIN, TEXT_DARKEN_MAX, wave);
 
@@ -996,7 +1000,6 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
     }
 
     private void playSound(boolean enabled) {
-        if (ModuleManager.isToggleSoundSuppressed()) return;
         if (!soundEnabled.get()) return;
         // Module config/lifecycle notifications may run before Minecraft opens OpenAL.
         // Early one-shot sounds are discarded; never initialize native audio from the GUI.
@@ -1005,11 +1008,6 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
         if (snd == null) return;
         double vol = Math.min(1.0, getSoundVolume());
         snd.play(SoundOptions.gain(vol));
-    }
-
-    private void clearKey(String key) {
-        if (key == null) return;
-        toasts.removeIf(t -> key.equals(t.key));
     }
 
     @SoundCatalog(namespace = "combatant", root = "sounds", idPrefix = "notifications")
@@ -1061,12 +1059,17 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
     }
 
     private static final class Toast {
+        private NotificationEntry.Handle handle;
         private final String key;
         private String line;
         private NotifyType type;
         private ToastVisual visual;
         private Boolean stateEnabled;
         private long startMs;
+        private boolean persistent;
+        private long exitStartMs = Long.MIN_VALUE;
+        private int exitDurationMs;
+        private float exitInitialAlpha;
         private boolean layoutReady;
         private MetricsKey metricsKey;
         private ToastMetrics metricsValue;
@@ -1086,26 +1089,39 @@ public final class HudNotifier extends DraggableHudElement implements ModuleStat
             this.startMs = startMs;
         }
 
+        void beginExit(long now, int duration, int fade) {
+            if (exitStartMs != Long.MIN_VALUE) return;
+            exitInitialAlpha = anim(now, duration, fade);
+            exitDurationMs = fade > 0 ? fade : DEFAULT_EXIT_MS;
+            exitStartMs = now;
+        }
+
         boolean isExpired(long now, int duration) {
-            return now - startMs > duration;
+            if (exitStartMs != Long.MIN_VALUE) return now - exitStartMs >= exitDurationMs;
+            return !persistent && now - startMs >= duration;
         }
 
         float remaining(long now, int duration) {
+            if (persistent) return 1f;
             if (duration <= 0) return 0f;
             long age = Math.max(0L, now - startMs);
             return 1f - clamp01((float) age / (float) duration);
         }
 
         float anim(long now, int duration, int fade) {
+            if (exitStartMs != Long.MIN_VALUE) {
+                return exitInitialAlpha * AnimationUtility.easeInOutCubic(
+                        clamp01(1f - (float) (now - exitStartMs) / exitDurationMs));
+            }
             long age = Math.max(0L, now - startMs);
-            if (age >= duration) return 0f;
+            if (!persistent && age >= duration) return 0f;
 
             float in = clamp01((float) age / (float) ENTER_MS);
             float enter = easeOutBack(in);
 
             int outMs = Math.max(1, fade > 0 ? fade : DEFAULT_EXIT_MS);
             float out = 1f;
-            if (age > duration - outMs) {
+            if (!persistent && age > duration - outMs) {
                 out = AnimationUtility.easeInOutCubic(clamp01((float) (duration - age) / (float) outMs));
             }
 

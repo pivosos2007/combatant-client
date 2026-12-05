@@ -21,6 +21,6 @@ public class BooleanValue extends ConfigValue<Boolean> {
     @Override
     public void fromJson(Object json) {
         if (json instanceof Boolean b)
-            value = b;
+            set(b);
     }
 }

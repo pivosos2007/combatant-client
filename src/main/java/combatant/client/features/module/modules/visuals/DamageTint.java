@@ -33,7 +33,12 @@ import net.minecraft.util.Mth;
 
 @ModuleInfo(id = "damagetint", displayName = "DamageTint", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.damagetint.description")
-public class DamageTint extends Module implements PostProcessPass {
+public class DamageTint extends Module implements PostProcessPass, PostProcessManager.Owner {
+    @Override
+    public java.util.List<PostProcessPass> postProcessPasses() {
+        return java.util.List.of(this);
+    }
+
 
     private static final String SETTING_START_HP = "start_hp";
     private static final String SETTING_FULL_HP = "full_hp";

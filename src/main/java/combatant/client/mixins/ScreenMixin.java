@@ -93,16 +93,12 @@ public abstract class ScreenMixin {
 
     @Inject(method = "extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("HEAD"))
     private void combatant$phaseScreenHead(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta, CallbackInfo ci) {
-        Screen self = (Screen) (Object) this;
-        String label = "2d:screen:" + self.getClass().getSimpleName();
         CombatantRenderSystem.ensureFrameContext();
-        combatant$screenPhaseScope = CombatantRenderSystem.phase(RenderPhase.SCREEN, label);
+        combatant$screenPhaseScope = CombatantRenderSystem.phase(RenderPhase.SCREEN);
     }
 
     @Inject(method = "extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("RETURN"))
     private void combatant$phaseScreenTail(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta, CallbackInfo ci) {
-        Screen self = (Screen) (Object) this;
-        String label = "2d:screen:" + self.getClass().getSimpleName();
         if (combatant$screenPhaseScope != null) {
             combatant$screenPhaseScope.close();
             combatant$screenPhaseScope = null;

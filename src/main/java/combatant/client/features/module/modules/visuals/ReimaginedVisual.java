@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -31,10 +32,8 @@ import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessExecutionPolicy;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
-import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.depthoffield.DepthOfFieldQuality;
 import combatant.client.render.engine.postprocess.impl.DepthOfFieldComputeBackend;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
@@ -52,7 +51,12 @@ import org.joml.Matrix4f;
 
 @ModuleInfo(id = "reimaginedvisual", displayName = "ReimaginedVisual", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.reimaginedvisual.description")
-public class ReimaginedVisual extends Module implements PostProcessPass, PostProcessBackendResourceOwner {
+public class ReimaginedVisual extends Module implements PostProcessPass, PostProcessBackendResourceOwner, WorldRenderContributions.Contributor, PostProcessManager.Owner {
+    @Override
+    public java.util.List<PostProcessPass> postProcessPasses() {
+        return java.util.List.of(this, proceduralRainRenderer);
+    }
+
 
     static {
         combatant.client.render.engine.hdr.HdrScene.registerConsumer("reimagined-sky", () -> {
@@ -278,10 +282,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private final CanopyFireflies canopyFireflies = new CanopyFireflies();
 
     @Override
-    public WorldPhase getWorldPhase() { return WorldPhase.END_MAIN; }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || !fireflies.get() || mc.level == null || mc.player == null) {
             canopyFireflies.clear();
             return;
@@ -307,7 +308,6 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private final NumberValue<Integer> proceduralRainDistance = visibleWhen(
             num("reimaginedVisualRainDistance", SETTING_RAIN_DISTANCE, 96, 32, 120),
             this::isProceduralRainSelected);
-    @PostProcessRegister
     private final ProceduralRainRenderer proceduralRainRenderer = new ProceduralRainRenderer();
     private final NumberValue<Float> dofFarStart =
             depthOfFieldNotAppliedWithIris(visibleWhen(num("reimaginedVisualDofFarStart", SETTING_DOF_FAR_START, 4.0f, 0.0f, 512.0f),
@@ -474,7 +474,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
             FullScreenRenderer.ensureInit();
 
             if (dofComputeSupported && dofComputeBackend.supported(rhi, destinationStorage)) {
-                try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:dof:compute")) {
+                try {
                     dofComputeBackend.render(
                             rhi, destinationStorage, src,
                             depth.mainOr(src), depth.translucentOr(src), depth.itemEntityOr(src),
@@ -520,28 +520,10 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
                     depth.hasClouds()
             );
             if (focusTextureReady) {
-                try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:dof:focus")) {
-                    FullScreenRenderer.begin("Combatant DepthOfField Focus")
-                            .attachment(dofFocusTarget)
-                            .pipeline(DepthOfFieldPipelines.DEPTH_OF_FIELD_FOCUS)
-                            .uniform("DepthOfField", DepthOfFieldUniforms.get())
-                            .sampler("u_MainDepth", depth.mainOr(src), PostProcessManager.getSampler())
-                            .sampler("u_TranslucentDepth", depth.translucentOr(src), PostProcessManager.getSampler())
-                            .sampler("u_ItemEntityDepth", depth.itemEntityOr(src), PostProcessManager.getSampler())
-                            .sampler("u_ParticlesDepth", depth.particlesOr(src), PostProcessManager.getSampler())
-                            .sampler("u_WeatherDepth", depth.weatherOr(src), PostProcessManager.getSampler())
-                            .sampler("u_CloudsDepth", depth.cloudsOr(src), PostProcessManager.getSampler())
-                            .end();
-                }
-            }
-            try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:dof:blur")) {
-                FullScreenRenderer.begin("Combatant DepthOfField Pass")
-                        .attachment(dst)
-                        .pipeline(DepthOfFieldPipelines.DEPTH_OF_FIELD)
+                FullScreenRenderer.begin("Combatant DepthOfField Focus")
+                        .attachment(dofFocusTarget)
+                        .pipeline(DepthOfFieldPipelines.DEPTH_OF_FIELD_FOCUS)
                         .uniform("DepthOfField", DepthOfFieldUniforms.get())
-                        .sampler("u_Texture", src, PostProcessManager.getSampler())
-                        .sampler("u_FocusTexture", focusTextureReady ? dofFocusTarget.getColorTextureView() : src,
-                                PostProcessManager.getSampler())
                         .sampler("u_MainDepth", depth.mainOr(src), PostProcessManager.getSampler())
                         .sampler("u_TranslucentDepth", depth.translucentOr(src), PostProcessManager.getSampler())
                         .sampler("u_ItemEntityDepth", depth.itemEntityOr(src), PostProcessManager.getSampler())
@@ -550,6 +532,20 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
                         .sampler("u_CloudsDepth", depth.cloudsOr(src), PostProcessManager.getSampler())
                         .end();
             }
+            FullScreenRenderer.begin("Combatant DepthOfField Pass")
+                    .attachment(dst)
+                    .pipeline(DepthOfFieldPipelines.DEPTH_OF_FIELD)
+                    .uniform("DepthOfField", DepthOfFieldUniforms.get())
+                    .sampler("u_Texture", src, PostProcessManager.getSampler())
+                    .sampler("u_FocusTexture", focusTextureReady ? dofFocusTarget.getColorTextureView() : src,
+                            PostProcessManager.getSampler())
+                    .sampler("u_MainDepth", depth.mainOr(src), PostProcessManager.getSampler())
+                    .sampler("u_TranslucentDepth", depth.translucentOr(src), PostProcessManager.getSampler())
+                    .sampler("u_ItemEntityDepth", depth.itemEntityOr(src), PostProcessManager.getSampler())
+                    .sampler("u_ParticlesDepth", depth.particlesOr(src), PostProcessManager.getSampler())
+                    .sampler("u_WeatherDepth", depth.weatherOr(src), PostProcessManager.getSampler())
+                    .sampler("u_CloudsDepth", depth.cloudsOr(src), PostProcessManager.getSampler())
+                    .end();
         } catch (Throwable t) {
             depthSamplerSupported = false;
             DebugLog.warnOnce(

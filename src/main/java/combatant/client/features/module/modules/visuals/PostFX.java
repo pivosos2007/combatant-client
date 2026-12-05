@@ -26,7 +26,12 @@ import net.minecraft.client.Minecraft;
 
 @ModuleInfo(id = "postfx", displayName = "PostFX", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.postfx.description")
-public class PostFX extends Module implements PostProcessPass {
+public class PostFX extends Module implements PostProcessPass, PostProcessManager.Owner {
+    @Override
+    public java.util.List<PostProcessPass> postProcessPasses() {
+        return java.util.List.of(this);
+    }
+
 
     private static final String SETTING_PRESET = "preset";
     private static final String SETTING_LUT_PRESET = "lut_preset";

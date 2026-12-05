@@ -10,8 +10,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
@@ -21,12 +21,13 @@ import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 import org.joml.Vector4f;
 import java.util.List;
 
 @PostProcessRegister
 public final class WorldExplosionWaves implements PostProcessPass {
+    private final Matrix4f viewProjection = new Matrix4f();
+    private final Matrix4f inverse = new Matrix4f();
     public static final int MAX_WAVES = 8;
     private List<Shell> shells = List.of();
     private long frame = Long.MIN_VALUE;
@@ -65,16 +66,17 @@ public final class WorldExplosionWaves implements PostProcessPass {
         List<Shell> batch = shells;
         clearPending();
         if (execution == null || execution.context() == null || execution.source() == null
-                || execution.destination() == null || RenderState.cameraPos == null) return false;
+                || execution.destination() == null) return false;
         int width = execution.context().width(), height = execution.context().height();
         if (width <= 0 || height <= 0) return false;
         GpuTextureView depth = execution.context().mainDepth();
         if (!WorldJumpShockwaves.depthSampleable(depth, width, height)) depth = execution.context().preTranslucentDepth();
         if (depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) return false;
         boolean reverseZ = execution.rhi().capabilities().zeroToOneDepth();
-        Matrix4f viewProjection = new Matrix4f(RenderState.worldProjection)
-                .mul(new Matrix4f().rotation(new Quaternionf(RenderState.cameraRotation).conjugate()));
-        Matrix4f inverse = new Matrix4f(viewProjection).invert();
+        var matrices = execution.context().worldMatrices();
+        Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
+        if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) return false;
+        if (!matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverse)) return false;
         float globalFlash = 0;
         for (Shell shell : batch) globalFlash = Math.max(globalFlash, shell.flash);
         WRITER.mat4("u_InvViewProj", 0, inverse)
@@ -85,7 +87,7 @@ public final class WorldExplosionWaves implements PostProcessPass {
         Vector4f projected = new Vector4f();
         int index = 0;
         for (Shell shell : batch) {
-            Vec3 center = shell.center.subtract(RenderState.cameraPos);
+            Vec3 center = shell.center.subtract(camera);
             float x = (float) center.x, y = (float) center.y, z = (float) center.z;
             viewProjection.transform(projected.set(x, y, z, 1));
             boolean front = projected.w > 0.001f;

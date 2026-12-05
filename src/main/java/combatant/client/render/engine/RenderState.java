@@ -47,8 +47,8 @@ public enum RenderState {
         if (context.camera() != null) {
             cameraPos = context.camera().position();
             cameraLook = context.camera().look();
-            cameraRotation.set(context.camera().rotation());
-            worldProjection.set(context.camera().projection());
+            context.camera().copyRotation(cameraRotation);
+            context.camera().copyProjection(worldProjection);
         }
     }
 

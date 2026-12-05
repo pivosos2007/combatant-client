@@ -16,6 +16,7 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.effects.shockwave.ExplosionSignals;
 import combatant.client.render.effects.shockwave.WorldExplosionWaves;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
@@ -32,7 +33,7 @@ import java.util.Map;
 
 @ModuleInfo(id = "explosionwave", displayName = "ExplosionWave", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.explosionwave.description")
-public final class ExplosionWave extends Module {
+public final class ExplosionWave extends Module implements WorldRenderContributions.PostEffects {
     private final NumberValue<Integer> lifetime = num("lifetime", 2000, 600, 3000);
     private final NumberValue<Float> radius = num("radius", 15.0f, 5.0f, 30.0f);
     private final NumberValue<Float> distance = num("distance", 50.0f, 10.0f, 96.0f);
@@ -113,7 +114,7 @@ public final class ExplosionWave extends Module {
         shakes.removeIf(w -> now - w.started >= shakeTime.get());
     }
 
-    @Override public void onPrepareWorldPostProcess(float tickDelta) {
+    @Override public void prepareWorldEffects(float tickDelta) {
         update();
         if (!isEnabled() || waves.isEmpty()) return;
         long now = now();

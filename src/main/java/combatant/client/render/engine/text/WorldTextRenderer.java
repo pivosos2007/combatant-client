@@ -17,6 +17,11 @@ import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
 public enum WorldTextRenderer {
     ;
 
@@ -56,74 +61,12 @@ public enum WorldTextRenderer {
         if (renderer == null || text == null || text.isEmpty() || anchor == null) return 0.0;
         Options resolved = options != null ? options : Options.defaults();
         if (resolved.worldScale() <= 0.0) return 0.0;
-
-        CustomTextRenderer custom = resolve(textRenderer);
-        if (custom == null) return 0.0;
-
-        CustomTextRenderer.GlyphSelection selection = custom.prepareGlyphFont(resolved.scale(), resolved.big());
-        GlyphFont font = selection.font();
-        if (font == null) return 0.0;
-
-        AbstractTexture texture = font.getTexture();
-        if (texture == null || !font.isReady() || texture.getTextureView() == null || texture.getSampler() == null) {
-            return 0.0;
-        }
-
-        double glyphScale = selection.glyphScale();
-        double width = font.getWidth(text, text.length()) * glyphScale;
-        double startX = resolved.centered() ? -(width * 0.5) : 0.0;
-
-        Renderer3D.DepthMode requestedDepth = resolved.depthMode() != null
-                ? resolved.depthMode()
-                : Renderer3D.DepthMode.MAIN;
-        Renderer3D.DepthMode effectiveDepth = requestedDepth;
-
         boolean withShadow = resolved.shadow() && resolved.shadowColor().a > 0;
-        Renderer3D.BatchBindings bindings = withShadow
-                ? effectBindings(texture) : textBindings(font, texture);
-
-        var pipeline = withShadow
-                ? (effectiveDepth == Renderer3D.DepthMode.NONE
-                    ? WorldRenderPipelines.WORLD_TEXT_EFFECT : WorldRenderPipelines.WORLD_TEXT_EFFECT_DEPTH)
-                : font.isMsdf()
-                ? (effectiveDepth == Renderer3D.DepthMode.NONE
-                ? WorldRenderPipelines.WORLD_TEXT_MSDF
-                : WorldRenderPipelines.WORLD_TEXT_MSDF_DEPTH)
-                : (effectiveDepth == Renderer3D.DepthMode.NONE
-                ? WorldRenderPipelines.WORLD_TEXT
-                : WorldRenderPipelines.WORLD_TEXT_DEPTH);
-
-        MeshBuilder mesh = renderer.batch(pipeline, effectiveDepth, bindings);
-        if (mesh == null) return 0.0;
-
-        Vec3 right = resolvedRight;
-        Vec3 up = resolvedDown;
-        if (right == null || up == null) {
-            Vector3f rightVector = new Vector3f(1f, 0f, 0f).rotate(RenderState.cameraRotation);
-            Vector3f upVector = new Vector3f(0f, 1f, 0f).rotate(RenderState.cameraRotation);
-            right = new Vec3(rightVector.x, rightVector.y, rightVector.z);
-            up = new Vec3(-upVector.x, -upVector.y, -upVector.z);
-        }
-
-        double offsetX = resolved.offsetX();
-        double offsetY = resolved.offsetY();
-        double worldScale = resolved.worldScale();
-
-        if (withShadow) {
-            emitEffectString(mesh, font, text, startX, 0.0, glyphScale,
-                    anchor, right, up, offsetX, offsetY, worldScale, resolved.color(),
-                    selection.shadowOffset(), -resolved.shadowColor().a / 255.0f);
-        } else {
-            emitString(mesh, font, text, startX, 0.0, glyphScale, anchor, right, up,
-                    offsetX, offsetY, worldScale, resolved.color());
-        }
-        return width * worldScale;
+        return draw(renderer, layout(textRenderer, text, resolved.scale(), resolved.big()), anchor,
+                resolved, resolvedRight, resolvedDown, withShadow, -1.0f,
+                withShadow ? -resolved.shadowColor().a / 255.0f : 0.0f);
     }
 
-    /**
-     * One world quad per glyph for the same shader coverage used by UI text.
-     * Both face and dark outline are composited in the fragment shader.
-     */
     public static double drawOutlinedBillboard(Renderer3D renderer, TextRenderer textRenderer,
                                                String text, Vec3 anchor, Options options,
                                                Vec3 right, Vec3 down,
@@ -131,48 +74,123 @@ public enum WorldTextRenderer {
         if (renderer == null || text == null || text.isEmpty() || anchor == null) return 0.0;
         Options resolved = options != null ? options : Options.defaults();
         if (resolved.worldScale() <= 0.0 || opacity <= 0.0f) return 0.0;
-        CustomTextRenderer custom = resolve(textRenderer);
-        if (custom == null) return 0.0;
-        CustomTextRenderer.GlyphSelection selection = custom.prepareGlyphFont(resolved.scale(), resolved.big());
-        GlyphFont font = selection.font();
-        if (font == null || !font.isReady() || font.getTexture() == null) return 0.0;
-        AbstractTexture texture = font.getTexture();
-        if (texture.getTextureView() == null || texture.getSampler() == null) return 0.0;
-        Renderer3D.DepthMode depth = resolved.depthMode() != null
-                ? resolved.depthMode() : Renderer3D.DepthMode.MAIN;
-        MeshBuilder mesh = renderer.batch(depth == Renderer3D.DepthMode.NONE
-                ? WorldRenderPipelines.WORLD_TEXT_EFFECT : WorldRenderPipelines.WORLD_TEXT_EFFECT_DEPTH,
-                depth, effectBindings(texture));
-        if (mesh == null) return 0.0;
+        return draw(renderer, layout(textRenderer, text, resolved.scale(), resolved.big()), anchor,
+                resolved, right, down, true, Math.max(0.0f, radius), Math.min(1.0f, opacity));
+    }
+
+    private static double draw(Renderer3D renderer, Layout layout, Vec3 anchor, Options options,
+                               Vec3 right, Vec3 down, boolean effect, float radius, float opacity) {
+        if (layout.runs().isEmpty()) return 0.0;
         if (right == null || down == null) {
             Vector3f rv = new Vector3f(1f, 0f, 0f).rotate(RenderState.cameraRotation);
             Vector3f dv = new Vector3f(0f, -1f, 0f).rotate(RenderState.cameraRotation);
             right = new Vec3(rv.x, rv.y, rv.z);
             down = new Vec3(dv.x, dv.y, dv.z);
         }
-        double glyphScale = selection.glyphScale();
-        double width = font.getWidth(text, text.length()) * glyphScale;
-        emitEffectString(mesh, font, text, resolved.centered() ? -width * 0.5 : 0.0, 0.0,
-                glyphScale, anchor, right, down, resolved.offsetX(), resolved.offsetY(),
-                resolved.worldScale(), resolved.color(), Math.max(0.0f, radius),
-                Math.min(1.0f, Math.max(0.0f, opacity)));
-        return width * resolved.worldScale();
+        Renderer3D.DepthMode depth = options.depthMode() != null ? options.depthMode() : Renderer3D.DepthMode.MAIN;
+        double cursor = options.centered() ? -layout.metrics().width() * 0.5 : 0.0;
+        boolean submitted = false;
+        for (Run run : layout.runs()) {
+            var selection = run.selection();
+            GlyphFont font = selection.font();
+            AbstractTexture texture = font.getTexture();
+            if (font.isReady() && texture != null && texture.getTextureView() != null && texture.getSampler() != null) {
+                var pipeline = effect
+                        ? (depth == Renderer3D.DepthMode.NONE
+                        ? WorldRenderPipelines.WORLD_TEXT_EFFECT : WorldRenderPipelines.WORLD_TEXT_EFFECT_DEPTH)
+                        : font.isMsdf()
+                        ? (depth == Renderer3D.DepthMode.NONE
+                        ? WorldRenderPipelines.WORLD_TEXT_MSDF : WorldRenderPipelines.WORLD_TEXT_MSDF_DEPTH)
+                        : (depth == Renderer3D.DepthMode.NONE
+                        ? WorldRenderPipelines.WORLD_TEXT : WorldRenderPipelines.WORLD_TEXT_DEPTH);
+                MeshBuilder mesh = renderer.batch(pipeline, depth,
+                        effect ? effectBindings(texture) : textBindings(font, texture));
+                if (mesh != null) {
+                    if (effect) {
+                        emitEffectString(mesh, font, run.text(), cursor, 0.0, selection.glyphScale(),
+                                anchor, right, down, options.offsetX(), options.offsetY(), options.worldScale(),
+                                options.color(), radius < 0.0f ? selection.shadowOffset() : radius, opacity);
+                    } else {
+                        emitString(mesh, font, run.text(), cursor, 0.0, selection.glyphScale(),
+                                anchor, right, down, options.offsetX(), options.offsetY(), options.worldScale(), options.color());
+                    }
+                    submitted = true;
+                }
+            }
+            cursor += run.width();
+        }
+        return submitted ? layout.metrics().width() * options.worldScale() : 0.0;
     }
 
-    /** Exact logical metrics used by the billboard backend for a requested font scale. */
     public static Metrics measure(TextRenderer textRenderer, String text, double scale, boolean big) {
-        CustomTextRenderer custom = resolve(textRenderer);
-        if (custom == null) return new Metrics(0.0, 0.0);
-        CustomTextRenderer.GlyphSelection selection = custom.prepareGlyphFont(scale, big);
-        GlyphFont font = selection.font();
-        if (font == null) return new Metrics(0.0, 0.0);
-        String safeText = text == null ? "" : text;
-        double glyphScale = selection.glyphScale();
-        return new Metrics(
-                font.getWidth(safeText, safeText.length()) * glyphScale,
-                (font.height() + 1.0) * glyphScale
-        );
+        return layout(textRenderer, text == null ? "" : text, scale, big).metrics();
     }
+
+    private static Layout layout(TextRenderer renderer, String text, double scale, boolean big) {
+        CustomTextRenderer primary = LanguageFallbackTextRenderer.customPrimary(renderer);
+        if (primary == null) {
+            renderer = TextRenderer.get();
+            primary = LanguageFallbackTextRenderer.customPrimary(renderer);
+        }
+        if (primary == null) return new Layout(List.of(), new Metrics(0.0, 0.0));
+        var base = primary.prepareGlyphFont(scale, big);
+        if (base.font() == null) return new Layout(List.of(), new Metrics(0.0, 0.0));
+        double height = (base.font().height() + 1.0) * base.glyphScale();
+        if (text.isEmpty()) return new Layout(List.of(), new Metrics(0.0, height));
+        var selected = primary.worldGlyphSelection(base, text, scale);
+        if (CustomTextRenderer.covers(selected.font(), text)) {
+            Run run = run(selected, text);
+            return new Layout(List.of(run), new Metrics(run.width(), height));
+        }
+        List<FontFace> candidates = renderer instanceof LanguageFallbackTextRenderer language
+                ? language.fallbackFaces() : Fonts.languageFallbackFaces(primary.fontFace, null);
+        if (candidates.isEmpty()) {
+            Run run = run(selected, text);
+            return new Layout(List.of(run), new Metrics(run.width(), height));
+        }
+        Map<CustomTextRenderer, CustomTextRenderer.GlyphSelection> selections = new IdentityHashMap<>();
+        selections.put(primary, base);
+        if (VanillaTextRenderer.containsRightToLeftCodePoint(text)) {
+            Run run = run(select(primary, base, candidates, selections, text, scale, big), text);
+            return new Layout(List.of(run), new Metrics(run.width(), height));
+        }
+        CustomTextRenderer initial = primary;
+        List<Run> runs = new ArrayList<>();
+        double width = LanguageFallbackTextRenderer.visitClusterRuns(text, text.length(),
+                cluster -> select(initial, base, candidates, selections, cluster, scale, big),
+                (selection, start, end) -> {
+                    Run run = run(selection, text.substring(start, end));
+                    runs.add(run);
+                    return run.width();
+                });
+        return new Layout(List.copyOf(runs), new Metrics(width, height));
+    }
+
+    private static CustomTextRenderer.GlyphSelection select(CustomTextRenderer primary,
+                                                               CustomTextRenderer.GlyphSelection base,
+                                                               List<FontFace> candidates,
+                                                               Map<CustomTextRenderer, CustomTextRenderer.GlyphSelection> selections,
+                                                               String text, double scale, boolean big) {
+        var selected = primary.worldGlyphSelection(base, text, scale);
+        if (CustomTextRenderer.covers(selected.font(), text)) return selected;
+        if (text.indexOf('\u200d') < 0 && text.codePoints().allMatch(TextGlyphFallback::isTextCodePoint)) {
+            for (FontFace face : candidates) {
+                CustomTextRenderer alternate = Fonts.languageFallback(face, text);
+                if (alternate == null || alternate == primary) continue;
+                var alternateBase = selections.computeIfAbsent(alternate, font -> font.prepareGlyphFont(scale, big));
+                var choice = alternate.worldGlyphSelection(alternateBase, text, scale);
+                if (CustomTextRenderer.covers(choice.font(), text)) return choice;
+            }
+        }
+        return selected;
+    }
+
+    private static Run run(CustomTextRenderer.GlyphSelection selection, String text) {
+        return new Run(selection, text, selection.font().getWidth(text, text.length()) * selection.glyphScale());
+    }
+
+    private record Run(CustomTextRenderer.GlyphSelection selection, String text, double width) { }
+    private record Layout(List<Run> runs, Metrics metrics) { }
 
     private static void emitString(MeshBuilder mesh,
                                    GlyphFont font,
@@ -312,13 +330,6 @@ public enum WorldTextRenderer {
         cachedAtlasWidth = atlasWidth;
         cachedAtlasHeight = atlasHeight;
         return bindings;
-    }
-
-    private static CustomTextRenderer resolve(TextRenderer textRenderer) {
-        CustomTextRenderer custom = LanguageFallbackTextRenderer.customPrimary(textRenderer);
-        if (custom != null) return custom;
-        TextRenderer fallback = TextRenderer.get();
-        return LanguageFallbackTextRenderer.customPrimary(fallback);
     }
 
     public record Options(RenderColor color,

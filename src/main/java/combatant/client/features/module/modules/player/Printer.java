@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.automation.ActionPriority;
 import combatant.client.automation.ActionResource;
 import combatant.client.automation.AutomationRuntime;
@@ -31,8 +32,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
-import combatant.client.features.module.WorldPhase;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.modules.player.printer.PlacementOrientation;
 import combatant.client.features.module.modules.player.printer.PlacementOrientation.Requirement;
 import combatant.client.features.module.modules.player.printer.PrinterClickPlanner;
@@ -74,7 +76,7 @@ import java.util.Map;
         category = ModuleCategory.PLAYER,
         subcategory = ModuleSubcategory.AUTOMATION,
         description = "module.printer.description", requiredMods = {"litematica"})
-public final class Printer extends Module {
+public final class Printer extends Module implements WorldRenderContributions.Contributor {
 
     private static final int PLANS_PER_SCAN = 10;
     private static final int CHECK_BUDGET = 6000;
@@ -133,7 +135,7 @@ public final class Printer extends Module {
     public void onEnable() {
         source = LitematicaCompat.source();
         if (source == null || mc.player == null || mc.level == null) {
-            if (source == null) Notifier.warning(I18n.get("notification.printer.no_litematica"));
+            if (source == null) NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(Printer.class, NotificationMessage.Severity.WARNING, I18n.get("notification.printer.no_litematica")));
             setEnabled(false);
             return;
         }
@@ -191,7 +193,7 @@ public final class Printer extends Module {
             lastScan = ticks;
             step(player, level);
         } catch (LinkageError e) {
-            Notifier.warning(I18n.get("notification.printer.incompatible"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(Printer.class, NotificationMessage.Severity.WARNING, I18n.get("notification.printer.incompatible")));
             setEnabled(false);
         }
     }
@@ -369,7 +371,7 @@ public final class Printer extends Module {
     private void reportSkipped() {
         if (skippedLast == 0 || ticks - lastSkipReport < SKIP_REPORT_TICKS) return;
         lastSkipReport = ticks;
-        Notifier.info(I18n.get("notification.printer.skipped", skippedLast));
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(Printer.class, NotificationMessage.Severity.INFO, I18n.get("notification.printer.skipped", skippedLast)));
     }
 
     /** Blocks whose state follows the look always rotate, whatever the rotation setting says. */
@@ -380,12 +382,7 @@ public final class Printer extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         ClientLevel level = mc.level;
         if (!isEnabled() || !render.get() || level == null || preview.isEmpty()) return;
         int ghostTint = (Math.min(170, Math.round((fillColor.getArgb() >>> 24) * 2.15f)) << 24)

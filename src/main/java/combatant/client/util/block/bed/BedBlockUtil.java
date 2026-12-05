@@ -8,6 +8,8 @@
 package combatant.client.util.block.bed;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.client.multiplayer.ClientLevel;
+import combatant.client.util.world.observation.ClientWorldView;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.BedBlock;
@@ -116,6 +118,28 @@ public enum BedBlockUtil {
     ) {
         if (world == null || center == null || range < 0.0) {
             return null;
+        }
+
+        if (world instanceof ClientLevel level && Double.isFinite(range) && Double.isFinite(center.x)
+                && Double.isFinite(center.y) && Double.isFinite(center.z)) {
+            BlockPos min = new BlockPos((int) Math.floor(center.x - range), (int) Math.floor(center.y - range), (int) Math.floor(center.z - range));
+            BlockPos max = new BlockPos((int) Math.floor(center.x + range), (int) Math.floor(center.y + range), (int) Math.floor(center.z + range));
+            BedSearchEntry[] nearest = {null};
+            double[] best = {Double.POSITIVE_INFINITY};
+            ClientWorldView.of(level).blocks().visitLoaded(min, max, BedBlockUtil::isBed, (x, y, z, state) -> {
+                double dx = x + 0.5 - center.x, dy = y + 0.5 - center.y, dz = z + 0.5 - center.z;
+                double distance = dx * dx + dy * dy + dz * dz;
+                BlockPos prior = nearest[0] == null ? null : nearest[0].pos();
+                if (distance > best[0] || (distance == best[0] && prior != null
+                        && (x > prior.getX() || (x == prior.getX() && (y > prior.getY()
+                        || (y == prior.getY() && z >= prior.getZ())))))) return true;
+                BlockPos pos = new BlockPos(x, y, z);
+                if (filter != null && !filter.test(pos, state)) return true;
+                nearest[0] = new BedSearchEntry(pos, state);
+                best[0] = distance;
+                return true;
+            });
+            return nearest[0];
         }
 
         return BlockSearchUtil.searchBlocksInCuboid(world, center, range, (pos, state) ->

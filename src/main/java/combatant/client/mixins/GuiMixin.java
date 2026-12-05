@@ -65,7 +65,7 @@ public abstract class GuiMixin {
         if (CustomBar.shouldUseJumpBar(mc) || !CustomBar.shouldUseLocator(mc, bar)) return;
 
         CombatantRenderSystem.ensureFrameContext();
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "2d:hud:custom_bar_heads")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP)) {
             UiDeferredScheduler.withLayer(UiLayer.AFTER_VANILLA_GUI, () -> {
                 CustomBar.renderLocatorHeads(drawContext, tickCounter, mc);
                 CombatantRenderSystem.ui().drawContext().endLayer();

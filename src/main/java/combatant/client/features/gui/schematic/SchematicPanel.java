@@ -98,7 +98,7 @@ public final class SchematicPanel {
     private TextRenderer currentSearchFont() {
         long generation = Fonts.generation();
         if (searchFont == null || searchFontGeneration != generation) {
-            searchFont = Fonts.renderer("SourceSans3", FontInfo.Type.Regular,
+            searchFont = Fonts.renderer(new FontInfo("SourceSans3", 400),
                     BuiltinFontCatalog.ONEST_MEDIUM.renderer());
             searchFontGeneration = generation;
         }

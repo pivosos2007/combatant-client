@@ -12,6 +12,7 @@ import combatant.client.render.engine.core.policy.FogProvider;
 import combatant.client.render.engine.core.policy.LightPolicy;
 import combatant.client.render.engine.core.policy.VisibilityProvider;
 import combatant.client.render.sodium.SodiumFrameContext;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Immutable render context for one rendering phase.
@@ -20,7 +21,7 @@ public record RenderFrameContext(long frameId, float tickProgress, float frameDe
                                  RenderPhase phase, CameraContext camera, ViewportContext viewport,
                                  FramebufferContext framebuffer, DepthProvider depthProvider, FogProvider fogProvider,
                                  LightPolicy lightPolicy, VisibilityProvider visibilityProvider,
-                                 SodiumFrameContext sodium) {
+                                 SodiumFrameContext sodium, @Nullable CombatantWorldMatrices.Snapshot worldMatrices) {
     private static final float TICKS_PER_SECOND = 20.0f;
 
 
@@ -55,7 +56,14 @@ public record RenderFrameContext(long frameId, float tickProgress, float frameDe
     public RenderFrameContext withPhase(RenderPhase newPhase) {
         return new RenderFrameContext(frameId, tickProgress, frameDeltaTicks, fixedDeltaTicks,
                 newPhase, camera, viewport, framebuffer,
-                depthProvider, fogProvider, lightPolicy, visibilityProvider, sodium);
+                depthProvider, fogProvider, lightPolicy, visibilityProvider, sodium, worldMatrices);
+    }
+
+    public RenderFrameContext withWorldMatrices(@Nullable CombatantWorldMatrices.Snapshot matrices) {
+        if (worldMatrices == matrices) return this;
+        return new RenderFrameContext(frameId, tickProgress, frameDeltaTicks, fixedDeltaTicks,
+                phase, camera, viewport, framebuffer,
+                depthProvider, fogProvider, lightPolicy, visibilityProvider, sodium, matrices);
     }
 
     public RenderFrameContext withTiming(float newTickProgress,
@@ -63,6 +71,6 @@ public record RenderFrameContext(long frameId, float tickProgress, float frameDe
                                          float newFixedDeltaTicks) {
         return new RenderFrameContext(frameId, newTickProgress, newFrameDeltaTicks, newFixedDeltaTicks,
                 phase, camera, viewport, framebuffer,
-                depthProvider, fogProvider, lightPolicy, visibilityProvider, sodium);
+                depthProvider, fogProvider, lightPolicy, visibilityProvider, sodium, worldMatrices);
     }
 }

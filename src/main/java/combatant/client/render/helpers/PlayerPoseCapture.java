@@ -9,6 +9,9 @@ package combatant.client.render.helpers;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import combatant.client.mixins.accessors.ModelPartAccessor;
+import com.mojang.blaze3d.systems.RenderSystem;
+import combatant.client.render.engine.world.WorldRenderContributions;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.player.PlayerModel;
@@ -17,24 +20,20 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Snapshots the vanilla {@link PlayerModel} part poses of every player the game submits for rendering, so visual
- * modules (such as Skeleton) can draw from the exact animated pose without touching the renderer.
- *
- * <p>Capture is a no-op until a module {@link #retain()}s it. Each {@link Pose} stores per-part frames relative to the
- * entity origin in float precision plus the entity origin in doubles, so far-from-origin worlds stay accurate.</p>
- */
+/** Captures player model-part poses for registered render consumers. Part transforms are entity-relative;
+ * the entity origin is stored separately in double precision. Demand is sampled before world submission. */
 public final class PlayerPoseCapture {
     /** Feet origin of the model in model space ({@code translate(0, -1.501, 0)} in LivingEntityRenderer.submit). */
     private static final float FEET_MODEL_Y = 1.501f;
     private static final long STALE_NANOS = 2_000_000_000L;
     private static final int PRUNE_THRESHOLD = 256;
 
-    private static final AtomicInteger CONSUMERS = new AtomicInteger();
+    private static volatile boolean active;
+    private static WeakReference<ClientLevel> world = new WeakReference<>(null);
     private static final ConcurrentHashMap<Integer, Pose> LATEST = new ConcurrentHashMap<>();
 
     private PlayerPoseCapture() {
@@ -88,22 +87,27 @@ public final class PlayerPoseCapture {
         }
     }
 
-    public static void retain() {
-        CONSUMERS.incrementAndGet();
+    public static void beginWorldFrame(ClientLevel level) {
+        RenderSystem.assertOnRenderThread();
+        boolean required = level != null && WorldRenderContributions.requiresPlayerPose();
+        boolean worldChanged = world.get() != level;
+        if (worldChanged || !required) LATEST.clear();
+        if (worldChanged) world = new WeakReference<>(level);
+        active = required;
     }
 
-    public static void release() {
-        if (CONSUMERS.decrementAndGet() <= 0) {
-            CONSUMERS.set(0);
-            LATEST.clear();
-        }
+    public static void endWorldFrame() {
+        RenderSystem.assertOnRenderThread();
+        active = false;
     }
 
     public static boolean active() {
-        return CONSUMERS.get() > 0;
+        return active;
     }
 
     public static void clear() {
+        active = false;
+        world.clear();
         LATEST.clear();
     }
 
@@ -123,7 +127,7 @@ public final class PlayerPoseCapture {
      * model-space transform (after rotation, scale and the {@code -1.501} feet offset).
      */
     public static void capture(Model<?> model, Object modelState, PoseStack matrices) {
-        if (CONSUMERS.get() <= 0) return;
+        if (!active()) return;
         if (!(model instanceof PlayerModel playerModel) || !(modelState instanceof AvatarRenderState state)) return;
 
         // The vanilla pipeline animates the shared model lazily at draw time; animate now so the parts hold this

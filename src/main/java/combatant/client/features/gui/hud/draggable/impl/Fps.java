@@ -67,59 +67,59 @@ public final class Fps extends DraggableHudElement implements ScriptableHudStatW
     {
         visibleWhen(environmentalEffects, () -> !isSimple());
     }
-    private final ModeValue surfaceMaterial = visibleWhen(mode("fps_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
+    private final ModeValue surfaceMaterial = visibleWhen(mode("fps_surface_material", "surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
-    private final NumberValue<Double> scale = num("fps_scale", 1.0, 0.5, 5.0);
+    private final NumberValue<Double> scale = num("fps_scale", "scale", 1.0, 0.5, 5.0);
     private final ModeValue colorMode = mode("fps_color_mode", "color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM});
     private final ModeValue panelStyle = visibleWhen(
-            mode("fps_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
+            mode("fps_panel_style", "panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
                     new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
                             HudRenderUtil.PANEL_STYLE_GRADIENT}),
             () -> !isSimple() && isThemeMode());
     private final NumberValue<Integer> themeGradientStrength = visibleWhen(
-            num("fps_theme_gradient_strength", 72, 0, 100),
+            num("fps_theme_gradient_strength", "theme_gradient_strength", 72, 0, 100),
             () -> !isSimple() && isGradientPanelStyle());
-    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("fps_icon_color", "#FFFFFF"),
+    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("fps_icon_color", "icon_color", "#FFFFFF"),
             () -> !isSimple() && isCustomMode());
-    private final RGBColorValue valueColor = visibleWhen(colorNoAlpha("fps_value_color", "#FFFFFF"), this::isCustomMode);
-    private final RGBColorValue metaColor = visibleWhen(colorNoAlpha("fps_meta_color", "#9B9B9B"), this::isCustomMode);
+    private final RGBColorValue valueColor = visibleWhen(colorNoAlpha("fps_value_color", "value_color", "#FFFFFF"), this::isCustomMode);
+    private final RGBColorValue metaColor = visibleWhen(colorNoAlpha("fps_meta_color", "meta_color", "#9B9B9B"), this::isCustomMode);
     private final ModeValue bgEffect = visibleWhen(mode("fps_bg_effect", "bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR}), () -> !isSimple());
-    private final RGBAColorValue bg = visibleWhen(color("fps_bg", "#F7343434"),
+    private final RGBAColorValue bg = visibleWhen(color("fps_bg", "bg", "#F7343434"),
             () -> !isSimple() && isCustomMode());
-    private final RGBAColorValue bg2 = visibleWhen(color("fps_bg_secondary", "#F7161616"),
+    private final RGBAColorValue bg2 = visibleWhen(color("fps_bg_secondary", "bg_secondary", "#F7161616"),
             () -> !isSimple() && isCustomMode());
-    private final BooleanValue strokeEnabled = visibleWhen(bool("fps_stroke_enabled", false), () -> !isSimple());
-    private final RGBColorValue stroke = visibleWhen(colorNoAlpha("fps_stroke", "#5A5A5A"),
+    private final BooleanValue strokeEnabled = visibleWhen(bool("fps_stroke_enabled", "stroke_enabled", false), () -> !isSimple());
+    private final RGBColorValue stroke = visibleWhen(colorNoAlpha("fps_stroke", "stroke", "#5A5A5A"),
             () -> !isSimple() && strokeEnabled.get() && isCustomMode());
-    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("fps_stroke_alpha", 160, 0, 255),
+    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("fps_stroke_alpha", "stroke_alpha", 160, 0, 255),
             () -> !isSimple() && strokeEnabled.get());
-    private final BooleanValue strokeGradient = visibleWhen(bool("fps_stroke_gradient", true),
+    private final BooleanValue strokeGradient = visibleWhen(bool("fps_stroke_gradient", "stroke_gradient", true),
             () -> !isSimple() && strokeEnabled.get() && isThemeMode());
-    private final BooleanValue shadowEnabled = visibleWhen(bool("fps_shadow_enabled", true), () -> !isSimple());
+    private final BooleanValue shadowEnabled = visibleWhen(bool("fps_shadow_enabled", "shadow_enabled", true), () -> !isSimple());
     private final ModeValue shadowMode = visibleWhen(
-            mode("fps_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
+            mode("fps_shadow_mode", "shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
                     new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}),
             () -> !isSimple() && shadowEnabled.get() && isThemeMode());
     private final NumberValue<Integer> themeShadowStrength = visibleWhen(
-            num("fps_theme_shadow_strength", 100, 0, 100),
+            num("fps_theme_shadow_strength", "theme_shadow_strength", 100, 0, 100),
             () -> !isSimple() && isThemeShadow());
-    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("fps_shadow_alpha", 48, 0, 255),
+    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("fps_shadow_alpha", "shadow_alpha", 48, 0, 255),
             () -> !isSimple() && shadowEnabled.get());
-    private final NumberValue<Integer> bgAlpha = visibleWhen(num("fps_bg_alpha", 133, 0, 255),
+    private final NumberValue<Integer> bgAlpha = visibleWhen(num("fps_bg_alpha", "bg_alpha", 133, 0, 255),
             () -> !isSimple() && isThemeMode());
-    private final NumberValue<Integer> blurAlpha = visibleWhen(num("fps_blur_alpha", 255, 0, 255),
+    private final NumberValue<Integer> blurAlpha = visibleWhen(num("fps_blur_alpha", "blur_alpha", 255, 0, 255),
             () -> !isSimple() && hasEffect());
     private final EnumValue<HudTextEffects.Effect> labelEffect =
-            visibleWhen(enumSetting("fps_label_effect", HudTextEffects.Effect.FLOW,
+            visibleWhen(enumSetting("fps_label_effect", "label_effect", HudTextEffects.Effect.FLOW,
                     HudTextEffects.Effect.NONE, HudTextEffects.Effect.MIX, HudTextEffects.Effect.FLOW,
                     HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE), () -> !isSimple());
     private final NumberValue<Integer> labelEffectSpeed =
-            visibleWhen(num("fps_label_effect_speed", 18, 1, 60),
+            visibleWhen(num("fps_label_effect_speed", "label_effect_speed", 18, 1, 60),
             () -> !isSimple() && labelEffect.get() != HudTextEffects.Effect.NONE);
-    private final BooleanValue digitAnimation = visibleWhen(bool("fps_digit_animation", false), () -> !isSimple());
+    private final BooleanValue digitAnimation = visibleWhen(bool("fps_digit_animation", "digit_animation", false), () -> !isSimple());
     private final NumberValue<Integer> digitPollMs =
-            visibleWhen(num("fps_digit_poll_ms", 495, 50, 1000),
+            visibleWhen(num("fps_digit_poll_ms", "digit_poll_ms", 495, 50, 1000),
             () -> !isSimple() && digitAnimation.get());
     private final CompactHudStatModel scriptModel = new CompactHudStatModel("fps");
 
@@ -286,7 +286,7 @@ public final class Fps extends DraggableHudElement implements ScriptableHudStatW
         scriptModel.divider().set(dividerX - baseX, dividerY - baseY, dividerW, dividerH,
                 HudRenderUtil.setAlpha(uiMetaColor, 0x52));
         scriptModel.value().set(value, "Onest", drawScale, valueX - baseX, textY - baseY, displayValueWidth, uiValueColor);
-        scriptModel.unit().set(unit, "OnestMedium", drawScale, unitX - baseX, textY - baseY, unitW, uiMetaColor);
+        scriptModel.unit().set(unit, "Onest-medium", drawScale, unitX - baseX, textY - baseY, unitW, uiMetaColor);
         scriptModel.extra().hidden();
         scriptModel.animation().setLabelEffect(labelEffect.get().name(), labelEffectSpeed.get(), time)
                 .setDigitAnimation(digitAnimation.get(), previousShownFps, digitAnimProgress, DIGIT_ANIMATION_OFFSET);

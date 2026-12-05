@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals.finder;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.CommonSettingSchemas;
 
 import combatant.client.config.values.BooleanValue;
@@ -18,7 +19,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.finder.FinderAlerts;
 import combatant.client.util.finder.FinderRender;
@@ -42,7 +42,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
         aliases = {"TntMarker", "TntExplosionMarker"},
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.explosionmarker.description")
-public final class ExplosionMarker extends Module {
+public final class ExplosionMarker extends Module implements WorldRenderContributions.Contributor {
     private static final int MAX_MARKERS = 160;
     private static final long MERGE_WINDOW_MS = 1100L;
     private static final long APPEAR_MS = 260L;
@@ -124,12 +124,7 @@ public final class ExplosionMarker extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderer == null || blasts.isEmpty()) return;
         FinderRender draw = FinderRender.begin(renderer, 1.5f);
         long now = System.currentTimeMillis();

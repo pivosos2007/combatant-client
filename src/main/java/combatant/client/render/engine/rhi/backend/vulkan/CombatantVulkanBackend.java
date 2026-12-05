@@ -14,7 +14,6 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.profiler.RenderCostProfiler;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.*;
 import combatant.client.render.engine.rhi.backend.vulkan.clip.VulkanShapeClipBackend;
@@ -220,7 +219,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                             boolean bindPipeline,
                             PassBindingCache bindings) {
         command.mesh.validateForDraw(command.label);
-        try (RenderCostProfiler.Scope ignoredCost = RenderCostProfiler.rhiDraw(command.label)) {
+        {
             boolean pushMv = command.transform != null;
             try {
                 if (pushMv) RenderSystem.getModelViewStack().pushMatrix();
@@ -331,7 +330,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
     @Override
     public void drawFullscreen(FullscreenDrawCommand command) {
-        try (RenderCostProfiler.Scope ignoredCost = RenderCostProfiler.rhiDraw(command.label)) {
+        {
             fullscreen.ensureInitialized();
             // Fullscreen vertices are in clip space. Bind identity projection and model-view transforms,
             // including when the shader declares MeshData, rather than inheriting world transforms.

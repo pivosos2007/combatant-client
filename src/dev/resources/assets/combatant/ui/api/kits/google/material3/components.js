@@ -53,7 +53,7 @@ export class GoogleMaterial3 {
     return ui.text({key,text:String(text ?? ''),color:opts.color??GoogleMaterial3.dark.onSurface,
       ...(opts.reactive?{colorReactive:opts.reactive,stateSource:'parent'}:{}),
       verticalAlign:opts.verticalAlign??'center',interactive:false,
-      class:ui.abs(x,y,w,h,`font-${opts.medium===false?'Roboto':'RobotoMedium'} font-size-${ui.fmt(size)} line-height-${ui.fmt(leading)} text-align-${opts.align??'center'}`)});
+      class:ui.abs(x,y,w,h,`font-${opts.medium===false?'Roboto':'Roboto-medium'} font-size-${ui.fmt(size)} line-height-${ui.fmt(leading)} text-align-${opts.align??'center'}`)});
   }
   static surface(key,w,h,content,props={}) {
     return ui.stack({key,class:ui.abs(0,0,w,h),children:content,...props});

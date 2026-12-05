@@ -41,6 +41,18 @@ public record CameraContext(Vec3 position, Vec3 look, Quaternionf rotation, Matr
         );
     }
 
+    public Quaternionf copyRotation(Quaternionf destination) {
+        return destination.set(rotation);
+    }
+
+    public Matrix4f copyProjection(Matrix4f destination) {
+        return destination.set(projection);
+    }
+
+    public Matrix4f copyModelView(Matrix4f destination) {
+        return destination.set(modelView);
+    }
+
     @Override
     public Quaternionf rotation() {
         return new Quaternionf(rotation);

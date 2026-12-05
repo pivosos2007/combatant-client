@@ -77,7 +77,7 @@ public abstract class HudMixin {
         boolean useLocator = !useJump && CustomBar.shouldUseLocator(mc, bar);
         boolean drawXp = !useJump && !useLocator;
 
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:hud:custom_bar")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN)) {
             UiDeferredScheduler.withLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
                 ViewportContext.beginUnscaled(ctx);
                 CombatantRenderSystem.ui().drawContext().beginLayer();
@@ -252,7 +252,7 @@ public abstract class HudMixin {
         boolean useLocator = barEnabled && !useJump && CustomBar.shouldUseLocator(mc, bar);
         boolean drawXp = barEnabled && !useJump && !useLocator;
 
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:hud:custom_hotbar")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN)) {
             UiDeferredScheduler.withLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
                 ViewportContext.beginUnscaled(ctx);
                 CombatantRenderSystem.ui().drawContext().beginLayer();
@@ -350,7 +350,7 @@ public abstract class HudMixin {
                 : AppleSkinIntegration.HealthPreview.NONE;
 
         CombatantRenderSystem.ensureFrameContext();
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "2d:hud:survival_bars")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN)) {
             UiDeferredScheduler.withLayer(COMBATANT$VANILLA_HUD_REPLACEMENT_LAYER, () -> {
                 ViewportContext.beginUnscaled(context);
                 try {

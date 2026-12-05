@@ -37,17 +37,21 @@ class ConfigAssignmentsRuntimeTest {
         var module = new UiScriptModuleLoader().load(resources,
                 UiScriptModuleId.of("combatant:modules/clickgui/config_assignments"));
         try (var engine = new JavetUiEngine()) {
-            for (boolean picker : List.of(false, true)) {
+            for (boolean local : List.of(false, true)) {
                 var result = engine.renderTracked(module,
-                        new UiScriptRenderContext(1, 0, 0, 716, 422, new UiProps(props(picker))));
+                        new UiScriptRenderContext(1, 0, 0, 716, 422, new UiProps(props(local))));
                 assertTrue(result.success(), () -> String.valueOf(result.error()));
                 var runtime = new UiRuntime();
                 runtime.setTree(result.root());
-                new ConfigBindingsView().update(runtime, props(picker));
+                new ConfigBindingsView().update(runtime, props(local));
                 runtime.layout(new MetricsFont(), 0, 0, 716, 422);
                 UiNode back = find(runtime.root(), "assignments:back");
                 UiNode field = find(runtime.root(), "assignments:address");
                 UiNode save = find(runtime.root(), "assignments:save");
+                assertNotNull(back);
+                assertNotNull(field);
+                assertNotNull(save);
+                assertNull(find(runtime.root(), "assignments:picker_list"));
                 assertEquals(0f, back.bounds().x(), 0.01f);
                 assertTrue(field.bounds().x() > 350, "Field must occupy the right column");
                 assertTrue(save.bounds().y() > field.bounds().y() + field.bounds().height());
@@ -63,7 +67,8 @@ class ConfigAssignmentsRuntimeTest {
                     runtime.input().pointerDown(runtime.root(), new UiPointerEvent(x, y, 0));
                     runtime.input().pointerUp(runtime.root(), new UiPointerEvent(x, y, 0));
                     assertEquals(1, selected.get());
-                    UiNode list = find(runtime.root(), picker ? "assignments:picker_list" : "assignments:list");
+                    UiNode list = find(runtime.root(), "assignments:list");
+                    assertNotNull(list);
                     runtime.input().scroll(runtime.root(), new UiScrollEvent(
                             transform.x(list.bounds().x() + 20), transform.y(list.bounds().y() + 20), 0, 4));
                     assertTrue(list.state().targetScrollY() > 0, "Long lists must scroll");
@@ -73,7 +78,7 @@ class ConfigAssignmentsRuntimeTest {
     }
 
     @Test
-    void switchesScopeAndEditsRetainedNodesWithoutAnotherScriptEvaluation() throws Exception {
+    void editsProfileScopedRetainedNodesWithoutAnotherScriptEvaluation() throws Exception {
         ResourceManager resources = (ResourceManager) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{ResourceManager.class}, (proxy, method, args) -> {
                     throw new AssertionError("Missing UI source: " + method.getName());
@@ -81,77 +86,92 @@ class ConfigAssignmentsRuntimeTest {
         var module = new UiScriptModuleLoader().load(resources,
                 UiScriptModuleId.of("combatant:modules/clickgui/config_assignments"));
         var runtime = new UiRuntime();
+        var values = props(false);
         try (var engine = new JavetUiEngine()) {
-            var result = engine.render(module, new UiScriptRenderContext(1, 0, 0, 716, 422, new UiProps(props(false))));
+            var result = engine.render(module, new UiScriptRenderContext(1, 0, 0, 716, 422, new UiProps(values)));
             assertTrue(result.success(), () -> String.valueOf(result.error()));
             runtime.setTree(result.root());
         }
         var view = new ConfigBindingsView();
-        var values = props(false);
-        values.put("all", false);
         view.update(runtime, values);
         runtime.layout(new MetricsFont(), 0, 0, 716, 422);
-        assertTrue(find(runtime.root(), "assignments:rows:item:server0").state().visible());
-        assertFalse(find(runtime.root(), "assignments:rows:item:server1").state().visible());
-        assertFalse(find(runtime.root(), "assignments:picker_list").state().visible());
-        assertNull(find(runtime.root(), "assignments:backup"));
-        assertNull(find(runtime.root(), "assignments:kind:item:local"));
-        values.put("all", true);
-        values.put("pickerOpen", true);
-        values.put("profileId", "profile12");
-        values.put("targetLocked", true);
-        view.update(runtime, values);
-        runtime.layout(new MetricsFont(), 0, 0, 716, 422);
-        assertTrue(find(runtime.root(), "assignments:rows:item:server1").state().visible());
-        assertTrue(find(runtime.root(), "assignments:picker_list").state().visible());
-        assertEquals("Profile 12", find(runtime.root(), "assignments:profile:selected").props().string("text", ""));
-        assertTrue(find(runtime.root(), "assignments:address").state().disabled());
-        UiNode scrolled = find(runtime.root(), "assignments:list");
-        scrolled.state().setScroll(0, 500);
-        scrolled.state().setTargetScroll(0, 500);
-        values.put("all", false);
-        values.put("pickerOpen", false);
-        view.update(runtime, values);
-        runtime.layout(new MetricsFont(), 0, 0, 716, 422);
-        UiNode row = find(runtime.root(), "assignments:rows:item:server12");
-        assertTrue(row.state().visible());
-        assertEquals(118, row.bounds().y(), .01);
-        assertEquals(0f, scrolled.state().scrollY());
-        assertEquals(0f, scrolled.state().targetScrollY());
+        UiNode root = runtime.root();
+        UiNode first = find(root, "assignments:rows:item:server0");
+        UiNode second = find(root, "assignments:rows:item:server1");
+        assertNotNull(first);
+        assertNotNull(second);
+        assertTrue(first.state().visible());
+        assertTrue(second.state().visible());
+        assertTrue(selected(first));
+        assertFalse(selected(second));
+        assertNull(find(root, "assignments:picker_list"));
+        assertNull(find(root, "assignments:profile:selected"));
+        assertEquals("Profile 0", find(root, "assignments:profile_name").props().string("text", ""));
+        assertFalse(find(root, "assignments:empty").state().visible());
         AtomicInteger clicks = new AtomicInteger();
-        runtime.actions().register("assignments:edit:server12", action -> { clicks.incrementAndGet(); return true; });
-        runtime.input().pointerDown(runtime.root(), new UiPointerEvent(row.bounds().x() + 20, row.bounds().y() + 20, 0));
-        runtime.input().pointerUp(runtime.root(), new UiPointerEvent(row.bounds().x() + 20, row.bounds().y() + 20, 0));
+        runtime.actions().register("assignments:edit:server1", action -> { clicks.incrementAndGet(); return true; });
+        runtime.input().pointerDown(root, new UiPointerEvent(second.bounds().x() + 20, second.bounds().y() + 20, 0));
+        runtime.input().pointerUp(root, new UiPointerEvent(second.bounds().x() + 20, second.bounds().y() + 20, 0));
         assertEquals(1, clicks.get());
+        values.put("context", "server1");
+        values.put("value", "server1");
+        values.put("editingExisting", true);
+        values.put("canRemove", true);
+        view.update(runtime, values);
+        runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+        assertSame(root, runtime.root());
+        assertSame(second, find(root, "assignments:rows:item:server1"));
+        assertFalse(selected(first));
+        assertTrue(selected(second));
+        assertEquals("server1", find(root, "assignments:address:value").props().string("text", ""));
+        assertEquals("editing_assignment", find(root, "assignments:edit_mode").props().string("text", ""));
+        values.put("pendingRemoval", true);
+        values.put("fieldDisabled", true);
+        values.put("canRemove", false);
+        values.put("saveLabel", "remove_confirm");
+        view.update(runtime, values);
+        runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+        assertTrue(find(root, "assignments:address").state().disabled());
+        assertTrue(find(root, "assignments:remove").state().disabled());
+        assertEquals("remove_confirm", find(root, "assignments:save:label").props().string("text", ""));
+        assertEquals("deleting_assignment", find(root, "assignments:edit_mode").props().string("text", ""));
+        assertSame(root, runtime.root());
     }
 
-    private static Map<String, Object> props(boolean picker) {
+    private static boolean selected(UiNode node) {
+        return node.props().get("stateValues") instanceof Map<?, ?> state
+                && Boolean.TRUE.equals(state.get("selected"));
+    }
+
+    private static Map<String, Object> props(boolean local) {
         var labels = new LinkedHashMap<String, String>();
-        for (String key : List.of("back", "title", "reload", "profile_scope", "all_scope", "empty", "profile",
-                "choose_profile", "server", "local", "world_folder", "server_address", "world_hint",
-                "server_hint", "current_world", "new_server", "save", "remove")) labels.put(key, key);
+        for (String key : List.of("back", "title", "connections", "empty_profile", "server", "local",
+                "world_folder", "server_address", "world_hint", "server_hint", "current_world",
+                "new_server", "current_server", "save", "remove", "cancel", "new_assignment",
+                "editing_assignment", "deleting_assignment", "remove_confirm")) labels.put(key, key);
         var rows = new ArrayList<Map<String, String>>();
-        var profiles = new ArrayList<Map<String, String>>();
         for (int i = 0; i < 30; i++) {
-            rows.add(Map.of("context", "server" + i, "profileId", "profile" + i,
-                    "label", "server" + i, "description", "Profile " + i));
-            profiles.add(Map.of("id", "profile" + i, "label", "Profile " + i));
+            rows.add(Map.of("context", "server" + i, "label", "server" + i, "description", "server"));
         }
         var props = new LinkedHashMap<String, Object>();
         props.put("labels", labels);
         props.put("colors", Map.of());
-        props.put("profiles", profiles);
         props.put("rows", rows);
-        props.put("profileId", "profile0");
+        props.put("profileName", "Profile 0");
         props.put("context", "server0");
-        props.put("value", "server0");
-        props.put("currentSummary", "Current world");
+        props.put("value", local ? "world0" : "server0");
+        props.put("local", local);
+        props.put("fieldEditing", false);
+        props.put("fieldDisabled", false);
+        props.put("editingExisting", false);
+        props.put("pendingRemoval", false);
         props.put("assignedSummary", "Assigned profile");
-        props.put("all", true);
+        props.put("saveLabel", "save");
+        props.put("currentLabel", local ? "current_world" : "current_server");
         props.put("canSave", true);
+        props.put("canCancel", true);
         props.put("canRemove", true);
         props.put("currentAvailable", true);
-        props.put("pickerOpen", picker);
         return props;
     }
 

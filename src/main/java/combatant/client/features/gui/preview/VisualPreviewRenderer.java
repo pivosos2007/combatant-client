@@ -52,7 +52,7 @@ public enum VisualPreviewRenderer {
 
         CombatantRenderSystem.ensureFrameContext();
         ViewportContext.beginUnscaledLogical(context);
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "visual_preview")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP)) {
             SystemCursor.beginFrame(context);
             try {
                 renderBackgroundBase(width, height);

@@ -16,7 +16,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.modules.misc.serverutil.AntiCheatFingerprint;
 import combatant.client.features.module.modules.misc.serverutil.AntiCheatFingerprint.Confidence;
 import combatant.client.features.module.modules.misc.serverutil.AntiCheatFingerprint.Kind;
@@ -98,7 +100,7 @@ public final class AntiCheatDetect extends Module {
                 I18n.get("anticheatdetect.kind." + verdict.kind().name().toLowerCase(Locale.ROOT)),
                 I18n.get("anticheatdetect.confidence." + verdict.confidence().name().toLowerCase(Locale.ROOT)),
                 verdict.samples());
-        Notifier.info(text);
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AntiCheatDetect.class, NotificationMessage.Severity.INFO, text));
         if (chatReport.get()) CommandOutput.send(text);
     }
 

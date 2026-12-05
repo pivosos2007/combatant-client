@@ -38,7 +38,7 @@ class StatisticsPanelLayout extends HudPanelLayout {
         text: c(this.p.title, "Statistics"),
         color: color(this.pal, "titleText", "#FFFFFFFF"),
         style: ui.absolute(22, y, Math.max(20, w - 28), titleH + 4, {
-          fontFamily: "Inter", fontWeight: "bold", fontSize: this.fontSize(),
+          fontRole: "heading", fontSize: this.fontSize(),
         }),
       }),
     ];
@@ -79,7 +79,7 @@ class StatisticsPanelLayout extends HudPanelLayout {
         key: `stat:${key}:label`,
         color: alpha(color(this.pal, "muted", "#FFA5A5A5"), progress),
         style: {
-          fontFamily: "OnestMedium",
+          fontRole: "label",
           fontSize: this.fontSize(0.92),
           flexGrow: 1,
           flexShrink: 1,
@@ -91,7 +91,7 @@ class StatisticsPanelLayout extends HudPanelLayout {
         key: `stat:${key}:value`,
         color: alpha(valueColor, progress),
         style: {
-          fontFamily: "OnestMedium",
+          fontRole: "numeric",
           fontSize: this.fontSize(0.94),
           flexShrink: 0,
           marginRight: slideX,
@@ -150,13 +150,13 @@ class StatisticsPanelLayout extends HudPanelLayout {
       key: "playtime:value",
       text: c(this.p.playTime, "00:00"),
       color: color(this.pal, "text", "#FFFFFFFF"),
-      style: ui.absolute(ringCx - 17, ringCy - 4.8, 34, 9, { fontFamily: "OnestMedium", fontSize: this.fontSize(0.80), textAlign: "center" }),
+      style: ui.absolute(ringCx - 17, ringCy - 4.8, 34, 9, { fontRole: "numeric", fontSize: this.fontSize(0.80), textAlign: "center" }),
     }));
     nodes.push(ui.text({
       key: "playtime:label",
       text: "Play Time",
       color: color(this.pal, "muted", "#FFA5A5A5"),
-      style: ui.absolute(ringCx - 18, ringCy + 5, 36, 8, { fontFamily: "OnestMedium", fontSize: this.fontSize(0.66), textAlign: "center" }),
+      style: ui.absolute(ringCx - 18, ringCy + 5, 36, 8, { fontRole: "label", fontSize: this.fontSize(0.66), textAlign: "center" }),
     }));
     return nodes;
   }
@@ -221,13 +221,13 @@ class StatisticsPanelLayout extends HudPanelLayout {
       key: "graph:title",
       text: "Speed",
       color: color(this.pal, "titleText", "#FFFFFFFF"),
-      style: ui.absolute(6, headerY, 36, 9, { fontFamily: "Inter", fontWeight: "bold", fontSize: this.fontSize(0.86) }),
+      style: ui.absolute(6, headerY, 36, 9, { fontRole: "heading", fontSize: this.fontSize(0.86) }),
     }));
     nodes.push(ui.text({
       key: "graph:average",
       text: `Average: ${c(this.p.averageSpeed, "0.00 BPS")}`,
       color: color(this.pal, "muted", "#FFA5A5A5"),
-      style: ui.absolute(w - 78, headerY + 0.2, 72, 9, { fontFamily: "OnestMedium", fontSize: this.fontSize(0.73), textAlign: "right" }),
+      style: ui.absolute(w - 78, headerY + 0.2, 72, 9, { fontRole: "label", fontSize: this.fontSize(0.73), textAlign: "right" }),
     }));
 
     const plotX = 5;

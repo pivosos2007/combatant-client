@@ -10,6 +10,8 @@ package combatant.client.config;
 import com.google.gson.*;
 import de.marhali.json5.*;
 import combatant.client.runtime.discovery.CombatantIndex;
+import combatant.client.runtime.time.MonotonicClock;
+import net.minecraft.client.Minecraft;
 import combatant.client.config.subsystem.ConfigSubsystem;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.ConfigValue;
@@ -17,7 +19,6 @@ import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.module.Module;
-import combatant.client.features.relations.EntityFilters;
 import combatant.client.util.logging.DebugLog;
 
 import combatant.client.config.persist.AtomicFileStore;
@@ -26,6 +27,9 @@ import combatant.client.config.persist.ConfigWriteScheduler;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.concurrent.TimeUnit;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,14 +40,22 @@ public enum ConfigSerializer {
 
     private static final Path CONFIG_DIR = ConfigPaths.root();
     private static final long SAVE_DEBOUNCE_MS = 220L;
+    private static final long CAPTURE_QUIET_NANOS = TimeUnit.MILLISECONDS.toNanos(SAVE_DEBOUNCE_MS);
+    private static final long CAPTURE_MAX_NANOS = TimeUnit.SECONDS.toNanos(1);
+    private static final Object CAPTURE_LOCK = new Object();
+    private static final Map<Path, DirtyCapture> dirty = new LinkedHashMap<>();
+    private static volatile boolean hasDirtyCaptures;
     private static final ConfigWriteScheduler SCHEDULER =
             new ConfigWriteScheduler(SAVE_DEBOUNCE_MS, ConfigWriteScheduler.fileSink());
-    private static final Json5 JSON5 = Json5.builder(builder -> builder
-            .trailingComma()  // allow trailing commas
-            .indentFactor(2)  
-            .quoteSingle()
-            .build()
-    );
+    private static final Json5 JSON5 = newJson5();
+    private static final Json5 WRITE_JSON5 = newJson5();
+
+    private static Json5 newJson5() {
+        return Json5.builder(builder -> builder.trailingComma().indentFactor(2).quoteSingle().build());
+    }
+
+    private record DirtyCapture(ConfigObject object, long firstDirty, long due) { }
+
     // Gson serializer for modules (strict JSON)
     private static final Gson GSON = new GsonBuilder()
             .setPrettyPrinting()
@@ -116,15 +128,57 @@ public enum ConfigSerializer {
             for (ConfigObject child : aggregate.configChildren()) requestSave(child);
             return;
         }
-        PendingWrite write;
-        try {
-            write = buildWrite(obj);
-        } catch (Exception e) {
-            DebugLog.error("Failed to serialize config %s", e, fileOf(obj).toAbsolutePath());
-            return;
+        Path path = fileOf(obj);
+        synchronized (CAPTURE_LOCK) {
+            long now = MonotonicClock.nowNanos();
+            DirtyCapture old = dirty.get(path);
+            long first = old == null ? now : old.firstDirty();
+            long delay = Math.min(CAPTURE_QUIET_NANOS,
+                    MonotonicClock.remainingNanos(now, first + CAPTURE_MAX_NANOS));
+            dirty.put(path, new DirtyCapture(obj, first, now + delay));
+            hasDirtyCaptures = true;
         }
-        if (write == null) return;
-        SCHEDULER.schedule(write.path, write.document);
+    }
+
+    /** Called on the client owner thread, including ticks without an active world. */
+    public static void captureDue() {
+        capturePending(false);
+    }
+
+    private static void capturePending(boolean force) {
+        if (!hasDirtyCaptures) return;
+        if (!Minecraft.getInstance().isSameThread())
+            throw new IllegalStateException("Config snapshot requires the client owner thread");
+        Map<Path, DirtyCapture> batch = null;
+        synchronized (CAPTURE_LOCK) {
+            long now = MonotonicClock.nowNanos();
+            for (var entry : dirty.entrySet()) {
+                if (force || MonotonicClock.reached(now, entry.getValue().due())) {
+                    if (batch == null) batch = new LinkedHashMap<>();
+                    batch.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        if (batch == null) return;
+        for (var entry : batch.entrySet()) {
+            Path path = entry.getKey();
+            DirtyCapture capture = entry.getValue();
+            synchronized (CAPTURE_LOCK) {
+                if (dirty.get(path) != capture) continue;
+            }
+            PendingWrite write = buildWrite(capture.object());
+            synchronized (CAPTURE_LOCK) {
+                if (dirty.get(path) != capture) continue;
+                if (write == null || !path.equals(write.path())) {
+                    long now = MonotonicClock.nowNanos();
+                    dirty.put(path, new DirtyCapture(capture.object(), now, now + TimeUnit.SECONDS.toNanos(2)));
+                    continue;
+                }
+                SCHEDULER.scheduleReady(write.path(), write.document());
+                dirty.remove(path);
+                hasDirtyCaptures = !dirty.isEmpty();
+            }
+        }
     }
 
     public static void load(ConfigObject obj) {
@@ -239,9 +293,8 @@ public enum ConfigSerializer {
                 root.add(v.getName(), toJsonElement(v.toJson()));
             }
 
-            String text = GSON.toJson(root) + "\n";
             Path out = moduleFile(obj);
-            return new PendingWrite(out, ConfigDocument.json(GSON, text, retiredKeys(obj)));
+            return new PendingWrite(out, ConfigDocument.json(GSON, root, retiredKeys(obj)));
         } catch (Exception e) {
             DebugLog.error("Failed to serialize config %s", e, fileOf(obj).toAbsolutePath());
             return null;
@@ -303,9 +356,8 @@ public enum ConfigSerializer {
                 root.add(v.getName(), toJsonElement(v.toJson()));
             }
 
-            String text = GSON.toJson(root) + "\n";
             Path out = jsonFile(obj);
-            return new PendingWrite(out, ConfigDocument.json(GSON, text, retiredKeys(obj)));
+            return new PendingWrite(out, ConfigDocument.json(GSON, root, retiredKeys(obj)));
         } catch (Exception e) {
             DebugLog.error("Failed to serialize config %s", e, fileOf(obj).toAbsolutePath());
             return null;
@@ -363,15 +415,8 @@ public enum ConfigSerializer {
                 root.add(v.getName(), toJson5Element(raw));
             }
 
-            String text = JSON5.serialize(root);
-
-            String sb = text + "\n";
-
             Path out = utilFile(obj);
-            if (obj instanceof EntityFilters) {
-                DebugLog.config("[EntityFilters][SAVE] to=%s data=%s", out.toAbsolutePath(), text);
-            }
-            return new PendingWrite(out, ConfigDocument.json5(JSON5, sb, retiredKeys(obj)));
+            return new PendingWrite(out, ConfigDocument.json5(WRITE_JSON5, root, retiredKeys(obj)));
         } catch (Exception e) {
             DebugLog.error("Failed to serialize config %s", e, fileOf(obj).toAbsolutePath());
             return null;
@@ -529,11 +574,18 @@ public enum ConfigSerializer {
         return Json5Lookup.missing();
     }
 
+    private static Number detachNumber(Number n) {
+        if (n instanceof Byte || n instanceof Short || n instanceof Integer || n instanceof Long
+                || n instanceof Float || n instanceof Double || n instanceof BigInteger || n instanceof BigDecimal)
+            return n;
+        return new BigDecimal(n.toString());
+    }
+
     private static JsonElement toJsonElement(Object v) {
         if (v == null) return JsonNull.INSTANCE;
-        if (v instanceof JsonElement el) return el;
+        if (v instanceof JsonElement el) return toJsonElement(unwrapJsonElement(el));
         if (v instanceof Boolean b) return new JsonPrimitive(b);
-        if (v instanceof Number n) return new JsonPrimitive(n);
+        if (v instanceof Number n) return new JsonPrimitive(detachNumber(n));
         if (v instanceof CharSequence s) return new JsonPrimitive(s.toString());
         if (v instanceof Map<?, ?> map) {
             JsonObject obj = new JsonObject();
@@ -555,13 +607,13 @@ public enum ConfigSerializer {
             return Json5Primitive.fromNull();
         }
         if (v instanceof Json5Element el) {
-            return el;
+            return toJson5Element(unwrapJson5(el));
         }
         if (v instanceof Boolean b) {
             return Json5Primitive.fromBoolean(b);
         }
         if (v instanceof Number n) {
-            return Json5Primitive.fromNumber(n);
+            return Json5Primitive.fromNumber(detachNumber(n));
         }
         if (v instanceof CharSequence s) {
             return Json5Primitive.fromString(s.toString());
@@ -645,25 +697,30 @@ public enum ConfigSerializer {
     }
 
     private static void saveNow(ConfigObject obj) {
-        PendingWrite write;
-        try {
-            write = buildWrite(obj);
-        } catch (Exception e) {
-            DebugLog.error("Failed to serialize config %s", e, fileOf(obj).toAbsolutePath());
-            return;
+        Path path = fileOf(obj);
+        synchronized (CAPTURE_LOCK) {
+            DirtyCapture expected = dirty.get(path);
+            PendingWrite write = buildWrite(obj);
+            if (write == null) {
+                requestSave(obj);
+                return;
+            }
+            if (dirty.get(path) == expected) dirty.remove(path);
+            hasDirtyCaptures = !dirty.isEmpty();
+            SCHEDULER.writeNow(write.path(), write.document());
         }
-        if (write == null) return;
-        SCHEDULER.writeNow(write.path, write.document);
     }
 
-    /** Synchronously writes every debounced save still pending (client stop, panic JAR replacement). */
+    /** Captures pending model state on its owner thread, then flushes the detached documents. */
     public static void flushPending() {
+        capturePending(true);
         SCHEDULER.flushAll();
+        int remaining = pendingSaveCount();
+        if (remaining > 0) DebugLog.error("Config flush left %d dirty or failed snapshots", remaining);
     }
 
-    /** Number of files with a debounced save waiting for the quiet period. */
     public static int pendingSaveCount() {
-        return SCHEDULER.pendingCount();
+        synchronized (CAPTURE_LOCK) { return dirty.size() + SCHEDULER.pendingCount(); }
     }
 
     //   Recovering read / unknown-field helpers
@@ -724,12 +781,20 @@ public enum ConfigSerializer {
 
     /** Debounced atomic write of a JSON-object file that is not a ConfigObject; unknown top-level keys on disk are kept. */
     public static void requestJsonWrite(Path path, String jsonText) {
-        SCHEDULER.schedule(path, ConfigDocument.json(GSON, jsonText, Set.of()));
+        synchronized (CAPTURE_LOCK) {
+            dirty.remove(path);
+            hasDirtyCaptures = !dirty.isEmpty();
+            SCHEDULER.schedule(path, ConfigDocument.json(GSON, jsonText, Set.of()));
+        }
     }
 
     /** Drops a debounced write that has not hit disk yet (call before deleting the file). */
     public static void discardPendingWrite(Path path) {
-        SCHEDULER.cancel(path);
+        synchronized (CAPTURE_LOCK) {
+            dirty.remove(path);
+            hasDirtyCaptures = !dirty.isEmpty();
+            SCHEDULER.cancel(path);
+        }
     }
 
     /** Validated read of a JSON file with {@code .bak} recovery; null if absent or unusable. */

@@ -117,7 +117,7 @@ final class TabRichTextRenderer {
 
     private static TextRenderer font(Style style) {
         if (style != null && style.isBold()) {
-            return BuiltinFontCatalog.ONEST_BOLD_FACE.renderer(regular());
+            return BuiltinFontCatalog.ONEST_BOLD.renderer(regular());
         }
         return BuiltinFontCatalog.ONEST_MEDIUM.renderer(regular());
     }

@@ -24,21 +24,40 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import net.minecraft.world.level.entity.LevelEntityGetter;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.NoRender;
 import combatant.client.util.block.BlockObservationHub;
+import combatant.client.util.world.observation.ClientWorldView;
+import combatant.client.util.world.observation.WorldViewOwner;
+import net.minecraft.world.entity.Entity;
 import combatant.client.render.engine.light.BlockLightChangeTracker;
 import combatant.client.render.world.ClientLevelEnvironmentSeedView;
 import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(ClientLevel.class)
-public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView {
+public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView, WorldViewOwner {
+
+    @Shadow protected abstract LevelEntityGetter<Entity> getEntities();
+
+    @Override
+    public Iterable<Entity> combatant$observedEntities() { return getEntities().getAll(); }
 
     @Unique
     private long combatant$environmentSeed;
+
+    @Unique
+    private ClientWorldView combatant$worldView;
+
+    @Override
+    public ClientWorldView combatant$worldView() {
+        return combatant$worldView;
+    }
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void combatant$captureEnvironmentSeed(ClientPacketListener connection,
@@ -53,6 +72,7 @@ public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView
                                                    int seaLevel,
                                                    CallbackInfo ci) {
         combatant$environmentSeed = seed;
+        combatant$worldView = new ClientWorldView((ClientLevel) (Object) this);
     }
 
     @Override
@@ -63,16 +83,35 @@ public abstract class ClientLevelMixin implements ClientLevelEnvironmentSeedView
     @Inject(method = "setServerVerifiedBlockState", at = @At("TAIL"))
     private void combatant$recordBlockUpdate(BlockPos pos, BlockState state, @Block.UpdateFlags int flags, CallbackInfo ci) {
         BlockObservationHub.observeWorldUpdate(pos, state);
+        if (combatant$worldView != null) combatant$worldView.observeWorldChange();
     }
 
     @Inject(method = "onChunkLoaded", at = @At("TAIL"))
     private void combatant$invalidateBlockLightOnChunkLoad(ChunkPos pos, CallbackInfo ci) {
         BlockLightChangeTracker.markChanged();
+        if (combatant$worldView != null) combatant$worldView.observeChunkChange(pos.x(), pos.z());
     }
 
     @Inject(method = "unload", at = @At("TAIL"))
     private void combatant$invalidateBlockLightOnChunkUnload(LevelChunk chunk, CallbackInfo ci) {
         BlockLightChangeTracker.markChanged();
+        if (combatant$worldView != null) combatant$worldView.observeChunkChange(chunk.getPos().x(), chunk.getPos().z());
+    }
+
+    @Inject(method = "setBlock", at = @At("RETURN"))
+    private void combatant$observeLocalBlockChange(BlockPos pos, BlockState state, int flags,
+                                                   int recursionLeft, CallbackInfoReturnable<Boolean> cir) {
+        if (combatant$worldView != null && Boolean.TRUE.equals(cir.getReturnValue())) combatant$worldView.observeWorldChange();
+    }
+
+    @Inject(method = "tickEntities", at = @At("RETURN"))
+    private void combatant$observeEntityTick(CallbackInfo ci) {
+        if (combatant$worldView != null) combatant$worldView.observeEntityTick();
+    }
+
+    @Inject(method = "removeEntity", at = @At("RETURN"))
+    private void combatant$observeEntityRemoval(int id, Entity.RemovalReason reason, CallbackInfo ci) {
+        if (combatant$worldView != null) combatant$worldView.observeEntityRemoval(id);
     }
 
     @Inject(

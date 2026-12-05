@@ -9,18 +9,16 @@ package combatant.client.render.engine.core;
 
 /**
  * AutoCloseable phase guard. Every render hook should use this instead of raw enterPhase().
- * It restores the previous RenderFrameContext phase and closes profiler scopes even on exceptions.
+ * It restores the previous RenderFrameContext phase even on exceptions.
  */
 public final class RenderPhaseScope implements AutoCloseable {
     private final RenderPhase phase;
     private final RenderFrameContext previous;
-    private final AutoCloseable profilerScope;
     private boolean closed;
 
-    RenderPhaseScope(RenderPhase phase, RenderFrameContext previous, AutoCloseable profilerScope) {
+    RenderPhaseScope(RenderPhase phase, RenderFrameContext previous) {
         this.phase = phase == null ? RenderPhase.NONE : phase;
         this.previous = previous;
-        this.profilerScope = profilerScope;
     }
 
     public RenderPhase phase() {
@@ -31,14 +29,6 @@ public final class RenderPhaseScope implements AutoCloseable {
     public void close() {
         if (closed) return;
         closed = true;
-        try {
-            if (profilerScope != null) {
-                profilerScope.close();
-            }
-        } catch (Exception ignored) {
-            // Profiling must never break render lifecycle recovery.
-        } finally {
-            CombatantRenderSystem.restorePhase(previous);
-        }
+        CombatantRenderSystem.restorePhase(previous);
     }
 }

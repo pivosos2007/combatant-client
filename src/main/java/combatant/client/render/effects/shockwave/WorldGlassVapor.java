@@ -13,19 +13,17 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.effects.vapor.VaporMotion;
 import combatant.client.render.effects.vapor.VaporTiles;
-import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.PostProcessRegister;
-import combatant.client.render.engine.profiler.TracyProfiler;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 import org.joml.Vector4f;
 
 import java.util.List;
@@ -44,8 +42,6 @@ public final class WorldGlassVapor implements PostProcessPass {
     private final VaporTiles tiles = new VaporTiles();
     private final Matrix4f viewProjection = new Matrix4f();
     private final Matrix4f inverse = new Matrix4f();
-    private final Matrix4f rotation = new Matrix4f();
-    private final Quaternionf camera = new Quaternionf();
     private final Vector4f clip = new Vector4f();
     private List<Blob> blobs = List.of();
     private Material material;
@@ -80,9 +76,7 @@ public final class WorldGlassVapor implements PostProcessPass {
 
     @Override public boolean render(PostProcessExecutionContext execution) {
         if (!isActive()) return false;
-        try (TracyProfiler.Scope ignored = TracyProfiler.beginZone("world:glass-vapor")) {
-            return renderBatch(execution);
-        }
+        return renderBatch(execution);
     }
 
     private boolean renderBatch(PostProcessExecutionContext execution) {
@@ -90,19 +84,21 @@ public final class WorldGlassVapor implements PostProcessPass {
         Material optics = material;
         clearPending();
         if (execution == null || execution.context() == null || execution.source() == null
-                || execution.destination() == null || RenderState.cameraPos == null) return false;
+                || execution.destination() == null) return false;
         int width = execution.context().width(), height = execution.context().height();
         if (width <= 0 || height <= 0) return false;
         GpuTextureView depth = execution.context().mainDepth();
         if (!WorldJumpShockwaves.depthSampleable(depth, width, height)) depth = execution.context().preTranslucentDepth();
         if (optics.depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) return false;
         boolean reverseZ = execution.rhi().capabilities().zeroToOneDepth();
-        viewProjection.set(RenderState.worldProjection).mul(rotation.rotation(camera.set(RenderState.cameraRotation).conjugate()));
-        inverse.set(viewProjection).invert();
+        var matrices = execution.context().worldMatrices();
+        Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
+        if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) return false;
+        if (!matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverse)) return false;
         float aspect = width / (float) height;
         tiles.clear();
         int count = 0;
-        for (Blob blob : batch) if (pack(blob, count, aspect, width, height)) count++;
+        for (Blob blob : batch) if (pack(blob, count, aspect, width, height, camera)) count++;
         if (count == 0) return false;
         WRITER.mat4("u_InvViewProj", 0, inverse)
                 .vec4("u_Frame", count, aspect, (System.nanoTime() % 100_000_000_000L) * 1e-9f, optics.depthTest ? 1 : 0)
@@ -128,8 +124,8 @@ public final class WorldGlassVapor implements PostProcessPass {
         return true;
     }
 
-    private boolean pack(Blob blob, int index, float aspect, int width, int height) {
-        Vec3 center = blob.center.subtract(RenderState.cameraPos);
+    private boolean pack(Blob blob, int index, float aspect, int width, int height, Vec3 camera) {
+        Vec3 center = blob.center.subtract(camera);
         float x = (float) center.x, y = (float) center.y, z = (float) center.z;
         viewProjection.transform(clip.set(x, y, z, 1));
         if (!Float.isFinite(clip.w) || clip.w <= 0.05f) return false;

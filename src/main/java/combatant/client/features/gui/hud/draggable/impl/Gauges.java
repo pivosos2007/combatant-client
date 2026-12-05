@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -43,14 +45,14 @@ public final class Gauges extends DraggableHudElement {
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final Minecraft mc = Minecraft.getInstance();
     private final ScriptedListHudPanel panel = new ScriptedListHudPanel();
-    private final NumberValue<Double> scale = num("gauges_scale", 1.0, 0.7, 1.6);
-    private final ModeValue layout = mode("gauges_layout", HudPanelLayoutModes.SPLIT_HEADER,
+    private final NumberValue<Double> scale = num("gauges_scale", "scale", 1.0, 0.7, 1.6);
+    private final ModeValue layout = mode("gauges_layout", "layout", HudPanelLayoutModes.SPLIT_HEADER,
             new String[]{HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER});
-    private final ModeValue style = mode("gauges_style", "Bar", new String[]{"Bar", "Segments"});
-    private final BooleanValue detail = bool("gauges_show_detail", false);
-    private final BooleanValue blur = bool("gauges_blur", true);
-    private final NumberValue<Integer> backgroundAlpha = num("gauges_background_alpha", 188, 0, 255);
-    private final NumberValue<Integer> blurAlpha = visibleWhen(num("gauges_blur_alpha", 185, 0, 255), blur::get);
+    private final ModeValue style = mode("gauges_style", "style", "Bar", new String[]{"Bar", "Segments"});
+    private final BooleanValue detail = bool("gauges_show_detail", "show_detail", false);
+    private final BooleanValue blur = bool("gauges_blur", "blur", true);
+    private final NumberValue<Integer> backgroundAlpha = num("gauges_background_alpha", "background_alpha", 188, 0, 255);
+    private final NumberValue<Integer> blurAlpha = visibleWhen(num("gauges_blur_alpha", "blur_alpha", 185, 0, 255), blur::get);
     private final Map<String, Float> progress = new LinkedHashMap<>();
     private final Map<String, Float> presence = new LinkedHashMap<>();
     private final Map<String, GaugeRegistry.Gauge> remembered = new LinkedHashMap<>();
@@ -129,7 +131,7 @@ public final class Gauges extends DraggableHudElement {
 
         TextRenderer reference = fallback != null ? fallback : TextRenderer.get();
         TextRenderer rowFont = BuiltinFontCatalog.ONEST_MEDIUM.renderer(reference);
-        TextRenderer titleFont = BuiltinFontCatalog.INTER_BOLD.renderer(reference);
+        TextRenderer titleFont = Fonts.renderer(TextRole.HEADING, reference);
         if (rowFont == null) rowFont = reference;
         if (titleFont == null) titleFont = reference;
         float baseScale = HudScale.scale(screenW, screenH) * 1.1f * scale.get().floatValue() * 2f;

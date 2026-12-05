@@ -29,7 +29,6 @@ import combatant.client.render.engine.rhi.backend.gl.GlBackendAccess;
 import combatant.client.render.engine.rhi.backend.gl.GlValidation;
 import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
 import combatant.client.render.engine.rhi.RhiCapabilities;
-import combatant.client.render.engine.profiler.UiPipelineTelemetry;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.LinkedHashMap;
@@ -308,7 +307,6 @@ public final class GlMsaaControl implements MsaaControl {
                 GL43C.glInvalidateFramebuffer(GL30.GL_READ_FRAMEBUFFER, attachments);
                 GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previous);
             }
-            UiPipelineTelemetry.recordMsaaDiscard();
         }
         return true;
     }

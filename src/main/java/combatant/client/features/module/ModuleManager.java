@@ -7,25 +7,14 @@
 
 package combatant.client.features.module;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import combatant.client.addon.ModuleExtensionManager;
 import combatant.client.events.Events;
 import combatant.client.features.gui.chat.diagnostics.FailureDiagnostics;
-import combatant.client.features.gui.hud.HudRenderSpace;
 import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
-import combatant.client.render.engine.prewarm.RenderPrewarmManager;
-import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.RenderProfiler2D;
-import combatant.client.render.engine.profiler.RenderProfiler3D;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
-import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.render.helpers.PlacementPreviewRenderer;
 import combatant.client.runtime.RuntimeGate;
+import combatant.client.runtime.OwnerScope;
 import combatant.client.runtime.RuntimeShutdownContext;
 import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.runtime.error.FailureIsolation;
@@ -36,8 +25,6 @@ import java.util.*;
 import java.util.function.BooleanSupplier;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.SubmitNodeCollector;
 
 public enum ModuleManager {
     ;
@@ -46,29 +33,15 @@ public enum ModuleManager {
     private static final List<Module> modulesView = Collections.unmodifiableList(modules);
     private static final Map<String, Module> byId = new LinkedHashMap<>();
     private static final Map<Class<? extends Module>, Module> byType = new IdentityHashMap<>();
-    private static final EnumMap<HudPhase, List<Module>> HUD_PHASE_MODULES = new EnumMap<>(HudPhase.class);
-    private static final EnumMap<HudPhase, Module[]> HUD_PHASE_SNAPSHOTS = new EnumMap<>(HudPhase.class);
-    private static final EnumMap<WorldPhase, List<Module>> WORLD_PHASE_MODULES = new EnumMap<>(WorldPhase.class);
-    private static final EnumMap<WorldPhase, Module[]> WORLD_PHASE_SNAPSHOTS = new EnumMap<>(WorldPhase.class);
+    private static final Map<Module, OwnerScope> owners = new IdentityHashMap<>();
     private static final List<ModuleStateListener> listeners = new ArrayList<>();
     private static Module[] modulesSnapshot = new Module[0];
-    private static ModuleStateListener[] listenerSnapshot = new ModuleStateListener[0];
+    private static volatile ModuleStateListener[] listenerSnapshot = new ModuleStateListener[0];
     private static boolean suppressToggleSound = false;
     @Setter
     private static boolean suppressToggleNotifications = false;
     private static List<String> softPanicEnabledModules = Collections.emptyList();
     private static boolean runtimeReleased = false;
-
-    static {
-        for (HudPhase phase : HudPhase.values()) {
-            HUD_PHASE_MODULES.put(phase, new ArrayList<>());
-            HUD_PHASE_SNAPSHOTS.put(phase, new Module[0]);
-        }
-        for (WorldPhase phase : WorldPhase.values()) {
-            WORLD_PHASE_MODULES.put(phase, new ArrayList<>());
-            WORLD_PHASE_SNAPSHOTS.put(phase, new Module[0]);
-        }
-    }
 
     public static void register(Module module) {
         if (runtimeReleased || RuntimeGate.isJarReplacementMode()) return;
@@ -108,48 +81,50 @@ public enum ModuleManager {
             return;
         }
 
+        // Registration survives soft panic; activation does not.
+        OwnerScope owner = new OwnerScope(type, OwnerScope.Lifetime.FEATURE,
+                () -> RuntimeGate.canRunModules() && module.isEnabled(),
+                (phase, failure) -> FailureIsolation.reportModule(module, phase, failure));
+        try {
+            if (module instanceof OwnerScope.Participant participant) participant.attachTo(owner);
+        } catch (RuntimeException failure) {
+            try { owner.close(); }
+            catch (RuntimeException cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
+            throw failure;
+        }
+        owners.put(module, owner);
         modules.add(module);
         byId.put(normalizedId, module);
         byType.put(type, module);
-        cacheHudPhase(module);
-        cacheWorldPhase(module);
         rebuildSnapshots();
         Events.BUS.register(module);
-        PostProcessManager.registerOwner(module);
         combatant.client.util.target.hud.TargetHudStatusRegistry.register(module);
         ModuleListInfoResolver.prepare(module);
+    }
+
+    /** Client-thread lookup of the registered module lifetime, independent of graphics. */
+    public static OwnerScope ownerScope(Module module) {
+        OwnerScope owner = owners.get(module);
+        if (owner == null || owner.isClosed()) throw new IllegalStateException("Module owner is not registered");
+        return owner;
+    }
+
+    /** Permanent shutdown only; soft panic suspends activation instead. */
+    public static void closeOwnerScopes() {
+        for (Module module : modules) {
+            OwnerScope owner = owners.remove(module);
+            if (owner == null) continue;
+            try { owner.close(); }
+            catch (RuntimeException error) { DebugLog.error("Module owner cleanup failed: " + module.name(), error); }
+        }
     }
 
     private static boolean hasModuleMetadata(Class<? extends Module> type) {
         return type.isAnnotationPresent(ModuleInfo.class);
     }
 
-    private static void cacheHudPhase(Module module) {
-        if (module == null) return;
-        HudPhase phase = module.getHudPhase();
-        if (phase == null || phase == HudPhase.NONE) return;
-        HUD_PHASE_MODULES.get(phase).add(module);
-    }
-
-    private static void cacheWorldPhase(Module module) {
-        if (module == null) return;
-        WorldPhase phase = module.getWorldPhase();
-        if (phase == null || phase == WorldPhase.NONE) return;
-        WORLD_PHASE_MODULES.get(phase).add(module);
-    }
-
     private static void rebuildSnapshots() {
         modulesSnapshot = modules.toArray(Module[]::new);
-
-        for (HudPhase phase : HudPhase.values()) {
-            List<Module> list = HUD_PHASE_MODULES.get(phase);
-            HUD_PHASE_SNAPSHOTS.put(phase, list == null || list.isEmpty() ? new Module[0] : list.toArray(Module[]::new));
-        }
-
-        for (WorldPhase phase : WorldPhase.values()) {
-            List<Module> list = WORLD_PHASE_MODULES.get(phase);
-            WORLD_PHASE_SNAPSHOTS.put(phase, list == null || list.isEmpty() ? new Module[0] : list.toArray(Module[]::new));
-        }
     }
 
     public static Module get(String name) {
@@ -187,17 +162,6 @@ public enum ModuleManager {
         if (m != null) m.setEnabled(!m.isEnabled(), source);
     }
 
-    // Hot per-frame loops open one profiler zone per module; only build the label when a
-    // profiler is attached, otherwise every frame paid a string concat per enabled module.
-    // The per-module section labels used to be concatenated for every enabled module on every frame even
-    // though the section is a no-op unless the dev profiler classes are on the classpath.
-    private static final boolean PROFILER_2D = RenderProfiler2D.isAvailable();
-    private static final boolean PROFILER_3D = RenderProfiler3D.isAvailable();
-
-    private static ProfilerPhase.Scope moduleScope(String prefix, Module module) {
-        return ProfilerPhase.scope(ProfilerPhase.isActive() ? prefix + module.name() : prefix);
-    }
-
     private static void runModule(Module module, String phase, Runnable action) {
         if (!module.isEnabled()) return;
         try {
@@ -212,208 +176,24 @@ public enum ModuleManager {
         FailureDiagnostics.drain();
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || !RuntimeGate.canRunModules()) return;
-        if (!ProfilerPhase.isActive()) {
-            for (Module m : modulesSnapshot) runModule(m, "tick", () -> {
-                if (ModuleExtensionManager.beforeTick(m)) {
-                    m.onTick();
-                    ModuleExtensionManager.afterTick(m);
-                }
-            });
-            return;
-        }
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("modules:tick")) {
-            for (Module m : modulesSnapshot) {
-                if (!m.isEnabled()) continue;
-                try (ProfilerPhase.Scope scope = moduleScope("module:tick:", m)) {
-                    runModule(m, "tick", () -> {
-                        if (ModuleExtensionManager.beforeTick(m)) {
-                            m.onTick();
-                            ModuleExtensionManager.afterTick(m);
-                        }
-                    });
-                }
+        for (Module m : modulesSnapshot) runModule(m, "tick", () -> {
+            if (ModuleExtensionManager.beforeTick(m)) {
+                m.onTick();
+                ModuleExtensionManager.afterTick(m);
             }
-        }
+        });
     }
 
     public static void frameAll(float frameDeltaTicks) {
         FailureIsolation.drain();
         FailureDiagnostics.drain();
         if (!RuntimeGate.canRunModules()) return;
-        if (!ProfilerPhase.isActive()) {
-            for (Module m : modulesSnapshot) runModule(m, "frame", () -> {
-                if (ModuleExtensionManager.beforeFrame(m, frameDeltaTicks)) {
-                    m.onFrame(frameDeltaTicks);
-                    ModuleExtensionManager.afterFrame(m, frameDeltaTicks);
-                }
-            });
-            return;
-        }
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("modules:frame")) {
-            for (Module m : modulesSnapshot) {
-                if (!m.isEnabled()) continue;
-                try (ProfilerPhase.Scope scope = moduleScope("module:frame:", m)) {
-                    runModule(m, "frame", () -> {
-                        if (ModuleExtensionManager.beforeFrame(m, frameDeltaTicks)) {
-                            m.onFrame(frameDeltaTicks);
-                            ModuleExtensionManager.afterFrame(m, frameDeltaTicks);
-                        }
-                    });
-                }
+        for (Module m : modulesSnapshot) runModule(m, "frame", () -> {
+            if (ModuleExtensionManager.beforeFrame(m, frameDeltaTicks)) {
+                m.onFrame(frameDeltaTicks);
+                ModuleExtensionManager.afterFrame(m, frameDeltaTicks);
             }
-        }
-    }
-
-    public static void renderHud(HudPhase phase, GuiGraphicsExtractor ctx, float tickDelta) {
-        if (!RuntimeGate.canRunHud()) return;
-        Module[] phaseModules = HUD_PHASE_SNAPSHOTS.get(phase);
-        if (phaseModules == null) return;
-        if (!ProfilerPhase.isActive()) {
-            for (Module m : phaseModules) {
-                runModule(m, "hud", () -> m.onRender2D(ctx, tickDelta));
-            }
-            return;
-        }
-        try (ProfilerPhase.Scope phaseScope = ProfilerPhase.scope("modules:hud_legacy:" + phase.name().toLowerCase(Locale.ROOT))) {
-            for (Module m : phaseModules) {
-                if (!m.isEnabled()) continue;
-                try (ProfilerPhase.Scope moduleScope = moduleScope("module:hud_legacy:", m)) {
-                    runModule(m, "hud", () -> m.onRender2D(ctx, tickDelta));
-                }
-            }
-        }
-    }
-
-    public static void renderHudEngine(HudPhase phase, HudRenderSpace space, UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
-        if (!RuntimeGate.canRunHud()) return;
-        Module[] phaseModules = HUD_PHASE_SNAPSHOTS.get(phase);
-        if (phaseModules == null) return;
-        for (Module m : phaseModules) {
-            if (m.isEnabled() && m.getHudRenderSpace() == space) {
-                try (ProfilerPhase.Scope scope = moduleScope("module:hud:", m);
-                     RenderProfiler2D.Section ignored = RenderProfiler2D.section(PROFILER_2D ? "module:" + m.name() : null)) {
-                    runModule(m, "hud engine", () -> {
-                        if (ModuleExtensionManager.beforeHudRender(m, renderer, textRenderer, ctx, tickDelta)) {
-                            m.onRenderHudEngine(renderer, textRenderer, ctx, tickDelta);
-                            ModuleExtensionManager.afterHudRender(m, renderer, textRenderer, ctx, tickDelta);
-                        }
-                    });
-                }
-            }
-        }
-    }
-
-    public static boolean hasHudEngineWork(HudPhase phase, HudRenderSpace space) {
-        return hasEnabledHudPhaseModule(phase, space);
-    }
-
-    public static void renderHudEngineForeground(HudPhase phase, HudRenderSpace space, UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
-        if (!RuntimeGate.canRunHud()) return;
-        Module[] phaseModules = HUD_PHASE_SNAPSHOTS.get(phase);
-        if (phaseModules == null) return;
-        for (Module m : phaseModules) {
-            if (m.isEnabled() && m.getHudRenderSpace() == space) {
-                try (ProfilerPhase.Scope scope = moduleScope("module:hud_fg:", m);
-                     RenderProfiler2D.Section ignored = RenderProfiler2D.section(PROFILER_2D ? "module_fg:" + m.name() : null)) {
-                    runModule(m, "hud foreground", () -> m.onRenderHudEngineForeground(renderer, textRenderer, ctx, tickDelta));
-                }
-            }
-        }
-    }
-
-    public static boolean hasHudEngineForegroundWork(HudPhase phase, HudRenderSpace space) {
-        return hasEnabledHudPhaseModule(phase, space);
-    }
-
-    private static boolean hasEnabledHudPhaseModule(HudPhase phase, HudRenderSpace space) {
-        if (!RuntimeGate.canRunHud()) return false;
-        Module[] phaseModules = HUD_PHASE_SNAPSHOTS.get(phase);
-        if (phaseModules == null) return false;
-
-        for (Module m : phaseModules) {
-            if (m.isEnabled() && m.getHudRenderSpace() == space) return true;
-        }
-        return false;
-    }
-
-
-    public static void renderWorld(WorldPhase phase, PoseStack matrices, SubmitNodeCollector consumers, float tickDelta) {
-        if (!RuntimeGate.canRunRender()) return;
-        Module[] phaseModules = WORLD_PHASE_SNAPSHOTS.get(phase);
-        if (phaseModules == null) return;
-        if (!ProfilerPhase.isActive()) {
-            for (Module m : phaseModules) {
-                runModule(m, "world legacy", () -> m.onRenderWorld(matrices, consumers, tickDelta));
-            }
-            return;
-        }
-        try (ProfilerPhase.Scope phaseScope = ProfilerPhase.scope("modules:world_legacy:" + phase.name().toLowerCase(Locale.ROOT))) {
-            for (Module m : phaseModules) {
-                if (!m.isEnabled()) continue;
-                try (ProfilerPhase.Scope moduleScope = moduleScope("module:world_legacy:", m)) {
-                    runModule(m, "world legacy", () -> m.onRenderWorld(matrices, consumers, tickDelta));
-                }
-            }
-        }
-    }
-
-    public static void renderWorldEngine(WorldPhase phase, Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
-        if (!RuntimeGate.canRunRender()) return;
-        Module[] phaseModules = WORLD_PHASE_SNAPSHOTS.get(phase);
-        if (phaseModules == null) return;
-        try {
-            for (Module m : phaseModules) {
-                if (!m.isEnabled()) continue;
-                try (ProfilerPhase.Scope scope = moduleScope("module:world:", m);
-                     RenderProfiler3D.Section ignored = RenderProfiler3D.section(PROFILER_3D ? "module:" + m.name() : null)) {
-                    if (m.isEnabled()) {
-                        try {
-                            if (ModuleExtensionManager.beforeWorldRender(m, renderer, depthRenderer, tickDelta)) {
-                                m.onRenderWorldEngine(renderer, depthRenderer, tickDelta);
-                                ModuleExtensionManager.afterWorldRender(m, renderer, depthRenderer, tickDelta);
-                            }
-                        } catch (RuntimeException e) {
-                            FailureIsolation.reportModule(m, "world engine", e);
-                        }
-                    }
-                }
-            }
-            if (phase == WorldPhase.END_MAIN) {
-                PlacementPreviewRenderer.renderConfirmed(renderer, net.minecraft.client.Minecraft.getInstance().level);
-            }
-        } finally {
-            ItemBatchRenderer.finishWorldItemFrame();
-        }
-    }
-
-    /**
-     * Collects per-frame world-space post-process requests immediately before PRE_HAND post.
-     * This is separate from WorldPhase because a module may render normal geometry
-     * in END_MAIN and still contribute an invisible depth-tested post mask in the same frame.
-     */
-    public static void prepareWorldPostProcess(float tickDelta) {
-        if (!RuntimeGate.canRunRender()) return;
-        Module[] snapshot = modulesSnapshot;
-        for (Module m : snapshot) {
-            if (!m.isEnabled()) continue;
-            try (ProfilerPhase.Scope scope = moduleScope("module:world_post_prepare:", m)) {
-                if (m.isEnabled()) {
-                    try {
-                        m.onPrepareWorldPostProcess(tickDelta);
-                    } catch (RuntimeException e) {
-                        FailureIsolation.reportModule(m, "world post prepare", e);
-                    }
-                }
-            }
-        }
-    }
-
-    public static boolean needsEntityOnlyDepth() {
-        Module[] snapshot = modulesSnapshot;
-        for (Module module : snapshot) {
-            if (module.isEnabled() && module.needsEntityOnlyDepth()) return true;
-        }
-        return false;
+        });
     }
 
     // KEY HANDLING
@@ -551,24 +331,32 @@ public enum ModuleManager {
         return out;
     }
 
-    public static void addListener(ModuleStateListener listener) {
-        if (listener == null) return;
-        listeners.add(listener);
-        listenerSnapshot = listeners.toArray(ModuleStateListener[]::new);
+    /** Each registration owns its own subscription, even if the same listener is registered twice. */
+    public static AutoCloseable addListener(ModuleStateListener listener) {
+        java.util.Objects.requireNonNull(listener);
+        ModuleStateListener registration = listener::onModuleStateChanged;
+        synchronized (listeners) {
+            listeners.add(registration);
+            listenerSnapshot = listeners.toArray(ModuleStateListener[]::new);
+        }
+        return () -> {
+            synchronized (listeners) {
+                if (listeners.remove(registration)) listenerSnapshot = listeners.toArray(ModuleStateListener[]::new);
+            }
+        };
     }
 
-    public static void notifyListeners(String name, boolean enabled) {
+    public static void notifyListeners(Module module, boolean enabled) {
         if (suppressToggleNotifications) {
             return;
         }
-        if (enabled) RenderPrewarmManager.onVisualConfigurationChanged();
         ModuleStateListener[] snapshot = listenerSnapshot;
         for (int i = 0; i < snapshot.length; i++) {
             try {
-                snapshot[i].onModuleStateChanged(name, enabled);
+                snapshot[i].onModuleStateChanged(module, enabled);
             } catch (RuntimeException e) {
                 FailureBoundary.requireRecoverable(e);
-                DebugLog.error("Module state listener failed: {}", e, name);
+                DebugLog.error("Module state listener failed: {}", e, module.name());
             }
         }
     }
@@ -723,21 +511,16 @@ public enum ModuleManager {
         FailureIsolation.clearSession();
         combatant.client.features.gui.clickgui.settings.SettingErrorView.clearSession();
         int moduleCount = modules.size();
+        closeOwnerScopes();
         Events.BUS.clear();
         combatant.client.util.target.hud.TargetHudStatusRegistry.clear();
         modules.clear();
         byId.clear();
         byType.clear();
-        for (HudPhase phase : HudPhase.values()) {
-            HUD_PHASE_MODULES.get(phase).clear();
-            HUD_PHASE_SNAPSHOTS.put(phase, new Module[0]);
+        synchronized (listeners) {
+            listeners.clear();
+            listenerSnapshot = new ModuleStateListener[0];
         }
-        for (WorldPhase phase : WorldPhase.values()) {
-            WORLD_PHASE_MODULES.get(phase).clear();
-            WORLD_PHASE_SNAPSHOTS.put(phase, new Module[0]);
-        }
-        listeners.clear();
-        listenerSnapshot = new ModuleStateListener[0];
         modulesSnapshot = new Module[0];
         context.increment("module_references_released", moduleCount);
     }

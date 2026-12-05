@@ -70,7 +70,7 @@ public final class SpeedBps extends DraggableHudElement implements ScriptableHud
     {
         visibleWhen(environmentalEffects, () -> !isSimple());
     }
-    private final ModeValue surfaceMaterial = visibleWhen(mode("speedbps_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
+    private final ModeValue surfaceMaterial = visibleWhen(mode("speedbps_surface_material", "surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final BooleanValue useBps = bool("speed_bps_bps", true);
@@ -302,7 +302,7 @@ public final class SpeedBps extends DraggableHudElement implements ScriptableHud
         scriptModel.divider().set(dividerX - baseX, dividerY - baseY, dividerW, dividerH,
                 HudRenderUtil.setAlpha(dividerColor, 0x52));
         scriptModel.value().set(value, "Onest", drawScale, valueX - baseX, textY - baseY, displayValueWidth, valueColor);
-        scriptModel.unit().set(unit, "OnestMedium", drawScale, unitX - baseX, textY - baseY, unitW, unitColor);
+        scriptModel.unit().set(unit, "Onest-medium", drawScale, unitX - baseX, textY - baseY, unitW, unitColor);
         scriptModel.extra().hidden();
         scriptModel.animation().setLabelEffect(labelEffect.get().name(), labelEffectSpeed.get(), time)
                 .setDigitAnimation(false, "", 1.0f, 0.0f);

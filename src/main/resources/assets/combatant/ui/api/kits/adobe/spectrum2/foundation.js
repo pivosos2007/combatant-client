@@ -37,7 +37,7 @@ export class SpectrumFoundation {
       verticalAlign:opts.wrap?'top':'center',interactive:false,
       ...(opts.wrap?{style:ui.style({whiteSpace:'normal',overflowWrap:'break-word',maxLines:ui.num(opts.maxLines,3)})}:{}),
       ...(opts.colorReactive?{colorReactive:opts.colorReactive,stateSource:'parent'}:{}),
-      class:ui.abs(x,y,w,h,`font-${opts.strong?'SourceSans3Semibold':'SourceSans3'} font-size-${ui.fmt(sz)} line-height-${ui.fmt(sz+6)} text-align-${opts.align||'left'}`)});
+      class:ui.abs(x,y,w,h,`font-${opts.strong?'SourceSans3-semibold':'SourceSans3'} font-size-${ui.fmt(sz)} line-height-${ui.fmt(sz+6)} text-align-${opts.align||'left'}`)});
   }
   static surface(key,w,h,children) {
     return ui.stack({key,class:ui.abs(0,0,w,h),children});

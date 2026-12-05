@@ -6,7 +6,8 @@
  */
 package combatant.client.util.player;
 
-import net.minecraft.core.BlockPos;
+import combatant.client.util.world.observation.ClientWorldView;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
@@ -28,8 +29,11 @@ public final class ElytraImpactDamageUtil {
                 10.0 * (before.horizontalDistance() - after.horizontalDistance()) - 3.0);
     }
 
-    /** The collision solver's returned displacement is what Entity.move can perform. */
+    /** Null denotes unavailable client collision data. Step-up is outside this bounding-box solver. */
     public static Vec3 allowedMovement(Entity entity, AABB box, Vec3 requested) {
+        if (entity.level() instanceof ClientLevel level) {
+            return ClientWorldView.of(level).collisions().resolveMovement(entity, box, requested).displacement();
+        }
         return Entity.collideBoundingBox(entity, requested, box, entity.level(),
                 entity.level().getEntityCollisions(entity, box.expandTowards(requested)));
     }
@@ -48,6 +52,7 @@ public final class ElytraImpactDamageUtil {
     }
 
     public static float projectedDamage(Vec3 requested, Vec3 clipped) {
+        if (requested == null || clipped == null) return 0.0f;
         return vanillaWallDamage(requested, postCollisionVelocity(requested, clipped));
     }
 
@@ -62,21 +67,4 @@ public final class ElytraImpactDamageUtil {
         return vanillaWallDamage(previousVelocity, postCollisionVelocity(attempted, clipped));
     }
 
-    /** Every chunk intersecting the collision solver's query must be loaded. */
-    public static boolean hasLoadedBox(Entity entity, AABB box) {
-        int minX = Mth.floor(box.minX) >> 4;
-        int maxX = Mth.floor(box.maxX) >> 4;
-        int minZ = Mth.floor(box.minZ) >> 4;
-        int maxZ = Mth.floor(box.maxZ) >> 4;
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                if (!entity.level().hasChunkAt(new BlockPos(x << 4, Mth.floor(box.minY), z << 4))) return false;
-            }
-        }
-        return true;
-    }
-
-    public static boolean hasLoadedSweep(Entity entity, AABB start, Vec3 movement) {
-        return hasLoadedBox(entity, start.expandTowards(movement));
-    }
 }

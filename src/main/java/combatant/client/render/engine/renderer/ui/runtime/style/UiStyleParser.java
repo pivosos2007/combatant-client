@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.style;
 
+import combatant.client.render.engine.text.TextRole;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiBlendSpec;
@@ -253,6 +254,12 @@ public final class UiStyleParser {
             builder.lineHeight(number(raw.substring("line-height-".length()), UiUnits.FONT_REFERENCE_SIZE));
             return true;
         }
+        if (raw.startsWith("font-role-")) {
+            TextRole role = TextRole.parse(raw.substring("font-role-".length()));
+            if (role == null) return false;
+            builder.fontRole(role);
+            return true;
+        }
         if (raw.startsWith("font-")) {
             applyFont(builder, token.value());
             return true;
@@ -335,40 +342,37 @@ public final class UiStyleParser {
         if (parts.length == 0) return;
         int end = parts.length;
         float legacyScale = Float.NaN;
-        FontInfo.Type type = FontInfo.Type.Regular;
+        int weight = FontInfo.NORMAL_WEIGHT;
+        FontInfo.Style style = FontInfo.Style.NORMAL;
 
         float tailScale = number(parts[end - 1], Float.NaN);
-        if (!Float.isNaN(tailScale)) {
+        if (!Float.isNaN(tailScale) && !(tailScale >= 100 && tailScale <= 1000 && tailScale == (int) tailScale)) {
             legacyScale = tailScale;
             end--;
         }
-
         if (end <= 0) return;
 
         String tail = parts[end - 1].toLowerCase(Locale.ROOT);
         if ("bolditalic".equals(tail) || "bold_italic".equals(tail)) {
-            type = FontInfo.Type.BoldItalic;
+            weight = 700;
+            style = FontInfo.Style.ITALIC;
             end--;
-        } else if ("italic".equals(tail)) {
-            type = FontInfo.Type.Italic;
-            end--;
-            if (end > 0 && "bold".equals(parts[end - 1].toLowerCase(Locale.ROOT))) {
-                type = FontInfo.Type.BoldItalic;
+        } else {
+            if ("italic".equals(tail) || "oblique".equals(tail)) {
+                style = "italic".equals(tail) ? FontInfo.Style.ITALIC : FontInfo.Style.OBLIQUE;
                 end--;
             }
-        } else if ("bold".equals(tail)) {
-            type = FontInfo.Type.Bold;
-            end--;
-        } else if ("regular".equals(tail)) {
-            end--;
+            if (end > 1) {
+                int parsed = FontInfo.parseWeight(parts[end - 1]);
+                if (parsed > 0) {
+                    weight = parsed;
+                    end--;
+                }
+            }
         }
-
         if (end <= 0) return;
-        StringBuilder family = new StringBuilder(parts[0]);
-        for (int i = 1; i < end; i++) {
-            family.append('-').append(parts[i]);
-        }
-        builder.font(family.toString(), type);
+        String family = String.join("-", java.util.Arrays.copyOf(parts, end));
+        builder.font(new FontInfo(family, weight, style));
         if (!Float.isNaN(legacyScale)) {
             builder.fontSize(UiUnits.fontSize(legacyScale));
         }

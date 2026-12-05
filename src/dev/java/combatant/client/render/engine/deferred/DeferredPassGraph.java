@@ -139,7 +139,7 @@ public final class DeferredPassGraph {
                 stage, frame, rhi, resources, secondaryViews, primaryView, temporalHistory, worldState, settings
         );
         ensurePhysicalPlan(snapshot, context);
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(stage.renderPhase(), "deferred:" + stage.name().toLowerCase())) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(stage.renderPhase())) {
             for (int passIndex = 0; passIndex < snapshot.size(); passIndex++) {
                 DeferredPassSpec pass = snapshot.get(passIndex);
                 if (pass.stage() != stage || pass.externallyDriven()) continue;

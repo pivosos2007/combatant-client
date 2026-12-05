@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -19,7 +20,6 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.network.BlinkManager;
 import combatant.client.util.network.TransferOrigin;
@@ -41,7 +41,7 @@ import java.util.List;
         category = ModuleCategory.PLAYER,
         subcategory = ModuleSubcategory.EXPLOIT,
         description = "module.blink.description")
-public final class Blink extends Module {
+public final class Blink extends Module implements WorldRenderContributions.Contributor {
     private final Minecraft mc = Minecraft.getInstance();
 
     private final EnumValue<PacketMode> packetMode = enumSetting("blinkPacketMode", "packet_mode", PacketMode.MOVEMENT_ONLY, PacketMode.values());
@@ -147,12 +147,7 @@ public final class Blink extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.player == null) return;
         List<Vec3> positions = BlinkManager.INSTANCE.getQueuedMovePositions();
         Vec3 serverPos = startPos;

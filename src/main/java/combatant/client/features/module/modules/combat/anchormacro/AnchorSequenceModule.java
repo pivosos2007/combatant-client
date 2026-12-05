@@ -21,7 +21,9 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.modules.combat.anchormacro.AnchorSlotPicker.DetonatorPreference;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
@@ -139,7 +141,7 @@ public abstract class AnchorSequenceModule extends Module {
         nextStartTick = ticks + cooldown.get();
         ActionResult result = finished.result();
         if (result.isFailure() && REPORTED.contains(result.detail())) {
-            Notifier.warning(I18n.get("notification.anchormacro.stopped." + result.detail().toLowerCase(Locale.ROOT)));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AnchorSequenceModule.class, NotificationMessage.Severity.WARNING, I18n.get("notification.anchormacro.stopped." + result.detail().toLowerCase(Locale.ROOT))));
         }
     }
 
@@ -190,6 +192,6 @@ public abstract class AnchorSequenceModule extends Module {
     }
 
     protected final void warn(String key) {
-        Notifier.warning(I18n.get(key));
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AnchorSequenceModule.class, NotificationMessage.Severity.WARNING, I18n.get(key)));
     }
 }

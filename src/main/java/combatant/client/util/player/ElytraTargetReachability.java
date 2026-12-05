@@ -6,14 +6,15 @@
  */
 package combatant.client.util.player;
 
+import combatant.client.util.world.observation.ClientWorldView;
+import combatant.client.util.world.observation.WorldCollisionQueries;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.BlockPos;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -59,33 +60,37 @@ public final class ElytraTargetReachability {
                 new Vec3(center.x, center.y + 0.55, center.z - APPROACH_RADIUS)
         };
         Vec3[] approachContacts = {top, center, center, center, center};
+        // These local contact checks do not depend on the overpass height. Keep the
+        // results for this synchronous route search rather than repeating them at every height.
+        boolean[] validApproach = new boolean[approaches.length];
+        boolean anyApproach = false;
         for (int i = 0; i < approaches.length; i++) {
             Vec3 approach = approaches[i];
-            if (!freeWaypoint(player, approach) || isWaterAt(player.level(), approach)
-                    || isWaterAt(player.level(), approachContacts[i])
-                    || !clear(player, approach, approachContacts[i])) continue;
+            validApproach[i] = freeWaypoint(player, approach) && !isWaterAt(player.level(), approach)
+                    && !isWaterAt(player.level(), approachContacts[i])
+                    && clear(player, approach, approachContacts[i]);
+            if (!validApproach[i]) continue;
+            anyApproach = true;
             if (flightClear(player, start, approach)) return new Route(List.of(approach));
         }
+        if (!anyApproach) return null;
 
         // A short climb and overpass can reach a ground target behind a wall or a ridge,
         // but never a target sealed below a solid roof.
         double topAltitude = Math.max(start.y, bounds.maxY);
+        double maximumLength = start.distanceTo(center) * 1.9 + 24.0;
         for (double lift : OVERPASS_HEIGHTS) {
             double y = topAltitude + lift;
             Vec3 departure = new Vec3(start.x, y, start.z);
             if (!freeWaypoint(player, departure) || !flightClear(player, start, departure)) continue;
             for (int i = 0; i < approaches.length; i++) {
+                if (!validApproach[i]) continue;
                 Vec3 arrival = new Vec3(approaches[i].x, y, approaches[i].z);
-                if (!freeWaypoint(player, arrival)
-                        || !freeWaypoint(player, approaches[i])
-                        || !flightClear(player, departure, arrival)
-                        || !flightClear(player, arrival, approaches[i])
-                        || isWaterAt(player.level(), approaches[i])
-                        || isWaterAt(player.level(), approachContacts[i])
-                        || !clear(player, approaches[i], approachContacts[i])) continue;
                 double length = start.distanceTo(departure) + departure.distanceTo(arrival)
                         + arrival.distanceTo(approaches[i]);
-                if (length > start.distanceTo(center) * 1.9 + 24.0) continue;
+                if (length > maximumLength || !freeWaypoint(player, arrival)
+                        || !flightClear(player, departure, arrival)
+                        || !flightClear(player, arrival, approaches[i])) continue;
                 return new Route(List.of(departure, arrival, approaches[i]));
             }
         }
@@ -126,44 +131,50 @@ public final class ElytraTargetReachability {
     }
 
     private static boolean isWaterAt(Level level, Vec3 point) {
-        BlockPos pos = BlockPos.containing(point);
-        if (!level.hasChunkAt(pos)) return true;
-        var state = level.getFluidState(pos);
-        return state.is(FluidTags.WATER)
-                && point.y < pos.getY() + state.getHeight(level, pos) - 0.001;
+        if (!(level instanceof ClientLevel clientLevel)) return true;
+        var fluid = ClientWorldView.of(clientLevel).collisions().fluidAt(point);
+        return fluid.kind() == WorldCollisionQueries.FluidKind.UNKNOWN
+                || fluid.kind() == WorldCollisionQueries.FluidKind.WATER && point.y < fluid.surfaceY() - 0.001;
     }
 
     private static boolean flightClear(LocalPlayer player, Vec3 start, Vec3 end) {
         if (!clear(player, start, end)) return false;
         double distance = start.distanceTo(end);
-        for (double step = 0.5; step < distance - 1.0; step += 0.75) {
-            Vec3 probe = start.lerp(end, step / distance);
-            if (!freeFlightSpace(player, probe)
-                    || isWaterAt(player.level(), probe.add(0.0, -0.30, 0.0))) return false;
+        // The pursuit corridor excludes the shooter and target contact margins.
+        if (distance > 1.5) {
+            Vec3 from = start.lerp(end, 0.5 / distance);
+            Vec3 to = start.lerp(end, (distance - 1.0) / distance);
+            AABB footprint = new AABB(from.x - 0.32, from.y - 0.32, from.z - 0.32,
+                    from.x + 0.32, from.y + 0.32, from.z + 0.32);
+            var queries = ClientWorldView.of((ClientLevel) player.level()).collisions();
+            var sweep = queries.sweep(player, footprint, to.subtract(from), WorldCollisionQueries.OverlapMode.EFFECTIVE);
+            if (sweep.status() != WorldCollisionQueries.Status.CLEAR) return false;
+            Vec3 waterFrom = from.add(0.0, -0.30, 0.0);
+            Vec3 waterTo = to.add(0.0, -0.30, 0.0);
+            if (isWaterAt(player.level(), waterFrom) || isWaterAt(player.level(), waterTo)) return false;
+            var water = queries.fluidRay(waterFrom, waterTo, ClipContext.Fluid.WATER);
+            if (water.status() != WorldCollisionQueries.Status.CLEAR) return false;
         }
         return true;
     }
 
-    private static boolean freeFlightSpace(LocalPlayer player, Vec3 at) {
-        if (!player.level().hasChunkAt(BlockPos.containing(at))) return false;
-        return player.level().noCollision(player, new AABB(
-                at.x - 0.32, at.y - 0.32, at.z - 0.32,
-                at.x + 0.32, at.y + 0.32, at.z + 0.32));
-    }
-
     private static boolean freeWaypoint(LocalPlayer player, Vec3 at) {
-        if (!player.level().hasChunkAt(BlockPos.containing(at))) return false;
         AABB volume = new AABB(at.x - 0.34, at.y - 0.56, at.z - 0.34,
                 at.x + 0.34, at.y + 0.56, at.z + 0.34);
-        return player.level().noCollision(player, volume);
+        return clearVolume(player, volume);
+    }
+
+    private static boolean clearVolume(LocalPlayer player, AABB volume) {
+        return ClientWorldView.of((ClientLevel) player.level()).collisions()
+                .overlap(player, volume, WorldCollisionQueries.OverlapMode.EFFECTIVE).status()
+                == WorldCollisionQueries.Status.CLEAR;
     }
 
     private static boolean clear(LocalPlayer player, Vec3 start, Vec3 end) {
-        if (!player.level().hasChunkAt(BlockPos.containing(start))
-                || !player.level().hasChunkAt(BlockPos.containing(end))) return false;
-        HitResult obstruction = player.level().clip(new ClipContext(start, end,
-                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-        return obstruction.getType() == HitResult.Type.MISS
-                || obstruction.getLocation().distanceToSqr(start) + 0.01 >= start.distanceToSqr(end);
+        var obstruction = ClientWorldView.of((ClientLevel) player.level()).collisions().ray(start, end,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.of(player), false);
+        return obstruction.status() == WorldCollisionQueries.Status.CLEAR
+                || obstruction.status() == WorldCollisionQueries.Status.HIT
+                && obstruction.position().distanceToSqr(start) + 0.01 >= start.distanceToSqr(end);
     }
 }

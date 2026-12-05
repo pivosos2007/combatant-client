@@ -82,7 +82,7 @@ public final class GameTime extends DraggableHudElement implements ScriptableHud
     {
         visibleWhen(environmentalEffects, () -> !isSimple());
     }
-    private final ModeValue surfaceMaterial = visibleWhen(mode("gametime_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
+    private final ModeValue surfaceMaterial = visibleWhen(mode("gametime_surface_material", "surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final BooleanValue showWeather = bool("game_time_weather", "weather", true);

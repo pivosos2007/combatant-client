@@ -18,30 +18,10 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import combatant.client.events.impl.MovementInputEvent;
 
-final class SimulatedInput {
+/** Immutable input hypothesis; independent simulations may safely share it. */
+record SimulatedInput(boolean forward, boolean backward, boolean left, boolean right,
+                      boolean jump, boolean sneak, boolean sprint) {
     private static final double MAX_WALKING_SPEED = 0.121;
-
-    final boolean forward;
-    final boolean backward;
-    final boolean left;
-    final boolean right;
-    final boolean jump;
-    final boolean sneak;
-    final boolean sprint;
-    boolean ignoreClippingAtLedge;
-
-    float movementForward;
-    float movementSideways;
-
-    private SimulatedInput(boolean forward, boolean backward, boolean left, boolean right, boolean jump, boolean sneak, boolean sprint) {
-        this.forward = forward;
-        this.backward = backward;
-        this.left = left;
-        this.right = right;
-        this.jump = jump;
-        this.sneak = sneak;
-        this.sprint = sprint;
-    }
 
     static SimulatedInput fromPlayer(Player player) {
         if (player instanceof LocalPlayer clientPlayer && clientPlayer.input != null) {
@@ -61,13 +41,11 @@ final class SimulatedInput {
     }
 
     SimulatedInput withJump(boolean shouldJump) {
-        SimulatedInput copy = new SimulatedInput(forward, backward, left, right,
+        return shouldJump == jump ? this : new SimulatedInput(forward, backward, left, right,
                 shouldJump, sneak, sprint);
-        copy.ignoreClippingAtLedge = ignoreClippingAtLedge;
-        return copy;
     }
 
-    static SimulatedInput fromMovementEvent(Player player, MovementInputEvent event) {
+    static SimulatedInput fromMovementEvent(MovementInputEvent event) {
         SimulatedInput input = new SimulatedInput(
                 event.isForward(),
                 event.isBackward(),
@@ -77,7 +55,6 @@ final class SimulatedInput {
                 event.isSneak(),
                 event.isSprint()
         );
-        input.ignoreClippingAtLedge = false;
         return input;
     }
 
@@ -102,29 +79,16 @@ final class SimulatedInput {
         boolean leftKey = sideways > 0.05;
         boolean rightKey = sideways < -0.05;
 
-        SimulatedInput input = new SimulatedInput(forwardKey, backwardKey, leftKey, rightKey, jump, sneak, sprinting);
-        if (sprinting) {
-            input.update();
-        }
-        return input;
+        return new SimulatedInput(forwardKey, backwardKey, leftKey, rightKey, jump, sneak, sprinting);
     }
 
-    void update() {
-        if (forward != backward) {
-            movementForward = forward ? 1.0f : -1.0f;
-        } else {
-            movementForward = 0.0f;
-        }
+    float movementForward() {
+        float value = forward == backward ? 0.0f : forward ? 1.0f : -1.0f;
+        return sneak ? value * 0.3f : value;
+    }
 
-        if (left == right) {
-            movementSideways = 0.0f;
-        } else {
-            movementSideways = left ? 1.0f : -1.0f;
-        }
-
-        if (sneak) {
-            movementForward *= 0.3f;
-            movementSideways *= 0.3f;
-        }
+    float movementSideways() {
+        float value = left == right ? 0.0f : left ? 1.0f : -1.0f;
+        return sneak ? value * 0.3f : value;
     }
 }

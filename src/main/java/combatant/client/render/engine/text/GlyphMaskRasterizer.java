@@ -37,10 +37,8 @@ final class GlyphMaskRasterizer {
         face = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, source);
         shaper = OpenTypeShaper.fromFont(face);
         var metrics = face.deriveFont(1024f).getLineMetrics("Hg", CONTEXT);
-        // Legacy STB bitmap faces normalize against ascent - descent, excluding
-        // hhea lineGap. Built-in MSDF faces instead pass their JSON lineHeight.
-        this.lineHeight = lineHeight > 0 ? lineHeight
-                : (metrics.getHeight() - metrics.getLeading()) / 1024.0;
+        // STB bitmap faces include the font line gap in their line-height normalization.
+        this.lineHeight = lineHeight > 0 ? lineHeight : metrics.getHeight() / 1024.0;
         this.ascender = ascender > 0 ? ascender : metrics.getAscent() / 1024.0;
     }
 

@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.core;
 
+import combatant.client.render.engine.text.Fonts;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiActionRegistry;
@@ -54,6 +55,7 @@ public final class UiRuntime {
     private UiDocument document;
     private UiNode root;
     private TextRenderer lastLayoutTextRenderer;
+    private long lastLayoutFontGeneration = Long.MIN_VALUE;
     private float lastLayoutX;
     private float lastLayoutY;
     private float lastLayoutWidth;
@@ -185,6 +187,7 @@ public final class UiRuntime {
         long start = System.nanoTime();
         layoutEngine.layout(root, fallbackTextRenderer, x, y, width, height);
         lastLayoutTextRenderer = fallbackTextRenderer;
+        lastLayoutFontGeneration = Fonts.generation();
         lastLayoutX = x;
         lastLayoutY = y;
         lastLayoutWidth = width;
@@ -361,8 +364,14 @@ public final class UiRuntime {
      */
     public void render(UiRenderContext context, Runnable afterScrollLayout) {
         long start = System.nanoTime();
-        if (hasLayout && UiScrollRuntime.tick(root, System.nanoTime())) {
-            layoutEngine.layout(root, lastLayoutTextRenderer, lastLayoutX, lastLayoutY, lastLayoutWidth, lastLayoutHeight);
+        if (hasLayout) {
+            long fontGeneration = Fonts.generation();
+            boolean scrollChanged = UiScrollRuntime.tick(root, System.nanoTime());
+            if (scrollChanged || fontGeneration != lastLayoutFontGeneration) {
+                if (context != null && context.textRenderer() != null) lastLayoutTextRenderer = context.textRenderer();
+                layoutEngine.layout(root, lastLayoutTextRenderer, lastLayoutX, lastLayoutY, lastLayoutWidth, lastLayoutHeight);
+                lastLayoutFontGeneration = fontGeneration;
+            }
         }
         inputDispatcher.setCoordinateTransform(context != null ? context.transform() : null);
         if (afterScrollLayout != null) afterScrollLayout.run();

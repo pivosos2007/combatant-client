@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.config.SettingDef;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
@@ -26,7 +25,6 @@ import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiMaterialInteractionState;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
@@ -36,7 +34,6 @@ import combatant.client.util.media.MediaSessionService;
 import combatant.client.util.media.RepeatMode;
 import combatant.client.util.screen.ClientScreen;
 import combatant.client.util.text.FastFormat;
-import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -99,47 +96,46 @@ public final class MediaPlayer extends DraggableHudElement {
             .withSurfaceRoughness(0.08f).withReactiveCoating(0.52f)
             .withChromaticMotion(UiGlassOpticsSpec.ChromaticMotion.STATIC);
 
-    private final HudGlassSettings glassSettings = new HudGlassSettings("media_player", MEDIA_GLASS);
+    private final NumberValue<Double> scale =
+            num("media_player_scale", 1.51, 0.5, 5.0);
+    private final HudGlassSettings glassSettings = declareGlassSettings(new HudGlassSettings("media_player", MEDIA_GLASS));
+    private final BooleanValue syncTheme =
+            bool("media_player_sync_theme", true);
+    private final ModeValue panelStyle =
+            visibleWhen(mode("media_player_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT}), () -> this.syncTheme.get());
+    private final NumberValue<Integer> themeMix =
+            visibleWhen(num("media_player_theme_mix", 100, 0, 100), () -> this.syncTheme.get());
+    private final NumberValue<Integer> themeGradientStrength =
+            visibleWhen(num("media_player_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
+    private final RGBColorValue accent =
+            visibleWhen(colorNoAlpha("media_player_accent", "#FF2F2F"), () -> !this.syncTheme.get());
+    private final RGBColorValue text =
+            visibleWhen(colorNoAlpha("media_player_text", "#FFFFFF"), () -> !this.syncTheme.get());
+    private final BooleanValue strokeEnabled =
+            bool("media_player_stroke_enabled", false);
+    private final RGBColorValue stroke =
+            visibleWhen(colorNoAlpha("media_player_stroke", "#5A5A5A"), () -> this.strokeEnabled.get() && !this.syncTheme.get());
+    private final NumberValue<Integer> strokeAlpha =
+            visibleWhen(num("media_player_stroke_alpha", 160, 0, 255), () -> this.strokeEnabled.get());
+    private final BooleanValue strokeGradient =
+            visibleWhen(bool("media_player_stroke_gradient", true), () -> this.strokeEnabled.get() && this.syncTheme.get());
+    private final BooleanValue shadowEnabled =
+            bool("media_player_shadow_enabled", false);
+    private final ModeValue shadowMode =
+            visibleWhen(mode("media_player_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK, new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}), () -> this.shadowEnabled.get() && this.syncTheme.get());
+    private final NumberValue<Integer> themeShadowStrength =
+            visibleWhen(num("media_player_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
+    private final NumberValue<Integer> shadowAlpha =
+            visibleWhen(num("media_player_shadow_alpha", 96, 0, 255), () -> this.shadowEnabled.get());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final MediaSessionService mediaService = MediaSessionService.get();
-    private final NumberValue<Double> scale =
-            new NumberValue<>("media_player_scale", 1.51, 0.5, 5.0);
-    private final BooleanValue syncTheme =
-            new BooleanValue("media_player_sync_theme", true);
-    private final ModeValue panelStyle =
-            new ModeValue("media_player_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
-                    HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
-                    HudRenderUtil.PANEL_STYLE_GRADIENT);
-    private final NumberValue<Integer> themeMix =
-            new NumberValue<>("media_player_theme_mix", 100, 0, 100);
-    private final NumberValue<Integer> themeGradientStrength =
-            new NumberValue<>("media_player_theme_gradient_strength", 72, 0, 100);
+
     private final RGBAColorValue bg =
             new RGBAColorValue("media_player_bg", "#60000000");
     private final NumberValue<Integer> bgAlpha =
             new NumberValue<>("media_player_bg_alpha", 124, 0, 255);
-    private final RGBColorValue accent =
-            new RGBColorValue("media_player_accent", "#FF2F2F");
-    private final RGBColorValue stroke =
-            new RGBColorValue("media_player_stroke", "#5A5A5A");
-    private final BooleanValue strokeEnabled =
-            new BooleanValue("media_player_stroke_enabled", false);
-    private final NumberValue<Integer> strokeAlpha =
-            new NumberValue<>("media_player_stroke_alpha", 160, 0, 255);
-    private final BooleanValue strokeGradient =
-            new BooleanValue("media_player_stroke_gradient", true);
-    private final BooleanValue shadowEnabled =
-            new BooleanValue("media_player_shadow_enabled", false);
-    private final ModeValue shadowMode =
-            new ModeValue("media_player_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
-                    HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME);
-    private final NumberValue<Integer> themeShadowStrength =
-            new NumberValue<>("media_player_theme_shadow_strength", 100, 0, 100);
-    private final NumberValue<Integer> shadowAlpha =
-            new NumberValue<>("media_player_shadow_alpha", 96, 0, 255);
-    private final RGBColorValue text =
-            new RGBColorValue("media_player_text", "#FFFFFF");
+
     private final BooleanValue gradient =
             new BooleanValue("media_player_gradient", true);
     private float anim = 0f;
@@ -266,25 +262,6 @@ public final class MediaPlayer extends DraggableHudElement {
         transportInitialized = false;
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.number(scale));
-        glassSettings.addSettings(defs);
-        defs.add(SettingDef.bool(syncTheme));
-        defs.add(SettingDef.mode(panelStyle).visibleWhen(syncTheme::get));
-        defs.add(SettingDef.number(themeMix).visibleWhen(syncTheme::get));
-        defs.add(SettingDef.number(themeGradientStrength).visibleWhen(this::isGradientPanelStyle));
-        defs.add(SettingDef.colorNoAlpha(accent).visibleWhen(() -> !syncTheme.get()));
-        defs.add(SettingDef.colorNoAlpha(text).visibleWhen(() -> !syncTheme.get()));
-        defs.add(SettingDef.bool(strokeEnabled));
-        defs.add(SettingDef.colorNoAlpha(stroke).visibleWhen(() -> strokeEnabled.get() && !syncTheme.get()));
-        defs.add(SettingDef.number(strokeAlpha).visibleWhen(strokeEnabled::get));
-        defs.add(SettingDef.bool(strokeGradient).visibleWhen(() -> strokeEnabled.get() && syncTheme.get()));
-        defs.add(SettingDef.bool(shadowEnabled));
-        defs.add(SettingDef.mode(shadowMode).visibleWhen(() -> shadowEnabled.get() && syncTheme.get()));
-        defs.add(SettingDef.number(themeShadowStrength).visibleWhen(this::isThemeShadow));
-        defs.add(SettingDef.number(shadowAlpha).visibleWhen(shadowEnabled::get));
-    }
 
     @Override
     public void applyDefaultPosition(int screenW, int screenH) {
@@ -1019,9 +996,9 @@ public final class MediaPlayer extends DraggableHudElement {
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
         super.collectRenderPrewarm(event);
-        event.font("MediaPlayer", FontInfo.Type.Regular)
-                .font("Inter", FontInfo.Type.Bold)
-                .font("InterMedium", FontInfo.Type.Regular)
+        event.font("MediaPlayer", 400)
+                .font("Inter", 700)
+                .font("Inter", 500)
                 .svg("repeat")
                 .svg("repeat-1")
                 .svg("repeat-off");

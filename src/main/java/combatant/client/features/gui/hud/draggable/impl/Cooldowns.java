@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.config.SettingDef;
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
@@ -102,65 +103,63 @@ public final class Cooldowns extends DraggableHudElement {
     };
     private static ItemStack[] previewStacks;
 
-    private final ModeValue surfaceMaterial = HudMaterialChoice.setting("cooldowns");
+    private final ModeValue surfaceMaterial =
+            common(mode("cooldowns_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    private final NumberValue<Double> scaleValue =
+            num("cooldowns_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
+    private final ModeValue layoutMode =
+            mode("cooldowns_layout", "Split Header", new String[]{HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER});
+    private final ModeValue colorMode =
+            mode("cooldowns_color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM});
+    private final ModeValue panelStyle =
+            visibleWhen(mode("cooldowns_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT}), this::isThemeMode);
+    private final NumberValue<Integer> themeGradientStrength =
+            visibleWhen(num("cooldowns_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
+    private final RGBAColorValue bg =
+            visibleWhen(color("cooldowns_bg", "#EB111318"), this::isCustomMode);
+    private final RGBAColorValue bg2 =
+            visibleWhen(color("cooldowns_bg_secondary", "#F7161616"), this::isCustomMode);
+    private final BooleanValue strokeEnabled =
+            bool("cooldowns_stroke_enabled", false);
+    private final RGBColorValue stroke =
+            visibleWhen(colorNoAlpha("cooldowns_stroke", "#5A5A5A"), () -> this.strokeEnabled.get() && isCustomMode());
+    private final NumberValue<Integer> strokeAlpha =
+            visibleWhen(num("cooldowns_stroke_alpha", 160, 0, 255), () -> this.strokeEnabled.get());
+    private final BooleanValue strokeGradient =
+            visibleWhen(bool("cooldowns_stroke_gradient", true), () -> this.strokeEnabled.get() && isThemeMode());
+    private final BooleanValue shadowEnabled =
+            bool("cooldowns_shadow_enabled", true);
+    private final ModeValue shadowMode =
+            visibleWhen(mode("cooldowns_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK, new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}), () -> this.shadowEnabled.get() && isThemeMode());
+    private final NumberValue<Integer> themeShadowStrength =
+            visibleWhen(num("cooldowns_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
+    private final NumberValue<Integer> shadowAlpha =
+            visibleWhen(num("cooldowns_shadow_alpha", 38, 0, 255), () -> this.shadowEnabled.get());
+    private final NumberValue<Integer> bgAlpha =
+            visibleWhen(num("cooldowns_bg_alpha", 185, 0, 255), this::isThemeMode);
+    private final RGBColorValue text =
+            visibleWhen(colorNoAlpha("cooldowns_text", "#FFFFFF"), this::isCustomMode);
+    private final RGBColorValue muted =
+            visibleWhen(colorNoAlpha("cooldowns_muted", "#A5A5A5"), this::isCustomMode);
+    private final ModeValue bgEffect =
+            mode("cooldowns_bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR});
+    private final NumberValue<Integer> blurAlpha =
+            visibleWhen(num("cooldowns_blur_alpha", 255, 0, 255), this::hasEffect);
+    private final ModeValue timeDisplay =
+            mode("cooldowns_time_display", TIME_PILL, new String[]{TIME_TEXT, TIME_PILL});
+    private final NumberValue<Integer> timePillAlpha =
+            visibleWhen(num("cooldowns_time_pill_alpha", 188, 0, 255), this::isTimePill);
+    private final BooleanValue blink =
+            bool("cooldowns_blink", true);
+    private final BooleanValue headerIconPulse =
+            bool("cooldowns_header_icon_pulse", true);
+    private final NumberValue<Integer> headerIconPulseSpeed =
+            visibleWhen(num("cooldowns_header_icon_pulse_speed", 18, 1, 60), () -> this.headerIconPulse.get());
+    private final NumberValue<Integer> headerIconPulseIntensity =
+            visibleWhen(num("cooldowns_header_icon_pulse_intensity", 100, 0, 100), () -> this.headerIconPulse.get());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final ScriptedListHudPanel scriptedPanel = new ScriptedListHudPanel();
-    private final NumberValue<Double> scaleValue =
-            new NumberValue<>("cooldowns_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
-    private final ModeValue layoutMode =
-            new ModeValue("cooldowns_layout", "Split Header", HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER);
-    private final ModeValue colorMode =
-            new ModeValue("cooldowns_color_mode", "Theme", COLOR_THEME, COLOR_CUSTOM);
-    private final ModeValue panelStyle =
-            new ModeValue("cooldowns_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
-                    HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
-                    HudRenderUtil.PANEL_STYLE_GRADIENT);
-    private final NumberValue<Integer> themeGradientStrength =
-            new NumberValue<>("cooldowns_theme_gradient_strength", 72, 0, 100);
-    private final ModeValue bgEffect =
-            new ModeValue("cooldowns_bg_effect", "Blur", EFFECT_NONE, EFFECT_BLUR);
-    private final ModeValue timeDisplay =
-            new ModeValue("cooldowns_time_display", TIME_PILL, TIME_TEXT, TIME_PILL);
-    private final NumberValue<Integer> timePillAlpha =
-            new NumberValue<>("cooldowns_time_pill_alpha", 188, 0, 255);
-    private final BooleanValue blink =
-            new BooleanValue("cooldowns_blink", true);
-    private final RGBAColorValue bg =
-            new RGBAColorValue("cooldowns_bg", "#EB111318");
-    private final RGBAColorValue bg2 =
-            new RGBAColorValue("cooldowns_bg_secondary", "#F7161616");
-    private final NumberValue<Integer> bgAlpha =
-            new NumberValue<>("cooldowns_bg_alpha", 185, 0, 255);
-    private final BooleanValue strokeEnabled =
-            new BooleanValue("cooldowns_stroke_enabled", false);
-    private final NumberValue<Integer> strokeAlpha =
-            new NumberValue<>("cooldowns_stroke_alpha", 160, 0, 255);
-    private final BooleanValue strokeGradient =
-            new BooleanValue("cooldowns_stroke_gradient", true);
-    private final BooleanValue shadowEnabled =
-            new BooleanValue("cooldowns_shadow_enabled", true);
-    private final ModeValue shadowMode =
-            new ModeValue("cooldowns_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
-                    HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME);
-    private final NumberValue<Integer> themeShadowStrength =
-            new NumberValue<>("cooldowns_theme_shadow_strength", 100, 0, 100);
-    private final NumberValue<Integer> shadowAlpha =
-            new NumberValue<>("cooldowns_shadow_alpha", 38, 0, 255);
-    private final RGBColorValue stroke =
-            new RGBColorValue("cooldowns_stroke", "#5A5A5A");
-    private final RGBColorValue text =
-            new RGBColorValue("cooldowns_text", "#FFFFFF");
-    private final RGBColorValue muted =
-            new RGBColorValue("cooldowns_muted", "#A5A5A5");
-    private final NumberValue<Integer> blurAlpha =
-            new NumberValue<>("cooldowns_blur_alpha", 255, 0, 255);
-    private final BooleanValue headerIconPulse =
-            new BooleanValue("cooldowns_header_icon_pulse", true);
-    private final NumberValue<Integer> headerIconPulseSpeed =
-            new NumberValue<>("cooldowns_header_icon_pulse_speed", 18, 1, 60);
-    private final NumberValue<Integer> headerIconPulseIntensity =
-            new NumberValue<>("cooldowns_header_icon_pulse_intensity", 100, 0, 100);
 
     private final Map<String, Float> entryAnim = new LinkedHashMap<>();
     private final Map<String, Row> lastEntries = new LinkedHashMap<>();
@@ -254,36 +253,6 @@ public final class Cooldowns extends DraggableHudElement {
         return info;
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        defs.add(SettingDef.number(scaleValue));
-        defs.add(SettingDef.mode(layoutMode));
-        defs.add(SettingDef.mode(colorMode));
-        defs.add(SettingDef.mode(panelStyle).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.number(themeGradientStrength).visibleWhen(this::isGradientPanelStyle));
-        defs.add(SettingDef.color(bg).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.color(bg2).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.bool(strokeEnabled));
-        defs.add(SettingDef.colorNoAlpha(stroke).visibleWhen(() -> strokeEnabled.get() && isCustomMode()));
-        defs.add(SettingDef.number(strokeAlpha).visibleWhen(strokeEnabled::get));
-        defs.add(SettingDef.bool(strokeGradient).visibleWhen(() -> strokeEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.bool(shadowEnabled));
-        defs.add(SettingDef.mode(shadowMode).visibleWhen(() -> shadowEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.number(themeShadowStrength).visibleWhen(this::isThemeShadow));
-        defs.add(SettingDef.number(shadowAlpha).visibleWhen(shadowEnabled::get));
-        defs.add(SettingDef.number(bgAlpha).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.colorNoAlpha(text).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(muted).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.mode(bgEffect));
-        defs.add(SettingDef.number(blurAlpha).visibleWhen(this::hasEffect));
-        defs.add(SettingDef.mode(timeDisplay));
-        defs.add(SettingDef.number(timePillAlpha).visibleWhen(this::isTimePill));
-        defs.add(SettingDef.bool(blink));
-        defs.add(SettingDef.bool(headerIconPulse));
-        defs.add(SettingDef.number(headerIconPulseSpeed).visibleWhen(headerIconPulse::get));
-        defs.add(SettingDef.number(headerIconPulseIntensity).visibleWhen(headerIconPulse::get));
-    }
 
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
@@ -334,7 +303,7 @@ public final class Cooldowns extends DraggableHudElement {
         updatePalette();
 
         TextRenderer headerIconRenderer = BuiltinFontCatalog.ICONS_NUR.renderer(TextRenderer.get());
-        TextRenderer headerTextRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(TextRenderer.get());
+        TextRenderer headerTextRenderer = Fonts.renderer(TextRole.HEADING, TextRenderer.get());
         TextRenderer rowTextRenderer = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRenderer.get());
         if (headerTextRenderer == null) headerTextRenderer = textRenderer;
         if (rowTextRenderer == null) rowTextRenderer = textRenderer;

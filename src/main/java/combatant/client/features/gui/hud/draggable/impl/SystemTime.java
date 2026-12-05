@@ -79,7 +79,7 @@ public final class SystemTime extends DraggableHudElement implements ScriptableH
     {
         visibleWhen(environmentalEffects, () -> !isSimple());
     }
-    private final ModeValue surfaceMaterial = visibleWhen(mode("systemtime_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
+    private final ModeValue surfaceMaterial = visibleWhen(mode("systemtime_surface_material", "surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final BooleanValue showSeconds = bool("system_time_seconds", false);

@@ -45,6 +45,7 @@ import combatant.client.util.player.simulation.PlayerSimulationCache;
 import combatant.client.util.target.TargetManager;
 import combatant.client.util.target.TargetingUtil;
 import combatant.client.util.world.ExplosionDamageUtil;
+import combatant.client.util.world.observation.ClientWorldView;
 
 import java.util.List;
 import java.util.HashMap;
@@ -382,6 +383,8 @@ public final class ElytraTarget extends Module {
     private int maceRecoveryExpiryAge = -1;
     private double maceRecoveryOriginY;
     private final Map<Integer, ReachabilityState> reachableTargets = new HashMap<>();
+    private long reachabilityWorldEpoch = Long.MIN_VALUE;
+    private int reachabilityPruneAge = Integer.MIN_VALUE;
 
     private static Vec3 horizontal(Vec3 vector) {
         return new Vec3(vector.x, 0.0, vector.z);
@@ -414,11 +417,6 @@ public final class ElytraTarget extends Module {
         ElytraRecastUtil.INSTANCE.reset(this);
         closeAttackWindow();
         resetState();
-    }
-
-    @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
     }
 
     @EventHandler
@@ -745,6 +743,8 @@ public final class ElytraTarget extends Module {
         maceRecoveryExpiryAge = -1;
         maceRecoveryOriginY = 0.0;
         reachableTargets.clear();
+        reachabilityWorldEpoch = Long.MIN_VALUE;
+        reachabilityPruneAge = Integer.MIN_VALUE;
         maceJumperLastAttackAge = -1;
         maceCycleLastEndAge = -1;
         maceJumperRepeatedAttacks = 0;
@@ -776,17 +776,28 @@ public final class ElytraTarget extends Module {
     }
 
     private ElytraTargetReachability.Route routeToTarget(LocalPlayer player, LivingEntity entity) {
-        if (player == null || entity == null || mc.level == null) return null;
+        if (player == null || entity == null || mc.level == null
+                || player.level() != mc.level || entity.level() != mc.level) return null;
         int age = player.tickCount;
+        long epoch = ClientWorldView.of(mc.level).worldEpoch();
+        if (reachabilityWorldEpoch != epoch || age < reachabilityPruneAge) {
+            reachableTargets.clear();
+            reachabilityWorldEpoch = epoch;
+            reachabilityPruneAge = Integer.MIN_VALUE;
+        }
+        if (reachabilityPruneAge != age) {
+            reachableTargets.values().removeIf(entry -> (long) age - entry.tick() >= ROUTE_RECHECK_TICKS
+                    || age < entry.tick() || entry.entity().isRemoved());
+            reachabilityPruneAge = age;
+        }
         ReachabilityState cached = reachableTargets.get(entity.getId());
-        if (cached != null && age - cached.tick() >= 0 && age - cached.tick() < ROUTE_RECHECK_TICKS
+        if (cached != null && cached.entity() == entity && age - cached.tick() >= 0 && age - cached.tick() < ROUTE_RECHECK_TICKS
                 && player.position().distanceToSqr(cached.playerPosition()) < 6.25
                 && entity.position().distanceToSqr(cached.targetPosition()) < 2.25) {
             return cached.route();
         }
         ElytraTargetReachability.Route route = ElytraTargetReachability.findRoute(player, entity);
-        if (reachableTargets.size() > 64) reachableTargets.clear();
-        reachableTargets.put(entity.getId(), new ReachabilityState(player.position(), entity.position(), age, route));
+        reachableTargets.put(entity.getId(), new ReachabilityState(entity, player.position(), entity.position(), age, route));
         return route;
     }
 
@@ -1378,9 +1389,9 @@ public final class ElytraTarget extends Module {
 
         if (currentTarget instanceof Player playerTarget) {
             PlayerSimulationCache.SimulatedPlayerCache simulation = PlayerSimulationCache.getSimulationForOtherPlayers(playerTarget);
-            PlayerSimulationCache.SimulatedPlayerSnapshot snapshot = simulation.getSnapshotAt(safeTicks);
-            Vec3 delta = snapshot.pos().subtract(playerTarget.position());
-            return base.add(delta);
+            var snapshot = simulation == null ? null : simulation.getSnapshotAt(safeTicks);
+            if (snapshot != null) return base.add(snapshot.pos().subtract(playerTarget.position()));
+            return base;
         }
 
         return base.add(currentTarget.getDeltaMovement().scale(safeTicks));
@@ -1635,10 +1646,10 @@ public final class ElytraTarget extends Module {
         if (origin != null && horizontalDistance(origin, currentTarget.position()) > maxShift) return false;
         if (currentTarget instanceof Player remote) {
             PlayerSimulationCache.SimulatedPlayerCache simulation = PlayerSimulationCache.getSimulationForOtherPlayers(remote);
-            if (simulation.isRemoteFlightLike()) return false;
+            if (simulation == null || simulation.isRemoteFlightLike()) return false;
             PlayerSimulationCache.SimulatedPlayerSnapshot predicted =
                     simulation.getSnapshotAt(MACE_JUMPER_TARGET_FORECAST_TICKS);
-            if (predicted.velocity().horizontalDistance() > maxSpeed
+            if (predicted == null || predicted.velocity().horizontalDistance() > maxSpeed
                     || horizontalDistance(predicted.pos(), remote.position()) > maxShift) return false;
             if (!predicted.onGround()
                     && Math.abs(predicted.pos().y - remote.getY()) > 1.5) return false;
@@ -2070,9 +2081,9 @@ public final class ElytraTarget extends Module {
         for (float yaw : new float[]{0, -35, 35, -70, 70, -115, 115, 180}) {
             for (float pitch : new float[]{0, -30, 30, -60}) {
                 Rotation candidate = new Rotation(preferred.yaw() + yaw, pitch).normalize();
-                var outcome = ElytraEscapePlanner.forecast(world, player.getBoundingBox(), velocity,
+                var outcome = ElytraEscapePlanner.forecastSafe(world, player.getBoundingBox(), velocity,
                         candidate, horizon, physics, threat.pos());
-                if (!outcome.safe() || outcome.blockedSteering()) continue;
+                if (outcome == null) continue;
                 double distance = outcome.endPosition().distanceToSqr(threat.pos());
                 if (outcome.nearestDistanceSquared() > bestNearest
                         || (outcome.nearestDistanceSquared() == bestNearest && distance > bestDistance)) {
@@ -2100,16 +2111,12 @@ public final class ElytraTarget extends Module {
         }
         var world = ElytraEscapePlanner.world(player, shouldAvoidFluidFloor(player), shouldAvoidLava(player));
         AABB bounds = player.getBoundingBox();
-        var intended = ElytraEscapePlanner.forecast(world, bounds, velocity, intendedRotation, horizon, physics);
-        if (horizon < WATER_SAFETY_HORIZON_TICKS
-                && (shouldAvoidFluidFloor(player) || shouldAvoidLava(player))) {
-            var longerWaterApproach = ElytraEscapePlanner.forecast(world, bounds, velocity,
-                    intendedRotation, WATER_SAFETY_HORIZON_TICKS, physics);
-            if (longerWaterApproach.waterHazardTick() > 0 || longerWaterApproach.lavaHazardTick() > 0) {
-                intended = longerWaterApproach;
-                horizon = WATER_SAFETY_HORIZON_TICKS;
-            }
-        }
+        int fluidHorizon = shouldAvoidFluidFloor(player) || shouldAvoidLava(player)
+                ? WATER_SAFETY_HORIZON_TICKS : horizon;
+        var forecast = ElytraEscapePlanner.forecastWithFluidHorizon(world, bounds, velocity,
+                intendedRotation, horizon, fluidHorizon, physics);
+        var intended = forecast.trajectory();
+        horizon = forecast.horizon();
         if (intended.safe()) {
             resetBlockDodge();
             return false;
@@ -2194,16 +2201,12 @@ public final class ElytraTarget extends Module {
                         blockDodgePredictionTicks.get(), powered));
         var world = ElytraEscapePlanner.world(player, shouldAvoidFluidFloor(player), shouldAvoidLava(player));
         AABB bounds = player.getBoundingBox();
-        var accelerated = ElytraEscapePlanner.forecast(world, bounds, velocity, heading, horizon, powered);
-        if (horizon < WATER_SAFETY_HORIZON_TICKS
-                && (shouldAvoidFluidFloor(player) || shouldAvoidLava(player))) {
-            var extended = ElytraEscapePlanner.forecast(world, bounds, velocity, heading,
-                    WATER_SAFETY_HORIZON_TICKS, powered);
-            if (extended.waterHazardTick() > 0 || extended.lavaHazardTick() > 0) {
-                accelerated = extended;
-                horizon = WATER_SAFETY_HORIZON_TICKS;
-            }
-        }
+        int fluidHorizon = shouldAvoidFluidFloor(player) || shouldAvoidLava(player)
+                ? WATER_SAFETY_HORIZON_TICKS : horizon;
+        var forecast = ElytraEscapePlanner.forecastWithFluidHorizon(world, bounds, velocity,
+                heading, horizon, fluidHorizon, powered);
+        var accelerated = forecast.trajectory();
+        horizon = forecast.horizon();
         if (accelerated.safe()) return true;
         if (accelerated.waterHazardTick() == 0 && accelerated.lavaHazardTick() == 0
                 || accelerated.unknown() || accelerated.damage() > 0.0f || accelerated.blockedSteering()) return false;
@@ -2260,7 +2263,7 @@ public final class ElytraTarget extends Module {
         DIVE
     }
 
-    private record ReachabilityState(Vec3 playerPosition, Vec3 targetPosition, int tick,
+    private record ReachabilityState(LivingEntity entity, Vec3 playerPosition, Vec3 targetPosition, int tick,
                                      ElytraTargetReachability.Route route) {
     }
 

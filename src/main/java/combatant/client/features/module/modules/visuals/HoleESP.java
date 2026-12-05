@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
@@ -16,7 +17,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.GlowSurfaces;
@@ -42,7 +42,7 @@ import net.minecraft.world.phys.Vec3;
         aliases = {"holes"},
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.holeesp.description")
-public final class HoleESP extends Module implements combatant.client.features.map.info.MapInfoSource {
+public final class HoleESP extends Module implements combatant.client.features.map.info.MapInfoSource, WorldRenderContributions.Contributor {
     private static final Direction[] HORIZONTAL = {
             Direction.NORTH,
             Direction.SOUTH,
@@ -115,12 +115,7 @@ public final class HoleESP extends Module implements combatant.client.features.m
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderer == null || mc.level == null || mc.player == null || holes.isEmpty()) {
             return;
         }

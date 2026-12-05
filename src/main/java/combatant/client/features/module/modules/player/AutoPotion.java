@@ -20,7 +20,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.aiming.RestrictedSingleUseAction;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
@@ -420,7 +422,7 @@ public final class AutoPotion extends Module {
 
         if (!replenished.isEmpty()) {
             cooldown = cooldownTicks.get();
-            Notifier.info(I18n.get("notification.autopotion.replenished", joinPotionNames(replenished)));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoPotion.class, NotificationMessage.Severity.INFO, I18n.get("notification.autopotion.replenished", joinPotionNames(replenished))));
         }
     }
 
@@ -444,7 +446,7 @@ public final class AutoPotion extends Module {
 
             if (!warnedPotions.add(familyId)) continue;
             int seconds = Math.max(1, (remaining + 19) / 20);
-            Notifier.warning(I18n.get("notification.autopotion.expiring", potionName(potion), seconds));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoPotion.class, NotificationMessage.Severity.WARNING, I18n.get("notification.autopotion.expiring", potionName(potion), seconds)));
             MiscAlertSound.WARNING.play();
         }
     }

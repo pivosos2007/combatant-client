@@ -17,7 +17,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.server.ServerHopRules;
 import combatant.client.util.text.ServerChat;
 import net.minecraft.client.Minecraft;
@@ -91,7 +93,7 @@ public final class AutoTpa extends Module {
         }
         ticks++;
         if (target.get().isBlank()) {
-            Notifier.error(I18n.get("notification.autotpa.no_target"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoTpa.class, NotificationMessage.Severity.ERROR, I18n.get("notification.autotpa.no_target")));
             setEnabled(false);
             return;
         }
@@ -104,12 +106,12 @@ public final class AutoTpa extends Module {
         hasLast = true;
 
         if (accepted || teleported || worldChanged && attempts > 0) {
-            Notifier.success(I18n.get("notification.autotpa.accepted", target.get(), attempts));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoTpa.class, NotificationMessage.Severity.SUCCESS, I18n.get("notification.autotpa.accepted", target.get(), attempts)));
             setEnabled(false);
             return;
         }
         if (denied) {
-            Notifier.warning(I18n.get("notification.autotpa.denied", target.get()));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoTpa.class, NotificationMessage.Severity.WARNING, I18n.get("notification.autotpa.denied", target.get())));
             setEnabled(false);
             return;
         }
@@ -117,12 +119,12 @@ public final class AutoTpa extends Module {
         int limit = maxAttempts.get();
         if (!ServerHopRules.due(ticks, nextSendTick)) return;
         if (limit > 0 && attempts >= limit) {
-            Notifier.warning(I18n.get("notification.autotpa.limit", target.get(), attempts));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoTpa.class, NotificationMessage.Severity.WARNING, I18n.get("notification.autotpa.limit", target.get(), attempts)));
             setEnabled(false);
             return;
         }
         if (!ServerChat.command(ServerHopRules.fillCommand(command.get(), target.get()))) {
-            Notifier.error(I18n.get("notification.autotpa.no_command"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoTpa.class, NotificationMessage.Severity.ERROR, I18n.get("notification.autotpa.no_command")));
             setEnabled(false);
             return;
         }

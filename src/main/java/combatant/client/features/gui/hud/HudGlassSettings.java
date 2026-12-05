@@ -19,6 +19,8 @@ import java.util.List;
 /** Independent, persisted optical controls for one HUD element's glass surface. */
 public final class HudGlassSettings {
     private final UiGlassOpticsSpec defaults;
+    private final List<SettingDef> settings;
+    private final List<ConfigValue<?>> values;
     private final BooleanValue customize;
     private final NumberValue<Float> refraction;
     private final NumberValue<Float> chromatic;
@@ -65,6 +67,8 @@ public final class HudGlassSettings {
         filmStrength = number(prefix, "film_strength", initialValues.filmStrength(), 0f, 1f);
         coating = number(prefix, "reactive_coating", initialValues.reactiveCoating(), 0f, 1f);
         specular = new BooleanValue(prefix + "specular", initialValues.specular());
+        settings = createSettings();
+        values = settings.stream().<ConfigValue<?>>map(SettingDef::value).toList();
     }
 
     private static NumberValue<Float> number(String prefix, String name, float initial, float min, float max) {
@@ -94,42 +98,42 @@ public final class HudGlassSettings {
         }
     }
 
-    /** Append controls to the owning element, not a shared/global settings page. */
-    public void addSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.bool(customize).common(CommonSettingSchemas.HUD_GLASS_CUSTOMIZE));
-        defs.add(SettingDef.number(themeBlend).common(CommonSettingSchemas.HUD_GLASS_THEME_BLEND)
-                .visibleWhen(customize::get));
-        add(defs, refraction, "refraction");
-        add(defs, chromatic, "chromatic");
-        add(defs, magnification, "magnification");
-        add(defs, bevelWidth, "bevel_width");
-        add(defs, bevelDepth, "bevel_depth");
-        add(defs, cleanReveal, "clean_reveal");
-        add(defs, interaction, "interaction");
-        add(defs, interactionRadius, "interaction_radius");
-        add(defs, viscosity, "viscosity");
-        add(defs, thickness, "optical_thickness");
-        add(defs, refractiveIndex, "ior");
-        add(defs, roughness, "roughness");
-        add(defs, frost, "frost");
-        add(defs, filmThickness, "film_thickness");
-        add(defs, filmStrength, "film_strength");
-        add(defs, coating, "reactive_coating");
-        defs.add(SettingDef.bool(specular)
-                .common(CommonSettingSchemas.HUD_GLASS_SPECULAR).visibleWhen(customize::get));
+    private List<SettingDef> createSettings() {
+        return List.of(
+                SettingDef.bool(customize).common(CommonSettingSchemas.HUD_GLASS_CUSTOMIZE),
+                SettingDef.number(themeBlend).common(CommonSettingSchemas.HUD_GLASS_THEME_BLEND)
+                        .visibleWhen(customize::get),
+                numberDefinition(refraction, "refraction"),
+                numberDefinition(chromatic, "chromatic"),
+                numberDefinition(magnification, "magnification"),
+                numberDefinition(bevelWidth, "bevel_width"),
+                numberDefinition(bevelDepth, "bevel_depth"),
+                numberDefinition(cleanReveal, "clean_reveal"),
+                numberDefinition(interaction, "interaction"),
+                numberDefinition(interactionRadius, "interaction_radius"),
+                numberDefinition(viscosity, "viscosity"),
+                numberDefinition(thickness, "optical_thickness"),
+                numberDefinition(refractiveIndex, "ior"),
+                numberDefinition(roughness, "roughness"),
+                numberDefinition(frost, "frost"),
+                numberDefinition(filmThickness, "film_thickness"),
+                numberDefinition(filmStrength, "film_strength"),
+                numberDefinition(coating, "reactive_coating"),
+                SettingDef.bool(specular).common(CommonSettingSchemas.HUD_GLASS_SPECULAR)
+                        .visibleWhen(customize::get));
     }
 
-    private void add(List<SettingDef> defs, NumberValue<Float> value, String key) {
-        defs.add(SettingDef.number(value)
-                .common(CommonSettingSchemas.hudGlass(key)).visibleWhen(customize::get));
+    private SettingDef numberDefinition(NumberValue<Float> value, String key) {
+        return SettingDef.number(value)
+                .common(CommonSettingSchemas.hudGlass(key)).visibleWhen(customize::get);
     }
 
-    /** All persisted values, for use by HUD owners and by the ClickGui subsystem. */
+    public List<SettingDef> settings() {
+        return settings;
+    }
+
     public List<ConfigValue<?>> values() {
-        return List.of(customize, themeBlend, refraction, chromatic, magnification,
-                bevelWidth, bevelDepth, cleanReveal, interaction, interactionRadius,
-                viscosity, thickness, refractiveIndex, roughness, frost,
-                filmThickness, filmStrength, coating, specular);
+        return values;
     }
 
     public boolean customized() {

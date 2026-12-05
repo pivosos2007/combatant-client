@@ -8,13 +8,16 @@
 package combatant.client.features.module.modules.player.schematic;
 
 import combatant.client.events.impl.MovementInputEvent;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.automation.actions.MovementKeys;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.schematic.walk.BridgePlanner;
 import combatant.client.util.schematic.walk.CellSet;
+import combatant.client.util.schematic.walk.LevelWalkTerrain;
 import combatant.client.util.schematic.walk.PillarPlanner;
 import combatant.client.util.schematic.walk.ReachModel;
 import combatant.client.util.schematic.walk.RouteFollower;
@@ -29,29 +32,19 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.tags.BlockTags;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.EmptyBlockGetter;
-import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.LevelChunkSection;
-import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -170,7 +163,6 @@ final class BuildMover {
     private final Minecraft mc;
     private final Host host;
     private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-    private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
     private final long[] targets = new long[MAX_TARGETS];
     private int targetCount;
     /** Targets of the previous plan: those missing from the next one got their block and must be read again. */
@@ -178,12 +170,10 @@ final class BuildMover {
     private final CellSet reserved = new CellSet();
     private final CellSet rejected = new CellSet();
     private final Map<Long, Block> helpers = new LinkedHashMap<>();
+    /** The same live terrain source as ordinary walk navigation. */
+    private final LevelWalkTerrain live = new LevelWalkTerrain();
     /** The world as the planner sees it: one lookup per cell, shared by every search until refreshed. */
-    private final TerrainCache cache = new TerrainCache(new WorldSections());
-    /** Classes of block states whose collision shape never depends on the position: most of them. */
-    private final Map<BlockState, Byte> stateClasses = new IdentityHashMap<>();
-    /** The world right now, for the few cells checked every tick. */
-    private final WalkTerrain live = this::classifyLive;
+    private final TerrainCache cache = new TerrainCache(live);
     private final WalkPathfinder.Search floodSearch = new WalkPathfinder.Search(cache);
     private final WalkPathfinder.Search routeSearch = new WalkPathfinder.Search(cache);
     private final RouteFollower follower = new RouteFollower();
@@ -565,7 +555,7 @@ final class BuildMover {
         if (next == null && column == null && startBridge(player)) return;
         if (!warnedUnreachable) {
             warnedUnreachable = true;
-            Notifier.warning(I18n.get("module.schematicbuilder.notify.unreachable"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(BuildMover.class, NotificationMessage.Severity.WARNING, I18n.get("module.schematicbuilder.notify.unreachable")));
         }
         replanWait = REPLAN_WAIT_TICKS;
     }
@@ -669,7 +659,7 @@ final class BuildMover {
 
     private void abort() {
         aborts++;
-        Notifier.warning(I18n.get("module.schematicbuilder.notify.stuck"));
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(BuildMover.class, NotificationMessage.Severity.WARNING, I18n.get("module.schematicbuilder.notify.stuck")));
         if (hasGoal) rejected.add(goal);
         follower.stop();
         cancelPlan();
@@ -705,7 +695,7 @@ final class BuildMover {
         }
         int slot = helperSlot(player);
         if (slot < 0) {
-            Notifier.warning(I18n.get("module.schematicbuilder.notify.no_helper"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(BuildMover.class, NotificationMessage.Severity.WARNING, I18n.get("module.schematicbuilder.notify.no_helper")));
             finishPillar();
             abortCooldown = ABORT_COOLDOWN_TICKS;
             return null;
@@ -833,7 +823,7 @@ final class BuildMover {
         int slot = helperSlot(player);
         ItemStack stack = slot < 0 ? ItemStack.EMPTY : player.getInventory().getItem(slot);
         if (!(stack.getItem() instanceof BlockItem blockItem)) {
-            Notifier.warning(I18n.get("module.schematicbuilder.notify.no_helper"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(BuildMover.class, NotificationMessage.Severity.WARNING, I18n.get("module.schematicbuilder.notify.no_helper")));
             failBridge();
             abortCooldown = ABORT_COOLDOWN_TICKS;
             return null;
@@ -909,7 +899,7 @@ final class BuildMover {
         prunePlacedHelpers();
         if (helpers.isEmpty()) {
             stopMining();
-            if (mode != Mode.IDLE) Notifier.info(I18n.get("module.schematicbuilder.notify.helpers_removed"));
+            if (mode != Mode.IDLE) NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(BuildMover.class, NotificationMessage.Severity.INFO, I18n.get("module.schematicbuilder.notify.helpers_removed")));
             mode = Mode.IDLE;
             follower.stop();
             cancelPlan();
@@ -950,7 +940,7 @@ final class BuildMover {
 
     private void finishClearPlan(LocalPlayer player, StandingSpotChooser.Spot next) {
         if (next == null) {
-            Notifier.warning(I18n.get("module.schematicbuilder.notify.helpers_left", helpers.size()));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(BuildMover.class, NotificationMessage.Severity.WARNING, I18n.get("module.schematicbuilder.notify.helpers_left", helpers.size())));
             helpers.clear();
             return;
         }
@@ -1167,98 +1157,6 @@ final class BuildMover {
             cacheAge = 0;
             cache.clear();
         }
-    }
-
-    private byte classifyLive(int x, int y, int z) {
-        ClientLevel level = mc.level;
-        probe.set(x, y, z);
-        if (y < level.getMinY() || y >= level.getMaxY() || !level.isLoaded(probe)) return WalkTerrain.UNKNOWN;
-        return classifyState(level, probe, level.getBlockState(probe));
-    }
-
-    private byte classifyState(ClientLevel level, BlockPos pos, BlockState state) {
-        if (state.getBlock().hasDynamicShape()) return classify(level, pos, state);
-        Byte known = stateClasses.get(state);
-        if (known != null) return known;
-        byte value = classify(level, pos, state);
-        stateClasses.put(state, value);
-        return value;
-    }
-
-    /** Fills the cache a whole chunk section at a time, straight from the section's palette. */
-    private final class WorldSections implements TerrainCache.SectionSource {
-        private final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
-
-        @Override
-        public byte cell(int x, int y, int z) {
-            return classifyLive(x, y, z);
-        }
-
-        @Override
-        public void fillSection(int sectionX, int sectionY, int sectionZ, byte[] out) {
-            ClientLevel level = mc.level;
-            int index = level.getSectionIndexFromSectionY(sectionY);
-            if (index < 0 || index >= level.getSectionsCount() || !level.hasChunk(sectionX, sectionZ)) {
-                java.util.Arrays.fill(out, WalkTerrain.UNKNOWN);
-                return;
-            }
-            LevelChunk chunk = level.getChunk(sectionX, sectionZ);
-            LevelChunkSection section = chunk.getSection(index);
-            if (section.hasOnlyAir()) {
-                java.util.Arrays.fill(out, WalkTerrain.OPEN);
-                return;
-            }
-            int baseX = sectionX << 4, baseY = sectionY << 4, baseZ = sectionZ << 4;
-            for (int y = 0; y < 16; y++) {
-                for (int z = 0; z < 16; z++) {
-                    for (int x = 0; x < 16; x++) {
-                        BlockState state = section.getBlockState(x, y, z);
-                        at.set(baseX + x, baseY + y, baseZ + z);
-                        out[y << 8 | z << 4 | x] = classifyState(level, at, state);
-                    }
-                }
-            }
-        }
-    }
-
-    static byte classify(ClientLevel level, BlockPos pos) {
-        if (pos.getY() < level.getMinY() || pos.getY() >= level.getMaxY() || !level.isLoaded(pos)) return WalkTerrain.UNKNOWN;
-        return classify(level, pos, level.getBlockState(pos));
-    }
-
-    private static byte classify(ClientLevel level, BlockPos pos, BlockState state) {
-        Block block = state.getBlock();
-        if (isDangerous(block)) return WalkTerrain.DANGER;
-        FluidState fluid = state.getFluidState();
-        boolean water = !fluid.isEmpty();
-        if (water && !fluid.is(FluidTags.WATER)) return WalkTerrain.DANGER;
-        if (block == Blocks.COBWEB) return WalkTerrain.WEB;
-        if (state.is(BlockTags.CLIMBABLE)) return WalkTerrain.CLIMB;
-        if (block instanceof DoorBlock) return state.getValue(DoorBlock.OPEN) ? WalkTerrain.OPEN : WalkTerrain.SOLID;
-        VoxelShape shape = state.getCollisionShape(level, pos);
-        if (shape.isEmpty()) return water ? WalkTerrain.WATER : WalkTerrain.OPEN;
-        double top = shape.max(Direction.Axis.Y);
-        if (top > 1.0) return WalkTerrain.UNKNOWN;
-        if (top < 0.2) return water ? WalkTerrain.WATER : WalkTerrain.OPEN;
-        // The feet cell is floor(y + 0.5): floors under half a block keep the feet in this cell, the rest lift
-        // them into the cell above.
-        if (top < 0.5 - 1.0e-6) return WalkTerrain.RAISED;
-        if (top <= 0.5 + 1.0e-6) return WalkTerrain.STEP;
-        if (block.getSpeedFactor() < 1.0f) return WalkTerrain.SLOW;
-        if (block.getFriction() > 0.6f) return WalkTerrain.ICE;
-        return WalkTerrain.SOLID;
-    }
-
-    private static boolean isDangerous(Block block) {
-        return block instanceof BaseFireBlock
-                || block == Blocks.MAGMA_BLOCK
-                || block == Blocks.CACTUS
-                || block == Blocks.CAMPFIRE
-                || block == Blocks.SOUL_CAMPFIRE
-                || block == Blocks.SWEET_BERRY_BUSH
-                || block == Blocks.POWDER_SNOW
-                || block == Blocks.WITHER_ROSE
-                || block == Blocks.POINTED_DRIPSTONE;
     }
 
     private static int feetY(LocalPlayer player) {

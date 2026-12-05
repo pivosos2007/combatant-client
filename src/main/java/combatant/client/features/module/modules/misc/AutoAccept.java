@@ -19,7 +19,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.modules.misc.serverutil.TeleportRequestParser;
 import combatant.client.features.relations.PlayerRelations;
 import net.minecraft.client.Minecraft;
@@ -117,7 +119,7 @@ public final class AutoAccept extends Module {
             String cmd = sanitizedCommand();
             if (cmd.isEmpty()) continue;
             player.connection.sendCommand(appendName.get() ? cmd + " " + next.name() : cmd);
-            Notifier.success(I18n.get("notification.autoaccept.accepted", next.name()));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoAccept.class, NotificationMessage.Severity.SUCCESS, I18n.get("notification.autoaccept.accepted", next.name())));
         }
     }
 

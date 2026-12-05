@@ -138,9 +138,6 @@ base {
     archivesName = providers.gradleProperty("archives_base_name").get()
 }
 
-def combatantVulkanDebugEnabled = providers.gradleProperty("combatantVulkanDebug")
-        .map { it.toBoolean() }
-        .orElse(false)
 def combatantDevTaskRequested = gradle.startParameter.taskNames.any { it == "buildDev" || it.endsWith(":buildDev") }
 def mixinValidationEnabled = providers.gradleProperty("validateMixins")
         .map { it.toBoolean() }
@@ -197,12 +194,6 @@ sourceSets {
         compileClasspath += sourceSets.main.compileClasspath
         runtimeClasspath += output + compileClasspath
     }
-    vulkanDebug {
-        java.srcDir("src/vulkanDebug/java")
-        resources.srcDir("src/vulkanDebug/resources")
-        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
-        runtimeClasspath += output + compileClasspath
-    }
 }
 
 configurations {
@@ -221,9 +212,6 @@ configurations {
     devAnnotationProcessor.extendsFrom annotationProcessor
     devTestImplementation.extendsFrom testImplementation
     devTestRuntimeOnly.extendsFrom testRuntimeOnly
-    vulkanDebugImplementation.extendsFrom implementation
-    vulkanDebugCompileOnly.extendsFrom compileOnly
-    vulkanDebugAnnotationProcessor.extendsFrom annotationProcessor
     duplexCourierImplementation.extendsFrom implementation
     duplexCourierCompileOnly.extendsFrom compileOnly
 }
@@ -234,9 +222,6 @@ loom {
             sourceSet sourceSets.main
             if (combatantDevEnabled.get()) {
                 sourceSet sourceSets.dev
-            }
-            if (combatantVulkanDebugEnabled.get()) {
-                sourceSet sourceSets.vulkanDebug
             }
         }
     }
@@ -253,10 +238,9 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.12.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    devCompileOnly project(':profiler-agent')
     devCompileOnly 'org.projectlombok:lombok:1.18.46'
     devAnnotationProcessor 'org.projectlombok:lombok:1.18.46'
-    vulkanDebugCompileOnly 'org.projectlombok:lombok:1.18.46'
-    vulkanDebugAnnotationProcessor 'org.projectlombok:lombok:1.18.46'
 
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -1261,7 +1245,6 @@ processResources {
     inputs.property "appleskin_version", project.appleskin_version
     inputs.property "geardiff_version", project.geardiff_version
     inputs.property "combatant_dev", combatantDevEnabled.get()
-    inputs.property "combatant_vulkan_debug", combatantVulkanDebugEnabled.get()
     filteringCharset "UTF-8"
 
     filesMatching("fabric.mod.json") {
@@ -1277,7 +1260,7 @@ processResources {
     }
 
     doLast {
-        if (!combatantDevEnabled.get() && !combatantVulkanDebugEnabled.get()) return
+        if (!combatantDevEnabled.get()) return
         def metadataFile = new File(destinationDir, "fabric.mod.json")
         def metadata = new groovy.json.JsonSlurper().parse(metadataFile)
         def mixins = metadata.mixins instanceof java.util.Collection
@@ -1285,11 +1268,6 @@ processResources {
                 : new ArrayList()
         if (combatantDevEnabled.get() && !mixins.contains("combatant-dev.mixins.json")) {
             mixins.add("combatant-dev.mixins.json")
-        }
-        if (!mixins.contains("combatant-vulkan-debug.mixins.json")) {
-            if (combatantVulkanDebugEnabled.get()) {
-                mixins.add("combatant-vulkan-debug.mixins.json")
-            }
         }
         metadata.mixins = mixins
         metadataFile.setText(
@@ -1392,10 +1370,6 @@ tasks.named("compileDevJava", JavaCompile) {
     options.compilerArgs.add("-Acombatant.indexName=dev")
 }
 
-tasks.named("compileVulkanDebugJava", JavaCompile) {
-    options.compilerArgs.add("-Acombatant.indexName=vulkanDebug")
-}
-
 tasks.named("compileDuplexCourierJava", JavaCompile) {
     options.compilerArgs.add("-proc:none")
 }
@@ -1493,10 +1467,6 @@ jar {
         dependsOn tasks.named("compileDevJava"), tasks.named("processDevResources")
         from(sourceSets.dev.output)
     }
-    if (combatantVulkanDebugEnabled.get()) {
-        dependsOn tasks.named("compileVulkanDebugJava"), tasks.named("processVulkanDebugResources")
-        from(sourceSets.vulkanDebug.output)
-    }
 }
 
 // A jar-in-jar library is only useful when Fabric can discover and load it.
@@ -1570,10 +1540,24 @@ tasks.named("assemble") {
 
 // Gradle cannot accept an arbitrary global `--dev` flag for the built-in `build` task
 // from build.gradle itself. Use this alias or `-PcombatantDev=true`.
+// The startup agent is a sidecar, never included in the remapped mod JAR.
+def profilerAgentJar = project(':profiler-agent').layout.buildDirectory.file('libs/combatant-profiler-agent.jar')
+if (combatantDevEnabled.get()) {
+    loom.runs.configureEach {
+        if (name == 'client') vmArg("-javaagent:${profilerAgentJar.get().asFile.absolutePath}")
+    }
+    tasks.named('runClient') { dependsOn ':profiler-agent:jar' }
+}
+tasks.register('stageProfilerAgent', Copy) {
+    dependsOn ':profiler-agent:jar'
+    from(profilerAgentJar)
+    into(layout.buildDirectory.dir('profiler-agent'))
+}
+
 tasks.register("buildDev") {
     group = "build"
     description = "Builds Combatant with development source set and dev metadata enabled."
-    dependsOn "build"
+    dependsOn "build", "stageProfilerAgent"
     if (mixinValidationEnabled.get()) {
         dependsOn validateMixins
     }

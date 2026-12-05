@@ -727,9 +727,11 @@ public class NoFall extends Module {
         }
 
         PlayerSimulationCache.SimulatedPlayerSnapshot previous = simulation.getSnapshotAt(0);
+        if (previous == null) return null;
         double peakY = previous.pos().y;
         for (int tick = 1; tick <= MLG_COLLISION_PREDICTION_TICKS; tick++) {
             PlayerSimulationCache.SimulatedPlayerSnapshot snapshot = simulation.getSnapshotAt(tick);
+            if (snapshot == null) return null;
             peakY = Math.max(peakY, snapshot.pos().y);
             if (snapshot.onGround() && !previous.onGround()) {
                 Vec3 pos = snapshot.pos();

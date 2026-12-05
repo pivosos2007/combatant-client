@@ -132,8 +132,8 @@ final class SpectrumThemeSwatchTooltip {
     private void refreshFonts() {
         long generation = Fonts.generation();
         if (regular != null && semibold != null && fontGeneration == generation) return;
-        regular = Fonts.renderer("SourceSans3", FontInfo.Type.Regular, BuiltinFontCatalog.ONEST_REGULAR.renderer());
-        semibold = Fonts.renderer("SourceSans3Semibold", FontInfo.Type.Regular, BuiltinFontCatalog.ONEST_MEDIUM.renderer());
+        regular = Fonts.renderer(new FontInfo("SourceSans3", 400), BuiltinFontCatalog.ONEST_REGULAR.renderer());
+        semibold = Fonts.renderer(new FontInfo("SourceSans3", 600), BuiltinFontCatalog.ONEST_MEDIUM.renderer());
         fontGeneration = generation;
     }
 

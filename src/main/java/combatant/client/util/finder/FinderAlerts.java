@@ -10,7 +10,9 @@ package combatant.client.util.finder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.command.CommandOutput;
 
 /**
@@ -29,7 +31,7 @@ public final class FinderAlerts {
         String coords = x + " " + y + " " + z;
         String suffix = distance >= 0 ? " (" + distance + "m)" : "";
 
-        Notifier.info(finder + ": " + what + " at " + coords + suffix);
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(FinderAlerts.class, NotificationMessage.Severity.INFO, finder + ": " + what + " at " + coords + suffix));
 
         if (chat && mc.player != null) {
             CommandOutput.send(finder + ": " + what + " " + coords + suffix);

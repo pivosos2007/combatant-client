@@ -22,7 +22,7 @@ public final class MapLinkProfilesValue extends ConfigValue<List<MapLinkProfile>
 
     @Override
     public void set(List<MapLinkProfile> profiles) {
-        value = profiles == null ? List.of() : List.copyOf(profiles);
+        super.set(profiles == null ? List.of() : List.copyOf(profiles));
     }
 
     @Override
@@ -65,7 +65,7 @@ public final class MapLinkProfilesValue extends ConfigValue<List<MapLinkProfile>
             profiles.add(new MapLinkProfile(id, displayName, serverMatcher, baseUrl, providerType,
                     maxUpdateDelayMs, defaultY, mappings, headers));
         }
-        value = List.copyOf(profiles);
+        set(profiles);
     }
 
     private static String string(Object value, String fallback) {

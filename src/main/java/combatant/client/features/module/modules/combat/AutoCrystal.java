@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.util.target.hud.TargetHudStatus;
 
 import combatant.client.config.values.EnumValue;
@@ -33,12 +34,13 @@ import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.RotationUpdateEvent;
 import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.renderer.Renderer3D;
@@ -73,7 +75,7 @@ import combatant.client.util.combat.AttackUtil;
         aliases = "CrystalAura",
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.ATTACK,
         description = "module.autocrystal.description")
-public class AutoCrystal extends Module {
+public class AutoCrystal extends Module implements WorldRenderContributions.PostEffectOverlay {
 
     private static final int ROTATION_PRIORITY = 35;
     /** Keeps the RotationPlace ray inside the interaction range GrimAC measures it against. */
@@ -392,11 +394,6 @@ public class AutoCrystal extends Module {
         return instantPlace.get();
     }
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.AFTER_POST_PROCESS;
-    }
-
-    @Override
     public void onEnable() {
         resetVisualState();
     }
@@ -416,11 +413,11 @@ public class AutoCrystal extends Module {
         if (isActionPressedOnce(ACTION_BASE)) {
             baseActive = !baseActive;
             bestBaseCandidate = null;
-            Notifier.state("AutoCrystalBase", baseActive);
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.state(AutoCrystal.class, NotificationMessage.Kind.STATE, "AutoCrystalBase", baseActive));
         }
         InventorySwap.INSTANCE.tick();
         if (isBaseActive() && baseDisableNoObby.get() && mc.player != null && findObsidianHand(mc.player) == null) {
-            Notifier.warning("AutoCrystalBase: no obsidian");
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoCrystal.class, NotificationMessage.Severity.WARNING, "AutoCrystalBase: no obsidian"));
             baseActive = false;
             bestBaseCandidate = null;
             return;
@@ -542,7 +539,7 @@ public class AutoCrystal extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.player == null || mc.level == null) return;
 
         if (renderEnabled.get()) {
@@ -1076,10 +1073,10 @@ public class AutoCrystal extends Module {
         markPlaced(refreshed.position(), refreshed.damage(), refreshed.selfDamage(), refreshed.hitResult().getLocation());
 
         if (baseNotify.get()) {
-            Notifier.info("AutoCrystalBase placed at X:" + refreshed.position().getX()
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoCrystal.class, NotificationMessage.Severity.INFO, "AutoCrystalBase placed at X:" + refreshed.position().getX()
                     + " Y:" + refreshed.position().getY()
                     + " Z:" + refreshed.position().getZ()
-                    + " +" + ExplosionRenderUtil.formatDamage(damageDelta));
+                    + " +" + ExplosionRenderUtil.formatDamage(damageDelta)));
         }
     }
 
@@ -1464,7 +1461,8 @@ public class AutoCrystal extends Module {
                             ? PlayerSimulationCache.getSimulationForLocalPlayer()
                             : PlayerSimulationCache.getSimulationForOtherPlayers(player);
             if (simulation != null) {
-                return simulation.getSnapshotAt(ticks).pos();
+                var snapshot = simulation.getSnapshotAt(ticks);
+                if (snapshot != null) return snapshot.pos();
             }
         }
 

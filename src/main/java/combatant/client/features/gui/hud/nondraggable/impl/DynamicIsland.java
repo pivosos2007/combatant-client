@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -17,10 +16,8 @@ import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiScreen;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.HudRenderSpace;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
-import combatant.client.features.module.HudPhase;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.misc.ClickGui;
 import combatant.client.mixins.accessors.BossHealthOverlayAccessor;
@@ -106,20 +103,28 @@ public final class DynamicIsland extends AbstractHudElement {
 
     private final Minecraft mc = Minecraft.getInstance();
     private final MediaSessionService mediaService = MediaSessionService.get();
-    private final BooleanValue syncTheme = new BooleanValue("dynamic_island_sync_theme", true);
-    private final ModeValue panelStyle = new ModeValue(
-            "dynamic_island_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
-            HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT);
-    private final NumberValue<Integer> themeMix = new NumberValue<>("dynamic_island_theme_mix", 100, 0, 100);
+    private final BooleanValue syncTheme =
+            bool("dynamic_island_sync_theme", true);
+    private final ModeValue panelStyle =
+            visibleWhen(mode("dynamic_island_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT}), () -> this.syncTheme.get());
+    private final NumberValue<Integer> themeMix =
+            visibleWhen(num("dynamic_island_theme_mix", 100, 0, 100), () -> this.syncTheme.get());
     private final NumberValue<Integer> themeGradientStrength =
-            new NumberValue<>("dynamic_island_theme_gradient_strength", 72, 0, 100);
-    private final NumberValue<Integer> themeAlpha = new NumberValue<>("dynamic_island_theme_alpha", 200, 0, 255);
-    private final BooleanValue blur = new BooleanValue("dynamic_island_blur", true);
-    private final NumberValue<Integer> blurAlpha = new NumberValue<>("dynamic_island_blur_alpha", 120, 0, 255);
-    private final RGBAColorValue bgColor = new RGBAColorValue("dynamic_island_bg", "#E614171D");
-    private final RGBColorValue accentColor = new RGBColorValue("dynamic_island_accent", "#6E8DFF");
-    private final RGBColorValue textColor = new RGBColorValue("dynamic_island_text", "#F5F7FA");
-    private final RGBColorValue mutedColor = new RGBColorValue("dynamic_island_muted", "#A9B1BC");
+            visibleWhen(num("dynamic_island_theme_gradient_strength", 72, 0, 100), () -> this.syncTheme.get() && HudRenderUtil.PANEL_STYLE_GRADIENT.equals(this.panelStyle.get()));
+    private final NumberValue<Integer> themeAlpha =
+            visibleWhen(num("dynamic_island_theme_alpha", 200, 0, 255), () -> this.syncTheme.get());
+    private final BooleanValue blur =
+            bool("dynamic_island_blur", true);
+    private final NumberValue<Integer> blurAlpha =
+            visibleWhen(num("dynamic_island_blur_alpha", 120, 0, 255), () -> this.blur.get());
+    private final RGBAColorValue bgColor =
+            visibleWhen(color("dynamic_island_bg", "#E614171D"), () -> !this.syncTheme.get());
+    private final RGBColorValue accentColor =
+            visibleWhen(colorNoAlpha("dynamic_island_accent", "#6E8DFF"), () -> !this.syncTheme.get());
+    private final RGBColorValue textColor =
+            visibleWhen(colorNoAlpha("dynamic_island_text", "#F5F7FA"), () -> !this.syncTheme.get());
+    private final RGBColorValue mutedColor =
+            visibleWhen(colorNoAlpha("dynamic_island_muted", "#A9B1BC"), () -> !this.syncTheme.get());
 
     private final UiScriptModuleHandle moduleHandle = HudScriptLayouts.handle(DynamicIsland.class);
     private final CachedUiScriptRuntime scriptRuntime = new CachedUiScriptRuntime(HudScriptLayouts.runtimeReporter());
@@ -440,37 +445,10 @@ public final class DynamicIsland extends AbstractHudElement {
         return mx >= x && mx <= x + w && my >= y && my <= y + h;
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.bool(syncTheme));
-        defs.add(SettingDef.mode(panelStyle).visibleWhen(syncTheme::get));
-        defs.add(SettingDef.number(themeMix).visibleWhen(syncTheme::get));
-        defs.add(SettingDef.number(themeGradientStrength)
-                .visibleWhen(() -> syncTheme.get() && HudRenderUtil.PANEL_STYLE_GRADIENT.equals(panelStyle.get())));
-        defs.add(SettingDef.number(themeAlpha).visibleWhen(syncTheme::get));
-        // One phosphor backdrop, no extra display presets or per-pixel settings.
-        // Existing blur control applies to the same chamfered shell in every island state.
-        defs.add(SettingDef.bool(blur));
-        defs.add(SettingDef.number(blurAlpha).visibleWhen(blur::get));
-        defs.add(SettingDef.color(bgColor).visibleWhen(() -> !syncTheme.get()));
-        defs.add(SettingDef.colorNoAlpha(accentColor).visibleWhen(() -> !syncTheme.get()));
-        defs.add(SettingDef.colorNoAlpha(textColor).visibleWhen(() -> !syncTheme.get()));
-        defs.add(SettingDef.colorNoAlpha(mutedColor).visibleWhen(() -> !syncTheme.get()));
-    }
 
     @Override
     public boolean usesEngineRenderer() {
         return true;
-    }
-
-    @Override
-    public HudRenderSpace getRenderSpace() {
-        return HudRenderSpace.UNSCALED_LOGICAL;
-    }
-
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.AFTER_SUBTITLES;
     }
 
     @Override
@@ -570,7 +548,7 @@ public final class DynamicIsland extends AbstractHudElement {
 
         CombatantRenderSystem.updateFrameTiming(tickDelta, tickDelta, tickDelta);
         ViewportContext.beginUnscaledLogical(ctx);
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "2d:screen:dynamic_island")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP)) {
             CombatantRenderSystem.ui().drawContext().beginLayer();
             renderEngineInternal(CombatantRenderSystem.ui().drawContext(), TextRenderer.get(), ctx, tickDelta, screenW, screenH, true);
             CombatantRenderSystem.ui().drawContext().endLayer();

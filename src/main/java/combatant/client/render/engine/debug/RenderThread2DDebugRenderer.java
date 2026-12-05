@@ -139,7 +139,7 @@ public enum RenderThread2DDebugRenderer {
 
         var modelView = RenderSystem.getModelViewStack();
         boolean pushedModelView = false;
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN, "debug:2d_immediate_after_gui")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.HUD_MAIN)) {
             modelView.pushMatrix();
             pushedModelView = true;
             modelView.identity();

@@ -7,6 +7,7 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementInfo;
@@ -67,58 +68,54 @@ public final class Coordinates extends DraggableHudElement implements Scriptable
     {
         visibleWhen(environmentalEffects, () -> !isSimple());
     }
-    private final ModeValue surfaceMaterial = visibleWhen(mode("coordinates_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
+    private final ModeValue surfaceMaterial = visibleWhen(mode("coordinates_surface_material", "surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final EnumValue<NetherMode> netherMode =
-            enumSetting("xyz_nether", NetherMode.ON, NetherMode.OFF, NetherMode.ON, NetherMode.ONLY_NETHER);
-    private final NumberValue<Double> scale = num("xyz_scale", 1.0, 0.5, 5.0);
+            enumSetting("xyz_nether", "nether", NetherMode.ON, NetherMode.OFF, NetherMode.ON, NetherMode.ONLY_NETHER);
+    private final NumberValue<Double> scale = num("xyz_scale", "scale", 1.0, 0.5, 5.0);
     private final ModeValue colorMode = mode("xyz_color_mode", "color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM});
     private final ModeValue panelStyle = visibleWhen(
-            mode("xyz_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
-                    new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
+            mode("xyz_panel_style", "panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
                             HudRenderUtil.PANEL_STYLE_GRADIENT}),
             () -> !isSimple() && isThemeMode());
     private final NumberValue<Integer> themeGradientStrength = visibleWhen(
-            num("xyz_theme_gradient_strength", 72, 0, 100),
+            num("xyz_theme_gradient_strength", "theme_gradient_strength", 72, 0, 100),
             () -> !isSimple() && isGradientPanelStyle());
-    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("xyz_icon_color", "#FFFFFF"),
+    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("xyz_icon_color", "icon_color", "#FFFFFF"),
             () -> !isSimple() && isCustomMode());
-    private final RGBColorValue labelColor = visibleWhen(colorNoAlpha("xyz_label_color", "#9B9B9B"), this::isCustomMode);
-    private final RGBColorValue valueColor = visibleWhen(colorNoAlpha("xyz_value_color", "#FFFFFF"), this::isCustomMode);
-    private final RGBColorValue extraColor = visibleWhen(colorNoAlpha("xyz_extra_color", "#BEBEBE"), this::isCustomMode);
+    private final RGBColorValue labelColor = visibleWhen(colorNoAlpha("xyz_label_color", "label_color", "#9B9B9B"), this::isCustomMode);
+    private final RGBColorValue valueColor = visibleWhen(colorNoAlpha("xyz_value_color", "value_color", "#FFFFFF"), this::isCustomMode);
+    private final RGBColorValue extraColor = visibleWhen(colorNoAlpha("xyz_extra_color", "extra_color", "#BEBEBE"), this::isCustomMode);
     private final ModeValue bgEffect = visibleWhen(mode("xyz_bg_effect", "bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR}), () -> !isSimple());
-    private final RGBAColorValue bg = visibleWhen(color("xyz_bg", "#F7343434"),
+    private final RGBAColorValue bg = visibleWhen(color("xyz_bg", "bg", "#F7343434"),
             () -> !isSimple() && isCustomMode());
-    private final RGBAColorValue bg2 = visibleWhen(color("xyz_bg_secondary", "#F7161616"),
+    private final RGBAColorValue bg2 = visibleWhen(color("xyz_bg_secondary", "bg_secondary", "#F7161616"),
             () -> !isSimple() && isCustomMode());
-    private final BooleanValue strokeEnabled = visibleWhen(bool("xyz_stroke_enabled", false), () -> !isSimple());
-    private final RGBColorValue stroke = visibleWhen(colorNoAlpha("xyz_stroke", "#5A5A5A"),
+    private final BooleanValue strokeEnabled = visibleWhen(bool("xyz_stroke_enabled", "stroke_enabled", false), () -> !isSimple());
+    private final RGBColorValue stroke = visibleWhen(colorNoAlpha("xyz_stroke", "stroke", "#5A5A5A"),
             () -> !isSimple() && strokeEnabled.get() && isCustomMode());
-    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("xyz_stroke_alpha", 160, 0, 255),
+    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("xyz_stroke_alpha", "stroke_alpha", 160, 0, 255),
             () -> !isSimple() && strokeEnabled.get());
-    private final BooleanValue strokeGradient = visibleWhen(bool("xyz_stroke_gradient", true),
+    private final BooleanValue strokeGradient = visibleWhen(bool("xyz_stroke_gradient", "stroke_gradient", true),
             () -> !isSimple() && strokeEnabled.get() && isThemeMode());
-    private final BooleanValue shadowEnabled = visibleWhen(bool("xyz_shadow_enabled", true), () -> !isSimple());
+    private final BooleanValue shadowEnabled = visibleWhen(bool("xyz_shadow_enabled", "shadow_enabled", true), () -> !isSimple());
     private final ModeValue shadowMode = visibleWhen(
-            mode("xyz_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
-                    new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}),
+            mode("xyz_shadow_mode", "shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK, new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}),
             () -> !isSimple() && shadowEnabled.get() && isThemeMode());
     private final NumberValue<Integer> themeShadowStrength = visibleWhen(
-            num("xyz_theme_shadow_strength", 100, 0, 100),
+            num("xyz_theme_shadow_strength", "theme_shadow_strength", 100, 0, 100),
             () -> !isSimple() && isThemeShadow());
-    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("xyz_shadow_alpha", 48, 0, 255),
+    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("xyz_shadow_alpha", "shadow_alpha", 48, 0, 255),
             () -> !isSimple() && shadowEnabled.get());
-    private final NumberValue<Integer> bgAlpha = visibleWhen(num("xyz_bg_alpha", 184, 0, 255),
+    private final NumberValue<Integer> bgAlpha = visibleWhen(num("xyz_bg_alpha", "bg_alpha", 184, 0, 255),
             () -> !isSimple() && isThemeMode());
-    private final NumberValue<Integer> blurAlpha = visibleWhen(num("xyz_blur_alpha", 255, 0, 255),
+    private final NumberValue<Integer> blurAlpha = visibleWhen(num("xyz_blur_alpha", "blur_alpha", 255, 0, 255),
             () -> !isSimple() && hasEffect());
     private final EnumValue<HudTextEffects.Effect> labelEffect =
-            visibleWhen(enumSetting("xyz_label_effect", HudTextEffects.Effect.FLOW,
-                    HudTextEffects.Effect.NONE, HudTextEffects.Effect.MIX, HudTextEffects.Effect.FLOW,
-                    HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE), () -> !isSimple());
+            visibleWhen(enumSetting("xyz_label_effect", "label_effect", HudTextEffects.Effect.FLOW, HudTextEffects.Effect.NONE, HudTextEffects.Effect.MIX, HudTextEffects.Effect.FLOW, HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE), () -> !isSimple());
     private final NumberValue<Integer> labelEffectSpeed =
-            visibleWhen(num("xyz_label_effect_speed", 18, 1, 60),
+            visibleWhen(num("xyz_label_effect_speed", "label_effect_speed", 18, 1, 60),
             () -> !isSimple() && labelEffect.get() != HudTextEffects.Effect.NONE);
     private final CompactHudStatModel scriptModel = new CompactHudStatModel("xyz");
     private int uiBgPrimary;
@@ -215,22 +212,26 @@ public final class Coordinates extends DraggableHudElement implements Scriptable
         updatePalette();
 
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
-        TextRenderer tr = BuiltinFontCatalog.ONEST_REGULAR.renderer(fallback);
+        TextRenderer tr = BuiltinFontCatalog.ONEST_REGULAR.renderer(TextRole.TECHNICAL, fallback);
+        TextRenderer labelTr = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRole.LABEL, fallback);
 
         float drawScale = HudScale.scale(screenW, screenH)
                 * TextSizing.scaleForSize(hud.getFontSize())
                 * SCALE_MULT
                 * this.scale.get().floatValue();
 
+        labelTr.begin(drawScale, true, false);
+        float labelXW = (float) labelTr.getWidth("x", false);
+        float labelYW = (float) labelTr.getWidth("y", false);
+        float labelZW = (float) labelTr.getWidth("z", false);
+        float labelH = (float) labelTr.getHeight(false);
+        labelTr.end();
         tr.begin(drawScale, true, false);
-        float labelXW = (float) tr.getWidth("x", false);
-        float labelYW = (float) tr.getWidth("y", false);
-        float labelZW = (float) tr.getWidth("z", false);
         float valueXW = (float) tr.getWidth(xValue, false);
         float valueYW = (float) tr.getWidth(yValue, false);
         float valueZW = (float) tr.getWidth(zValue, false);
         float extraW = showNether ? (float) tr.getWidth(extra, false) : 0f;
-        float textH = (float) tr.getHeight(false);
+        float textH = Math.max(labelH, (float) tr.getHeight(false));
         tr.end();
 
         float boxH = BOX_HEIGHT * drawScale;
@@ -297,7 +298,7 @@ public final class Coordinates extends DraggableHudElement implements Scriptable
                 cursorX - baseX, textY - baseY, boxW - (cursorX - baseX), uiValueColor);
         scriptModel.unit().hidden();
         if (showNether) {
-            scriptModel.extra().set(extra, "OnestMedium", drawScale,
+            scriptModel.extra().set(extra, "Onest-medium", drawScale,
                     boxW - RIGHT_PAD * drawScale - displayExtraWidth, textY - baseY, displayExtraWidth, uiExtraColor);
         } else {
             scriptModel.extra().hidden();

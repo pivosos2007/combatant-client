@@ -8,11 +8,10 @@
 package combatant.client.features.gui.hud.nondraggable;
 
 import combatant.client.features.gui.hud.AbstractHudElement;
-import combatant.client.features.gui.hud.HudRenderSpace;
+import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
-import combatant.client.features.module.HudPhase;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.runtime.RuntimeGate;
@@ -77,23 +76,12 @@ public enum StaticHudElementRegistry {
 
     public static void tickAll() {
         if (!RuntimeGate.canRunHud()) return;
-        if (!ProfilerPhase.isActive()) {
-            for (AbstractHudElement e : ELEMENTS) {
-                e.tickSafely();
-            }
-            return;
-        }
-
-        try (ProfilerPhase.Scope elementsScope = ProfilerPhase.scope("hud_static:tick")) {
-            for (AbstractHudElement e : ELEMENTS) {
-                try (ProfilerPhase.Scope elementScope = ProfilerPhase.scope("hud_static:tick:" + e.getId())) {
-                    e.tickSafely();
-                }
-            }
+        for (AbstractHudElement e : ELEMENTS) {
+            e.tickSafely();
         }
     }
 
-    public static void renderAllEngine(HudPhase phase,
+    public static void renderAllEngine(HudAnchor phase,
                                        HudRenderSpace space,
                                        UiDrawContext renderer,
                                        TextRenderer textRenderer,
@@ -102,7 +90,7 @@ public enum StaticHudElementRegistry {
         renderAllEngineInternal(phase, space, renderer, textRenderer, ctx, tickDelta, false);
     }
 
-    public static void renderAllEngineForeground(HudPhase phase,
+    public static void renderAllEngineForeground(HudAnchor phase,
                                                  HudRenderSpace space,
                                                  UiDrawContext renderer,
                                                  TextRenderer textRenderer,
@@ -111,13 +99,13 @@ public enum StaticHudElementRegistry {
         renderAllEngineInternal(phase, space, renderer, textRenderer, ctx, tickDelta, true);
     }
 
-    public static boolean hasEngineWork(HudPhase phase, HudRenderSpace space, boolean foreground) {
+    public static boolean hasEngineWork(HudAnchor phase, HudRenderSpace space, boolean foreground) {
         if (!RuntimeGate.canRunHud()) return false;
         for (AbstractHudElement element : ELEMENTS) {
             if (element == null || !element.isEnabled()) continue;
             if (!ErrorHandler.canRun(element)) continue;
             if (!element.usesEngineRenderer()) continue;
-            if (element.getHudPhase() != phase) continue;
+            if (element.hudAnchor() != phase) continue;
             if (element.getRenderSpace() != space) continue;
             return true;
         }
@@ -164,7 +152,7 @@ public enum StaticHudElementRegistry {
         return false;
     }
 
-    private static void renderAllEngineInternal(HudPhase phase,
+    private static void renderAllEngineInternal(HudAnchor phase,
                                                 HudRenderSpace space,
                                                 UiDrawContext renderer,
                                                 TextRenderer textRenderer,
@@ -183,31 +171,17 @@ public enum StaticHudElementRegistry {
         for (AbstractHudElement element : ELEMENTS) {
             if (element == null || !element.isEnabled()) continue;
             if (!element.usesEngineRenderer()) continue;
-            if (element.getHudPhase() != phase) continue;
+            if (element.hudAnchor() != phase) continue;
             if (element.getRenderSpace() != space) continue;
             renderList.add(element);
         }
         renderList.sort(Comparator.comparingInt(AbstractHudElement::getRenderOrder));
 
-        if (!ProfilerPhase.isActive()) {
-            for (AbstractHudElement element : renderList) {
-                if (foreground) {
-                    element.renderEngineForegroundSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
-                } else {
-                    element.renderEngineSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
-                }
-            }
-            return;
-        }
-
-        String lane = foreground ? "hud_static:render_fg:" : "hud_static:render:";
         for (AbstractHudElement element : renderList) {
-            try (ProfilerPhase.Scope elementScope = ProfilerPhase.scope(lane + element.getId())) {
-                if (foreground) {
-                    element.renderEngineForegroundSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
-                } else {
-                    element.renderEngineSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
-                }
+            if (foreground) {
+                element.renderEngineForegroundSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
+            } else {
+                element.renderEngineSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
             }
         }
     }

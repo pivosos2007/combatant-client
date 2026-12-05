@@ -18,7 +18,6 @@ import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.msaa.MsaaFramebuffer;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.profiler.UiPipelineTelemetry;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
@@ -56,18 +55,15 @@ public final class UiMsaaClipLayer {
     public static boolean begin(UiClipSnapshot snapshot) {
         if (snapshot == null || !snapshot.usesMsaaStencil()) return false;
         if (active != null) return true;
-        UiPipelineTelemetry.recordMsaaLayerAttempt();
 
         Minecraft minecraft = Minecraft.getInstance();
         ViewportContext viewport = ViewportContext.current();
         if (minecraft == null || minecraft.gameRenderer == null || viewport == null) {
             state = "missing_context";
-            UiPipelineTelemetry.recordMsaaLayerFallback();
             return false;
         }
         if (!CombatantRenderSystem.rhi().msaa().supported()) {
             state = "msaa_unsupported";
-            UiPipelineTelemetry.recordMsaaLayerFallback();
             return false;
         }
 
@@ -76,14 +72,12 @@ public final class UiMsaaClipLayer {
                 parentTarget != null ? parentTarget.getColorTextureView() : null);
         if (parentColor == null) {
             state = "missing_parent_color";
-            UiPipelineTelemetry.recordMsaaLayerFallback();
             return false;
         }
 
         PixelBounds pixels = pixelBounds(snapshot.logicalBounds(), viewport);
         if (pixels == null) {
             state = "empty_bounds";
-            UiPipelineTelemetry.recordMsaaLayerFallback();
             return false;
         }
 
@@ -92,7 +86,6 @@ public final class UiMsaaClipLayer {
             ensureTargets(pixels.width(), pixels.height(), requestedSamples);
             if (msaaTarget == null || resolveTarget == null || msaaTarget.getColorTextureView() == null) {
                 state = "allocation_failed";
-                UiPipelineTelemetry.recordMsaaLayerFallback();
                 return false;
             }
 
@@ -106,8 +99,6 @@ public final class UiMsaaClipLayer {
             applyLocalViewport(viewport);
             replaceScissorForLocalLayer(parentScissor);
             state = "active";
-            UiPipelineTelemetry.recordMsaaLayerBegin(
-                    pixels.width(), pixels.height(), msaaTarget.getSamples());
             DebugLog.stencilOnChange(
                     "ui.clip.msaa.active",
                     pixels.width() + "x" + pixels.height() + "|" + msaaTarget.getSamples(),
@@ -124,7 +115,6 @@ public final class UiMsaaClipLayer {
                 ViewportContext.applyCaptured(failed.parentViewport());
             }
             state = "begin_failed";
-            UiPipelineTelemetry.recordMsaaLayerFallback();
             DebugLog.warnOnChange(
                     "ui.clip.msaa.begin_failed",
                     t.getClass().getSimpleName() + "|" + t.getMessage(),
@@ -158,7 +148,6 @@ public final class UiMsaaClipLayer {
             ViewportContext.applyCaptured(layer.parentViewport());
         }
 
-        UiPipelineTelemetry.recordMsaaResolve(resolved);
 
         if (resolved) {
             composite(layer);
@@ -287,7 +276,6 @@ public final class UiMsaaClipLayer {
         long createsBefore = CombatantRenderSystem.resources().msaaFramebuffers().creates();
         msaaTarget = CombatantRenderSystem.resources().frameTransientMsaa(msaaDescriptor);
         if (CombatantRenderSystem.resources().msaaFramebuffers().creates() > createsBefore) {
-            UiPipelineTelemetry.recordMsaaTargetAllocation();
         }
 
         resolveTarget = CombatantRenderSystem.resources().frameTransient(
@@ -328,7 +316,6 @@ public final class UiMsaaClipLayer {
                     .sampler("u_Texture", resolveTarget.getColorTextureView(), sampler)
                     .end();
         }
-        UiPipelineTelemetry.recordMsaaComposite();
     }
 
     private static MeshBuilder texturedFramebufferQuad(UiRect bounds) {

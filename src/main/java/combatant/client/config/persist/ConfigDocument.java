@@ -18,6 +18,7 @@ import de.marhali.json5.Json5Object;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Serialization side of the persistence layer: a snapshot of what should be on disk, plus how to
@@ -35,10 +36,11 @@ public interface ConfigDocument {
 
     /** Document that is written verbatim and accepts any stored bytes. */
     static ConfigDocument raw(byte[] bytes) {
+        byte[] snapshot = bytes.clone();
         return new ConfigDocument() {
             @Override
             public byte[] render(byte[] existing) {
-                return bytes;
+                return snapshot.clone();
             }
 
             @Override
@@ -53,9 +55,20 @@ public interface ConfigDocument {
      * (unknown fields, addon keys) are written back unchanged, except {@code droppedKeys} (retired legacy names).
      */
     static ConfigDocument json(Gson gson, String generated, Set<String> droppedKeys) {
+        return jsonEncoded(gson, () -> generated, droppedKeys);
+    }
+
+    /** Transfers ownership of the detached tree. Encoding occurs on the persistence lane. */
+    static ConfigDocument json(Gson gson, JsonObject snapshot, Set<String> droppedKeys) {
+        return jsonEncoded(gson, () -> gson.toJson(snapshot) + "\n", droppedKeys);
+    }
+
+    private static ConfigDocument jsonEncoded(Gson gson, Supplier<String> encoder, Set<String> droppedKeys) {
+        Set<String> retired = Set.copyOf(droppedKeys);
         return new ConfigDocument() {
             @Override
             public byte[] render(byte[] existing) {
+                String generated = encoder.get();
                 String text = generated;
                 JsonObject old = parseObject(existing);
                 if (old != null) {
@@ -63,7 +76,7 @@ public interface ConfigDocument {
                     if (merged != null) {
                         boolean added = false;
                         for (Map.Entry<String, JsonElement> e : old.entrySet()) {
-                            if (merged.has(e.getKey()) || droppedKeys.contains(e.getKey())) continue;
+                            if (merged.has(e.getKey()) || retired.contains(e.getKey())) continue;
                             merged.add(e.getKey(), e.getValue());
                             added = true;
                         }
@@ -82,9 +95,26 @@ public interface ConfigDocument {
 
     /** Json5 object document with the same unknown-field preservation as {@link #json}. */
     static ConfigDocument json5(Json5 json5, String generated, Set<String> droppedKeys) {
+        return json5Encoded(json5, () -> generated, droppedKeys);
+    }
+
+    /** Transfers ownership of the detached tree. The codec belongs to the serial persistence lane. */
+    static ConfigDocument json5(Json5 json5, Json5Object snapshot, Set<String> droppedKeys) {
+        return json5Encoded(json5, () -> {
+            try {
+                return json5.serialize(snapshot) + "\n";
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }, droppedKeys);
+    }
+
+    private static ConfigDocument json5Encoded(Json5 json5, Supplier<String> encoder, Set<String> droppedKeys) {
+        Set<String> retired = Set.copyOf(droppedKeys);
         return new ConfigDocument() {
             @Override
             public byte[] render(byte[] existing) {
+                String generated = encoder.get();
                 String text = generated;
                 Json5Object old = parseJson5(json5, existing);
                 if (old != null) {
@@ -92,7 +122,7 @@ public interface ConfigDocument {
                     if (merged != null) {
                         boolean added = false;
                         for (Map.Entry<String, Json5Element> e : old.asMap().entrySet()) {
-                            if (merged.has(e.getKey()) || droppedKeys.contains(e.getKey())) continue;
+                            if (merged.has(e.getKey()) || retired.contains(e.getKey())) continue;
                             merged.add(e.getKey(), e.getValue());
                             added = true;
                         }

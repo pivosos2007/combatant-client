@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -14,7 +15,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -37,7 +37,7 @@ import java.util.UUID;
         category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.ESP,
         description = "module.logoutspots.description")
-public final class LogoutSpots extends Module {
+public final class LogoutSpots extends Module implements WorldRenderContributions.Contributor {
     private static final int MAX_ENTRIES = 128;
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -126,12 +126,7 @@ public final class LogoutSpots extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.player == null || spots.isEmpty()) return;
 
         Vec3 eyes = mc.player.getEyePosition();

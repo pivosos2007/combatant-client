@@ -17,8 +17,8 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.mixininterface.ILocalPlayer;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.effects.shockwave.WorldBlastShockwaves;
 import combatant.client.render.effects.shockwave.WorldHitBubbles;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -50,7 +50,7 @@ import org.joml.Vector3f;
 
 @ModuleInfo(id = "hiteffect", displayName = "HitEffect", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.hiteffect.description")
-public class HitEffect extends Module {
+public class HitEffect extends Module implements WorldRenderContributions.PostEffects, WorldRenderContributions.Contributor {
 
     private static final String SETTING_EFFECT_MODE = "effect_mode";
     private static final String SETTING_ONLY_PLAYERS = "only_players";
@@ -204,11 +204,6 @@ public class HitEffect extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
     public void onDisable() {
         bubbles.clear();
         bubbleLevel = null;
@@ -261,7 +256,7 @@ public class HitEffect extends Module {
     }
 
     @Override
-    public void onPrepareWorldPostProcess(float tickDelta) {
+    public void prepareWorldEffects(float tickDelta) {
         syncBubbles();
         if (!isEnabled() || mc.player == null || mc.level == null) return;
         if (isBubbleMode()) prepareBubbles();
@@ -286,7 +281,7 @@ public class HitEffect extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.player == null || mc.level == null) return;
 
         if (hitParticlesEnabled.get() && !hitParticles.isEmpty()) {

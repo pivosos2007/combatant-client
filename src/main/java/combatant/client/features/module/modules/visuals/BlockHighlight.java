@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.core.BlockPos;
@@ -28,7 +29,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.mixins.accessors.MultiPlayerGameModeAccessor;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
 import combatant.client.render.engine.renderer.GlowSurfaces;
@@ -41,7 +41,7 @@ import combatant.client.util.block.BlockOutlineShapeResolver;
         displayName = "BlockHighlight",
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.blockhighlight.description")
-public class BlockHighlight extends Module {
+public class BlockHighlight extends Module implements WorldRenderContributions.TerrainIntegrated {
 
     private static final double RAINBOW_SPATIAL_SCALE = 12.0;
     private static final double GEOMETRY_EXPAND = 0.0025;
@@ -190,12 +190,7 @@ public class BlockHighlight extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.BEFORE_TRANSLUCENT;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         if (hasTargetGlow()) {

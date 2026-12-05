@@ -22,7 +22,6 @@ import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.pipeline.ui.UiEffectPipelines;
 import combatant.client.render.engine.pipeline.ui.UiGeometryPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
-import combatant.client.render.engine.profiler.RenderCostProfiler;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
@@ -480,17 +479,15 @@ public final class ItemBatchRenderer {
                 ItemResolveKey key = new ItemResolveKey(command.player, command.stack, command.seed);
                 TrackingItemStackRenderState renderState = uiResolvedStates.get(key);
                 if (renderState == null) {
-                    try (RenderCostProfiler.Scope ignoredResolve = RenderCostProfiler.itemRender("resolve_model")) {
-                        renderState = new TrackingItemStackRenderState();
-                        mc.getItemModelResolver().updateForTopItem(
-                                renderState,
-                                command.stack,
-                                ItemDisplayContext.GUI,
-                                command.player != null ? command.player.level() : mc.level,
-                                command.player,
-                                command.seed
-                        );
-                    }
+                    renderState = new TrackingItemStackRenderState();
+                    mc.getItemModelResolver().updateForTopItem(
+                            renderState,
+                            command.stack,
+                            ItemDisplayContext.GUI,
+                            command.player != null ? command.player.level() : mc.level,
+                            command.player,
+                            command.seed
+                    );
                     uiResolvedStates.put(key, renderState);
                 }
 
@@ -529,7 +526,7 @@ public final class ItemBatchRenderer {
                     continue;
                 }
 
-                try (RenderCostProfiler.Scope ignoredReplay = RenderCostProfiler.itemRender("atlas_model")) {
+                {
                     GuiItemAtlas.SlotView slot = atlas.getOrUpdate(renderState);
                     command.preparedSlot = slot != null && slot.textureView() != null ? slot : null;
                 }
@@ -552,7 +549,7 @@ public final class ItemBatchRenderer {
             return 0;
         }
 
-        try (RenderCostProfiler.Scope ignoredItems = RenderCostProfiler.itemRender("item_batch")) {
+        {
             GpuTextureView uiUnderlayView = batch.clipSnapshot.usesMsaaStencil()
                     ? null
                     : (replayTargetView != null

@@ -17,7 +17,6 @@ import combatant.client.features.playeranimator.PlayerRigDeformer;
 import combatant.client.features.playeranimator.PlayerRigInstance;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
-import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.renderer.ui.runtime.script.JavetRuntimeBootstrap;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.resources.asset.AssetAutoLoader;
@@ -59,7 +58,7 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
         try {
             ensureReady();
             if (runtime == null) return List.of();
-            try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("player_animator:v8_execute")) {
+            {
                 Object raw = invokePackedReusable(packedContext);
                 if (packedOutputBytes != null) {
                     if (raw instanceof Number count) {
@@ -86,9 +85,7 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
         try {
             ensureReady();
             if (runtime == null) return;
-            try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("player_animator:v8_execute")) {
-                applyOutput(invokePackedReusable(packedContext), instance);
-            }
+            applyOutput(invokePackedReusable(packedContext), instance);
         } catch (Throwable t) {
             DebugLog.error("[PlayerAnimator] JavaScript execution failed: %s", t, t.getMessage());
         }
@@ -105,20 +102,16 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
         try {
             ensureReady();
             if (runtime == null) return;
-            try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("player_animator:v8_execute")) {
+            {
                 Object raw;
                 if (packedInput != null) {
-                    try (ProfilerPhase.Scope packing = ProfilerPhase.scope("player_animator:context_pack")) {
-                        PlayerRigScriptContext.writeNative(packedInput, player, state, tickDelta,
-                                deltaSeconds, style, strength, swingIndex, attackProgress,
-                                attackTimeSeconds, attackDurationSeconds, attackActive);
-                    }
+                    PlayerRigScriptContext.writeNative(packedInput, player, state, tickDelta,
+                            deltaSeconds, style, strength, swingIndex, attackProgress,
+                            attackTimeSeconds, attackDurationSeconds, attackActive);
                     reusableInvocationArguments[0] = packedInput.strings();
                     try {
-                        try (ProfilerPhase.Scope invoke = ProfilerPhase.scope("player_animator:javet_invoke")) {
-                            raw = runtime.getGlobalObject().invokeObject(
-                                    "__combatant_player_rig_execute_native", reusableInvocationArguments);
-                        }
+                        raw = runtime.getGlobalObject().invokeObject(
+                                "__combatant_player_rig_execute_native", reusableInvocationArguments);
                     } finally {
                         reusableInvocationArguments[0] = null;
                     }
@@ -127,9 +120,7 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
                             deltaSeconds, style, strength, swingIndex, attackProgress,
                             attackTimeSeconds, attackDurationSeconds, attackActive));
                 }
-                try (ProfilerPhase.Scope apply = ProfilerPhase.scope("player_animator:apply_output")) {
-                    applyOutput(raw, instance);
-                }
+                applyOutput(raw, instance);
             }
         } catch (Throwable t) {
             DebugLog.error("[PlayerAnimator] JavaScript execution failed: %s", t, t.getMessage());

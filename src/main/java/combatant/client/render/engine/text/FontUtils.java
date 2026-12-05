@@ -7,7 +7,6 @@
 
 package combatant.client.render.engine.text;
 
-import combatant.client.util.resources.asset.AssetAutoLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -16,13 +15,16 @@ import java.awt.Font;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import java.util.stream.Stream;
 
 public enum FontUtils {
@@ -47,74 +49,21 @@ public enum FontUtils {
         }
     }
 
-    public static Identifier msdfResource(FontInfo info, String extension) {
-        if (info == null || extension == null || extension.isBlank()) return null;
-        AssetAutoLoader.FontDefinition definition = builtinDefinition(info);
-        if (definition == null) return null;
-        Identifier resource = definition.resource();
-        String path = resource.getPath();
+    public static Identifier msdfResource(FontFace face, String extension) {
+        if (!(face.source() instanceof FontFace.Resource resource)) return null;
+        Identifier id = resource.id();
+        String path = id.getPath();
+        if (face.isAtlasOnly() && path.startsWith(MSDF_ROOT + "/")) {
+            int dot = path.lastIndexOf('.');
+            if (dot < 0) return null;
+            return Identifier.fromNamespaceAndPath(id.getNamespace(), path.substring(0, dot) + "." + extension);
+        }
+        String prefix = FONT_ROOT + "/";
+        if (!path.startsWith(prefix)) return null;
         int slash = path.lastIndexOf('/');
-        String file = slash >= 0 ? path.substring(slash + 1) : path;
-        int dot = file.lastIndexOf('.');
-        String base = dot > 0 ? file.substring(0, dot) : file;
-        return Identifier.fromNamespaceAndPath(resource.getNamespace(), MSDF_ROOT + "/" + base + "." + extension);
-    }
-
-    public static String getBuiltinFileName(FontInfo info) {
-        if (info == null) return null;
-        AssetAutoLoader.FontDefinition definition = builtinDefinition(info);
-        if (definition == null || definition.resource() == null) return null;
-        String path = definition.resource().getPath();
-        int slash = path.lastIndexOf('/');
-        return slash >= 0 ? path.substring(slash + 1) : path;
-    }
-
-    public static List<String> getBuiltinFamilies() {
-        Set<String> families = new LinkedHashSet<>();
-        for (AssetAutoLoader.FontDefinition definition : AssetAutoLoader.fontAssets()) {
-            if (definition.info() != null && definition.info().family() != null) {
-                families.add(definition.info().family());
-            }
-        }
-        return List.copyOf(families);
-    }
-
-    public static String primaryBuiltinFamily() {
-        List<AssetAutoLoader.FontDefinition> definitions = AssetAutoLoader.fontAssets();
-        for (AssetAutoLoader.FontDefinition definition : definitions) {
-            if (definition.primary()) return definition.info().family();
-        }
-        return definitions.isEmpty() ? null : definitions.getFirst().info().family();
-    }
-
-    public static void loadBuiltin(List<FontFamily> families, String familyName) {
-        if (familyName == null || familyName.isBlank()) return;
-        FontFamily family = null;
-        for (AssetAutoLoader.FontDefinition definition : AssetAutoLoader.fontAssets()) {
-            FontInfo info = definition.info();
-            if (info == null || !familyName.equalsIgnoreCase(info.family())) continue;
-            if (family == null) family = getOrCreate(families, info.family());
-            if (family.hasType(info.type())) continue;
-            family.addFont(new BuiltinFontFace(info, definition.resource(), definition.atlasOnly()));
-        }
-    }
-
-    public static FontInfo getBuiltinFontInfo(String familyName) {
-        if (familyName == null || familyName.isBlank()) return new FontInfo(familyName, FontInfo.Type.Regular);
-        for (AssetAutoLoader.FontDefinition definition : AssetAutoLoader.fontAssets()) {
-            if (familyName.equalsIgnoreCase(definition.info().family())) return definition.info();
-        }
-        return new FontInfo(familyName, FontInfo.Type.Regular);
-    }
-
-    public static boolean isIconFamily(String family) {
-        if (family == null) return false;
-        return family.equalsIgnoreCase("Icons")
-                || family.equalsIgnoreCase("IconsNur")
-                || family.equalsIgnoreCase("WeatherIcons")
-                || family.equalsIgnoreCase("MediaPlayer")
-                || family.equalsIgnoreCase("VanillaSymbols")
-                || family.equalsIgnoreCase("Icons2");
+        int dot = path.lastIndexOf('.');
+        if (dot <= slash) return null;
+        return Identifier.fromNamespaceAndPath(id.getNamespace(), MSDF_ROOT + "/" + path.substring(prefix.length(), dot) + "." + extension);
     }
 
     public static InputStream streamFile(File file) {
@@ -145,22 +94,34 @@ public enum FontUtils {
         return out;
     }
 
-    public static void loadSystem(List<FontFamily> families, File root) {
-        if (root == null || !root.exists() || !root.isDirectory()) return;
+    public static List<FontFace> loadSystem(File root, Map<FontFace.Source, FontFace> previous) {
+        List<FontFace> faces = new ArrayList<>();
+        if (root == null || !root.isDirectory()) return faces;
 
         try (Stream<Path> stream = Files.walk(root.toPath())) {
-            stream.filter(p -> {
-                String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
+            stream.filter(Files::isRegularFile).filter(path -> {
+                String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
                 return name.endsWith(".ttf") || name.endsWith(".otf");
-            }).forEach(path -> {
-                FontInfo info = readFontInfo(path.toFile());
-                if (info == null) return;
-                FontFamily family = getOrCreate(families, info.family());
-                if (family.hasType(info.type())) return;
-                family.addFont(new SystemFontFace(info, path));
+            }).sorted().forEach(path -> {
+                try {
+                    Path realPath = path.toRealPath();
+                    BasicFileAttributes attributes = Files.readAttributes(realPath, BasicFileAttributes.class);
+                    if (attributes.size() <= 0 || attributes.size() > 64L * 1024 * 1024) return;
+                    FontFace.SystemFile source = new FontFace.SystemFile(realPath,
+                            attributes.size(), attributes.lastModifiedTime().toMillis());
+                    FontFace cached = previous.get(source);
+                    if (cached != null) {
+                        faces.add(cached);
+                        return;
+                    }
+                    FontInfo info = readFontInfo(realPath.toFile(), false);
+                    if (info != null) faces.add(new FileFontFace(info, source));
+                } catch (IOException | RuntimeException ignored) {
+                }
             });
-        } catch (Exception ignored) {
+        } catch (IOException | RuntimeException ignored) {
         }
+        return faces;
     }
 
     public static byte[] readBytes(InputStream in) {
@@ -171,40 +132,92 @@ public enum FontUtils {
         }
     }
 
-    private static AssetAutoLoader.FontDefinition builtinDefinition(FontInfo info) {
-        AssetAutoLoader.FontDefinition familyFallback = null;
-        for (AssetAutoLoader.FontDefinition definition : AssetAutoLoader.fontAssets()) {
-            FontInfo candidate = definition.info();
-            if (candidate == null || !candidate.family().equals(info.family())) continue;
-            if (familyFallback == null) familyFallback = definition;
-            if (candidate.equals(info)) return definition;
-        }
-        return familyFallback;
-    }
-
-    private static FontFamily getOrCreate(List<FontFamily> families, String name) {
-        for (FontFamily f : families) {
-            if (f.getName().equalsIgnoreCase(name)) return f;
-        }
-        FontFamily family = new FontFamily(name);
-        families.add(family);
-        return family;
-    }
-
-    private static FontInfo readFontInfo(File file) {
-        try (InputStream in = new FileInputStream(file)) {
+    static FontInfo readFontInfo(File file, boolean staticOnly) {
+        // AWT validates the font and supplies a fallback name; OS/2 supplies actual weight/width/style.
+        try (InputStream in = new FileInputStream(file); RandomAccessFile sfnt = new RandomAccessFile(file, "r")) {
+            int signature = sfnt.readInt();
+            if (signature != 0x00010000 && signature != 0x4f54544f && signature != 0x74727565) return null;
+            int count = sfnt.readUnsignedShort();
+            if (count > 4096 || 12L + count * 16L > sfnt.length()) return null;
+            sfnt.seek(12);
+            long namesOffset = -1;
+            long namesLength = 0;
+            long os2Offset = -1;
+            long os2Length = 0;
+            java.util.Set<Integer> tags = new java.util.HashSet<>();
+            for (int i = 0; i < count; i++) {
+                int tag = sfnt.readInt();
+                if (!tags.add(tag)) return null;
+                sfnt.readInt();
+                long offset = Integer.toUnsignedLong(sfnt.readInt());
+                long length = Integer.toUnsignedLong(sfnt.readInt());
+                if (offset > sfnt.length() || length > sfnt.length() - offset) return null;
+                if (staticOnly && tag == 0x66766172) return null; // Variable axes are not supported by the raster contract.
+                if (tag == 0x4f532f32) { os2Offset = offset; os2Length = length; }
+                if (tag == 0x6e616d65) { namesOffset = offset; namesLength = length; }
+            }
+            if (staticOnly && (!tags.containsAll(java.util.Set.of(0x68656164, 0x68686561, 0x686d7478, 0x6d617870, 0x636d6170))
+                    || !(tags.contains(0x676c7966) && tags.contains(0x6c6f6361) || tags.contains(0x43464620)))) return null;
             Font font = Font.createFont(Font.TRUETYPE_FONT, in);
-            boolean bold = font.isBold();
-            boolean italic = font.isItalic();
-            FontInfo.Type type = bold && italic ? FontInfo.Type.BoldItalic
-                    : bold ? FontInfo.Type.Bold
-                    : italic ? FontInfo.Type.Italic
-                    : FontInfo.Type.Regular;
-            String family = font.getFamily();
-            if (family == null || family.isBlank()) return null;
-            return new FontInfo(family, type);
-        } catch (Throwable ignored) {
+            String family = font.getFamily(Locale.ROOT);
+            int weight = font.isBold() ? 700 : 400;
+            int width = 5;
+            FontInfo.Style style = font.isItalic() ? FontInfo.Style.ITALIC : FontInfo.Style.NORMAL;
+            if (os2Offset >= 0 && os2Length >= 8) {
+                sfnt.seek(os2Offset + 4);
+                int actualWeight = sfnt.readUnsignedShort();
+                int actualWidth = sfnt.readUnsignedShort();
+                if (actualWeight >= 1 && actualWeight <= 1000) weight = actualWeight;
+                if (actualWidth >= 1 && actualWidth <= 9) width = actualWidth;
+                if (os2Length >= 64) {
+                    sfnt.seek(os2Offset + 62);
+                    int flags = sfnt.readUnsignedShort();
+                    style = (flags & (1 << 9)) != 0 ? FontInfo.Style.OBLIQUE
+                            : (flags & 1) != 0 ? FontInfo.Style.ITALIC : FontInfo.Style.NORMAL;
+                }
+            }
+            if (namesOffset >= 0) {
+                String typographicFamily = readTypographicFamily(sfnt, namesOffset, namesLength);
+                if (typographicFamily != null) family = typographicFamily;
+            }
+            if (family == null || family.isBlank() || family.length() > 200
+                    || family.codePoints().anyMatch(Character::isISOControl)) return null;
+            return new FontInfo(family, weight, style, width);
+        } catch (Exception ignored) {
             return null;
         }
+    }
+
+    private static String readTypographicFamily(RandomAccessFile font, long offset, long length) throws IOException {
+        if (length < 6) return null;
+        font.seek(offset + 2);
+        int count = font.readUnsignedShort();
+        int strings = font.readUnsignedShort();
+        if (6L + count * 12L > length || strings > length || count > 4096) return null;
+        int bestRank = Integer.MAX_VALUE;
+        String best = null;
+        for (int i = 0; i < count; i++) {
+            font.seek(offset + 6L + i * 12L);
+            int platform = font.readUnsignedShort();
+            int encoding = font.readUnsignedShort();
+            int language = font.readUnsignedShort();
+            int name = font.readUnsignedShort();
+            int size = font.readUnsignedShort();
+            int start = font.readUnsignedShort();
+            if ((name != 16 && name != 1) || size == 0 || size > 4096 || (size & 1) != 0) continue;
+            if (platform != 0 && !(platform == 3 && (encoding == 1 || encoding == 10))) continue;
+            long relative = (long) strings + start;
+            if (relative > length || size > length - relative) continue;
+            int rank = (name == 16 ? 0 : 10) + (platform == 3 && language == 0x0409 ? 0 : platform == 0 ? 1 : 2);
+            if (rank >= bestRank) continue;
+            byte[] data = new byte[size];
+            font.seek(offset + relative);
+            font.readFully(data);
+            String candidate = new String(data, StandardCharsets.UTF_16BE).trim();
+            if (candidate.isBlank() || candidate.codePoints().anyMatch(Character::isISOControl)) continue;
+            bestRank = rank;
+            best = candidate;
+        }
+        return best;
     }
 }

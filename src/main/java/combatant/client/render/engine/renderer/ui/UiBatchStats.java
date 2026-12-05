@@ -8,15 +8,12 @@
 package combatant.client.render.engine.renderer.ui;
 
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
-import combatant.client.render.engine.profiler.DevProfilerBridge;
-import java.util.EnumMap;
-import java.util.Map;
+import combatant.client.config.MainConfig;
+import combatant.client.util.logging.DebugMode;
 
 /** Runtime diagnostics for the ordered UI batcher. */
 public class UiBatchStats {
-    private static final boolean METRICS_ENABLED = DevProfilerBridge.available("RenderProfiler2D");
-    private final EnumMap<UiFlushReason, Integer> frameFlushReasons =
-            METRICS_ENABLED ? new EnumMap<>(UiFlushReason.class) : null;
+    private boolean enabled;
     private volatile boolean active;
     private volatile int lastOrder;
     private volatile int lastDraws;
@@ -31,7 +28,7 @@ public class UiBatchStats {
     private volatile UiFlushReason lastFlushReason = UiFlushReason.UNKNOWN;
 
     public void update(boolean active, int order, int draws, int vertices, int indices, int poolTotal) {
-        if (!METRICS_ENABLED) return;
+        if (!enabled) return;
         this.active = active;
         this.lastOrder = order;
         this.lastDraws = draws;
@@ -42,39 +39,37 @@ public class UiBatchStats {
     }
 
     public void noteEmpty(boolean active, int poolTotal) {
-        if (!METRICS_ENABLED) return;
+        if (!enabled) return;
         this.active = active;
         this.poolTotal = poolTotal;
     }
 
     public void noteFailure(String reason) {
-        if (!METRICS_ENABLED) return;
+        if (!enabled) return;
         this.lastError = reason != null ? reason : "";
     }
 
-    public synchronized void noteFlushReason(UiFlushReason reason) {
-        if (!METRICS_ENABLED) return;
-        UiFlushReason safeReason = reason != null ? reason : UiFlushReason.UNKNOWN;
-        this.lastFlushReason = safeReason;
-        frameFlushReasons.merge(safeReason, 1, Integer::sum);
+    public void noteFlushReason(UiFlushReason reason) {
+        if (!enabled) return;
+        lastFlushReason = reason != null ? reason : UiFlushReason.UNKNOWN;
     }
 
     public void addFrame(int order, int draws, int vertices, int indices) {
-        if (!METRICS_ENABLED) return;
+        if (!enabled) return;
         frameBatches += order;
         frameDraws += draws;
         frameVertices += vertices;
         frameIndices += indices;
     }
 
-    public synchronized void onFrameStart() {
-        if (!METRICS_ENABLED) return;
+    public void onFrameStart() {
+        DebugMode mode = MainConfig.get().getDebugMode();
+        enabled = mode == DebugMode.ALL || mode == DebugMode.RENDER_THREAD;
         frameBatches = 0;
         frameDraws = 0;
         frameVertices = 0;
         frameIndices = 0;
         lastFlushReason = UiFlushReason.UNKNOWN;
-        frameFlushReasons.clear();
     }
 
     public boolean isActive() {
@@ -129,8 +124,4 @@ public class UiBatchStats {
         return lastFlushReason;
     }
 
-    public synchronized Map<UiFlushReason, Integer> getFrameFlushReasons() {
-        if (!METRICS_ENABLED || frameFlushReasons == null || frameFlushReasons.isEmpty()) return Map.of();
-        return new EnumMap<>(frameFlushReasons);
-    }
 }

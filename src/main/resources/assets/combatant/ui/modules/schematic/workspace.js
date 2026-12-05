@@ -34,7 +34,7 @@ const tx=(key,s,x,y,w,h,c,size=15,strong=false,align='left')=>S.text(key,s??'',x
 const txClip=(key,s,x,y,w,h,c,size=15,strong=false,align='left')=>ui.text({
   key,text:String(s??''),color:c,interactive:false,
   class:ui.abs(x,y,Math.max(1,w),Math.max(1,h),
-    `font-${strong?'SourceSans3Semibold':'SourceSans3'} font-size-${size} text-align-${align} clip`)
+    `font-${strong?'SourceSans3-semibold':'SourceSans3'} font-size-${size} text-align-${align} clip`)
 });
 const bg=(key,x,y,w,h,c,stroke,rad=0)=>S.rect(key,x,y,w,h,rad,c,stroke,stroke?1:0);
 // A short, legible file-type mark. No text fading; the surrounding list/card owns clipping.
@@ -45,7 +45,7 @@ function formatMark(key,format,x,y,p){
   return {width:w,node:ui.stack({key,interactive:false,class:ui.abs(x,y,w,27),children:[
     bg(`${key}:surface`,0,0,w,27,S.withOpacity(tone,.12),S.withOpacity(tone,.42),4),
     ui.text({key:`${key}:label`,text:label,color:tone,interactive:false,verticalAlign:'center',
-      class:ui.abs(5,1,w-10,24,'font-MontserratMedium-Regular font-size-13 text-align-center')})
+      class:ui.abs(5,1,w-10,24,'font-Montserrat-medium font-size-13 text-align-center')})
   ]})};
 }
 const rule=(key,x,y,w,p)=>bg(key,x,y,Math.max(1,w),1,p.border);
@@ -89,7 +89,7 @@ function header(d,p,w,h,rail) {
       class:ui.abs(rail+14,(h-21)/2,21,21)}),
     ui.text({key:'app:header:name',text:name,color:p.text,interactive:false,verticalAlign:'center',
       runtimeMarquee:true,stateSource:'parent',marqueeSpeed:25,
-      class:ui.abs(left+26,0,titleW-10,h,'font-SourceSans3Semibold font-size-19 clip overflow-hidden')})];
+      class:ui.abs(left+26,0,titleW-10,h,'font-SourceSans3-semibold font-size-19 clip overflow-hidden')})];
   if(!browsing && !configuring && d.loaded){
     const hintStart=left+titleW+20;
     const room=w-hintStart-(d.standalone?70:16);
@@ -205,7 +205,7 @@ function litematicaSettings(d,p,x,y,w,h){
             alphaTerms:{hover:.075,press:.13}}}),
         ui.text({key:`lite:row:${o.id}:title`,text:String(o.label),color:p.text,
           interactive:false,runtimeMarquee:true,stateSource:'parent',marqueeSpeed:30,
-          class:ui.abs(17,4,textW,31,'font-SourceSans3Semibold font-size-19 clip')}),
+          class:ui.abs(17,4,textW,31,'font-SourceSans3-semibold font-size-19 clip')}),
         ...(o.description?[ui.text({key:`lite:row:${o.id}:description`,text:String(o.description),
           color:p.muted,interactive:false,runtimeMarquee:true,stateSource:'parent',marqueeSpeed:25,
           class:ui.abs(17,38,textW,24,'font-SourceSans3 font-size-16 clip')})]:[])
@@ -359,7 +359,7 @@ function fileList(d,p,width) {
       {...format.node,style:ui.absolute(9,12,format.width,27)},
       ui.text({key:`files:row:${i}:title`,text:f.title||f.file,color:p.text,interactive:false,
         stateSource:'parent',runtimeMarquee:true,marqueeSpeed:38,marqueeHoldMs:600,marqueeFadeWidth:9,
-        verticalAlign:'center',class:ui.abs(titleX,3,textW,rowH-7,'font-SourceSans3Semibold font-size-18 clip')}),
+        verticalAlign:'center',class:ui.abs(titleX,3,textW,rowH-7,'font-SourceSans3-semibold font-size-18 clip')}),
       ...(metaW?[ui.text({key:`files:row:${i}:meta`,text:f.size||f.meta,color:p.muted,
         interactive:false,stateSource:'parent',runtimeMarquee:true,verticalAlign:'center',
         class:ui.abs(width-metaW-12,3,metaW,rowH-7,'font-SourceSans3 font-size-15 text-align-right clip')})]:[]),

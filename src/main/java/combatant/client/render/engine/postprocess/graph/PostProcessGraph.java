@@ -13,8 +13,6 @@ import org.jetbrains.annotations.Nullable;
 import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessPass;
-import combatant.client.render.engine.profiler.RenderCostProfiler;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
 import combatant.client.render.engine.rhi.CombatantRhi;
 
 import java.util.ArrayList;
@@ -31,16 +29,27 @@ public final class PostProcessGraph implements AutoCloseable {
     private final CopyOnWriteArrayList<PostProcessPass> passes = new CopyOnWriteArrayList<>();
     private final PostProcessGraphResources resources = new PostProcessGraphResources();
 
-    public synchronized void add(PostProcessPass pass) {
-        if (pass == null) return;
+    public synchronized boolean add(PostProcessPass pass) {
+        if (pass == null) return false;
         for (PostProcessPass existing : passes) {
-            if (existing == pass) return;
+            if (existing == pass) return false;
         }
         int index = 0;
         while (index < passes.size() && PASS_COMPARATOR.compare(passes.get(index), pass) <= 0) {
             index++;
         }
         passes.add(index, pass);
+        return true;
+    }
+
+    public synchronized boolean remove(PostProcessPass pass) {
+        for (int i = 0; i < passes.size(); i++) {
+            if (passes.get(i) == pass) {
+                passes.remove(i);
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean execute(PostProcessPass.Phase phase,
@@ -71,10 +80,7 @@ public final class PostProcessGraph implements AutoCloseable {
         }
 
         boolean preHand = phase == PostProcessPass.Phase.PRE_HAND;
-        String gpuGraphLabel = preHand ? "3d:post_graph:pre_hand" : "3d:post_graph:post_hand";
-        String cpuGraphLabel = preHand ? "graph:PRE_HAND" : "graph:POST_HAND";
-        try (RenderCostProfiler.Scope ignoredGraph = RenderCostProfiler.postPass(cpuGraphLabel);
-             TracyGpuProfiler.Scope ignoredGpuGraph = TracyGpuProfiler.beginZone(gpuGraphLabel)) {
+        {
             RenderTarget target = targetOverride != null ? targetOverride
                     : net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
             var colorFormat = target.getColorTexture().getFormat();
@@ -104,17 +110,14 @@ public final class PostProcessGraph implements AutoCloseable {
             for (PostProcessPass pass : activePasses) {
                 String passId = pass.getClass().getName();
                 boolean applied;
-                try (RenderCostProfiler.Scope ignoredPass = RenderCostProfiler.postPass(passId);
-                     TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone(passId)) {
-                    applied = pass.render(new PostProcessExecutionContext(
-                            resources.context(),
-                            rhi,
-                            resources.currentSource(),
-                            resources.currentDestination(),
-                            pass.supportsStorageFormat(colorFormat) ? resources.currentSourceStorage() : null,
-                            pass.supportsStorageFormat(colorFormat) ? resources.currentDestinationStorage() : null
-                    ));
-                }
+                applied = pass.render(new PostProcessExecutionContext(
+                        resources.context(),
+                        rhi,
+                        resources.currentSource(),
+                        resources.currentDestination(),
+                        pass.supportsStorageFormat(colorFormat) ? resources.currentSourceStorage() : null,
+                        pass.supportsStorageFormat(colorFormat) ? resources.currentDestinationStorage() : null
+                ));
                 if (applied) {
                     anyApplied = true;
                     resources.advancePingPong();

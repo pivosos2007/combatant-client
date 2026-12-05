@@ -11,7 +11,6 @@ import combatant.client.render.effects.collapse.ModelCollapseCapture.Face;
 import combatant.client.render.effects.collapse.ModelCollapseCapture.Snapshot;
 import combatant.client.render.effects.collapse.ModelCollapseCapture.Target;
 import combatant.client.render.effects.collapse.ModelCollapseCapture.Vertex;
-import combatant.client.render.engine.profiler.TracyProfiler;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.world.WorldSurfaceLighting;
@@ -152,7 +151,7 @@ public final class ModelCollapse {
     }
 
     public synchronized void tick(ClientLevel level, Vec3 player) {
-        try (TracyProfiler.Scope ignored = TracyProfiler.beginZone("kill-effect:collapse-tick")) {
+        {
             long now = System.nanoTime();
             snapshots.values().removeIf(s -> now-s.capturedNanos() > TTL_NANOS);
             dissolveRequests.values().removeIf(r -> now-r.time() > DEAD_WAIT_NANOS);
@@ -276,7 +275,7 @@ public final class ModelCollapse {
         if(frames.isEmpty())return;
         WorldSurfaceLighting lighting = WorldSurfaceLighting.capture(Minecraft.getInstance());
         if (lighting == null) return;
-        try(TracyProfiler.Scope ignored=TracyProfiler.beginZone("kill-effect:collapse-render")) {
+        {
             float delta=Math.max(0,Math.min(1,tickDelta));
             Map<Identifier,MeshBuilder> meshes=new HashMap<>();
             Map<Identifier,int[]> textureSizes=new HashMap<>();

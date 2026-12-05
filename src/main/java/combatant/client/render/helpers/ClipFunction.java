@@ -8,7 +8,6 @@
 package combatant.client.render.helpers;
 
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.profiler.UiPipelineTelemetry;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
 import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
@@ -136,7 +135,6 @@ public enum ClipFunction {
         if (layer == null) return false;
         UiClipSnapshot snapshot = layer.snapshot();
         if (snapshot.usesAnalyticPipeline()) {
-            UiPipelineTelemetry.recordAnalyticClipPush();
             return true;
         }
 
@@ -146,7 +144,6 @@ public enum ClipFunction {
             warnShapeUnsupported(shape, clip, "backend unsupported");
             return false;
         }
-        UiPipelineTelemetry.recordStencilClipPush(STACK.depth());
         int parent = layer.parentReference();
         int reference = layer.reference();
         boolean clear = parent == 0;
@@ -230,7 +227,6 @@ public enum ClipFunction {
                 renderStencilDebugProbe(layer.shape(), layer.reference(), true);
                 UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
                 renderClip.beginRestore(layer.reference(), layer.parentReference());
-                UiPipelineTelemetry.recordStencilRestorePass();
                 renderMaskShape(layer.shape());
                 if (previousReference > 0) {
                     beginStencilTest(renderClip, previousReference);
@@ -252,7 +248,6 @@ public enum ClipFunction {
         renderStencilDebugProbe(layer.shape(), layer.reference(), true);
         UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
         clip.beginRestore(layer.reference(), layer.parentReference());
-        UiPipelineTelemetry.recordStencilRestorePass();
         renderMaskShape(layer.shape());
         applyPreviousShapeTest();
     }
@@ -354,7 +349,6 @@ public enum ClipFunction {
     }
 
     private static void renderMaskShape(UiShape shape) {
-        UiPipelineTelemetry.recordStencilMaskPass(1);
         boolean auto = !CombatantRenderSystem.ui().batcher().isActive();
         if (auto) CombatantRenderSystem.ui().drawContext().beginLayer();
         emitMaskShape(CombatantRenderSystem.ui().drawContext(), shape);
@@ -378,7 +372,6 @@ public enum ClipFunction {
 
     private static void beginStencilTest(ShapeClipBackend clip, int reference) {
         clip.beginTest(reference);
-        UiPipelineTelemetry.recordStencilTestTransition();
     }
 
     private static void emitMaskShape(UiDrawContext renderer, UiShape shape) {

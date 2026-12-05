@@ -20,24 +20,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanRenderStateBridge;
 
-import java.util.function.Supplier;
-
 @Mixin(VulkanRenderPass.class)
 public abstract class VulkanRenderPassMixin {
     @Invoker("commandBuffer")
     protected abstract VkCommandBuffer combatant$commandBuffer();
-
-    @Inject(method = "pushDebugGroup", at = @At("HEAD"), cancellable = true)
-    private void combatant$disableRenderPassDebugGroup(Supplier<String> label, CallbackInfo ci) {
-        if (!VulkanRenderStateBridge.forceDisableDebugLabels()) return;
-        ci.cancel();
-    }
-
-    @Inject(method = "popDebugGroup", at = @At("HEAD"), cancellable = true)
-    private void combatant$disableRenderPassDebugGroupPop(CallbackInfo ci) {
-        if (!VulkanRenderStateBridge.forceDisableDebugLabels()) return;
-        ci.cancel();
-    }
 
     @ModifyVariable(method = "setPipeline", at = @At("HEAD"), argsOnly = true)
     private BackendRenderPipeline combatant$selectVariant(BackendRenderPipeline pipeline) {

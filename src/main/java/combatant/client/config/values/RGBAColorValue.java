@@ -137,6 +137,8 @@ public class RGBAColorValue extends ConfigValue<String> implements ColorValue {
         return t;
     }
 
+    @Override protected String normalizeValue(String candidate) { return normalize(candidate); }
+
     @Override
     public Object toJson() {
         return value;
@@ -144,7 +146,7 @@ public class RGBAColorValue extends ConfigValue<String> implements ColorValue {
 
     @Override
     public void fromJson(Object json) {
-        if (json instanceof String s) value = normalize(s);
+        if (json instanceof String s) set(s);
     }
 
     /**

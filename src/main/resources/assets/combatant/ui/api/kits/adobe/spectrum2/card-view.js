@@ -53,12 +53,12 @@ export class SpectrumCardView {
           ui.text({key:`${key}:card:${id}:format`,text:format,
             color:disabled?p.disabled:formatTint,interactive:false,verticalAlign:'center',
             class:ui.abs(cw-formatW-9,15,formatW-10,22,
-              'font-MontserratMedium-Regular font-size-13 text-align-center')})
+              'font-Montserrat-medium font-size-13 text-align-center')})
         ]:[]),
         ...(props.marqueeOnHover?[ui.text({key:`${key}:card:${id}:name`,
           text:ui.str(item.label,id),color:fg,interactive:false,stateSource:'parent',
           runtimeMarquee:true,marqueeSpeed:38,marqueeHoldMs:650,marqueeFadeWidth:10,
-          class:ui.abs(13,visualH,cw-26,28,'font-SourceSans3Semibold font-size-18 clip')})]:[
+          class:ui.abs(13,visualH,cw-26,28,'font-SourceSans3-semibold font-size-18 clip')})]:[
           SpectrumFoundation.text(`${key}:card:${id}:name`,ui.str(item.label,id),13,visualH,
             cw-26,28,{size:16,strong:true,color:fg})]),
         ui.text({key:`${key}:card:${id}:detail`,text:ui.str(item.description,''),

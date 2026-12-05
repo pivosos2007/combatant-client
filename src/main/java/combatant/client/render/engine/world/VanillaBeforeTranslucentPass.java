@@ -11,9 +11,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import combatant.client.addon.AddonRenderPipelineManager;
 import combatant.client.api.v0.render.CombatantRenderStage;
-import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.Modules;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.module.modules.visuals.SeeInvisibles;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
@@ -172,18 +170,15 @@ public final class VanillaBeforeTranslucentPass {
                 endDepthRenderer.begin();
                 jumpRenderer.begin();
                 float tickDelta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-                // Do not pull other modules' END_MAIN work forward just because a jump
-                // sprite or blast requested an early pass. Preserve the legacy stage contract.
+                // A jump sprite or blast alone must not trigger early submission of the other geometry.
                 if (translucentPlayer) {
-                    ModuleManager.renderWorldEngine(WorldPhase.BEFORE_TRANSLUCENT,
-                            beforeColorRenderer, beforeDepthRenderer, tickDelta);
+                    WorldRenderContributions.renderTerrain(beforeColorRenderer, beforeDepthRenderer, tickDelta);
                     AddonRenderPipelineManager.render3D(CombatantRenderStage.WORLD_BEFORE_TRANSLUCENT,
-                            WorldPhase.BEFORE_TRANSLUCENT, beforeColorRenderer, beforeDepthRenderer, matrices, tickDelta);
+                            beforeColorRenderer, beforeDepthRenderer, matrices, tickDelta);
                     try (RenderPhaseScope endScope = CombatantRenderSystem.phase(RenderPhase.WORLD_AFTER_TRANSLUCENT)) {
-                        ModuleManager.renderWorldEngine(WorldPhase.END_MAIN,
-                                endColorRenderer, endDepthRenderer, tickDelta);
+                        WorldRenderContributions.render(endColorRenderer, endDepthRenderer, tickDelta);
                         AddonRenderPipelineManager.render3D(CombatantRenderStage.WORLD_END_MAIN,
-                                WorldPhase.END_MAIN, endColorRenderer, endDepthRenderer, matrices, tickDelta);
+                                endColorRenderer, endDepthRenderer, matrices, tickDelta);
                     }
                 }
                 // PRE_DEPTH must stay above water. Selecting by depth policy here

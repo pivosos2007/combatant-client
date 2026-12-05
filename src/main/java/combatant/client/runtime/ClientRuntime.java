@@ -58,6 +58,7 @@ public enum ClientRuntime {
         if (!STATE.compareAndSet(ClientRuntimeState.ACTIVE, ClientRuntimeState.SOFT_PANIC)) {
             return false;
         }
+        stopIndexedServices();
         lastCleanupReport = runParticipants(ClientRuntimeState.SOFT_PANIC, safeReason(reason));
         DebugLog.warn("Soft panic entered: %s", lastCleanupReport.summaryLine());
         return true;
@@ -66,6 +67,12 @@ public enum ClientRuntime {
     public static boolean exitSoftPanic(String reason) {
         if (!STATE.compareAndSet(ClientRuntimeState.SOFT_PANIC, ClientRuntimeState.ACTIVE)) {
             return false;
+        }
+        try {
+            combatant.client.runtime.discovery.ClientServices.start();
+        } catch (RuntimeException ex) {
+            STATE.set(ClientRuntimeState.SOFT_PANIC);
+            throw ex;
         }
         runResumeParticipants(safeReason(reason));
         DebugLog.info("Soft panic exited (%s)", safeReason(reason));
@@ -107,6 +114,7 @@ public enum ClientRuntime {
         restartRequired = true;
         String safeReason = safeReason(reason);
         jarReplacementCoordinator.prepareReplacement(safeReason);
+        stopIndexedServices();
         lastCleanupReport = runParticipants(ClientRuntimeState.JAR_REPLACEMENT_PANIC, safeReason);
         DebugLog.warn("JAR replacement panic entered: %s", lastCleanupReport.summaryLine());
         DebugLog.warn("Client is fully disabled for safe JAR replacement. Restart Minecraft to use the new JAR.");
@@ -125,6 +133,7 @@ public enum ClientRuntime {
                 return;
             }
             if (STATE.compareAndSet(current, ClientRuntimeState.SHUTDOWN_PENDING)) {
+                stopIndexedServices();
                 DebugLog.info("Runtime state %s -> SHUTDOWN_PENDING (%s)", current, safeReason(reason));
                 return;
             }
@@ -203,6 +212,11 @@ public enum ClientRuntime {
 
     public static void setAddonCounter(IntSupplier counter) {
         addonCounter = counter != null ? counter : () -> 0;
+    }
+
+    private static void stopIndexedServices() {
+        try { combatant.client.runtime.discovery.ClientServices.stop(); }
+        catch (RuntimeException ex) { DebugLog.error("Indexed service cleanup failed", ex); }
     }
 
     private static RuntimeCleanupReport runParticipants(ClientRuntimeState targetState, String reason) {

@@ -20,7 +20,8 @@ final class NameTagHealthLayoutTest {
             assertEquals(3 * s, layout.nameGap(), 1e-8);
             assertEquals(8 * s, layout.numberX(), 1e-8);
             assertEquals(20 * s, layout.width(), 1e-8);
-            assertEquals(s, layout.heartY() - layout.numberY(), 1e-8);
+            assertEquals(0.5 * s, layout.numberY(), 1e-8);
+            assertEquals(layout.numberY(), layout.heartY(), 1e-8);
             assertEquals(0xFFFF5A6E, NameTagHealthLayout.HEART_COLOR);
         }
     }

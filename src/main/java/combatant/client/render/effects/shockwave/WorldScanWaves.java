@@ -11,8 +11,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
@@ -22,7 +22,6 @@ import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 import org.joml.Vector4f;
 
 import java.util.ArrayList;
@@ -32,6 +31,8 @@ import java.util.Map;
 
 @PostProcessRegister
 public final class WorldScanWaves implements PostProcessPass {
+    private final Matrix4f projection = new Matrix4f();
+    private final Matrix4f inverse = new Matrix4f();
     private static final int MAX_WAVES = 16;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("ScanWaves");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
@@ -71,16 +72,17 @@ public final class WorldScanWaves implements PostProcessPass {
         }
         submissions.clear();
         if (execution == null || execution.context() == null || execution.source() == null
-                || execution.destination() == null || RenderState.cameraPos == null || RenderState.cameraRotation == null) return false;
+                || execution.destination() == null) return false;
         int width = execution.context().width(), height = execution.context().height();
         GpuTextureView depth = execution.context().mainDepth();
         if (!WorldJumpShockwaves.depthSampleable(depth,width,height)) depth = execution.context().preTranslucentDepth();
         boolean hasDepth = WorldJumpShockwaves.depthSampleable(depth,width,height);
         boolean reverseZ = execution.rhi().capabilities().zeroToOneDepth();
-        Matrix4f projection = new Matrix4f(RenderState.worldProjection)
-                .mul(new Matrix4f().rotation(new Quaternionf(RenderState.cameraRotation).conjugate()));
-        Vec3 camera = RenderState.cameraPos;
-        WRITER.mat4("u_InvViewProj",0,new Matrix4f(projection).invert())
+        var matrices = execution.context().worldMatrices();
+        Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
+        if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, projection)) return false;
+        if (!matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverse)) return false;
+        WRITER.mat4("u_InvViewProj",0,inverse)
                 .vec4("u_Frame",batch.size(),hasDepth?1:0,reverseZ?1:2,reverseZ?0:-1)
                 .vec4("u_GridOrigin",grid(camera.x),grid(camera.y),grid(camera.z),0);
         Vector4f clip = new Vector4f();

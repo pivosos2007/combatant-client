@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.style;
 
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiBlendSpec;
 import combatant.client.render.engine.text.FontInfo;
 
@@ -58,8 +59,8 @@ public final class UiStyle {
     private final float blurBrightness;
     private final float blurAlpha;
     private final Integer textColor;
-    private final String fontFamily;
-    private final FontInfo.Type fontType;
+    private final FontInfo font;
+    private final TextRole fontRole;
     private final float fontSize;
     private final Float lineHeight;
     private final boolean textShadow;
@@ -120,8 +121,8 @@ public final class UiStyle {
         this.blurBrightness = builder.blurBrightness;
         this.blurAlpha = builder.blurAlpha;
         this.textColor = builder.textColor;
-        this.fontFamily = builder.fontFamily;
-        this.fontType = builder.fontType;
+        this.font = builder.font;
+        this.fontRole = builder.fontRole;
         this.fontSize = builder.fontSize;
         this.lineHeight = builder.lineHeight;
         this.textShadow = builder.textShadow;
@@ -340,12 +341,12 @@ public final class UiStyle {
         return textColor;
     }
 
-    public String fontFamily() {
-        return fontFamily;
+    public FontInfo font() {
+        return font;
     }
 
-    public FontInfo.Type fontType() {
-        return fontType;
+    public TextRole fontRole() {
+        return fontRole;
     }
 
     /** Authored font size in logical UI units, matching width/height/padding units. */
@@ -481,8 +482,8 @@ public final class UiStyle {
         private float blurBrightness = 1.0f;
         private float blurAlpha = 0.35f;
         private Integer textColor = 0xFFFFFFFF;
-        private String fontFamily;
-        private FontInfo.Type fontType = FontInfo.Type.Regular;
+        private FontInfo font = new FontInfo(null);
+        private TextRole fontRole;
         private float fontSize = UiUnits.FONT_REFERENCE_SIZE;
         private Float lineHeight;
         private boolean textShadow;
@@ -546,8 +547,8 @@ public final class UiStyle {
             this.blurBrightness = base.blurBrightness;
             this.blurAlpha = base.blurAlpha;
             this.textColor = base.textColor;
-            this.fontFamily = base.fontFamily;
-            this.fontType = base.fontType;
+            this.font = base.font;
+            this.fontRole = base.fontRole;
             this.fontSize = base.fontSize;
             this.lineHeight = base.lineHeight;
             this.textShadow = base.textShadow;
@@ -800,9 +801,13 @@ public final class UiStyle {
             return this;
         }
 
-        public Builder font(String family, FontInfo.Type type) {
-            this.fontFamily = family;
-            this.fontType = type != null ? type : FontInfo.Type.Regular;
+        public Builder fontRole(TextRole role) {
+            this.fontRole = role;
+            return this;
+        }
+
+        public Builder font(FontInfo font) {
+            this.font = font != null ? font : new FontInfo(null);
             return this;
         }
 

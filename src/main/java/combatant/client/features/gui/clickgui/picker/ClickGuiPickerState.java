@@ -939,17 +939,7 @@ public final class ClickGuiPickerState {
             interBoldGeneration = generation;
         }
         if (interBold != null) return interBold;
-        FontFamily family = Fonts.getFamily("Inter");
-        if (family == null) {
-            interBold = BuiltinFontCatalog.ONEST_REGULAR.renderer();
-            return interBold;
-        }
-        FontFace face = family.get(FontInfo.Type.Bold);
-        if (face == null) {
-            interBold = BuiltinFontCatalog.ONEST_REGULAR.renderer();
-            return interBold;
-        }
-        interBold = Fonts.renderer(face, BuiltinFontCatalog.ONEST_REGULAR.renderer());
+        interBold = BuiltinFontCatalog.INTER_BOLD.renderer(TextRole.HEADING, TextRenderer.get());
         return interBold;
     }
 

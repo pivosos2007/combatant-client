@@ -10,6 +10,7 @@ package combatant.client.features.module.modules.misc;
 import combatant.client.config.DisableSettingI18n;
 import combatant.client.config.SettingDef;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
+import combatant.client.events.EventHandler;
 import combatant.client.features.gui.hud.HudClimateSurface;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
@@ -30,9 +31,7 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.util.screen.ClientScreen;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
 import net.minecraft.client.Minecraft;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 @ModuleInfo(id = "clickgui", displayName = "ClickGUI", aliases = {"menu", "settings"}, category = ModuleCategory.MISC, subcategory = ModuleSubcategory.CLIENT,
@@ -64,9 +63,8 @@ public class ClickGui extends Module {
         return environmentalEffects.get();
     }
 
-    @Override
-    public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
-        super.collectRenderPrewarm(event);
+    @EventHandler
+    private void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
         if (environmentalEffectsEnabled()) HudClimateSurface.declarePrewarm(event);
     }
 
@@ -83,9 +81,7 @@ public class ClickGui extends Module {
         for (String id : SettingsImplementations.available().keySet()) {
             settingsImplementation.addOption(id);
         }
-        List<SettingDef> opticalSettings = new ArrayList<>();
-        glassSettings.addSettings(opticalSettings);
-        for (SettingDef definition : opticalSettings) setting(definition);
+        for (SettingDef definition : glassSettings.settings()) setting(definition);
         setting(SettingDef.bool(environmentalEffects).common("setting.common.environmental_effects"));
         setDefaultBind("RIGHT_SHIFT");
     }

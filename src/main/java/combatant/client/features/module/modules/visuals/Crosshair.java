@@ -7,6 +7,9 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.hud.HudRenderContributions;
+import combatant.client.render.engine.hud.HudPlacement;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -65,7 +68,8 @@ import net.minecraft.world.phys.HitResult;
         displayName = "Crosshair",
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.crosshair.description")
-public class Crosshair extends Module {
+@HudPlacement(HudAnchor.LAST)
+public class Crosshair extends Module implements HudRenderContributions.Contributor {
 
     private static final int DEFAULT_COLOR = 0xFFFFFFFF;
     private static final int OUTLINE_COLOR = 0xFF000000;
@@ -264,11 +268,6 @@ public class Crosshair extends Module {
         return WorldTweaks.hasServerRainAt(world, top);
     }
 
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.LAST;
-    }
-
     public boolean shouldHideVanilla() {
         return isEnabled()
                 && mc.player != null
@@ -291,7 +290,7 @@ public class Crosshair extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.player == null || mc.level == null) return;
         if (!mc.options.getCameraType().isFirstPerson()) return;
 

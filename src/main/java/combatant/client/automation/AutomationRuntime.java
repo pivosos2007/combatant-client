@@ -55,8 +55,8 @@ public final class AutomationRuntime {
 
     /** Hooks module disable and runtime shutdown. Call once during client init. */
     public void install() {
-        ModuleManager.addListener((name, enabled) -> {
-            if (!enabled) cancelModuleTasks(name);
+        ModuleManager.addListener((module, enabled) -> {
+            if (!enabled) cancelModuleTasks(module);
         });
     }
 
@@ -105,9 +105,9 @@ public final class AutomationRuntime {
         pendingMouseTurn += Math.abs(dx) + Math.abs(dy);
     }
 
-    private void cancelModuleTasks(String moduleName) {
+    private void cancelModuleTasks(Module module) {
         for (AutomationTask task : scheduler.tasks()) {
-            if (task.owner() instanceof Module module && module.name().equals(moduleName)) {
+            if (task.owner() == module) {
                 scheduler.cancel(task, "module disabled");
             }
         }

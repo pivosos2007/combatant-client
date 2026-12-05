@@ -15,4 +15,4 @@ pluginManagement {
     }
 }
 
-include 'registry-processor'
+include 'registry-processor', 'profiler-agent'

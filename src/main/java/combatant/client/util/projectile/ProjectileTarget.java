@@ -31,9 +31,9 @@ public interface ProjectileTarget {
                 }
 
                 if (entity instanceof Player player) {
-                    return PlayerSimulationCache.getSimulationForOtherPlayers(player)
-                            .getSnapshotAt((int) Math.round(ticks))
-                            .pos();
+                    var simulation = PlayerSimulationCache.getSimulationForOtherPlayers(player);
+                    var snapshot = simulation == null ? null : simulation.getSnapshotAt((int) Math.round(ticks));
+                    if (snapshot != null) return snapshot.pos();
                 }
 
                 // Non-player client entities often interpolate from network

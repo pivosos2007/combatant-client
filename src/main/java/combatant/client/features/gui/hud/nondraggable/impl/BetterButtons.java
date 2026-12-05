@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -93,51 +92,51 @@ public final class BetterButtons extends AbstractHudElement {
     private static GuiGraphicsExtractor LAST_CTX;
     private static Screen LAST_SCREEN;
     private final EnumValue<Style> style =
-            new EnumValue<>("style", Style.DEFAULT, Style.values());
+            enumSetting("style", Style.DEFAULT, Style.values());
     private final BooleanValue replaceButtonSounds =
-            new BooleanValue("replace_button_sounds", true);
+            bool("replace_button_sounds", true);
     private final RGBAColorValue gradientBaseColor =
-            new RGBAColorValue("gradient_base_color", "#FF2F2929");
+            visibleWhen(color("gradient_base_color", "#FF2F2929"), this::isGradientStyle);
     private final RGBAColorValue gradientColor =
-            new RGBAColorValue("gradient_color", "#FF902F2F");
+            visibleWhen(color("gradient_color", "#FF902F2F"), this::isGradientStyle);
     private final NumberValue<Float> gradientAngle =
-            new NumberValue<>("gradient_angle", 74.25f, 0.0f, 360.0f);
+            visibleWhen(num("gradient_angle", 74.25f, 0.0f, 360.0f), this::isGradientStyle);
     private final NumberValue<Float> gradientIntensity =
-            new NumberValue<>("gradient_intensity", 0.6f, 0.0f, 1.0f);
+            visibleWhen(num("gradient_intensity", 0.6f, 0.0f, 1.0f), this::isGradientStyle);
     private final RGBAColorValue customBg =
-            new RGBAColorValue("custom_bg", "#FF1B1B1B");
+            visibleWhen(color("custom_bg", "#FF1B1B1B"), this::isCustomStyle);
     private final RGBAColorValue customBgHover =
-            new RGBAColorValue("custom_bg_hover", "#FF2A2A2A");
+            visibleWhen(color("custom_bg_hover", "#FF2A2A2A"), this::isCustomStyle);
     private final RGBAColorValue customBgDisabled =
-            new RGBAColorValue("custom_bg_disabled", "#FF141414");
+            visibleWhen(color("custom_bg_disabled", "#FF141414"), this::isCustomStyle);
     private final RGBAColorValue customStroke =
-            new RGBAColorValue("custom_stroke", "#FF9B5DB8");
+            visibleWhen(color("custom_stroke", "#FF9B5DB8"), this::isCustomStyle);
     private final RGBAColorValue customStrokeHover =
-            new RGBAColorValue("custom_stroke_hover", "#FFA710B2");
+            visibleWhen(color("custom_stroke_hover", "#FFA710B2"), this::isCustomStyle);
     private final RGBAColorValue customStrokeDisabled =
-            new RGBAColorValue("custom_stroke_disabled", "#FF2A2A2A");
+            visibleWhen(color("custom_stroke_disabled", "#FF2A2A2A"), this::isCustomStyle);
     private final RGBAColorValue customText =
-            new RGBAColorValue("custom_text", "#FFECECEC");
+            visibleWhen(color("custom_text", "#FFECECEC"), this::isCustomStyle);
     private final RGBAColorValue customTextDisabled =
-            new RGBAColorValue("custom_text_disabled", "#FF7A7A7A");
+            visibleWhen(color("custom_text_disabled", "#FF7A7A7A"), this::isCustomStyle);
     private final NumberValue<Float> customRadius =
-            new NumberValue<>("custom_radius", 6.0f, 0.0f, 20.0f);
+            visibleWhen(num("custom_radius", 6.0f, 0.0f, 20.0f), this::isCustomStyle);
     private final NumberValue<Float> customSoftness =
-            new NumberValue<>("custom_softness", 1.2f, 0.0f, 4.0f);
+            visibleWhen(num("custom_softness", 1.2f, 0.0f, 4.0f), this::isCustomStyle);
     private final NumberValue<Float> customStrokeThickness =
-            new NumberValue<>("custom_stroke_thickness", 0.7f, 0.1f, 3.0f);
+            visibleWhen(num("custom_stroke_thickness", 0.7f, 0.1f, 3.0f), this::isCustomStyle);
     private final BooleanValue customGradient =
-            new BooleanValue("custom_gradient", true);
+            visibleWhen(bool("custom_gradient", true), this::isCustomStyle);
     private final RGBAColorValue customGradientColor =
-            new RGBAColorValue("custom_gradient_color", "#73521BA7");
+            visibleWhen(color("custom_gradient_color", "#73521BA7"), this::isCustomGradientStyle);
     private final NumberValue<Float> customGradientAngle =
-            new NumberValue<>("custom_gradient_angle", 90.0f, 0.0f, 360.0f);
+            visibleWhen(num("custom_gradient_angle", 90.0f, 0.0f, 360.0f), this::isCustomGradientStyle);
     private final NumberValue<Float> customGradientIntensity =
-            new NumberValue<>("custom_gradient_intensity", 0.5f, 0.0f, 1.0f);
+            visibleWhen(num("custom_gradient_intensity", 0.5f, 0.0f, 1.0f), this::isCustomGradientStyle);
     private final NumberValue<Float> customTextScale =
-            new NumberValue<>("custom_text_scale", 1.0f, 0.6f, 1.6f);
+            visibleWhen(num("custom_text_scale", 1.0f, 0.6f, 1.6f), this::isCustomStyle);
     private final NumberValue<Float> customTextPadX =
-            new NumberValue<>("custom_text_pad_x", 6.0f, 0.0f, 16.0f);
+            visibleWhen(num("custom_text_pad_x", 6.0f, 0.0f, 16.0f), this::isCustomStyle);
 
     private BetterButtons() {
         super("vanilla_buttons", "Buttons", "hud.static.vanilla_buttons.description", true);
@@ -855,33 +854,6 @@ public final class BetterButtons extends AbstractHudElement {
         ViewportContext.end(null);
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(style));
-        defs.add(SettingDef.bool(replaceButtonSounds));
-        defs.add(SettingDef.color(gradientBaseColor).visibleWhen(this::isGradientStyle));
-        defs.add(SettingDef.color(gradientColor).visibleWhen(this::isGradientStyle));
-        defs.add(SettingDef.number(gradientAngle).visibleWhen(this::isGradientStyle));
-        defs.add(SettingDef.number(gradientIntensity).visibleWhen(this::isGradientStyle));
-
-        defs.add(SettingDef.color(customBg).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.color(customBgHover).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.color(customBgDisabled).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.color(customStroke).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.color(customStrokeHover).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.color(customStrokeDisabled).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.color(customText).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.color(customTextDisabled).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.number(customRadius).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.number(customSoftness).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.number(customStrokeThickness).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.bool(customGradient).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.color(customGradientColor).visibleWhen(this::isCustomGradientStyle));
-        defs.add(SettingDef.number(customGradientAngle).visibleWhen(this::isCustomGradientStyle));
-        defs.add(SettingDef.number(customGradientIntensity).visibleWhen(this::isCustomGradientStyle));
-        defs.add(SettingDef.number(customTextScale).visibleWhen(this::isCustomStyle));
-        defs.add(SettingDef.number(customTextPadX).visibleWhen(this::isCustomStyle));
-    }
 
     public boolean useUiButtons() {
         return !RuntimeGate.isPanic() && isEnabled();

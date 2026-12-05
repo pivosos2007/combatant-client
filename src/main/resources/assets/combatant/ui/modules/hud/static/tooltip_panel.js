@@ -230,7 +230,7 @@ function structure(p, m, colors) {
 
 function fontClass(m, maxWidth, shadow) {
   return cls(
-    "font-MontserratMedium-Regular",
+    "font-Montserrat-medium",
     `font-size-${fmt3(m.fontSize)}`,
     `text-max-${fmt3(maxWidth)}`,
     shadow ? "shadow-text" : ""

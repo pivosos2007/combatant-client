@@ -7,7 +7,10 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import com.mojang.blaze3d.vertex.PoseStack;
+import combatant.client.render.engine.hud.HudRenderContributions;
+import combatant.client.render.engine.hud.HudPlacement;
+import combatant.client.render.engine.hud.HudAnchor;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
@@ -32,13 +35,16 @@ import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.helpers.MatteHudStyle;
 import combatant.client.render.helpers.ScreenProjection;
 import combatant.client.util.target.TargetManager;
+import combatant.client.util.projectile.ProjectileFlightStep;
+import combatant.client.util.projectile.PearlTrajectoryPredictor;
+import combatant.client.util.projectile.ProjectileTrajectory;
+import combatant.client.util.world.observation.ClientWorldView;
 import combatant.client.util.text.FastFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -71,7 +77,8 @@ import org.joml.Vector3f;
 
 @ModuleInfo(id = "predictions", displayName = "Predictions", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.predictions.description")
-public class Predictions extends Module {
+@HudPlacement(HudAnchor.BEFORE_MISC_OVERLAYS)
+public class Predictions extends Module implements WorldRenderContributions.Contributor, HudRenderContributions.Contributor, HudRenderContributions.Foreground {
     private static final String SETTING_LINE_COLOR = "line_color";
     private static final String SETTING_PEARL_CUSTOM_COLOR = "pearl_custom_color";
     private static final String SETTING_PEARL_COLOR = "pearl_color";
@@ -453,10 +460,6 @@ public class Predictions extends Module {
         return (argb & 0x00FFFFFF) | (Math.max(0, Math.min(255, alpha)) << 24);
     }
 
-    private static Vec3 advanceTickVelocity(Entity entity, Vec3 velocity) {
-        return velocity.scale(0.99).add(0.0, -entity.getGravity(), 0.0);
-    }
-
     private static Kind kindFromParams(ItemStack stack) {
         if (stack == null) return Kind.ARROW;
         if (stack.is(Items.TRIDENT)) return Kind.TRIDENT;
@@ -486,27 +489,13 @@ public class Predictions extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.BEFORE_MISC_OVERLAYS;
-    }
-
-    @Override
     public void onDisable() {
         TargetManager.clear(this);
         resetAimSmoothing();
     }
 
     @Override
-    public void onRenderWorld(PoseStack matrices, SubmitNodeCollector consumers, float tickDelta) {
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null) {
             TargetManager.clear(this);
             resetAimSmoothing();
@@ -535,7 +524,7 @@ public class Predictions extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null) return;
 
         boolean showPlate = showTimerPlateValue.get();
@@ -543,7 +532,7 @@ public class Predictions extends Module {
         List<TrajectoryResult> results = showPlate ? simulateProjectiles(tickDelta) : Collections.emptyList();
         if (showPlate && !results.isEmpty()) {
             for (TrajectoryResult res : results) {
-                if (res.points.isEmpty()) continue;
+                if (res.points.isEmpty() || (res.kind == Kind.PEARL_ENTITY && res.impactPos == null)) continue;
                 Vec3 end = res.points.getLast();
                 Vec3 screen = ScreenProjection.worldToScreen(end, tickDelta);
                 if (screen == null) continue;
@@ -558,7 +547,7 @@ public class Predictions extends Module {
     }
 
     @Override
-    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHudForeground(UiDrawContext renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null) return;
         if (timerPlates.isEmpty()) return;
 
@@ -625,10 +614,7 @@ public class Predictions extends Module {
         // Sorting every rendered entity by distance (with a fresh distanceToSqr per comparison) was the
         // hot spot; only projectile types can ever produce a trajectory, so filter before sorting. The
         // sort is stable, so the relative order of projectiles is unchanged.
-        List<Entity> candidates = new ArrayList<>();
-        for (Entity e : world.entitiesForRendering()) {
-            if (isPredictedProjectile(e)) candidates.add(e);
-        }
+        List<Entity> candidates = ClientWorldView.of(world).liveObservedEntities(Entity.class, Predictions::isPredictedProjectile);
         if (candidates.isEmpty()) return out;
         Player self = mc.player;
         if (self != null && candidates.size() > 1) {
@@ -727,6 +713,9 @@ public class Predictions extends Module {
         ClientLevel world = mc.level;
         if (world == null) return null;
 
+        if (e instanceof ThrownEnderpearl pearl) {
+            return pearlResult(PearlTrajectoryPredictor.observed(pearl, Math.max(1, pearlMaxSimTicks.get())));
+        }
         Vec3 pos = e.position();
         Vec3 vel = e.getDeltaMovement();
 
@@ -734,10 +723,7 @@ public class Predictions extends Module {
         points.add(pos);
 
         double t = 0.0;
-        int baseMaxTicks = Math.max(1, maxSimTicks.get());
-        int maxTicks = kind == Kind.PEARL_ENTITY
-                ? Math.max(1, pearlMaxSimTicks.get())
-                : baseMaxTicks;
+        int maxTicks = Math.max(1, maxSimTicks.get());
         int hitColor = 0;
         long impactTick = world.getGameTime();
         Vec3 impactPos = null;
@@ -747,7 +733,12 @@ public class Predictions extends Module {
 
         for (int i = 0; i < maxTicks; i++) {
             Vec3 segmentStart = pos;
-            Vec3 simulatedVelocity = advanceTickVelocity(e, vel);
+            ProjectileFlightStep.Step step = ProjectileFlightStep.observed(e, vel, e.isInWater());
+            if (step == null) {
+                Vec3 legacyVelocity = vel.scale(0.99).add(0.0, -e.getGravity(), 0.0);
+                step = new ProjectileFlightStep.Step(legacyVelocity, legacyVelocity);
+            }
+            Vec3 simulatedVelocity = step.displacement();
             Vec3 simulatedPos = pos.add(simulatedVelocity);
             double segmentLengthSq = segmentStart.distanceToSqr(simulatedPos);
 
@@ -786,7 +777,7 @@ public class Predictions extends Module {
             }
 
             pos = simulatedPos;
-            vel = simulatedVelocity;
+            vel = step.nextVelocity();
             t += 1.0;
             points.add(pos);
             impactTick = world.getGameTime() + (long) Math.ceil(t);
@@ -844,14 +835,48 @@ public class Predictions extends Module {
         );
     }
 
-    private AimPrediction computeAimPrediction(Player player, float tickDelta) {
-        Projectile projectile = createHeldProjectile(player, tickDelta);
-        if (projectile == null) {
-            return null;
+    private TrajectoryResult pearlResult(ProjectileTrajectory trajectory) {
+        if (trajectory.samples().size() < 2) return null;
+        var points = trajectory.samples().stream().map(ProjectileTrajectory.Sample::position).toList();
+        var last = trajectory.samples().getLast();
+        var impact = trajectory.impact();
+        Entity hitEntity = null;
+        Vec3 normal = null;
+        if (impact != null && impact.face() != null) {
+            var face = impact.face();
+            normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
+        } else if (impact != null && impact.entity() != null && mc.level != null) {
+            Entity entity = mc.level.getEntity(impact.entity().networkId());
+            if (entity != null && !entity.isRemoved()
+                    && ClientWorldView.of(mc.level).identity(entity).equals(impact.entity())) {
+                hitEntity = entity;
+                normal = resolveEntityImpactNormal(entity.getBoundingBox(), impact.position(), last.velocity());
+            }
         }
+        int color = hitEntity == null ? (pearlColorToggle.get() ? pearlColorValue.getArgb() : 0)
+                : hitEntity == mc.player ? HIT_SELF_COLOR : HIT_ENTITY_COLOR;
+        return new TrajectoryResult(points, last.elapsedTicks(),
+                impact == null ? -1L : trajectory.observation().gameTick() + (long) Math.ceil(impact.elapsedTicks()),
+                new ItemStack(Items.ENDER_PEARL), color, Kind.PEARL_ENTITY,
+                impact == null ? null : impact.position(), normal, hitEntity,
+                trajectory.termination() == ProjectileTrajectory.Termination.HIT_BLOCK);
+    }
 
-        Kind kind = kindFromProjectile(projectile);
-        TrajectoryResult result = simulateEntity(projectile, kind, tickDelta);
+    private AimPrediction computeAimPrediction(Player player, float tickDelta) {
+        InteractionHand hand = selectedAimHand(player);
+        if (hand == null) return null;
+        ItemStack stack = player.getItemInHand(hand);
+        TrajectoryResult result;
+        if (stack.is(Items.ENDER_PEARL)) {
+            result = pearlResult(PearlTrajectoryPredictor.nominal(player, player.getYRot(), player.getXRot(),
+                    Math.max(1, pearlMaxSimTicks.get())));
+            // This presentation requires a real impact for its marker/TargetHUD.
+            if (result == null || result.impactPos() == null) return null;
+        } else {
+            Projectile projectile = createHeldProjectile(player, tickDelta, hand, stack);
+            if (projectile == null) return null;
+            result = simulateEntity(projectile, kindFromProjectile(projectile), tickDelta);
+        }
         if (result == null || result.points().isEmpty()) {
             return null;
         }
@@ -966,38 +991,22 @@ public class Predictions extends Module {
         lastAimSmoothNanos = 0L;
     }
 
-    private Projectile createHeldProjectile(Player player, float tickDelta) {
-        if (mc.level == null) {
-            return null;
+    private InteractionHand selectedAimHand(Player player) {
+        if (isAimUsable(player, player.getItemInHand(InteractionHand.MAIN_HAND), InteractionHand.MAIN_HAND)) {
+            return InteractionHand.MAIN_HAND;
         }
+        return isAimUsable(player, player.getItemInHand(InteractionHand.OFF_HAND), InteractionHand.OFF_HAND)
+                ? InteractionHand.OFF_HAND : null;
+    }
 
-        InteractionHand hand = null;
-        ItemStack handStack = ItemStack.EMPTY;
-
-        ItemStack mainHand = player.getItemInHand(InteractionHand.MAIN_HAND);
-        if (isAimUsable(player, mainHand, InteractionHand.MAIN_HAND)) {
-            hand = InteractionHand.MAIN_HAND;
-            handStack = mainHand;
-        } else {
-            ItemStack offHand = player.getItemInHand(InteractionHand.OFF_HAND);
-            if (isAimUsable(player, offHand, InteractionHand.OFF_HAND)) {
-                hand = InteractionHand.OFF_HAND;
-                handStack = offHand;
-            }
-        }
-
-        if (hand == null || handStack.isEmpty()) {
-            return null;
-        }
+    private Projectile createHeldProjectile(Player player, float tickDelta, InteractionHand hand, ItemStack handStack) {
+        if (mc.level == null) return null;
 
         Projectile projectile = null;
         float speed = 0.0f;
         float roll = 0.0f;
 
-        if (handStack.is(Items.ENDER_PEARL)) {
-            projectile = new ThrownEnderpearl(mc.level, player, handStack);
-            speed = 1.5f;
-        } else if (handStack.is(Items.SNOWBALL)) {
+        if (handStack.is(Items.SNOWBALL)) {
             projectile = new Snowball(mc.level, player, handStack);
             speed = 1.5f;
         } else if (handStack.is(Items.EGG)) {

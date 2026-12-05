@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals.finder;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.CommonSettingSchemas;
 
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -14,7 +15,6 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import combatant.client.events.EventHandler;
 import combatant.client.events.Events;
 import combatant.client.events.impl.PacketEvent;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 
 /**
@@ -23,7 +23,7 @@ import combatant.client.render.engine.renderer.Renderer3D;
  *
  * <p>Not a module by itself (abstract, no {@code @ModuleInfo}), so discovery skips it.</p>
  */
-public abstract class ChunkFinderModule<R extends ChunkMarkers.Hit> extends ShaderBoxModule {
+public abstract class ChunkFinderModule<R extends ChunkMarkers.Hit> extends ShaderBoxModule implements WorldRenderContributions.Contributor {
 
     private final ChunkMarkers<R> markers;
     private final Object packetListener = new PacketListener();
@@ -78,12 +78,7 @@ public abstract class ChunkFinderModule<R extends ChunkMarkers.Hit> extends Shad
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled()) return;
         markers.render(renderer, this);
     }

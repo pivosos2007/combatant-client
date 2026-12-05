@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals.schematic;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -17,7 +18,6 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.module.modules.player.schematic.ChestIndex;
 import combatant.client.features.module.modules.player.schematic.SchematicBuilder;
 import combatant.client.features.module.modules.player.schematic.SupplyPoint;
@@ -54,7 +54,7 @@ import net.minecraft.world.phys.Vec3;
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.schematicprojection.description", listed = false,
         requiredMods = {"litematica"})
-public final class SchematicProjection extends Module {
+public final class SchematicProjection extends Module implements WorldRenderContributions.Contributor {
 
     private static final String ACTION_LAYER_UP = "layer_up";
     private static final String ACTION_LAYER_DOWN = "layer_down";
@@ -364,12 +364,7 @@ public final class SchematicProjection extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderer == null) return;
         boolean haveDiff = builtDiff != null;
         double[] supply = highlightSupply.get() ? supplyBoxes : NO_BOXES;

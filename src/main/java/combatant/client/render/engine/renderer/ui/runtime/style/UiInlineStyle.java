@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.style;
 
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiAuthoringContract;
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiBlendSpec;
@@ -335,25 +336,35 @@ public final class UiInlineStyle {
         String family = text("fontfamily");
         Object weightRaw = values.get("fontweight");
         String styleRaw = text("fontstyle");
-        if (family == null && weightRaw == null && styleRaw == null) return;
+        String roleRaw = text("fontrole");
+        if (family == null && weightRaw == null && styleRaw == null && roleRaw == null) return;
 
-        boolean bold = base.fontType() == FontInfo.Type.Bold || base.fontType() == FontInfo.Type.BoldItalic;
-        boolean italic = base.fontType() == FontInfo.Type.Italic || base.fontType() == FontInfo.Type.BoldItalic;
-        if (weightRaw instanceof Number number) {
-            bold = number.intValue() >= 600;
-        } else if (weightRaw instanceof String text) {
-            String normalized = text.trim().toLowerCase(Locale.ROOT);
-            bold = "bold".equals(normalized) || "semibold".equals(normalized) || "600".equals(normalized)
-                    || "700".equals(normalized) || "800".equals(normalized) || "900".equals(normalized);
-        } else if (weightRaw != null) {
-            invalid("UI inline style 'fontWeight' must be a number or string.");
+        TextRole role = roleRaw != null ? TextRole.parse(roleRaw) : base.fontRole();
+        if (roleRaw != null && role == null) invalid("Unknown UI inline style 'fontRole': " + roleRaw);
+        if (role != null) builder.fontRole(role);
+        FontInfo inherited = base.font();
+        if (role != null && inherited.family() == null) inherited = role.defaultFont();
+        int weight = inherited.weight();
+        FontInfo.Style style = inherited.style();
+        if (weightRaw != null) {
+            int parsed = weightRaw instanceof Number number && Double.isFinite(number.doubleValue())
+                    && number.doubleValue() == number.intValue() ? number.intValue()
+                    : weightRaw instanceof String text ? FontInfo.parseWeight(text) : -1;
+            if (parsed < 1 || parsed > 1000) {
+                invalid("UI inline style 'fontWeight' must be a weight from 1 to 1000 or a recognized name.");
+            } else {
+                weight = parsed;
+            }
         }
-        if (styleRaw != null) italic = "italic".equalsIgnoreCase(styleRaw.trim());
-
-        FontInfo.Type type = bold
-                ? (italic ? FontInfo.Type.BoldItalic : FontInfo.Type.Bold)
-                : (italic ? FontInfo.Type.Italic : FontInfo.Type.Regular);
-        builder.font(family != null ? family : base.fontFamily(), type);
+        if (styleRaw != null) {
+            switch (styleRaw.trim().toLowerCase(Locale.ROOT)) {
+                case "normal" -> style = FontInfo.Style.NORMAL;
+                case "italic" -> style = FontInfo.Style.ITALIC;
+                case "oblique" -> style = FontInfo.Style.OBLIQUE;
+                default -> invalid("Unknown UI inline style 'fontStyle': " + styleRaw);
+            }
+        }
+        builder.font(new FontInfo(family != null ? family : inherited.family(), weight, style, inherited.width()));
     }
 
     private void validateKnownKeys() {

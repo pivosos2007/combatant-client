@@ -21,7 +21,11 @@ public class KeyBindValue extends ConfigValue<String> {
     @Override
     public void fromJson(Object json) {
         if (json instanceof String s)
-            this.value = s.toUpperCase();
+            set(s);
+    }
+
+    @Override protected String normalizeValue(String candidate) {
+        return super.normalizeValue(candidate).toUpperCase(java.util.Locale.ROOT);
     }
 
     public boolean isNone() {

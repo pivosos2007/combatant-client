@@ -17,6 +17,9 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 @Mixin(Entity.class)
 public interface EntityAccessor {
 
+    @Accessor("onGroundNoBlocks")
+    boolean combatant$onGroundNoBlocks();
+
     @Accessor("portalProcess")
     PortalProcessor combatant$getPortalManager();
 

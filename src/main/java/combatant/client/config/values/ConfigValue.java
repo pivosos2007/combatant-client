@@ -7,14 +7,21 @@
 
 package combatant.client.config.values;
 
+import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.util.logging.DebugLog;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.LongConsumer;
+
 /**
  * Base type for configuration values.
  */
-// TODO: Provide a safe binding adapter or change observation contract for existing values while preserving validation, persistence and existing mutation semantics. Do not make configuration depend on UI runtime.
 public abstract class ConfigValue<T> {
 
     private final String name; 
     protected T value;
+    private long revision;
+    private CopyOnWriteArrayList<LongConsumer> listeners;
     private boolean sensitive;
 
     public ConfigValue(String name, T def) {
@@ -33,8 +40,40 @@ public abstract class ConfigValue<T> {
         return value;
     }
 
+    /** Mutations and synchronous callbacks belong to the value's model owner thread. */
     public void set(T v) {
-        this.value = v;
+        T next = normalizeValue(v);
+        if (Objects.equals(value, next)) return;
+        value = next;
+        changed();
+    }
+
+    protected T normalizeValue(T candidate) { return Objects.requireNonNull(candidate, name); }
+
+    public final long revision() { return revision; }
+
+    /** The callback is an invalidation signal; read the current value on the model owner thread. */
+    public final AutoCloseable subscribe(LongConsumer listener) {
+        Objects.requireNonNull(listener);
+        if (listeners == null) listeners = new CopyOnWriteArrayList<>();
+        LongConsumer registration = listener::accept;
+        var subscriptions = listeners;
+        subscriptions.add(registration);
+        return () -> subscriptions.remove(registration);
+    }
+
+    /** For composite values, call only after the entire mutation is consistent. */
+    protected final void changed() {
+        long next = ++revision;
+        if (listeners == null) return;
+        for (LongConsumer listener : listeners) {
+            try { listener.accept(next); }
+            catch (RuntimeException ex) {
+                FailureBoundary.requireRecoverable(ex);
+                listeners.remove(listener);
+                DebugLog.error("Config observer detached after exception", ex);
+            }
+        }
     }
 
     public boolean isSensitive() {

@@ -17,32 +17,23 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityDimensions;
-import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BubbleColumnBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import combatant.client.util.world.observation.WorldBlockQueries;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import combatant.client.mixins.accessors.EntityInvoker;
 import combatant.client.util.player.ElytraFlightPhysics;
-import combatant.client.util.player.effect.StatusEffectAccess;
-
-import java.util.List;
 
 abstract class PlayerMovementSimulation {
-    private static final double STEP_HEIGHT = 0.5;
-
-    private final Player player;
+    private final PlayerActorState source;
+    private final PlayerActorState.Profile profile;
+    private final PlayerSimulationWorld world;
     private final SimulatedInput input;
     private final double forcedJumpMotion;
     private final float yaw;
@@ -63,30 +54,54 @@ abstract class PlayerMovementSimulation {
     private double waterHeight;
     private double lavaHeight;
     private int jumpingCooldown;
+    private PlayerActorState.GroundSupport support;
 
-    PlayerMovementSimulation(Player player, SimulatedInput input) {
-        this(player, input, Double.NaN);
+    PlayerMovementSimulation(PlayerActorState source, PlayerSimulationWorld world, SimulatedInput input,
+                             double forcedJumpMotion) {
+        this.source = source;
+        this.profile = source.profile();
+        this.world = world;
+        this.forcedJumpMotion = forcedJumpMotion;
+        var motion = source.motion();
+        this.pos = motion.position();
+        this.velocity = motion.velocity();
+        this.boundingBox = motion.bounds();
+        this.yaw = profile.yaw();
+        this.pitch = profile.pitch();
+        this.sprinting = profile.sprinting();
+        this.onGround = motion.onGround();
+        this.fallDistance = motion.fallDistance();
+        this.gliding = motion.gliding();
+        this.swimming = motion.swimming();
+        this.touchingWater = motion.touchingWater();
+        this.submergedInWater = motion.submergedInWater();
+        this.waterHeight = motion.waterHeight();
+        this.lavaHeight = motion.lavaHeight();
+        this.horizontalCollision = motion.horizontalCollision();
+        this.clipLedged = motion.clipLedged();
+        this.jumpingCooldown = motion.jumpCooldown();
+        this.support = motion.support();
+        this.input = input;
     }
 
-    PlayerMovementSimulation(Player player, SimulatedInput input, double forcedJumpMotion) {
-        this.forcedJumpMotion = forcedJumpMotion;
-        this.player = player;
-        this.pos = player.position();
-        this.velocity = this.pos.subtract(player.xo, player.yo, player.zo);
-        this.boundingBox = player.getBoundingBox();
-        this.yaw = player.getYRot();
-        this.pitch = player.getXRot();
-        this.sprinting = player.isSprinting();
-        this.onGround = player.onGround();
-        this.fallDistance = player.fallDistance;
-        this.jumping = !player.onGround();
-        this.gliding = player.isFallFlying();
-        this.input = input;
+    PlayerActorState source() {
+        return source;
+    }
+
+    boolean current() {
+        return world.current(source);
+    }
+
+    boolean scopeCurrent() {
+        return world.scopeCurrent(source);
+    }
+
+    WorldBlockQueries.RegionDependencies dependencies() {
+        return world.dependencies();
     }
 
     void tick() {
         clipLedged = false;
-        input.update();
 
         updateWaterState();
         updateSubmergedInWaterState();
@@ -97,11 +112,12 @@ abstract class PlayerMovementSimulation {
             jumpingCooldown--;
         }
 
-        jumping = input.jump;
+        jumping = input.jump();
 
-        double vx = Math.abs(velocity.x) < 0.003 ? 0.0 : velocity.x;
+        boolean stopHorizontal = velocity.horizontalDistanceSqr() < 9.0E-6;
+        double vx = stopHorizontal ? 0.0 : velocity.x;
         double vy = Math.abs(velocity.y) < 0.003 ? 0.0 : velocity.y;
-        double vz = Math.abs(velocity.z) < 0.003 ? 0.0 : velocity.z;
+        double vz = stopHorizontal ? 0.0 : velocity.z;
         velocity = new Vec3(vx, vy, vz);
 
         if (jumping && shouldSwimInFluids()) {
@@ -125,17 +141,18 @@ abstract class PlayerMovementSimulation {
             jumpingCooldown = 0;
         }
 
-        if (StatusEffectAccess.has(player, MobEffects.SLOW_FALLING) || StatusEffectAccess.has(player, MobEffects.LEVITATION)) {
-            onGround = false;
+        // LivingEntity.aiStep resets fall distance for these effects, not the ground contact flag.
+        if (profile.slowFalling() || profile.levitationAmplifier() >= 0) {
+            fallDistance = 0.0;
         }
 
-        travel(new Vec3(input.movementSideways * 0.98f, 0.0, input.movementForward * 0.98f));
+        travel(new Vec3(input.movementSideways() * 0.98f, 0.0, input.movementForward() * 0.98f));
     }
 
     private void jump() {
         double jumpVelocity = Double.isFinite(forcedJumpMotion) ? forcedJumpMotion
-                : player.getAttributeValue(Attributes.JUMP_STRENGTH) * getJumpVelocityMultiplier()
-                        + player.getJumpBoostPower();
+                : (float) profile.jumpStrength() * (float) getJumpVelocityMultiplier()
+                        + (float) profile.jumpBoost();
         if (jumpVelocity <= 1.0E-5) {
             return;
         }
@@ -144,23 +161,23 @@ abstract class PlayerMovementSimulation {
 
         if (sprinting) {
             float yawRadians = yaw * Mth.DEG_TO_RAD;
-            velocity = velocity.add(-Mth.sin(yawRadians) * 0.2f, 0.0, Mth.cos(yawRadians) * 0.2f);
+            velocity = velocity.add(-Mth.sin(yawRadians) * 0.2, 0.0, Mth.cos(yawRadians) * 0.2);
         }
     }
 
     private double getJumpVelocityMultiplier() {
         BlockPos feetPos = BlockPos.containing(pos);
-        float feet = player.level().getBlockState(feetPos).getBlock().getJumpFactor();
-        float floor = player.level().getBlockState(getVelocityAffectingPos()).getBlock().getJumpFactor();
+        float feet = world.block(feetPos).getBlock().getJumpFactor();
+        float floor = world.block(getVelocityAffectingPos()).getBlock().getJumpFactor();
         return feet == 1.0f ? floor : feet;
     }
 
     private void travel(Vec3 movementInput) {
-        if (swimming && !player.isPassenger()) {
+        if (swimming && !profile.passenger()) {
             double lookY = getRotationVector().y;
             double climb = lookY < -0.2 ? 0.085 : 0.06;
             BlockPos fluidPos = BlockPos.containing(pos.x, pos.y + 0.9, pos.z);
-            if (lookY <= 0.0 || jumping || !player.level().getFluidState(fluidPos).isEmpty()) {
+            if (lookY <= 0.0 || jumping || !world.fluid(fluidPos).isEmpty()) {
                 velocity = velocity.add(0.0, (lookY - velocity.y) * climb, 0.0);
             }
         }
@@ -212,31 +229,26 @@ abstract class PlayerMovementSimulation {
         }
 
         fallDistance = 0.0;
-        onGround = false;
+        setSimulatedOnGround(false);
     }
 
     private void travelMidAir(Vec3 movementInput) {
-        BlockPos blockPos = getVelocityAffectingPos();
-        float slipperiness = player.level().getBlockState(blockPos).getBlock().getFriction();
-        float friction = onGround ? slipperiness * 0.91f : 0.91f;
+        float slipperiness = onGround ? modifiedFriction(
+                world.block(getVelocityAffectingPos()).getBlock().getFriction(), profile.frictionModifier()) : 1.0f;
+        float friction = slipperiness * modifiedFriction(0.91f, profile.airDragModifier());
 
         Vec3 movedVelocity = applyMovementInput(movementInput, slipperiness);
         double y = movedVelocity.y;
-        MobEffectInstance levitation = StatusEffectAccess.get(player, MobEffects.LEVITATION);
-        if (levitation != null) {
-            y += (0.05 * (levitation.getAmplifier() + 1) - movedVelocity.y) * 0.2;
-        } else if (!player.level().isClientSide() || player.level().hasChunkAt(blockPos)) {
-            y -= getEffectiveGravity();
-        } else if (pos.y > player.level().getMinY()) {
-            y = -0.1;
+        if (profile.levitationAmplifier() >= 0) {
+            y += (0.05 * (profile.levitationAmplifier() + 1) - movedVelocity.y) * 0.2;
         } else {
-            y = 0.0;
+            y -= getEffectiveGravity();
         }
 
-        if (player.shouldDiscardFriction()) {
+        if (profile.discardFriction()) {
             velocity = new Vec3(movedVelocity.x, y, movedVelocity.z);
         } else {
-            velocity = new Vec3(movedVelocity.x * friction, y * 0.9800000190734863, movedVelocity.z * friction);
+            velocity = new Vec3(movedVelocity.x * friction, y * modifiedFriction(0.98f, profile.airDragModifier()), movedVelocity.z * friction);
         }
     }
 
@@ -259,17 +271,8 @@ abstract class PlayerMovementSimulation {
             return;
         }
 
-        Vec3 oldVelocity = velocity;
-        double horizontalSpeed = oldVelocity.horizontalDistance();
-        velocity = calcGlidingVelocity(oldVelocity);
+        velocity = calcGlidingVelocity(velocity);
         move(velocity);
-
-        if (!player.level().isClientSide()) {
-            double newHorizontalSpeed = velocity.horizontalDistance();
-            if (horizontalCollision && oldVelocity.horizontalDistance() - newHorizontalSpeed > 0.0) {
-                gliding = false;
-            }
-        }
     }
 
     private Vec3 calcGlidingVelocity(Vec3 oldVelocity) {
@@ -279,17 +282,17 @@ abstract class PlayerMovementSimulation {
     private void travelInWater(Vec3 movementInput, double gravity, boolean falling, double y) {
         float movementMultiplier = sprinting ? 0.9f : 0.8f;
         float acceleration = 0.02f;
-        float waterEfficiency = (float) player.getAttributeValue(Attributes.WATER_MOVEMENT_EFFICIENCY);
+        float waterEfficiency = profile.waterEfficiency();
         if (!onGround) {
             waterEfficiency *= 0.5f;
         }
 
         if (waterEfficiency > 0.0f) {
             movementMultiplier += (0.54600006f - movementMultiplier) * waterEfficiency;
-            acceleration += (player.getSpeed() - acceleration) * waterEfficiency;
+            acceleration += (profile.speed() - acceleration) * waterEfficiency;
         }
 
-        if (StatusEffectAccess.has(player, MobEffects.DOLPHINS_GRACE)) {
+        if (profile.dolphinsGrace()) {
             movementMultiplier = 0.96f;
         }
 
@@ -323,9 +326,14 @@ abstract class PlayerMovementSimulation {
         resetVerticalVelocityInFluid(y);
     }
 
+    private static float modifiedFriction(float base, float modifier) {
+        return Mth.clamp(1.0f - (1.0f - base) * modifier, 0.0f, 1.0f);
+    }
+
     private float getMovementSpeed(float slipperiness) {
         if (onGround) {
-            return player.getSpeed() * (0.21600002f / (slipperiness * slipperiness * slipperiness));
+            return slipperiness > 0.6 ? profile.speed() * (0.21600002f / (slipperiness * slipperiness * slipperiness))
+                    : profile.speed();
         }
 
         return sprinting ? 0.025999999f : 0.02f;
@@ -349,13 +357,13 @@ abstract class PlayerMovementSimulation {
     }
 
     private Vec3 adjustMovementForSneaking(Vec3 movement) {
-        if (movement.y > 0.0 || !shouldConsiderLedgeClipping()) {
+        if (profile.flying() || movement.y > 0.0 || !shouldConsiderLedgeClipping()) {
             return movement;
         }
 
         double x = movement.x;
         double z = movement.z;
-        while (x != 0.0 && player.level().noCollision(player, boundingBox.move(x, -STEP_HEIGHT, 0.0))) {
+        while (x != 0.0 && world.canFallAtLeast(boundingBox, x, 0.0, profile.stepHeight())) {
             if (x < 0.05 && x >= -0.05) {
                 x = 0.0;
             } else if (x > 0.0) {
@@ -365,7 +373,7 @@ abstract class PlayerMovementSimulation {
             }
         }
 
-        while (z != 0.0 && player.level().noCollision(player, boundingBox.move(0.0, -STEP_HEIGHT, z))) {
+        while (z != 0.0 && world.canFallAtLeast(boundingBox, 0.0, z, profile.stepHeight())) {
             if (z < 0.05 && z >= -0.05) {
                 z = 0.0;
             } else if (z > 0.0) {
@@ -375,7 +383,7 @@ abstract class PlayerMovementSimulation {
             }
         }
 
-        while (x != 0.0 && z != 0.0 && player.level().noCollision(player, boundingBox.move(x, -STEP_HEIGHT, z))) {
+        while (x != 0.0 && z != 0.0 && world.canFallAtLeast(boundingBox, x, z, profile.stepHeight())) {
             if (x < 0.05 && x >= -0.05) {
                 x = 0.0;
             } else if (x > 0.0) {
@@ -405,14 +413,12 @@ abstract class PlayerMovementSimulation {
     }
 
     private boolean shouldClipAtLedge() {
-        return !input.ignoreClippingAtLedge && input.sneak;
+        return input.sneak();
     }
 
     private boolean shouldConsiderLedgeClipping() {
-        return onGround || fallDistance < STEP_HEIGHT && !player.level().noCollision(
-                player,
-                boundingBox.move(0.0, fallDistance - STEP_HEIGHT, 0.0)
-        );
+        return onGround || fallDistance < profile.stepHeight() && !world.canFallAtLeast(
+                boundingBox, 0.0, 0.0, profile.stepHeight() - fallDistance);
     }
 
     private Vec3 applyClimbingSpeed(Vec3 motion) {
@@ -423,7 +429,7 @@ abstract class PlayerMovementSimulation {
         double x = Mth.clamp(motion.x, -0.15f, 0.15f);
         double z = Mth.clamp(motion.z, -0.15f, 0.15f);
         double y = Math.max(motion.y, -0.15f);
-        if (y < 0.0 && player.isShiftKeyDown()) {
+        if (y < 0.0 && profile.sneaking()) {
             y = 0.0;
         }
         return new Vec3(x, y, z);
@@ -432,12 +438,11 @@ abstract class PlayerMovementSimulation {
     private void move(Vec3 movement) {
         Vec3 adjusted = movement.lengthSqr() == 0.0
                 ? movement
-                : Entity.collideBoundingBox(player, movement, boundingBox, player.level(), List.of());
+                : world.resolve(boundingBox, movement, onGround, profile.stepHeight());
 
         if (adjusted.lengthSqr() > 1.0E-7 || movement.lengthSqr() - adjusted.lengthSqr() < 1.0E-7) {
             pos = pos.add(adjusted);
-            EntityDimensions dimensions = player.getDimensions(player.getPose());
-            boundingBox = dimensions.makeBoundingBox(pos);
+            boundingBox = profile.poseBoundsAtOrigin().move(pos);
         }
 
         boolean xCollision = movement.x != adjusted.x;
@@ -445,6 +450,7 @@ abstract class PlayerMovementSimulation {
         boolean zCollision = movement.z != adjusted.z;
         horizontalCollision = xCollision || zCollision;
         onGround = yCollision && movement.y < 0.0;
+        updateSupportingBlock(adjusted);
         if (onGround) {
             fallDistance = 0.0;
         } else if (adjusted.y < 0.0) {
@@ -463,20 +469,37 @@ abstract class PlayerMovementSimulation {
         velocity = new Vec3(velocity.x * velocityMultiplier, velocity.y, velocity.z * velocityMultiplier);
     }
 
+    private void updateSupportingBlock(Vec3 displacement) {
+        if (!onGround) {
+            support = PlayerActorState.GroundSupport.AIRBORNE;
+            return;
+        }
+        BlockPos block = world.supportingBlock(boundingBox, pos);
+        if (block == null && !support.noBlocks()) {
+            block = world.supportingBlock(boundingBox.move(-displacement.x, 0.0, -displacement.z), pos);
+        }
+        support = new PlayerActorState.GroundSupport(block, block == null);
+    }
+
     private BlockPos getVelocityAffectingPos() {
-        return BlockPos.containing(pos.x, boundingBox.minY - 0.5000001, pos.z);
+        float offset = 0.500001f;
+        BlockPos block = support.block();
+        if (block == null) return BlockPos.containing(pos.x, pos.y - offset, pos.z);
+        BlockState state = world.block(block);
+        if (state.is(BlockTags.WALLS) || state.getBlock() instanceof FenceGateBlock) return block;
+        return block.atY(Mth.floor(pos.y - offset));
     }
 
     private double getEffectiveGravity() {
-        double gravity = player.getGravity();
-        if (velocity.y <= 0.0 && StatusEffectAccess.has(player, MobEffects.SLOW_FALLING)) {
+        double gravity = profile.gravity();
+        if (velocity.y <= 0.0 && profile.slowFalling()) {
             return Math.min(gravity, 0.01);
         }
         return gravity;
     }
 
     private boolean shouldSwimInFluids() {
-        return !player.getAbilities().flying;
+        return !profile.flying();
     }
 
     private boolean isInLava() {
@@ -484,16 +507,16 @@ abstract class PlayerMovementSimulation {
     }
 
     private double getSwimHeight() {
-        return player.getEyeHeight(player.getPose()) < 0.4f ? 0.0 : 0.4;
+        return profile.eyeHeight() < 0.4f ? 0.0 : 0.4;
     }
 
     private boolean isClimbing() {
-        if (player.getAbilities().flying || player.isSpectator()) {
+        if (profile.flying() || profile.spectator()) {
             return false;
         }
 
         BlockPos blockPos = BlockPos.containing(pos);
-        BlockState blockState = player.level().getBlockState(blockPos);
+        BlockState blockState = world.block(blockPos);
         if (gliding && blockState.is(BlockTags.CAN_GLIDE_THROUGH)) {
             return false;
         }
@@ -504,12 +527,12 @@ abstract class PlayerMovementSimulation {
     }
 
     private Vec3 applyWebSpeed(Vec3 motion) {
-        BlockState state = player.level().getBlockState(BlockPos.containing(pos));
+        BlockState state = world.block(BlockPos.containing(pos));
         if (!state.is(Blocks.COBWEB)) {
             return motion;
         }
 
-        if (StatusEffectAccess.has(player, MobEffects.WEAVING)) {
+        if (profile.weaving()) {
             return motion.multiply(0.5, 0.25, 0.5);
         }
 
@@ -539,129 +562,59 @@ abstract class PlayerMovementSimulation {
 
     private boolean doesNotCollide(double offsetX, double offsetY, double offsetZ) {
         AABB moved = boundingBox.move(offsetX, offsetY, offsetZ);
-        return player.level().noCollision(player, moved) && !player.level().containsAnyLiquid(moved);
+        return world.noCollision(moved) && !world.containsLiquidCells(moved);
     }
 
     private void updateWaterState() {
-        waterHeight = 0.0;
-        lavaHeight = 0.0;
-        touchingWater = updateMovementInFluid(true, 0.014);
-        updateMovementInFluid(false, 0.0023333333333333335);
+        var fluids = world.fluidMotion(boundingBox.deflate(0.001));
+        waterHeight = fluids.water().height();
+        lavaHeight = fluids.lava().height();
+        touchingWater = fluids.water().present();
+        if (fluids.water().present()) applyFluidFlow(fluids.water().meanFlow(), 0.014);
+        if (fluids.lava().present()) applyFluidFlow(fluids.lava().meanFlow(), 0.0023333333333333335);
     }
 
     private void updateSubmergedInWaterState() {
-        double eyeY = pos.y + player.getEyeHeight(player.getPose());
+        double eyeY = pos.y + profile.eyeHeight();
         BlockPos blockPos = BlockPos.containing(pos.x, eyeY, pos.z);
-        FluidState fluidState = player.level().getFluidState(blockPos);
-        double fluidY = blockPos.getY() + fluidState.getHeight(player.level(), blockPos);
+        FluidState fluidState = world.fluid(blockPos);
+        double fluidY = blockPos.getY() + world.fluidHeight(blockPos, fluidState);
         submergedInWater = fluidState.is(FluidTags.WATER) && fluidY > eyeY;
     }
 
     private void updateSwimming() {
-        if (player.getAbilities().flying) {
+        if (profile.flying()) {
             swimming = false;
             return;
         }
 
         if (swimming) {
-            swimming = sprinting && touchingWater && !player.isPassenger();
+            swimming = sprinting && touchingWater && !profile.passenger();
         } else {
-            FluidState state = player.level().getFluidState(BlockPos.containing(pos));
-            swimming = sprinting && submergedInWater && !player.isPassenger() && state.is(FluidTags.WATER);
+            FluidState state = world.fluid(BlockPos.containing(pos));
+            swimming = sprinting && submergedInWater && !profile.passenger() && state.is(FluidTags.WATER);
         }
     }
 
-    private boolean updateMovementInFluid(boolean water, double speed) {
-        Level world = player.level();
-        if (isRegionUnloaded(world)) {
-            return false;
+    private void applyFluidFlow(Vec3 meanFlow, double speed) {
+        Vec3 addedVelocity = meanFlow.scale(speed);
+        if (Math.abs(velocity.x) < 0.003 && Math.abs(velocity.z) < 0.003 && addedVelocity.length() < 0.0045) {
+            addedVelocity = addedVelocity.normalize().scale(0.0045);
         }
-
-        AABB box = boundingBox.deflate(0.001);
-        int minX = Mth.floor(box.minX);
-        int maxX = Mth.ceil(box.maxX);
-        int minY = Mth.floor(box.minY);
-        int maxY = Mth.ceil(box.maxY);
-        int minZ = Mth.floor(box.minZ);
-        int maxZ = Mth.ceil(box.maxZ);
-
-        double maxHeight = 0.0;
-        boolean found = false;
-        Vec3 addedVelocity = Vec3.ZERO;
-        int samples = 0;
-        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
-
-        for (int x = minX; x < maxX; x++) {
-            for (int y = minY; y < maxY; y++) {
-                for (int z = minZ; z < maxZ; z++) {
-                    mutable.set(x, y, z);
-                    FluidState fluidState = world.getFluidState(mutable);
-                    if (!(water ? fluidState.is(FluidTags.WATER) : fluidState.is(FluidTags.LAVA))) {
-                        continue;
-                    }
-
-                    double height = y + fluidState.getHeight(world, mutable);
-                    if (height < box.minY) {
-                        continue;
-                    }
-
-                    found = true;
-                    maxHeight = Math.max(height - box.minY, maxHeight);
-                    Vec3 fluidVelocity = fluidState.getFlow(world, mutable);
-                    if (maxHeight < 0.4) {
-                        fluidVelocity = fluidVelocity.scale(maxHeight);
-                    }
-                    addedVelocity = addedVelocity.add(fluidVelocity);
-                    samples++;
-                }
-            }
+        if (addedVelocity.lengthSqr() > 0.0) {
+            velocity = velocity.add(addedVelocity);
         }
-
-        if (samples > 0) {
-            addedVelocity = addedVelocity.scale(1.0 / samples).scale(speed);
-            if (Math.abs(velocity.x) < 0.003 && Math.abs(velocity.z) < 0.003 && addedVelocity.length() < 0.0045) {
-                addedVelocity = addedVelocity.normalize().scale(0.0045);
-            }
-            if (addedVelocity.lengthSqr() > 0.0) {
-                velocity = velocity.add(addedVelocity);
-            }
-        }
-
-        if (water) {
-            waterHeight = maxHeight;
-        } else {
-            lavaHeight = maxHeight;
-        }
-        return found;
-    }
-
-    private boolean isRegionUnloaded(Level world) {
-        AABB box = boundingBox.inflate(1.0);
-        int minX = Mth.floor(box.minX);
-        int maxX = Mth.ceil(box.maxX);
-        int minZ = Mth.floor(box.minZ);
-        int maxZ = Mth.ceil(box.maxZ);
-
-        for (int x = minX >> 4; x <= (maxX - 1) >> 4; x++) {
-            for (int z = minZ >> 4; z <= (maxZ - 1) >> 4; z++) {
-                LevelChunk chunk = world.getChunkSource().getChunkNow(x, z);
-                if (chunk == null) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private void applyBubbleColumnEffects() {
         BlockPos pos = BlockPos.containing(this.pos);
-        BlockState state = player.level().getBlockState(pos);
+        BlockState state = world.block(pos);
         if (!state.is(Blocks.BUBBLE_COLUMN)) {
             return;
         }
 
-        BlockState above = player.level().getBlockState(pos.above());
-        boolean surface = above.getCollisionShape(player.level(), pos).isEmpty() && above.getFluidState().isEmpty();
+        BlockState above = world.block(pos.above());
+        boolean surface = world.shapeEmpty(pos.above(), above) && above.getFluidState().isEmpty();
         boolean drag = state.getValue(BubbleColumnBlock.DRAG_DOWN);
 
         double y;
@@ -676,15 +629,15 @@ abstract class PlayerMovementSimulation {
     }
 
     private float getVelocityMultiplier() {
-        if (player.getAbilities().flying || gliding) {
+        if (profile.flying() || gliding) {
             return 1.0f;
         }
 
-        BlockState state = player.level().getBlockState(BlockPos.containing(pos));
+        BlockState state = world.block(BlockPos.containing(pos));
         float multiplier = state.getBlock().getSpeedFactor();
         if (!state.is(Blocks.WATER) && !state.is(Blocks.BUBBLE_COLUMN)) {
             if (multiplier == 1.0f) {
-                multiplier = player.level().getBlockState(getVelocityAffectingPos()).getBlock().getSpeedFactor();
+                multiplier = world.block(getVelocityAffectingPos()).getBlock().getSpeedFactor();
             }
         }
         return multiplier;
@@ -695,7 +648,7 @@ abstract class PlayerMovementSimulation {
             return false;
         }
 
-        BlockState belowState = player.level().getBlockState(pos.below());
+        BlockState belowState = world.block(pos.below());
         return belowState.is(Blocks.LADDER) && belowState.getValue(LadderBlock.FACING) == state.getValue(TrapDoorBlock.FACING);
     }
 
@@ -713,32 +666,16 @@ abstract class PlayerMovementSimulation {
 
     protected void setSimulatedOnGround(boolean onGround) {
         this.onGround = onGround;
+        if (!onGround) support = PlayerActorState.GroundSupport.AIRBORNE;
     }
 
     protected void setSimulatedGliding(boolean gliding) {
         this.gliding = gliding;
     }
 
-
-    Vec3 position() {
-        return pos;
+    PlayerActorState.Motion motion() {
+        return new PlayerActorState.Motion(pos, velocity, boundingBox, fallDistance, onGround, gliding,
+                swimming, touchingWater, submergedInWater, waterHeight, lavaHeight, horizontalCollision,
+                clipLedged, jumpingCooldown, support);
     }
-
-    double simulatedFallDistance() {
-        return fallDistance;
-    }
-
-    Vec3 simulatedVelocity() {
-        return velocity;
-    }
-
-    boolean simulatedOnGround() {
-        return onGround;
-    }
-
-    boolean simulatedClipLedged() {
-        return clipLedged;
-    }
-
 }
-

@@ -7,17 +7,18 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl.tab;
 
+import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
 import combatant.client.config.values.RGBColorValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementRegister;
-import combatant.client.features.gui.hud.HudRenderSpace;
+import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.preview.api.HudPreviewCanvas;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
-import combatant.client.features.module.HudPhase;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.features.relations.CategoryType;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.color.RenderColor;
@@ -26,7 +27,6 @@ import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
@@ -46,6 +46,7 @@ import net.minecraft.world.scores.Scoreboard;
 import static combatant.client.features.theme.Theme.theme;
 
 @HudElementRegister(order = 95)
+@HudPlacement(value = HudAnchor.NONE, space = HudRenderSpace.UNSCALED_LOGICAL)
 public final class CustomTabList extends AbstractHudElement {
     public static final CustomTabList INSTANCE = new CustomTabList();
 
@@ -160,7 +161,7 @@ public final class CustomTabList extends AbstractHudElement {
                 TickDelta.fixedDeltaTicks()
         );
         ViewportContext.beginCurrentStratumUnscaledLogical(ctx);
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "2d:vanilla_stratum:tab_list")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP)) {
             CombatantRenderSystem.ui().drawContext().beginLayer();
             renderTab(CombatantRenderSystem.ui().drawContext(), ctx, TickDelta.tickProgress(false), screenW, screenH, true);
             CombatantRenderSystem.ui().drawContext().endLayer();
@@ -172,16 +173,6 @@ public final class CustomTabList extends AbstractHudElement {
     @Override
     public boolean usesEngineRenderer() {
         return true;
-    }
-
-    @Override
-    public HudRenderSpace getRenderSpace() {
-        return HudRenderSpace.UNSCALED_LOGICAL;
-    }
-
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.NONE;
     }
 
     @Override
@@ -213,9 +204,7 @@ public final class CustomTabList extends AbstractHudElement {
         }
 
         if (show && !renderingPreview) {
-            try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("tab_list:model_refresh")) {
-                refreshSnapshot(screenW, !wasShown);
-            }
+            refreshSnapshot(screenW, !wasShown);
         }
         if (!renderingPreview) wasShown = show;
         renderAnimator.updateRows(show ? snapshot.visibleIds() : null);
@@ -229,15 +218,9 @@ public final class CustomTabList extends AbstractHudElement {
 
         updatePalette();
         int renderedRows;
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("tab_list:row_layout")) {
-            renderedRows = collectRowRenders(drawX, drawY, width, panelAlpha);
-        }
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("tab_list:chrome")) {
-            renderNativeChrome(renderer, drawX, drawY, width, height, panelAlpha, renderedRows);
-        }
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("tab_list:content")) {
-            renderHeadsAndText(ctx, renderer, drawX, drawY, width, panelAlpha, renderedRows);
-        }
+        renderedRows = collectRowRenders(drawX, drawY, width, panelAlpha);
+        renderNativeChrome(renderer, drawX, drawY, width, height, panelAlpha, renderedRows);
+        renderHeadsAndText(ctx, renderer, drawX, drawY, width, panelAlpha, renderedRows);
     }
 
     private void refreshSnapshot(int screenW, boolean force) {

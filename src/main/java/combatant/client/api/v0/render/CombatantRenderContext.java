@@ -8,8 +8,7 @@
 package combatant.client.api.v0.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import combatant.client.features.module.HudPhase;
-import combatant.client.features.module.WorldPhase;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
@@ -21,8 +20,7 @@ public record CombatantRenderContext(
         String addonId,
         String callbackId,
         CombatantRenderStage stage,
-        HudPhase hudPhase,
-        WorldPhase worldPhase,
+        HudAnchor hudAnchor,
         UiDrawContext renderer2D,
         Renderer3D renderer3D,
         Renderer3D depthRenderer3D,

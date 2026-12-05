@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 /** Runs the builder's pure logic over the real schematics in {@code run/schematics}. */
 class RealSchematicsTest {
@@ -46,13 +47,16 @@ class RealSchematicsTest {
     }
 
     private static List<Path> files() throws IOException {
-        if (!Files.isDirectory(DIRECTORY)) return List.of();
+        assumeFalse(Files.notExists(DIRECTORY), "Local schematic fixtures are absent: " + DIRECTORY.toAbsolutePath());
+        List<Path> files;
         try (Stream<Path> stream = Files.list(DIRECTORY)) {
-            return stream.filter(path -> {
+            files = stream.filter(Files::isRegularFile).filter(path -> {
                 String name = path.getFileName().toString().toLowerCase();
                 return name.endsWith(".schem") || name.endsWith(".litematic");
             }).sorted().toList();
         }
+        assumeFalse(files.isEmpty(), "No .schem or .litematic fixtures in " + DIRECTORY.toAbsolutePath());
+        return files;
     }
 
     private static int[] cells(Schematic schematic) {
@@ -71,7 +75,6 @@ class RealSchematicsTest {
     @Test
     void everySchematicLoads() throws IOException {
         List<Path> files = files();
-        assertTrue(!files.isEmpty(), "no schematics in " + DIRECTORY.toAbsolutePath());
         for (Path path : files) {
             Schematic schematic = SchematicFormats.read(path);
             assertNotNull(schematic, path.toString());

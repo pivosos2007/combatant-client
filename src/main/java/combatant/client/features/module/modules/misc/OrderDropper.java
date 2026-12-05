@@ -16,7 +16,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.server.AuctionMenuParser;
 import combatant.client.util.server.ServerContainerMenus;
 import combatant.client.util.text.ServerChat;
@@ -76,17 +78,17 @@ public final class OrderDropper extends Module {
         handled = 0;
         minPrice = minUnitPrice.get().isBlank() ? 0.0 : AuctionMenuParser.parseMoney(minUnitPrice.get());
         if (items.get().isEmpty()) {
-            Notifier.error(I18n.get("notification.orderdropper.no_items"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(OrderDropper.class, NotificationMessage.Severity.ERROR, I18n.get("notification.orderdropper.no_items")));
             setEnabled(false);
         } else if (minPrice < 0.0) {
-            Notifier.error(I18n.get("notification.orderdropper.bad_price"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(OrderDropper.class, NotificationMessage.Severity.ERROR, I18n.get("notification.orderdropper.bad_price")));
             setEnabled(false);
         }
     }
 
     @Override
     public void onDisable() {
-        if (handled > 0) Notifier.info(I18n.get("notification.orderdropper.summary", handled));
+        if (handled > 0) NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(OrderDropper.class, NotificationMessage.Severity.INFO, I18n.get("notification.orderdropper.summary", handled)));
     }
 
     @Override
@@ -106,7 +108,7 @@ public final class OrderDropper extends Module {
                 if (ticks >= nextOrderTick && hasListed(player.getInventory())) {
                     String command = ServerChat.normalizeCommand(orderCommand.get());
                     if (command.isBlank() || command.indexOf('\n') >= 0 || command.indexOf('\r') >= 0) {
-                        Notifier.warning(I18n.get("notification.orderdropper.bad_command"));
+                        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(OrderDropper.class, NotificationMessage.Severity.WARNING, I18n.get("notification.orderdropper.bad_command")));
                         setEnabled(false);
                         return;
                     }

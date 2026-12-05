@@ -20,7 +20,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 
 /**
  * Holds a movement key for you. Handy for long walks, tunnel digging and AFK farms. It hops
@@ -105,7 +107,7 @@ public final class AutoWalk extends Module {
     }
 
     private void stop(String messageKey) {
-        Notifier.warning(I18n.get(messageKey));
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoWalk.class, NotificationMessage.Severity.WARNING, I18n.get(messageKey)));
         setEnabled(false);
     }
 

@@ -10,8 +10,6 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
-import combatant.client.render.engine.profiler.TracyProfiler;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.resource.FrameGraphPhysicalResource;
 import combatant.client.render.engine.rhi.resource.FrameGraphPhysicalResourcePool;
@@ -116,10 +114,7 @@ public final class CombatantFrameGraph implements AutoCloseable {
         if (!hasPhaseNode) return;
 
         CompiledFrameGraph compiled;
-        try (TracyProfiler.Scope ignored = TracyProfiler.beginZone(
-                "framegraph/compile/" + resolvedPhase.name().toLowerCase(Locale.ROOT))) {
-            compiled = scheduler.compile(nodes, framePhysicalPlanning ? resources.snapshot() : null);
-        }
+        compiled = scheduler.compile(nodes, framePhysicalPlanning ? resources.snapshot() : null);
         CombatantRhi rhi = CombatantRenderSystem.rhi();
         if (physicalOwner != null && physicalOwner != rhi) {
             try {
@@ -132,15 +127,11 @@ public final class CombatantFrameGraph implements AutoCloseable {
         FrameGraphPhysicalResourcePool physicalPool = rhi.resources().frameGraphResources();
         boolean physicalPlanning = !compiled.physicalPlan().physicalAllocations().isEmpty();
         if (physicalPlanning) {
-            try (TracyProfiler.Scope ignored = TracyProfiler.beginZone(
-                    "framegraph/materialize/" + resolvedPhase.name().toLowerCase(Locale.ROOT))) {
-                physicalPool.materialize(this, compiled.physicalPlan(), rhi);
-            }
+            physicalPool.materialize(this, compiled.physicalPlan(), rhi);
             physicalOwner = rhi;
         }
 
-        String label = "framegraph:" + (phase == null ? "none" : phase.name().toLowerCase());
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(phase, label)) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(phase)) {
             RenderFrameContext ctx = CombatantRenderSystem.currentContext();
             if (ctx == null && baseContext != null) ctx = baseContext.withPhase(phase);
             if (ctx == null) return;
@@ -152,11 +143,8 @@ public final class CombatantFrameGraph implements AutoCloseable {
                     validateReads(node.contract(), physicalPool);
                     lowerBarriers(passIndex, compiled, physicalPool, rhi);
                 }
-                try (RenderPhaseScope nodeScope = CombatantRenderSystem.phase(phase, "pass:" + node.label())) {
-                    try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone(
-                            "framegraph/" + resolvedPhase.name().toLowerCase(Locale.ROOT) + "/" + node.label())) {
-                        node.execute(CombatantRenderSystem.currentContext());
-                    }
+                try (RenderPhaseScope nodeScope = CombatantRenderSystem.phase(phase)) {
+                    node.execute(CombatantRenderSystem.currentContext());
                 }
                 if (physicalPlanning) markWrites(node.contract(), physicalPool);
             }

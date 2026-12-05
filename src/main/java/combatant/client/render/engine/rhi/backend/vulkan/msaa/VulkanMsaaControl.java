@@ -117,7 +117,6 @@ public final class VulkanMsaaControl implements MsaaControl {
             boolean resolved = VulkanMsaaResolveBridge.completeColorSnapshot(
                     src.getColorTextureView(), dst.getColorTextureView()
             );
-            if (resolved) combatant.client.render.engine.profiler.UiPipelineTelemetry.recordMsaaDiscard();
             return resolved;
         } catch (Throwable t) {
             VulkanMsaaResolveBridge.abortColorSnapshot(src.getColorTextureView());

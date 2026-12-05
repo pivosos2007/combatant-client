@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals.finder;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.CommonSettingSchemas;
 
 import net.minecraft.client.Minecraft;
@@ -31,7 +32,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.finder.FinderAlerts;
 import combatant.client.util.finder.FinderRender;
@@ -53,7 +53,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
         aliases = {"ActivityDebug", "MiningDetector"},
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.activityfinder.description")
-public final class ActivityFinder extends Module {
+public final class ActivityFinder extends Module implements WorldRenderContributions.Contributor {
 
     private static final String MINING = "mining_progress";
     private static final String BREAKS = "block_breaks";
@@ -151,12 +151,7 @@ public final class ActivityFinder extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderer == null || activity.isEmpty()) return;
         FinderRender draw = FinderRender.begin(renderer, 1.5f);
         for (Map.Entry<Long, Activity> entry : activity.entrySet()) {

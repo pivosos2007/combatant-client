@@ -85,8 +85,7 @@ public final class FakeLag extends Module {
             "fakeLagMode",
             "mode",
             CommonSettingSchemas.PLAYER_FAKELAG_MODE,
-            FakeLagController.Mode.DYNAMIC,
-            FakeLagController.Mode.class
+            FakeLagController.Mode.DYNAMIC
     );
 
     private final BooleanMapValue flushOn = groupCommon(

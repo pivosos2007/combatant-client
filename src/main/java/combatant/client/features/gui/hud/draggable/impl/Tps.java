@@ -66,57 +66,57 @@ public final class Tps extends DraggableHudElement implements ScriptableHudStatW
     {
         visibleWhen(environmentalEffects, () -> !isSimple());
     }
-    private final ModeValue surfaceMaterial = visibleWhen(mode("tps_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
+    private final ModeValue surfaceMaterial = visibleWhen(mode("tps_surface_material", "surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), () -> !isSimple());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
-    private final BooleanValue extra = bool("tps_extra", false);
-    private final NumberValue<Double> scale = num("tps_scale", 1.0, 0.5, 5.0);
+    private final BooleanValue extra = bool("tps_extra", "extra", false);
+    private final NumberValue<Double> scale = num("tps_scale", "scale", 1.0, 0.5, 5.0);
     private final ModeValue colorMode = mode("tps_color_mode", "color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM});
     private final ModeValue panelStyle = visibleWhen(
-            mode("tps_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
+            mode("tps_panel_style", "panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
                     new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
                             HudRenderUtil.PANEL_STYLE_GRADIENT}),
             () -> !isSimple() && isThemeMode());
     private final NumberValue<Integer> themeGradientStrength = visibleWhen(
-            num("tps_theme_gradient_strength", 72, 0, 100),
+            num("tps_theme_gradient_strength", "theme_gradient_strength", 72, 0, 100),
             () -> !isSimple() && isGradientPanelStyle());
-    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("tps_icon_color", "#FFFFFF"),
+    private final RGBColorValue iconColor = visibleWhen(colorNoAlpha("tps_icon_color", "icon_color", "#FFFFFF"),
             () -> !isSimple() && isCustomMode());
-    private final RGBColorValue valueColor = visibleWhen(colorNoAlpha("tps_value_color", "#FFFFFF"), this::isCustomMode);
-    private final RGBColorValue metaColor = visibleWhen(colorNoAlpha("tps_meta_color", "#9B9B9B"), this::isCustomMode);
-    private final RGBColorValue extraColor = visibleWhen(colorNoAlpha("tps_extra_color", "#BEBEBE"), this::isCustomMode);
+    private final RGBColorValue valueColor = visibleWhen(colorNoAlpha("tps_value_color", "value_color", "#FFFFFF"), this::isCustomMode);
+    private final RGBColorValue metaColor = visibleWhen(colorNoAlpha("tps_meta_color", "meta_color", "#9B9B9B"), this::isCustomMode);
+    private final RGBColorValue extraColor = visibleWhen(colorNoAlpha("tps_extra_color", "extra_color", "#BEBEBE"), this::isCustomMode);
     private final ModeValue bgEffect = visibleWhen(mode("tps_bg_effect", "bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR}), () -> !isSimple());
-    private final RGBAColorValue bg = visibleWhen(color("tps_bg", "#F7343434"),
+    private final RGBAColorValue bg = visibleWhen(color("tps_bg", "bg", "#F7343434"),
             () -> !isSimple() && isCustomMode());
-    private final RGBAColorValue bg2 = visibleWhen(color("tps_bg_secondary", "#F7161616"),
+    private final RGBAColorValue bg2 = visibleWhen(color("tps_bg_secondary", "bg_secondary", "#F7161616"),
             () -> !isSimple() && isCustomMode());
-    private final BooleanValue strokeEnabled = visibleWhen(bool("tps_stroke_enabled", false), () -> !isSimple());
-    private final RGBColorValue stroke = visibleWhen(colorNoAlpha("tps_stroke", "#5A5A5A"),
+    private final BooleanValue strokeEnabled = visibleWhen(bool("tps_stroke_enabled", "stroke_enabled", false), () -> !isSimple());
+    private final RGBColorValue stroke = visibleWhen(colorNoAlpha("tps_stroke", "stroke", "#5A5A5A"),
             () -> !isSimple() && strokeEnabled.get() && isCustomMode());
-    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("tps_stroke_alpha", 160, 0, 255),
+    private final NumberValue<Integer> strokeAlpha = visibleWhen(num("tps_stroke_alpha", "stroke_alpha", 160, 0, 255),
             () -> !isSimple() && strokeEnabled.get());
-    private final BooleanValue strokeGradient = visibleWhen(bool("tps_stroke_gradient", true),
+    private final BooleanValue strokeGradient = visibleWhen(bool("tps_stroke_gradient", "stroke_gradient", true),
             () -> !isSimple() && strokeEnabled.get() && isThemeMode());
-    private final BooleanValue shadowEnabled = visibleWhen(bool("tps_shadow_enabled", true), () -> !isSimple());
+    private final BooleanValue shadowEnabled = visibleWhen(bool("tps_shadow_enabled", "shadow_enabled", true), () -> !isSimple());
     private final ModeValue shadowMode = visibleWhen(
-            mode("tps_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
+            mode("tps_shadow_mode", "shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
                     new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}),
             () -> !isSimple() && shadowEnabled.get() && isThemeMode());
     private final NumberValue<Integer> themeShadowStrength = visibleWhen(
-            num("tps_theme_shadow_strength", 100, 0, 100),
+            num("tps_theme_shadow_strength", "theme_shadow_strength", 100, 0, 100),
             () -> !isSimple() && isThemeShadow());
-    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("tps_shadow_alpha", 48, 0, 255),
+    private final NumberValue<Integer> shadowAlpha = visibleWhen(num("tps_shadow_alpha", "shadow_alpha", 48, 0, 255),
             () -> !isSimple() && shadowEnabled.get());
-    private final NumberValue<Integer> bgAlpha = visibleWhen(num("tps_bg_alpha", 133, 0, 255),
+    private final NumberValue<Integer> bgAlpha = visibleWhen(num("tps_bg_alpha", "bg_alpha", 133, 0, 255),
             () -> !isSimple() && isThemeMode());
-    private final NumberValue<Integer> blurAlpha = visibleWhen(num("tps_blur_alpha", 255, 0, 255),
+    private final NumberValue<Integer> blurAlpha = visibleWhen(num("tps_blur_alpha", "blur_alpha", 255, 0, 255),
             () -> !isSimple() && hasEffect());
     private final EnumValue<HudTextEffects.Effect> labelEffect =
-            visibleWhen(enumSetting("tps_label_effect", HudTextEffects.Effect.NONE,
+            visibleWhen(enumSetting("tps_label_effect", "label_effect", HudTextEffects.Effect.NONE,
                     HudTextEffects.Effect.NONE, HudTextEffects.Effect.MIX, HudTextEffects.Effect.FLOW,
                     HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE), () -> !isSimple());
     private final NumberValue<Integer> labelEffectSpeed =
-            visibleWhen(num("tps_label_effect_speed", 18, 1, 60),
+            visibleWhen(num("tps_label_effect_speed", "label_effect_speed", 18, 1, 60),
             () -> !isSimple() && labelEffect.get() != HudTextEffects.Effect.NONE);
     private final CompactHudStatModel scriptModel = new CompactHudStatModel("tps");
     private final StringBuilder tpsBuilder = new StringBuilder(16);
@@ -307,9 +307,9 @@ public final class Tps extends DraggableHudElement implements ScriptableHudStatW
         scriptModel.divider().set(dividerX - baseX, dividerY - baseY, dividerW, dividerH,
                 HudRenderUtil.setAlpha(uiMetaColor, 0x52));
         scriptModel.value().set(cachedValue, "Onest", drawScale, valueX - baseX, textY - baseY, displayValueWidth, uiValueColor);
-        scriptModel.unit().set("TPS", "OnestMedium", drawScale, unitX - baseX, textY - baseY, unitW, uiMetaColor);
+        scriptModel.unit().set("TPS", "Onest-medium", drawScale, unitX - baseX, textY - baseY, unitW, uiMetaColor);
         if (showExtra) {
-            scriptModel.extra().set(cachedExtra, "OnestMedium", drawScale, extraX - baseX, textY - baseY, displayExtraWidth, uiExtraColor);
+            scriptModel.extra().set(cachedExtra, "Onest-medium", drawScale, extraX - baseX, textY - baseY, displayExtraWidth, uiExtraColor);
         } else {
             scriptModel.extra().hidden();
         }

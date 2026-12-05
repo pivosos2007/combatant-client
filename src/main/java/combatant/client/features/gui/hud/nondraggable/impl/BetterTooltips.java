@@ -26,7 +26,6 @@ import combatant.client.input.InputScope;
 import combatant.client.mixins.accessors.ClientTextTooltipAccessor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
@@ -112,6 +111,7 @@ public final class BetterTooltips extends AbstractHudElement {
     private final BetterTooltipPresentation previewPresentation = new BetterTooltipPresentation();
     private BetterTooltips() {
         super("vanilla_tooltips", "Tooltips", "hud.static.vanilla_tooltips.description", true);
+        exposeEnabledSetting();
     }
 
     @Override
@@ -629,7 +629,7 @@ public final class BetterTooltips extends AbstractHudElement {
         ViewportContext.beginUnscaled(TOOLTIP_CTX);
         CombatantRenderSystem.ui().drawContext().beginLayer();
         float offset = (preview.slotSize - 16f) * 0.5f;
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("2d:tooltip:shulker_preview")) {
+        {
             int seed = 1;
             int index = 0;
             for (int row = 0; row < preview.rows; row++) {
@@ -697,20 +697,11 @@ public final class BetterTooltips extends AbstractHudElement {
         return hash;
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(0, enabledSettingDef());
-    }
 
     @Override
     protected void collectExtraConfigValues(java.util.Map<String, ConfigValue<?>> values) {
-        java.util.List<SettingDef> optics = new java.util.ArrayList<>();
-        guiGlassSettings.addSettings(optics);
-        itemGlassSettings.addSettings(optics);
-        for (SettingDef setting : optics) {
-            ConfigValue<?> value = setting.value();
-            if (value != null) values.put(value.getName(), value);
-        }
+        for (ConfigValue<?> value : guiGlassSettings.values()) values.put(value.getName(), value);
+        for (ConfigValue<?> value : itemGlassSettings.values()) values.put(value.getName(), value);
     }
 
     @Override
@@ -737,13 +728,13 @@ public final class BetterTooltips extends AbstractHudElement {
 
     private void addGenericSettings(List<SettingDef> defs) {
         add(defs, genericScale, guiBlur, guiDarkness);
-        guiGlassSettings.addSettings(defs);
+        defs.addAll(guiGlassSettings.settings());
     }
 
     private void addItemSettings(List<SettingDef> defs) {
         add(defs, itemTooltipEnabled, itemScale, itemBlur, itemDarkness, rareModelEnabled,
                 modelRotationSpeed, rarityGlow, itemInfoColorize);
-        itemGlassSettings.addSettings(defs);
+        defs.addAll(itemGlassSettings.settings());
     }
 
     private void addShulkerPreviewSettings(List<SettingDef> defs) {

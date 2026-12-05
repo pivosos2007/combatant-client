@@ -8,9 +8,11 @@ package combatant.client.util.combat;
 import net.minecraft.util.Mth;
 import combatant.client.util.player.ElytraEscapePlanner;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.BlockPos;
+import combatant.client.util.world.observation.ClientWorldView;
+import combatant.client.util.world.observation.WorldCollisionQueries;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -225,12 +227,14 @@ public final class SmashTrajectory {
         Vec3 upper = new Vec3(center.x, target.maxY - 0.12, center.z);
         // The closest point may be hidden by a branch while the upper edge
         // is exposed. Preserve either genuinely reachable line of attack.
+        var queries = ClientWorldView.of((ClientLevel) player.level()).collisions();
         for (Vec3 contact : new Vec3[]{nearest, upper, center}) {
             if (eye.distanceToSqr(contact) > reach * reach) continue;
-            HitResult hit = player.level().clip(new ClipContext(eye, contact,
-                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-            if (hit.getType() == HitResult.Type.MISS
-                    || hit.getLocation().distanceToSqr(eye) + 0.02 >= contact.distanceToSqr(eye)) return true;
+            var ray = queries.ray(eye, contact,
+                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.of(player), false);
+            if (ray.status() == WorldCollisionQueries.Status.CLEAR
+                    || ray.status() == WorldCollisionQueries.Status.HIT
+                    && ray.position().distanceToSqr(eye) + 0.02 >= contact.distanceToSqr(eye)) return true;
         }
         return false;
     }
@@ -238,27 +242,38 @@ public final class SmashTrajectory {
     private static boolean clearDescentSegment(LocalPlayer player, Vec3 start, Vec3 motion,
                                                double fraction, double halfWidth, double eyeHeight,
                                                ElytraEscapePlanner.CollisionWorld fluidSafety) {
-        double length = motion.length() * fraction;
-        int steps = Math.max(1, (int) Math.ceil(length / 0.45));
+        Vec3 displacement = motion.scale(fraction);
+        AABB volume = standingVolume(start, halfWidth, eyeHeight);
+        var queries = ClientWorldView.of((ClientLevel) player.level()).collisions();
+        var sweep = queries.sweep(player, volume, displacement, WorldCollisionQueries.OverlapMode.BLOCKS);
+        if (sweep.status() == WorldCollisionQueries.Status.UNKNOWN
+                || sweep.status() == WorldCollisionQueries.Status.HIT
+                && (sweep.contact().initialOverlap() || sweep.contact().fraction() < 1.0)) return false;
+        // The continuous sweep covers all block geometry. Retain the existing sampling cadence
+        // only for the feature's fluid-floor safety policy (not a continuous fluid sweep).
+        int steps = Math.max(1, (int) Math.ceil(displacement.length() / 0.45));
         for (int i = 1; i <= steps; i++) {
-            Vec3 feet = start.add(motion.scale(fraction * i / steps));
-            if (!clearStandingVolume(player, feet, halfWidth, eyeHeight, fluidSafety)) return false;
+            if (!fluidSafety.fluidRisk(volume.move(displacement.scale((double) i / steps)), Vec3.ZERO).safe()) {
+                return false;
+            }
         }
         return true;
+    }
+
+    private static AABB standingVolume(Vec3 feet, double halfWidth, double eyeHeight) {
+        double width = halfWidth + 0.035;
+        return new AABB(feet.x - width, feet.y + 0.035, feet.z - width,
+                feet.x + width, feet.y + Math.max(1.65, eyeHeight + 0.15), feet.z + width);
     }
 
     private static boolean clearStandingVolume(LocalPlayer player, Vec3 feet,
                                                double halfWidth, double eyeHeight,
                                                ElytraEscapePlanner.CollisionWorld fluidSafety) {
-        // This is only a block-collision query: living targets must not be
-        // interpreted as impassable terrain at the intended contact point.
-        double width = halfWidth + 0.035;
-        AABB volume = new AABB(feet.x - width, feet.y + 0.035, feet.z - width,
-                feet.x + width, feet.y + Math.max(1.65, eyeHeight + 0.15), feet.z + width);
-        if (!player.level().hasChunkAt(BlockPos.containing(feet))) return false;
-        if (fluidSafety.waterRisk(volume, Vec3.ZERO) > 0.0
-                || fluidSafety.lavaRisk(volume, Vec3.ZERO) > 0.0) return false;
-        return !player.level().getBlockCollisions(player, volume).iterator().hasNext();
+        // Living targets are not impassable terrain at the intended contact point.
+        AABB volume = standingVolume(feet, halfWidth, eyeHeight);
+        return ClientWorldView.of((ClientLevel) player.level()).collisions()
+                .overlap(player, volume, WorldCollisionQueries.OverlapMode.BLOCKS).status()
+                == WorldCollisionQueries.Status.CLEAR && fluidSafety.fluidRisk(volume, Vec3.ZERO).safe();
     }
 
     private static double distanceSquared(AABB box, Vec3 point) {

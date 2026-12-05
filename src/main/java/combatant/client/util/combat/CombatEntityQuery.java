@@ -7,6 +7,7 @@
 
 package combatant.client.util.combat;
 
+import combatant.client.util.world.observation.ClientWorldView;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -20,7 +21,7 @@ public final class CombatEntityQuery {
 
     public static List<Entity> blockingEntities(ClientLevel level, AABB box) {
         if (level == null || box == null) return List.of();
-        return level.getEntities((Entity) null, box, CombatEntityQuery::blocksPlacement);
+        return ClientWorldView.of(level).liveEntities(null, box, CombatEntityQuery::blocksPlacement);
     }
 
     public static boolean isBlocked(ClientLevel level, AABB box) {

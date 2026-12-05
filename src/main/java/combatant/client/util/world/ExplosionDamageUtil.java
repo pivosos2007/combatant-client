@@ -20,7 +20,6 @@ import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -209,8 +208,7 @@ public enum ExplosionDamageUtil {
             PlayerSimulationCache.SimulatedPlayerCache simulation = resolveSimulation(player);
             if (simulation != null) {
                 PlayerSimulationCache.SimulatedPlayerSnapshot snapshot = simulation.getSnapshotAt(predictedTicks);
-                EntityDimensions dimensions = entity.getDimensions(entity.getPose());
-                return dimensions.makeBoundingBox(snapshot.pos());
+                if (snapshot != null) return snapshot.motion().bounds();
             }
         }
 

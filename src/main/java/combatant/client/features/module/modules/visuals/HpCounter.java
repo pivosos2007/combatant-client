@@ -7,18 +7,19 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.render.engine.text.WorldTextRenderer;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.engine.world.WorldBillboardRenderer;
 import combatant.client.render.engine.world.WorldUiPresentationService;
 import combatant.client.util.player.PlayerHealthResolver;
@@ -35,7 +36,7 @@ import java.util.Map;
 
 @ModuleInfo(id = "hpcounter", displayName = "HpCounter", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.ESP, description = "module.hpcounter.description")
-public final class HpCounter extends Module {
+public final class HpCounter extends Module implements WorldRenderContributions.Billboard {
     private static final int DAMAGE_RGB = 0xFF5A6E;
     private static final int HEAL_RGB = 0x70E39B;
     private static final double BASE_FONT_SIZE = 10.0;
@@ -91,12 +92,7 @@ public final class HpCounter extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN_BILLBOARD;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderer == null || !syncContext()) return;
         long now = System.nanoTime();
         state.prune(now);
@@ -105,7 +101,7 @@ public final class HpCounter extends Module {
         Vec3 camera = mc.gameRenderer.mainCamera().position();
         WorldBillboardRenderer.Basis basis = WorldBillboardRenderer.currentBasis();
         double rangeSq = (double) maxDistance.get() * maxDistance.get();
-        TextRenderer font = BuiltinFontCatalog.INTER_BOLD.renderer();
+        TextRenderer font = BuiltinFontCatalog.INTER_BOLD.renderer(TextRole.NUMERIC, TextRenderer.get());
         if (font.isBuilding()) return;
 
         for (HpCounterState.FloatingNumber number : state.numbers()) {

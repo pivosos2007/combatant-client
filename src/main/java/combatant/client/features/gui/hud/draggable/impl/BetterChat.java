@@ -71,7 +71,7 @@ public final class BetterChat extends DraggableHudElement {
     private final RGBColorValue timestampColor =
             visibleWhen(colorNoAlpha("timestamp_color", "#C6D2CD"), timestampsEnabled::get);
     private final BooleanMapValue timestampToggles =
-            visibleWhen(group("timestamp_toggles", "timestamp_toggles", Map.of(
+            visibleWhen(group("timestamp_toggles", Map.of(
                     "hover_date", true,
                     "hover_unix", false,
                     "active_only", false,

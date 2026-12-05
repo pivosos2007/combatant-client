@@ -16,15 +16,21 @@ import javax.lang.model.SourceVersion;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic;
 import javax.tools.FileObject;
+import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
 import java.io.IOException;
 import java.io.Writer;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -51,6 +57,7 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
             Map.entry("combatant.client.util.resources.asset.UiScriptAsset", "UI_SCRIPT")
     );
     private static final String ASSET_LOAD = "combatant.client.util.resources.asset.AssetLoad";
+    private static final String MODULE_LIST_INFO_PROVIDER = "combatant.client.features.module.ModuleListInfoProvider";
     private static final String CONFIG_OBJECT = "combatant.client.config.ConfigObject";
     private static final String PIPELINE_REGISTER =
             "combatant.client.render.engine.pipeline.PipelineRegister";
@@ -58,6 +65,16 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
 
     private final Map<String, Set<String>> entries = new TreeMap<>();
     private boolean written;
+    private boolean typedWritten;
+    private static final String CLIENT_SERVICE = "combatant.client.runtime.discovery.ClientService";
+    private static final String SERVICE_PROVIDER = "combatant.client.runtime.discovery.ClientServiceProvider";
+    private static final String NOTIFICATION_CHANNEL = "combatant.client.notification.NotificationChannel";
+    private static final String CHANNEL_TYPE = "combatant.client.notification.NotificationChannelType";
+    private final Map<String, ServiceSpec> services = new TreeMap<>();
+    private final Map<String, ChannelSpec> channels = new TreeMap<>();
+
+    private record ServiceSpec(TypeElement type, List<String> requires) { }
+    private record ChannelSpec(TypeElement type, String scope) { }
 
     @Override
     public SourceVersion getSupportedSourceVersion() {
@@ -69,6 +86,11 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
         if (!roundEnv.processingOver()) {
             for (Element root : roundEnv.getRootElements()) {
                 if (root instanceof TypeElement type) collect(type);
+            }
+            if (isMainIndex() && !typedWritten) {
+                validateServices();
+                writeTypedIndex();
+                typedWritten = true;
             }
             return false;
         }
@@ -86,10 +108,22 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
             if (hasAnnotation(type, annotation.getKey())) add(annotation.getValue(), binaryName);
         }
 
+        if (hasAnnotation(type, CLIENT_SERVICE)) collectService(type);
+        if (hasAnnotation(type, NOTIFICATION_CHANNEL)) collectChannel(type);
+
         boolean hasAssetHook = false;
+        boolean hasModuleListProvider = false;
         for (Element enclosed : type.getEnclosedElements()) {
             if (enclosed.getKind() == ElementKind.METHOD && hasAnnotation(enclosed, ASSET_LOAD)) {
                 hasAssetHook = true;
+            }
+            if (enclosed instanceof ExecutableElement method && hasAnnotation(method, MODULE_LIST_INFO_PROVIDER)) {
+                if (hasModuleListProvider) {
+                    error(method, "Only one @ModuleListInfoProvider is allowed per module class");
+                } else {
+                    collectModuleListProvider(type, binaryName, method);
+                }
+                hasModuleListProvider = true;
             }
             if (enclosed instanceof VariableElement field && hasAnnotation(field, PIPELINE_REGISTER)) {
                 collectPipeline(binaryName, field);
@@ -98,6 +132,161 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
         }
         if (hasAssetHook) add("ASSET_HOOK", binaryName);
         if (declaresConfigSingleton(type)) add("CONFIG", binaryName);
+    }
+
+    private boolean isMainIndex() {
+        return processingEnv.getOptions().getOrDefault(INDEX_NAME_OPTION, "main").equals("main");
+    }
+
+    private void error(Element element, String message) {
+        processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    }
+
+    private Map<String, AnnotationValue> annotationValues(TypeElement type, String name) {
+        Map<String, AnnotationValue> result = new TreeMap<>();
+        for (AnnotationMirror annotation : type.getAnnotationMirrors()) {
+            if (!annotation.getAnnotationType().toString().equals(name)) continue;
+            processingEnv.getElementUtils().getElementValuesWithDefaults(annotation).forEach(
+                    (key, value) -> result.put(key.getSimpleName().toString(), value));
+        }
+        return result;
+    }
+
+    private boolean publicConcreteType(TypeElement type, String contractName) {
+        TypeElement contract = processingEnv.getElementUtils().getTypeElement(contractName);
+        if (contract == null || type.getKind() != ElementKind.CLASS
+                || type.getModifiers().contains(Modifier.ABSTRACT)
+                || !type.getTypeParameters().isEmpty()
+                || !processingEnv.getTypeUtils().isAssignable(type.asType(), contract.asType())) return false;
+        for (Element current = type; current instanceof TypeElement nested; current = nested.getEnclosingElement()) {
+            if (!nested.getModifiers().contains(Modifier.PUBLIC)) return false;
+            if (nested.getEnclosingElement() instanceof TypeElement
+                    && !nested.getModifiers().contains(Modifier.STATIC)) return false;
+        }
+        return true;
+    }
+
+    private void collectService(TypeElement type) {
+        if (!isMainIndex()) {
+            error(type, "@ClientService belongs to the main builtin index; optional source sets require an explicit extension registration");
+            return;
+        }
+        boolean constructor = type.getEnclosedElements().stream().anyMatch(member ->
+                member.getKind() == ElementKind.CONSTRUCTOR && member instanceof ExecutableElement executable
+                        && executable.getModifiers().contains(Modifier.PUBLIC)
+                        && executable.getParameters().isEmpty() && executable.getThrownTypes().isEmpty());
+        if (!publicConcreteType(type, SERVICE_PROVIDER) || !constructor) {
+            error(type, "@ClientService requires a public concrete ClientServiceProvider and public no-argument constructor without declared exceptions");
+            return;
+        }
+        if (typedWritten) {
+            error(type, "@ClientService must be declared in an initial source file");
+            return;
+        }
+        List<String> dependencies = new ArrayList<>();
+        Object raw = annotationValues(type, CLIENT_SERVICE).get("requires").getValue();
+        for (Object item : (List<?>) raw) {
+            TypeMirror mirror = (TypeMirror) ((AnnotationValue) item).getValue();
+            Element element = processingEnv.getTypeUtils().asElement(mirror);
+            if (!(element instanceof TypeElement dependency) || !hasAnnotation(dependency, CLIENT_SERVICE)) {
+                error(type, "Required service must have @ClientService: " + mirror);
+                continue;
+            }
+            String name = dependency.getQualifiedName().toString();
+            if (dependencies.contains(name)) error(type, "Duplicate service dependency: " + name);
+            else dependencies.add(name);
+        }
+        services.put(type.getQualifiedName().toString(), new ServiceSpec(type, List.copyOf(dependencies)));
+    }
+
+    private void collectChannel(TypeElement type) {
+        if (!isMainIndex()) {
+            error(type, "@NotificationChannel belongs to the main builtin index; optional source sets require an explicit extension registration");
+            return;
+        }
+        if (!publicConcreteType(type, CHANNEL_TYPE)) {
+            error(type, "@NotificationChannel requires a public concrete NotificationChannelType");
+            return;
+        }
+        if (typedWritten) {
+            error(type, "@NotificationChannel must be declared in an initial source file");
+            return;
+        }
+        String scope = ((VariableElement) annotationValues(type, NOTIFICATION_CHANNEL)
+                .get("scope").getValue()).getSimpleName().toString();
+        channels.put(type.getQualifiedName().toString(), new ChannelSpec(type, scope));
+    }
+
+    private void validateServices() {
+        for (ServiceSpec service : services.values()) {
+            for (String required : service.requires()) {
+                if (!services.containsKey(required)) error(service.type(), "Required service is absent from the builtin index: " + required);
+            }
+        }
+        Set<String> complete = new HashSet<>();
+        Set<String> active = new HashSet<>();
+        for (String name : services.keySet()) visitService(name, complete, active);
+    }
+
+    private void visitService(String name, Set<String> complete, Set<String> active) {
+        ServiceSpec service = services.get(name);
+        if (service == null || complete.contains(name)) return;
+        if (!active.add(name)) {
+            error(service.type(), "Service dependency cycle at " + name);
+            return;
+        }
+        for (String dependency : service.requires()) visitService(dependency, complete, active);
+        active.remove(name);
+        complete.add(name);
+    }
+
+    private void writeTypedIndex() {
+        String name = "combatant.client.runtime.discovery.GeneratedClientIndex";
+        List<Element> origins = new ArrayList<>();
+        services.values().forEach(spec -> origins.add(spec.type()));
+        channels.values().forEach(spec -> origins.add(spec.type()));
+        try {
+            JavaFileObject source = processingEnv.getFiler().createSourceFile(name, origins.toArray(Element[]::new));
+            try (Writer writer = source.openWriter()) {
+                writer.write("/* Generated by CombatantIndexProcessor. */\npackage combatant.client.runtime.discovery;\n\n");
+                writer.write("import java.util.List;\nimport combatant.client.notification.NotificationChannels;\nimport combatant.client.notification.NotificationChannelDefinition;\n\n");
+                writer.write("public final class GeneratedClientIndex {\n    private GeneratedClientIndex() {}\n");
+                writer.write("    public static List<ClientServices.Entry<?>> services() {\n        return List.of(\n");
+                List<String> rows = new ArrayList<>();
+                for (ServiceSpec service : services.values()) {
+                    String type = service.type().getQualifiedName().toString();
+                    String dependencies = String.join(", ", service.requires().stream().map(dependency -> dependency + ".class").toList());
+                    rows.add("            new ClientServices.Entry<>(" + type + ".class, List.of("
+                            + dependencies + "), " + type + "::new)");
+                }
+                writer.write(String.join(",\n", rows));
+                writer.write("\n        );\n    }\n    public static List<NotificationChannels.Entry> notificationChannels() {\n        return List.of(\n");
+                rows.clear();
+                for (ChannelSpec channel : channels.values()) {
+                    String type = channel.type().getQualifiedName().toString();
+                    rows.add("            new NotificationChannels.Entry(" + type + ".class, NotificationChannelDefinition.Scope."
+                            + channel.scope() + ")");
+                }
+                writer.write(String.join(",\n", rows));
+                writer.write("\n        );\n    }\n}\n");
+            }
+        } catch (IOException error) {
+            throw new IllegalStateException("Failed to generate " + name, error);
+        }
+    }
+
+    private void collectModuleListProvider(TypeElement owner, String binaryName, ExecutableElement method) {
+        TypeElement module = processingEnv.getElementUtils().getTypeElement("combatant.client.features.module.Module");
+        if (module == null || !processingEnv.getTypeUtils().isAssignable(owner.asType(), module.asType())
+                || method.getKind() != ElementKind.METHOD
+                || method.getModifiers().contains(Modifier.STATIC)
+                || method.getModifiers().contains(Modifier.ABSTRACT)
+                || !method.getParameters().isEmpty()
+                || !method.getReturnType().toString().equals("java.lang.String")) {
+            error(method, "@ModuleListInfoProvider requires a concrete, non-static, zero-argument String method on a Module");
+            return;
+        }
+        add("MODULE_LIST_INFO_PROVIDER", binaryName + "#" + method.getSimpleName());
     }
 
     private void collectPipeline(String binaryName, VariableElement field) {

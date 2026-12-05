@@ -19,7 +19,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.screen.ClientScreen;
@@ -89,7 +91,7 @@ public class ShitDropper extends Module {
     public void onEnable() {
         cooldownTicks = 0;
         Set<String> targets = trashItemsValue.get();
-        if (targets == null || targets.isEmpty()) Notifier.warning(I18n.get("notification.shitdropper.empty"));
+        if (targets == null || targets.isEmpty()) NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(ShitDropper.class, NotificationMessage.Severity.WARNING, I18n.get("notification.shitdropper.empty")));
     }
 
     @Override

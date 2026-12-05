@@ -68,7 +68,7 @@ public enum UiClipDebugScene {
         int previousClipDepth = ClipFunction.depth();
         var modelView = RenderSystem.getModelViewStack();
         boolean pushedModelView = false;
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "debug:ui_clip_scene")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP)) {
             modelView.pushMatrix();
             pushedModelView = true;
             modelView.identity();

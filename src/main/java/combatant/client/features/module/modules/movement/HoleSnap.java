@@ -30,7 +30,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.modules.movement.holesnap.HoleLocator;
 import combatant.client.features.module.modules.movement.holesnap.HoleLocator.Cell;
 import combatant.client.features.module.modules.movement.holesnap.HoleLocator.Hole;
@@ -174,8 +176,8 @@ public final class HoleSnap extends Module {
 
     private void finish(String messageKey, boolean warn) {
         String message = I18n.get(messageKey);
-        if (warn) Notifier.warning(message);
-        else Notifier.info(message);
+        if (warn) NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(HoleSnap.class, NotificationMessage.Severity.WARNING, message));
+        else NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(HoleSnap.class, NotificationMessage.Severity.INFO, message));
         setEnabled(false);
     }
 

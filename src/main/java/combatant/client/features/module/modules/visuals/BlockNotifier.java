@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ColorListValue;
 import combatant.client.config.values.NumberValue;
@@ -19,7 +20,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Util;
@@ -42,7 +42,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
         aliases = {"blockalert"},
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.blocknotifier.description")
-public final class BlockNotifier extends Module {
+public final class BlockNotifier extends Module implements WorldRenderContributions.Contributor {
     private static final int MAX_MARKS = 64;
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -116,12 +116,7 @@ public final class BlockNotifier extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || !highlight.get() || renderer == null || marks.isEmpty()) return;
         Renderer3D.DepthMode depth = throughWalls.get() ? Renderer3D.DepthMode.NONE : Renderer3D.DepthMode.MAIN;
         for (Mark m : marks) {

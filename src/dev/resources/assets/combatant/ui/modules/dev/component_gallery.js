@@ -37,7 +37,7 @@ const rectangle = (key,x,y,w,h,r,fill,stroke) => ui.roundedRect({
 });
 const label = (key,value,x,y,w,h,size=16,color=host.text,medium=false) => ui.text({
   key,text:value,color,verticalAlign:'center',interactive:false,
-  class:ui.abs(x,y,w,h,`font-${medium?'OnestMedium':'Onest'} font-size-${ui.fmt(size)} text-align-left`)
+  class:ui.abs(x,y,w,h,`font-${medium?'Onest-medium':'Onest'} font-size-${ui.fmt(size)} text-align-left`)
 });
 export function buildTemplate(ctx) {
   const data=ctx.props||{};

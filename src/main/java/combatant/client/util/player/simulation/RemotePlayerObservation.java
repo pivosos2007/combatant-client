@@ -33,9 +33,7 @@ final class RemotePlayerObservation {
     private boolean serverFlightAllowed;
     private boolean survivalFlightHeuristic;
     private boolean holdVerticalMotion;
-    RemotePlayerObservation(Player player) {
-        this.lastPos = player.position();
-    }
+    RemotePlayerObservation() { }
 
     private static boolean hasActiveFlight(Player player) {
         Abilities abilities = player.getAbilities();
@@ -69,18 +67,26 @@ final class RemotePlayerObservation {
         return GameType.DEFAULT_MODE;
     }
 
-    void update(Player player) {
+    /** True when a new tick observation was captured. */
+    boolean update(Player player) {
         int age = player.tickCount;
         if (age == lastAge) {
-            return;
+            return false;
         }
+        boolean consecutive = lastPos != null && (long) age - lastAge == 1;
         lastAge = age;
 
         Vec3 current = player.position();
-        measuredVelocity = lastPos == null
-                ? current.subtract(player.xo, player.yo, player.zo)
-                : current.subtract(lastPos);
+        // An initial or gapped observation must not treat a multi-tick displacement
+        // (or a fabricated zero at construction) as a single tick of motion.
+        measuredVelocity = consecutive
+                ? current.subtract(lastPos)
+                : current.subtract(player.xo, player.yo, player.zo);
         lastPos = current;
+        if (!consecutive) {
+            hoverTicks = 0;
+            flightLikeTicks = 0;
+        }
 
         boolean gliding = player.isFallFlying();
         boolean airborne = !player.onGround() && !player.isPassenger();
@@ -122,25 +128,20 @@ final class RemotePlayerObservation {
         holdVerticalMotion = motionKind == MotionKind.FROZEN_AIR
                 || motionKind == MotionKind.HOVER
                 || stableVertical && (motionKind == MotionKind.SERVER_FLIGHT || motionKind == MotionKind.SURVIVAL_FLIGHT);
+        return true;
     }
 
-    MotionKind motionKind() {
-        return motionKind;
+    MotionSnapshot snapshot() {
+        return new MotionSnapshot(motionKind, measuredVelocity, holdVerticalMotion);
     }
 
-    Vec3 measuredVelocity() {
-        return measuredVelocity;
-    }
-
-    boolean isFlightLike() {
-        return motionKind == MotionKind.SERVER_FLIGHT
-                || motionKind == MotionKind.SURVIVAL_FLIGHT
-                || motionKind == MotionKind.HOVER
-                || motionKind == MotionKind.FROZEN_AIR;
-    }
-
-    boolean shouldHoldVerticalMotion() {
-        return holdVerticalMotion;
+    record MotionSnapshot(MotionKind motionKind, Vec3 measuredVelocity, boolean shouldHoldVerticalMotion) {
+        boolean isFlightLike() {
+            return motionKind == MotionKind.SERVER_FLIGHT
+                    || motionKind == MotionKind.SURVIVAL_FLIGHT
+                    || motionKind == MotionKind.HOVER
+                    || motionKind == MotionKind.FROZEN_AIR;
+        }
     }
 
     private MotionKind resolveMotionKind(Player player,

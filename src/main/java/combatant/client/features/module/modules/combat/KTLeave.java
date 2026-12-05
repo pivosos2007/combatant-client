@@ -27,7 +27,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.Offhand;
 import combatant.client.features.relations.CategoryRules;
@@ -326,7 +328,7 @@ public final class KTLeave extends Module {
 
         packetKickSent = true;
         packetFallbackAtMs = now + packetFallbackMs.get();
-        Notifier.info("KTLeave packet kick sent");
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(KTLeave.class, NotificationMessage.Severity.INFO, "KTLeave packet kick sent"));
     }
 
     private void disconnectNormally() {

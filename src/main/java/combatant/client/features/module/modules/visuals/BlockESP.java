@@ -7,14 +7,13 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import com.mojang.blaze3d.vertex.PoseStack;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.*;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
 import combatant.client.util.block.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -45,7 +44,7 @@ import java.util.concurrent.ConcurrentHashMap;
         aliases = {"xray", "oreesp", "blocks"},
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.blockesp.description")
-public class BlockESP extends Module implements combatant.client.features.map.info.MapInfoSource {
+public class BlockESP extends Module implements combatant.client.features.map.info.MapInfoSource, WorldRenderContributions.Contributor {
 
     private static final int SECTION_SCAN_BUDGET_PER_TICK = 10;
     private static final int SECTION_SCAN_BURST_BUDGET_PER_TICK = 64;
@@ -716,16 +715,7 @@ public class BlockESP extends Module implements combatant.client.features.map.in
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorld(PoseStack matrices, SubmitNodeCollector consumers) {
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) {
             return;
         }

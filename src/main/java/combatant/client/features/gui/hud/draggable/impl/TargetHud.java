@@ -7,6 +7,7 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
+import combatant.client.render.engine.text.TextRole;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -27,8 +28,6 @@ import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.RenderProfiler2D;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
@@ -191,83 +190,88 @@ public final class TargetHud extends DraggableHudElement {
 
     private final Minecraft mc = Minecraft.getInstance();
 
+    private final ModeValue surfaceMaterial =
+            common(mode("target_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    private final HudGlassSettings glassSettings = declareGlassSettings(new HudGlassSettings("target", TARGET_GLASS));
     private final NumberValue<Double> scale =
-            new NumberValue<>("target_scale", 1.0, 0.5, 2.0);
+            num("target_scale", 1.0, 0.5, 2.0);
     private final NumberValue<Integer> holdMs =
-            new NumberValue<>("target_hold_ms", 1000, 0, 5000);
-    private final BooleanValue totemPopCounter = TotemPopCounter.enabledValue();
-    private final NumberValue<Integer> totemPopResetSeconds = TotemPopCounter.resetAfterSecondsValue();
+            num("target_hold_ms", 1000, 0, 5000);
+    private final BooleanValue totemPopCounter =
+            common(declareSetting(TotemPopCounter.enabledValue(), SettingDef::bool), CommonSettingSchemas.TOTEM_POP_COUNTER.commonI18nKey());
+    private final NumberValue<Integer> totemPopResetSeconds =
+            visibleWhen(common(declareSetting(TotemPopCounter.resetAfterSecondsValue(), SettingDef::number), CommonSettingSchemas.TOTEM_POP_RESET_SECONDS.commonI18nKey()), () -> this.totemPopCounter.get());
     private final RGBColorValue totemPopTextColor =
-            new RGBColorValue("target_totem_pop_text_color", "RNB#FFFFFF");
+            visibleWhen(colorNoAlpha("target_totem_pop_text_color", "RNB#FFFFFF"), () -> this.totemPopCounter.get());
     private final BooleanValue marquee =
-            new BooleanValue("target_marquee", true);
+            bool("target_marquee", true);
     private final BooleanValue statusMarquee =
-            new BooleanValue("target_status_marquee", true);
+            bool("target_status_marquee", true);
     private final BooleanValue playersOnly =
-            new BooleanValue("target_players_only", false);
+            bool("target_players_only", false);
     private final BooleanValue crosshairTargets =
-            new BooleanValue("target_crosshair_targets", true);
+            bool("target_crosshair_targets", true);
     private final ModeValue effectsMode =
-            new ModeValue("target_effects_mode", "Off", EFFECTS_OFF, EFFECTS_COMPACT);
+            mode("target_effects_mode", "Off", new String[]{EFFECTS_OFF, EFFECTS_COMPACT});
     private final BooleanValue effectsSelf =
-            new BooleanValue("target_effects_self", true);
+            visibleWhen(bool("target_effects_self", true), this::isEffectsEnabled);
     private final ModeValue equipmentMode =
-            new ModeValue("target_equipment_mode", "Off", EQUIPMENT_OFF, EQUIPMENT_COMPACT);
+            mode("target_equipment_mode", "Off", new String[]{EQUIPMENT_OFF, EQUIPMENT_COMPACT});
     private final ModeValue hpMode =
-            new ModeValue("target_hp_mode", "Arc", HP_MODE_LINE, HP_MODE_ARC);
+            mode("target_hp_mode", "Arc", new String[]{HP_MODE_LINE, HP_MODE_ARC});
     private final ModeValue colorMode =
-            new ModeValue("target_color_mode", "Theme", COLOR_THEME, COLOR_CUSTOM);
+            mode("target_color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM});
     private final ModeValue panelStyle =
-            new ModeValue("target_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
-                    HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
-                    HudRenderUtil.PANEL_STYLE_GRADIENT);
+            visibleWhen(mode("target_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT}), this::isThemeMode);
     private final NumberValue<Integer> themeGradientStrength =
-            new NumberValue<>("target_theme_gradient_strength", 72, 0, 100);
+            visibleWhen(num("target_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
     private final BooleanValue strokeEnabled =
-            new BooleanValue("target_stroke_enabled", false);
+            bool("target_stroke_enabled", false);
+    private final RGBColorValue stroke =
+            visibleWhen(colorNoAlpha("target_stroke", "#5A5A5A"), () -> this.strokeEnabled.get() && isCustomMode());
     private final NumberValue<Integer> strokeAlpha =
-            new NumberValue<>("target_stroke_alpha", 160, 0, 255);
+            visibleWhen(num("target_stroke_alpha", 160, 0, 255), () -> this.strokeEnabled.get());
     private final BooleanValue strokeGradient =
-            new BooleanValue("target_stroke_gradient", true);
+            visibleWhen(bool("target_stroke_gradient", true), () -> this.strokeEnabled.get() && isThemeMode());
     private final BooleanValue shadowEnabled =
-            new BooleanValue("target_shadow_enabled", false);
+            bool("target_shadow_enabled", false);
     private final ModeValue shadowMode =
-            new ModeValue("target_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
-                    HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME);
+            visibleWhen(mode("target_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK, new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}), () -> this.shadowEnabled.get() && isThemeMode());
     private final NumberValue<Integer> themeShadowStrength =
-            new NumberValue<>("target_theme_shadow_strength", 100, 0, 100);
+            visibleWhen(num("target_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
     private final NumberValue<Integer> shadowAlpha =
-            new NumberValue<>("target_shadow_alpha", 96, 0, 255);
+            visibleWhen(num("target_shadow_alpha", 96, 0, 255), () -> this.shadowEnabled.get());
+    private final RGBColorValue text =
+            visibleWhen(colorNoAlpha("target_text", "#FFFFFF"), this::isCustomMode);
+    private final RGBColorValue textSecondary =
+            visibleWhen(colorNoAlpha("target_text_secondary", "#D7D7D7"), this::isCustomMode);
+    private final RGBColorValue barBg =
+            visibleWhen(colorNoAlpha("target_bar_bg", "#1E1E1E"), this::isCustomMode);
+    private final RGBColorValue healthStart =
+            visibleWhen(colorNoAlpha("target_health_start", "#F3F3F3"), this::isCustomMode);
+    private final RGBColorValue healthEnd =
+            visibleWhen(colorNoAlpha("target_health_end", "#9E9E9E"), this::isCustomMode);
+    private final RGBColorValue trail =
+            visibleWhen(colorNoAlpha("target_trail", "#373737"), this::isCustomMode);
+    private final RGBColorValue absorptionStart =
+            visibleWhen(colorNoAlpha("target_absorption_start", "#FFC300"), this::isCustomMode);
+    private final RGBColorValue absorptionEnd =
+            visibleWhen(colorNoAlpha("target_absorption_end", "#FFD96B"), this::isCustomMode);
+    private final RGBColorValue hitOuter =
+            visibleWhen(colorNoAlpha("target_hit_outer", "#FF5A5A"), this::isCustomMode);
+    private final RGBColorValue hitInner =
+            visibleWhen(colorNoAlpha("target_hit_inner", "#FF7373"), this::isCustomMode);
+    private final BooleanValue hitAnim =
+            bool("target_hit_anim", true);
+
     private final RGBAColorValue bg =
             new RGBAColorValue("target_bg", "#F7343434");
     private final RGBAColorValue bg2 =
             new RGBAColorValue("target_bg_secondary", "#F7161616");
-    private final RGBColorValue stroke =
-            new RGBColorValue("target_stroke", "#5A5A5A");
+
     private final NumberValue<Integer> bgAlpha =
             new NumberValue<>("target_bg_alpha", 162, 0, 255);
-    private final RGBColorValue text =
-            new RGBColorValue("target_text", "#FFFFFF");
-    private final RGBColorValue textSecondary =
-            new RGBColorValue("target_text_secondary", "#D7D7D7");
-    private final RGBColorValue barBg =
-            new RGBColorValue("target_bar_bg", "#1E1E1E");
-    private final RGBColorValue healthStart =
-            new RGBColorValue("target_health_start", "#F3F3F3");
-    private final RGBColorValue healthEnd =
-            new RGBColorValue("target_health_end", "#9E9E9E");
-    private final RGBColorValue trail =
-            new RGBColorValue("target_trail", "#373737");
-    private final RGBColorValue absorptionStart =
-            new RGBColorValue("target_absorption_start", "#FFC300");
-    private final RGBColorValue absorptionEnd =
-            new RGBColorValue("target_absorption_end", "#FFD96B");
-    private final RGBColorValue hitOuter =
-            new RGBColorValue("target_hit_outer", "#FF5A5A");
-    private final RGBColorValue hitInner =
-            new RGBColorValue("target_hit_inner", "#FF7373");
-    private final BooleanValue hitAnim =
-            new BooleanValue("target_hit_anim", true);
+
     private final NumberValue<Double> hitPulse =
             new NumberValue<>("target_hit_pulse", 1.0, 0.0, 2.0);
 
@@ -465,59 +469,12 @@ public final class TargetHud extends DraggableHudElement {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
-    private final ModeValue surfaceMaterial = HudMaterialChoice.setting("target");
-    private final HudGlassSettings glassSettings = new HudGlassSettings("target", TARGET_GLASS);
-
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
         super.collectRenderPrewarm(event);
         HudMaterialChoice.collectPrewarm(event, surfaceMaterial.get());
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        glassSettings.addSettings(defs);
-        defs.add(SettingDef.number(scale));
-        defs.add(SettingDef.number(holdMs));
-        defs.add(SettingDef.bool(totemPopCounter)
-                .common(CommonSettingSchemas.TOTEM_POP_COUNTER.commonI18nKey()));
-        defs.add(SettingDef.number(totemPopResetSeconds)
-                .common(CommonSettingSchemas.TOTEM_POP_RESET_SECONDS.commonI18nKey())
-                .visibleWhen(totemPopCounter::get));
-        defs.add(SettingDef.colorNoAlpha(totemPopTextColor)
-                .visibleWhen(totemPopCounter::get));
-        defs.add(SettingDef.bool(marquee));
-        defs.add(SettingDef.bool(statusMarquee));
-        defs.add(SettingDef.bool(playersOnly));
-        defs.add(SettingDef.bool(crosshairTargets));
-        defs.add(SettingDef.mode(effectsMode));
-        defs.add(SettingDef.bool(effectsSelf).visibleWhen(this::isEffectsEnabled));
-        defs.add(SettingDef.mode(equipmentMode));
-        defs.add(SettingDef.mode(hpMode));
-        defs.add(SettingDef.mode(colorMode));
-        defs.add(SettingDef.mode(panelStyle).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.number(themeGradientStrength).visibleWhen(this::isGradientPanelStyle));
-        defs.add(SettingDef.bool(strokeEnabled));
-        defs.add(SettingDef.colorNoAlpha(stroke).visibleWhen(() -> strokeEnabled.get() && isCustomMode()));
-        defs.add(SettingDef.number(strokeAlpha).visibleWhen(strokeEnabled::get));
-        defs.add(SettingDef.bool(strokeGradient).visibleWhen(() -> strokeEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.bool(shadowEnabled));
-        defs.add(SettingDef.mode(shadowMode).visibleWhen(() -> shadowEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.number(themeShadowStrength).visibleWhen(this::isThemeShadow));
-        defs.add(SettingDef.number(shadowAlpha).visibleWhen(shadowEnabled::get));
-        defs.add(SettingDef.colorNoAlpha(text).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(textSecondary).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(barBg).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(healthStart).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(healthEnd).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(trail).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(absorptionStart).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(absorptionEnd).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(hitOuter).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(hitInner).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.bool(hitAnim));
-    }
 
     @Override
     public void applyDefaultPosition(int screenW, int screenH) {
@@ -538,8 +495,7 @@ public final class TargetHud extends DraggableHudElement {
                              float tickDelta,
                              int screenW,
                              int screenH) {
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("2d:target_hud:main");
-             RenderProfiler2D.Section ignoredSection = RenderProfiler2D.section("target_hud:main")) {
+        {
             boolean preview = DraggableHudElementRegistry.isForceVisible();
             if (mc == null || (mc.player == null && !preview)) return;
 
@@ -994,7 +950,7 @@ public final class TargetHud extends DraggableHudElement {
 
         String name = target.getName().getString();
         String letter = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
-        TextRenderer faceRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(textRenderer);
+        TextRenderer faceRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(TextRole.IDENTITY, textRenderer);
         float textScale = PLACEHOLDER_TEXT_SCALE * scale.get().floatValue() * HudScale.scale(
                 mc.getWindow().getGuiScaledWidth(),
                 mc.getWindow().getGuiScaledHeight()
@@ -1064,11 +1020,12 @@ public final class TargetHud extends DraggableHudElement {
         String moduleStatus = resolveModuleStatus(target);
         String metaText = moduleStatus != null ? moduleStatus : distanceText;
         float panelWidth = drawWidth - PANEL_INSET * 4f * scaleFactor;
-        TextRenderer labelRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(textRenderer);
-        TextRenderer metaRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(textRenderer);
+        TextRenderer labelRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(TextRole.IDENTITY, textRenderer);
+        TextRenderer hpRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(TextRole.NUMERIC, textRenderer);
+        TextRenderer metaRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(TextRole.LABEL, textRenderer);
         boolean arcMode = isArcHealthMode();
         float hpTextScale = (arcMode ? ARC_HP_TEXT_SCALE : HP_TEXT_SCALE) * scaleFactor;
-        float hpWidth = measureText(labelRenderer, hpText, hpTextScale);
+        float hpWidth = measureText(hpRenderer, hpText, hpTextScale);
         float contentReserve = arcMode
                 ? ARC_RESERVED_WIDTH * scaleFactor
                 : hpWidth + 12.0f * scaleFactor;
@@ -1138,12 +1095,12 @@ public final class TargetHud extends DraggableHudElement {
             return;
         }
 
-        labelRenderer.begin(HP_TEXT_SCALE * scaleFactor, false, false);
+        hpRenderer.begin(HP_TEXT_SCALE * scaleFactor, false, false);
         try {
             float hpX = x + panelWidth - hpWidth + CONTENT_X_OFFSET * scaleFactor;
-            labelRenderer.render(hpText, hpX, nameY, new RenderColor(hpColor), false);
+            hpRenderer.render(hpText, hpX, nameY, new RenderColor(hpColor), false);
         } finally {
-            labelRenderer.end();
+            hpRenderer.end();
         }
 
         float barX = contentX;
@@ -1349,7 +1306,7 @@ public final class TargetHud extends DraggableHudElement {
             );
         }
 
-        TextRenderer hpRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(textRenderer);
+        TextRenderer hpRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(TextRole.NUMERIC, textRenderer);
         float hpScale = ARC_HP_TEXT_SCALE * scaleFactor;
         hpRenderer.begin(hpScale, false, false);
         try {

@@ -15,7 +15,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.aiming.RestrictedSingleUseAction;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
@@ -211,7 +213,7 @@ public final class PearlCatch extends Module {
     }
 
     private void warn(String key) {
-        if (notifications.get()) Notifier.warning(I18n.get(key));
+        if (notifications.get()) NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(PearlCatch.class, NotificationMessage.Severity.WARNING, I18n.get(key)));
     }
 
     private void reset() {

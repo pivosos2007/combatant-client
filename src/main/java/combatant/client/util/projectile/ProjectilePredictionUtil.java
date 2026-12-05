@@ -170,8 +170,10 @@ public enum ProjectilePredictionUtil {
                 return MountedEntityPrediction.predictMountedPosition(entity, ticks);
             }
 
-            if (entity instanceof Player) {
-                return PlayerSimulationCache.getSimulationForOtherPlayers((Player) entity).getSnapshotAt(ticks).pos();
+            if (entity instanceof Player player) {
+                var simulation = PlayerSimulationCache.getSimulationForOtherPlayers(player);
+                var snapshot = simulation == null ? null : simulation.getSnapshotAt(ticks);
+                if (snapshot != null) return snapshot.pos();
             }
 
             return entity.position().add(entity.getDeltaMovement().scale(ticks));

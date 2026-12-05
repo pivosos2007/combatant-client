@@ -39,7 +39,7 @@ public final class SimulatedArrow {
     private boolean inGround;
 
     public SimulatedArrow(ClientLevel world, Vec3 pos, Vec3 velocity, boolean collideEntities) {
-        this(world, pos, velocity, collideEntities, 0.05, 0.99, 0.6);
+        this(world, pos, velocity, collideEntities, 0.05, 0.99f, 0.6f);
     }
 
     /** Uses the trajectory data for the actual weapon, not hardcoded bow physics. */
@@ -77,11 +77,10 @@ public final class SimulatedArrow {
         }
 
         Vec3 previousPos = pos;
-        Vec3 newPos = pos.add(velocity);
         double stepDrag = isTouchingWater() ? dragInWater : drag;
-
-        velocity = velocity.scale(stepDrag);
-        velocity = velocity.add(0.0, -gravity, 0.0);
+        ProjectileFlightStep.Step step = ProjectileFlightStep.arrow(velocity, stepDrag, gravity);
+        Vec3 newPos = pos.add(step.displacement());
+        velocity = step.nextVelocity();
 
         HitResult collision = updateCollision(previousPos, newPos);
         if (collision != null) {
@@ -97,7 +96,7 @@ public final class SimulatedArrow {
     private HitResult updateCollision(Vec3 start, Vec3 end) {
         collisionProbe.setPos(start.x, start.y, start.z);
 
-        HitResult blockHit = world.clip(new ClipContext(
+        HitResult blockHit = world.clipIncludingBorder(new ClipContext(
                 start,
                 end,
                 ClipContext.Block.COLLIDER,
@@ -118,7 +117,9 @@ public final class SimulatedArrow {
                     entity -> !entity.isSpectator() && entity.isAlive() && entity.isAttackable(),
                     end.distanceToSqr(start)
             );
-            if (entityHit != null && entityHit.getType() != HitResult.Type.MISS) {
+            if (entityHit != null && entityHit.getType() != HitResult.Type.MISS
+                    && (blockHit == null || blockHit.getType() == HitResult.Type.MISS
+                    || start.distanceToSqr(entityHit.getLocation()) <= start.distanceToSqr(blockHit.getLocation()))) {
                 return entityHit;
             }
         }

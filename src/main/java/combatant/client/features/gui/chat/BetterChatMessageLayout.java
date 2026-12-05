@@ -5,6 +5,7 @@
  */
 package combatant.client.features.gui.chat;
 
+import combatant.client.render.engine.text.Fonts;
 import combatant.client.features.module.modules.misc.NameProtect;
 
 import combatant.client.render.engine.text.TextGlyphFallback;
@@ -59,17 +60,19 @@ final class BetterChatMessageLayout {
         int baseColor = theme().textPrimary();
         CachedMessageLayout cached = CACHE.layout(message);
         long nameProtectRevision = NameProtect.revision();
+        long fontGeneration = Fonts.generation();
         if (cached != null
                 && Math.abs(cached.fontSize() - fontSize) < 0.01f
                 && Math.abs(cached.maxWidth() - maxWidth) < 0.5f
                 && cached.baseColor() == baseColor
-                && cached.nameProtectRevision() == nameProtectRevision) {
+                && cached.nameProtectRevision() == nameProtectRevision
+                && cached.fontGeneration() == fontGeneration) {
             return cached.lines();
         }
 
         List<Segment> segments = CACHE.segments(message, BetterChatRichMessageFlattener::flatten);
         List<CachedLine> result = buildLines(segments, fontSize, maxWidth, baseColor);
-        CACHE.putLayout(message, new CachedMessageLayout(fontSize, maxWidth, baseColor, nameProtectRevision, result));
+        CACHE.putLayout(message, new CachedMessageLayout(fontSize, maxWidth, baseColor, nameProtectRevision, fontGeneration, result));
         return result;
     }
 
@@ -209,7 +212,7 @@ final class BetterChatMessageLayout {
 
     record CachedLine(int startChar, int endChar, List<Glyph> glyphs) { }
 
-    record CachedMessageLayout(float fontSize, float maxWidth, int baseColor, long nameProtectRevision, List<CachedLine> lines) { }
+    record CachedMessageLayout(float fontSize, float maxWidth, int baseColor, long nameProtectRevision, long fontGeneration, List<CachedLine> lines) { }
 
     record VisualLine(ChatLine message, int messageIndex, int messageGroup,
                       int startChar, int endChar, List<Glyph> glyphs) { }

@@ -10,22 +10,18 @@ package combatant.client.mixins;
 import com.mojang.renderpearl.api.device.DeviceInfo;
 import com.mojang.renderpearl.backend.opengl.DirectStateAccess;
 import com.mojang.renderpearl.backend.opengl.FrameBufferCache;
-import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL32C;
-import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
 import combatant.client.render.engine.rhi.backend.gl.GlCapabilityLevel;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.gen.Invoker;
 import combatant.client.mixininterface.IGlBackendInfo;
 
@@ -160,27 +156,5 @@ public abstract class GlDeviceBackendMixin implements IGlBackendInfo {
     @Unique private String combatant$glslVersion = "";
     @Unique private String combatant$glProfile = "unknown";
     @Unique private String combatant$availableCapabilitiesLevel = "";
-
-    @Unique
-    private ProfilerPhase.Scope combatant$pipelineCompileScope;
-
-
-    @Inject(method = "compilePipeline", at = @At("HEAD"))
-    private void combatant$profilePipelineCompileHead(BackendRenderPipeline.CreateInfo pipeline, CallbackInfoReturnable<BackendRenderPipeline.Pending> cir) {
-        ProfilerPhase.Scope staleScope = combatant$pipelineCompileScope;
-        combatant$pipelineCompileScope = null;
-        if (staleScope != null) staleScope.close();
-
-        if (ProfilerPhase.isActive()) {
-            combatant$pipelineCompileScope = ProfilerPhase.scope("gl:compile_pipeline_request");
-        }
-    }
-
-    @Inject(method = "compilePipeline", at = @At("RETURN"))
-    private void combatant$profilePipelineCompileReturn(BackendRenderPipeline.CreateInfo pipeline, CallbackInfoReturnable<BackendRenderPipeline.Pending> cir) {
-        ProfilerPhase.Scope scope = combatant$pipelineCompileScope;
-        combatant$pipelineCompileScope = null;
-        if (scope != null) scope.close();
-    }
 
 }

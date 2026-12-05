@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.config.SettingDef;
+import combatant.client.render.engine.hud.HudRenderSpace;
+import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
@@ -17,7 +18,7 @@ import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.HudTextEffects;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.module.HudPhase;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.misc.NameProtect;
 import combatant.client.features.module.modules.visuals.NoRender;
@@ -35,7 +36,6 @@ import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.TextGlyphFallback;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.VanillaTextRenderer;
@@ -59,6 +59,7 @@ import net.minecraft.world.scores.PlayerTeam;
 import static combatant.client.features.theme.Theme.theme;
 
 @HudElementRegister(order = 110)
+@HudPlacement(value = HudAnchor.BEFORE_CHAT, space = HudRenderSpace.UNSCALED_LOGICAL)
 public final class Scoreboard extends DraggableHudElement {
 
     {
@@ -94,56 +95,57 @@ public final class Scoreboard extends DraggableHudElement {
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
 
+    private final ModeValue surfaceMaterial =
+            common(mode("scoreboard_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
     private final KeyBindValue toggleBind =
-            new KeyBindValue("toggle_bind", "Э");
+            bind("toggle_bind", "Э", BindMode.PRESS);
     private final NumberValue<Double> scale =
-            new NumberValue<>("scoreboard_scale", 1.93, 0.5, 5.0);
+            num("scoreboard_scale", 1.93, 0.5, 5.0);
     private final ModeValue fontMode =
-            new ModeValue("scoreboard_font_mode", FONT_CUSTOM, FONT_VANILLA, FONT_CUSTOM);
+            mode("scoreboard_font_mode", FONT_CUSTOM, new String[]{FONT_VANILLA, FONT_CUSTOM});
     private final ModeValue colorMode =
-            new ModeValue("scoreboard_color_mode", "Theme", COLOR_THEME, COLOR_CUSTOM);
+            mode("scoreboard_color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM});
     private final ModeValue panelStyle =
-            new ModeValue("scoreboard_panel_style", PANEL_CHROME,
-                    PANEL_CHROME, HudRenderUtil.PANEL_STYLE_GRADIENT);
+            visibleWhen(mode("scoreboard_panel_style", PANEL_CHROME, new String[]{PANEL_CHROME, HudRenderUtil.PANEL_STYLE_GRADIENT}), this::isThemeMode);
     private final NumberValue<Integer> themeGradientStrength =
-            new NumberValue<>("scoreboard_theme_gradient_strength", 72, 0, 100);
+            visibleWhen(num("scoreboard_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
     private final ModeValue bgEffect =
-            new ModeValue("scoreboard_bg_effect", "Blur", EFFECT_NONE, EFFECT_BLUR);
-    private final NumberValue<Integer> blurAlpha =
-            new NumberValue<>("scoreboard_blur_alpha", 159, 0, 255);
+            mode("scoreboard_bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR});
     private final NumberValue<Integer> bgAlpha =
-            new NumberValue<>("scoreboard_bg_alpha", 200, 0, 255);
+            visibleWhen(num("scoreboard_bg_alpha", 200, 0, 255), this::isThemeMode);
+    private final NumberValue<Integer> blurAlpha =
+            visibleWhen(num("scoreboard_blur_alpha", 159, 0, 255), this::hasEffect);
     private final RGBAColorValue bg =
-            new RGBAColorValue("scoreboard_bg", "#820A0A0A");
+            visibleWhen(color("scoreboard_bg", "#820A0A0A"), this::isCustomMode);
     private final RGBAColorValue bg2 =
-            new RGBAColorValue("scoreboard_bg_secondary", "#B8141414");
+            visibleWhen(color("scoreboard_bg_secondary", "#B8141414"), this::isCustomMode);
     private final BooleanValue strokeEnabled =
-            new BooleanValue("scoreboard_stroke_enabled", false);
-    private final NumberValue<Integer> strokeAlpha =
-            new NumberValue<>("scoreboard_stroke_alpha", 160, 0, 255);
-    private final BooleanValue strokeGradient =
-            new BooleanValue("scoreboard_stroke_gradient", true);
-    private final BooleanValue shadowEnabled =
-            new BooleanValue("scoreboard_shadow_enabled", true);
-    private final ModeValue shadowMode =
-            new ModeValue("scoreboard_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
-                    HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME);
-    private final NumberValue<Integer> themeShadowStrength =
-            new NumberValue<>("scoreboard_theme_shadow_strength", 100, 0, 100);
-    private final NumberValue<Integer> shadowAlpha =
-            new NumberValue<>("scoreboard_shadow_alpha", 38, 0, 255);
+            bool("scoreboard_stroke_enabled", false);
     private final RGBColorValue stroke =
-            new RGBColorValue("scoreboard_stroke", "#4A4A4A");
+            visibleWhen(colorNoAlpha("scoreboard_stroke", "#4A4A4A"), () -> this.strokeEnabled.get() && isCustomMode());
+    private final NumberValue<Integer> strokeAlpha =
+            visibleWhen(num("scoreboard_stroke_alpha", 160, 0, 255), () -> this.strokeEnabled.get());
+    private final BooleanValue strokeGradient =
+            visibleWhen(bool("scoreboard_stroke_gradient", true), () -> this.strokeEnabled.get() && isThemeMode());
+    private final BooleanValue shadowEnabled =
+            bool("scoreboard_shadow_enabled", true);
+    private final ModeValue shadowMode =
+            visibleWhen(mode("scoreboard_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK, new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}), () -> this.shadowEnabled.get() && isThemeMode());
+    private final NumberValue<Integer> themeShadowStrength =
+            visibleWhen(num("scoreboard_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
+    private final NumberValue<Integer> shadowAlpha =
+            visibleWhen(num("scoreboard_shadow_alpha", 38, 0, 255), () -> this.shadowEnabled.get());
     private final RGBColorValue titleColor =
-            new RGBColorValue("scoreboard_title_color", "#FFCC00");
+            visibleWhen(colorNoAlpha("scoreboard_title_color", "#FFCC00"), this::isCustomMode);
     private final RGBColorValue labelColor =
-            new RGBColorValue("scoreboard_label_color", "#FFFFFF");
+            visibleWhen(colorNoAlpha("scoreboard_label_color", "#FFFFFF"), this::isCustomMode);
     private final RGBColorValue valueColor =
-            new RGBColorValue("scoreboard_value_color", "#FF4A4A");
+            visibleWhen(colorNoAlpha("scoreboard_value_color", "#FF4A4A"), this::isCustomMode);
     private final RGBColorValue footerColor =
-            new RGBColorValue("scoreboard_footer_color", "#FFD44A");
+            visibleWhen(colorNoAlpha("scoreboard_footer_color", "#FFD44A"), this::isCustomMode);
     private final BooleanValue redNumbers =
-            new BooleanValue("scoreboard_red_numbers", false);
+            bool("scoreboard_red_numbers", false);
+
     private final List<SidebarLine> previewLinesSample = List.of(
             new SidebarLine(Component.literal("Entry One"), Component.literal("12"), false),
             new SidebarLine(Component.literal("Entry Two"), Component.literal("34"), false),
@@ -454,17 +456,10 @@ public final class Scoreboard extends DraggableHudElement {
         if (fallback == null || fallback instanceof VanillaTextRenderer || part == null) {
             return fallback;
         }
-        FontInfo.Type type;
-        if (part.bold() && part.italic()) {
-            type = FontInfo.Type.BoldItalic;
-        } else if (part.bold()) {
-            type = FontInfo.Type.Bold;
-        } else if (part.italic()) {
-            type = FontInfo.Type.Italic;
-        } else {
-            type = FontInfo.Type.Regular;
-        }
-        TextRenderer renderer = BuiltinFontCatalog.montserrat(type).renderer(fallback);
+        BuiltinFontCatalog face = part.bold()
+                ? (part.italic() ? BuiltinFontCatalog.MONTSERRAT_BOLD_ITALIC : BuiltinFontCatalog.MONTSERRAT_BOLD)
+                : (part.italic() ? BuiltinFontCatalog.MONTSERRAT_MEDIUM_ITALIC : BuiltinFontCatalog.MONTSERRAT_MEDIUM);
+        TextRenderer renderer = face.renderer(fallback);
         return renderer != null ? renderer : fallback;
     }
 
@@ -655,42 +650,12 @@ public final class Scoreboard extends DraggableHudElement {
         return text == null || text.getString().isBlank();
     }
 
-    private final ModeValue surfaceMaterial = HudMaterialChoice.setting("scoreboard");
-
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
         super.collectRenderPrewarm(event);
         HudMaterialChoice.collectPrewarm(event, surfaceMaterial.get());
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        defs.add(SettingDef.bind(toggleBind, BindMode.PRESS));
-        defs.add(SettingDef.number(scale));
-        defs.add(SettingDef.mode(fontMode));
-        defs.add(SettingDef.mode(colorMode));
-        defs.add(SettingDef.mode(panelStyle).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.number(themeGradientStrength).visibleWhen(this::isGradientPanelStyle));
-        defs.add(SettingDef.mode(bgEffect));
-        defs.add(SettingDef.number(bgAlpha).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.number(blurAlpha).visibleWhen(this::hasEffect));
-        defs.add(SettingDef.color(bg).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.color(bg2).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.bool(strokeEnabled));
-        defs.add(SettingDef.colorNoAlpha(stroke).visibleWhen(() -> strokeEnabled.get() && isCustomMode()));
-        defs.add(SettingDef.number(strokeAlpha).visibleWhen(strokeEnabled::get));
-        defs.add(SettingDef.bool(strokeGradient).visibleWhen(() -> strokeEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.bool(shadowEnabled));
-        defs.add(SettingDef.mode(shadowMode).visibleWhen(() -> shadowEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.number(themeShadowStrength).visibleWhen(this::isThemeShadow));
-        defs.add(SettingDef.number(shadowAlpha).visibleWhen(shadowEnabled::get));
-        defs.add(SettingDef.colorNoAlpha(titleColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(labelColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(valueColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(footerColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.bool(redNumbers));
-    }
 
     @Override
     public void applyDefaultPosition(int screenW, int screenH) {
@@ -701,11 +666,6 @@ public final class Scoreboard extends DraggableHudElement {
     @Override
     public boolean usesEngineRenderer() {
         return true;
-    }
-
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.BEFORE_CHAT;
     }
 
     @Override

@@ -20,7 +20,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import combatant.client.features.command.CommandOutput;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.compat.seedcracker.SeedCrackerRuntime;
 import net.minecraft.network.protocol.Packet;
 import java.util.function.BooleanSupplier;
@@ -242,7 +244,7 @@ public final class SeedDebrisPredictionSource {
         if (future.isCompletedExceptionally()) {
             Throwable cause = future.handle((ok, error) -> error).join();
             DebugLog.error("BlockESP seed prediction could not build the ore simulation", cause);
-            Notifier.error("BlockESP: could not load seed prediction data, see log");
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SeedDebrisPredictionSource.class, NotificationMessage.Severity.ERROR, "BlockESP: could not load seed prediction data, see log"));
             failed = true;
             return;
         }
@@ -279,15 +281,15 @@ public final class SeedDebrisPredictionSource {
         OptionalLong hashed = ServerSeedCheck.hashedSeed(mc.level);
         serverHash = hashed.isPresent() ? Long.toHexString(hashed.getAsLong()) : "hidden";
         if (serverConfirmed) {
-            report(Notifier.Type.INFO, "seed confirmed by server",
+            report(NotificationMessage.Severity.INFO, "seed confirmed by server",
                     "the server confirms seed " + candidate + ", checking its ore generation.");
         }
         candidates.add(new Candidate(candidate));
     }
 
     /** HUD toasts cut long text, so the toast stays short and the client-side chat gets the whole message. */
-    private static void report(Notifier.Type type, String toast, String details) {
-        Notifier.message("BlockESP seed: " + toast, type);
+    private static void report(NotificationMessage.Severity type, String toast, String details) {
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SeedDebrisPredictionSource.class, type, "BlockESP seed: " + toast));
         CommandOutput.send("BlockESP seed: " + details, switch (type) {
             case SUCCESS -> CommandOutput.Tone.SUCCESS;
             case WARNING -> CommandOutput.Tone.WARNING;
@@ -306,10 +308,10 @@ public final class SeedDebrisPredictionSource {
                 debrisOffset = debrisVote.offset();
                 scanner.rescanAll();
             }
-            report(Notifier.Type.SUCCESS, "debris verified", "debris predictions verified (" + detail
+            report(NotificationMessage.Severity.SUCCESS, "debris verified", "debris predictions verified (" + detail
                     + (debrisOffset != 0 ? ", feature index offset " + debrisOffset : "") + ").");
         } else {
-            report(Notifier.Type.WARNING, "debris not predictable, see chat", "this server places ancient debris "
+            report(NotificationMessage.Severity.WARNING, "debris not predictable, see chat", "this server places ancient debris "
                     + "apart from the world seed (best " + detail + " while quartz/gold fit), e.g. Paper "
                     + "feature-seeds. Debris cannot be predicted here" + (showUnverified.getAsBoolean() ? "." : "; boxes hidden."));
         }
@@ -323,7 +325,7 @@ public final class SeedDebrisPredictionSource {
             if (candidate.quartz.verdict == Verdict.MATCH) {
                 active = candidate;
                 int offset = candidate.quartz.offset();
-                report(Notifier.Type.INFO, "seed fits, checking debris", "seed " + candidate.seed + " fits this "
+                report(NotificationMessage.Severity.INFO, "seed fits, checking debris", "seed " + candidate.seed + " fits this "
                         + "world (" + candidate.quartz.detail() + " exposed quartz/gold blocks where it puts them"
                         + (offset != 0 ? ", feature index offset " + offset : "")
                         + (serverConfirmed ? "" : "; the server's seed hash " + serverHash + " does not match it, "
@@ -342,7 +344,7 @@ public final class SeedDebrisPredictionSource {
             if (!detail.isEmpty()) detail.append(", ");
             detail.append(candidate.seed).append(": ").append(candidate.quartz.detail());
         }
-        report(Notifier.Type.WARNING, "no seed fits, see chat", "no tried seed generates this nether's quartz/gold ("
+        report(NotificationMessage.Severity.WARNING, "no seed fits, see chat", "no tried seed generates this nether's quartz/gold ("
                 + detail + "; server seed hash " + serverHash + ")."
                 + (serverConfirmed ? " The server's seed hash matches, so its generator differs from vanilla."
                 : " Set the server's real nether seed in the module settings."));

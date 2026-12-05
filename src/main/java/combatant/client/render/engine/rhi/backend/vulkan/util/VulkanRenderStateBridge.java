@@ -74,14 +74,6 @@ public enum VulkanRenderStateBridge {
                 t == null ? "" : t.getMessage());
     }
 
-    public static boolean forceDisableCheckpoints() {
-        return VulkanRuntimeGuards.FORCE_DISABLE_VULKAN_CHECKPOINTS;
-    }
-
-    public static boolean forceDisableDebugLabels() {
-        return VulkanRuntimeGuards.FORCE_DISABLE_VULKAN_DEBUG_LABELS;
-    }
-
     private static final ThreadLocal<Integer> REQUESTED_TEXTURE_SAMPLES = ThreadLocal.withInitial(() -> 1);
     private static final ThreadLocal<RenderPipeline> COMPILING_PIPELINE = new ThreadLocal<>();
     private static volatile boolean vulkanBackendActive;

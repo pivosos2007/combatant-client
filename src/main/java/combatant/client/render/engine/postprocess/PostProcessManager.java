@@ -16,16 +16,14 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.RenderParticipant;
+import combatant.client.runtime.OwnerScope;
 import combatant.client.render.engine.pipeline.postprocess.CopyPipelines;
 import combatant.client.render.engine.postprocess.graph.PostProcessGraph;
-import combatant.client.render.engine.profiler.RenderCostProfiler;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.runtime.RuntimeGate;
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
@@ -58,26 +56,21 @@ public enum PostProcessManager {
         return type.cast(pass);
     }
 
-    public static void registerOwner(Object owner) {
-        List<PostProcessPass> owned = new ArrayList<>();
-        if (owner instanceof PostProcessPass pass) owned.add(pass);
-        for (Class<?> type = owner.getClass(); type != null; type = type.getSuperclass()) {
-            for (Field field : type.getDeclaredFields()) {
-                if (!field.isAnnotationPresent(PostProcessRegister.class)) continue;
-                if (Modifier.isStatic(field.getModifiers()) || !PostProcessPass.class.isAssignableFrom(field.getType())) {
-                    throw new IllegalStateException("Invalid owned post-process field: " + field);
-                }
-                try {
-                    field.setAccessible(true);
-                    PostProcessPass pass = (PostProcessPass) field.get(owner);
-                    if (pass == null) throw new IllegalStateException("Null owned post-process field: " + field);
-                    owned.add(pass);
-                } catch (IllegalAccessException error) {
-                    throw new IllegalStateException("Cannot access owned post-process field: " + field, error);
-                }
+    public interface Owner extends RenderParticipant {
+        List<PostProcessPass> postProcessPasses();
+    }
+
+    public static void registerOwner(OwnerScope owner, Owner participant) {
+        owner.requireOpen();
+        for (PostProcessPass pass : participant.postProcessPasses()) {
+            java.util.Objects.requireNonNull(pass);
+            if (!GRAPH.add(pass)) {
+                throw new IllegalStateException("Duplicate owned post-process pass: " + pass.getClass().getName());
             }
+            owner.own(() -> {
+                if (GRAPH.remove(pass)) CombatantRenderSystem.releasePostProcessResources(pass);
+            });
         }
-        owned.forEach(PostProcessManager::register);
     }
 
     public static void register(PostProcessPass pass) {
@@ -157,24 +150,22 @@ public enum PostProcessManager {
     }
 
     public static void copy(GpuTextureView src, GpuTextureView dst) {
-        try (RenderCostProfiler.Scope ignored = RenderCostProfiler.postPass("copy")) {
-            if (src == null || dst == null || src == dst) return;
-            if (CombatantRenderSystem.rhi().textureBlitter().copyFast(src, dst)) {
-                return;
-            }
-
-            ensureSampler();
-            CombatantRenderSystem.rhi().drawFullscreen(
-                    FullscreenDrawCommand.builder("Combatant PostProcess Copy")
-                            .colorAttachment(dst)
-                            .pipeline(dst.texture().getFormat() == com.mojang.renderpearl.api.GpuFormat.RGBA16_FLOAT
-                                    ? CopyPipelines.POSTPROCESS_COPY_HDR
-                                    : CopyPipelines.POSTPROCESS_COPY)
-                            .sampler("u_Texture", src, sampler)
-                            .build()
-            );
-            CombatantRenderSystem.rhi().stats().textureShaderCopy();
+        if (src == null || dst == null || src == dst) return;
+        if (CombatantRenderSystem.rhi().textureBlitter().copyFast(src, dst)) {
+            return;
         }
+
+        ensureSampler();
+        CombatantRenderSystem.rhi().drawFullscreen(
+                FullscreenDrawCommand.builder("Combatant PostProcess Copy")
+                        .colorAttachment(dst)
+                        .pipeline(dst.texture().getFormat() == com.mojang.renderpearl.api.GpuFormat.RGBA16_FLOAT
+                                ? CopyPipelines.POSTPROCESS_COPY_HDR
+                                : CopyPipelines.POSTPROCESS_COPY)
+                        .sampler("u_Texture", src, sampler)
+                        .build()
+        );
+        CombatantRenderSystem.rhi().stats().textureShaderCopy();
     }
 
     public static void releaseBackendResources(combatant.client.render.engine.rhi.CombatantRhi owner) {

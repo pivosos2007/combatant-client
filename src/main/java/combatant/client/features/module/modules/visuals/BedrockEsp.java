@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -14,7 +15,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.world.BedrockGaps;
 import combatant.client.util.world.BedrockGaps.Cell;
@@ -39,7 +39,7 @@ import java.util.List;
         aliases = {"bedrockholes"},
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.bedrockesp.description")
-public final class BedrockEsp extends Module implements combatant.client.features.map.info.MapInfoSource {
+public final class BedrockEsp extends Module implements combatant.client.features.map.info.MapInfoSource, WorldRenderContributions.Contributor {
     private static final int SCANS_PER_PASS = 2;
     private static final int PASS_TICKS = 4;
     private static final int REFRESH_TICKS = 600;
@@ -151,12 +151,7 @@ public final class BedrockEsp extends Module implements combatant.client.feature
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderer == null || mc.player == null || cache.isEmpty()) return;
         double maxSq = Math.pow(rangeChunks.get() * 16.0, 2);
         Renderer3D.DepthMode depth = throughWalls.get() ? Renderer3D.DepthMode.NONE : Renderer3D.DepthMode.MAIN;

@@ -15,7 +15,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.theme.Theme;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.renderer.Renderer3D;
@@ -24,6 +23,7 @@ import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.render.engine.text.WorldTextRenderer;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.engine.world.WorldBillboardRenderer;
 import combatant.client.render.engine.world.WorldUiPresentationService;
 import combatant.client.util.item.RarityColorUtil;
@@ -56,7 +56,7 @@ import java.util.Locale;
 
 @ModuleInfo(id = "brewviewer", displayName = "BrewViewer", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.ESP, description = "module.brewviewer.description")
-public final class BrewViewer extends Module {
+public final class BrewViewer extends Module implements WorldRenderContributions.Billboard {
     private static final double TAU = Math.PI * 2.0;
     private static final double RADIUS = 1.05;
     private static final WorldUiPresentationService.Policy PRESENTATION = WorldUiPresentationService.Policy.defaults();
@@ -197,12 +197,7 @@ public final class BrewViewer extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN_BILLBOARD;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (renderer == null || !syncContext()) return;
         float dt = Math.max(0f, Math.min(0.1f, AnimationUtility.deltaTime(AnimationUtility.Mode.NANOS)));
         BlockPos wanted = liveMenu() ? menuPos : mc.gui.screen() == null ? aimedStand() : null;

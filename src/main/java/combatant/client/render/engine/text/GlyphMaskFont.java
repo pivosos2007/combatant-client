@@ -91,10 +91,12 @@ final class GlyphMaskFont implements GlyphFont {
         return new GlyphMaskRasterizer.Key(glyphId, size * GlyphMaskRasterizer.SUPERSAMPLE);
     }
 
+    boolean isSaturated() { return saturated; }
+
     @Override public Texture getTexture() { return texture; }
     @Override public boolean isReady() { return !closed && (texture == null || texture.isReady()); }
     @Override public int height() { return 27; }
-    @Override public boolean hasGlyph(int codePoint) { return rasterizer.hasGlyph(codePoint); }
+    @Override public boolean hasGlyph(int codePoint) { return !closed && !saturated && rasterizer.hasGlyph(codePoint); }
     @Override public boolean canShape(String text) {
         return !closed && !saturated && rasterizer.canShape(text);
     }

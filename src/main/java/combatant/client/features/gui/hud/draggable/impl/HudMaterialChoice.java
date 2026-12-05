@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.config.values.ModeValue;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
@@ -23,10 +22,6 @@ public final class HudMaterialChoice {
             "SatinTitanium", "BrushedMetal", "Ice", "PhosphorLED", "Voronoi"};
 
     private HudMaterialChoice() {}
-
-    public static ModeValue setting(String owner) {
-        return new ModeValue(owner + "_surface_material", DEFAULT, OPTIONS);
-    }
 
     public static void collectPrewarm(RenderPrewarmCollectEvent event, String option) {
         if (event == null) return;

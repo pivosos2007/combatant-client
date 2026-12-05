@@ -57,7 +57,7 @@ public final class ThemeShockwaveRenderer {
             IMPULSES[index++] = impulse.aspect();
         }
 
-        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.NONE, "2d:theme_shockwave")) {
+        try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.NONE)) {
             var snapshot = CombatantRenderSystem.resources().frameTransient(new TransientTargetDescriptor(
                     "theme-shockwave-source", width, height, false, format, 1,
                     TransientTargetDescriptor.Lifetime.FRAME, "ThemeShockwave"));

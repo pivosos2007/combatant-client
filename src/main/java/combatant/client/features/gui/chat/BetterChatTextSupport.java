@@ -5,6 +5,7 @@
  */
 package combatant.client.features.gui.chat;
 
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextBackendPreference;
 import combatant.client.render.engine.text.TextGlyphFallback;
@@ -18,23 +19,23 @@ final class BetterChatTextSupport {
     private BetterChatTextSupport() { }
 
     static TextRenderer interRegular() {
-        return BuiltinFontCatalog.INTER_REGULAR.renderer(TextRenderer.get());
+        return BuiltinFontCatalog.INTER_REGULAR.renderer(TextRole.BODY, TextRenderer.get());
     }
 
     static TextRenderer montserratMedium() {
-        return BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(TextRenderer.get());
+        return BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(TextRole.BODY, TextRenderer.get());
     }
 
     static TextRenderer montserratMediumItalic() {
-        return BuiltinFontCatalog.MONTSERRAT_MEDIUM_ITALIC.renderer(montserratMedium());
+        return BuiltinFontCatalog.MONTSERRAT_MEDIUM_ITALIC.renderer(TextRole.BODY, montserratMedium());
     }
 
     static TextRenderer montserratBold() {
-        return BuiltinFontCatalog.MONTSERRAT_BOLD.renderer(montserratMedium());
+        return BuiltinFontCatalog.MONTSERRAT_BOLD.renderer(TextRole.BODY, montserratMedium());
     }
 
     static TextRenderer montserratBoldItalic() {
-        return BuiltinFontCatalog.MONTSERRAT_BOLD_ITALIC.renderer(montserratBold());
+        return BuiltinFontCatalog.MONTSERRAT_BOLD_ITALIC.renderer(TextRole.BODY, montserratBold());
     }
 
     static TextRenderer renderer(String key) {
@@ -72,7 +73,7 @@ final class BetterChatTextSupport {
             boolean complete = true;
             for (int offset = 0; offset < cluster.length(); ) {
                 int codePoint = cluster.codePointAt(offset);
-                if (!preferred.hasGlyph(codePoint)) {
+                if (!TextGlyphFallback.usesLanguageFallback(preferred, codePoint) && !preferred.hasGlyph(codePoint)) {
                     complete = false;
                     break;
                 }

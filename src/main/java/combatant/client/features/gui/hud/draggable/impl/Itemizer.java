@@ -6,6 +6,8 @@
  */
 package combatant.client.features.gui.hud.draggable.impl;
 
+import combatant.client.render.engine.hud.HudRenderSpace;
+import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
@@ -20,7 +22,7 @@ import combatant.client.features.gui.hud.actions.HudActionRegistry;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
-import combatant.client.features.module.HudPhase;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
@@ -54,6 +56,7 @@ import net.minecraft.world.item.Items;
 
 @HudElementRegister(order = 200)
 @UiScriptAsset("combatant:modules/hud/draggable/itemizer")
+@HudPlacement(value = HudAnchor.LAST, space = HudRenderSpace.UNSCALED_LOGICAL)
 public final class Itemizer extends DraggableHudElement {
     private static final float BASE_LAYOUT_SCALE = 2.05f;
     private static final float CARD_HEIGHT = 16.0f;
@@ -71,7 +74,7 @@ public final class Itemizer extends DraggableHudElement {
     private static final float EVENT_LIFE = 1.8f;
     public static Itemizer INSTANCE;
 
-    private final ModeValue surfaceMaterial = mode("itemizer_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
+    private final ModeValue surfaceMaterial = mode("itemizer_surface_material", "surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
     private final Minecraft mc = Minecraft.getInstance();
     private final UiScriptModuleHandle moduleHandle = HudScriptLayouts.handle(Itemizer.class);
     private final CachedUiScriptRuntime runtime = new CachedUiScriptRuntime(HudScriptLayouts.runtimeReporter());
@@ -152,7 +155,6 @@ public final class Itemizer extends DraggableHudElement {
     }
 
     @Override public boolean usesEngineRenderer() { return true; }
-    @Override public HudPhase getHudPhase() { return HudPhase.LAST; }
     @Override public int getRenderOrder() { return 82; }
 
     @Override

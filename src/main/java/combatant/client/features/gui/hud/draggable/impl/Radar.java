@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
@@ -28,7 +27,6 @@ import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.util.player.PlayerHealthResolver;
-import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -64,38 +62,44 @@ public final class Radar extends DraggableHudElement {
     };
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
+    private final ModeValue surfaceMaterial =
+            common(mode("radar_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
     private final EnumValue<Mode> mode =
-            new EnumValue<>("radar_mode", Mode.RECT, Mode.RECT, Mode.TEXT);
+            enumSetting("radar_mode", Mode.RECT, Mode.RECT, Mode.TEXT);
     private final EnumValue<ColorMode> colorMode =
-            new EnumValue<>("radar_color_mode", ColorMode.SYNC, ColorMode.SYNC, ColorMode.CUSTOM);
+            enumSetting("radar_color_mode", ColorMode.SYNC, ColorMode.SYNC, ColorMode.CUSTOM);
     private final NumberValue<Double> size =
-            new NumberValue<>("radar_size", 217.27, 20.0, 300.0);
+            num("radar_size", 217.27, 20.0, 300.0);
     private final RGBAColorValue bgColor =
-            new RGBAColorValue("radar_bg_color", "#CC101010");
+            visibleWhen(color("radar_bg_color", "#CC101010"), () -> this.colorMode.get() == ColorMode.CUSTOM);
     private final NumberValue<Integer> bgAlpha =
-            new NumberValue<>("radar_bg_alpha", 109, 0, 255);
+            visibleWhen(num("radar_bg_alpha", 109, 0, 255), () -> this.colorMode.get() == ColorMode.SYNC);
     private final RGBColorValue textColor =
-            new RGBColorValue("radar_text_color", "#FFFFFF");
-    private final EnumValue<Field> field1 = fieldSlot(1, Field.NAME);
-    private final EnumValue<Field> field2 = fieldSlot(2, Field.HP);
-    private final EnumValue<Field> field3 = fieldSlot(3, Field.PING);
-    private final EnumValue<Field> field4 = fieldSlot(4, Field.NONE);
-    private final EnumValue<Field> field5 = fieldSlot(5, Field.NONE);
+            visibleWhen(colorNoAlpha("radar_text_color", "#FFFFFF"), () -> this.mode.get() == Mode.TEXT && this.colorMode.get() == ColorMode.CUSTOM);
+    private final EnumValue<Field> field1 =
+            visibleWhen(fieldSlot(1, Field.NAME), () -> this.mode.get() == Mode.TEXT);
+    private final EnumValue<Field> field2 =
+            visibleWhen(fieldSlot(2, Field.HP), () -> this.mode.get() == Mode.TEXT);
+    private final EnumValue<Field> field3 =
+            visibleWhen(fieldSlot(3, Field.PING), () -> this.mode.get() == Mode.TEXT);
+    private final EnumValue<Field> field4 =
+            visibleWhen(fieldSlot(4, Field.NONE), () -> this.mode.get() == Mode.TEXT);
+    private final EnumValue<Field> field5 =
+            visibleWhen(fieldSlot(5, Field.NONE), () -> this.mode.get() == Mode.TEXT);
     private final BooleanValue blur =
-            new BooleanValue("radar_blur", true);
+            bool("radar_blur", true);
     private final NumberValue<Integer> blurAlpha =
-            new NumberValue<>("radar_blur_alpha", 255, 0, 255);
+            visibleWhen(num("radar_blur_alpha", 255, 0, 255), () -> this.blur.get());
     private final BooleanValue gradient =
-            new BooleanValue("radar_gradient", false);
+            visibleWhen(bool("radar_gradient", false), () -> this.colorMode.get() == ColorMode.SYNC);
+
     public Radar() {
         super("radar", "Radar", "hud.draggable.radar.description", false);
     }
 
-    private static EnumValue<Field> fieldSlot(int slot, Field def) {
-        return new EnumValue<>(FIELD_KEY_PREFIX + slot, def, FIELD_OPTIONS);
+    private EnumValue<Field> fieldSlot(int slot, Field def) {
+        return enumSetting(FIELD_KEY_PREFIX + slot, def, FIELD_OPTIONS);
     }
-
-    private final ModeValue surfaceMaterial = HudMaterialChoice.setting("radar");
 
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
@@ -103,34 +107,6 @@ public final class Radar extends DraggableHudElement {
         HudMaterialChoice.collectPrewarm(event, surfaceMaterial.get());
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        defs.add(SettingDef.mode(mode));
-        defs.add(SettingDef.mode(colorMode));
-        defs.add(SettingDef.number(size));
-        defs.add(SettingDef.color(bgColor)
-                .visibleWhen(() -> colorMode.get() == ColorMode.CUSTOM));
-        defs.add(SettingDef.number(bgAlpha)
-                .visibleWhen(() -> colorMode.get() == ColorMode.SYNC));
-        defs.add(SettingDef.colorNoAlpha(textColor)
-                .visibleWhen(() -> mode.get() == Mode.TEXT
-                        && colorMode.get() == ColorMode.CUSTOM));
-        defs.add(SettingDef.mode(field1)
-                .visibleWhen(() -> mode.get() == Mode.TEXT));
-        defs.add(SettingDef.mode(field2)
-                .visibleWhen(() -> mode.get() == Mode.TEXT));
-        defs.add(SettingDef.mode(field3)
-                .visibleWhen(() -> mode.get() == Mode.TEXT));
-        defs.add(SettingDef.mode(field4)
-                .visibleWhen(() -> mode.get() == Mode.TEXT));
-        defs.add(SettingDef.mode(field5)
-                .visibleWhen(() -> mode.get() == Mode.TEXT));
-        defs.add(SettingDef.bool(blur));
-        defs.add(SettingDef.number(blurAlpha).visibleWhen(blur::get));
-        defs.add(SettingDef.bool(gradient)
-                .visibleWhen(() -> colorMode.get() == ColorMode.SYNC));
-    }
 
     @Override
     public void applyDefaultPosition(int screenW, int screenH) {
@@ -400,7 +376,4 @@ public final class Radar extends DraggableHudElement {
         }
     }
 }
-
-
-
 

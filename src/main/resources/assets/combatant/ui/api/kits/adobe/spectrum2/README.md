@@ -54,7 +54,7 @@ export function buildTemplate(ctx) {
 
 Direct imports such as `../api/kits/adobe/spectrum2/button.js` load only the
 required dependencies. Both forms use the existing Combatant UI script loader.
-`SourceSans3` and `SourceSans3Semibold` are registered in the main font catalog.
+`SourceSans3` is registered with weights 400 and 600 in the main font catalog.
 Their bundled license is `THIRD_PARTY_LICENSES/SourceSans3-OFL-1.1.txt`.
 
 Components produce retained UI nodes. The consuming host owns model state,

@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import combatant.client.config.values.*;
@@ -49,7 +50,7 @@ import org.joml.Quaternionf;
         aliases = {"StaticHitboxes", "StaticHitbox", "NoShrinkHitbox"},
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.ATTACK,
         description = "module.hitbox.description")
-public class Hitbox extends Module {
+public class Hitbox extends Module implements WorldRenderContributions.Contributor {
 
     private static final String ACTION_SUPPRESS_HITBOX = "suppress_hitbox";
     private static final long HIT_FLASH_DURATION_MS = 2000;
@@ -295,16 +296,7 @@ public class Hitbox extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorld(PoseStack matrices, net.minecraft.client.renderer.SubmitNodeCollector consumers, float tickDelta) {
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!shouldRender() || mc.level == null || mc.player == null) return;
 
         Vec3 cam = mc.gameRenderer.mainCamera().position();

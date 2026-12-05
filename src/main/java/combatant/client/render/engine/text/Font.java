@@ -78,6 +78,7 @@ public class Font implements GlyphFont {
             // Match the line-height normalization of the MSDF and physical-mask backends.
             rasterHeight = height * bodyHeight / Math.max(1f, bodyHeight + gap.get(0));
             this.scale = STBTruetype.stbtt_ScaleForPixelHeight(fontInfo, rasterHeight);
+            this.shapedEmScale = scale / STBTruetype.stbtt_ScaleForMappingEmToPixels(fontInfo, 1f);
         }
 
         // Keep the upload pixels until close(), since shaped glyphs are appended
@@ -216,25 +217,13 @@ public class Font implements GlyphFont {
 
     /** Lazy: most atlases never need complex shaping. Never load font data on every width call. */
     private OpenTypeShaper shaper() {
+        if (closed) return null;
         if (shaperLoaded) return shaper;
         shaperLoaded = true;
         byte[] copy = new byte[fontData.remaining()];
         fontData.duplicate().get(copy);
         shaper = OpenTypeShaper.load(new ByteArrayInputStream(copy));
-        if (shaper != null) {
-            // STB packs at "pixel height" (ascent - descent), whereas the layout
-            // engine reports em units. Calibrate from one actual packed glyph.
-            for (int cp : new int[] {'m', 'A', '0', ' '}) {
-                CharData data = charMap.get(cp);
-                if (data == null) continue;
-                OpenTypeShaper.ShapedRun one = shaper.shape(new String(Character.toChars(cp)));
-                if (one.advance() > 0.0) {
-                    shapedEmScale = data.xAdvance / one.advance();
-                    break;
-                }
-            }
-            if (!(shapedEmScale > 0.0) || !Double.isFinite(shapedEmScale)) shaper = null;
-        }
+        if (!(shapedEmScale > 0.0) || !Double.isFinite(shapedEmScale)) shaper = null;
         return shaper;
     }
 
@@ -246,7 +235,13 @@ public class Font implements GlyphFont {
         // ligatures and context-dependent Arabic/Indic forms that have no Unicode.
         // Upload the atlas once for the entire run, not once per missing glyph.
         // Layout/measurement may run off-thread; atlas mutations must not.
-        if (!RenderSystem.isOnRenderThread()) return run;
+        if (closed) return null;
+        if (!RenderSystem.isOnRenderThread()) {
+            for (OpenTypeShaper.PositionedGlyph g : run.glyphs()) {
+                if (!glyphIds.containsKey(g.glyphId())) return null;
+            }
+            return run;
+        }
         boolean complete = true;
         for (OpenTypeShaper.PositionedGlyph g : run.glyphs()) {
             int id = g.glyphId();
@@ -259,20 +254,28 @@ public class Font implements GlyphFont {
             }
         }
         // Empty glyphs enter the cache without allocating atlas pixels.
+        uploadDynamicGlyphs();
+        return complete ? run : null;
+    }
+
+    private void uploadDynamicGlyphs() {
         GlyphAtlasAllocator.Region region = extraGlyphs.takeDirty();
         if (region != null) {
             texture.uploadAtlasRegion(atlasPixels, 1, SIZE, SIZE - dynamicRows,
                     region.x(), region.y(), region.width(), region.height());
         }
-        return complete ? run : null;
     }
 
     /** Append a raster by glyph ID (not by codepoint) into reserved atlas rows. */
     private boolean packGlyphById(int id) {
-        if (closed || unpackableGlyphIds.contains(id)) return false;
+        if (closed || id <= 0 || id >= 0xFFFE || unpackableGlyphIds.contains(id)) return false;
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            IntBuffer width = stack.mallocInt(1);
-            IntBuffer height = stack.mallocInt(1);
+            IntBuffer advance = stack.mallocInt(1);
+            IntBuffer bearing = stack.mallocInt(1);
+            STBTruetype.stbtt_GetGlyphHMetrics(fontInfo, id, advance, bearing);
+            float glyphAdvance = advance.get(0) * scale;
+            IntBuffer width = stack.callocInt(1);
+            IntBuffer height = stack.callocInt(1);
             IntBuffer xoff = stack.mallocInt(1);
             IntBuffer yoff = stack.mallocInt(1);
             ByteBuffer glyphBitmap = STBTruetype.stbtt_GetGlyphBitmap(fontInfo, scale, scale,
@@ -281,7 +284,7 @@ public class Font implements GlyphFont {
             int h = height.get(0);
             try {
                 if (w == 0 || h == 0) {
-                    glyphIds.put(id, new CharData(0, 0, 0, 0, 0, 0, 0, 0, 0, false));
+                    glyphIds.put(id, new CharData(0, 0, 0, 0, 0, 0, 0, 0, glyphAdvance, false));
                     return true;
                 }
                 if (glyphBitmap == null || w < 0 || h < 0 || w > SIZE - 2
@@ -304,7 +307,7 @@ public class Font implements GlyphFont {
                 }
                 glyphIds.put(id, new CharData(xoff.get(0), yoff.get(0), xoff.get(0) + w,
                         yoff.get(0) + h, (float) px / SIZE, (float) py / SIZE,
-                        (float) (px + w) / SIZE, (float) (py + h) / SIZE, 0, true));
+                        (float) (px + w) / SIZE, (float) (py + h) / SIZE, glyphAdvance, true));
                 return true;
             } finally {
                 if (glyphBitmap != null) STBTruetype.stbtt_FreeBitmap(glyphBitmap);
@@ -322,9 +325,25 @@ public class Font implements GlyphFont {
         return adjustment;
     }
 
-    private CharData resolvedGlyph(int codePoint) {
+    private CharData availableGlyph(int codePoint) {
+        if (closed || !Character.isValidCodePoint(codePoint)) return null;
         CharData glyph = charMap.get(codePoint);
-        return glyph != null ? glyph : charMap.get('?');
+        if (glyph != null) return glyph;
+        int id = STBTruetype.stbtt_FindGlyphIndex(fontInfo, codePoint);
+        if (id <= 0) return null;
+        glyph = glyphIds.get(id);
+        if (glyph == null) {
+            if (!RenderSystem.isOnRenderThread() || !packGlyphById(id)) return null;
+            uploadDynamicGlyphs();
+            glyph = glyphIds.get(id);
+        }
+        if (glyph != null && RenderSystem.isOnRenderThread()) charMap.put(codePoint, glyph);
+        return glyph;
+    }
+
+    private CharData resolvedGlyph(int codePoint) {
+        CharData glyph = availableGlyph(codePoint);
+        return glyph != null ? glyph : availableGlyph('?');
     }
 
     public double getWidth(String string, int length) {
@@ -606,18 +625,13 @@ public class Font implements GlyphFont {
 
     @Override
     public boolean hasGlyph(int codePoint) {
-        if (charMap.containsKey(codePoint)) return true;
-        OpenTypeShaper engine = shaper();
-        return engine != null && engine.canDisplay(codePoint);
+        return availableGlyph(codePoint) != null;
     }
 
     @Override
     public double getAdvance(int codePoint) {
-        CharData c = charMap.get(codePoint);
-        if (c != null) return c.xAdvance;
-        OpenTypeShaper engine = shaper();
-        if (engine == null || !engine.canDisplay(codePoint)) return 0.0;
-        return engine.shape(new String(Character.toChars(codePoint))).advance() * shapedEmScale;
+        CharData c = availableGlyph(codePoint);
+        return c != null ? c.xAdvance : 0.0;
     }
 
     @Override
@@ -627,7 +641,7 @@ public class Font implements GlyphFont {
 
     @Override
     public boolean isReady() {
-        return texture != null && texture.isReady();
+        return !closed && texture != null && texture.isReady();
     }
 
     @Override

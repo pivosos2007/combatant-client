@@ -26,7 +26,9 @@ final class UiIceMaterialSpecTest {
         assertFalse(surface.samplesBackdrop());
         UiLiquidGlassMaterial glass = UiLiquidGlassMaterial.DEFAULT.withIce(ice);
         assertEquals(UiMaterialSpec.Family.GLASS, glass.family());
-        assertEquals("shaders/ui_glass_ice_blend.frag", glass.visual().shader().getPath());
+        assertEquals("shaders/ui/glass/ui_glass_ice_blend.frag", glass.visual().shader().getPath());
+        assertTrue(glass.visual().usesIceTextures());
+        assertNotNull(getClass().getResource("/assets/combatant/" + glass.visual().shader().getPath()));
         assertEquals(ice.seed(), glass.visual().parameters().get(0).floatValue());
         assertEquals(ice.density(), glass.visual().parameters().get(1).floatValue());
         assertEquals(ice.displacementPx(), glass.visual().sampleReachPx());

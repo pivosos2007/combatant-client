@@ -23,9 +23,6 @@ import combatant.client.render.engine.pipeline.ui.UiMaterialPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
-import combatant.client.render.engine.profiler.UiPipelineTelemetry;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.batch.UiRenderDescriptor;
@@ -216,43 +213,6 @@ public final class OrderedUiBatcher {
         return !order.isEmpty();
     }
 
-    /** Classify a failed adjacency merge without allocating a diagnostic object. */
-    private static void recordDrawBreak(Object previous, UiRenderDescriptor type, GpuTextureView view,
-                                        GpuSampler sampler, UiScissorSnapshot scissor, UiClipSnapshot clip) {
-        UiPipelineTelemetry.BatchBreakCause cause;
-        if (!(previous instanceof DrawBatch batch)) {
-            cause = UiPipelineTelemetry.BatchBreakCause.ORDER;
-        } else if (batch.type != type) {
-            cause = UiPipelineTelemetry.BatchBreakCause.TYPE;
-        } else if (batch.scissorSnapshot.id() != scissor.id()) {
-            cause = UiPipelineTelemetry.BatchBreakCause.SCISSOR;
-        } else if (batch.clipSnapshot.id() != clip.id()) {
-            cause = UiPipelineTelemetry.BatchBreakCause.CLIP;
-        } else if (type.usesSampler && (batch.view != view || batch.sampler != sampler)) {
-            cause = UiPipelineTelemetry.BatchBreakCause.SAMPLER;
-        } else {
-            cause = UiPipelineTelemetry.BatchBreakCause.PARAMETERS;
-        }
-        UiPipelineTelemetry.recordBatchBreak(cause);
-    }
-
-    private static void recordTextBreak(Object previous, GlyphFont font, RenderPipeline pipeline,
-                                        TextPlacementMode placement, UiScissorSnapshot scissor, UiClipSnapshot clip) {
-        UiPipelineTelemetry.BatchBreakCause cause;
-        if (!(previous instanceof TextBatch batch)) {
-            cause = UiPipelineTelemetry.BatchBreakCause.ORDER;
-        } else if (batch.pipeline != pipeline || batch.font != font || batch.placement != placement) {
-            cause = UiPipelineTelemetry.BatchBreakCause.TYPE;
-        } else if (batch.scissorSnapshot.id() != scissor.id()) {
-            cause = UiPipelineTelemetry.BatchBreakCause.SCISSOR;
-        } else if (batch.clipSnapshot.id() != clip.id()) {
-            cause = UiPipelineTelemetry.BatchBreakCause.CLIP;
-        } else {
-            cause = UiPipelineTelemetry.BatchBreakCause.PARAMETERS;
-        }
-        UiPipelineTelemetry.recordBatchBreak(cause);
-    }
-
     public DrawBatch getOrCreateMaterial(UiRenderDescriptor type,
             combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec.Mode mode,
             combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source source,
@@ -269,7 +229,7 @@ public final class OrderedUiBatcher {
             last.includeGlassBounds(bounds);
             return last;
         }
-        if (!order.isEmpty()) recordDrawBreak(order.get(order.size() - 1), type, null, null, scissor, clip);
+
         DrawBatch batch = obtain(type);
         batch.begin(null, null, scissor, clip);
         batch.materialMode = mode;
@@ -292,7 +252,7 @@ public final class OrderedUiBatcher {
         if (!order.isEmpty()) {
             Object last = order.get(order.size() - 1);
             if (last instanceof DrawBatch drawBatch && drawBatch.canMerge(type, view, sampler, scissor, clip)) return drawBatch;
-            recordDrawBreak(last, type, view, sampler, scissor, clip);
+
         }
         DrawBatch batch = obtain(type);
         batch.begin(view, sampler, scissor, clip);
@@ -357,7 +317,7 @@ public final class OrderedUiBatcher {
                     normalizedBackdrop, normalizedBlend, scissor, clip)) {
                 return drawBatch;
             }
-            recordDrawBreak(last, type, view, sampler, scissor, clip);
+
         }
         DrawBatch batch = obtain(type);
         batch.beginBlur(view, sampler, normalizedQuality, normalizedOffset, normalizedBackdrop, normalizedBlend,
@@ -376,7 +336,7 @@ public final class OrderedUiBatcher {
             if (last instanceof DrawBatch drawBatch && drawBatch.canMergeMsdf(view, sampler, pxRange, atlasWidth, atlasHeight, scissor, clip)) {
                 return drawBatch;
             }
-            recordDrawBreak(last, UiBatchDescriptors.SVG_MSDF, view, sampler, scissor, clip);
+
         }
         DrawBatch batch = obtain(UiBatchDescriptors.SVG_MSDF);
         batch.beginMsdf(view, sampler, pxRange, atlasWidth, atlasHeight, scissor, clip);
@@ -394,9 +354,6 @@ public final class OrderedUiBatcher {
             if (last instanceof ItemBatch itemBatch && itemBatch.canMerge(context, scissor, clip)) {
                 return itemBatch;
             }
-            UiPipelineTelemetry.recordBatchBreak(last instanceof ItemBatch
-                    ? UiPipelineTelemetry.BatchBreakCause.PARAMETERS
-                    : UiPipelineTelemetry.BatchBreakCause.ORDER);
         }
         ItemBatch batch = obtainItemBatch();
         batch.begin(context, scissor, clip);
@@ -417,7 +374,7 @@ public final class OrderedUiBatcher {
                     && textBatch.canMerge(font, pipeline, normalizedPlacement, scissor, clip)) {
                 return textBatch;
             }
-            recordTextBreak(last, font, pipeline, normalizedPlacement, scissor, clip);
+
         }
 
         TextBatch batch = obtainTextBatch();
@@ -467,7 +424,7 @@ public final class OrderedUiBatcher {
                 textBatch.expandGlassBounds(bounds);
                 return textBatch;
             }
-            recordTextBreak(last, font, pipeline, normalizedPlacement, scissor, clip);
+
         }
 
         TextBatch batch = obtainTextBatch();
@@ -1846,10 +1803,8 @@ public final class OrderedUiBatcher {
         }
         resetSharedBlur();
 
-        int blurProfileSource = blurProfileSource(sourceView);
         int blurProfileLevel = (quality != null ? quality : UiBlurQuality.DEFAULT).ordinal();
-        try (ProfilerPhase.Scope ignoredCpu = ProfilerPhase.scope(BLUR_CPU_LABELS[blurProfileSource][blurProfileLevel]);
-             TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone(BLUR_GPU_LABELS[blurProfileSource][blurProfileLevel])) {
+        {
             GpuSampler blurSampler = PostProcessManager.getSampler();
             if (blurSampler == null) {
                 return 0;
@@ -1973,34 +1928,7 @@ public final class OrderedUiBatcher {
         return new UiRect(left, top, right - left, bottom - top);
     }
 
-    private static final String[] BLUR_PROFILE_SOURCES = {"ui_underlay", "captured_world", "surface"};
-    // Profiler labels are built once; the blur path must not concatenate strings per prepare.
-    private static final String[][] BLUR_CPU_LABELS = blurLabels("ui:blur_prepare:");
-    private static final String[][] BLUR_GPU_LABELS = blurLabels("2d:ui_blur_");
 
-    private static String[][] blurLabels(String prefix) {
-        UiBlurQuality[] qualities = UiBlurQuality.values();
-        String[][] labels = new String[BLUR_PROFILE_SOURCES.length][qualities.length];
-        for (int s = 0; s < BLUR_PROFILE_SOURCES.length; s++) {
-            for (UiBlurQuality quality : qualities) {
-                String level = switch (quality) {
-                    case LOW -> "low";
-                    case MEDIUM -> "medium";
-                    case HIGH -> "high";
-                    case ULTRA -> "ultra";
-                    case LIQUID_GLASS -> "liquid_glass";
-                };
-                labels[s][quality.ordinal()] = prefix + BLUR_PROFILE_SOURCES[s] + "_" + level;
-            }
-        }
-        return labels;
-    }
-
-    private static int blurProfileSource(@Nullable GpuTextureView sourceView) {
-        return UiBlurResources.isUiUnderlaySource(sourceView)
-                ? 0
-                : (UiBlurResources.isCapturedWorldSource(sourceView) ? 1 : 2);
-    }
 
     private static boolean drawKawasePass(TextureTarget target,
                                           GpuTextureView sourceView,

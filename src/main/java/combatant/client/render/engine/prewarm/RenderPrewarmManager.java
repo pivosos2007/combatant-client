@@ -182,7 +182,7 @@ public enum RenderPrewarmManager {
         RenderPrewarmCollectEvent event = new RenderPrewarmCollectEvent(reason);
         Events.BUS.post(event);
 
-        int fonts = event.isEmpty() ? 0 : Fonts.prewarmRenderers(event.fonts());
+        int fonts = event.isEmpty() ? 0 : Fonts.prewarmRenderers(event.fonts(), event.fontAssets());
         int svg = 0;
         for (Identifier id : event.svgMsdfIcons()) {
             try {

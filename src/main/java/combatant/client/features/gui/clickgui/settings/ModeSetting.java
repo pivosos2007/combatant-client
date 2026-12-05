@@ -57,6 +57,12 @@ public class ModeSetting extends Setting {
         return modeValue != null ? modeValue.getOptions() : enumValue.getOptions();
     }
 
+    @Override
+    public String getOptionDisplayName(String optionId) {
+        String label = modeValue != null ? modeValue.optionLabel(optionId) : null;
+        return label != null ? label : super.getOptionDisplayName(optionId);
+    }
+
     String selectedId() {
         return modeValue != null ? modeValue.get() : enumValue.getId();
     }
@@ -123,6 +129,8 @@ public class ModeSetting extends Setting {
         boolean selectInit = false;
         float lastLayoutW = Float.NaN;
         int layoutOptionCount = -1;
+        List<String> layoutOptionIds = List.of();
+        long layoutFontGeneration = Long.MIN_VALUE;
     }
 
     record OptionLayout(String id, String label, float x, float y, float w) {

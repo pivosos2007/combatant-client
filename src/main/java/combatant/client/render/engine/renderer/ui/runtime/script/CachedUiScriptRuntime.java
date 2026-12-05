@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
-import combatant.client.render.engine.profiler.RenderCostProfiler;
+import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiDynamicPatchBuffer;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
@@ -675,11 +675,9 @@ public final class CachedUiScriptRuntime {
                     workerGeneration = request.generation;
                 }
                 UiScriptRenderResult result;
-                try (RenderCostProfiler.Scope ignored = RenderCostProfiler.uiRuntime("js:" + request.module.getId())) {
-                    result = request.tracked
-                            ? workerEngine.renderTracked(request.module, request.context)
-                            : workerEngine.render(request.module, request.context);
-                }
+                result = request.tracked
+                        ? workerEngine.renderTracked(request.module, request.context)
+                        : workerEngine.render(request.module, request.context);
                 if (request.generation == generation) {
                     state.completed.set(new Completed(request.generation, request.module,
                             request.signature, result, request.context, request.tracked,
@@ -727,7 +725,7 @@ public final class CachedUiScriptRuntime {
                                         String key,
                                         Map<String, ? extends Map<String, ?>> patches) {
         FRAME_STATS.propPatchPasses++;
-        try (RenderCostProfiler.Scope ignored = RenderCostProfiler.uiRuntime("patchProps:" + runtimeLabel(handle, key))) {
+        {
             int patched = state.runtime.patchPropsByKey(patches);
             FRAME_STATS.propPatches += patched;
             return patched;
@@ -742,9 +740,7 @@ public final class CachedUiScriptRuntime {
         Map<String, UiBounds> patches = boundsPatchFactory.create();
         if (patches == null || patches.isEmpty()) return;
         FRAME_STATS.boundsPatchPasses++;
-        try (RenderCostProfiler.Scope ignored = RenderCostProfiler.uiRuntime("patchBounds:" + runtimeLabel(handle, key))) {
-            FRAME_STATS.boundsPatches += state.runtime.patchBoundsByKey(patches);
-        }
+        FRAME_STATS.boundsPatches += state.runtime.patchBoundsByKey(patches);
     }
 
     private static void ensureLayout(State state,
@@ -755,7 +751,9 @@ public final class CachedUiScriptRuntime {
                                      float layoutY,
                                      float layoutW,
                                      float layoutH) {
+        long fontGeneration = Fonts.generation();
         if (state.layoutReady
+                && state.layoutFontGeneration == fontGeneration
                 && state.layoutTextRenderer == textRenderer
                 && Float.floatToIntBits(state.layoutX) == Float.floatToIntBits(layoutX)
                 && Float.floatToIntBits(state.layoutY) == Float.floatToIntBits(layoutY)
@@ -765,10 +763,9 @@ public final class CachedUiScriptRuntime {
         }
 
         FRAME_STATS.layoutPasses++;
-        try (RenderCostProfiler.Scope ignored = RenderCostProfiler.uiRuntime("layout:" + runtimeLabel(handle, key))) {
-            state.runtime.layout(textRenderer, layoutX, layoutY, layoutW, layoutH);
-        }
+        state.runtime.layout(textRenderer, layoutX, layoutY, layoutW, layoutH);
         state.layoutTextRenderer = textRenderer;
+        state.layoutFontGeneration = fontGeneration;
         state.layoutX = layoutX;
         state.layoutY = layoutY;
         state.layoutW = layoutW;
@@ -944,6 +941,7 @@ public final class CachedUiScriptRuntime {
         private long failedSignature = Long.MIN_VALUE;
         private long treeSignature = Long.MIN_VALUE;
         private TextRenderer layoutTextRenderer;
+        private long layoutFontGeneration = Long.MIN_VALUE;
         private float layoutX;
         private float layoutY;
         private float layoutW;

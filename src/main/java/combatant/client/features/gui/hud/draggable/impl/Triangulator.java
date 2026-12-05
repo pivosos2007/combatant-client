@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.config.SettingDef;
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
@@ -111,72 +112,67 @@ public final class Triangulator extends DraggableHudElement {
     );
     private static final SolveResult PREVIEW_RESULT = solveStatic(PREVIEW_THROWS, 6.0);
 
-    private final ModeValue surfaceMaterial = HudMaterialChoice.setting("triangulator");
+    private final ModeValue surfaceMaterial =
+            common(mode("triangulator_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    private final NumberValue<Double> scaleValue =
+            num("triangulator_scale", 1.0, 0.5, 5.0);
+    private final ModeValue colorMode =
+            mode("triangulator_color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM});
+    private final ModeValue panelStyle =
+            visibleWhen(mode("triangulator_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT}), this::isThemeMode);
+    private final NumberValue<Integer> themeGradientStrength =
+            visibleWhen(num("triangulator_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
+    private final RGBAColorValue bg =
+            visibleWhen(color("triangulator_bg", "#F7343434"), this::isCustomMode);
+    private final RGBAColorValue bg2 =
+            visibleWhen(color("triangulator_bg_secondary", "#F7161616"), this::isCustomMode);
+    private final NumberValue<Integer> bgAlpha =
+            visibleWhen(num("triangulator_bg_alpha", 225, 0, 255), this::isThemeMode);
+    private final BooleanValue strokeEnabled =
+            bool("triangulator_stroke_enabled", false);
+    private final RGBColorValue stroke =
+            visibleWhen(colorNoAlpha("triangulator_stroke", "#5A5A5A"), () -> this.strokeEnabled.get() && isCustomMode());
+    private final NumberValue<Integer> strokeAlpha =
+            visibleWhen(num("triangulator_stroke_alpha", 160, 0, 255), () -> this.strokeEnabled.get());
+    private final BooleanValue strokeGradient =
+            visibleWhen(bool("triangulator_stroke_gradient", true), () -> this.strokeEnabled.get() && isThemeMode());
+    private final BooleanValue shadowEnabled =
+            bool("triangulator_shadow_enabled", true);
+    private final ModeValue shadowMode =
+            visibleWhen(mode("triangulator_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK, new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}), () -> this.shadowEnabled.get() && isThemeMode());
+    private final NumberValue<Integer> themeShadowStrength =
+            visibleWhen(num("triangulator_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
+    private final NumberValue<Integer> shadowAlpha =
+            visibleWhen(num("triangulator_shadow_alpha", 38, 0, 255), () -> this.shadowEnabled.get());
+    private final RGBColorValue text =
+            visibleWhen(colorNoAlpha("triangulator_text", "#FFFFFF"), this::isCustomMode);
+    private final RGBColorValue muted =
+            visibleWhen(colorNoAlpha("triangulator_muted", "#A5A5A5"), this::isCustomMode);
+    private final ModeValue bgEffect =
+            mode("triangulator_bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR});
+    private final NumberValue<Integer> blurAlpha =
+            visibleWhen(num("triangulator_blur_alpha", 140, 0, 255), this::hasEffect);
+    private final EnumValue<HudTextEffects.Effect> iconEffect =
+            enumSetting("triangulator_icon_effect", HudTextEffects.Effect.NONE, HudTextEffects.Effect.NONE, HudTextEffects.Effect.MIX, HudTextEffects.Effect.FLOW, HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE);
+    private final NumberValue<Integer> iconEffectSpeed =
+            visibleWhen(num("triangulator_icon_effect_speed", 18, 1, 60), () -> this.iconEffect.get() != HudTextEffects.Effect.NONE);
+    private final NumberValue<Integer> minObservationTicks =
+            num("triangulator_min_observation_ticks", 6, 2, 20);
+    private final NumberValue<Double> stabilityThreshold =
+            num("triangulator_stability_threshold", 0.99, 0.900, 0.999);
+    private final NumberValue<Double> minPairAngleDeg =
+            num("triangulator_min_pair_angle", 6.0, 0.25, 35.0);
+    private final BooleanValue autoReset =
+            bool("triangulator_auto_reset", true);
+    private final NumberValue<Double> autoResetDistance =
+            visibleWhen(num("triangulator_auto_reset_distance", 96.0, 16.0, 512.0), () -> this.autoReset.get());
+    private final NumberValue<Integer> maxCachedThrows =
+            num("triangulator_max_cached_throws", 6, 2, 12);
+    private final NumberValue<Integer> cacheLifetimeSec =
+            num("triangulator_cache_lifetime", 180, 15, 1800);
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final ScriptedTriangulatorHudPanel scriptedPanel = new ScriptedTriangulatorHudPanel();
-
-    private final NumberValue<Double> scaleValue =
-            new NumberValue<>("triangulator_scale", 1.0, 0.5, 5.0);
-    private final ModeValue colorMode =
-            new ModeValue("triangulator_color_mode", "Theme", COLOR_THEME, COLOR_CUSTOM);
-    private final ModeValue panelStyle =
-            new ModeValue("triangulator_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
-                    HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
-                    HudRenderUtil.PANEL_STYLE_GRADIENT);
-    private final NumberValue<Integer> themeGradientStrength =
-            new NumberValue<>("triangulator_theme_gradient_strength", 72, 0, 100);
-    private final BooleanValue strokeEnabled =
-            new BooleanValue("triangulator_stroke_enabled", false);
-    private final NumberValue<Integer> strokeAlpha =
-            new NumberValue<>("triangulator_stroke_alpha", 160, 0, 255);
-    private final BooleanValue strokeGradient =
-            new BooleanValue("triangulator_stroke_gradient", true);
-    private final BooleanValue shadowEnabled =
-            new BooleanValue("triangulator_shadow_enabled", true);
-    private final ModeValue shadowMode =
-            new ModeValue("triangulator_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
-                    HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME);
-    private final NumberValue<Integer> themeShadowStrength =
-            new NumberValue<>("triangulator_theme_shadow_strength", 100, 0, 100);
-    private final NumberValue<Integer> shadowAlpha =
-            new NumberValue<>("triangulator_shadow_alpha", 38, 0, 255);
-    private final ModeValue bgEffect =
-            new ModeValue("triangulator_bg_effect", "Blur", EFFECT_NONE, EFFECT_BLUR);
-    private final RGBAColorValue bg =
-            new RGBAColorValue("triangulator_bg", "#F7343434");
-    private final RGBAColorValue bg2 =
-            new RGBAColorValue("triangulator_bg_secondary", "#F7161616");
-    private final NumberValue<Integer> bgAlpha =
-            new NumberValue<>("triangulator_bg_alpha", 225, 0, 255);
-    private final RGBColorValue stroke =
-            new RGBColorValue("triangulator_stroke", "#5A5A5A");
-    private final RGBColorValue text =
-            new RGBColorValue("triangulator_text", "#FFFFFF");
-    private final RGBColorValue muted =
-            new RGBColorValue("triangulator_muted", "#A5A5A5");
-    private final NumberValue<Integer> blurAlpha =
-            new NumberValue<>("triangulator_blur_alpha", 140, 0, 255);
-    private final EnumValue<HudTextEffects.Effect> iconEffect =
-            new EnumValue<>("triangulator_icon_effect", HudTextEffects.Effect.NONE,
-                    HudTextEffects.Effect.NONE, HudTextEffects.Effect.MIX, HudTextEffects.Effect.FLOW,
-                    HudTextEffects.Effect.PULSE, HudTextEffects.Effect.STRIPE);
-    private final NumberValue<Integer> iconEffectSpeed =
-            new NumberValue<>("triangulator_icon_effect_speed", 18, 1, 60);
-    private final NumberValue<Integer> minObservationTicks =
-            new NumberValue<>("triangulator_min_observation_ticks", 6, 2, 20);
-    private final NumberValue<Double> stabilityThreshold =
-            new NumberValue<>("triangulator_stability_threshold", 0.99, 0.900, 0.999);
-    private final NumberValue<Double> minPairAngleDeg =
-            new NumberValue<>("triangulator_min_pair_angle", 6.0, 0.25, 35.0);
-    private final NumberValue<Double> autoResetDistance =
-            new NumberValue<>("triangulator_auto_reset_distance", 96.0, 16.0, 512.0);
-    private final NumberValue<Integer> maxCachedThrows =
-            new NumberValue<>("triangulator_max_cached_throws", 6, 2, 12);
-    private final NumberValue<Integer> cacheLifetimeSec =
-            new NumberValue<>("triangulator_cache_lifetime", 180, 15, 1800);
-    private final BooleanValue autoReset =
-            new BooleanValue("triangulator_auto_reset", true);
 
     private final Map<Integer, TrackedEye> activeEyes = new LinkedHashMap<>();
     private final List<CachedThrow> cachedThrows = new ArrayList<>();
@@ -333,39 +329,6 @@ public final class Triangulator extends DraggableHudElement {
         return mx >= x && mx <= x + w && my >= y && my <= y + h;
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        defs.add(SettingDef.number(scaleValue));
-        defs.add(SettingDef.mode(colorMode));
-        defs.add(SettingDef.mode(panelStyle).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.number(themeGradientStrength).visibleWhen(this::isGradientPanelStyle));
-        defs.add(SettingDef.color(bg).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.color(bg2).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.number(bgAlpha).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.bool(strokeEnabled));
-        defs.add(SettingDef.colorNoAlpha(stroke).visibleWhen(() -> strokeEnabled.get() && isCustomMode()));
-        defs.add(SettingDef.number(strokeAlpha).visibleWhen(strokeEnabled::get));
-        defs.add(SettingDef.bool(strokeGradient).visibleWhen(() -> strokeEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.bool(shadowEnabled));
-        defs.add(SettingDef.mode(shadowMode).visibleWhen(() -> shadowEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.number(themeShadowStrength).visibleWhen(this::isThemeShadow));
-        defs.add(SettingDef.number(shadowAlpha).visibleWhen(shadowEnabled::get));
-        defs.add(SettingDef.colorNoAlpha(text).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(muted).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.mode(bgEffect));
-        defs.add(SettingDef.number(blurAlpha).visibleWhen(this::hasEffect));
-        defs.add(SettingDef.mode(iconEffect));
-        defs.add(SettingDef.number(iconEffectSpeed)
-                .visibleWhen(() -> iconEffect.get() != HudTextEffects.Effect.NONE));
-        defs.add(SettingDef.number(minObservationTicks));
-        defs.add(SettingDef.number(stabilityThreshold));
-        defs.add(SettingDef.number(minPairAngleDeg));
-        defs.add(SettingDef.bool(autoReset));
-        defs.add(SettingDef.number(autoResetDistance).visibleWhen(autoReset::get));
-        defs.add(SettingDef.number(maxCachedThrows));
-        defs.add(SettingDef.number(cacheLifetimeSec));
-    }
 
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
@@ -478,7 +441,7 @@ public final class Triangulator extends DraggableHudElement {
         visibilityAnim = HudRenderUtil.animateVisibility(visibilityAnim, true);
         float widgetScale = HudRenderUtil.visibilityScale(visibilityAnim);
 
-        TextRenderer headerTextRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(TextRenderer.get());
+        TextRenderer headerTextRenderer = Fonts.renderer(TextRole.HEADING, TextRenderer.get());
         TextRenderer rowTextRenderer = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRenderer.get());
         if (headerTextRenderer == null) headerTextRenderer = textRenderer;
         if (rowTextRenderer == null) rowTextRenderer = textRenderer;

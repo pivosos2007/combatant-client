@@ -8,6 +8,7 @@
 package combatant.client.render.engine.postprocess;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import org.jetbrains.annotations.Nullable;
 
@@ -20,6 +21,7 @@ public record PostProcessContext(
         @Nullable GpuTextureView preTranslucentDepth,
         @Nullable GpuTextureView staticWorldDepth,
         int width,
-        int height
+        int height,
+        @Nullable CombatantWorldMatrices.Snapshot worldMatrices
 ) {
 }

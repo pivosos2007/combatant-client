@@ -50,7 +50,7 @@ public class EnumValue<E extends Enum<E>> extends ConfigValue<E> {
     }
 
     public List<String> getOptions() {
-        return optionIds;
+        return List.copyOf(optionIds);
     }
 
     public String getId() {
@@ -61,7 +61,7 @@ public class EnumValue<E extends Enum<E>> extends ConfigValue<E> {
         if (id == null) return;
         E resolved = lookup.get(normalize(id));
         if (resolved != null) {
-            value = resolved;
+            set(resolved);
         }
     }
 
@@ -75,6 +75,11 @@ public class EnumValue<E extends Enum<E>> extends ConfigValue<E> {
         if (json instanceof String s) {
             setById(s);
         }
+    }
+
+    @Override protected E normalizeValue(E candidate) {
+        if (!options.contains(candidate)) throw new IllegalArgumentException("Unknown enum option: " + getName());
+        return candidate;
     }
 
     private String idOf(E value) {

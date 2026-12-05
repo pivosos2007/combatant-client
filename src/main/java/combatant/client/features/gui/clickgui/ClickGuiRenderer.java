@@ -37,9 +37,6 @@ import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.RenderProfiler2D;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
@@ -665,8 +662,7 @@ public enum ClickGuiRenderer {
     }
 
     public static void renderEngine(UiDrawContext rendererIn, TextRenderer fallback, GuiGraphicsExtractor ctx, float tickDelta) {
-        try (ProfilerPhase.Scope frameScope = ProfilerPhase.scope("2d:clickgui:render");
-             RenderProfiler2D.Section ignoredFrame = RenderProfiler2D.section("render")) {
+        {
             boolean enabled = isGuiSessionActive();
             long now = System.nanoTime();
             boolean mainScreenActive = ClientScreen.current() instanceof ClickGuiScreen;
@@ -710,50 +706,28 @@ public enum ClickGuiRenderer {
                 fbWidth = vw;
                 fbHeight = vh;
 
-                try (ProfilerPhase.Scope layoutScope = ProfilerPhase.scope("2d:clickgui:layout");
-                     RenderProfiler2D.Section ignoredLayout = RenderProfiler2D.section("layout");
-                     TracyGpuProfiler.Scope gpuScope = TracyGpuProfiler.beginZone("2d:clickgui:layout")) {
-                    layout(vw, vh);
-                    updateTabAnim(now);
-                }
+                layout(vw, vh);
+                updateTabAnim(now);
 
                 if (pickerScreenActive) {
-                    try (ProfilerPhase.Scope pickerScope = ProfilerPhase.scope("2d:clickgui:modal");
-                         RenderProfiler2D.Section ignoredPicker = RenderProfiler2D.section("modal");
-                         TracyGpuProfiler.Scope gpuScope = TracyGpuProfiler.beginZone("2d:clickgui:modal")) {
-                        if (protocolHeuristicsEditor != null) {
-                            protocolHeuristicsEditor.render(vw, vh);
-                        } else {
-                            renderPicker(vw, vh);
-                        }
+                    if (protocolHeuristicsEditor != null) {
+                        protocolHeuristicsEditor.render(vw, vh);
+                    } else {
+                        renderPicker(vw, vh);
                     }
-                    try (ProfilerPhase.Scope textEditorScope = ProfilerPhase.scope("2d:clickgui:text_editor");
-                         RenderProfiler2D.Section ignoredTextEditor = RenderProfiler2D.section("text_editor");
-                         TracyGpuProfiler.Scope gpuScope = TracyGpuProfiler.beginZone("2d:clickgui:text_editor")) {
-                        if (!closingForExit) {
-                            renderTextEditor(vw, vh);
-                        }
+                    if (!closingForExit) {
+                        renderTextEditor(vw, vh);
                     }
                     return;
                 }
 
-                try (ProfilerPhase.Scope sectionScope = ProfilerPhase.scope("2d:clickgui:section");
-                     RenderProfiler2D.Section ignoredSection = RenderProfiler2D.section("section");
-                     TracyGpuProfiler.Scope gpuScope = TracyGpuProfiler.beginZone("2d:clickgui:section")) {
+                {
                     ClickGuiSection section = getActiveSection();
                     section.render(mouseX, mouseY);
                 }
-                try (ProfilerPhase.Scope tabsScope = ProfilerPhase.scope("2d:clickgui:tabs");
-                     RenderProfiler2D.Section ignoredTabs = RenderProfiler2D.section("tabs");
-                     TracyGpuProfiler.Scope gpuScope = TracyGpuProfiler.beginZone("2d:clickgui:tabs")) {
-                    drawTabs();
-                }
-                try (ProfilerPhase.Scope textEditorScope = ProfilerPhase.scope("2d:clickgui:text_editor");
-                     RenderProfiler2D.Section ignoredTextEditor = RenderProfiler2D.section("text_editor");
-                     TracyGpuProfiler.Scope gpuScope = TracyGpuProfiler.beginZone("2d:clickgui:text_editor")) {
-                    if (!closingForExit) {
-                        renderTextEditor(vw, vh);
-                    }
+                drawTabs();
+                if (!closingForExit) {
+                    renderTextEditor(vw, vh);
                 }
 
                 if (closingForExit && lifecycleAnim <= 0.001f && sectionsClosed()) {
@@ -815,7 +789,7 @@ public enum ClickGuiRenderer {
 
         CombatantRenderSystem.ensureFrameContext();
         ViewportContext.beginUnscaledLogical(ctx);
-        try (RenderPhaseScope phaseScope = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "2d:clickgui_top")) {
+        try (RenderPhaseScope phaseScope = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP)) {
             SystemCursor.beginFrame(ctx);
             try {
                 CombatantRenderSystem.ui().drawContext().beginLayer();

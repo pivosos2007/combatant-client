@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
@@ -73,24 +72,39 @@ public final class SurvivalBars extends AbstractHudElement {
     private static final int ENCHANTED = 0xFFD6A3FF, THORNS = 0xFFFFAA73;
     private static final float FILL_SPEED = 12f;
     private static final float FOLD_SPEED = 5f;
-    private final NumberValue<Integer> equipmentDurabilityThreshold = new NumberValue<>("equipment_durability_threshold", 25, 0, 100);
-    private final NumberValue<Integer> equipmentHoldMs = new NumberValue<>("equipment_hold_ms", 2500, 500, 8000);
+    private final BooleanMapValue sections =
+            group("sections", sectionDefaults());
+    private final NumberValue<Integer> opacity =
+            num("opacity", 255, 30, 255);
+    private final ModeValue panelStyle =
+            common(mode("panel_style", HudRenderUtil.PANEL_STYLE_GRADIENT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT}), "setting.common.panel_style");
+    private final NumberValue<Integer> themeGradientStrength =
+            visibleWhen(common(num("theme_gradient_strength", 72, 0, 100), "setting.common.theme_gradient_strength"), () -> HudRenderUtil.PANEL_STYLE_GRADIENT.equals(this.panelStyle.get()));
+    private final NumberValue<Integer> bgAlpha =
+            common(num("bg_alpha", 133, 0, 255), "setting.common.bg_alpha");
+    private final ModeValue bgEffect =
+            common(mode("bg_effect", "None", new String[]{"None", "Blur"}), "setting.common.bg_effect");
+    private final NumberValue<Integer> blurAlpha =
+            visibleWhen(common(num("blur_alpha", 255, 0, 255), "setting.common.blur_alpha"), () -> "Blur".equals(this.bgEffect.get()));
+    private final BooleanValue strokeEnabled =
+            common(bool("stroke_enabled", false), "setting.common.stroke_enabled");
+    private final BooleanValue strokeGradient =
+            visibleWhen(common(bool("stroke_gradient", true), "setting.common.stroke_gradient"), () -> this.strokeEnabled.get());
+    private final NumberValue<Integer> strokeAlpha =
+            visibleWhen(common(num("stroke_alpha", 160, 0, 255), "setting.common.stroke_alpha"), () -> this.strokeEnabled.get());
+    private final ModeValue surfaceMaterial =
+            common(mode("surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    private final NumberValue<Float> radius =
+            num("corner_radius", 4f, 0f, 4.5f);
+    private final NumberValue<Float> textScale =
+            num("text_scale", 0.24f, 0.18f, 0.34f);
+    private final NumberValue<Integer> textPadding =
+            num("text_padding", 3, 1, 5);
+    private final NumberValue<Integer> equipmentDurabilityThreshold =
+            visibleWhen(num("equipment_durability_threshold", 25, 0, 100), () -> this.sections.get("armor") && this.sections.get("equipment"));
+    private final NumberValue<Integer> equipmentHoldMs =
+            visibleWhen(num("equipment_hold_ms", 2500, 500, 8000), () -> this.sections.get("armor") && this.sections.get("equipment"));
 
-    private final ModeValue surfaceMaterial = new ModeValue("surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
-    private final ModeValue panelStyle = new ModeValue("panel_style", HudRenderUtil.PANEL_STYLE_GRADIENT,
-            new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT});
-    private final NumberValue<Integer> themeGradientStrength = new NumberValue<>("theme_gradient_strength", 72, 0, 100);
-    private final NumberValue<Integer> bgAlpha = new NumberValue<>("bg_alpha", 133, 0, 255);
-    private final ModeValue bgEffect = new ModeValue("bg_effect", "None", new String[]{"None", "Blur"});
-    private final NumberValue<Integer> blurAlpha = new NumberValue<>("blur_alpha", 255, 0, 255);
-    private final BooleanValue strokeEnabled = new BooleanValue("stroke_enabled", false);
-    private final BooleanValue strokeGradient = new BooleanValue("stroke_gradient", true);
-    private final NumberValue<Integer> strokeAlpha = new NumberValue<>("stroke_alpha", 160, 0, 255);
-    private final NumberValue<Integer> opacity = new NumberValue<>("opacity", 255, 30, 255);
-    private final NumberValue<Float> radius = new NumberValue<>("corner_radius", 4f, 0f, 4.5f);
-    private final NumberValue<Float> textScale = new NumberValue<>("text_scale", 0.24f, 0.18f, 0.34f);
-    private final NumberValue<Integer> textPadding = new NumberValue<>("text_padding", 3, 1, 5);
-    private final BooleanMapValue sections = new BooleanMapValue("sections", sectionDefaults());
     private static LinkedHashMap<String, Boolean> sectionDefaults() {
         LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
         for (String key : List.of("health", "armor", "equipment")) defaults.put(key, true);
@@ -108,25 +122,6 @@ public final class SurvivalBars extends AbstractHudElement {
         super("survival_bars", "Survival Bars", "hud.static.survival_bars.description", true);
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.group(sections));
-        defs.add(SettingDef.number(opacity));
-        defs.add(SettingDef.mode(panelStyle).common("setting.common.panel_style"));
-        defs.add(SettingDef.number(themeGradientStrength).common("setting.common.theme_gradient_strength").visibleWhen(() -> HudRenderUtil.PANEL_STYLE_GRADIENT.equals(panelStyle.get())));
-        defs.add(SettingDef.number(bgAlpha).common("setting.common.bg_alpha"));
-        defs.add(SettingDef.mode(bgEffect).common("setting.common.bg_effect"));
-        defs.add(SettingDef.number(blurAlpha).common("setting.common.blur_alpha").visibleWhen(() -> "Blur".equals(bgEffect.get())));
-        defs.add(SettingDef.bool(strokeEnabled).common("setting.common.stroke_enabled"));
-        defs.add(SettingDef.bool(strokeGradient).common("setting.common.stroke_gradient").visibleWhen(strokeEnabled::get));
-        defs.add(SettingDef.number(strokeAlpha).common("setting.common.stroke_alpha").visibleWhen(strokeEnabled::get));
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        defs.add(SettingDef.number(radius));
-        defs.add(SettingDef.number(textScale));
-        defs.add(SettingDef.number(textPadding));
-        defs.add(SettingDef.number(equipmentDurabilityThreshold).visibleWhen(() -> sections.get("armor") && sections.get("equipment")));
-        defs.add(SettingDef.number(equipmentHoldMs).visibleWhen(() -> sections.get("armor") && sections.get("equipment")));
-    }
 
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {

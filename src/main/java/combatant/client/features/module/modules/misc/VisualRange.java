@@ -20,7 +20,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.relations.CategoryRules;
 import combatant.client.features.relations.CategoryType;
 import combatant.client.util.sound.MiscAlertSound;
@@ -225,7 +227,7 @@ public final class VisualRange extends Module {
             int roundedUncertainty = (int) Math.ceil(Math.max(0.0D, uncertainty));
             text = I18n.get("notification.visualrange.map_estimate", name, roundedDistance, roundedUncertainty);
         }
-        Notifier.warning(text);
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(VisualRange.class, NotificationMessage.Severity.WARNING, text));
         lastAlertAt.put(id, Util.getMillis());
         if (warningSound.get()) MiscAlertSound.WARNING.play(SoundOptions.gain(0.85));
     }
@@ -234,7 +236,7 @@ public final class VisualRange extends Module {
         String text = showCoords.get()
                 ? I18n.get("notification.visualrange.enter_coords", player.name(), player.x(), player.y(), player.z())
                 : I18n.get("notification.visualrange.enter", player.name());
-        Notifier.warning(text);
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(VisualRange.class, NotificationMessage.Severity.WARNING, text));
         lastAlertAt.put(id, Util.getMillis());
         if (warningSound.get()) {
             MiscAlertSound.WARNING.play(SoundOptions.gain(0.85));
@@ -245,7 +247,7 @@ public final class VisualRange extends Module {
         String text = showCoords.get()
                 ? I18n.get("notification.visualrange.leave_coords", player.name(), player.x(), player.y(), player.z())
                 : I18n.get("notification.visualrange.leave", player.name());
-        Notifier.info(text);
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(VisualRange.class, NotificationMessage.Severity.INFO, text));
         lastAlertAt.put(id, Util.getMillis());
     }
 

@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
+import combatant.client.render.engine.text.FontInfo;
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.text.VanillaTextRenderer;
@@ -550,10 +552,18 @@ public final class UiTextRenderer {
             return VanillaTextRenderer.INSTANCE;
         }
         TextRenderer base = fallback != null ? fallback : TextRenderer.get();
-        if (style.fontFamily() == null || style.fontFamily().isBlank()) {
-            return base;
+        FontInfo request = style.font();
+        TextRole role = style.fontRole();
+        if (request.family() == null || request.family().isBlank()) {
+            if (role == null && request.weight() == FontInfo.NORMAL_WEIGHT
+                    && request.style() == FontInfo.Style.NORMAL) return base;
+            TextRole actual = role != null ? role : TextRole.BODY;
+            FontInfo defaults = actual.defaultFont();
+            request = new FontInfo(defaults.family(),
+                    request.weight() == FontInfo.NORMAL_WEIGHT && role != null ? defaults.weight() : request.weight(),
+                    request.style(), request.width());
         }
-        return Fonts.renderer(style.fontFamily(), style.fontType(), base);
+        return Fonts.renderer(role, request, base);
     }
 
     public record TextLayout(List<String> lines, float width, float height, float lineHeight) {

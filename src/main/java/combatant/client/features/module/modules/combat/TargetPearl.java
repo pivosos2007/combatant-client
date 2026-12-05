@@ -24,7 +24,8 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
-import combatant.client.util.projectile.ProjectileImpactPrediction;
+import combatant.client.util.projectile.PearlTrajectoryPredictor;
+import combatant.client.util.world.observation.ClientWorldView;
 import combatant.client.util.projectile.ProjectileTarget;
 import combatant.client.util.projectile.SituationalProjectileAngleCalculator;
 import combatant.client.util.projectile.TrajectoryInfo;
@@ -168,8 +169,7 @@ public final class TargetPearl extends Module {
         Candidate best = null;
         float bestAngle = Float.MAX_VALUE;
 
-        for (Entity entity : mc.level.entitiesForRendering()) {
-            if (!(entity instanceof ThrownEnderpearl pearl) || !pearl.isAlive()) continue;
+        for (ThrownEnderpearl pearl : ClientWorldView.of(mc.level).liveObservedEntities(ThrownEnderpearl.class, Entity::isAlive)) {
             if (handled.contains(pearl.getUUID())) continue;
 
             Entity owner = pearl.getOwner();
@@ -177,7 +177,7 @@ public final class TargetPearl extends Module {
             if (!isAllowedOwner(ownerPlayer)) continue;
             if (targetMode.get() == TargetMode.CURRENT && ownerPlayer != currentTarget) continue;
 
-            ProjectileImpactPrediction.Impact impact = ProjectileImpactPrediction.predict(pearl, simulationTicks.get());
+            var impact = PearlTrajectoryPredictor.observed(pearl, simulationTicks.get()).impact();
             if (impact == null || impact.position() == null) continue;
 
             Vec3 impactPos = impact.position();
@@ -276,9 +276,9 @@ public final class TargetPearl extends Module {
 
     private boolean hasOwnPearl() {
         LocalPlayer player = mc.player;
-        if (player == null) return false;
-        for (Entity entity : mc.level.entitiesForRendering()) {
-            if (entity instanceof ThrownEnderpearl pearl && pearl.isAlive() && pearl.getOwner() == player) {
+        if (player == null || mc.level == null) return false;
+        for (ThrownEnderpearl pearl : ClientWorldView.of(mc.level).liveObservedEntities(ThrownEnderpearl.class, Entity::isAlive)) {
+            if (pearl.getOwner() == player) {
                 return true;
             }
         }
@@ -304,10 +304,8 @@ public final class TargetPearl extends Module {
     private void pruneHandled() {
         if (handled.isEmpty() || mc.level == null) return;
         Set<UUID> live = new HashSet<>();
-        for (Entity entity : mc.level.entitiesForRendering()) {
-            if (entity instanceof ThrownEnderpearl pearl && pearl.isAlive()) {
-                live.add(pearl.getUUID());
-            }
+        for (ThrownEnderpearl pearl : ClientWorldView.of(mc.level).liveObservedEntities(ThrownEnderpearl.class, Entity::isAlive)) {
+            live.add(pearl.getUUID());
         }
         handled.retainAll(live);
     }

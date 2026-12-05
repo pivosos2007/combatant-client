@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -16,7 +17,6 @@ import combatant.client.features.module.modules.visuals.finder.ShaderBoxModule;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.finder.FinderRender;
 import combatant.client.util.finder.LoadedChunkScanner;
@@ -64,7 +64,7 @@ import java.util.Map;
         aliases = {"ChestESP", "ContainerESP", "StorageFinder"},
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.storageesp.description")
-public final class StorageESP extends ShaderBoxModule implements combatant.client.features.map.info.MapInfoSource {
+public final class StorageESP extends ShaderBoxModule implements combatant.client.features.map.info.MapInfoSource, WorldRenderContributions.Contributor {
 
     private static final double INSET = 1.0 / 16.0;
     private static final double CHEST_HEIGHT = 14.0 / 16.0;
@@ -220,12 +220,7 @@ public final class StorageESP extends ShaderBoxModule implements combatant.clien
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         LocalPlayer player = mc.player;
         if (!isEnabled() || renderer == null || player == null) return;
 

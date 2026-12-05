@@ -23,10 +23,10 @@ import java.util.Map;
 public final class MapLinkHttpClient {
     private static final Gson GSON = new Gson();
     private final HttpClient client;
-    private final MapLinkConfig config;
+    private volatile int requestTimeoutMs;
 
     public MapLinkHttpClient(MapLinkConfig config) {
-        this.config = config;
+        this.requestTimeoutMs = config.requestTimeoutMs();
         this.client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(config.connectTimeoutMs()))
                 .followRedirects(HttpClient.Redirect.NORMAL)
@@ -34,10 +34,21 @@ public final class MapLinkHttpClient {
                 .build();
     }
 
+    /** Updated by the request owner before submitting the next serial provider job. */
+    public void setRequestTimeoutMs(int timeoutMs) {
+        if (timeoutMs <= 0) throw new IllegalArgumentException("Positive timeout required");
+        requestTimeoutMs = timeoutMs;
+    }
+
+    /** Initiates transport shutdown without waiting for in-flight HTTP operations. */
+    public void shutdownNow() {
+        client.shutdownNow();
+    }
+
     public String text(URI uri, MapLinkProfile profile) throws IOException, InterruptedException {
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
                 .GET()
-                .timeout(Duration.ofMillis(config.requestTimeoutMs()))
+                .timeout(Duration.ofMillis(requestTimeoutMs))
                 .header("Accept", "application/json,text/plain,text/html;q=0.9,*/*;q=0.8")
                 .header("User-Agent", "Combatant-MapLink/1");
         if (profile != null) {

@@ -13,6 +13,10 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.render.engine.hud.HudRenderContributions;
+import combatant.client.render.engine.hud.HudPlacement;
+import combatant.client.render.engine.hud.HudAnchor;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
@@ -77,7 +81,8 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 
 @ModuleInfo(id = "scaffold", displayName = "Scaffold", aliases = {"bridge", "autobridge"}, category = ModuleCategory.PLAYER, subcategory = ModuleSubcategory.AUTOMATION,
         description = "module.scaffold.description")
-public class Scaffold extends Module {
+@HudPlacement(HudAnchor.LAST)
+public class Scaffold extends Module implements WorldRenderContributions.Contributor, HudRenderContributions.Contributor, HudRenderContributions.Foreground {
     private static final boolean DEBUG_LOGS = true;
     /**
      * How far behind the player along the bridging line (in blocks) a candidate block may be centred and still count.
@@ -435,16 +440,6 @@ public class Scaffold extends Module {
         return String.format(java.util.Locale.ROOT, "(%.3f,%.3f,%.3f)", vec.x, vec.y, vec.z);
     }
 
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.LAST;
-    }
-
-    @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
     private void declareSettings() {
         List<SettingDef> defs = new ArrayList<>();
         defs.add(SettingDef.mode(rotationTiming));
@@ -623,7 +618,7 @@ public class Scaffold extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!renderPlacement.get() || !isEnabled()) return;
         LocalPlayer player = player();
         Minecraft mc = Minecraft.getInstance();
@@ -705,7 +700,7 @@ public class Scaffold extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         indicatorVisible = false;
         indicatorCountText = "";
         indicatorCountValue = 0;
@@ -815,7 +810,7 @@ public class Scaffold extends Module {
     }
 
     @Override
-    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHudForeground(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!indicatorVisible || ctx == null) return;
 
         ViewportContext.beginUnscaledLogical(ctx);

@@ -11,7 +11,6 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.command.UiCommandKind;
 import combatant.client.render.engine.command.UiSemanticCommandBuffer;
-import combatant.client.render.engine.profiler.UiPipelineTelemetry;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
@@ -122,7 +121,6 @@ public final class UiPassCompiler {
 
         OrderedKind kind = classifyOrdered(batcher);
         if (kind == OrderedKind.ITEMS) {
-            UiPipelineTelemetry.recordItemPass();
             return new UiBatchPlan.Pass(
                     "Ui.ItemSequence",
                     orderedBatchCount,
@@ -131,7 +129,6 @@ public final class UiPassCompiler {
         }
 
         if (kind == OrderedKind.MIXED_ITEMS) {
-            UiPipelineTelemetry.recordMixedItemPass();
             return new UiBatchPlan.Pass(
                     "Ui.MixedItemSequence",
                     orderedBatchCount,
@@ -248,7 +245,6 @@ public final class UiPassCompiler {
         int compiledVertices = vertices;
         int compiledIndices = indices;
 
-        UiPipelineTelemetry.recordDirectPass();
         return new UiBatchPlan.Pass(
                 "Ui.RhiDrawSequence",
                 orderedBatchCount,
@@ -301,7 +297,6 @@ public final class UiPassCompiler {
             }
             List<RhiDrawCommand> groupedDraws = OrderedUiBatcher.groupUiUnderlayReplays(draws);
             List<UiBatchPlan.Pass> callbacks = List.copyOf(merged);
-            UiPipelineTelemetry.recordDirectCoalescing(callbacks.size());
             output.add(new UiBatchPlan.Pass(
                     "Ui.RhiDrawSequence[x" + callbacks.size() + "]",
                     orderedBatches,
@@ -361,7 +356,6 @@ public final class UiPassCompiler {
                                                        int orderedBatchCount,
                                                        String reason) {
         String normalizedReason = reason != null && !reason.isBlank() ? reason : "unknown";
-        UiPipelineTelemetry.recordCaptureAwarePass(normalizedReason);
         DebugLog.renderThreadOnChange(
                 "ui.compiler.capture_aware." + normalizedReason,
                 normalizedReason + "|" + orderedBatchCount,

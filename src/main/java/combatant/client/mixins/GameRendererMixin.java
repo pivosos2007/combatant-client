@@ -26,9 +26,7 @@ import combatant.client.features.theme.ThemeShockwaveRenderer;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterButtons;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
-import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.Modules;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.module.modules.visuals.*;
 import combatant.client.features.module.modules.visuals.MotionBlur;
 import combatant.client.mixins.accessors.GameRendererAccessor;
@@ -48,9 +46,6 @@ import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.impl.TemporalAntiAliasingPass;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.RenderProfiler3D;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
@@ -59,6 +54,8 @@ import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.render.engine.temporal.TemporalJitterSequence;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.world.VanillaBeforeTranslucentPass;
+import combatant.client.render.engine.world.WorldRenderContributions;
+import combatant.client.render.helpers.PlayerPoseCapture;
 import combatant.client.render.iris.IrisCombatantFrameHooks;
 import combatant.client.render.iris.IrisCompatibilityGuards;
 import combatant.client.render.iris.IrisFinalizedSceneRenderer;
@@ -394,8 +391,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 
     @Unique
     private void combatant$renderWorldEngine(DeltaTracker tickCounter) {
-        try (ProfilerPhase.Scope phaseScope = ProfilerPhase.scope("3d:world");
-             TracyGpuProfiler.Scope gpuScope = TracyGpuProfiler.beginZone("3d:world")) {
+        {
             float tickDelta = tickCounter.getGameTimeDeltaPartialTick(true);
             float fov = mainCamera.getFov();
             Matrix4f capturedPosition = CombatantWorldMatrices.positionMatrix();
@@ -540,25 +536,18 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
                     }
                 }
 
-                try (ProfilerPhase.Scope phase = ProfilerPhase.scope("3d:modules_before_translucent");
-                     RenderProfiler3D.Section ignored = RenderProfiler3D.section("modules_before_translucent")) {
-                    if (VanillaBeforeTranslucentPass.rendered()) {
-                        // This contains only PRE_DEPTH, ENTITY_ONLY and depth-disabled
-                        // commands: the rest already participated in vanilla OIT.
-                        VanillaBeforeTranslucentPass.flushDeferredBefore(combatant$matrices, worldTarget);
-                    } else {
-                        ModuleManager.renderWorldEngine(WorldPhase.BEFORE_TRANSLUCENT, combatant$renderer, combatant$depthRenderer, tickDelta);
-                        AddonRenderPipelineManager.render3D(CombatantRenderStage.WORLD_BEFORE_TRANSLUCENT,
-                                WorldPhase.BEFORE_TRANSLUCENT, combatant$renderer, combatant$depthRenderer, combatant$matrices, tickDelta);
-                    }
+                if (VanillaBeforeTranslucentPass.rendered()) {
+                    // This contains only PRE_DEPTH, ENTITY_ONLY and depth-disabled
+                    // commands: the rest already participated in vanilla OIT.
+                    VanillaBeforeTranslucentPass.flushDeferredBefore(combatant$matrices, worldTarget);
+                } else {
+                    WorldRenderContributions.renderTerrain(combatant$renderer, combatant$depthRenderer, tickDelta);
+                    AddonRenderPipelineManager.render3D(CombatantRenderStage.WORLD_BEFORE_TRANSLUCENT,
+                            combatant$renderer, combatant$depthRenderer, combatant$matrices, tickDelta);
                 }
 
-                try (ProfilerPhase.Scope phase = ProfilerPhase.scope("3d:flush_before_translucent");
-                     TracyGpuProfiler.Scope gpuFlush = TracyGpuProfiler.beginZone("3d:flush_before_translucent");
-                     RenderProfiler3D.Section ignored = RenderProfiler3D.section("flush_before_translucent")) {
-                    combatant$renderer.render(combatant$matrices);
-                    combatant$depthRenderer.render(combatant$matrices);
-                }
+                combatant$renderer.render(combatant$matrices);
+                combatant$depthRenderer.render(combatant$matrices);
             }
 
             // Start a new batch for END_MAIN so overlays render above grass.
@@ -566,30 +555,23 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             combatant$depthRenderer.begin();
 
             try (RenderPhaseScope combatant$afterTranslucentPhase = CombatantRenderSystem.phase(RenderPhase.WORLD_AFTER_TRANSLUCENT)) {
-                try (ProfilerPhase.Scope phase = ProfilerPhase.scope("3d:modules_end_main");
-                     RenderProfiler3D.Section ignored = RenderProfiler3D.section("modules_end_main")) {
-                    if (VanillaBeforeTranslucentPass.rendered()) {
-                        VanillaBeforeTranslucentPass.flushDeferredEnd(combatant$matrices, worldTarget);
-                    } else {
-                        ModuleManager.renderWorldEngine(WorldPhase.END_MAIN, combatant$renderer, combatant$depthRenderer, tickDelta);
-                        AddonRenderPipelineManager.render3D(CombatantRenderStage.WORLD_END_MAIN,
-                                WorldPhase.END_MAIN, combatant$renderer, combatant$depthRenderer, combatant$matrices, tickDelta);
-                    }
-
-                    // Keep world billboards in the same END_MAIN world stage, but record them
-                    // after ordinary translucent effects/particles. Billboard primitives use
-                    // DepthMode.NONE, so the final ordering is deterministic without moving
-                    // them into a HUD/post-process layer.
-                    ModuleManager.renderWorldEngine(WorldPhase.END_MAIN_BILLBOARD,
-                            combatant$renderer, combatant$depthRenderer, tickDelta);
+                if (VanillaBeforeTranslucentPass.rendered()) {
+                    VanillaBeforeTranslucentPass.flushDeferredEnd(combatant$matrices, worldTarget);
+                } else {
+                    WorldRenderContributions.render(combatant$renderer, combatant$depthRenderer, tickDelta);
+                    AddonRenderPipelineManager.render3D(CombatantRenderStage.WORLD_END_MAIN,
+                            combatant$renderer, combatant$depthRenderer, combatant$matrices, tickDelta);
                 }
 
-                try (ProfilerPhase.Scope phase = ProfilerPhase.scope("3d:flush_end_main");
-                     TracyGpuProfiler.Scope gpuFlush = TracyGpuProfiler.beginZone("3d:flush_end_main");
-                     RenderProfiler3D.Section ignored = RenderProfiler3D.section("flush_end_main")) {
-                    combatant$renderer.render(combatant$matrices);
-                    combatant$depthRenderer.render(combatant$matrices);
-                }
+                // Keep world billboards in the same END_MAIN world stage, but record them
+                // after ordinary translucent effects/particles. Billboard primitives use
+                // DepthMode.NONE, so the final ordering is deterministic without moving
+                // them into a HUD/post-process layer.
+                WorldRenderContributions.renderBillboards(
+                        combatant$renderer, combatant$depthRenderer, tickDelta);
+
+                combatant$renderer.render(combatant$matrices);
+                combatant$depthRenderer.render(combatant$matrices);
             }
             SeeInvisiblesVisualDepth.end();
             combatant$matrices.popPose();
@@ -605,7 +587,9 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
         VanillaBeforeTranslucentPass.reset();
         combatant.client.render.engine.world.EarlyShockwavePass.reset();
         CombatantWorldMatrices.reset();
-        if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) {
+        boolean worldSuppressed = ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive();
+        PlayerPoseCapture.beginWorldFrame(worldSuppressed ? null : minecraft.level);
+        if (worldSuppressed) {
             // The preview renders to the main scene color. Do not keep the last
             // world's MSAA override alive when world rendering is suppressed.
             MsaaWorldTarget.shutdown(minecraft);
@@ -622,6 +606,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 
     @Inject(method = "renderLevel", at = @At("RETURN"))
     private void combatant$endIrisFrameHooks(CallbackInfo ci) {
+        PlayerPoseCapture.endWorldFrame();
         if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
         if (IrisRuntime.isModLoaded()) {
             IrisCombatantFrameHooks.endRenderLevel(minecraft.getDeltaTracker());
@@ -736,11 +721,9 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
 
     @Unique
     private void combatant$renderPreHandPostProcess(DeltaTracker tickCounter) {
-        try (ProfilerPhase.Scope profilerScope = ProfilerPhase.scope("3d:post_pre_hand");
-            TracyGpuProfiler.Scope gpuScope = TracyGpuProfiler.beginZone("3d:post_pre_hand")) {
+        {
             if (minecraft != null) {
-                try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("3d:pre_hand_resolve");
-                     TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:pre_hand:resolve")) {
+                {
                     boolean needsResolvedDepth = !IrisRuntime.isShaderpackRendererActive()
                             && combatant$needsResolvedMainDepth();
                     boolean capturedMsaaDepth = needsResolvedDepth
@@ -755,7 +738,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             try (RenderPhaseScope combatant$postPreHandPhase = CombatantRenderSystem.phase(RenderPhase.WORLD_POST_PRE_HAND)) {
                 float postTickDelta = tickCounter.getGameTimeDeltaPartialTick(true);
                 if (combatant$prepareWorldPostMaskState()) {
-                    ModuleManager.prepareWorldPostProcess(postTickDelta);
+                    WorldRenderContributions.prepareWorldEffects(postTickDelta);
                 }
                 PostProcessManager.renderAll(PostProcessPass.Phase.PRE_HAND,
                         postTickDelta);
@@ -794,10 +777,9 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
             return;
         }
 
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("3d:world_engine_target");
-             TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:world_engine_target")) {
+        {
             int samples = MainConfig.get().getMsaa3dSamples();
-            if (ModuleManager.needsEntityOnlyDepth() || combatant.client.render.engine.depth.SeeInvisiblesVisualDepth.needsSingleSampleTarget()) {
+            if (WorldRenderContributions.requiresEntityOnlyDepthCapture() || combatant.client.render.engine.depth.SeeInvisiblesVisualDepth.needsSingleSampleTarget()) {
                 samples = 1;
             }
             MsaaWorldTarget.begin(minecraft, samples, false, true);
@@ -827,22 +809,18 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
     private void combatant$postProcessAfterHand(CallbackInfo ci) {
         if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
         DeltaTracker tickCounter = minecraft.getDeltaTracker();
-        try (ProfilerPhase.Scope profilerScope = ProfilerPhase.scope("3d:post_after_hand");
-             TracyGpuProfiler.Scope gpuScope = TracyGpuProfiler.beginZone("3d:post_after_hand")) {
-            if (minecraft != null) {
-                MsaaWorldTarget.resolveToMain(minecraft);
-            }
-            try (RenderPhaseScope combatant$postHandPhase = CombatantRenderSystem.phase(RenderPhase.WORLD_POST_HAND)) {
-                PostProcessManager.renderAll(PostProcessPass.Phase.POST_HAND,
-                        tickCounter.getGameTimeDeltaPartialTick(true));
-            }
+        if (minecraft != null) {
+            MsaaWorldTarget.resolveToMain(minecraft);
+        }
+        try (RenderPhaseScope combatant$postHandPhase = CombatantRenderSystem.phase(RenderPhase.WORLD_POST_HAND)) {
+            PostProcessManager.renderAll(PostProcessPass.Phase.POST_HAND,
+                    tickCounter.getGameTimeDeltaPartialTick(true));
         }
     }
 
     @Unique
     private void combatant$renderPostProcessWorld(DeltaTracker tickCounter) {
-        try (ProfilerPhase.Scope phaseScope = ProfilerPhase.scope("3d:world_post");
-             TracyGpuProfiler.Scope gpuScope = TracyGpuProfiler.beginZone("3d:world_post")) {
+        {
             float tickDelta = tickCounter.getGameTimeDeltaPartialTick(true);
             float fov = mainCamera.getFov();
             Matrix4f capturedPosition = CombatantWorldMatrices.positionMatrix();
@@ -904,19 +882,12 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
                 combatant$postRenderer.begin();
                 combatant$postDepthRenderer.begin();
 
-                try (ProfilerPhase.Scope phase = ProfilerPhase.scope("3d:post_modules");
-                     RenderProfiler3D.Section ignored = RenderProfiler3D.section("modules")) {
-                    ModuleManager.renderWorldEngine(WorldPhase.AFTER_POST_PROCESS, combatant$postRenderer, combatant$postDepthRenderer, tickDelta);
-                    AddonRenderPipelineManager.render3D(CombatantRenderStage.WORLD_POST_PROCESS,
-                            WorldPhase.AFTER_POST_PROCESS, combatant$postRenderer, combatant$postDepthRenderer, combatant$postMatrices, tickDelta);
-                }
+                WorldRenderContributions.renderOverlays(combatant$postRenderer, combatant$postDepthRenderer, tickDelta);
+                AddonRenderPipelineManager.render3D(CombatantRenderStage.WORLD_POST_PROCESS,
+                        combatant$postRenderer, combatant$postDepthRenderer, combatant$postMatrices, tickDelta);
 
-                try (ProfilerPhase.Scope phase = ProfilerPhase.scope("3d:post_flush");
-                     TracyGpuProfiler.Scope gpuFlush = TracyGpuProfiler.beginZone("3d:post_flush");
-                     RenderProfiler3D.Section ignored = RenderProfiler3D.section("flush")) {
-                    combatant$postRenderer.render(combatant$postMatrices);
-                    combatant$postDepthRenderer.render(combatant$postMatrices);
-                }
+                combatant$postRenderer.render(combatant$postMatrices);
+                combatant$postDepthRenderer.render(combatant$postMatrices);
             }
             combatant$postMatrices.popPose();
             mv.popMatrix();

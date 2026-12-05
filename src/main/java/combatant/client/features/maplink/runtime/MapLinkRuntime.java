@@ -7,6 +7,10 @@ package combatant.client.features.maplink.runtime;
 
 import combatant.client.config.subsystem.MapLinkConfig;
 import combatant.client.events.EventHandler;
+import combatant.client.runtime.OwnerScope;
+import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.runtime.task.TaskScope;
+import combatant.client.runtime.time.MonotonicClock;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.features.maplink.connection.MapLinkConnection;
@@ -32,11 +36,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -45,18 +50,19 @@ public final class MapLinkRuntime {
     private static final MapLinkRuntime INSTANCE = new MapLinkRuntime();
 
     private final MapLinkConfig config = MapLinkConfig.get();
-    private final MapLinkHttpClient http = new MapLinkHttpClient(config);
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread thread = new Thread(r, "Combatant-MapLink");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private MapLinkHttpClient http;
+    private ThreadPoolExecutor worker;
+    private TaskScope tasks;
+    private OwnerScope owner;
     private final Object lock = new Object();
     private final Map<String, ProfileRuntime> runtimes = new LinkedHashMap<>();
     private final AtomicReference<MapLinkSnapshot> published = new AtomicReference<>(MapLinkSnapshot.empty());
     private final AtomicLong generation = new AtomicLong();
     private volatile String activeServer = "";
-    private volatile MapLinkProfile legacyProfileFallback;
+    private MapLinkProfile legacyProfileFallback;
+    private Object activeConnection;
+    private Object activeLevel;
+    private Object activePlayer;
 
     private MapLinkRuntime() {
     }
@@ -66,6 +72,14 @@ public final class MapLinkRuntime {
     }
 
     public MapLinkSnapshot snapshot() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.isSameThread()) {
+            synchronized (lock) {
+                if (activeConnection != null && (!config.enabled() || !sessionCurrent(mc, serverAddress(mc)))) {
+                    resetForNoServer();
+                }
+            }
+        }
         return published.get();
     }
 
@@ -74,34 +88,64 @@ public final class MapLinkRuntime {
         touch(Minecraft.getInstance(), null);
     }
 
+    void start(OwnerScope owner) {
+        owner.requireOpen();
+        if (worker != null) throw new IllegalStateException("MapLink already started");
+        this.owner = owner;
+        owner.own(this::shutdown);
+        http = new MapLinkHttpClient(config);
+        tasks = owner.tasks(1);
+        worker = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(1), runnable -> {
+                    Thread thread = new Thread(runnable, "Combatant-MapLink");
+                    thread.setDaemon(true);
+                    return thread;
+                }, new ThreadPoolExecutor.AbortPolicy());
+    }
+
     public void shutdown() {
-        worker.shutdownNow();
-        resetForNoServer();
+        synchronized (lock) {
+            resetForNoServer();
+            if (tasks != null) tasks.close();
+            if (worker != null) worker.shutdownNow();
+            if (http != null) http.shutdownNow();
+            tasks = null;
+            worker = null;
+            owner = null;
+            http = null;
+        }
     }
 
     /** Uses the fallback profile only when no persisted profile matches the current server. */
     public MapLinkSnapshot touch(Minecraft mc, MapLinkProfile legacyFallback) {
-        Capture capture = capture(mc);
-        if (capture == null || !config.enabled()) {
-            resetForNoServer();
-            return published.get();
-        }
-
-        if (legacyFallback != null) legacyProfileFallback = legacyFallback;
-        List<MapLinkProfile> profiles = matchingProfiles(capture.serverAddress, legacyFallback != null ? legacyFallback : legacyProfileFallback);
-        long now = System.currentTimeMillis();
+        if (mc == null || !mc.isSameThread()) return published.get();
         synchronized (lock) {
-            boolean changed = false;
-            if (!activeServer.equalsIgnoreCase(capture.serverAddress)) {
-                activeServer = capture.serverAddress;
-                runtimes.clear();
-                changed = true;
-                if (legacyProfileFallback != null
-                        && !MapLinkServerMatcher.matches(legacyProfileFallback.serverMatcher(), capture.serverAddress)) {
-                    legacyProfileFallback = null;
-                }
+            if (owner == null || !owner.isActive()) return published.get();
+            if (!config.enabled() || mc.getConnection() == null || mc.level == null
+                    || mc.hasSingleplayerServer() || mc.getCurrentServer() == null || mc.player == null) {
+                resetForNoServer();
+                return published.get();
             }
+            String address = serverAddress(mc);
+            if (address.isBlank()) {
+                resetForNoServer();
+                return published.get();
+            }
+            boolean changed = false;
+            if (!sessionCurrent(mc, address)) {
+                resetForNoServer();
+                activeServer = address;
+                activeConnection = mc.getConnection();
+                activeLevel = mc.level;
+                activePlayer = mc.player;
+                changed = true;
+            }
+            if (legacyFallback != null) legacyProfileFallback = legacyFallback;
+            List<MapLinkProfile> profiles = matchingProfiles(address, legacyProfileFallback);
             changed |= reconcileProfiles(profiles);
+            long now = MonotonicClock.nowNanos();
+            ProfileRuntime selected = null;
+            boolean pending = false;
             for (MapLinkProfile profile : profiles) {
                 ProfileRuntime runtime = runtimes.get(profile.id());
                 if (runtime == null) {
@@ -109,105 +153,161 @@ public final class MapLinkRuntime {
                     runtimes.put(profile.id(), runtime);
                     changed = true;
                 }
-                if (runtime.inFlight || now < runtime.nextAttemptMs) continue;
-                runtime.inFlight = true;
-                runtime.state = new MapLinkProfileState(profile.id(), MapLinkProfileStatus.CONNECTING,
-                        now, runtime.lastSuccessMs, "", runtime.observations.size(), runtime.providerWorlds,
-                        runtime.cadenceMs, runtime.failures);
-                changed = true;
-                ProfileRuntime scheduledRuntime = runtime;
-                worker.execute(() -> refreshProfile(scheduledRuntime, profile, capture.context));
+                if (runtime.pending != null && !runtime.pending.isCurrent()) {
+                    runtime.pending = null;
+                    runtime.connection = null;
+                    runtime.nextAttemptNanos = now + TimeUnit.MILLISECONDS.toNanos(config.maxBackoffMs());
+                    runtime.state = new MapLinkProfileState(profile.id(), MapLinkProfileStatus.HTTP_ERROR,
+                            runtime.state.lastAttemptMs(), runtime.lastSuccessMs, "Provider task failed or cancelled",
+                            runtime.observations.size(), runtime.providerWorlds, config.maxBackoffMs(), runtime.failures);
+                    changed = true;
+                }
+                if (runtime.pending != null) {
+                    pending = true;
+                    continue;
+                }
+                if (runtime.attempted && !MonotonicClock.reached(now, runtime.nextAttemptNanos)) continue;
+                if (selected == null || (!runtime.attempted && selected.attempted)
+                        || (runtime.attempted && selected.attempted
+                        && now - runtime.nextAttemptNanos > now - selected.nextAttemptNanos)) {
+                    selected = runtime;
+                }
+            }
+            if (!pending && selected != null && tasks.inFlight() == 0) {
+                // The online-player table is needed only for a request that actually starts.
+                Capture capture = capture(mc);
+                if (capture != null) changed |= schedule(selected, capture);
             }
             changed |= markStaleLocked(now);
-            if (changed) publishLocked(now);
+            if (changed) publishLocked(System.currentTimeMillis());
+            return published.get();
         }
-        return published.get();
     }
 
     public List<MapLinkObservation> observationsForServer(String serverAddress) {
-        if (serverAddress == null || !activeServer.equalsIgnoreCase(serverAddress.trim())) return List.of();
-        return published.get().observations();
-    }
-
-    private void refreshProfile(ProfileRuntime runtime, MapLinkProfile profile, MapLinkFetchContext context) {
-        long attempt = System.currentTimeMillis();
-        try {
-            MapLinkConnection connection;
-            synchronized (lock) {
-                if (!isCurrentLocked(runtime, profile)) {
-                    runtime.inFlight = false;
-                    return;
-                }
-                if (runtime.connection == null) {
-                    runtime.connection = MapLinkConnectionFactory.create(profile, http);
-                }
-                connection = runtime.connection;
-            }
-
-            MapLinkFetchResult result = connection.fetchPlayers(context);
-            long success = System.currentTimeMillis();
-            Map<String, String> worldMappings;
-            Map<String, String> learnedMappings;
-            synchronized (lock) {
-                if (!isCurrentLocked(runtime, profile)) {
-                    runtime.inFlight = false;
-                    return;
-                }
-                learnedMappings = learnWorldMappingsLocked(runtime, profile, result, context);
-                worldMappings = Map.copyOf(runtime.worldMappings);
-            }
-            List<MapLinkObservation> observations = mapObservations(profile, result, context, success, worldMappings);
-            long cadence = result.suggestedPollIntervalMs();
-
-            synchronized (lock) {
-                // Reject responses captured under a different server/profile generation.
-                if (!isCurrentLocked(runtime, profile)) {
-                    runtime.inFlight = false;
-                    return;
-                }
-                runtime.observations = observations;
-                runtime.providerWorlds = result.providerWorlds();
-                runtime.lastSuccessMs = success;
-                runtime.failures = 0;
-                runtime.cadenceMs = cadence;
-                runtime.nextAttemptMs = success + cadence;
-                runtime.inFlight = false;
-                runtime.state = new MapLinkProfileState(profile.id(), MapLinkProfileStatus.LIVE,
-                        attempt, success, "", observations.size(), result.providerWorlds(), cadence, 0);
-                publishLocked(success);
-            }
-            if (!learnedMappings.isEmpty()) {
-                Map<String, String> learnedCopy = Map.copyOf(learnedMappings);
-                Minecraft.getInstance().execute(() -> config.rememberDimensionMappings(profile.id(), learnedCopy));
-            }
-            DebugLog.server("MapLink %s/%s: %d player(s), next %d ms",
-                    profile.id(), profile.providerType(), observations.size(), cadence);
-        } catch (Exception e) {
-            long failedAt = System.currentTimeMillis();
-            synchronized (lock) {
-                if (!isCurrentLocked(runtime, profile)) {
-                    runtime.inFlight = false;
-                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                    return;
-                }
-                runtime.failures++;
-                long previous = runtime.cadenceMs > 0 ? runtime.cadenceMs : 1_000L;
-                long backoff = Math.min(config.maxBackoffMs(), Math.max(1_000L, previous << Math.min(runtime.failures, 8)));
-                runtime.nextAttemptMs = failedAt + backoff;
-                runtime.inFlight = false;
-                MapLinkProfileStatus status = classify(e);
-                runtime.state = new MapLinkProfileState(profile.id(), status, attempt, runtime.lastSuccessMs,
-                        compactError(e), runtime.observations.size(), runtime.providerWorlds, backoff, runtime.failures);
-                publishLocked(failedAt);
-            }
-            DebugLog.server("MapLink %s/%s failed: %s", profile.id(), profile.providerType(), compactError(e));
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        synchronized (lock) {
+            if (serverAddress == null || !activeServer.equalsIgnoreCase(serverAddress.trim())) return List.of();
+            return published.get().observations();
         }
     }
 
-    private boolean isCurrentLocked(ProfileRuntime runtime, MapLinkProfile profile) {
-        return runtimes.get(profile.id()) == runtime && runtime.profile.equals(profile);
+    private boolean sessionCurrent(Minecraft mc, String address) {
+        return activeConnection != null && activeConnection == mc.getConnection()
+                && activeLevel == mc.level && activePlayer == mc.player && activeServer.equalsIgnoreCase(address);
     }
+
+    private boolean schedule(ProfileRuntime runtime, Capture capture) {
+        MapLinkProfile profile = runtime.profile;
+        MapLinkConnection requestConnection = runtime.connection;
+        MapLinkHttpClient requestHttp = http;
+        requestHttp.setRequestTimeoutMs(config.requestTimeoutMs());
+        Map<String, String> mappings = new LinkedHashMap<>(runtime.worldMappings);
+        long attempt = System.currentTimeMillis();
+        try {
+            runtime.pending = tasks.submit(worker, task -> refreshProfile(task, runtime, profile,
+                    capture, requestConnection, requestHttp, mappings, attempt));
+        } catch (RejectedExecutionException busy) {
+            return false;
+        }
+        runtime.attempted = true;
+        runtime.state = new MapLinkProfileState(profile.id(), MapLinkProfileStatus.CONNECTING,
+                attempt, runtime.lastSuccessMs, "", runtime.observations.size(), runtime.providerWorlds,
+                runtime.cadenceMs, runtime.failures);
+        return true;
+    }
+
+    private void refreshProfile(TaskScope.Task task, ProfileRuntime runtime, MapLinkProfile profile,
+                                Capture capture, MapLinkConnection connection, MapLinkHttpClient requestHttp,
+                                Map<String, String> mappings, long attempt) {
+        RefreshOutcome outcome;
+        try {
+            task.checkCancelled();
+            if (connection == null) connection = MapLinkConnectionFactory.create(profile, requestHttp);
+            MapLinkFetchResult result = connection.fetchPlayers(capture.context);
+            task.checkCancelled();
+            long success = System.currentTimeMillis();
+            Map<String, String> learned = learnWorldMappings(mappings, profile, result, capture.context);
+            List<MapLinkObservation> observations = mapObservations(profile, result, capture.context, success, mappings);
+            outcome = new RefreshOutcome(success, MonotonicClock.nowNanos(), observations,
+                    result.providerWorlds(), result.suggestedPollIntervalMs(), Map.copyOf(mappings), learned, connection, null);
+        } catch (Exception failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            if (!task.isCurrent()) return;
+            outcome = new RefreshOutcome(System.currentTimeMillis(), MonotonicClock.nowNanos(),
+                    List.of(), Set.of(), 0, Map.of(), Map.of(), connection, failure);
+        }
+        RefreshOutcome completed = outcome;
+        Minecraft.getInstance().execute(() -> {
+            synchronized (lock) {
+                if (runtime.pending != task) return;
+                try {
+                    task.tryCommit(() -> {
+                        if (owner != null) owner.run("maplink-refresh", FailureBoundary.ISOLATE,
+                                () -> commitRefresh(runtime, profile, capture, attempt, completed));
+                    });
+                } finally {
+                    if (runtime.pending == task) runtime.pending = null;
+                }
+            }
+        });
+    }
+
+    private void commitRefresh(ProfileRuntime runtime, MapLinkProfile profile, Capture capture,
+                               long attempt, RefreshOutcome outcome) {
+        Minecraft mc = Minecraft.getInstance();
+        if (owner == null || !owner.isActive() || !config.enabled()
+                || !sessionCurrent(mc, serverAddress(mc))
+                || !activeServer.equalsIgnoreCase(capture.serverAddress)
+                || mc.player == null || mc.player.getGameProfile() == null
+                || !capture.context.localPlayerName().equals(mc.player.getGameProfile().name())
+                || runtimes.get(profile.id()) != runtime
+                || matchingProfiles(activeServer, legacyProfileFallback).stream().noneMatch(profile::equals)) {
+            return;
+        }
+        runtime.connection = outcome.connection;
+        if (outcome.failure == null) {
+            runtime.observations = outcome.observations;
+            runtime.providerWorlds = outcome.worlds;
+            runtime.worldMappings.clear();
+            runtime.worldMappings.putAll(outcome.mappings);
+            runtime.lastSuccessMs = outcome.wallTime;
+            runtime.lastSuccessNanos = outcome.monotonicTime;
+            runtime.hasSuccess = true;
+            runtime.failures = 0;
+            runtime.cadenceMs = outcome.cadence;
+            runtime.nextAttemptNanos = outcome.monotonicTime + TimeUnit.MILLISECONDS.toNanos(outcome.cadence);
+            runtime.state = new MapLinkProfileState(profile.id(), MapLinkProfileStatus.LIVE,
+                    attempt, outcome.wallTime, "", runtime.observations.size(), runtime.providerWorlds,
+                    runtime.cadenceMs, 0);
+            publishLocked(outcome.wallTime);
+            if (!outcome.learned.isEmpty() && config.profiles().stream().anyMatch(profile::equals)) {
+                config.rememberDimensionMappings(profile.id(), outcome.learned);
+                for (MapLinkProfile updated : matchingProfiles(activeServer, legacyProfileFallback)) {
+                    if (updated.id().equals(profile.id()) && updated.dimensionMappings().equals(outcome.mappings)
+                            && sameProviderConfiguration(profile, updated)) {
+                        runtime.profile = updated;
+                        break;
+                    }
+                }
+            }
+            DebugLog.server("MapLink %s/%s: %d player(s), next %d ms",
+                    profile.id(), profile.providerType(), runtime.observations.size(), runtime.cadenceMs);
+        } else {
+            runtime.failures = Math.min(runtime.failures + 1, Integer.MAX_VALUE - 1);
+            long backoff = Math.min(config.maxBackoffMs(), Math.max(1_000L,
+                    Math.max(1_000L, runtime.cadenceMs) * (1L << Math.min(runtime.failures, 8))));
+            runtime.nextAttemptNanos = outcome.monotonicTime + TimeUnit.MILLISECONDS.toNanos(backoff);
+            runtime.state = new MapLinkProfileState(profile.id(), classify(outcome.failure), attempt,
+                    runtime.lastSuccessMs, compactError(outcome.failure), runtime.observations.size(),
+                    runtime.providerWorlds, backoff, runtime.failures);
+            publishLocked(outcome.wallTime);
+            DebugLog.server("MapLink %s/%s failed: %s", profile.id(), profile.providerType(), compactError(outcome.failure));
+        }
+    }
+
+    private record RefreshOutcome(long wallTime, long monotonicTime, List<MapLinkObservation> observations,
+                                  Set<String> worlds, long cadence, Map<String, String> mappings,
+                                  Map<String, String> learned, MapLinkConnection connection, Exception failure) { }
 
     private List<MapLinkObservation> mapObservations(MapLinkProfile profile,
                                                      MapLinkFetchResult result,
@@ -226,14 +326,14 @@ public final class MapLinkRuntime {
         return List.copyOf(out);
     }
 
-    private static Map<String, String> learnWorldMappingsLocked(ProfileRuntime runtime,
+    private static Map<String, String> learnWorldMappings(Map<String, String> mappings,
                                                         MapLinkProfile profile,
                                                         MapLinkFetchResult result,
                                                         MapLinkFetchContext context) {
-        if (runtime == null || result == null || context == null) return Map.of();
+        if (result == null || context == null) return Map.of();
         // Older configs are recovery hints. New aliases are learned from our own web-map position.
         Map<String, String> persistedMappings = profile.dimensionMappings();
-        runtime.worldMappings.putAll(persistedMappings);
+        mappings.putAll(persistedMappings);
         String localName = context.localPlayerName();
         String currentWorld = MapLinkProfile.normalizeWorld(context.currentWorldId());
         if (localName == null || localName.isBlank() || currentWorld.isBlank()) return Map.of();
@@ -242,7 +342,7 @@ public final class MapLinkRuntime {
             if (player == null || !localName.equalsIgnoreCase(player.name())) continue;
             String providerWorld = MapLinkProfile.normalizeWorld(player.providerWorld());
             if (providerWorld.isBlank()) continue;
-            runtime.worldMappings.put(providerWorld, currentWorld);
+            mappings.put(providerWorld, currentWorld);
             if (!currentWorld.equals(persistedMappings.get(providerWorld))) {
                 learned.put(providerWorld, currentWorld);
             }
@@ -265,12 +365,16 @@ public final class MapLinkRuntime {
         return profile.mapWorld(normalized);
     }
 
+    private static String serverAddress(Minecraft mc) {
+        ServerData server = mc.getCurrentServer();
+        return server == null || server.ip == null ? "" : server.ip.trim().toLowerCase(Locale.ROOT);
+    }
+
     private Capture capture(Minecraft mc) {
         if (mc == null || mc.hasSingleplayerServer() || mc.getCurrentServer() == null || mc.player == null || mc.level == null) {
             return null;
         }
-        ServerData server = mc.getCurrentServer();
-        String address = server.ip == null ? "" : server.ip.trim().toLowerCase(Locale.ROOT);
+        String address = serverAddress(mc);
         if (address.isBlank()) return null;
 
         String localName = mc.player.getGameProfile() == null ? "" : mc.player.getGameProfile().name();
@@ -299,47 +403,35 @@ public final class MapLinkRuntime {
 
     private boolean reconcileProfiles(List<MapLinkProfile> profiles) {
         boolean changed = false;
-        Set<String> ids = profiles.stream().map(MapLinkProfile::id).collect(java.util.stream.Collectors.toSet());
-        java.util.Iterator<Map.Entry<String, ProfileRuntime>> iterator = runtimes.entrySet().iterator();
+        Map<String, MapLinkProfile> desired = new LinkedHashMap<>();
+        for (MapLinkProfile profile : profiles) desired.put(profile.id(), profile);
+        var iterator = runtimes.entrySet().iterator();
         while (iterator.hasNext()) {
-            Map.Entry<String, ProfileRuntime> entry = iterator.next();
-            if (!ids.contains(entry.getKey())) {
-                iterator.remove();
-                changed = true;
-            }
+            var entry = iterator.next();
+            ProfileRuntime runtime = entry.getValue();
+            MapLinkProfile next = desired.get(entry.getKey());
+            if (runtime.profile.equals(next)) continue;
+            if (runtime.pending != null) runtime.pending.cancel(true);
+            iterator.remove();
+            changed = true;
         }
-        for (MapLinkProfile profile : profiles) {
-            ProfileRuntime runtime = runtimes.get(profile.id());
-            if (runtime != null && !runtime.profile.equals(profile)) {
-                boolean reconnect = requiresConnectionRefresh(runtime.profile, profile);
-                runtime.profile = profile;
-                runtime.worldMappings.putAll(profile.dimensionMappings());
-                if (reconnect) {
-                    runtime.connection = null;
-                    runtime.nextAttemptMs = 0L;
-                    runtime.failures = 0;
-                }
-                changed = true;
-            }
-        }
+        if (changed && worker != null) worker.purge();
         return changed;
     }
 
-    private static boolean requiresConnectionRefresh(MapLinkProfile previous, MapLinkProfile next) {
-        if (previous == null || next == null) return true;
-        return previous.providerType() != next.providerType()
-                || !Objects.equals(previous.baseUrl(), next.baseUrl())
-                || previous.maxUpdateDelayMs() != next.maxUpdateDelayMs()
-                || previous.defaultY() != next.defaultY()
-                || !Objects.equals(previous.requestHeaders(), next.requestHeaders());
+    private static boolean sameProviderConfiguration(MapLinkProfile a, MapLinkProfile b) {
+        return a.id().equals(b.id()) && a.displayName().equals(b.displayName())
+                && a.serverMatcher().equals(b.serverMatcher()) && a.providerType() == b.providerType()
+                && a.baseUrl().equals(b.baseUrl()) && a.defaultY() == b.defaultY()
+                && a.maxUpdateDelayMs() == b.maxUpdateDelayMs() && a.requestHeaders().equals(b.requestHeaders());
     }
 
     private boolean markStaleLocked(long now) {
         boolean changed = false;
         for (ProfileRuntime runtime : runtimes.values()) {
-            if (runtime.lastSuccessMs <= 0 || runtime.inFlight) continue;
+            if (!runtime.hasSuccess || runtime.pending != null) continue;
             long staleThreshold = Math.max(config.staleAfterMs(), Math.max(1_000L, runtime.cadenceMs) * 2L);
-            if (now - runtime.lastSuccessMs > staleThreshold
+            if (now - runtime.lastSuccessNanos > TimeUnit.MILLISECONDS.toNanos(staleThreshold)
                     && runtime.state.status() == MapLinkProfileStatus.LIVE) {
                 runtime.state = new MapLinkProfileState(runtime.profile.id(), MapLinkProfileStatus.STALE,
                         runtime.state.lastAttemptMs(), runtime.lastSuccessMs,
@@ -367,7 +459,12 @@ public final class MapLinkRuntime {
                     && published.get().observations().isEmpty() && published.get().profileStates().isEmpty()) {
                 return;
             }
+            if (tasks != null) tasks.invalidate();
+            if (worker != null) worker.purge();
             runtimes.clear();
+            activeConnection = null;
+            activeLevel = null;
+            activePlayer = null;
             activeServer = "";
             legacyProfileFallback = null;
             published.set(new MapLinkSnapshot(generation.incrementAndGet(), System.currentTimeMillis(), List.of(), Map.of()));
@@ -395,10 +492,13 @@ public final class MapLinkRuntime {
     private static final class ProfileRuntime {
         private MapLinkProfile profile;
         private MapLinkConnection connection;
-        private boolean inFlight;
+        private TaskScope.Task pending;
+        private boolean attempted;
+        private boolean hasSuccess;
         private int failures;
-        private long nextAttemptMs;
+        private long nextAttemptNanos;
         private long lastSuccessMs;
+        private long lastSuccessNanos;
         private long cadenceMs = 1_000L;
         private List<MapLinkObservation> observations = List.of();
         private Set<String> providerWorlds = Set.of();

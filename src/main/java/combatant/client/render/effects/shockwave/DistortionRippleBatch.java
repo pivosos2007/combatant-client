@@ -11,7 +11,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.render.engine.RenderState;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
@@ -20,9 +20,9 @@ import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import java.util.List;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 
 public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
+    private static final Matrix4f INVERSE_VIEW_PROJECTION = new Matrix4f();
     public static final int MAX_RIPPLES = 16;
     private static final int VECTORS_PER_RIPPLE = 7;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("DistortionRipples");
@@ -47,7 +47,7 @@ public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
                          int color0, int color1, int color2, int color3) {}
 
     boolean render(PostProcessExecutionContext execution) {
-        if (ripples.isEmpty() || RenderState.cameraPos == null) return false;
+        if (ripples.isEmpty()) return false;
         int width = execution.context().width();
         int height = execution.context().height();
         if (width <= 0 || height <= 0) return false;
@@ -57,11 +57,11 @@ public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
         }
         if (settings.depthTest && !WorldJumpShockwaves.depthSampleable(depth, width, height)) return false;
         boolean reverseZ = execution.rhi().capabilities().zeroToOneDepth();
-        Matrix4f view = new Matrix4f().rotation(new Quaternionf(RenderState.cameraRotation).conjugate());
-        Matrix4f inverseViewProjection = new Matrix4f(RenderState.worldProjection).mul(view).invert();
-        Vec3 camera = RenderState.cameraPos;
+        var matrices = execution.context().worldMatrices();
+        Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
+        if (camera == null || !matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, INVERSE_VIEW_PROJECTION)) return false;
         float time = (System.nanoTime() % 628_318_530_718L) * 1.0e-9f;
-        WRITER.mat4("u_InvViewProj", 0, inverseViewProjection)
+        WRITER.mat4("u_InvViewProj", 0, INVERSE_VIEW_PROJECTION)
                 .vec4("u_Frame", ripples.size(), time, settings.warp, settings.chromatic)
                 .vec4("u_Material", settings.saturation, settings.tint, settings.glowHeight, settings.glowWidth)
                 .vec4("u_Glow", settings.glowTint, settings.glowAlpha, settings.depthTest ? 1.0f : 0.0f, 0.0f)

@@ -8,5 +8,5 @@
 package combatant.client.features.module;
 
 public interface ModuleStateListener {
-    void onModuleStateChanged(String name, boolean enabled);
+    void onModuleStateChanged(Module module, boolean enabled);
 }

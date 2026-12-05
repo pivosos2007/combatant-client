@@ -12,14 +12,15 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Keeps the selected Combatant font for glyphs it owns and delegates missing
- * Unicode runs to Minecraft's lazy font provider. The vanilla provider creates
- * glyph atlas pages on demand, so CJK and other large scripts do not make every
- * custom UI font permanently reserve a full Unicode atlas on the GPU.
+ * Keeps the selected face for covered graphemes, then uses related physical faces
+ * before delegating uncovered Unicode runs to Minecraft's lazy font provider.
  */
 public final class LanguageFallbackTextRenderer implements TextRenderer {
     // JDK's extended grapheme cluster matcher follows Unicode text boundaries,
@@ -34,6 +35,9 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
 
     private final TextRenderer primary;
     private final TextRenderer fallback;
+    private final FontFace authoredFace;
+    private List<FontFace> fallbackFaces;
+    private long fallbackCatalogRevision = Long.MIN_VALUE;
 
     private boolean building;
     private double scale = 1.0;
@@ -52,9 +56,18 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
     }
 
     LanguageFallbackTextRenderer(TextRenderer primary, TextRenderer fallback) {
+        this(primary, fallback, null);
+    }
+
+    LanguageFallbackTextRenderer(CustomTextRenderer primary, FontFace authoredFace) {
+        this(primary, VanillaTextRenderer.INSTANCE, authoredFace);
+    }
+
+    private LanguageFallbackTextRenderer(TextRenderer primary, TextRenderer fallback, FontFace authoredFace) {
         if (primary == null) throw new IllegalArgumentException("Primary text renderer must not be null");
         this.primary = primary;
         this.fallback = fallback != null && fallback != primary ? fallback : primary;
+        this.authoredFace = authoredFace;
     }
 
     public TextRenderer primary() {
@@ -74,6 +87,9 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         alpha = value;
         primary.setAlpha(value);
         if (fallback != primary) fallback.setAlpha(value);
+        if (activeRenderer != null && activeRenderer != primary && activeRenderer != fallback) {
+            activeRenderer.setAlpha(value);
+        }
     }
 
     @Override
@@ -526,6 +542,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
     }
 
     public void destroy() {
+        if (authoredFace != null) return;
         if (primary instanceof CustomTextRenderer custom) {
             custom.destroy();
         } else if (primary instanceof LanguageFallbackTextRenderer nested) {
@@ -533,55 +550,84 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         }
     }
 
-    private double visitRuns(String text, int end, RunVisitor visitor) {
+    private boolean supportsPrimary(String text) {
+        return primary instanceof CustomTextRenderer custom
+                ? measureWithRenderer(primary, () -> custom.canRenderText(text) ? 1 : 0) != 0
+                : false;
+    }
+
+    boolean handlesTextFallback() {
+        return primary instanceof CustomTextRenderer custom && custom.fontFace.purpose() == FontFace.Purpose.TEXT;
+    }
+
+    private TextRenderer languageRenderer(String cluster) {
+        if (fallback != VanillaTextRenderer.INSTANCE || !handlesTextFallback()
+                || !cluster.codePoints().allMatch(TextGlyphFallback::isTextCodePoint)) return fallback;
+        for (FontFace face : fallbackFaces()) {
+            CustomTextRenderer alternate = Fonts.languageFallback(face, cluster);
+            if (alternate == null || alternate == primary || alternate.isBuilding() && activeRenderer != alternate) continue;
+            if (measureWithRenderer(alternate, () -> alternate.canRenderText(cluster) ? 1 : 0) != 0) return alternate;
+        }
+        return fallback;
+    }
+
+    List<FontFace> fallbackFaces() {
+        if (!handlesTextFallback() || fallback != VanillaTextRenderer.INSTANCE) return List.of();
+        long revision = Fonts.catalogRevision();
+        if (fallbackFaces == null || fallbackCatalogRevision != revision) {
+            fallbackFaces = Fonts.languageFallbackFaces(((CustomTextRenderer) primary).fontFace, authoredFace);
+            fallbackCatalogRevision = revision;
+        }
+        return fallbackFaces;
+    }
+
+    private double visitRuns(String text, int end, RunVisitor<TextRenderer> visitor) {
         if (end <= 0) return 0.0;
-        if (VanillaTextRenderer.containsRightToLeftCodePoint(text.substring(0, end))) {
-            return visitor.visit(fallback, 0, end);
+        String complete = text.substring(0, end);
+        if (complete.indexOf('\u200d') < 0 && supportsPrimary(complete)) {
+            return visitor.visit(primary, 0, end);
+        }
+        // Bidi text must keep a coherent visual run. Do not split it at individual glyphs.
+        if (VanillaTextRenderer.containsRightToLeftCodePoint(complete)) {
+            return visitor.visit(languageRenderer(complete), 0, end);
         }
 
-        // Simple code-point runs (including Cyrillic, Latin extensions and CJK)
-        // do not require regex segmentation or per-frame Matcher allocations.
-        // Only complex grapheme sequences take the Unicode segmentation path.
+        return visitClusterRuns(text, end, this::rendererForCluster, visitor);
+    }
+
+    static <T> double visitClusterRuns(String text, int end, Function<String, T> selector, RunVisitor<T> visitor) {
+        if (end <= 0) return 0.0;
+        double result = 0.0;
+        int runStart = 0;
+        T runRenderer = null;
         if (!mayContainMultiCodepointGraphemes(text, end)) {
-            double result = 0.0;
-            int runStart = 0;
-            TextRenderer runRenderer = null;
             for (int offset = 0; offset < end; ) {
-                int codePoint = text.codePointAt(offset);
-                TextRenderer renderer = primary.hasGlyph(codePoint) ? primary : fallback;
-                if (runRenderer != null && runRenderer != renderer) {
+                int next = offset + Character.charCount(text.codePointAt(offset));
+                T renderer = selector.apply(text.substring(offset, next));
+                if (offset > runStart && !Objects.equals(runRenderer, renderer)) {
                     result += visitor.visit(runRenderer, runStart, offset);
                     runStart = offset;
                 }
                 runRenderer = renderer;
-                offset += Character.charCount(codePoint);
+                offset = next;
             }
-            if (runRenderer != null && runStart < end) result += visitor.visit(runRenderer, runStart, end);
-            return result;
-        }
-
-        Matcher matcher = GRAPHEME_CLUSTER.matcher(text);
-        matcher.region(0, end);
-        double result = 0.0;
-        int runStart = 0;
-        TextRenderer runRenderer = null;
-        while (matcher.find()) {
-            int clusterStart = matcher.start();
-            int clusterEnd = matcher.end();
-            TextRenderer renderer = rendererForCluster(text, clusterStart, clusterEnd);
-            if (runRenderer != null && renderer != runRenderer) {
-                result += visitor.visit(runRenderer, runStart, clusterStart);
-                runStart = clusterStart;
+        } else {
+            Matcher matcher = GRAPHEME_CLUSTER.matcher(text);
+            matcher.region(0, end);
+            while (matcher.find()) {
+                int clusterStart = matcher.start();
+                T renderer = selector.apply(text.substring(clusterStart, matcher.end()));
+                if (clusterStart > runStart && !Objects.equals(runRenderer, renderer)) {
+                    result += visitor.visit(runRenderer, runStart, clusterStart);
+                    runStart = clusterStart;
+                }
+                runRenderer = renderer;
             }
-            runRenderer = renderer;
         }
-        if (runRenderer != null && runStart < end) {
-            result += visitor.visit(runRenderer, runStart, end);
-        }
-        return result;
+        return runStart < end ? result + visitor.visit(runRenderer, runStart, end) : result;
     }
 
-    private static boolean mayContainMultiCodepointGraphemes(String text, int end) {
+    static boolean mayContainMultiCodepointGraphemes(String text, int end) {
         for (int i = 0; i < end; ) {
             int cp = text.codePointAt(i);
             int type = Character.getType(cp);
@@ -598,25 +644,20 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         return false;
     }
 
-    private TextRenderer rendererForCluster(String text, int start, int end) {
+    private TextRenderer rendererForCluster(String cluster) {
         // Extended graphemes are indivisible font runs. The custom renderer now
         // supports GSUB/GPOS and dynamic glyph-ID rasterization, so combining
         // marks and contextual forms stay with the selected font when available.
         // Keep emoji ZWJ sequences with Minecraft's provider: mere glyph coverage
         // does not imply a valid multi-color emoji composition in a R8 atlas.
-        int first = text.codePointAt(start);
-        if (start + Character.charCount(first) != end) {
-            if (text.substring(start, end).indexOf('\u200d') >= 0) return fallback;
-            for (int i = start; i < end; ) {
-                int cp = text.codePointAt(i);
-                if (!primary.hasGlyph(cp)) return fallback;
-                i += Character.charCount(cp);
-            }
-            if (primary instanceof CustomTextRenderer custom
-                    && custom.canShapeCluster(text.substring(start, end))) return primary;
-            return fallback;
+        int first = cluster.codePointAt(0);
+        if (cluster.indexOf('\u200d') >= 0) return fallback;
+        if (primary instanceof CustomTextRenderer) {
+            if (supportsPrimary(cluster)) return primary;
+        } else if (Character.charCount(first) == cluster.length() && primary.hasGlyph(first)) {
+            return primary;
         }
-        return primary.hasGlyph(first) ? primary : fallback;
+        return languageRenderer(cluster);
     }
 
     /** Measurement never changes the active draw run or forces a pending glyph batch to flush. */
@@ -694,8 +735,8 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
     }
 
     @FunctionalInterface
-    private interface RunVisitor {
-        double visit(TextRenderer renderer, int start, int end);
+    interface RunVisitor<T> {
+        double visit(T renderer, int start, int end);
     }
 
     @FunctionalInterface

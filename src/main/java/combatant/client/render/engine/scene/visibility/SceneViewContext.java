@@ -48,7 +48,8 @@ public final class SceneViewContext {
                              boolean zeroToOneDepth,
                              boolean stableProjectionAvailable,
                              VisibilityProvider sectionVisibilityProvider,
-                             boolean sectionVisibilityEnabled) {
+                             boolean sectionVisibilityEnabled,
+                             SceneFrustum preparedFrustum) {
         this.frameId = frameId;
         this.type = type == null ? SceneViewType.DEBUG : type;
         this.cameraPosition = cameraPosition == null ? Vec3.ZERO : cameraPosition;
@@ -62,33 +63,43 @@ public final class SceneViewContext {
         this.sectionVisibilityProvider = sectionVisibilityProvider == null
                 ? VisibilityProvider.ALWAYS_VISIBLE : sectionVisibilityProvider;
         this.sectionVisibilityEnabled = sectionVisibilityEnabled;
-        this.frustum = new SceneFrustum(this.viewMatrix, this.frustumProjectionMatrix,
-                this.cameraPosition, zeroToOneDepth);
+        this.frustum = preparedFrustum != null ? preparedFrustum
+                : new SceneFrustum(this.viewMatrix, this.frustumProjectionMatrix, this.cameraPosition, zeroToOneDepth);
     }
 
     public static SceneViewContext primary(RenderFrameContext frame, RhiCapabilities capabilities) {
         if (frame == null) throw new IllegalArgumentException("render frame context is required");
-        boolean stableAvailable = CombatantWorldMatrices.isValid();
-        Matrix4f view = CombatantWorldMatrices.positionMatrix();
-        Matrix4f stableProjection = CombatantWorldMatrices.unjitteredRenderProjectionMatrix();
-        Matrix4f frustumProjection = CombatantWorldMatrices.frustumProjectionMatrix();
+        var matrices = frame.worldMatrices();
+        boolean stableAvailable = matrices != null && matrices.cameraPosition() != null;
+        Matrix4f view = stableAvailable ? matrices.copyPosition(new Matrix4f()) : null;
+        Matrix4f stableProjection = stableAvailable
+                ? matrices.copyProjection(CombatantWorldMatrices.Projection.UNJITTERED_RENDER, new Matrix4f()) : null;
+        Matrix4f frustumProjection = stableAvailable
+                ? matrices.copyProjection(CombatantWorldMatrices.Projection.FRUSTUM, new Matrix4f()) : null;
 
-        if (view == null && frame.camera() != null) view = frame.camera().modelView();
-        if (stableProjection == null && frame.camera() != null) stableProjection = frame.camera().projection();
+        if (view == null && frame.camera() != null) view = frame.camera().copyModelView(new Matrix4f());
+        if (stableProjection == null && frame.camera() != null) stableProjection = frame.camera().copyProjection(new Matrix4f());
         if (frustumProjection == null) frustumProjection = stableProjection;
         if (view == null) view = new Matrix4f();
         if (stableProjection == null) stableProjection = new Matrix4f();
         if (frustumProjection == null) frustumProjection = new Matrix4f(stableProjection);
 
-        Vec3 camera = frame.camera() != null ? frame.camera().position() : Vec3.ZERO;
+        Vec3 camera = stableAvailable ? matrices.cameraPosition()
+                : frame.camera() != null ? frame.camera().position() : Vec3.ZERO;
         int width = frame.viewport() != null ? frame.viewport().framebufferWidth() : 1;
         int height = frame.viewport() != null ? frame.viewport().framebufferHeight() : 1;
         boolean zeroToOne = capabilities != null && capabilities.zeroToOneDepth();
+        SceneFrustum prepared = null;
+        if (stableAvailable) {
+            Matrix4f frustumClip = new Matrix4f();
+            stableAvailable = matrices.copyViewProjection(CombatantWorldMatrices.Projection.FRUSTUM, frustumClip);
+            if (stableAvailable) prepared = new SceneFrustum(frustumClip, camera, zeroToOne);
+        }
         return new SceneViewContext(
                 frame.frameId(), SceneViewType.PRIMARY, camera,
                 view, stableProjection, frustumProjection,
                 width, height, zeroToOne, stableAvailable,
-                frame.visibilityProvider(), true
+                frame.visibilityProvider(), true, prepared
         );
     }
 
@@ -111,7 +122,7 @@ public final class SceneViewContext {
                 frameId, type, cameraPosition,
                 viewMatrix, projectionMatrix, projectionMatrix,
                 viewportWidth, viewportHeight, zeroToOneDepth, true,
-                VisibilityProvider.ALWAYS_VISIBLE, false
+                VisibilityProvider.ALWAYS_VISIBLE, false, null
         );
     }
 
@@ -119,7 +130,7 @@ public final class SceneViewContext {
         return new SceneViewContext(
                 frameId, type, cameraPosition, viewMatrix, projectionMatrix, frustumProjectionMatrix,
                 viewportWidth, viewportHeight, zeroToOneDepth, stableProjectionAvailable,
-                provider, provider != null && provider != VisibilityProvider.ALWAYS_VISIBLE
+                provider, provider != null && provider != VisibilityProvider.ALWAYS_VISIBLE, frustum
         );
     }
 

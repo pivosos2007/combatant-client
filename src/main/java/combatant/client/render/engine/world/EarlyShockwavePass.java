@@ -6,7 +6,6 @@
 package combatant.client.render.engine.world;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import combatant.client.features.module.ModuleManager;
 import combatant.client.render.effects.shockwave.WorldBlastShockwaves;
 import combatant.client.render.effects.shockwave.WorldJumpShockwaves;
 import combatant.client.render.engine.postprocess.PostProcessManager;
@@ -40,7 +39,7 @@ public final class EarlyShockwavePass {
         if (!VanillaBeforeTranslucentPass.needsEarlyShockwaves()
                 && !PostProcessManager.get(WorldJumpShockwaves.class).isActive()
                 && !PostProcessManager.get(WorldBlastShockwaves.class).isActive()) return;
-        ModuleManager.prepareWorldPostProcess(tickDelta);
+        WorldRenderContributions.prepareWorldEffects(tickDelta);
         // The subsequent PRE_HAND graph must not reapply these two passes after
         // the invisible player's alpha has already been composed.
         rendered = PostProcessManager.renderSelectedOn(PostProcessPass.Phase.PRE_HAND, tickDelta,

@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import java.util.List;
+import combatant.client.render.engine.text.Fonts;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.ColorValue;
 import combatant.client.config.values.NumberValue;
@@ -1121,15 +1123,17 @@ enum UnifiedSettingRenderer {
     private static void layoutMode(ModeSetting setting) {
         ModeSetting.UiState ui = setting.ui();
         float width = ui.baseW > 0f ? ui.baseW : m(160f, 115f);
-        int count = setting.optionIds().size();
-        if (Float.isFinite(ui.lastLayoutW) && Math.abs(ui.lastLayoutW - width) <= 0.5f && ui.layoutOptionCount == count)
-            return;
+        List<String> ids = setting.optionIds();
+        int count = ids.size();
+        long fontGeneration = Fonts.generation();
+        if (Float.isFinite(ui.lastLayoutW) && Math.abs(ui.lastLayoutW - width) <= 0.5f
+                && ui.layoutFontGeneration == fontGeneration && ui.layoutOptionIds.equals(ids)) return;
         ui.optionLayouts.clear();
         TextRenderer font = UnifiedSettingsSkin.fontMedium();
         float size = m(17f, 6.5f);
         float maxW = Math.max(1f, width - m(10f, 10f));
         float offsetX = 0f, offsetY = 0f, maxRowW = 0f;
-        for (String id : setting.optionIds()) {
+        for (String id : ids) {
             String label = setting.getOptionDisplayName(id);
             float tw = UnifiedSettingsSkin.textWidth(font, label, size) + m(2f, 2f);
             if (offsetX + tw >= maxW && offsetX > 0f) {
@@ -1145,6 +1149,8 @@ enum UnifiedSettingRenderer {
         ui.cachedHeight = m(45f, 22f) + offsetY;
         ui.lastLayoutW = width;
         ui.layoutOptionCount = count;
+        ui.layoutOptionIds = List.copyOf(ids);
+        ui.layoutFontGeneration = fontGeneration;
     }
 
     static void render(GroupSetting setting, float x, float y, float w, float mx, float my) {
@@ -1446,14 +1452,16 @@ enum UnifiedSettingRenderer {
         LayoutRender2D.drawRoundedRectStroke(fx, fy, fw, fh, m(5f, 3.5f), m(0.7f, 0.45f), stroke);
 
         String text = ui.editing ? ui.editBuffer : (value == null ? "" : value);
-        String placeholder = "text...";
+        String placeholder = setting.isFilePath() ? net.minecraft.client.resources.language.I18n.get("setting.filePath.placeholder") : "text...";
         float pad = m(6f, 4f);
         float iconSize = m(11f, 6.8f);
         float iconX = fx + pad;
         float iconY = fy + (fh - iconSize) * 0.5f;
-        modernSvg("pencil", iconX, iconY, iconSize,
+        modernSvg(setting.isFilePath() ? "folder-open" : "pencil", iconX, iconY, iconSize,
                 UnifiedSettingsSkin.mix(UnifiedSettingsSkin.TEXT_MUTED, UnifiedSettingsSkin.TEXT_PRIMARY, ui.hoverAnim * 0.28f));
         float dividerX = iconX + iconSize + m(5f, 3f);
+        ui.browseEndX = dividerX;
+        if (setting.isFilePath() && hover && mx <= dividerX) SystemCursor.set(SystemCursor.CursorType.HAND);
         LayoutRender2D.drawRect(dividerX, fy + m(4f, 2.5f), Math.max(0.6f, m(0.7f, 0.35f)),
                 fh - m(8f, 5f), UnifiedSettingsSkin.withAlpha(UnifiedSettingsSkin.TEXT_FAINT, 92));
         float textX = dividerX + m(6f, 3.5f);
@@ -1489,6 +1497,11 @@ enum UnifiedSettingRenderer {
         if (button != combatant.client.input.InputKeys.MOUSE_LEFT) return;
         TextSetting.UiState ui = setting.ui();
         if (UnifiedSettingsSkin.inside(mx, my, ui.fieldX, ui.fieldY, ui.fieldW, ui.fieldH)) {
+            if (setting.isFilePath() && mx <= ui.browseEndX) {
+                if (ui.editing) commitTextEdit(setting, true);
+                setting.chooseFile();
+                return;
+            }
             beginTextEdit(setting);
             setTextCursorFromMouse(setting, (float) mx, false);
             TextSetting.beginMouseSelection(setting);
@@ -1636,9 +1649,11 @@ enum UnifiedSettingRenderer {
         float leftPad = UnifiedSettingsSkin.modernMetric(8.8f, 8f);
         float iconX = fx + leftPad;
         float iconY = fy + (fieldH - icon) * 0.5f;
-        modernSvg("pencil", iconX, iconY, icon,
+        modernSvg(setting.isFilePath() ? "folder-open" : "pencil", iconX, iconY, icon,
                 UnifiedSettingsSkin.mix(UnifiedSettingsSkin.TEXT_MUTED, UnifiedSettingsSkin.modernTextSecondary(), ui.hoverAnim));
         float dividerX = iconX + icon + UnifiedSettingsSkin.modernMetric(6.6f, 6f);
+        ui.browseEndX = dividerX;
+        if (setting.isFilePath() && hover && mx <= dividerX) SystemCursor.set(SystemCursor.CursorType.HAND);
         LayoutRender2D.drawRect(dividerX, fy + UnifiedSettingsSkin.modernMetric(5.5f, 5f),
                 Math.max(0.8f, 0.8f * s()), fieldH - UnifiedSettingsSkin.modernMetric(11f, 10f),
                 UnifiedSettingsSkin.modernControlBorderHover());
@@ -1666,7 +1681,9 @@ enum UnifiedSettingRenderer {
             }
         } else {
             boolean empty = text.isBlank();
-            String draw = empty ? "..." : UnifiedSettingsSkin.fit(font, text, size, clipW);
+            String draw = empty ? (setting.isFilePath()
+                    ? net.minecraft.client.resources.language.I18n.get("setting.filePath.placeholder") : "...")
+                    : UnifiedSettingsSkin.fit(font, text, size, clipW);
             LayoutRender2D.drawText(font, draw, textX, textY, size,
                     empty ? UnifiedSettingsSkin.TEXT_MUTED : UnifiedSettingsSkin.modernTextSecondary(), false);
         }

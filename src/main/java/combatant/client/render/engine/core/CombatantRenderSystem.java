@@ -17,11 +17,8 @@ import combatant.client.render.engine.core.policy.VanillaWorldFogProvider;
 import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.framegraph.CombatantFrameGraph;
 import combatant.client.render.engine.postprocess.PostProcessManager;
-import combatant.client.render.engine.profiler.FrameRateLog;
-import combatant.client.render.engine.profiler.FrameStutterProfiler;
-import combatant.client.render.engine.profiler.RenderFrameProfiler;
-import combatant.client.render.engine.profiler.TracyProfiler;
-import combatant.client.render.engine.profiler.UiPipelineTelemetry;
+import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwner;
+import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
@@ -305,13 +302,10 @@ public enum CombatantRenderSystem {
             SCENE_INSTANCES.beginWorld(minecraft != null ? minecraft.level : null);
             SCENE_INSTANCES.beginFrame(frameId);
             SCENE_VISIBILITY.beginFrame(frameId);
-            UiPipelineTelemetry.beginFrame(frameId);
-            activeRhi.stats().setDetailedPipelineStats(TracyProfiler.isEnabled());
             activeRhi.beginFrame(frameId);
             UNIFORMS.beginFrame(frameId);
             TextRenderSystem.beginFrame();
             sodiumFrame = SODIUM.beginFrame();
-            RenderFrameProfiler.beginFrame(frameId);
             frameOpen = true;
             submissionEnded = false;
             lifecycle = FrameLifecycle.RECORDING;
@@ -333,7 +327,8 @@ public enum CombatantRenderSystem {
                 VanillaWorldFogProvider.INSTANCE,
                 LightPolicy.VANILLA,
                 SODIUM.visibilityProvider(),
-                sodiumFrame
+                sodiumFrame,
+                CombatantWorldMatrices.snapshot()
         );
         currentSceneView = SceneViewContext.primary(ctx, activeRhi.capabilities());
         currentContext = ctx;
@@ -360,20 +355,16 @@ public enum CombatantRenderSystem {
     }
 
     public static RenderPhaseScope phase(RenderPhase phase) {
-        return phase(phase, null);
-    }
-
-    public static RenderPhaseScope phase(RenderPhase phase, String label) {
         RenderFrameContext before = currentContext;
         RenderFrameContext base = ensureFrameContext();
         RenderPhase next = phase == null ? RenderPhase.NONE : phase;
-        currentContext = base.withPhase(next);
+        currentContext = base.withWorldMatrices(CombatantWorldMatrices.snapshot()).withPhase(next);
         RenderState.applyContext(currentContext);
-        return new RenderPhaseScope(next, before, RenderFrameProfiler.phase(next, label));
+        return new RenderPhaseScope(next, before);
     }
 
     static void restorePhase(RenderFrameContext previous) {
-        currentContext = previous;
+        currentContext = previous != null ? previous.withWorldMatrices(CombatantWorldMatrices.snapshot()) : null;
         if (currentContext != null) {
             RenderState.applyContext(currentContext);
         } else {
@@ -408,26 +399,12 @@ public enum CombatantRenderSystem {
             }
             rhi.framePresented();
             UNIFORMS.onFramePresented();
-            if (FrameStutterProfiler.isEnabled()) {
-                FrameStutterProfiler.onFramePresented(rhiStatsSnapshot(), uniformStatsSnapshot(), resourceStatsSnapshot());
-            }
-            // The stat snapshots below are large records that only Tracy consumes; building four of them
-            // every frame while no profiler is attached was pure allocation.
-            if (TracyProfiler.isEnabled()) {
-                RhiStatsSnapshot rhiSnapshot = rhi().stats().snapshot(true);
-                TracyProfiler.plotUiPipeline(UiPipelineTelemetry.snapshot());
-                TracyProfiler.plotRhiPipeline(rhiSnapshot);
-                TracyProfiler.plotRenderResources(resourceStatsSnapshot());
-                RenderFrameProfiler.endFrame(rhiSnapshot, uniformStatsSnapshot());
-            } else {
-                RenderFrameProfiler.endFrame(null, null);
-            }
-            FrameRateLog.onFrame();
             lifecycle = FrameLifecycle.PRESENTED;
         } finally {
             SCENE_INSTANCES.endFrame(frameId);
             currentContext = null;
             currentSceneView = null;
+            CombatantWorldMatrices.reset();
             frameOpen = false;
             submissionEnded = false;
             lifecycle = FrameLifecycle.IDLE;
@@ -512,7 +489,14 @@ public enum CombatantRenderSystem {
         RenderFrameContext context = currentContext;
         CombatantRhi activeRhi = rhi;
         if (context == null || activeRhi == null) return;
-        currentSceneView = SceneViewContext.primary(context, activeRhi.capabilities());
+        currentContext = context.withWorldMatrices(CombatantWorldMatrices.snapshot());
+        currentSceneView = SceneViewContext.primary(currentContext, activeRhi.capabilities());
+    }
+
+    public static void releasePostProcessResources(PostProcessPass pass) {
+        if (rhi != null && pass instanceof PostProcessBackendResourceOwner resourceOwner) {
+            resourceOwner.releaseBackendResources(rhi);
+        }
     }
 
     public static void shutdown() {
@@ -531,6 +515,7 @@ public enum CombatantRenderSystem {
             initialized = false;
             currentContext = null;
             currentSceneView = null;
+            CombatantWorldMatrices.reset();
             frameOpen = false;
             submissionEnded = false;
             lifecycle = FrameLifecycle.IDLE;

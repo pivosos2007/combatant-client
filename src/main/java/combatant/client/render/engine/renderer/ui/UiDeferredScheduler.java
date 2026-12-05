@@ -17,8 +17,6 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
 import combatant.client.render.helpers.ScissorFunction;
@@ -171,24 +169,8 @@ public final class UiDeferredScheduler {
             pushedModelView = true;
             modelView.identity();
 
-            String cpuLabel;
-            String gpuLabel;
-            switch (layer) {
-                case AFTER_VANILLA_GUI -> {
-                    cpuLabel = "ui:deferred_drain:after_vanilla_gui";
-                    gpuLabel = "2d:deferred_after_vanilla_gui";
-                }
-                case SCREEN_ABSOLUTE_TOP -> {
-                    cpuLabel = "ui:deferred_drain:screen_absolute_top";
-                    gpuLabel = "2d:deferred_screen_absolute_top";
-                }
-                default -> {
-                    cpuLabel = "ui:deferred_drain:before_vanilla_gui";
-                    gpuLabel = "2d:deferred_before_vanilla_gui";
-                }
-            }
-            try (ProfilerPhase.Scope ignoredCpu = ProfilerPhase.scope(cpuLabel);
-                 TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone(gpuLabel)) {
+
+            {
                 for (int i = 0, size = DRAINING.size(); i < size; ) {
                     Deferred2DSubmit command = DRAINING.get(i);
                     if (command == null) {
@@ -350,11 +332,9 @@ public final class UiDeferredScheduler {
         if (lifecycle != Lifecycle.RECORDING || layer == null) return true;
         int index = layer.ordinal();
         if (!RECORDED_HUD_WORK[index] || MARKED_HUD_WORK[index]) {
-            combatant.client.render.engine.profiler.UiPipelineTelemetry.recordHudMarker(false);
             return false;
         }
         MARKED_HUD_WORK[index] = true;
-        combatant.client.render.engine.profiler.UiPipelineTelemetry.recordHudMarker(true);
         return true;
     }
 

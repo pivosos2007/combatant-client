@@ -33,7 +33,7 @@ function text(key,value,x,y,w,h,color,size=16,strong=false,align='left',wrap=fal
     style:ui.style({maxLines:wrap?3:1,whiteSpace:wrap?'normal':'nowrap',
       overflowWrap:wrap?'break-word':'normal',textOverflow:wrap?'clip':'ellipsis'}),
     class:ui.abs(x,y,Math.max(1,w),Math.max(1,h),
-      `font-${strong?'InterMedium':'Inter'} font-size-${ui.fmt(size)} line-height-${ui.fmt(size+5)} text-align-${align}`)});
+      `font-${strong?'Inter-medium':'Inter'} font-size-${ui.fmt(size)} line-height-${ui.fmt(size+5)} text-align-${align}`)});
 }
 function icon(key,asset,x,y,size,tint) {
   return ui.svg({key,asset,assetType:'svg',tint,interactive:false,

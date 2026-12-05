@@ -12,7 +12,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import combatant.client.features.hmi_recode.render.HmiModelCommand;
 import combatant.client.features.hmi_recode.script.HmiScriptRuntime;
 import combatant.client.util.resources.asset.AssetLoad;
-import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.helpers.TickDelta;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -167,7 +166,7 @@ public enum HoldMyItems {
             if (renderItem) plan |= HmiScriptRuntime.ITEM_POSE | HmiScriptRuntime.ITEM_MODEL;
             scope.preparedPlan = plan;
 
-            try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("hmi:prepare_hand")) {
+            {
                 HmiScriptRuntime.Result[] prepared = SCRIPTS.executePlan(plan, scope);
                 scope.handPoseResult = prepared[HmiScriptKind.HAND_POSE.ordinal()];
                 scope.handRelativeResult = prepared[HmiScriptKind.HAND_RELATIVE_POSE.ordinal()];

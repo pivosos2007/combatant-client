@@ -14,14 +14,8 @@ const cls = ui.cls;
 const abs = ui.abs;
 
 function font(name, size, weight) {
-  let family = name;
-  let suffix = weight && weight !== "regular" ? `-${weight}` : "";
-  if (name === "Onest") {
-    if (weight === "semibold") { family = "OnestBold"; suffix = ""; }
-    if (weight === "medium") { family = "OnestMedium"; suffix = ""; }
-    if (weight === "light") { family = "OnestLight"; suffix = ""; }
-  }
-  return cls(`font-${family}${suffix}`, `font-size-${s(size)}`);
+  const suffix = weight && weight !== "regular" ? `-${weight}` : "";
+  return cls(`font-${name}${suffix}`, `font-size-${s(size)}`);
 }
 
 function alpha(hex, mul) {

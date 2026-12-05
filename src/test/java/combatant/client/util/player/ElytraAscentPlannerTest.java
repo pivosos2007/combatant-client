@@ -45,7 +45,6 @@ class ElytraAscentPlannerTest {
     @Test
     void diagonalWallAlsoTriggersDetourWithOpenSky() {
         ElytraEscapePlanner.CollisionWorld wall = new ElytraEscapePlanner.CollisionWorld() {
-            @Override public boolean loaded(AABB bounds, Vec3 movement) { return true; }
             @Override public Vec3 move(AABB bounds, Vec3 movement) {
                 if (movement.x > 0.0 && bounds.maxX < 1.5 && bounds.maxX + movement.x > 1.5) {
                     return new Vec3(1.5 - bounds.maxX, movement.y, movement.z);
@@ -60,7 +59,6 @@ class ElytraAscentPlannerTest {
     }
 
     private record Roof(double radius, boolean enclosed) implements ElytraEscapePlanner.CollisionWorld {
-        @Override public boolean loaded(AABB bounds, Vec3 movement) { return true; }
         @Override public Vec3 move(AABB bounds, Vec3 movement) {
             if (radius <= 0 || movement.y <= 0.0) return movement;
             boolean underneath = enclosed || bounds.minX < radius && bounds.maxX > -radius

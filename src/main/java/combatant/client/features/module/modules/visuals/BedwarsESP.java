@@ -7,14 +7,13 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import com.mojang.blaze3d.vertex.PoseStack;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.*;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
 import combatant.client.util.block.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -39,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
         displayName = "BedwarsESP",
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.bedwarsesp.description")
-public class BedwarsESP extends Module implements combatant.client.features.map.info.MapInfoSource {
+public class BedwarsESP extends Module implements combatant.client.features.map.info.MapInfoSource, WorldRenderContributions.Contributor {
 
     private static final int SECTION_SCAN_BUDGET_PER_TICK = 4;
     private static final int SECTION_SCAN_REFRESH_TICKS = 40;
@@ -331,16 +330,7 @@ public class BedwarsESP extends Module implements combatant.client.features.map.
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorld(PoseStack matrices, SubmitNodeCollector consumers) {
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         float previousLineWidth = RenderState.lineWidth;

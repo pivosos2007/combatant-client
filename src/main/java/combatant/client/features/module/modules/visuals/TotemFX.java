@@ -20,8 +20,8 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.relations.CategoryService;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.effects.burst.BurstColors;
 import combatant.client.render.effects.burst.EnergyBurst;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
@@ -36,7 +36,7 @@ import java.util.UUID;
 
 @ModuleInfo(id = "totemfx", displayName = "TotemFX", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.totemfx.description")
-public class TotemFX extends Module {
+public class TotemFX extends Module implements WorldRenderContributions.PostEffects, WorldRenderContributions.Contributor {
     private static final long ATTACK_ATTRIBUTION_WINDOW_MS = 1_250L;
     private static final long ATTACK_HISTORY_RETENTION_MS = 2_500L;
     private final Minecraft mc = Minecraft.getInstance();
@@ -114,11 +114,10 @@ public class TotemFX extends Module {
         long now = System.currentTimeMillis();
         burst.tick(now); pruneAttackHistory(now);
     }
-    @Override public WorldPhase getWorldPhase() { return WorldPhase.END_MAIN; }
-    @Override public void onPrepareWorldPostProcess(float tickDelta) {
+    @Override public void prepareWorldEffects(float tickDelta) {
         if (isEnabled() && stateLevel == mc.level && mc.level != null) burst.prepare(System.currentTimeMillis());
     }
-    @Override public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    @Override public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (isEnabled() && stateLevel == mc.level && mc.level != null) burst.render(renderer, depthRenderer, System.currentTimeMillis());
     }
     private void pruneAttackHistory(long now) {

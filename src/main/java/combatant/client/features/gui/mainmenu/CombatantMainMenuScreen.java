@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.mainmenu;
 
+import combatant.client.render.engine.text.TextRole;
+import combatant.client.render.engine.text.FontInfo;
 import combatant.client.config.MainConfig;
 import combatant.client.features.account.AccountConfig;
 import combatant.client.features.account.AccountEntry;
@@ -34,7 +36,6 @@ import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.ui.geometry.UiShape;
 import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
@@ -348,7 +349,7 @@ public final class CombatantMainMenuScreen extends Screen {
     }
 
     private void renderButtons(float opacity) {
-        TextRenderer font = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRenderer.get());
+        TextRenderer font = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRole.ACTION, TextRenderer.get());
         Themes.Theme theme = Theme.theme();
         int opticalIndex = -1;
         float opticalResponse = .02f;
@@ -541,8 +542,8 @@ public final class CombatantMainMenuScreen extends Screen {
         String time = LocalTime.now().format(seconds ? CLOCK_SECONDS_FORMAT : CLOCK_FORMAT);
         String date = localizedDate(LocalDate.now());
 
-        TextRenderer clock = BuiltinFontCatalog.MATRIX_SANS_PRINT.renderer(TextRenderer.get());
-        TextRenderer dateFont = BuiltinFontCatalog.ONEST_BOLD.renderer(clock);
+        TextRenderer clock = BuiltinFontCatalog.MATRIX_SANS_PRINT.renderer(TextRole.DISPLAY, TextRenderer.get());
+        TextRenderer dateFont = BuiltinFontCatalog.ONEST_BOLD.renderer(TextRole.LABEL, clock);
         float unit = showroom.unit();
         float timeSize = TIME_FONT * 1.30f * unit;
         float dateSize = DATE_FONT * 1.15f * unit;
@@ -554,7 +555,8 @@ public final class CombatantMainMenuScreen extends Screen {
         int coreColor = withAlpha(HudRenderUtil.mixColor(phosphor, 0xFFFFFFFF, 0.30f),
                 Math.round(opacity * 252f));
         UiStyle clockStyle = UiStyle.builder()
-                .font("MatrixSansPrint", FontInfo.Type.Regular)
+                .fontRole(TextRole.DISPLAY)
+                .font(new FontInfo("MatrixSansPrint", 400))
                 .textScale(timeSize)
                 .textColor(coreColor)
                 .build();
@@ -596,8 +598,8 @@ public final class CombatantMainMenuScreen extends Screen {
                 new RenderColor(withAlpha(accent, Math.round(opacity * 150f))),
                 0.8f * MENU_SCALE, false);
 
-        TextRenderer titleFont = BuiltinFontCatalog.ONEST_BOLD.renderer(TextRenderer.get());
-        TextRenderer bodyFont = BuiltinFontCatalog.ONEST_MEDIUM.renderer(titleFont);
+        TextRenderer titleFont = BuiltinFontCatalog.ONEST_BOLD.renderer(TextRole.HEADING, TextRenderer.get());
+        TextRenderer bodyFont = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRole.BODY, titleFont);
         float textX = headX + AUTH_WARNING_HEAD + 8f * MENU_SCALE;
         drawText(titleFont, tr("screen.combatant.main_menu.auth_warning.title"), textX,
                 bounds.y + 8.8f * MENU_SCALE, 0.68f * MENU_SCALE,
@@ -610,7 +612,7 @@ public final class CombatantMainMenuScreen extends Screen {
     }
 
     private void renderFooter(float opacity) {
-        TextRenderer font = BuiltinFontCatalog.ONEST_BOLD.renderer(TextRenderer.get());
+        TextRenderer font = BuiltinFontCatalog.ONEST_BOLD.renderer(TextRole.LABEL, TextRenderer.get());
         String openSource = tr("screen.combatant.main_menu.open_source");
         String version = "v" + CombatantBuild.displayVersion();
 

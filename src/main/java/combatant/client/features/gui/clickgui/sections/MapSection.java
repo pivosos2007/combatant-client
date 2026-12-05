@@ -217,7 +217,7 @@ public final class MapSection implements ClickGuiSection {
     }
 
     private void drawStatus(String status) {
-        TextRenderer font = Fonts.renderer("OnestMedium", FontInfo.Type.Regular, BuiltinFontCatalog.ONEST_REGULAR.renderer());
+        TextRenderer font = Fonts.renderer(new FontInfo("Onest", 500), BuiltinFontCatalog.ONEST_REGULAR.renderer());
         float fontSize = 14.0f;
         float textWidth = LayoutRender2D.textWidth(font, status, fontSize);
         LayoutRender2D.drawText(

@@ -13,6 +13,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -22,7 +23,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
@@ -40,7 +40,7 @@ import net.minecraft.world.phys.Vec3;
         displayName = "Backtrack",
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.LEGIT,
         description = "module.backtrack.description")
-public final class Backtrack extends Module {
+public final class Backtrack extends Module implements WorldRenderContributions.Contributor {
 
     private final NumberValue<Float> minRange = numCommon(
             "backtrackMinRange",
@@ -133,8 +133,7 @@ public final class Backtrack extends Module {
             "backtrackTargetMode",
             "target_mode",
             CommonSettingSchemas.COMBAT_BACKTRACK_TARGET_MODE,
-            BacktrackController.TargetMode.ATTACK,
-            BacktrackController.TargetMode.class
+            BacktrackController.TargetMode.ATTACK
     );
 
     private final NumberValue<Integer> lastAttackTime = visibleWhen(numCommon(
@@ -341,12 +340,7 @@ public final class Backtrack extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || !render.get() || renderer == null) {
             return;
         }

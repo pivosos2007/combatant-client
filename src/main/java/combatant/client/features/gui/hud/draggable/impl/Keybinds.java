@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.config.SettingDef;
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
@@ -58,66 +59,64 @@ public final class Keybinds extends DraggableHudElement {
     private static final String MODE_PRESS = "Press";
     private static final String MODE_HOLD = "Hold";
 
-    private final ModeValue surfaceMaterial = HudMaterialChoice.setting("keybinds");
+    private final ModeValue surfaceMaterial =
+            common(mode("keybinds_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    private final NumberValue<Double> scaleValue =
+            num("keybinds_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
+    private final ModeValue layoutMode =
+            mode("keybinds_layout", "Unified Divider", new String[]{HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER});
+    private final ModeValue colorMode =
+            mode("keybinds_color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM});
+    private final ModeValue panelStyle =
+            visibleWhen(mode("keybinds_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT}), this::isThemeMode);
+    private final NumberValue<Integer> themeGradientStrength =
+            visibleWhen(num("keybinds_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
+    private final RGBAColorValue bg =
+            visibleWhen(color("keybinds_bg", "#F7343434"), this::isCustomMode);
+    private final RGBAColorValue bg2 =
+            visibleWhen(color("keybinds_bg_secondary", "#F7161616"), this::isCustomMode);
+    private final BooleanValue strokeEnabled =
+            bool("keybinds_stroke_enabled", false);
+    private final RGBColorValue stroke =
+            visibleWhen(colorNoAlpha("keybinds_stroke", "#5A5A5A"), () -> this.strokeEnabled.get() && isCustomMode());
+    private final NumberValue<Integer> strokeAlpha =
+            visibleWhen(num("keybinds_stroke_alpha", 160, 0, 255), () -> this.strokeEnabled.get());
+    private final BooleanValue strokeGradient =
+            visibleWhen(bool("keybinds_stroke_gradient", true), () -> this.strokeEnabled.get() && isThemeMode());
+    private final BooleanValue shadowEnabled =
+            bool("keybinds_shadow_enabled", true);
+    private final ModeValue shadowMode =
+            visibleWhen(mode("keybinds_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK, new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}), () -> this.shadowEnabled.get() && isThemeMode());
+    private final NumberValue<Integer> themeShadowStrength =
+            visibleWhen(num("keybinds_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
+    private final NumberValue<Integer> shadowAlpha =
+            visibleWhen(num("keybinds_shadow_alpha", 38, 0, 255), () -> this.shadowEnabled.get());
+    private final NumberValue<Integer> bgAlpha =
+            visibleWhen(num("keybinds_bg_alpha", 225, 0, 255), this::isThemeMode);
+    private final RGBColorValue text =
+            visibleWhen(colorNoAlpha("keybinds_text", "#FFFFFF"), this::isCustomMode);
+    private final RGBColorValue muted =
+            visibleWhen(colorNoAlpha("keybinds_muted", "#A5A5A5"), this::isCustomMode);
+    private final ModeValue bgEffect =
+            mode("keybinds_bg_effect", "None", new String[]{EFFECT_NONE, EFFECT_BLUR});
+    private final NumberValue<Integer> blurAlpha =
+            visibleWhen(num("keybinds_blur_alpha", 140, 0, 255), this::hasEffect);
+    private final BooleanValue localActions =
+            bool("keybinds_local_actions", true);
+    private final BooleanMapValue localActionModes =
+            visibleWhen(group("keybinds_local_action_modes", new LinkedHashMap<>() {{
+                put(MODE_PRESS, true);
+                put(MODE_HOLD, true);
+            }}), () -> this.localActions.get());
+    private final BooleanValue headerIconPulse =
+            bool("keybinds_header_icon_pulse", true);
+    private final NumberValue<Integer> headerIconPulseSpeed =
+            visibleWhen(num("keybinds_header_icon_pulse_speed", 18, 1, 60), () -> this.headerIconPulse.get());
+    private final NumberValue<Integer> headerIconPulseIntensity =
+            visibleWhen(num("keybinds_header_icon_pulse_intensity", 100, 0, 100), () -> this.headerIconPulse.get());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final ScriptedListHudPanel scriptedPanel = new ScriptedListHudPanel();
-    private final NumberValue<Double> scaleValue =
-            new NumberValue<>("keybinds_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
-    private final ModeValue layoutMode =
-            new ModeValue("keybinds_layout", "Unified Divider", HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER);
-    private final ModeValue colorMode =
-            new ModeValue("keybinds_color_mode", "Theme", COLOR_THEME, COLOR_CUSTOM);
-    private final ModeValue panelStyle =
-            new ModeValue("keybinds_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
-                    HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
-                    HudRenderUtil.PANEL_STYLE_GRADIENT);
-    private final NumberValue<Integer> themeGradientStrength =
-            new NumberValue<>("keybinds_theme_gradient_strength", 72, 0, 100);
-    private final ModeValue bgEffect =
-            new ModeValue("keybinds_bg_effect", "None", EFFECT_NONE, EFFECT_BLUR);
-    private final RGBAColorValue bg =
-            new RGBAColorValue("keybinds_bg", "#F7343434");
-    private final RGBAColorValue bg2 =
-            new RGBAColorValue("keybinds_bg_secondary", "#F7161616");
-    private final NumberValue<Integer> bgAlpha =
-            new NumberValue<>("keybinds_bg_alpha", 225, 0, 255);
-    private final BooleanValue strokeEnabled =
-            new BooleanValue("keybinds_stroke_enabled", false);
-    private final NumberValue<Integer> strokeAlpha =
-            new NumberValue<>("keybinds_stroke_alpha", 160, 0, 255);
-    private final BooleanValue strokeGradient =
-            new BooleanValue("keybinds_stroke_gradient", true);
-    private final BooleanValue shadowEnabled =
-            new BooleanValue("keybinds_shadow_enabled", true);
-    private final ModeValue shadowMode =
-            new ModeValue("keybinds_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
-                    HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME);
-    private final NumberValue<Integer> themeShadowStrength =
-            new NumberValue<>("keybinds_theme_shadow_strength", 100, 0, 100);
-    private final NumberValue<Integer> shadowAlpha =
-            new NumberValue<>("keybinds_shadow_alpha", 38, 0, 255);
-    private final RGBColorValue stroke =
-            new RGBColorValue("keybinds_stroke", "#5A5A5A");
-    private final RGBColorValue text =
-            new RGBColorValue("keybinds_text", "#FFFFFF");
-    private final RGBColorValue muted =
-            new RGBColorValue("keybinds_muted", "#A5A5A5");
-    private final NumberValue<Integer> blurAlpha =
-            new NumberValue<>("keybinds_blur_alpha", 140, 0, 255);
-    private final BooleanValue localActions =
-            new BooleanValue("keybinds_local_actions", true);
-    private final BooleanMapValue localActionModes =
-            new BooleanMapValue("keybinds_local_action_modes", new LinkedHashMap<>() {{
-                put(MODE_PRESS, true);
-                put(MODE_HOLD, true);
-            }});
-    private final BooleanValue headerIconPulse =
-            new BooleanValue("keybinds_header_icon_pulse", true);
-    private final NumberValue<Integer> headerIconPulseSpeed =
-            new NumberValue<>("keybinds_header_icon_pulse_speed", 18, 1, 60);
-    private final NumberValue<Integer> headerIconPulseIntensity =
-            new NumberValue<>("keybinds_header_icon_pulse_intensity", 100, 0, 100);
 
     private final Map<String, Float> entryAnim = new LinkedHashMap<>();
     private final Map<String, Row> lastEntries = new LinkedHashMap<>();
@@ -230,35 +229,6 @@ public final class Keybinds extends DraggableHudElement {
         return Math.max(0, Math.min(255, value));
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        defs.add(SettingDef.number(scaleValue));
-        defs.add(SettingDef.mode(layoutMode));
-        defs.add(SettingDef.mode(colorMode));
-        defs.add(SettingDef.mode(panelStyle).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.number(themeGradientStrength).visibleWhen(this::isGradientPanelStyle));
-        defs.add(SettingDef.color(bg).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.color(bg2).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.bool(strokeEnabled));
-        defs.add(SettingDef.colorNoAlpha(stroke).visibleWhen(() -> strokeEnabled.get() && isCustomMode()));
-        defs.add(SettingDef.number(strokeAlpha).visibleWhen(strokeEnabled::get));
-        defs.add(SettingDef.bool(strokeGradient).visibleWhen(() -> strokeEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.bool(shadowEnabled));
-        defs.add(SettingDef.mode(shadowMode).visibleWhen(() -> shadowEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.number(themeShadowStrength).visibleWhen(this::isThemeShadow));
-        defs.add(SettingDef.number(shadowAlpha).visibleWhen(shadowEnabled::get));
-        defs.add(SettingDef.number(bgAlpha).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.colorNoAlpha(text).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(muted).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.mode(bgEffect));
-        defs.add(SettingDef.number(blurAlpha).visibleWhen(this::hasEffect));
-        defs.add(SettingDef.bool(localActions));
-        defs.add(SettingDef.group("keybinds_local_action_modes", localActionModes).visibleWhen(localActions::get));
-        defs.add(SettingDef.bool(headerIconPulse));
-        defs.add(SettingDef.number(headerIconPulseSpeed).visibleWhen(headerIconPulse::get));
-        defs.add(SettingDef.number(headerIconPulseIntensity).visibleWhen(headerIconPulse::get));
-    }
 
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
@@ -307,7 +277,7 @@ public final class Keybinds extends DraggableHudElement {
         updatePalette();
 
         TextRenderer headerIconRenderer = BuiltinFontCatalog.ICONS.renderer(TextRenderer.get());
-        TextRenderer headerTextRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(TextRenderer.get());
+        TextRenderer headerTextRenderer = Fonts.renderer(TextRole.HEADING, TextRenderer.get());
         TextRenderer rowTextRenderer = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRenderer.get());
         if (headerIconRenderer == null) headerIconRenderer = textRenderer;
         if (headerTextRenderer == null) headerTextRenderer = textRenderer;

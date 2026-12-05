@@ -7,6 +7,15 @@
 
 package combatant.client.config.subsystem;
 
+import java.util.Locale;
+import java.util.EnumMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import combatant.client.config.values.FilePathValue;
+import combatant.client.runtime.OwnerScope;
+import net.minecraft.client.resources.language.I18n;
+import combatant.client.render.engine.text.TextRole;
+import combatant.client.render.engine.text.Fonts;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
@@ -22,6 +31,12 @@ import java.util.ArrayList;
 public final class VisualConfig extends SubsystemConfig {
     public static final VisualConfig INSTANCE = new VisualConfig();
 
+    private final BooleanValue boldText = bool("boldText", false);
+    private final ModeValue primaryTextFamily = fontSelection("primaryTextFamily");
+    private final FilePathValue primaryTextPath = fontPath("primaryTextPath");
+    private final EnumMap<TextRole, FilePathValue> rolePaths = new EnumMap<>(TextRole.class);
+    private final EnumMap<TextRole, ModeValue> roleFamilies = new EnumMap<>(TextRole.class);
+    private volatile long typographyRevision;
     private final BooleanValue themeWave = bool("themeWave", true);
     private final BooleanValue combatantMainMenu = bool("combatantMainMenu", true);
     private final BooleanValue menuClockShowSeconds = bool("menuClockShowSeconds", false);
@@ -62,7 +77,65 @@ public final class VisualConfig extends SubsystemConfig {
     private final BooleanValue modernIrisGui = bool("modernIrisGui", true);
 
     private VisualConfig() {
+        boldText.subscribe(ignored -> typographyRevision++);
+        primaryTextFamily.subscribe(ignored -> typographyRevision++);
+        primaryTextPath.subscribe(ignored -> typographyRevision++);
+        for (TextRole role : TextRole.values()) {
+            ModeValue selection = fontSelection("textFamily_" + role.name().toLowerCase(Locale.ROOT));
+            selection.subscribe(ignored -> typographyRevision++);
+            roleFamilies.put(role, selection);
+            FilePathValue path = fontPath("textPath_" + role.name().toLowerCase(Locale.ROOT));
+            path.subscribe(ignored -> typographyRevision++);
+            rolePaths.put(role, path);
+        }
         loadConfig();
+    }
+
+    private ModeValue fontSelection(String name) {
+        return value(new ModeValue(name, Fonts.PACK_DEFAULT, Fonts::familyOptions, VisualConfig::familyLabel));
+    }
+
+    private FilePathValue fontPath(String name) {
+        return value(new FilePathValue(name, List.of("ttf", "otf")));
+    }
+
+    private static String familyLabel(String id) {
+        if (Fonts.FROM_FILE.equals(id)) return I18n.get("typography.source.file");
+        if (Fonts.PACK_DEFAULT.equals(id)) return I18n.get("typography.pack.default");
+        String label = Fonts.familyLabel(id);
+        return label != null ? label : I18n.get("typography.family.unavailable", id);
+    }
+
+    public boolean boldText() { return boldText.get(); }
+    public String primaryTextFamily() { return primaryTextFamily.get(); }
+    public String textFamily(TextRole role) { return roleFamilies.get(role).get(); }
+
+    public String primaryTextPath() { return primaryTextPath.get(); }
+    public String textPath(TextRole role) { return rolePaths.get(role).get(); }
+
+    public Set<String> activeFontPaths() {
+        Set<String> paths = new LinkedHashSet<>();
+        if (Fonts.FROM_FILE.equals(primaryTextFamily.get()) && !primaryTextPath.get().isBlank()) {
+            paths.add(primaryTextPath.get());
+        }
+        for (TextRole role : TextRole.values()) {
+            String path = textPath(role);
+            if (Fonts.FROM_FILE.equals(textFamily(role)) && !path.isBlank()) paths.add(path);
+        }
+        return Set.copyOf(paths);
+    }
+
+    public void observeFontPaths(OwnerScope owner, Runnable changed) {
+        owner.own(primaryTextFamily.subscribe(ignored -> changed.run()));
+        owner.own(primaryTextPath.subscribe(ignored -> changed.run()));
+        for (TextRole role : TextRole.values()) {
+            owner.own(roleFamilies.get(role).subscribe(ignored -> changed.run()));
+            owner.own(rolePaths.get(role).subscribe(ignored -> changed.run()));
+        }
+    }
+
+    public long typographyRevision() {
+        return typographyRevision;
     }
 
     public static VisualConfig get() {
@@ -225,6 +298,15 @@ public final class VisualConfig extends SubsystemConfig {
                 SettingDef.bool(modernSodiumGui),
                 SettingDef.bool(modernIrisGui)
         ));
+        definitions.add(SettingDef.bool(boldText));
+        definitions.add(SettingDef.mode(primaryTextFamily).disableI18n(false, true));
+        definitions.add(SettingDef.text(primaryTextPath)
+                .visibleWhen(() -> Fonts.FROM_FILE.equals(primaryTextFamily.get())));
+        for (TextRole role : TextRole.values()) {
+            definitions.add(SettingDef.mode(roleFamilies.get(role)).disableI18n(false, true));
+            definitions.add(SettingDef.text(rolePaths.get(role))
+                    .visibleWhen(() -> Fonts.FROM_FILE.equals(textFamily(role))));
+        }
         return definitions;
     }
 

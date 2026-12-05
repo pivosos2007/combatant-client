@@ -8,6 +8,7 @@
 package combatant.client.util.resources.asset;
 
 import combatant.client.render.engine.text.FontInfo;
+import combatant.client.render.engine.text.FontFace;
 import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.resources.Identifier;
@@ -288,7 +289,9 @@ public enum AssetAutoLoader {
                         join(catalog.root(), asset.value())
                 );
                 FONT_ASSETS.add(new FontDefinition(
-                        new FontInfo(asset.family(), asset.type()),
+                        (Enum<?>) constant,
+                        new FontInfo(asset.family(), asset.weight(), asset.style(), asset.width()),
+                        asset.purpose(),
                         resource,
                         asset.atlasOnly(),
                         asset.primary(),
@@ -394,7 +397,8 @@ public enum AssetAutoLoader {
         FONT_ASSETS.sort(Comparator
                 .comparingInt(FontDefinition::order)
                 .thenComparing(def -> def.info().family())
-                .thenComparing(def -> def.info().type().ordinal()));
+                .thenComparingInt(def -> def.info().weight())
+                .thenComparing(def -> def.info().style()));
     }
 
     private static void collectIdentifiers(Object value, Set<Identifier> out) {
@@ -452,7 +456,8 @@ public enum AssetAutoLoader {
                         boolean acceptsManager) {
     }
 
-    public record FontDefinition(FontInfo info, Identifier resource, boolean atlasOnly, boolean primary, boolean prewarm, int order) {
+    public record FontDefinition(Enum<?> declaration, FontInfo info, FontFace.Purpose purpose, Identifier resource,
+                                 boolean atlasOnly, boolean primary, boolean prewarm, int order) {
     }
 
     public record ScriptDefinition(Identifier resource, Identifier addonResource, boolean tree, int order) {

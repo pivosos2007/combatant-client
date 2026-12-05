@@ -16,7 +16,9 @@ import combatant.client.events.impl.PlayerCollisionRestitutionEvent;
 import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
-import combatant.client.features.gui.hud.draggable.impl.HudNotifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -183,7 +185,7 @@ public final class LongJump extends Module {
     }
 
     private void launchFailed(String reason) {
-        HudNotifier.pushMessage(I18n.get("notification.longjump.failed." + reason), HudNotifier.NotifyType.WARN);
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(LongJump.class, NotificationMessage.Severity.WARNING, I18n.get("notification.longjump.failed." + reason)));
     }
 
     private boolean hasNearbyBoat(LocalPlayer player) {

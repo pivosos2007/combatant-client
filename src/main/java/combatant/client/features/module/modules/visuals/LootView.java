@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -18,7 +19,6 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.module.modules.visuals.lootview.LootShapeCache;
 import combatant.client.features.module.modules.visuals.lootview.LootSilhouette;
 import combatant.client.features.module.modules.visuals.lootview.LootViewCapture;
@@ -26,7 +26,6 @@ import combatant.client.features.module.modules.visuals.lootview.LootViewPipelin
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.math.RenderMath;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
-import combatant.client.render.engine.profiler.TracyProfiler;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.util.item.RarityColorUtil;
@@ -49,7 +48,7 @@ import java.util.UUID;
 
 @ModuleInfo(id = "lootview", displayName = "LootView", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.lootview.description")
-public final class LootView extends Module {
+public final class LootView extends Module implements WorldRenderContributions.Contributor {
     private static final int MAX_TRACKED = 512;
     private static final int MAX_RENDERED = 128;
     private static final int SIDES = 8;
@@ -85,11 +84,6 @@ public final class LootView extends Module {
     private final ArrayList<Entry> visible = new ArrayList<>(MAX_TRACKED);
     private ClientLevel world;
 
-    @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
     public boolean shouldCapture(double x, double y, double z) {
         if (mc.level == null || mc.player == null || mc.gameRenderer == null) return false;
         Vec3 camera = mc.gameRenderer.mainCamera().position();
@@ -108,10 +102,8 @@ public final class LootView extends Module {
         Entry entry = entries.get(source.id());
         if (entry != null && entry.uuid.equals(source.uuid()) && entry.item == source.item()
                 && entry.sprites.equals(sprites)) return;
-        try (TracyProfiler.Scope ignored = TracyProfiler.beginZone("lootview:shape_capture")) {
-            entries.put(source.id(), new Entry(source.id(), source.uuid(), source.item(),
-                    Set.copyOf(sprites), shapeCache.get(sprites)));
-        }
+        entries.put(source.id(), new Entry(source.id(), source.uuid(), source.item(),
+                Set.copyOf(sprites), shapeCache.get(sprites)));
     }
 
     @Override
@@ -153,7 +145,7 @@ public final class LootView extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
         syncWorld();
         if (entries.isEmpty()) return;

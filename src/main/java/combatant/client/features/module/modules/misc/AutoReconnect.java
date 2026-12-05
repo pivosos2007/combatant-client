@@ -12,7 +12,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -73,7 +75,7 @@ public final class AutoReconnect extends Module {
         if (addressText == null || !ServerAddress.isValidAddress(addressText)) {
             countdownTicks = -1;
             attempts = maxAttempts.get();
-            Notifier.warning(I18n.get("notification.autoreconnect.invalid_address"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoReconnect.class, NotificationMessage.Severity.WARNING, I18n.get("notification.autoreconnect.invalid_address")));
             return;
         }
 

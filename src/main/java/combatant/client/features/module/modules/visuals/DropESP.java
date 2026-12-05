@@ -7,16 +7,19 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.TextRole;
+import combatant.client.render.engine.hud.HudRenderContributions;
+import combatant.client.render.engine.hud.HudPlacement;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
-import combatant.client.features.gui.hud.HudRenderSpace;
-import combatant.client.features.module.HudPhase;
+import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.mixininterface.IEntity;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.color.RenderColor;
@@ -30,11 +33,11 @@ import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiItemComponent;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.VanillaTextRenderer;
 import combatant.client.render.engine.text.WorldTextRenderer;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.engine.world.WorldBillboardRenderer;
 import combatant.client.render.engine.world.WorldUiPresentationService;
 import combatant.client.render.helpers.ScreenProjection;
@@ -59,7 +62,8 @@ import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(id = "dropesp", displayName = "DropESP", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.dropesp.description")
-public class DropESP extends Module {
+@HudPlacement(value = HudAnchor.FIRST, space = HudRenderSpace.UNSCALED_LOGICAL)
+public class DropESP extends Module implements WorldRenderContributions.Billboard, HudRenderContributions.Contributor {
 
     private static final String SETTING_LIMIT_COMMON_DISTANCE = "limit_common_distance";
     private static final String SETTING_COMMON_MAX_DISTANCE = "common_max_distance";
@@ -150,22 +154,7 @@ public class DropESP extends Module {
     }
 
     @Override
-    public HudRenderSpace getHudRenderSpace() {
-        return HudRenderSpace.UNSCALED_LOGICAL;
-    }
-
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.FIRST;
-    }
-
-    @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN_BILLBOARD;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderer == null || mc.level == null || mc.player == null) return;
         if (presentationMode.get() == WorldUiPresentationService.Mode.SCREEN) return;
 
@@ -242,7 +231,7 @@ public class DropESP extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
         if (presentationMode.get() == WorldUiPresentationService.Mode.WORLD) return;
 
@@ -532,7 +521,7 @@ public class DropESP extends Module {
     }
 
     private static TextRenderer dropLabelRenderer(TextRenderer fallback) {
-        return BuiltinFontCatalog.INTER_MEDIUM.renderer(fallback);
+        return Fonts.renderer(TextRole.IDENTITY, fallback);
     }
 
     private static Component formatReferenceItemLabel(ItemStack stack) {

@@ -24,11 +24,11 @@ public final class SceneFrustum {
     private final Vec3 cameraPosition;
 
     public SceneFrustum(Matrix4fc view, Matrix4fc projection, Vec3 cameraPosition, boolean zeroToOneDepth) {
-        if (view == null) throw new IllegalArgumentException("view matrix is required");
-        if (projection == null) throw new IllegalArgumentException("projection matrix is required");
-        this.cameraPosition = cameraPosition == null ? Vec3.ZERO : cameraPosition;
+        this(combine(view, projection), cameraPosition, zeroToOneDepth);
+    }
 
-        Matrix4f clip = new Matrix4f(projection).mul(view);
+    SceneFrustum(Matrix4fc clip, Vec3 cameraPosition, boolean zeroToOneDepth) {
+        this.cameraPosition = cameraPosition == null ? Vec3.ZERO : cameraPosition;
 
         // JOML transforms column vectors. Matrix rows are therefore:
         // row0=(m00,m10,m20,m30), row1=(m01,m11,m21,m31), ...
@@ -58,6 +58,12 @@ public final class SceneFrustum {
         setPlane(5,
                 clip.m03() - clip.m02(), clip.m13() - clip.m12(),
                 clip.m23() - clip.m22(), clip.m33() - clip.m32());
+    }
+
+    private static Matrix4f combine(Matrix4fc view, Matrix4fc projection) {
+        if (view == null) throw new IllegalArgumentException("view matrix is required");
+        if (projection == null) throw new IllegalArgumentException("projection matrix is required");
+        return new Matrix4f(projection).mul(view);
     }
 
     public boolean isVisible(AABB box) {

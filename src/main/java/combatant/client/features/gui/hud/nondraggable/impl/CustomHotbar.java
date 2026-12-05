@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
@@ -36,7 +35,6 @@ import combatant.client.render.engine.ui.material.UiGlassVisual;
 import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.player.inventory.InventorySlotLocks;
-import java.util.List;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -68,25 +66,32 @@ public final class CustomHotbar extends AbstractHudElement {
     private static long motionNanos;
     private static float visualSlot;
     public static final CustomHotbar INSTANCE = new CustomHotbar();
-    private final BooleanValue itemAnimation = new BooleanValue("item_animation", true);
-    private final NumberValue<Integer> itemTilt = new NumberValue<>("item_tilt", 100, 0, 150);
-    private final BooleanValue useResponse = new BooleanValue("use_response", true);
-    private final BooleanValue roundedCooldown = new BooleanValue("rounded_cooldown", true);
     private final EnumValue<OffHandMode> offHandMode =
-            new EnumValue<>("offhand_mode", OffHandMode.MERGED, OffHandMode.values());
-    private final RGBColorValue selectColor =
-            new RGBColorValue("select_color", "#2F6277");
-    private final RGBColorValue dividerColor =
-            new RGBColorValue("divider_color", "#C13434");
+            enumSetting("offhand_mode", OffHandMode.MERGED, OffHandMode.values());
+    private final BooleanValue itemAnimation =
+            bool("item_animation", true);
+    private final NumberValue<Integer> itemTilt =
+            visibleWhen(num("item_tilt", 100, 0, 150), () -> this.itemAnimation.get());
+    private final BooleanValue useResponse =
+            visibleWhen(bool("use_response", true), () -> this.itemAnimation.get());
+    private final BooleanValue roundedCooldown =
+            bool("rounded_cooldown", true);
+    private final HudGlassSettings glassSettings = declareGlassSettings(new HudGlassSettings("hotbar", HOTBAR_GLASS));
+    private final ModeValue surfaceMaterial =
+            common(mode("surface_material", "Default", HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    private final BooleanValue environmentalEffects =
+            common(bool("environmental_effects", true), "setting.common.environmental_effects");
     private final BooleanValue customSelectColor =
-            new BooleanValue("custom_select_color", false);
+            bool("custom_select_color", false);
+    private final RGBColorValue selectColor =
+            visibleWhen(colorNoAlpha("select_color", "#2F6277"), () -> this.customSelectColor.get());
     private final BooleanValue customDividerColor =
-            new BooleanValue("custom_divider_color", false);
+            bool("custom_divider_color", false);
+    private final RGBColorValue dividerColor =
+            visibleWhen(colorNoAlpha("divider_color", "#C13434"), () -> this.customDividerColor.get());
     private final NumberValue<Integer> accentAlpha =
-            new NumberValue<>("accent_alpha", 255, 0, 255);
-    private final ModeValue surfaceMaterial = new ModeValue("surface_material", "Default", HudMaterialChoice.OPTIONS);
-    private final HudGlassSettings glassSettings = new HudGlassSettings("hotbar", HOTBAR_GLASS);
-    private final BooleanValue environmentalEffects = new BooleanValue("environmental_effects", true);
+            num("accent_alpha", 255, 0, 255);
+
     private CustomHotbar() {
         super("vanilla_hotbar", "Hotbar", "hud.static.vanilla_hotbar.description", true);
     }
@@ -342,22 +347,6 @@ public final class CustomHotbar extends AbstractHudElement {
         return ColorMath.premultiplyAlpha(argb & 0x00FFFFFF, (argb >>> 24) & 0xFF);
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(offHandMode));
-        defs.add(SettingDef.bool(itemAnimation));
-        defs.add(SettingDef.number(itemTilt).visibleWhen(itemAnimation::get));
-        defs.add(SettingDef.bool(useResponse).visibleWhen(itemAnimation::get));
-        defs.add(SettingDef.bool(roundedCooldown));
-        glassSettings.addSettings(defs);
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        defs.add(SettingDef.bool(environmentalEffects).common("setting.common.environmental_effects"));
-        defs.add(SettingDef.bool(customSelectColor));
-        defs.add(SettingDef.colorNoAlpha(selectColor).visibleWhen(customSelectColor::get));
-        defs.add(SettingDef.bool(customDividerColor));
-        defs.add(SettingDef.colorNoAlpha(dividerColor).visibleWhen(customDividerColor::get));
-        defs.add(SettingDef.number(accentAlpha));
-    }
 
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {

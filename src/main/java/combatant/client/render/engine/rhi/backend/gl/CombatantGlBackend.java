@@ -15,7 +15,6 @@ import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
-import combatant.client.render.engine.profiler.RenderCostProfiler;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.*;
 import combatant.client.render.engine.rhi.backend.gl.clip.GlStencilShapeClipBackend;
@@ -275,7 +274,7 @@ public final class CombatantGlBackend implements CombatantRhi {
 
     private void drawInPass(RenderPass pass, RhiDrawCommand command, boolean bindPipeline, PassBindingCache bindings) {
         // GpuMeshHandle.drawIndexed() validates the range itself; validating here as well doubled the work.
-        try (RenderCostProfiler.Scope ignoredCost = RenderCostProfiler.rhiDraw(command.label)) {
+        {
             boolean pushMv = command.transform != null;
             float previousLineWidth = RenderState.lineWidth;
             try {
@@ -297,9 +296,7 @@ public final class CombatantGlBackend implements CombatantRhi {
     private void drawMultiInPass(RenderPass pass, List<RhiDrawCommand> commands, int start, int end,
                                  boolean bindPipeline, PassBindingCache bindings) {
         RhiDrawCommand first = commands.get(start);
-        String label = RenderCostProfiler.isEnabled() ? first.label + " [multi x" + (end - start) + "]" : first.label;
-        try (RenderCostProfiler.Scope ignoredCost = RenderCostProfiler.rhiDraw(label);
-             MemoryStack stack = MemoryStack.stackPush()) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
             for (int i = start; i < end; i++) {
                 commands.get(i).mesh.validateForDraw(commands.get(i).label);
             }
@@ -507,7 +504,7 @@ public final class CombatantGlBackend implements CombatantRhi {
 
     @Override
     public void drawFullscreen(FullscreenDrawCommand command) {
-        try (RenderCostProfiler.Scope ignoredCost = RenderCostProfiler.rhiDraw(command.label)) {
+        {
             fullscreen.ensureInitialized();
 
             // Fullscreen vertices are in clip space. Bind identity projection and model-view transforms,

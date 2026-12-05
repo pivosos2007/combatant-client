@@ -379,7 +379,7 @@ export class HudPanelLayout {
         text: counterLabelText,
         color: color(this.pal, "text", "#FFFFFFFF"),
         style: ui.absolute(countLabelX, countY, countLabelW, rowTextH + 4, {
-          fontFamily: "OnestMedium", fontSize: this.fontSize(0.92),
+          fontFamily: "Onest", fontWeight: 500, fontSize: this.fontSize(0.92),
         }),
       }),
       ui.text({
@@ -387,7 +387,7 @@ export class HudPanelLayout {
         text: count,
         color: color(this.pal, "counter", "#FFFFFFFF"),
         style: ui.absolute(countValueX, countY, countValueW, rowTextH + 4, {
-          fontFamily: "OnestMedium", fontSize: this.fontSize(0.92),
+          fontFamily: "Onest", fontWeight: 500, fontSize: this.fontSize(0.92),
         }),
       }),
       ...(c(this.v.headerIconAsset, "") ? [ui.svg({
@@ -415,7 +415,7 @@ export class HudPanelLayout {
         text: c(this.p.title, ""),
         color: color(this.pal, "titleText", "#FFFFFFFF"),
         style: ui.absolute(titleX, titleY, titleW, titleH + 4, {
-          fontFamily: "Inter", fontWeight: "bold", fontSize: this.fontSize(),
+          fontRole: "heading", fontSize: this.fontSize(),
         }),
       }),
     ];

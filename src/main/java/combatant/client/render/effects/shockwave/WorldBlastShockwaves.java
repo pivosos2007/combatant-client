@@ -13,8 +13,8 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
@@ -30,10 +30,10 @@ import java.util.List;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 
 @PostProcessRegister
 public final class WorldBlastShockwaves implements PostProcessPass {
+    private final Matrix4f inverseViewProjection = new Matrix4f();
     private static final int MAX_SHOCKWAVES = 12;
     private static final String OWNER = "WorldBlastShockwaves";
     private static final String TEMP_A = "combatant-blast-shockwave-a";
@@ -105,10 +105,9 @@ public final class WorldBlastShockwaves implements PostProcessPass {
         }
         if (valid.isEmpty()) return false;
 
-        Vec3 camera = RenderState.cameraPos;
-        if (camera == null) return false;
-        Matrix4f view = new Matrix4f().rotation(new Quaternionf(RenderState.cameraRotation).conjugate());
-        Matrix4f inverseViewProjection = new Matrix4f(RenderState.worldProjection).mul(view).invert();
+        var matrices = execution.context().worldMatrices();
+        Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
+        if (camera == null || !matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverseViewProjection)) return false;
         boolean zeroToOneDepth = execution.rhi().capabilities().zeroToOneDepth();
 
         TextureTarget tempA = null;

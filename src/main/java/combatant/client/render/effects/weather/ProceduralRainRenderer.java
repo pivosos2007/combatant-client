@@ -53,6 +53,7 @@ import java.util.List;
  * rainColumns. Its CPU-side height/exposure data can later feed splashes or wetness.
  */
 public final class ProceduralRainRenderer implements PostProcessPass, PostProcessBackendResourceOwner {
+    private final Matrix4f cameraViewProjection = new Matrix4f();
     private static final int INSTANCE_COUNT = 40960 + 64000 + 51200;
     private static final int COMPUTE_GROUP_SIZE = 256;
     private static final Identifier RESET = Identifier.fromNamespaceAndPath("combatant", "world/environment/rain_reset");
@@ -194,14 +195,15 @@ public final class ProceduralRainRenderer implements PostProcessPass, PostProces
             return false;
         }
         Minecraft mc = Minecraft.getInstance();
-        Vec3 camera = CombatantWorldMatrices.cameraPosition();
-        Matrix4f view = CombatantWorldMatrices.positionMatrix();
-        Matrix4f projection = CombatantWorldMatrices.renderProjectionMatrix();
+        var matrices = ctx.worldMatrices();
+        Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
+        boolean projectionReady = matrices != null && matrices.copyViewProjection(
+                CombatantWorldMatrices.Projection.RENDER, cameraViewProjection);
         ReimaginedVisual settings = Modules.get(ReimaginedVisual.class);
-        if (camera == null || view == null || projection == null || settings == null) {
+        if (camera == null || !projectionReady || settings == null) {
             DebugLog.renderThreadOnce("reimaginedvisual.gpu_rain.missing_camera",
-                    "[ProceduralRain] no draw: camera={} view={} projection={} settings={}",
-                    camera != null, view != null, projection != null, settings != null);
+                    "[ProceduralRain] no draw: camera={} viewProjection={} settings={}",
+                    camera != null, projectionReady, settings != null);
             return false;
         }
 
@@ -232,7 +234,6 @@ public final class ProceduralRainRenderer implements PostProcessPass, PostProces
                     * (0.6 + thunder * 1.3));
             float windZ = (float) ((Math.cos(now * 0.0795 + 1.7) + Math.sin(now * 0.0465) * 0.35)
                     * (0.6 + thunder * 1.3));
-            Matrix4f cameraViewProjection = projection.mul(view, new Matrix4f());
             ProceduralRainUniforms.update(cameraViewProjection, camera, (float) now,
                     smoothedRain, settings.getProceduralRainDensity(), settings.getProceduralRainDistance(),
                     windX, windZ, thunder, ctx.width(), ctx.height(), rhi.capabilities().zeroToOneDepth(),

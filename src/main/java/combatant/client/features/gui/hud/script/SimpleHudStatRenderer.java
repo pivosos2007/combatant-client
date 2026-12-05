@@ -11,6 +11,7 @@ import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.text.TextSizing;
 
 import static combatant.client.features.theme.Theme.theme;
@@ -25,7 +26,7 @@ public final class SimpleHudStatRenderer {
     public static Size render(TextRenderer fallback, float x, float y, float scale, boolean themeColors,
                               String label, String value, String extra,
                               int labelColor, int valueColor, int extraColor) {
-        TextRenderer font = BuiltinFontCatalog.MONTSERRAT_SEMI_BOLD.renderer(fallback);
+        TextRenderer font = BuiltinFontCatalog.MONTSERRAT_SEMI_BOLD.renderer(TextRole.LABEL, fallback);
         float size = 28.0f * scale;
         float outline = 1.7f * scale;
         float padding = outline + 2.0f;

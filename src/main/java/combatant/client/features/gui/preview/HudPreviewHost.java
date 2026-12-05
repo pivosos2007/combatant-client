@@ -10,7 +10,7 @@ import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.gui.preview.api.HudPreviewCanvas;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.gui.preview.api.PreviewFrame;
-import combatant.client.features.module.HudPhase;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
@@ -40,8 +40,8 @@ public final class HudPreviewHost {
         try (PreviewFrame.Scope ignored = PreviewFrame.enter(scene)) {
             // Reuse the existing draggable render dispatcher, including layout, anchoring,
             // material state and per-widget error isolation. Never hand-draw fake widgets.
-            for (HudPhase phase : HudPhase.values()) {
-                if (phase != HudPhase.NONE) {
+            for (HudAnchor phase : HudAnchor.values()) {
+                if (phase != HudAnchor.NONE) {
                     DraggableHudElementRegistry.renderAllEngine(phase, renderer, text, graphics, tickDelta);
                 }
             }

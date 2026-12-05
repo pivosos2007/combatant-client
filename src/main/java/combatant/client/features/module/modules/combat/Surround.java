@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -18,8 +19,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
-import combatant.client.features.module.WorldPhase;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.modules.combat.surround.BlockPriority;
 import combatant.client.features.module.modules.combat.surround.CrystalClearer;
 import combatant.client.features.module.modules.combat.surround.ShellBlocks;
@@ -53,7 +55,7 @@ import java.util.Set;
         category = ModuleCategory.COMBAT,
         subcategory = ModuleSubcategory.PROTECT,
         description = "module.surround.description")
-public final class Surround extends Module {
+public final class Surround extends Module implements WorldRenderContributions.Contributor {
 
     /** Gap between two "out of blocks" warnings, so a fight does not flood the HUD. */
     private static final long NO_BLOCKS_WARN_INTERVAL_MS = 3000L;
@@ -249,7 +251,7 @@ public final class Surround extends Module {
         long now = Util.getMillis();
         if (now - lastNoBlocksWarningMs < NO_BLOCKS_WARN_INTERVAL_MS) return;
         lastNoBlocksWarningMs = now;
-        Notifier.warning(I18n.get("notification.surround.no_blocks"));
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(Surround.class, NotificationMessage.Severity.WARNING, I18n.get("notification.surround.no_blocks")));
     }
 
     private void updateTargets() {
@@ -289,12 +291,7 @@ public final class Surround extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || !render.get() || mc.level == null) return;
         placementPreview.render(renderer, mc.level, currentTargets, previewBlockState(),
                 fillColor.getArgb(), lineColor.getArgb(), lineWidth.get());

@@ -7,10 +7,12 @@
 
 package combatant.client.util.schematic.walk;
 
+import combatant.client.util.world.observation.ClientWorldView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.BaseFireBlock;
@@ -18,8 +20,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -36,7 +36,7 @@ import java.util.Map;
  */
 public final class LevelWalkTerrain implements TerrainCache.SectionSource {
 
-    /** Classes of block states whose collision shape never depends on the position: most of them. */
+    /** Reused scratch only within a single bulk classification; tags may change between calls. */
     private final Map<BlockState, Byte> stateClasses = new IdentityHashMap<>();
     private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
     private final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
@@ -44,44 +44,42 @@ public final class LevelWalkTerrain implements TerrainCache.SectionSource {
     @Override
     public byte cell(int x, int y, int z) {
         ClientLevel level = Minecraft.getInstance().level;
-        if (level == null || y < level.getMinY() || y >= level.getMaxY()) return WalkTerrain.UNKNOWN;
+        if (level == null) return WalkTerrain.UNKNOWN;
         probe.set(x, y, z);
-        if (!level.isLoaded(probe)) return WalkTerrain.UNKNOWN;
-        return classifyCached(level, probe, level.getBlockState(probe));
+        return classify(level, probe);
     }
 
     @Override
     public void fillSection(int sectionX, int sectionY, int sectionZ, byte[] out) {
+        if (out.length != 4096) throw new IllegalArgumentException("Expected one walk section");
         ClientLevel level = Minecraft.getInstance().level;
-        if (level == null) {
+        int baseY = sectionY << 4;
+        if (level == null || baseY >= level.getMaxY() || baseY + 15 < level.getMinY()) {
             Arrays.fill(out, WalkTerrain.UNKNOWN);
             return;
         }
-        int index = level.getSectionIndexFromSectionY(sectionY);
-        if (index < 0 || index >= level.getSectionsCount() || !level.hasChunk(sectionX, sectionZ)) {
-            Arrays.fill(out, WalkTerrain.UNKNOWN);
-            return;
-        }
-        LevelChunk chunk = level.getChunk(sectionX, sectionZ);
-        LevelChunkSection section = chunk.getSection(index);
-        if (section.hasOnlyAir()) {
+        var view = ClientWorldView.of(level);
+        var blocks = view.blocks();
+        if (baseY >= level.getMinY() && baseY + 15 < level.getMaxY()
+                && blocks.isAirSection(sectionX, sectionY, sectionZ)) {
             Arrays.fill(out, WalkTerrain.OPEN);
             return;
         }
-        int baseX = sectionX << 4, baseY = sectionY << 4, baseZ = sectionZ << 4;
-        for (int y = 0; y < 16; y++) {
-            for (int z = 0; z < 16; z++) {
-                for (int x = 0; x < 16; x++) {
-                    BlockState state = section.getBlockState(x, y, z);
-                    at.set(baseX + x, baseY + y, baseZ + z);
-                    out[y << 8 | z << 4 | x] = classifyCached(level, at, state);
-                }
-            }
+        Arrays.fill(out, WalkTerrain.UNKNOWN);
+        stateClasses.clear();
+        try {
+            blocks.visitSection(SectionPos.asLong(sectionX, sectionY, sectionZ), state -> true, (x, y, z, state) -> {
+                at.set(x, y, z);
+                out[(y & 15) << 8 | (z & 15) << 4 | (x & 15)] = classifyCached(view, level, at, state);
+                return true;
+            });
+        } finally {
+            stateClasses.clear();
         }
     }
 
-    private byte classifyCached(ClientLevel level, BlockPos pos, BlockState state) {
-        if (state.getBlock().hasDynamicShape()) return classify(level, pos, state);
+    private byte classifyCached(ClientWorldView view, ClientLevel level, BlockPos pos, BlockState state) {
+        if (state.getBlock().hasDynamicShape()) return classifyDynamic(view, level, pos, state);
         Byte known = stateClasses.get(state);
         if (known != null) return known;
         byte value = classify(level, pos, state);
@@ -89,10 +87,24 @@ public final class LevelWalkTerrain implements TerrainCache.SectionSource {
         return value;
     }
 
-    /** The walk cell class of the block at {@code pos}; unloaded and out-of-world positions are UNKNOWN. */
+    /** The walk cell class of the block at pos; unloaded and out-of-world positions are UNKNOWN. */
     public static byte classify(ClientLevel level, BlockPos pos) {
-        if (pos.getY() < level.getMinY() || pos.getY() >= level.getMaxY() || !level.isLoaded(pos)) return WalkTerrain.UNKNOWN;
-        return classify(level, pos, level.getBlockState(pos));
+        if (pos.getY() < level.getMinY() || pos.getY() >= level.getMaxY()) return WalkTerrain.UNKNOWN;
+        var view = ClientWorldView.of(level);
+        if (!view.isBlockKnown(pos)) return WalkTerrain.UNKNOWN;
+        var state = level.getBlockState(pos);
+        return state.getBlock().hasDynamicShape() ? classifyDynamic(view, level, pos, state) : classify(level, pos, state);
+    }
+
+    private static byte classifyDynamic(ClientWorldView view, ClientLevel level, BlockPos pos, BlockState state) {
+        // Dynamic shapes may depend on immediate neighbors. Do not classify using a placeholder
+        // for an unloaded neighboring chunk. This remains a coarse navigation classification.
+        for (int x = (pos.getX() - 1) >> 4; x <= (pos.getX() + 1) >> 4; x++) {
+            for (int z = (pos.getZ() - 1) >> 4; z <= (pos.getZ() + 1) >> 4; z++) {
+                if (!view.isChunkLoaded(x, z)) return WalkTerrain.UNKNOWN;
+            }
+        }
+        return classify(level, pos, state);
     }
 
     private static byte classify(ClientLevel level, BlockPos pos, BlockState state) {

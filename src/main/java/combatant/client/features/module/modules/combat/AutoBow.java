@@ -7,6 +7,9 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.hud.HudRenderContributions;
+import combatant.client.render.engine.hud.HudPlacement;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.BooleanMapValue;
@@ -18,7 +21,6 @@ import combatant.client.events.impl.ClientInputCycleHandledEvent;
 import combatant.client.events.impl.EventSync;
 import combatant.client.events.impl.KeybindIsPressedEvent;
 import combatant.client.events.impl.RotationUpdateEvent;
-import combatant.client.features.module.HudPhase;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -67,7 +69,8 @@ import net.minecraft.world.phys.Vec3;
         displayName = "AutoBow",
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.ATTACK,
         description = "module.autobow.description")
-public class AutoBow extends Module {
+@HudPlacement(HudAnchor.LAST)
+public class AutoBow extends Module implements HudRenderContributions.Contributor {
     @EventHandler
     private void onInputCycle(ClientInputCycleHandledEvent event) {
         onInputCycleHandled();
@@ -149,11 +152,6 @@ public class AutoBow extends Module {
     private LivingEntity preferredTarget;
     private PendingUse pendingUse;
     private boolean rotationRequested;
-
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.LAST;
-    }
 
     @Override
     public void onEnable() {
@@ -298,7 +296,7 @@ public class AutoBow extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || ctx == null) return;
         if (mc.player == null || mc.level == null) return;
         if (!mc.options.getCameraType().isFirstPerson()) return;

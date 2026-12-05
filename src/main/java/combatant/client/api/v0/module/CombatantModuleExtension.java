@@ -8,12 +8,8 @@
 package combatant.client.api.v0.module;
 
 import combatant.client.features.module.Module;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
-import combatant.client.render.engine.text.TextRenderer;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 
-/** Defines hooks around module registration, lifecycle, ticking and rendering. */
+/** Defines hooks around module registration, lifecycle, ticking and frame updates. */
 public interface CombatantModuleExtension {
     default void onRegister(ModuleExtensionContext context) {
     }
@@ -46,31 +42,4 @@ public interface CombatantModuleExtension {
     default void afterFrame(Module module, float frameDeltaTicks) {
     }
 
-    default boolean beforeHudRender(Module module,
-                                    UiDrawContext renderer,
-                                    TextRenderer textRenderer,
-                                    GuiGraphicsExtractor ctx,
-                                    float tickDelta) {
-        return true;
-    }
-
-    default void afterHudRender(Module module,
-                                UiDrawContext renderer,
-                                TextRenderer textRenderer,
-                                GuiGraphicsExtractor ctx,
-                                float tickDelta) {
-    }
-
-    default boolean beforeWorldRender(Module module,
-                                      Renderer3D renderer,
-                                      Renderer3D depthRenderer,
-                                      float tickDelta) {
-        return true;
-    }
-
-    default void afterWorldRender(Module module,
-                                  Renderer3D renderer,
-                                  Renderer3D depthRenderer,
-                                  float tickDelta) {
-    }
 }

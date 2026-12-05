@@ -32,6 +32,8 @@ import org.joml.Matrix4fc;
 @PostProcessRegister
 public final class TemporalAntiAliasingPass implements PostProcessPass, PostProcessBackendResourceOwner {
     private final TemporalAntiAliasingBackend backend = new TemporalAntiAliasingBackend();
+    private final Matrix4f capturedView = new Matrix4f();
+    private final Matrix4f capturedProjection = new Matrix4f();
     private Matrix4f previousView;
     private Matrix4f previousProjection;
     private Vec3 previousCameraPosition;
@@ -83,11 +85,16 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
 
         CombatantRhi rhi = execution.rhi();
         boolean zeroToOne = rhi.capabilities().zeroToOneDepth();
+        var matrices = execution.context().worldMatrices();
+        if (matrices == null || matrices.cameraPosition() == null) {
+            invalidateHistory();
+            return false;
+        }
         return renderResources(rhi, execution.destinationStorage(), execution.source(),
                 execution.context().mainDepth(),
-                CombatantWorldMatrices.positionMatrix(),
-                CombatantWorldMatrices.unjitteredRenderProjectionMatrix(),
-                CombatantWorldMatrices.cameraPosition(),
+                matrices.copyPosition(capturedView),
+                matrices.copyProjection(CombatantWorldMatrices.Projection.UNJITTERED_RENDER, capturedProjection),
+                matrices.cameraPosition(),
                 zeroToOne ? 1.0f : 2.0f, zeroToOne ? 0.0f : -1.0f,
                 0.0f, true);
     }

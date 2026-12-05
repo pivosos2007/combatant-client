@@ -18,6 +18,9 @@ public interface LivingEntityAccessor {
     void setTicksSinceLastAttack(int ticks);
 
     @Accessor("noJumpDelay")
+    int combatant$getJumpingCooldown();
+
+    @Accessor("noJumpDelay")
     void combatant$setJumpingCooldown(int cooldown);
 }
 

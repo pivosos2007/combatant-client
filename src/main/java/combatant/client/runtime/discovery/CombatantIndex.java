@@ -26,7 +26,7 @@ import java.util.Set;
 public enum CombatantIndex {
     ;
 
-    private static final String[] INDEX_NAMES = {"main", "dev", "vulkanDebug"};
+    private static final String[] INDEX_NAMES = {"main", "dev"};
     private static volatile Map<Kind, List<String>> entries;
 
     public static List<String> entries(Kind kind) {

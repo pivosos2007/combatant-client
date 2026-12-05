@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.visuals.finder;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -27,8 +28,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
-import combatant.client.features.module.WorldPhase;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.finder.FinderRender;
 import combatant.client.util.finder.LoadedChunkScanner;
@@ -62,7 +64,7 @@ import java.util.concurrent.CompletableFuture;
         aliases = {"OreSim", "SeedOres"},
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.orepredictor.description")
-public final class OrePredictor extends Module {
+public final class OrePredictor extends Module implements WorldRenderContributions.Contributor {
 
     private enum Kind { DIAMOND, EMERALD, GOLD, DEBRIS, HIDDEN }
 
@@ -187,7 +189,7 @@ public final class OrePredictor extends Module {
         if (future.isCompletedExceptionally()) {
             Throwable cause = future.handle((ok, error) -> error).join();
             DebugLog.error("OrePredictor could not build the ore simulation", cause);
-            Notifier.error("OrePredictor: could not load world-gen data, see log");
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(OrePredictor.class, NotificationMessage.Severity.ERROR, "OrePredictor: could not load world-gen data, see log"));
             setEnabledInternal(false);
             return;
         }
@@ -224,10 +226,10 @@ public final class OrePredictor extends Module {
         Optional<Boolean> match = ServerSeedCheck.matches(mc.level, parseSeed(current));
         if (match.isEmpty()) return;
         if (match.get()) {
-            Notifier.success("OrePredictor: seed matches this server");
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(OrePredictor.class, NotificationMessage.Severity.SUCCESS, "OrePredictor: seed matches this server"));
         } else {
-            Notifier.warning("OrePredictor: seed differs from the advertised server hash (which may be spoofed). "
-                    + "Ore predictions are unverified and may be inaccurate.");
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(OrePredictor.class, NotificationMessage.Severity.WARNING, "OrePredictor: seed differs from the advertised server hash (which may be spoofed). "
+                    + "Ore predictions are unverified and may be inaccurate."));
         }
     }
 
@@ -268,11 +270,6 @@ public final class OrePredictor extends Module {
         }
     }
 
-    @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
     private boolean enabledFor(Kind kind) {
         return switch (kind) {
             case DIAMOND -> diamond.get();
@@ -294,7 +291,7 @@ public final class OrePredictor extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         LocalPlayer player = mc.player;
         if (!isEnabled() || renderer == null || player == null || mc.level == null) return;
         if (mc.level.dimension() != Level.OVERWORLD && mc.level.dimension() != Level.NETHER) return;

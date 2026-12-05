@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.util.target.hud.TargetHudStatus;
 
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -18,7 +19,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.module.modules.combat.autoanchor.*;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.color.RenderColor;
@@ -71,7 +71,7 @@ import java.util.concurrent.ConcurrentHashMap;
         aliases = {"AnchorAura", "Anchor"},
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.ATTACK,
         description = "module.autoanchor.description")
-public class AutoAnchor extends Module {
+public class AutoAnchor extends Module implements WorldRenderContributions.PostEffectOverlay {
     private static final int ROTATION_PRIORITY = 34;
     private static final long DAMAGE_RESET_MS = 1000L;
     private static final long PENDING_ANCHOR_PLACE_CONFIRM_TIMEOUT_MS = 2500L;
@@ -284,11 +284,6 @@ public class AutoAnchor extends Module {
     private int lastSelfDamageRejects;
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.AFTER_POST_PROCESS;
-    }
-
-    @Override
     public void onEnable() {
         resetState();
     }
@@ -345,7 +340,7 @@ public class AutoAnchor extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.player == null || mc.level == null) return;
         if (renderEnabled.get()) {
             renderPlacement(renderer, tickDelta);
@@ -1001,7 +996,8 @@ public class AutoAnchor extends Module {
                             ? PlayerSimulationCache.getSimulationForLocalPlayer()
                             : PlayerSimulationCache.getSimulationForOtherPlayers(player);
             if (simulation != null) {
-                return simulation.getSnapshotAt(ticks).pos();
+                var snapshot = simulation.getSnapshotAt(ticks);
+                if (snapshot != null) return snapshot.pos();
             }
         }
         return PositionExtrapolation.getBestForEntity(entity).getPositionInTicks(ticks);

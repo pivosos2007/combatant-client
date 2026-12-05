@@ -89,7 +89,7 @@ class HudListPanelLayout extends HudPanelLayout {
         key: `row:${prop(row, "key", "")}:name:${i}`,
         text,
         color: partColor,
-        class: cls(abs(x + px, y, Math.max(10, text.length * 8 * fs), rowTextH + 4), font("OnestMedium", this.fontSize()), `text-${partColor}`),
+        class: cls(abs(x + px, y, Math.max(10, text.length * 8 * fs), rowTextH + 4), font("Onest-medium", this.fontSize()), `text-${partColor}`),
       }));
     }
     return nodes;
@@ -174,7 +174,7 @@ class HudListPanelLayout extends HudPanelLayout {
       key: `row:${key}:time-text`,
       text: rightText,
       color: rightColor,
-      class: cls(abs(textX, rowCenterY - rowTextH * 0.5, textBoxW, rowTextH + 4), font("OnestMedium", this.fontSize()), `text-${rightColor}`, "text-align-center"),
+      class: cls(abs(textX, rowCenterY - rowTextH * 0.5, textBoxW, rowTextH + 4), font("Onest-medium", this.fontSize()), `text-${rightColor}`, "text-align-center"),
     })];
     return { decorations, text };
   }
@@ -221,7 +221,7 @@ class HudListPanelLayout extends HudPanelLayout {
     const percent = ui.text({key: `row:${key}:right`, text: rightText,
       color: rightColor,
       class: cls(abs(w - rightPad - percentW, centerY - rowTextH * .5, percentW,
-        rowTextH + 4), font("OnestMedium", this.fontSize()), `text-${rightColor}`, "text-align-right"),
+        rowTextH + 4), font("Onest-medium", this.fontSize()), `text-${rightColor}`, "text-align-right"),
     });
     return {decorations, text:[percent]};
   }
@@ -270,7 +270,7 @@ class HudListPanelLayout extends HudPanelLayout {
         key: `row:${key}:right`,
         text: rightText,
         color: rightColor,
-        class: cls(abs(rightX, rowCenterY - rowTextH * 0.5, rightW, rowTextH + 4), font("OnestMedium", this.fontSize()), `text-${rightColor}`, "text-align-right"),
+        class: cls(abs(rightX, rowCenterY - rowTextH * 0.5, rightW, rowTextH + 4), font("Onest-medium", this.fontSize()), `text-${rightColor}`, "text-align-right"),
       }));
     }
     return { decorations, icons, text };

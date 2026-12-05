@@ -15,6 +15,7 @@ package combatant.client.render.engine.text;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.render.engine.color.RenderColor;
+import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
 import combatant.client.render.engine.renderer.RenderWarpStack;
@@ -41,6 +42,8 @@ public class CustomTextRenderer implements TextRenderer {
     private int fontIndex;
     private GlyphMaskFont smallBitmapFont;
     private boolean smallBitmapUnavailable;
+    private GlyphFont outlineFallbackFont;
+    private boolean outlineFallbackUnavailable;
     private long fontsEpoch;
     private double requestedScale = 1.0;
     private TextBackendPreference backendPreference = TextBackendPreference.AUTO;
@@ -87,7 +90,7 @@ public class CustomTextRenderer implements TextRenderer {
     }
 
     private GlyphFont[] createFonts() {
-        boolean msdfEligible = fontFace instanceof BuiltinFontFace;
+        boolean msdfEligible = fontFace.isAtlasOnly() || FontUtils.msdfResource(fontFace, "json") != null;
         if (msdfEligible) {
             FontDebugStats.noteMsdfAttempt(fontFace.info);
             GlyphFont[] msdf = MsdfFont.tryCreate(fontFace);
@@ -139,6 +142,7 @@ public class CustomTextRenderer implements TextRenderer {
         smallBitmapFont = null;
         smallBitmapUnavailable = false;
         if (oldSmall != null) oldSmall.close();
+        closeOutlineFallback();
         int index = Math.max(0, Math.min(fontIndex, fresh.length - 1));
         this.font = fresh[index];
         this.baseFont = this.font;
@@ -176,7 +180,7 @@ public class CustomTextRenderer implements TextRenderer {
         this.requestedScale = requestedScale;
         this.fontIndex = resolveFontIndex(requestedScale, big, true);
         this.font = fonts[fontIndex];
-        if (!fontFace.isAtlasOnly() && FontRasterSelection.supportsPixelMasks() && !RenderWarpStack.active()
+        if (RenderSystem.isOnRenderThread() && !fontFace.isAtlasOnly() && FontRasterSelection.supportsPixelMasks() && !RenderWarpStack.active()
                 && backendPreference != TextBackendPreference.MSDF
                 && (backendPreference == TextBackendPreference.BITMAP_ATLAS
                     || FontRasterSelection.preferSmallBitmap(requestedScale,
@@ -193,34 +197,91 @@ public class CustomTextRenderer implements TextRenderer {
 
     /**
      * One font per draw run; a missing MSDF glyph ID is rendered through the
-     * same face's glyph-ID bitmap rasterizer, never silently unshaped as text.
-     * Atlas-only distributions retain their MSDF/vanilla fallback path.
+     * same face's glyph-ID bitmap rasterizer when outlines exist. Physical-pixel
+     * masks cannot be used for transformed geometry or world billboards.
      */
     private GlyphFont sourceFor(String text) {
-        GlyphFont selected = baseFont != null ? baseFont : fonts[0];
+        GlyphFont selected = building && baseFont != null ? baseFont : fonts[0];
         if (text == null || text.isEmpty()) return selected;
-        // Masks are valid only in an axis-aligned, physical-pixel UI pass.
-        // A warp pushed after begin() must not reuse an earlier mask selection.
         if (selected instanceof GlyphMaskFont) {
-            if (RenderWarpStack.active() || !selected.canShape(text)) return fonts[fontIndex];
-            return selected;
+            if (RenderSystem.isOnRenderThread() && FontRasterSelection.supportsPixelMasks()
+                    && !RenderWarpStack.active() && selected.canShape(text)) {
+                return selected;
+            }
+            return atlasSourceFor(fonts[building ? fontIndex : 0], text, false);
         }
-        if (!selected.isMsdf() || selected.canShape(text) || fontFace.isAtlasOnly()
-                || !FontRasterSelection.supportsPixelMasks() || RenderWarpStack.active())
-            return selected;
-        GlyphFont bitmap = smallBitmapFont();
-        return bitmap != null && bitmap.canShape(text) ? bitmap : selected;
+        return atlasSourceFor(selected, text, FontRasterSelection.supportsPixelMasks() && !RenderWarpStack.active());
     }
 
-    boolean canShapeCluster(String cluster) {
-        return sourceFor(cluster).canShape(cluster);
+    private GlyphFont atlasSourceFor(GlyphFont selected, String text, boolean allowMasks) {
+        if (!selected.isMsdf() || covers(selected, text) || fontFace.isAtlasOnly()
+                || !RenderSystem.isOnRenderThread()) return selected;
+        if (allowMasks) {
+            GlyphFont bitmap = smallBitmapFont();
+            if (bitmap != null && bitmap.canShape(text)) return bitmap;
+        }
+        GlyphFont outlines = outlineFallback(text);
+        return covers(outlines, text) ? outlines : selected;
+    }
+
+    private GlyphFont outlineFallback(String text) {
+        if (outlineFallbackFont != null) return outlineFallbackFont;
+        if (outlineFallbackUnavailable || !Fonts.outlinesMayCover(fontFace, text)) return null;
+        try (InputStream stream = fontFace.toStream()) {
+            if (stream == null) {
+                outlineFallbackUnavailable = true;
+                return null;
+            }
+            byte[] bytes = FontUtils.readBytes(stream);
+            ByteBuffer buffer = MemoryUtil.memAlloc(bytes.length);
+            try {
+                buffer.put(bytes).flip();
+                outlineFallbackFont = new Font(buffer, 54);
+                return outlineFallbackFont;
+            } finally {
+                MemoryUtil.memFree(buffer);
+            }
+        } catch (Exception failure) {
+            outlineFallbackUnavailable = true;
+            return null;
+        }
+    }
+
+    private void closeOutlineFallback() {
+        if (outlineFallbackFont != null) outlineFallbackFont.close();
+        outlineFallbackFont = null;
+        outlineFallbackUnavailable = false;
+    }
+
+    boolean canRenderText(String text) {
+        if (fonts == null || text == null) return false;
+        GlyphFont source = sourceFor(text);
+        if (source instanceof GlyphMaskFont mask) {
+            double glyphScale = (building ? requestedScale : 1.0) / 1.5;
+            if (RenderSystem.isOnRenderThread() && mask.prepare(text, 0, 0, glyphScale, false, 0)) return true;
+            source = atlasSourceFor(fonts[building ? fontIndex : 0], text, false);
+        }
+        return covers(source, text);
+    }
+
+    static boolean covers(GlyphFont source, String text) {
+        if (source == null || !source.isReady()) return false;
+        if (source.canShape(text)) return true;
+        if (VanillaTextRenderer.containsRightToLeftCodePoint(text)
+                || LanguageFallbackTextRenderer.mayContainMultiCodepointGraphemes(text, text.length())) return false;
+        for (int offset = 0; offset < text.length(); ) {
+            int cp = text.codePointAt(offset);
+            if (!source.hasGlyph(cp)) return false;
+            offset += Character.charCount(cp);
+        }
+        return true;
     }
 
     private void prepareTextSource(String text, double x, double y, boolean shadow) {
         GlyphFont next = sourceFor(text);
         if (next instanceof GlyphMaskFont mask && !mask.prepare(text, x, y, requestedScale / 1.5,
                 shadow, requestedScale / 1.5)) {
-            next = fonts[fontIndex];
+            next = atlasSourceFor(fonts[fontIndex], text, false);
         }
         if (next == font) return;
         flushActiveMesh();
@@ -276,9 +337,17 @@ public class CustomTextRenderer implements TextRenderer {
             selected = fonts[index];
         }
 
+        return glyphSelection(selected, requestedScale);
+    }
+
+    GlyphSelection worldGlyphSelection(GlyphSelection base, String text, double requestedScale) {
+        GlyphFont selected = atlasSourceFor(base.font(), text, false);
+        return selected == base.font() ? base : glyphSelection(selected, requestedScale);
+    }
+
+    private static GlyphSelection glyphSelection(GlyphFont selected, double requestedScale) {
         double selectedFontScale = selected.height() / 27.0;
-        double selectedScale = 1 + (requestedScale - selectedFontScale) / selectedFontScale;
-        double glyphScale = selectedScale / 1.5;
+        double glyphScale = requestedScale / selectedFontScale / 1.5;
         return new GlyphSelection(selected, glyphScale, selectedFontScale * glyphScale);
     }
 
@@ -314,8 +383,8 @@ public class CustomTextRenderer implements TextRenderer {
 
     @Override
     public boolean hasGlyph(int codePoint) {
-        GlyphFont activeFont = building && this.font != null ? this.font : fonts[0];
-        return activeFont != null && activeFont.hasGlyph(codePoint);
+        if (!Character.isValidCodePoint(codePoint)) return false;
+        return fonts != null && canRenderText(new String(Character.toChars(codePoint)));
     }
 
     @Override
@@ -526,7 +595,7 @@ public class CustomTextRenderer implements TextRenderer {
         if (!wasBuilding) begin();
         try {
             GlyphFont glassFont = liquidGlassFont();
-            if (glassFont == null) {
+            if (glassFont == null || !covers(glassFont, text)) {
                 return renderQuadGradient(text, x, y, gradient, false);
             }
 
@@ -573,7 +642,7 @@ public class CustomTextRenderer implements TextRenderer {
         if (!wasBuilding) begin();
         try {
             GlyphFont glassFont = liquidGlassFont();
-            if (glassFont == null) {
+            if (glassFont == null || !covers(glassFont, text)) {
                 return renderQuadGradient(text, x, y, gradient, false);
             }
 
@@ -794,6 +863,7 @@ public class CustomTextRenderer implements TextRenderer {
             smallBitmapFont.close();
             smallBitmapFont = null;
         }
+        closeOutlineFallback();
     }
 
     /**
@@ -802,11 +872,14 @@ public class CustomTextRenderer implements TextRenderer {
      * fonts in the same readiness state, so cached widths stay valid.
      */
     long measureStateToken() {
-        long bits = smallBitmapFont == null ? (smallBitmapUnavailable ? 1 : 0) : (smallBitmapFont.isReady() ? 3 : 2);
+        long bits = smallBitmapFont == null ? (smallBitmapUnavailable ? 1 : 0)
+                : (smallBitmapFont.isReady() && !smallBitmapFont.isSaturated() ? 3 : 2);
         GlyphFont[] current = fonts;
         if (current != null) {
             for (GlyphFont f : current) bits = (bits << 1) | (f != null && f.isReady() ? 1L : 0L);
         }
+        bits = (bits << 2) | (outlineFallbackFont == null ? (outlineFallbackUnavailable ? 1 : 0)
+                : outlineFallbackFont.isReady() ? 3 : 2);
         return (fontsEpoch << 24) | (bits & 0xFFFFFFL);
     }
     record GlyphSelection(GlyphFont font, double glyphScale, double shadowOffset) {

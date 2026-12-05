@@ -20,7 +20,7 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.effects.mask.WorldPostProcessMasks;
 import combatant.client.render.effects.shockwave.WorldJumpShockwaves;
 import combatant.client.render.effects.shockwave.DistortionRippleBatch;
@@ -54,7 +54,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
         displayName = "JumpCircles",
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.jumpcircles.description")
-public class JumpCircles extends Module {
+public class JumpCircles extends Module implements WorldRenderContributions.PostEffects, WorldRenderContributions.PostEffectOverlay {
     private static final int MAX_CIRCLES = 64;
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<CircleMode> mode =
@@ -165,14 +165,6 @@ public class JumpCircles extends Module {
     private final Map<UUID, Vec3> groundedPosition = new HashMap<>();
 
     @Override
-    public WorldPhase getWorldPhase() {
-        // The refractive mask runs during PRE_HAND post-process. Draw the texture afterwards,
-        // so only the scene is refracted and the original artwork remains sharp on top.
-        // The phase is cached by ModuleManager, so it must not depend on the selected mode.
-        return WorldPhase.AFTER_POST_PROCESS;
-    }
-
-    @Override
     public void onTick() {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
@@ -254,7 +246,7 @@ public class JumpCircles extends Module {
     }
 
     @Override
-    public void onPrepareWorldPostProcess(float tickDelta) {
+    public void prepareWorldEffects(float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null || circles.isEmpty()) return;
         if (isRiftMode()) {
             submitRifts();
@@ -427,7 +419,7 @@ public class JumpCircles extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         // Early world submission is authoritative. Retain the legacy late path only for
         // shaderpack/preview paths which have no opaque-to-translucent interception.
         if (VanillaBeforeTranslucentPass.jumpCirclesRenderedEarly() || !needsEarlyPass() || isPostProcessMode()) return;

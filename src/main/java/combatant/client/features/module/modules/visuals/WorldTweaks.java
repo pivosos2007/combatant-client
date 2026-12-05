@@ -26,7 +26,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.mixins.accessors.WorldAccessor;
 import combatant.client.render.engine.RenderState;
 
@@ -206,11 +205,6 @@ public class WorldTweaks extends Module {
                 accessor.combatant$getThunderGradientRaw()
         );
         return thunder * getRawRainGradient(world, tickDelta);
-    }
-
-    @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.BEFORE_TRANSLUCENT;
     }
 
     @EventHandler(priority = 1000)

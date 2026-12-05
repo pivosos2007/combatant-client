@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.BooleanMapValue;
@@ -18,7 +19,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.automation.placement.PlacementConstraints;
@@ -52,7 +52,7 @@ import java.util.Set;
         category = ModuleCategory.COMBAT,
         subcategory = ModuleSubcategory.ATTACK,
         description = "module.holefill.description")
-public final class HoleFill extends Module {
+public final class HoleFill extends Module implements WorldRenderContributions.Contributor {
 
     private static final Set<Block> SAFE_BLOCKS = Set.of(
             Blocks.BEDROCK,
@@ -248,12 +248,7 @@ public final class HoleFill extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || !render.get() || currentTargets.isEmpty()) return;
         for (BlockPos pos : currentTargets) {
             AABB box = new AABB(pos);

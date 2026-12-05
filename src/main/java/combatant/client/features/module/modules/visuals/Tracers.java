@@ -7,6 +7,10 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.hud.HudRenderContributions;
+import combatant.client.render.engine.hud.HudPlacement;
+import combatant.client.render.engine.hud.HudAnchor;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.values.BooleanValue;
@@ -42,7 +46,8 @@ import org.joml.Matrix4f;
 
 @ModuleInfo(id = "tracers", displayName = "Tracers", aliases = {"arrows", "lines"}, category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.tracers.description")
-public class Tracers extends Module {
+@HudPlacement(HudAnchor.BEFORE_HOTBAR)
+public class Tracers extends Module implements WorldRenderContributions.Contributor, HudRenderContributions.Foreground {
 
     private static final String SETTING_TRACE_FRIENDS = "trace_friends";
     private static final String SETTING_MOVE_RADIUS_BONUS = "move_radius_bonus";
@@ -191,17 +196,7 @@ public class Tracers extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.BEFORE_HOTBAR;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
         if (!isLinesMode()) return;
 
@@ -229,7 +224,7 @@ public class Tracers extends Module {
     }
 
     @Override
-    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHudForeground(UiDrawContext renderer, TextRenderer textRenderer, net.minecraft.client.gui.GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
         if (!isArrowsMode()) return;
         if (!mc.options.getCameraType().isFirstPerson()) return;

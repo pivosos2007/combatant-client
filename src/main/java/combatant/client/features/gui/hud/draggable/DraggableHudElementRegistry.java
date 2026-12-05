@@ -7,15 +7,13 @@
 
 package combatant.client.features.gui.hud.draggable;
 
+import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.gui.chat.BetterChatRenderer;
 import combatant.client.features.gui.hud.*;
-import combatant.client.features.module.HudPhase;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
-import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.RenderProfiler2D;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
@@ -106,19 +104,8 @@ public enum DraggableHudElementRegistry {
     }
 
     public static void tickAll() {
-        if (!ProfilerPhase.isActive()) {
-            for (DraggableHudElement w : WIDGETS) {
-                w.tickSafely();
-            }
-            return;
-        }
-
-        try (ProfilerPhase.Scope widgetsScope = ProfilerPhase.scope("hud_widgets:tick")) {
-            for (DraggableHudElement w : WIDGETS) {
-                try (ProfilerPhase.Scope widgetScope = ProfilerPhase.scope("hud_widget:tick:" + w.getId())) {
-                    w.tickSafely();
-                }
-            }
+        for (DraggableHudElement w : WIDGETS) {
+            w.tickSafely();
         }
     }
 
@@ -139,7 +126,7 @@ public enum DraggableHudElementRegistry {
         editorWidgetId = id;
     }
 
-    public static boolean hasEngineWork(HudPhase phase, boolean foreground) {
+    public static boolean hasEngineWork(HudAnchor phase, boolean foreground) {
         if (!RuntimeGate.canRunHud()) return false;
         if (foreground && dragging != null) return true;
 
@@ -161,7 +148,7 @@ public enum DraggableHudElementRegistry {
         return bypassEnabled || w.isEnabled() || w.shouldRenderWhenDisabled();
     }
 
-    public static void renderAllEngine(HudPhase phase,
+    public static void renderAllEngine(HudAnchor phase,
                                        UiDrawContext renderer,
                                        TextRenderer textRenderer,
                                        net.minecraft.client.gui.GuiGraphicsExtractor ctx,
@@ -193,7 +180,7 @@ public enum DraggableHudElementRegistry {
             if (!w.usesEngineRenderer()) {
                 continue;
             }
-            if (w.getHudPhase() != phase) {
+            if (w.hudAnchor() != phase) {
                 continue;
             }
             if (w.getRenderSpace() != HudRenderSpace.UNSCALED_LOGICAL) {
@@ -224,9 +211,6 @@ public enum DraggableHudElementRegistry {
             try (var dragTransform = dragVisualTransform(w);
                  var themeScope = combatant.client.features.theme.Theme.atNormalized(
                      (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH);
-                 ProfilerPhase.Scope widgetScope =
-                         ProfilerPhase.scope("2d:widget:" + w.getId());
-                 RenderProfiler2D.Section ignored = RenderProfiler2D.section("widget:" + w.getId());
                  combatant.client.features.gui.preview.PreviewFontBoundary fontBoundary =
                          combatant.client.features.gui.preview.PreviewFontBoundary.capture()) {
                 combatant.client.features.gui.hud.HudClimateSurface.withEnabled(
@@ -236,7 +220,7 @@ public enum DraggableHudElementRegistry {
         }
     }
 
-    public static void renderAllEngineForeground(HudPhase phase,
+    public static void renderAllEngineForeground(HudAnchor phase,
                                                  UiDrawContext renderer,
                                                  TextRenderer textRenderer,
                                                  net.minecraft.client.gui.GuiGraphicsExtractor ctx,
@@ -267,7 +251,7 @@ public enum DraggableHudElementRegistry {
             if (!w.usesEngineRenderer()) {
                 continue;
             }
-            if (w.getHudPhase() != phase) {
+            if (w.hudAnchor() != phase) {
                 continue;
             }
             if (w.getRenderSpace() != HudRenderSpace.UNSCALED_LOGICAL) {
@@ -278,10 +262,7 @@ public enum DraggableHudElementRegistry {
             }
             try (var dragTransform = dragVisualTransform(w);
                  var themeScope = combatant.client.features.theme.Theme.atNormalized(
-                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH);
-                 ProfilerPhase.Scope widgetScope =
-                         ProfilerPhase.scope("2d:widget_fg:" + w.getId());
-                 RenderProfiler2D.Section ignored = RenderProfiler2D.section("widget_fg:" + w.getId())) {
+                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH)) {
                 w.renderEngineForegroundSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
             }
         }
@@ -290,13 +271,13 @@ public enum DraggableHudElementRegistry {
                 && ClientScreen.current() instanceof combatant.client.features.gui.clickgui.ClickGuiScreen;
         if (!clickGuiOwnsInput) renderDragOverlay(renderer, textRenderer, screenW, screenH);
         BetterChatRenderer.renderCapturedTooltip(ctx);
-        if (phase == HudPhase.AFTER_SUBTITLES && !clickGuiOwnsInput) {
+        if (phase == HudAnchor.AFTER_SUBTITLES && !clickGuiOwnsInput) {
             float uiScale = HudScale.scale(fbw, fbh);
             handleDragging(mc, screenW, screenH, uiScale);
         }
     }
 
-    public static void renderNativeHudOverlays(HudPhase phase,
+    public static void renderNativeHudOverlays(HudAnchor phase,
                                                net.minecraft.client.gui.GuiGraphicsExtractor ctx) {
         if (!RuntimeGate.canRunHud() || ctx == null) return;
         Minecraft mc = Minecraft.getInstance();
@@ -308,7 +289,7 @@ public enum DraggableHudElementRegistry {
         int screenH = Math.max(1, Math.round(HudScale.virtualHeight(fbw, fbh)));
 
         for (DraggableHudElement w : WIDGETS) {
-            if (w.getHudPhase() != phase || w.getRenderSpace() != HudRenderSpace.UNSCALED_LOGICAL) {
+            if (w.hudAnchor() != phase || w.getRenderSpace() != HudRenderSpace.UNSCALED_LOGICAL) {
                 continue;
             }
             try (var dragTransform = dragVisualTransform(w);
@@ -381,20 +362,14 @@ public enum DraggableHudElementRegistry {
         noteRendered(w);
         try (var dragTransform = dragVisualTransform(w);
                  var themeScope = combatant.client.features.theme.Theme.atNormalized(
-                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH);
-                 ProfilerPhase.Scope widgetScope =
-                     ProfilerPhase.scope("2d:widget:" + w.getId());
-             RenderProfiler2D.Section ignored = RenderProfiler2D.section("widget:" + w.getId())) {
+                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH)) {
             combatant.client.features.gui.hud.HudClimateSurface.withEnabled(
                     w.environmentalEffectsEnabled(),
                     () -> w.renderEngineSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH));
         }
         try (var dragTransform = dragVisualTransform(w);
                  var themeScope = combatant.client.features.theme.Theme.atNormalized(
-                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH);
-                 ProfilerPhase.Scope widgetScope =
-                     ProfilerPhase.scope("2d:widget_fg:" + w.getId());
-             RenderProfiler2D.Section ignored = RenderProfiler2D.section("widget_fg:" + w.getId())) {
+                     (w.getX() + w.getWidth() * 0.5f) / screenW, (w.getY() + w.getHeight() * 0.5f) / screenH)) {
             w.renderEngineForegroundSafely(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
         }
     }
@@ -812,7 +787,7 @@ public enum DraggableHudElementRegistry {
         return w.getRuntimeRenderOrder() > 0L;
     }
 
-    private static boolean isRenderableCandidate(DraggableHudElement w, HudPhase phase) {
+    private static boolean isRenderableCandidate(DraggableHudElement w, HudAnchor phase) {
         if (w == null) return false;
         if (!ErrorHandler.canRun(w)) return false;
 
@@ -827,7 +802,7 @@ public enum DraggableHudElementRegistry {
         }
 
         if (!w.usesEngineRenderer()) return false;
-        if (w.getHudPhase() != phase) return false;
+        if (w.hudAnchor() != phase) return false;
         return w.getRenderSpace() == HudRenderSpace.UNSCALED_LOGICAL;
     }
 

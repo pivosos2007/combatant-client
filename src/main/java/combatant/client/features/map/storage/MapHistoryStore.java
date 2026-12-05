@@ -9,6 +9,7 @@ package combatant.client.features.map.storage;
 import combatant.client.config.ConfigPaths;
 import combatant.client.config.subsystem.MapStorageConfig;
 import combatant.client.util.logging.DebugLog;
+import combatant.client.runtime.time.MonotonicClock;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -16,21 +17,23 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Bounded asynchronous map-history backend. Render/client threads only enqueue immutable frames.
@@ -39,28 +42,46 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class MapHistoryStore {
     private static final MapHistoryStore INSTANCE = new MapHistoryStore();
     private static final DateTimeFormatter DAY = DateTimeFormatter.ISO_LOCAL_DATE;
+    private static final int CAPACITY = 8192;
+    private static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(15);
 
     private final MapStorageConfig config = MapStorageConfig.get();
     private final Path root = FabricLoader.getInstance().getGameDir()
             .resolve(ConfigPaths.root()).resolve("map_history").toAbsolutePath().normalize();
-    private final ArrayBlockingQueue<Command> queue = new ArrayBlockingQueue<>(8192);
-    private final AtomicBoolean running = new AtomicBoolean(true);
+    private final ArrayBlockingQueue<Command> queue = new ArrayBlockingQueue<>(CAPACITY);
+    private final Object admission = new Object();
+    private final Set<CompletableFuture<?>> controls = new HashSet<>();
+    private volatile boolean accepting = true;
+    private final AtomicLong pendingWrites = new AtomicLong();
+    private final AtomicLong failedWrites = new AtomicLong();
     private final AtomicLong dropped = new AtomicLong();
     private final AtomicLong writtenRecords = new AtomicLong();
     private final AtomicLong writtenChunks = new AtomicLong();
-    private final Thread worker;
+    private Thread worker;
 
     // Worker-thread only.
     private final Map<ChunkKey, Buffer> buffers = new HashMap<>();
-    private final Map<RecordKey, MapHistoryRecord> lastMaterial = new HashMap<>();
+    private final Map<RecordKey, MapHistoryRecord> lastMaterial = new LinkedHashMap<>(16, 0.75f, true);
     private MapHistoryCatalog catalog;
-    private long lastRetentionAt;
+    private long lastRetentionNanos;
+    private long retryAtNanos;
+    private boolean retryPending;
 
-    private MapHistoryStore() {
-        worker = new Thread(this::loop, "Combatant-Map-History");
-        worker.setDaemon(true);
-        worker.start();
+    private MapHistoryStore() { }
+
+    private void startLocked() {
+        if (worker != null) return;
+        Thread candidate = new Thread(this::loop, "Combatant-Map-History");
+        candidate.setDaemon(true);
+        candidate.start();
+        worker = candidate;
     }
+
+    /** Accepted records not yet persisted or intentionally deduplicated. */
+    public long pendingRecords() { return pendingWrites.get(); }
+
+    /** Accepted records abandoned on terminal worker failure. */
+    public long failedRecords() { return failedWrites.get(); }
 
     public static MapHistoryStore get() {
         return INSTANCE;
@@ -83,7 +104,7 @@ public final class MapHistoryStore {
     }
 
     public boolean offer(String serverKey, MapHistoryRecord record) {
-        if (!running.get() || !config.enabled() || record == null || serverKey == null || serverKey.isBlank()) {
+        if (!accepting || !config.enabled() || record == null || serverKey == null || serverKey.isBlank()) {
             return false;
         }
         if (!sourceEnabled(record)) return false;
@@ -91,107 +112,150 @@ public final class MapHistoryStore {
                 && config.retentionMode() != MapHistoryRetentionMode.WITH_BEARINGS) {
             return false;
         }
-        boolean accepted = queue.offer(new WriteCommand(serverKey.trim(), record));
-        if (!accepted) dropped.incrementAndGet();
-        return accepted;
+        synchronized (admission) {
+            if (!accepting) return false;
+            if (pendingWrites.get() >= CAPACITY || queue.remainingCapacity() == 0) {
+                dropped.incrementAndGet();
+                return false;
+            }
+            startLocked();
+            pendingWrites.incrementAndGet();
+            if (!queue.offer(new WriteCommand(serverKey.trim(), record))) {
+                pendingWrites.decrementAndGet();
+                dropped.incrementAndGet();
+                return false;
+            }
+            return true;
+        }
     }
 
     public CompletableFuture<List<MapHistoryRecord>> queryAsync(MapHistoryQuery query) {
         CompletableFuture<List<MapHistoryRecord>> future = new CompletableFuture<>();
-        if (!running.get()) {
-            future.complete(List.of());
-            return future;
-        }
-        if (!queue.offer(new QueryCommand(query, future))) {
-            future.completeExceptionally(new IOException("Map history queue is full"));
-        }
-        return future;
+        return submit(new QueryCommand(query, future), future);
     }
 
     public CompletableFuture<List<MapHistoryCatalogEntry>> searchAsync(String query, int limit) {
         CompletableFuture<List<MapHistoryCatalogEntry>> future = new CompletableFuture<>();
-        if (!running.get()) {
-            future.complete(List.of());
-            return future;
-        }
-        if (!queue.offer(new SearchCommand(query, limit, future))) {
-            future.completeExceptionally(new IOException("Map history queue is full"));
-        }
-        return future;
+        return submit(new SearchCommand(query, limit, future), future);
     }
 
     public CompletableFuture<Void> rebuildIndexAsync() {
         CompletableFuture<Void> future = new CompletableFuture<>();
-        if (!running.get()) {
-            future.complete(null);
-            return future;
-        }
-        if (!queue.offer(new RebuildCommand(future))) {
-            future.completeExceptionally(new IOException("Map history queue is full"));
-        }
-        return future;
+        return submit(new RebuildCommand(future), future);
     }
 
     public CompletableFuture<Void> flushAsync() {
         CompletableFuture<Void> future = new CompletableFuture<>();
-        if (!running.get()) {
-            future.complete(null);
-            return future;
-        }
-        if (!queue.offer(new FlushCommand(future))) {
-            future.completeExceptionally(new IOException("Map history queue is full"));
+        return submit(new FlushCommand(future), future);
+    }
+
+    private <T> CompletableFuture<T> submit(Command command, CompletableFuture<T> future) {
+        synchronized (admission) {
+            if (!accepting) {
+                future.completeExceptionally(new IOException("Map history is closed"));
+            } else if (queue.remainingCapacity() == 0) {
+                future.completeExceptionally(new IOException("Map history queue is full"));
+            } else {
+                startLocked();
+                controls.add(future);
+                queue.add(command);
+            }
         }
         return future;
     }
 
+    /** Stops admission before draining; the deadline includes waiting for the worker, not a queued sentinel. */
     public void shutdown() {
-        if (!running.compareAndSet(true, false)) return;
-        CountDownLatch latch = new CountDownLatch(1);
-        // A shutdown command must not be silently dropped. Client shutdown may wait for queue space.
+        Thread draining;
+        synchronized (admission) {
+            accepting = false;
+            draining = worker;
+        }
+        if (draining == null || draining == Thread.currentThread()) return;
+        long deadline = MonotonicClock.deadlineAfter(SHUTDOWN_TIMEOUT);
         try {
-            queue.put(new ShutdownCommand(latch));
-            if (!latch.await(15000, TimeUnit.MILLISECONDS)) {
-                DebugLog.warn("Timed out draining map history during shutdown; {} commands remain", queue.size());
+            while (draining.isAlive()) {
+                long remaining = MonotonicClock.remainingNanos(MonotonicClock.nowNanos(), deadline);
+                if (remaining == 0) break;
+                TimeUnit.NANOSECONDS.timedJoin(draining, remaining);
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-        } finally {
-            worker.interrupt();
+        }
+        if (draining.isAlive()) {
+            DebugLog.warn("Map history shutdown incomplete; {} accepted records pending", pendingWrites.get());
+            // A timed-out I/O operation may still finish. Never interrupt an append in progress.
+            List<CompletableFuture<?>> pending;
+            synchronized (admission) { pending = List.copyOf(controls); }
+            // Do not execute arbitrary completion callbacks on the shutdown caller.
+            for (CompletableFuture<?> future : pending) future.orTimeout(0, TimeUnit.NANOSECONDS);
+        }
+    }
+
+    private void failControls(Throwable failure) {
+        List<CompletableFuture<?>> pending;
+        synchronized (admission) {
+            pending = List.copyOf(controls);
+        }
+        for (CompletableFuture<?> future : pending) {
+            future.completeExceptionally(failure);
+            synchronized (admission) { controls.remove(future); }
         }
     }
 
     private void loop() {
+        Throwable terminal = null;
         try {
             Files.createDirectories(root);
             catalog = new MapHistoryCatalog(root);
             catalog.loadOrRebuild();
             enforceRetention();
-        } catch (IOException error) {
-            DebugLog.error("Failed to initialize map history storage", error);
-            catalog = new MapHistoryCatalog(root);
-        }
-
-        while (running.get() || !queue.isEmpty()) {
-            try {
+            while (accepting || !queue.isEmpty()) {
                 Command command = queue.poll(250, TimeUnit.MILLISECONDS);
                 if (command != null) handle(command);
-                flushDue(false);
-                maybeRetention();
-            } catch (InterruptedException interrupted) {
-                if (!running.get()) break;
-            } catch (Throwable error) {
-                DebugLog.error("Map history worker failure", error);
+                try {
+                    long now = MonotonicClock.nowNanos();
+                    if (!retryPending || MonotonicClock.reached(now, retryAtNanos)) {
+                        flushDue(false);
+                        retryPending = false;
+                    }
+                    if (accepting) maybeRetention();
+                } catch (IOException error) {
+                    retryPending = true;
+                    retryAtNanos = MonotonicClock.nowNanos() + TimeUnit.MILLISECONDS.toNanos(config.flushIntervalMs());
+                    DebugLog.error("Map history maintenance failed", error);
+                }
             }
-        }
-
-        try {
             flushDue(true);
-        } catch (Throwable error) {
-            DebugLog.error("Failed to flush map history on shutdown", error);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            terminal = interrupted;
+        } catch (IOException | RuntimeException error) {
+            terminal = error;
+            DebugLog.error("Map history worker stopped", error);
+        } finally {
+            synchronized (admission) {
+                accepting = false;
+                queue.clear();
+                failedWrites.addAndGet(pendingWrites.getAndSet(0));
+            }
+            buffers.clear();
+            lastMaterial.clear();
+            failControls(terminal != null ? terminal : new IOException("Map history worker closed"));
+            if (failedWrites.get() != 0) {
+                DebugLog.warn("Map history closed with {} accepted records not confirmed persisted", failedWrites.get());
+            }
         }
     }
 
     private void handle(Command command) {
+        CompletableFuture<?> control = switch (command) {
+            case QueryCommand query -> query.future;
+            case SearchCommand search -> search.future;
+            case RebuildCommand rebuild -> rebuild.future;
+            case FlushCommand flush -> flush.future;
+            case WriteCommand write -> null;
+        };
         try {
             switch (command) {
                 case WriteCommand write -> accept(write.serverKey, write.record);
@@ -206,36 +270,26 @@ public final class MapHistoryStore {
                     flushDue(true);
                     flush.future.complete(null);
                 }
-                case ShutdownCommand shutdown -> {
-                    flushDue(true);
-                    shutdown.latch.countDown();
-                }
             }
-        } catch (Throwable error) {
-            switch (command) {
-                case QueryCommand query -> query.future.completeExceptionally(error);
-                case SearchCommand search -> search.future.completeExceptionally(error);
-                case RebuildCommand rebuild -> rebuild.future.completeExceptionally(error);
-                case FlushCommand flush -> flush.future.completeExceptionally(error);
-                case ShutdownCommand shutdown -> shutdown.latch.countDown();
-                default -> DebugLog.error("Map history command failed", error);
+        } catch (IOException | RuntimeException error) {
+            if (control != null) control.completeExceptionally(error);
+            else throw new IllegalStateException("Map history write processing failed", error);
+        } finally {
+            if (control != null && control.isDone()) {
+                synchronized (admission) { controls.remove(control); }
             }
         }
     }
 
     private void accept(String serverKey, MapHistoryRecord record) {
-        if (!materialChange(serverKey, record)) return;
+        if (!materialChange(serverKey, record)) {
+            pendingWrites.decrementAndGet();
+            return;
+        }
         ChunkKey key = new ChunkKey(serverKey, record.targetUuid(), record.worldKey(), record.source(),
                 record.sourceKey(), record.type());
-        Buffer buffer = buffers.computeIfAbsent(key, ignored -> new Buffer(System.currentTimeMillis()));
+        Buffer buffer = buffers.computeIfAbsent(key, ignored -> new Buffer(MonotonicClock.nowNanos()));
         buffer.records.add(record);
-        if (buffer.records.size() >= config.chunkRecords()) {
-            try {
-                flushKey(key, buffer, true);
-            } catch (IOException error) {
-                DebugLog.error("Failed to flush map history chunk", error);
-            }
-        }
     }
 
     private boolean materialChange(String serverKey, MapHistoryRecord record) {
@@ -243,7 +297,7 @@ public final class MapHistoryStore {
                 record.sourceKey(), record.type());
         MapHistoryRecord previous = lastMaterial.get(key);
         if (previous == null) {
-            lastMaterial.put(key, record);
+            rememberMaterial(key, record);
             return true;
         }
 
@@ -257,8 +311,13 @@ public final class MapHistoryStore {
                             || next.generation() != old.generation() || next.segmentId() != old.segmentId();
             default -> true;
         };
-        if (persist) lastMaterial.put(key, record);
+        if (persist) rememberMaterial(key, record);
         return persist;
+    }
+
+    private void rememberMaterial(RecordKey key, MapHistoryRecord record) {
+        lastMaterial.put(key, record);
+        if (lastMaterial.size() > CAPACITY) lastMaterial.remove(lastMaterial.keySet().iterator().next());
     }
 
     private boolean estimateChanged(MapEstimateFrame old, MapEstimateFrame next) {
@@ -281,20 +340,24 @@ public final class MapHistoryStore {
 
     private void flushDue(boolean force) throws IOException {
         if (buffers.isEmpty()) return;
-        long now = System.currentTimeMillis();
+        long now = MonotonicClock.nowNanos();
         List<Map.Entry<ChunkKey, Buffer>> entries = new ArrayList<>(buffers.entrySet());
+        IOException failure = null;
         for (Map.Entry<ChunkKey, Buffer> entry : entries) {
             Buffer buffer = entry.getValue();
             if (buffer.records.isEmpty()) {
                 buffers.remove(entry.getKey());
                 continue;
             }
-            if (!force && buffer.records.size() < config.chunkRecords()
-                    && now - buffer.firstBufferedAt < config.flushIntervalMs()) {
-                continue;
+            boolean intervalDue = now - buffer.firstBufferedNanos >= TimeUnit.MILLISECONDS.toNanos(config.flushIntervalMs());
+            if (!force && buffer.records.size() < config.chunkRecords() && !intervalDue) continue;
+            try {
+                flushKey(entry.getKey(), buffer, force || intervalDue);
+            } catch (IOException error) {
+                if (failure == null) failure = error;
             }
-            flushKey(entry.getKey(), buffer, force);
         }
+        if (failure != null) throw failure;
     }
 
     private void flushKey(ChunkKey key, Buffer buffer, boolean forceAll) throws IOException {
@@ -304,7 +367,8 @@ public final class MapHistoryStore {
             List<MapHistoryRecord> chunk = List.copyOf(buffer.records.subList(0, count));
             writeChunk(key.serverKey, chunk);
             buffer.records.subList(0, count).clear();
-            buffer.firstBufferedAt = System.currentTimeMillis();
+            pendingWrites.addAndGet(-count);
+            buffer.firstBufferedNanos = MonotonicClock.nowNanos();
         }
         if (buffer.records.isEmpty()) buffers.remove(key);
     }
@@ -387,8 +451,8 @@ public final class MapHistoryStore {
     }
 
     private void maybeRetention() {
-        long now = System.currentTimeMillis();
-        if (now - lastRetentionAt < 10L * 60_000L) return;
+        long now = MonotonicClock.nowNanos();
+        if (now - lastRetentionNanos < TimeUnit.MINUTES.toNanos(10)) return;
         try {
             enforceRetention();
         } catch (IOException error) {
@@ -397,7 +461,7 @@ public final class MapHistoryStore {
     }
 
     private void enforceRetention() throws IOException {
-        lastRetentionAt = System.currentTimeMillis();
+        lastRetentionNanos = MonotonicClock.nowNanos();
         Path dataRoot = root.resolve("data");
         if (!Files.isDirectory(dataRoot)) return;
 
@@ -447,7 +511,7 @@ public final class MapHistoryStore {
     }
 
     private sealed interface Command permits WriteCommand, QueryCommand, SearchCommand,
-            RebuildCommand, FlushCommand, ShutdownCommand {
+            RebuildCommand, FlushCommand {
     }
 
     private record WriteCommand(String serverKey, MapHistoryRecord record) implements Command {
@@ -467,9 +531,6 @@ public final class MapHistoryStore {
     private record FlushCommand(CompletableFuture<Void> future) implements Command {
     }
 
-    private record ShutdownCommand(CountDownLatch latch) implements Command {
-    }
-
     private record ChunkKey(String serverKey, UUID targetUuid, String worldKey, MapHistorySource source,
                             String sourceKey, MapHistoryRecordType type) {
     }
@@ -480,10 +541,10 @@ public final class MapHistoryStore {
 
     private static final class Buffer {
         private final List<MapHistoryRecord> records = new ArrayList<>();
-        private long firstBufferedAt;
+        private long firstBufferedNanos;
 
-        private Buffer(long firstBufferedAt) {
-            this.firstBufferedAt = firstBufferedAt;
+        private Buffer(long firstBufferedNanos) {
+            this.firstBufferedNanos = firstBufferedNanos;
         }
     }
 

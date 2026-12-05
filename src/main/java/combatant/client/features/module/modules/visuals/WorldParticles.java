@@ -11,12 +11,12 @@ import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.WorldChangeEvent;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.effects.particle.AmbientParticleField;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.theme.Theme;
 import combatant.client.render.effects.mask.WorldPostProcessMasks;
 import combatant.client.render.effects.particle.ParticleSimulationProfile;
@@ -27,8 +27,6 @@ import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.color.ColorBlendMode;
 import combatant.client.render.engine.color.ColorEffects;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.RenderCostProfiler;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.TextureTintUniforms;
@@ -48,7 +46,7 @@ import org.joml.Vector3f;
         displayName = "WorldParticles",
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.worldparticles.description")
-public class WorldParticles extends Module {
+public class WorldParticles extends Module implements WorldRenderContributions.PostEffects, WorldRenderContributions.Contributor {
     private static final float SPRITE_SIZE_MULTIPLIER = 4.0f;
     private static final float SPRITE_ALPHA_MULTIPLIER = 0.40f;
     private static final float DIAGONAL_ALPHA_MULTIPLIER = 0.40f;
@@ -113,8 +111,6 @@ public class WorldParticles extends Module {
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode =
             enumSetting("mode", "mode", Mode.QUADS);
-    private Mode profilerLabelMode;
-    private String profilerLabel;
     private final BooleanValue depthTest =
             boolCommon("depth_test", CommonSettingSchemas.RENDER_DEPTH_TEST, true);
     private final RGBAColorValue color =
@@ -449,11 +445,6 @@ public class WorldParticles extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
     public void onDisable() {
         clearParticles();
     }
@@ -535,7 +526,7 @@ public class WorldParticles extends Module {
     }
 
     @Override
-    public void onPrepareWorldPostProcess(float tickDelta) {
+    public void prepareWorldEffects(float tickDelta) {
         if (!isEnabled() || activeMode != mode.get() || !isFunnelMode() || particles.isEmpty() || mc.player == null || mc.level == null) {
             return;
         }
@@ -543,12 +534,12 @@ public class WorldParticles extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.player == null || mc.level == null || activeMode != mode.get()) {
             return;
         }
 
-        try (RenderCostProfiler.Scope ignored = RenderCostProfiler.worldEffect(profilerLabel())) {
+        {
             if (isSpriteMode()) {
                 ambient.renderSprites(renderer, depthTest.get(), Mth.clamp(tickDelta, 0f, 1f), spriteSize.get(),
                         spriteScaleAlpha.get(), textureGradient.get(), textureGradientAngle.get(),
@@ -620,8 +611,7 @@ public class WorldParticles extends Module {
             }
 
             long nowMs = System.currentTimeMillis();
-            try (ProfilerPhase.Scope geometryScope = ProfilerPhase.scope(
-                    bubbleMode ? "world_particles:bubble_geometry" : "world_particles:quad_geometry")) {
+            {
                 for (int i = 0; i < particles.size(); i++) {
                     Particle particle = particles.get(i);
                     float alpha = particle.alpha(nowMs);
@@ -679,15 +669,6 @@ public class WorldParticles extends Module {
                 }
             }
         }
-    }
-
-    private String profilerLabel() {
-        Mode current = mode.get();
-        if (current != profilerLabelMode) {
-            profilerLabelMode = current;
-            profilerLabel = "world_particles:" + current;
-        }
-        return profilerLabel;
     }
 
     private void renderFunnel(Renderer3D renderer, boolean useDepth, Renderer3D.DepthMode depthMode, float tickDelta) {

@@ -37,8 +37,26 @@ public enum TextGlyphFallback {
         return BuiltinFontCatalog.VANILLA_SYMBOLS.renderer(fallback != null ? fallback : TextRenderer.get());
     }
 
+    static boolean isTextCodePoint(int codePoint) {
+        return Character.isLetterOrDigit(codePoint) || Character.isSpaceChar(codePoint)
+                || switch (Character.getType(codePoint)) {
+                    case Character.LETTER_NUMBER, Character.OTHER_NUMBER, Character.CURRENCY_SYMBOL,
+                         Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK,
+                         Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION,
+                         Character.START_PUNCTUATION, Character.END_PUNCTUATION,
+                         Character.INITIAL_QUOTE_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION,
+                         Character.OTHER_PUNCTUATION -> true;
+                    default -> false;
+                };
+    }
+
+    public static boolean usesLanguageFallback(TextRenderer preferred, int codePoint) {
+        return preferred instanceof LanguageFallbackTextRenderer language && language.handlesTextFallback()
+                && isTextCodePoint(codePoint) && !VANILLA_SVG_CODEPOINTS.contains(codePoint);
+    }
+
     public static TextRenderer rendererForGlyph(TextRenderer preferred, int codePoint) {
-        if (preferred != null && preferred.hasGlyph(codePoint)) {
+        if (usesLanguageFallback(preferred, codePoint) || preferred != null && preferred.hasGlyph(codePoint)) {
             return preferred;
         }
         TextRenderer symbols = vanillaSymbols(preferred);
@@ -79,7 +97,7 @@ public enum TextGlyphFallback {
                                          TextRenderer preferred,
                                          int codePoint,
                                          String defaultPreferredKey) {
-        if (preferred != null && preferred.hasGlyph(codePoint)) {
+        if (usesLanguageFallback(preferred, codePoint) || preferred != null && preferred.hasGlyph(codePoint)) {
             return preferredKey != null ? preferredKey : defaultPreferredKey;
         }
         String svgKey = vanillaSvgFontKey(codePoint);

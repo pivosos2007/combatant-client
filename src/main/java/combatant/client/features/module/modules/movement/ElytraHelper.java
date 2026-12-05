@@ -33,7 +33,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.player.ElytraRecastUtil;
 import combatant.client.util.player.inventory.FireworkUseController;
 import combatant.client.util.player.inventory.InventorySwap;
@@ -207,7 +209,7 @@ public class ElytraHelper extends Module {
         // Respect PVP firework cooldown first.
         if (CooldownsState.MANAGER.isInPvp()
                 && CooldownsState.MANAGER.isCooling(Items.FIREWORK_ROCKET)) {
-            Notifier.warning("Firework is on cooldown");
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(ElytraHelper.class, NotificationMessage.Severity.WARNING, "Firework is on cooldown"));
             return;
         }
 
@@ -255,7 +257,7 @@ public class ElytraHelper extends Module {
         if (CooldownsState.MANAGER.isInPvp()
                 && CooldownsState.MANAGER.isCooling(Items.FIREWORK_ROCKET)) {
             if (notifyCooldown) {
-                Notifier.warning("Firework is on cooldown");
+                NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(ElytraHelper.class, NotificationMessage.Severity.WARNING, "Firework is on cooldown"));
             }
             return false;
         }

@@ -19,6 +19,7 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.relations.CategoryService;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.effects.vapor.VaporMotion;
 import combatant.client.render.effects.shockwave.WorldGlassVapor;
 import combatant.client.render.engine.RenderState;
@@ -38,7 +39,7 @@ import java.util.UUID;
 
 @ModuleInfo(id = "glassvapor", displayName = "GlassVapor", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.glassvapor.description")
-public final class GlassVapor extends Module {
+public final class GlassVapor extends Module implements WorldRenderContributions.PostEffects {
     private final BooleanMapValue targets = group("targets", "targets", Map.of("self", true, "others", true))
             .legacyKeys(Map.of("self", "self", "others", "others"));
     private final BooleanMapValue relations = visibleWhen(group("relations", "relations", Map.of("friends", true, "enemies", true, "neutral", true, "staff", true))
@@ -157,7 +158,7 @@ public final class GlassVapor extends Module {
                 sequence++ % 12 * 30));
     }
 
-    @Override public void onPrepareWorldPostProcess(float tickDelta) {
+    @Override public void prepareWorldEffects(float tickDelta) {
         if (!isEnabled() || !syncLevel() || drops.isEmpty() || RenderState.cameraPos == null || opacity.get() == 0) return;
         double now = now();
         visible.clear();

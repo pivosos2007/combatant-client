@@ -20,7 +20,6 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 import combatant.client.mixininterface.IVulkanCommandEncoderAccess;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkClearDepthStencilValue;
-import combatant.client.render.engine.profiler.UiPipelineTelemetry;
 import org.lwjgl.vulkan.VkClearValue;
 import org.lwjgl.vulkan.VkRenderingAttachmentInfo;
 import org.lwjgl.vulkan.VkRenderingInfo;
@@ -97,7 +96,6 @@ public abstract class VulkanCommandEncoderMixin implements IVulkanCommandEncoder
             } else {
                 VulkanRenderStateBridge.markCurrentRenderPassStencilAttachment(true);
                 boolean clear = VulkanShapeClipBridge.consumeStencilClear();
-                if (clear) UiPipelineTelemetry.recordStencilClear();
                 VkRenderingAttachmentInfo stencilAttachment = VkRenderingAttachmentInfo.calloc(stack).sType$Default();
                 stencilAttachment
                         .imageView(vkView.vkImageView())

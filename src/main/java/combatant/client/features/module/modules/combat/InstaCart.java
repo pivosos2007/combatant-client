@@ -6,6 +6,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.BindMode;
@@ -26,7 +27,6 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleListInfoProvider;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.module.modules.combat.instacart.InstaCartPlanner;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.renderer.Renderer3D;
@@ -92,7 +92,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 @ModuleInfo(id = "instacart", displayName = "InstaCart", aliases = {"CartBomb"},
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.ATTACK,
         description = "module.instacart.description")
-public final class InstaCart extends Module {
+public final class InstaCart extends Module implements WorldRenderContributions.PostEffectOverlay {
     private static final double CART_REACH = 4.5;
     private static final double MIN_BOW_DISTANCE_SQ = 4.0;
     private static final int ROTATION_PRIORITY = 65;
@@ -996,12 +996,7 @@ public final class InstaCart extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.AFTER_POST_PROCESS;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || !render.get() || !worldReady() || ClientScreen.current(mc) != null
                 || !mc.player.isAlive() || mc.player.isSpectator() || mc.player.containerMenu != mc.player.inventoryMenu) {
             clearRenderSite();

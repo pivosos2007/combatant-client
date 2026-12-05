@@ -33,13 +33,13 @@ public record TrajectoryInfo(
     public static final TrajectoryInfo POTION = GENERIC.withGravity(0.05).withInitialVelocity(0.5).withRoll(-20.0f);
     public static final TrajectoryInfo EXP_BOTTLE = POTION.withInitialVelocity(0.7);
     public static final TrajectoryInfo FISHING_ROD = GENERIC.withGravity(0.04).withDrag(0.92);
-    public static final TrajectoryInfo TRIDENT = PERSISTENT.withInitialVelocity(2.5).withGravity(0.05).withDragInWater(0.99);
+    public static final TrajectoryInfo TRIDENT = PERSISTENT.withInitialVelocity(2.5).withGravity(0.05).withDragInWater(0.99f);
     public static final TrajectoryInfo BOW_FULL_PULL = PERSISTENT.withInitialVelocity(3.0);
     public static final TrajectoryInfo FIREBALL = new TrajectoryInfo(0.0, 1.0);
     public static final TrajectoryInfo WIND_CHARGE = new TrajectoryInfo(0.0, 1.0, 1.5, 0.99, 0.6, 0.0f, false);
 
     public TrajectoryInfo(double gravity, double hitboxRadius) {
-        this(gravity, hitboxRadius, 1.5, 0.99, 0.6, 0.0f, true);
+        this(gravity, hitboxRadius, 1.5, 0.99f, 0.6f, 0.0f, true);
     }
 
     public static TrajectoryInfo bowWithUsageDuration(Player player, int usageDurationTicks) {

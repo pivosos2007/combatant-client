@@ -22,16 +22,8 @@ public class BuiltinFontFace extends FontFace {
     private final Identifier resource;
     private final boolean atlasOnly;
 
-    public BuiltinFontFace(FontInfo info, String name) {
-        this(info, Identifier.fromNamespaceAndPath("combatant", "font/" + name), false);
-    }
-
-    public BuiltinFontFace(FontInfo info, String name, boolean atlasOnly) {
-        this(info, Identifier.fromNamespaceAndPath("combatant", "font/" + name), atlasOnly);
-    }
-
-    public BuiltinFontFace(FontInfo info, Identifier resource, boolean atlasOnly) {
-        super(info);
+    public BuiltinFontFace(FontInfo info, Identifier resource, boolean atlasOnly, Purpose purpose) {
+        super(info, new Resource(resource), purpose);
         this.resource = resource;
         this.atlasOnly = atlasOnly || DistributionCapabilities.isAtlasOnlyBuiltinFont(resource);
     }
@@ -51,8 +43,4 @@ public class BuiltinFontFace extends FontFace {
         return atlasOnly;
     }
 
-    @Override
-    public String toString() {
-        return super.toString() + " (builtin)";
-    }
 }

@@ -250,9 +250,11 @@ export type UiInlineStyle = {
   color?: string | number;
   /** @deprecated Prefer color. */
   textColor?: string | number;
+  fontRole?: "display" | "heading" | "body" | "action" | "label" | "identity" | "numeric" | "technical";
   fontFamily?: string;
-  fontWeight?: number | "normal" | "bold" | "semibold" | string;
-  fontStyle?: "normal" | "italic";
+  /** Numeric font weight 1–1000 or a named weight such as medium or semibold. */
+  fontWeight?: number | string;
+  fontStyle?: "normal" | "italic" | "oblique";
   /** Preferred authored font size in logical UI units. 18 equals backend scale 1.0. */
   fontSize?: number;
   /** Optional line-box height in logical UI units. */
@@ -430,6 +432,8 @@ export type UiTextNode = Omit<UiNode, "align"> & {
   fontSize?: number;
   /** Convenience alias promoted into style.lineHeight. */
   lineHeight?: number;
+  /** Convenience alias promoted into style.fontRole. */
+  fontRole?: UiInlineStyle["fontRole"];
   /** Convenience alias promoted into style.fontFamily. */
   fontFamily?: string;
   /** Convenience alias promoted into style.fontWeight. */

@@ -12,8 +12,8 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
@@ -22,10 +22,10 @@ import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 import java.util.List;
 
 public record RiftBatch(List<Rift> rifts, Settings settings) {
+    private static final Matrix4f INVERSE_VIEW_PROJECTION = new Matrix4f();
     public static final int MAX_RIFTS = 16;
     private static final int HALF = MAX_RIFTS / 2;
     private static final int VECTORS_PER_HALF = HALF * RiftGeometry.MAX_BRANCHES * RiftGeometry.VECTORS_PER_BRANCH;
@@ -55,7 +55,8 @@ public record RiftBatch(List<Rift> rifts, Settings settings) {
                        float age, int color0, int color1, int color2, int color3) {}
 
     boolean render(PostProcessExecutionContext execution) {
-        Vec3 camera = RenderState.cameraPos;
+        var matrices = execution.context().worldMatrices();
+        Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
         if (rifts.isEmpty() || camera == null) return false;
         int width = execution.context().width(), height = execution.context().height();
         if (width <= 0 || height <= 0) return false;
@@ -65,8 +66,8 @@ public record RiftBatch(List<Rift> rifts, Settings settings) {
         if (!settings.depthTest) depth = execution.source();
         int branches = Math.max(1, Math.min(RiftGeometry.MAX_BRANCHES, settings.branches));
         boolean zeroToOne = execution.rhi().capabilities().zeroToOneDepth();
-        Matrix4f view = new Matrix4f().rotation(new Quaternionf(RenderState.cameraRotation).conjugate());
-        HEADER.mat4("u_InvViewProj", 0, new Matrix4f(RenderState.worldProjection).mul(view).invert())
+        if (!matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, INVERSE_VIEW_PROJECTION)) return false;
+        HEADER.mat4("u_InvViewProj", 0, INVERSE_VIEW_PROJECTION)
                 .vec4("u_Frame", rifts.size(), branches, settings.width, settings.whiteCore)
                 .vec4("u_DepthTransform", zeroToOne ? 1 : 2, zeroToOne ? 0 : -1, settings.depthTest ? 1 : 0, settings.refraction);
         for (int i = 0; i < rifts.size(); i++) {

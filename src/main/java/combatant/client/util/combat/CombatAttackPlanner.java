@@ -101,6 +101,7 @@ public final class CombatAttackPlanner {
                 int maxTicks = grounded ? JUMP_LOOKAHEAD : AIRBORNE_LOOKAHEAD;
                 for (int tick = 1; tick <= maxTicks; tick++) {
                     PlayerSimulationCache.SimulatedPlayerSnapshot snapshot = simulation.getSnapshotAt(tick);
+                    if (snapshot == null) break;
                     if (!isCriticalSnapshot(snapshot) || !inPredictedReach(player, target, snapshot, reach, tick)) {
                         continue;
                     }

@@ -63,7 +63,7 @@ public final class MsdfFont implements GlyphFont {
     }
 
     public static GlyphFont[] tryCreate(FontFace face) {
-        if (!(face instanceof BuiltinFontFace)) return null;
+        if (FontUtils.msdfResource(face, "json") == null) return null;
         MsdfAtlas atlas = MsdfAtlas.load(face);
         if (atlas == null) return null;
 
@@ -109,7 +109,7 @@ public final class MsdfFont implements GlyphFont {
 
     @Override
     public boolean isReady() {
-        return atlas.texture != null && atlas.texture.isReady();
+        return !atlas.released && atlas.texture != null && atlas.texture.isReady();
     }
 
     private OpenTypeShaper.ShapedRun shaped(String text) {
@@ -155,7 +155,8 @@ public final class MsdfFont implements GlyphFont {
             previous = resolved;
             i += Character.charCount(cp);
         }
-        widthCache[slot] = new WidthEntry(string, safeLength, width);
+        // An unavailable shaped glyph may become resident later on the render thread.
+        if (atlas.shaper == null) widthCache[slot] = new WidthEntry(string, safeLength, width);
         return width;
     }
 
@@ -306,8 +307,10 @@ public final class MsdfFont implements GlyphFont {
 
     @Override
     public boolean hasGlyph(int codePoint) {
-        return atlas.glyphForCodePoint(codePoint) != null
-                || (atlas.shaper != null && atlas.shaper.canDisplay(codePoint) && atlas.nativeFont != null);
+        if (atlas.released || !Character.isValidCodePoint(codePoint)) return false;
+        if (atlas.glyphForCodePoint(codePoint) != null) return true;
+        return atlas.nativeFont != null && atlas.shaper != null && atlas.shaper.canDisplay(codePoint)
+                && RenderSystem.isOnRenderThread() && atlas.shape(new String(Character.toChars(codePoint))) != null;
     }
 
     @Override
@@ -567,9 +570,14 @@ public final class MsdfFont implements GlyphFont {
             // held after a resource reload would otherwise write into freed native pixels and corrupt the heap.
             if (released) {
                 if (RenderSystem.isOnRenderThread()) warnStaleUse();
+                return null;
+            }
+            if (!RenderSystem.isOnRenderThread()) {
+                for (OpenTypeShaper.PositionedGlyph slot : run.glyphs()) {
+                    if (slot.glyphId() <= 0 || !glyphIds.containsKey(slot.glyphId())) return null;
+                }
                 return run;
             }
-            if (!RenderSystem.isOnRenderThread()) return run;
             boolean complete = true;
             for (OpenTypeShaper.PositionedGlyph slot : run.glyphs()) {
                 int id = slot.glyphId();
@@ -655,7 +663,6 @@ public final class MsdfFont implements GlyphFont {
         }
 
         private static MsdfAtlas load(FontFace face) {
-            FontInfo info = face.info;
             Minecraft mc = Minecraft.getInstance();
             if (mc == null) {
                 setLastError("mc null");
@@ -663,8 +670,8 @@ public final class MsdfFont implements GlyphFont {
             }
             ResourceManager rm = mc.getResourceManager();
 
-            Identifier jsonId = FontUtils.msdfResource(info, "json");
-            Identifier pngId = FontUtils.msdfResource(info, "png");
+            Identifier jsonId = FontUtils.msdfResource(face, "json");
+            Identifier pngId = FontUtils.msdfResource(face, "png");
             if (jsonId == null || pngId == null) {
                 setLastError("msdf ids missing");
                 return null;

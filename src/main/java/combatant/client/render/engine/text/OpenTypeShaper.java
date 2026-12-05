@@ -70,7 +70,10 @@ public final class OpenTypeShaper {
         if (Character.isValidCodePoint(codePoint) && font.canDisplay(codePoint)) {
             char[] text = Character.toChars(codePoint);
             GlyphVector glyphs = font.createGlyphVector(CONTEXT, text);
-            if (glyphs.getNumGlyphs() == 1) result = glyphs.getGlyphCode(0);
+            if (glyphs.getNumGlyphs() > 0) {
+                int glyph = glyphs.getGlyphCode(0);
+                if (glyph > 0 && glyph < 0xFFFE) result = glyph;
+            }
         }
         if (characterMap.size() >= 4096) characterMap.clear();
         characterMap.put(codePoint, result);
@@ -120,8 +123,10 @@ public final class OpenTypeShaper {
                 // Indices are UTF-16 offsets into the input; one glyph can represent a
                 // multi-codepoint cluster and multiple glyphs may refer to one cluster.
                 int at = Math.max(run.start, Math.min(run.end - 1, run.start + vector.getGlyphCharIndex(i)));
+                int glyphId = vector.getGlyphCode(i);
+                if (glyphId == 0xFFFE || glyphId == 0xFFFF) continue;
                 Point2D position = vector.getGlyphPosition(i);
-                result[written++] = new PositionedGlyph(vector.getGlyphCode(i),
+                result[written++] = new PositionedGlyph(glyphId,
                         chars.length == 0 ? -1 : Character.codePointAt(chars, at),
                         at, cpOrdinal[at], cursor + position.getX() / EM_SIZE, position.getY() / EM_SIZE);
             }

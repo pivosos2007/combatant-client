@@ -17,6 +17,7 @@ import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwne
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessExecutionPolicy;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.impl.TemporalMotionBlurBackend;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.util.logging.DebugLog;
@@ -27,7 +28,12 @@ import org.joml.Matrix4f;
 /** Motion-vector compute blur extracted from the latest ReimaginedVisual camera-post path. */
 @ModuleInfo(id = "motionblur", displayName = "MotionBlur", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.motionblur.description")
-public final class MotionBlur extends Module implements PostProcessPass, PostProcessBackendResourceOwner {
+public final class MotionBlur extends Module implements PostProcessPass, PostProcessBackendResourceOwner, PostProcessManager.Owner {
+    @Override
+    public java.util.List<PostProcessPass> postProcessPasses() {
+        return java.util.List.of(this);
+    }
+
     private final Minecraft mc = Minecraft.getInstance();
     private final TemporalMotionBlurBackend backend = new TemporalMotionBlurBackend();
 

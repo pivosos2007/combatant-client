@@ -86,23 +86,53 @@ class FaceMesherTest {
         FaceList full = FaceMesher.build(solid(16, 16, 16), COLORS, ViewMode.ALL, -1, 0f, 5000);
         assertEquals(1536, full.count());
         assertEquals(1, full.lodStep());
-        // Band [0, 2) stays at full size (640 faces); layers 2..15 become 2x2x2 blocks (352 faces).
+        // The full-resolution band and coarse region share an internal seam, not two extra surfaces.
         FaceList coarse = FaceMesher.build(solid(16, 16, 16), COLORS, ViewMode.ALL, -1, 0f, 1000);
         assertEquals(2, coarse.lodStep());
-        assertEquals(992, coarse.count());
+        assertEquals(672, coarse.count()); // 384 fine + 288 coarse exterior faces
         assertFalse(coarse.truncated());
+        assertEquals(1536f, surfaceArea(coarse), 0.001f);
+        assertEquals(64, countDirection(coarse, FaceList.UP));
+        assertEquals(256, countDirection(coarse, FaceList.DOWN));
+        for (int i = 0; i < coarse.count(); i++) {
+            if (coarse.max(i, 1) <= 2f) {
+                assertEquals(1f, coarse.textureSpan(i, 0));
+                assertEquals(1f, coarse.textureSpan(i, 1));
+            }
+        }
     }
 
     @Test
-    void greedyFacesKeepSpriteTileSizeInsteadOfMakingHugeStretchedQuads() {
-        FaceList faces = FaceMesher.build(solid(40, 1, 40), null, COLORS, ViewMode.ALL, 0, 0f,
+    void greedyFacesKeepBlockTextureSpansAndRespectGpuLodTiles() {
+        FaceList faces = FaceMesher.build(solid(260, 1, 40), null, COLORS, ViewMode.ALL, 0, 0f,
                 10_000, index -> 0);
         assertEquals(1, faces.lodStep());
+        assertFalse(faces.truncated());
         assertTrue(faces.count() < 100, "coplanar faces still benefit from greedy merging");
+        assertEquals(2f * (260 * 40 + 260 + 40), surfaceArea(faces), 0.001f);
+        boolean merged = false;
         for (int i = 0; i < faces.count(); i++) {
-            assertTrue(faces.textureSpan(i, 0) <= 16f);
-            assertTrue(faces.textureSpan(i, 1) <= 16f);
+            float u = faces.textureSpan(i, 0), v = faces.textureSpan(i, 1);
+            assertTrue(u > 0f && u <= 128f);
+            assertTrue(v > 0f && v <= 128f);
+            merged |= u > 16f || v > 16f;
+            for (int axis = 0; axis < 3; axis++) {
+                float min = faces.min(i, axis), max = faces.max(i, axis);
+                if (max > min) {
+                    assertEquals((int) Math.floor(min / 128f), (int) Math.floor((max - 1f) / 128f),
+                            "a merged face must not cross a GPU LOD tile");
+                }
+            }
         }
+        assertTrue(merged, "large coplanar faces should carry repeated block texture spans");
+    }
+
+    private static float surfaceArea(FaceList faces) {
+        float area = 0f;
+        for (int i = 0; i < faces.count(); i++) {
+            area += faces.textureSpan(i, 0) * faces.textureSpan(i, 1);
+        }
+        return area;
     }
 
     @Test

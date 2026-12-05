@@ -40,7 +40,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.BlockHighlight;
 import combatant.client.features.module.modules.visuals.KillEffect;
@@ -50,6 +50,7 @@ import combatant.client.features.module.modules.visuals.WorldTweaks;
 import combatant.client.mixins.accessors.GameRendererAccessor;
 import combatant.client.mixins.accessors.LevelRendererAccessor;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.depth.EntityDepthLayer;
 import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
 import combatant.client.render.engine.depth.PreTranslucentDepth;
@@ -163,6 +164,7 @@ public abstract class LevelRendererMixin {
             return;
         }
 
+        int previousRevision = CombatantWorldMatrices.version();
         if (CombatantWorldMatrices.isValid()) {
             CombatantWorldMatrices.capturePosition(
                     positionMatrix,
@@ -178,7 +180,9 @@ public abstract class LevelRendererMixin {
                     cameraRenderState.pos
             );
         }
-
+        if (CombatantWorldMatrices.version() != previousRevision) {
+            CombatantRenderSystem.refreshPrimarySceneView();
+        }
     }
 
     @Inject(
@@ -201,7 +205,7 @@ public abstract class LevelRendererMixin {
                                                 SubmitNodeCollector collector,
                                                 boolean special, CallbackInfo ci) {
         SeeInvisiblesVisualDepth.snapshot(state.entityRenderStates);
-        if (ModuleManager.needsEntityOnlyDepth()) {
+        if (WorldRenderContributions.requiresEntityOnlyDepthCapture()) {
             EntityDepthLayer.snapshotEntities(state.entityRenderStates);
         } else {
             EntityDepthLayer.reset();
@@ -226,7 +230,7 @@ public abstract class LevelRendererMixin {
         }
 
         ResourceHandle<RenderTarget> main = targets.main;
-        if (ModuleManager.needsEntityOnlyDepth()) {
+        if (WorldRenderContributions.requiresEntityOnlyDepthCapture()) {
             FramePass entityDepthPass = frameGraphBuilder.addPass("combatant_entity_only_depth");
             combatant$dependsOn(entityDepthPass, main);
             entityDepthPass.disableCulling();

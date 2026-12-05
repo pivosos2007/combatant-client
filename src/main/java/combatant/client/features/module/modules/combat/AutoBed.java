@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.util.target.hud.TargetHudStatus;
 
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -18,7 +19,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.module.modules.combat.autobed.*;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.color.RenderColor;
@@ -70,7 +70,7 @@ import java.util.concurrent.ConcurrentHashMap;
         aliases = {"BedAura", "Bed"},
         category = ModuleCategory.COMBAT, subcategory = ModuleSubcategory.ATTACK,
         description = "module.autobed.description")
-public class AutoBed extends Module {
+public class AutoBed extends Module implements WorldRenderContributions.PostEffectOverlay {
     private static final int ROTATION_PRIORITY = 33;
     private static final long DAMAGE_RESET_MS = 1000L;
     private static final long PENDING_BED_PLACE_CONFIRM_TIMEOUT_MS = 180L;
@@ -298,11 +298,6 @@ public class AutoBed extends Module {
     private String disabledReason;
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.AFTER_POST_PROCESS;
-    }
-
-    @Override
     protected String getUnavailableReason() {
         if (mc != null && mc.level != null && !isExplosiveBedDimension(mc.level)) {
             return "Nether/End only";
@@ -371,7 +366,7 @@ public class AutoBed extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.player == null || mc.level == null) return;
         if (renderEnabled.get()) {
             renderPlacement(renderer, tickDelta);
@@ -1061,7 +1056,8 @@ public class AutoBed extends Module {
                             ? PlayerSimulationCache.getSimulationForLocalPlayer()
                             : PlayerSimulationCache.getSimulationForOtherPlayers(player);
             if (simulation != null) {
-                return simulation.getSnapshotAt(ticks).pos();
+                var snapshot = simulation.getSnapshotAt(ticks);
+                if (snapshot != null) return snapshot.pos();
             }
         }
         return PositionExtrapolation.getBestForEntity(entity).getPositionInTicks(ticks);

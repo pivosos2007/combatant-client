@@ -14,12 +14,12 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.relations.CategoryService;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.helpers.PlayerPoseCapture;
 import combatant.client.render.helpers.PlayerPoseCapture.PartId;
 import combatant.client.render.helpers.PlayerPoseCapture.Pose;
@@ -33,9 +33,7 @@ import net.minecraft.world.phys.Vec3;
         aliases = {"bones"},
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.skeleton.description")
-public final class Skeleton extends Module {
-    private final Minecraft mc = Minecraft.getInstance();
-
+public final class Skeleton extends Module implements WorldRenderContributions.Contributor, WorldRenderContributions.PlayerPoseDemand {
     private final RGBAColorValue color = color("skeleton_color", "color", "#FFFFFFFF");
     private final BooleanValue relationColor = bool("skeleton_relation_color", "relation_color", true);
     private final NumberValue<Float> lineWidth = num("skeleton_line_width", "line_width", 1.5f, 0.5f, 6.0f);
@@ -44,23 +42,14 @@ public final class Skeleton extends Module {
     private final BooleanValue showSelf = bool("skeleton_show_self", "show_self", false);
 
     @Override
-    public void onEnable() {
-        PlayerPoseCapture.retain();
+    public boolean requiresPlayerPose() {
+        return true;
     }
 
     @Override
-    public void onDisable() {
-        PlayerPoseCapture.release();
-    }
-
-    @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
-        if (!isEnabled() || renderer == null || mc.level == null || mc.player == null) return;
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+        Minecraft mc = Minecraft.getInstance();
+        if (renderer == null || mc.level == null || mc.player == null) return;
 
         float previous = RenderState.lineWidth;
         MeshBuilder lines;

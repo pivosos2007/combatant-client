@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.config.SettingDef;
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
@@ -29,7 +30,6 @@ import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptColor;
-import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.TextSizing;
 import combatant.client.util.session.SessionStatisticsTracker;
@@ -85,72 +85,69 @@ public final class Statistics extends DraggableHudElement {
         defaultLayout(20.0f, 150.0f);
     }
 
-    private final ModeValue surfaceMaterial = HudMaterialChoice.setting("statistics");
+    private final ModeValue surfaceMaterial =
+            common(mode("statistics_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    private final NumberValue<Double> scaleValue =
+            num("statistics_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
+    private final ModeValue layoutMode =
+            mode("statistics_layout", "Unified Divider", new String[]{HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER});
+    private final BooleanMapValue information =
+            group("statistics_information", defaultInformationModes());
+    private final BooleanValue showSpeedGraph =
+            bool("statistics_show_speed_graph", true);
+    private final BooleanValue separateGraph =
+            visibleWhen(bool("statistics_separate_graph", true), () -> this.showSpeedGraph.get());
+    private final ModeValue colorMode =
+            mode("statistics_color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM});
+    private final ModeValue panelStyle =
+            visibleWhen(mode("statistics_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT}), this::isThemeMode);
+    private final NumberValue<Integer> themeGradientStrength =
+            visibleWhen(num("statistics_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
+    private final RGBAColorValue bg =
+            visibleWhen(color("statistics_bg", "#F7343434"), this::isCustomMode);
+    private final RGBAColorValue bg2 =
+            visibleWhen(color("statistics_bg_secondary", "#F7161616"), this::isCustomMode);
+    private final NumberValue<Integer> bgAlpha =
+            visibleWhen(num("statistics_bg_alpha", 194, 0, 255), this::isThemeMode);
+    private final BooleanValue strokeEnabled =
+            bool("statistics_stroke_enabled", false);
+    private final RGBColorValue stroke =
+            visibleWhen(colorNoAlpha("statistics_stroke", "#5A5A5A"), () -> this.strokeEnabled.get() && isCustomMode());
+    private final NumberValue<Integer> strokeAlpha =
+            visibleWhen(num("statistics_stroke_alpha", 160, 0, 255), () -> this.strokeEnabled.get());
+    private final BooleanValue strokeGradient =
+            visibleWhen(bool("statistics_stroke_gradient", true), () -> this.strokeEnabled.get() && isThemeMode());
+    private final BooleanValue shadowEnabled =
+            bool("statistics_shadow_enabled", true);
+    private final ModeValue shadowMode =
+            visibleWhen(mode("statistics_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK, new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}), () -> this.shadowEnabled.get() && isThemeMode());
+    private final NumberValue<Integer> themeShadowStrength =
+            visibleWhen(num("statistics_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
+    private final NumberValue<Integer> shadowAlpha =
+            visibleWhen(num("statistics_shadow_alpha", 38, 0, 255), () -> this.shadowEnabled.get());
+    private final RGBColorValue text =
+            visibleWhen(colorNoAlpha("statistics_text", "#FFFFFF"), this::isCustomMode);
+    private final RGBColorValue muted =
+            visibleWhen(colorNoAlpha("statistics_muted", "#A5A5A5"), this::isCustomMode);
+    private final ModeValue bgEffect =
+            mode("statistics_bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR});
+    private final NumberValue<Integer> blurAlpha =
+            visibleWhen(num("statistics_blur_alpha", 255, 0, 255), this::hasEffect);
+    private final BooleanValue headerIconPulse =
+            bool("statistics_header_icon_pulse", true);
+    private final NumberValue<Integer> headerIconPulseSpeed =
+            visibleWhen(num("statistics_header_icon_pulse_speed", 16, 1, 60), () -> this.headerIconPulse.get());
+    private final NumberValue<Integer> headerIconPulseIntensity =
+            visibleWhen(num("statistics_header_icon_pulse_intensity", 100, 0, 100), () -> this.headerIconPulse.get());
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final ScriptedStatisticsHudPanel scriptedPanel = new ScriptedStatisticsHudPanel();
     private final SessionStatisticsTracker statistics = SessionStatisticsTracker.INSTANCE;
 
-    private final NumberValue<Double> scaleValue =
-            new NumberValue<>("statistics_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
-    private final ModeValue layoutMode =
-            new ModeValue("statistics_layout", "Unified Divider",
-                    HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER);
-    private final BooleanMapValue information =
-            new BooleanMapValue("statistics_information", defaultInformationModes());
-    private final BooleanValue showSpeedGraph =
-            new BooleanValue("statistics_show_speed_graph", true);
-    private final BooleanValue separateGraph =
-            new BooleanValue("statistics_separate_graph", true);
-    private final ModeValue colorMode =
-            new ModeValue("statistics_color_mode", "Theme", COLOR_THEME, COLOR_CUSTOM);
-    private final ModeValue panelStyle =
-            new ModeValue("statistics_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
-                    HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
-                    HudRenderUtil.PANEL_STYLE_GRADIENT);
-    private final NumberValue<Integer> themeGradientStrength =
-            new NumberValue<>("statistics_theme_gradient_strength", 72, 0, 100);
-    private final ModeValue bgEffect =
-            new ModeValue("statistics_bg_effect", "Blur", EFFECT_NONE, EFFECT_BLUR);
-    private final RGBAColorValue bg =
-            new RGBAColorValue("statistics_bg", "#F7343434");
-    private final RGBAColorValue bg2 =
-            new RGBAColorValue("statistics_bg_secondary", "#F7161616");
-    private final NumberValue<Integer> bgAlpha =
-            new NumberValue<>("statistics_bg_alpha", 194, 0, 255);
-    private final BooleanValue strokeEnabled =
-            new BooleanValue("statistics_stroke_enabled", false);
-    private final RGBColorValue stroke =
-            new RGBColorValue("statistics_stroke", "#5A5A5A");
-    private final NumberValue<Integer> strokeAlpha =
-            new NumberValue<>("statistics_stroke_alpha", 160, 0, 255);
-    private final BooleanValue strokeGradient =
-            new BooleanValue("statistics_stroke_gradient", true);
-    private final BooleanValue shadowEnabled =
-            new BooleanValue("statistics_shadow_enabled", true);
-    private final ModeValue shadowMode =
-            new ModeValue("statistics_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
-                    HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME);
-    private final NumberValue<Integer> themeShadowStrength =
-            new NumberValue<>("statistics_theme_shadow_strength", 100, 0, 100);
-    private final NumberValue<Integer> shadowAlpha =
-            new NumberValue<>("statistics_shadow_alpha", 38, 0, 255);
-    private final RGBColorValue text =
-            new RGBColorValue("statistics_text", "#FFFFFF");
-    private final RGBColorValue muted =
-            new RGBColorValue("statistics_muted", "#A5A5A5");
-    private final NumberValue<Integer> blurAlpha =
-            new NumberValue<>("statistics_blur_alpha", 255, 0, 255);
-    private final BooleanValue headerIconPulse =
-            new BooleanValue("statistics_header_icon_pulse", true);
-    private final NumberValue<Integer> headerIconPulseSpeed =
-            new NumberValue<>("statistics_header_icon_pulse_speed", 16, 1, 60);
-    private final NumberValue<Integer> headerIconPulseIntensity =
-            new NumberValue<>("statistics_header_icon_pulse_intensity", 100, 0, 100);
-
     private float displayWidth = -1.0f;
     private float displayHeight = -1.0f;
     private float visibilityAnim;
+    private float[] labelMeasureWidths = new float[0];
     private int uiHeaderLeft;
     private int uiHeaderRight;
     private int uiBodyLeft;
@@ -171,36 +168,6 @@ public final class Statistics extends DraggableHudElement {
         super("statistics", "Statistics", "hud.draggable.statistics.description", true);
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        defs.add(SettingDef.number(scaleValue));
-        defs.add(SettingDef.mode(layoutMode));
-        defs.add(SettingDef.group("statistics_information", information));
-        defs.add(SettingDef.bool(showSpeedGraph));
-        defs.add(SettingDef.bool(separateGraph).visibleWhen(showSpeedGraph::get));
-        defs.add(SettingDef.mode(colorMode));
-        defs.add(SettingDef.mode(panelStyle).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.number(themeGradientStrength).visibleWhen(this::isGradientPanelStyle));
-        defs.add(SettingDef.color(bg).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.color(bg2).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.number(bgAlpha).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.bool(strokeEnabled));
-        defs.add(SettingDef.colorNoAlpha(stroke).visibleWhen(() -> strokeEnabled.get() && isCustomMode()));
-        defs.add(SettingDef.number(strokeAlpha).visibleWhen(strokeEnabled::get));
-        defs.add(SettingDef.bool(strokeGradient).visibleWhen(() -> strokeEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.bool(shadowEnabled));
-        defs.add(SettingDef.mode(shadowMode).visibleWhen(() -> shadowEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.number(themeShadowStrength).visibleWhen(this::isThemeShadow));
-        defs.add(SettingDef.number(shadowAlpha).visibleWhen(shadowEnabled::get));
-        defs.add(SettingDef.colorNoAlpha(text).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(muted).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.mode(bgEffect));
-        defs.add(SettingDef.number(blurAlpha).visibleWhen(this::hasEffect));
-        defs.add(SettingDef.bool(headerIconPulse));
-        defs.add(SettingDef.number(headerIconPulseSpeed).visibleWhen(headerIconPulse::get));
-        defs.add(SettingDef.number(headerIconPulseIntensity).visibleWhen(headerIconPulse::get));
-    }
 
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
@@ -245,8 +212,9 @@ public final class Statistics extends DraggableHudElement {
         boolean showPlayTime = information.get(INFO_PLAY_TIME);
 
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
-        TextRenderer headerTextRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(fallback);
-        TextRenderer rowTextRenderer = BuiltinFontCatalog.ONEST_MEDIUM.renderer(fallback);
+        TextRenderer headerTextRenderer = Fonts.renderer(TextRole.HEADING, fallback);
+        TextRenderer rowTextRenderer = Fonts.renderer(TextRole.LABEL, fallback);
+        TextRenderer valueTextRenderer = Fonts.renderer(TextRole.NUMERIC, fallback);
         if (headerTextRenderer == null) headerTextRenderer = fallback;
         if (rowTextRenderer == null) rowTextRenderer = fallback;
 
@@ -256,17 +224,22 @@ public final class Statistics extends DraggableHudElement {
         headerTextRenderer.begin(fontScale, false, false);
         float headerTextH = (float) headerTextRenderer.getHeight(false);
         headerTextRenderer.end();
+        if (labelMeasureWidths.length < infoRows.size()) labelMeasureWidths = new float[infoRows.size()];
         rowTextRenderer.begin(fontScale, false, false);
         float rowTextH = (float) rowTextRenderer.getHeight(false);
-        float maxRowPairWidth = 0.0f;
-        for (Map<String, Object> row : infoRows) {
-            String label = String.valueOf(row.getOrDefault("label", ""));
-            String value = String.valueOf(row.getOrDefault("value", ""));
-            maxRowPairWidth = Math.max(maxRowPairWidth,
-                    (float) rowTextRenderer.getWidth(label, false)
-                            + (float) rowTextRenderer.getWidth(value, false));
+        for (int i = 0; i < infoRows.size(); i++) {
+            String label = String.valueOf(infoRows.get(i).getOrDefault("label", ""));
+            labelMeasureWidths[i] = (float) rowTextRenderer.getWidth(label, false);
         }
         rowTextRenderer.end();
+        valueTextRenderer.begin(fontScale, false, false);
+        rowTextH = Math.max(rowTextH, (float) valueTextRenderer.getHeight(false));
+        float maxRowPairWidth = 0.0f;
+        for (int i = 0; i < infoRows.size(); i++) {
+            String value = String.valueOf(infoRows.get(i).getOrDefault("value", ""));
+            maxRowPairWidth = Math.max(maxRowPairWidth, labelMeasureWidths[i] + (float) valueTextRenderer.getWidth(value, false));
+        }
+        valueTextRenderer.end();
 
         boolean graphVisible = showSpeedGraph.get();
         boolean graphSeparated = graphVisible && separateGraph.get();

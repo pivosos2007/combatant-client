@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.automation.ActionPriority;
 import combatant.client.automation.AutomationRuntime;
 import combatant.client.automation.AutomationTask;
@@ -22,8 +23,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
-import combatant.client.features.module.WorldPhase;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.modules.combat.surround.BlockPriority;
 import combatant.client.features.module.modules.combat.surround.ShellBlocks;
 import combatant.client.render.engine.renderer.Renderer3D;
@@ -54,7 +56,7 @@ import java.util.List;
         category = ModuleCategory.COMBAT,
         subcategory = ModuleSubcategory.PROTECT,
         description = "module.burrow.description")
-public final class Burrow extends Module {
+public final class Burrow extends Module implements WorldRenderContributions.Contributor {
 
     /** Ticks the whole jump-and-place may take before it is given up. */
     private static final int TIMEOUT_TICKS = 40;
@@ -102,7 +104,7 @@ public final class Burrow extends Module {
         }
         String problem = problem(player, level);
         if (problem != null) {
-            Notifier.warning(I18n.get(problem));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(Burrow.class, NotificationMessage.Severity.WARNING, I18n.get(problem)));
             setEnabled(false);
             return;
         }
@@ -143,7 +145,7 @@ public final class Burrow extends Module {
             return;
         }
         if (++ticks > TIMEOUT_TICKS) {
-            Notifier.warning(I18n.get("notification.burrow.failed"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(Burrow.class, NotificationMessage.Severity.WARNING, I18n.get("notification.burrow.failed")));
             setEnabled(false);
             return;
         }
@@ -181,12 +183,7 @@ public final class Burrow extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || !render.get() || mc.level == null || cells.isEmpty()) return;
         placementPreview.render(renderer, mc.level, List.copyOf(cells), previewBlockState(),
                 fillColor.getArgb(), lineColor.getArgb(), lineWidth.get());

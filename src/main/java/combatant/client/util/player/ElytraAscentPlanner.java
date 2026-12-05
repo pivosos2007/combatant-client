@@ -49,7 +49,6 @@ public final class ElytraAscentPlanner {
     }
 
     public static boolean clear(ElytraEscapePlanner.CollisionWorld world, AABB bounds, Vec3 movement) {
-        if (!world.loaded(bounds, movement)) return false;
         Vec3 clipped = world.move(bounds, movement);
         return clipped != null && clipped.distanceToSqr(movement) < 0.01;
     }

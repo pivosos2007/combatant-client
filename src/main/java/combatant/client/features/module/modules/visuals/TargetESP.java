@@ -17,9 +17,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.features.relations.CategoryService;
 import combatant.client.mixininterface.IEntity;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.effects.orbit.WorldOrbitGravity;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
@@ -46,7 +46,7 @@ import org.joml.Vector3f;
 
 @ModuleInfo(id = "targetesp", displayName = "TargetESP", aliases = {"targetrender"}, category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.targetesp.description")
-public class TargetESP extends Module {
+public class TargetESP extends Module implements WorldRenderContributions.PostEffects, WorldRenderContributions.EntityOnlyDepthDemand, WorldRenderContributions.PostEffectOverlay {
 
     private static final String SETTING_MODE = "mode";
     private static final String SETTING_COLOR = "color";
@@ -961,12 +961,7 @@ public class TargetESP extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.AFTER_POST_PROCESS;
-    }
-
-    @Override
-    public void onPrepareWorldPostProcess(float tickDelta) {
+    public void prepareWorldEffects(float tickDelta) {
         if (!isEnabled() || renderTarget == null || targetAlpha <= 0.01f) return;
         Renderer3D.CullOptions cull = resolveCullOptions(renderTarget);
         if (!Renderer3D.Culling.shouldRender(renderTarget, tickDelta, cull)) return;
@@ -997,7 +992,7 @@ public class TargetESP extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderTarget == null || targetAlpha <= 0.001f) return;
         Renderer3D.CullOptions cull = resolveCullOptions(renderTarget);
         if (!Renderer3D.Culling.shouldRender(renderTarget, tickDelta, cull)) return;
@@ -1336,7 +1331,7 @@ public class TargetESP extends Module {
     }
 
     @Override
-    public boolean needsEntityOnlyDepth() {
+    public boolean requiresEntityOnlyDepthCapture() {
         return isEnabled() && (isCrystalsMode() || isGhostOrCausticsMode()
                 || isOrbitMode() || isRingMode());
     }

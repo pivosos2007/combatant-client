@@ -173,6 +173,7 @@
     "marquee",
     "color",
     "textColor",
+    "fontRole",
     "fontFamily",
     "fontWeight",
     "fontStyle",
@@ -242,6 +243,7 @@
     "overflow": "overflow",
     "fontSize": "fontSize",
     "lineHeight": "lineHeight",
+    "fontRole": "fontRole",
     "fontFamily": "fontFamily",
     "fontWeight": "fontWeight",
     "fontStyle": "fontStyle",
@@ -333,9 +335,20 @@
       "y",
       "auto"
     ],
+    "fontRole": [
+      "display",
+      "heading",
+      "body",
+      "action",
+      "label",
+      "identity",
+      "numeric",
+      "technical"
+    ],
     "fontStyle": [
       "normal",
-      "italic"
+      "italic",
+      "oblique"
     ],
     "whiteSpace": [
       "nowrap",

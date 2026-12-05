@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.config.SettingDef;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
@@ -31,7 +30,6 @@ import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
 import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import combatant.client.runtime.RuntimeGate;
-import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Util;
 
@@ -71,6 +69,8 @@ public final class SwapTooltip extends AbstractHudElement {
 
     private SwapTooltip() {
         super("swap_tooltip", "Swap Tooltip", "hud.static.swap_tooltip.description", true);
+        exposeEnabledSetting();
+        declareGlassSettings(glassSettings);
     }
 
     @Override
@@ -288,11 +288,6 @@ public final class SwapTooltip extends AbstractHudElement {
         return !RuntimeGate.isPanic() && isEnabled();
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(0, enabledSettingDef());
-        glassSettings.addSettings(defs);
-    }
 
     public enum TextEffect implements EnumValue.IdProvider {
         NONE("None"),

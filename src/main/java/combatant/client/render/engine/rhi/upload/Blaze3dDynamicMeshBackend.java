@@ -8,7 +8,6 @@
 package combatant.client.render.engine.rhi.upload;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import combatant.client.render.engine.profiler.RenderCostProfiler;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStats;
@@ -62,7 +61,7 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
 
     @Override
     public GpuMeshHandle upload(MeshBuilder mesh) {
-        try (RenderCostProfiler.Scope ignored = RenderCostProfiler.rhiDraw("dynamic_mesh_upload")) {
+        {
             if (mesh == null || mesh.getIndicesCount() <= 0) {
                 throw new IllegalArgumentException("Cannot upload empty mesh");
             }

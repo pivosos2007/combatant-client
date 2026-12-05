@@ -99,6 +99,8 @@ public class RGBColorValue extends ConfigValue<String> implements ColorValue {
         }
     }
 
+    @Override protected String normalizeValue(String candidate) { return normalize(candidate); }
+
     @Override
     public Object toJson() {
         return value;
@@ -106,7 +108,7 @@ public class RGBColorValue extends ConfigValue<String> implements ColorValue {
 
     @Override
     public void fromJson(Object json) {
-        if (json instanceof String s) value = normalize(s);
+        if (json instanceof String s) set(s);
     }
 
     /** Returns opaque ARGB for static colors or the current color for rainbow values. */

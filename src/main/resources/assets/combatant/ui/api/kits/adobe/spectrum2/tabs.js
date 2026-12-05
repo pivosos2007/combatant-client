@@ -29,7 +29,7 @@ export class SpectrumTabs {
             interactive:false,verticalAlign:'center',stateSource:'parent',color:p.muted,
             colorReactive:{base:disabled?p.disabled:p.muted,
               mix:disabled?p.disabled:p.text,mixTerms:{selected:1}},
-            class:ui.abs(5,0,itemW-10,44,'font-SourceSans3Semibold font-size-16 text-align-center')}),
+            class:ui.abs(5,0,itemW-10,44,'font-SourceSans3-semibold font-size-16 text-align-center')}),
         ]}));
     });
     return SpectrumFoundation.surface(key,w,48,children);

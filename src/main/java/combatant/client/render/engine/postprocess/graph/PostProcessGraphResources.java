@@ -12,6 +12,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.depth.PreTranslucentDepth;
 import combatant.client.render.engine.depth.WorldSceneDepth;
@@ -81,7 +82,8 @@ public final class PostProcessGraphResources implements AutoCloseable {
                 preTranslucentDepth,
                 staticWorldDepth,
                 main.width,
-                main.height
+                main.height,
+                CombatantWorldMatrices.snapshot()
         );
         usePingAsSource = true;
         return true;

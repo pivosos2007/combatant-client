@@ -16,7 +16,6 @@ import combatant.client.render.engine.rhi.clip.ShapeClipBackend;
 import combatant.client.render.engine.rhi.backend.gl.GlValidation;
 import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
 import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
-import combatant.client.render.engine.profiler.UiPipelineTelemetry;
 import combatant.client.util.logging.DebugLog;
 
 /**
@@ -97,7 +96,6 @@ public final class GlStencilShapeClipBackend implements ShapeClipBackend {
             checkGlErrors("beginRenderPass(no-clip)");
             return;
         }
-        UiPipelineTelemetry.recordStencilRenderPass();
 
         if (!prepareCurrentPassTarget("beginRenderPass")) {
             DebugLog.errorOnChange("shapeclip.renderpass.prepare.failed", currentPassLabel + "|" + attachmentReason + "|" + lastFailureReason(), "[ShapeClip/GL] render pass stencil prepare failed: pass=%s reason=%s lastFailure=%s", currentPassLabel, attachmentReason, lastFailureReason());
@@ -107,7 +105,6 @@ public final class GlStencilShapeClipBackend implements ShapeClipBackend {
 
         if (clearRequested) {
             boolean cleared = framebuffers.clear(currentColorView, currentDepthView);
-            if (cleared) UiPipelineTelemetry.recordStencilClear();
             if (!cleared) {
                 lastFailure = "clear failed: " + framebuffers.lastFailure();
                 DebugLog.errorOnChange("shapeclip.renderpass.clear.failed", currentPassLabel + "|" + clearReason + "|" + lastFailure, "[ShapeClip/GL] render pass stencil clear failed: pass=%s reason=%s lastFailure=%s", currentPassLabel, clearReason, lastFailure);

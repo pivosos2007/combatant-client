@@ -16,7 +16,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.server.CoordFormatter;
 import combatant.client.util.server.CoordFormatter.Format;
 import combatant.client.util.text.ClipboardUtil;
@@ -68,7 +70,7 @@ public final class CordSnapper extends Module {
 
         if (copy.get()) {
             ClipboardUtil.copy(text);
-            Notifier.success(I18n.get("notification.cordsnapper.copied", text));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(CordSnapper.class, NotificationMessage.Severity.SUCCESS, I18n.get("notification.cordsnapper.copied", text)));
         }
         if (echo.get()) CommandOutput.send(text);
         if (say.get()) {

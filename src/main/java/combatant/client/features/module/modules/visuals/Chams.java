@@ -35,15 +35,12 @@ import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwne
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
-import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.impl.HandChamsComputeBackend;
 import combatant.client.render.engine.postprocess.impl.HandProjectionRenderer;
 import combatant.client.util.item.RarityColorUtil;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.HumanoidArm;
 import java.util.Map;
-import combatant.client.render.engine.profiler.ProfilerPhase;
-import combatant.client.render.engine.profiler.TracyGpuProfiler;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
@@ -70,7 +67,12 @@ import org.joml.Matrix4fc;
 
 @ModuleInfo(id = "chams", displayName = "Chams", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.chams.description")
-public class Chams extends Module {
+public class Chams extends Module implements PostProcessManager.Owner {
+    @Override
+    public java.util.List<PostProcessPass> postProcessPasses() {
+        return java.util.List.of(handsPass, ghostingPass);
+    }
+
     private static final int METALLIC_OCCUPANCY_CELL_SIZE = 8;
 
     private static final String SETTING_HANDS = "hands";
@@ -363,9 +365,7 @@ public class Chams extends Module {
             () -> isGhostingVisible() && ghostingRings.get() > 0.0f);
 
     private final HandChamsComputeBackend chamsCompute = new HandChamsComputeBackend();
-    @PostProcessRegister
     private final PostProcessPass handsPass = new HandsPass();
-    @PostProcessRegister
     private final PostProcessPass ghostingPass = new GhostingPass();
     private TextureTarget handMask;
     private TextureTarget metallicOccupancyRaw;
@@ -516,7 +516,7 @@ public class Chams extends Module {
         if (storage == null || !hands.get() || !shouldRenderHand()) return null;
         if (!isFirstPersonHandContext()) return null;
 
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("chams:hand_snapshot")) {
+        {
             SubmitNodeStorage snapshot = new SubmitNodeStorage();
             for (var entry : storage.getSubmitsPerOrder().int2ObjectEntrySet()) {
                 SubmitNodeCollection sourceCollection = entry.getValue();
@@ -580,17 +580,14 @@ public class Chams extends Module {
         boolean prevRendering3D = RenderState.rendering3D;
         RenderState.rendering3D = true;
         try {
-            try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("chams:hand_mask_render");
-                 TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams_hand_mask")) {
-                combatant.client.render.engine.renderer.FeatureTargetRenderer.render(
-                        "combatant:chams-hand-mask", maskDispatcher, storage,
-                        handMask.getColorTextureView(), handMask.getDepthTextureView(),
-                        combatant.client.render.engine.renderer.FeatureTargetRenderer.Selection.ALL);
-                // Imported PlayerModel arms are drawn directly by the GPU renderer and
-                // never enter the vanilla submits copied above.
-                combatant.client.features.playermodel.PlayerModelGpuRenderer.renderHandMask(
-                        handMask.getColorTextureView(), handMask.getDepthTextureView());
-            }
+            combatant.client.render.engine.renderer.FeatureTargetRenderer.render(
+                    "combatant:chams-hand-mask", maskDispatcher, storage,
+                    handMask.getColorTextureView(), handMask.getDepthTextureView(),
+                    combatant.client.render.engine.renderer.FeatureTargetRenderer.Selection.ALL);
+            // Imported PlayerModel arms are drawn directly by the GPU renderer and
+            // never enter the vanilla submits copied above.
+            combatant.client.features.playermodel.PlayerModelGpuRenderer.renderHandMask(
+                    handMask.getColorTextureView(), handMask.getDepthTextureView());
             markHandMaskReady();
         } finally {
             endStandaloneHandFrame();
@@ -637,7 +634,7 @@ public class Chams extends Module {
         RenderSystem.backupProjectionMatrix();
         ViewModel viewModel = Modules.get(ViewModel.class);
         boolean hmiReplay = false;
-        try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams_hand_mask")) {
+        try {
             hmiReplay = viewModel != null && viewModel.beginHmiReplayPass();
             renderIrisHandMaskPhase(renderer, cameraRenderState, positionMatrix, dispatcher, tickDelta, true);
             renderIrisHandMaskPhase(renderer, cameraRenderState, positionMatrix, dispatcher, tickDelta, false);
@@ -990,7 +987,7 @@ public class Chams extends Module {
         var format = source.texture().getFormat();
         if (format != GpuFormat.RGBA8_UNORM && format != GpuFormat.RGBA16_FLOAT) return;
         var resources = CombatantRenderSystem.resources();
-        try (TracyGpuProfiler.Scope ignored = TracyGpuProfiler.beginZone("3d:chams:clear_glass_capture")) {
+        try {
             var snapshot = resources.frameTransient(new TransientTargetDescriptor("chams-clear-glass-scene",
                     main.width, main.height, false, format, 1, TransientTargetDescriptor.Lifetime.FRAME, "Chams"));
             if (source.texture() instanceof IMsaaTexture msaa && msaa.combatant$isMsaa()) {
@@ -1032,10 +1029,8 @@ public class Chams extends Module {
         HandProjectionRenderer.Hologram hologram = isHologramMode() ? new HandProjectionRenderer.Hologram(
                 hologramOpacity.get(), hologramTransparency.get(), hologramScanlines.get(), hologramScanSpeed.get(),
                 hologramGlitch.get(), hologramFlicker.get()) : null;
-        try (TracyGpuProfiler.Scope ignored = TracyGpuProfiler.beginZone("3d:chams:hand_projection")) {
-            return handProjection.render(src, dst, maskView, scene, palette, glassPalette, glass, outline, flame, hologram, time,
-                    TickDelta.frameDeltaSeconds(), mc.level, VisualPreviewRuntime.isRenderingSubject());
-        }
+        return handProjection.render(src, dst, maskView, scene, palette, glassPalette, glass, outline, flame, hologram, time,
+                TickDelta.frameDeltaSeconds(), mc.level, VisualPreviewRuntime.isRenderingSubject());
     }
 
     private static float[] handItemColor(ItemStack stack) {
@@ -1099,15 +1094,13 @@ public class Chams extends Module {
                     palette.mode(), palette.speed(), palette.span(), palette.angle()
             );
 
-            try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:hands_glass")) {
-                FullScreenRenderer.begin("Combatant Hand Glass")
-                        .attachment(dst)
-                        .pipeline(HandEffectPipelines.HAND_GLASS)
-                        .uniform("HandGlass", HandGlassUniforms.get())
-                        .sampler("u_Src", src, PostProcessManager.getSampler())
-                        .sampler("u_Mask", maskView, getHandMaskSampler())
-                        .end();
-            }
+            FullScreenRenderer.begin("Combatant Hand Glass")
+                    .attachment(dst)
+                    .pipeline(HandEffectPipelines.HAND_GLASS)
+                    .uniform("HandGlass", HandGlassUniforms.get())
+                    .sampler("u_Src", src, PostProcessManager.getSampler())
+                    .sampler("u_Mask", maskView, getHandMaskSampler())
+                    .end();
         } else if ("Metallic".equals(mode.get())) {
             int fillArgb = fillColor.getArgb();
             int baseRgb = metallicBaseRgb();
@@ -1146,37 +1139,31 @@ public class Chams extends Module {
                     palette.mode(), palette.speed(), palette.span(), palette.angle()
             );
 
-            try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:hands_metallic")) {
-                if (!computeOccupancyReady) {
-                    occupancyView = maskView;
-                    if (occupancyReady) {
-                        try (TracyGpuProfiler.Scope ignoredOccupancy = TracyGpuProfiler.beginZone("3d:chams:metallic_occupancy")) {
-                            FullScreenRenderer.begin("Combatant Hand Metallic Occupancy")
-                                    .attachment(metallicOccupancyRaw)
-                                    .pipeline(HandEffectPipelines.HAND_MASK_OCCUPANCY)
-                                    .sampler("u_Mask", maskView, getHandMaskSampler())
-                                    .end();
-                            FullScreenRenderer.begin("Combatant Hand Metallic Occupancy Dilate")
-                                    .attachment(metallicOccupancyDilated)
-                                    .pipeline(HandEffectPipelines.HAND_MASK_OCCUPANCY_DILATE)
-                                    .uniform("HandMetallic", HandMetallicUniforms.get())
-                                    .sampler("u_Mask", metallicOccupancyRaw.getColorTextureView(), getHandMaskSampler())
-                                    .end();
-                            occupancyView = metallicOccupancyDilated.getColorTextureView();
-                        }
-                    }
-                }
-                try (TracyGpuProfiler.Scope ignoredMaterial = TracyGpuProfiler.beginZone("3d:chams:metallic_material")) {
-                    FullScreenRenderer.begin("Combatant Hand Metallic")
-                            .attachment(dst)
-                            .pipeline(HandEffectPipelines.HAND_METALLIC)
-                            .uniform("HandMetallic", HandMetallicUniforms.get())
-                            .sampler("u_Src", src, PostProcessManager.getSampler())
-                            .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
-                            .sampler("u_Occupancy", occupancyView, getHandMaskSampler())
+            if (!computeOccupancyReady) {
+                occupancyView = maskView;
+                if (occupancyReady) {
+                    FullScreenRenderer.begin("Combatant Hand Metallic Occupancy")
+                            .attachment(metallicOccupancyRaw)
+                            .pipeline(HandEffectPipelines.HAND_MASK_OCCUPANCY)
+                            .sampler("u_Mask", maskView, getHandMaskSampler())
                             .end();
+                    FullScreenRenderer.begin("Combatant Hand Metallic Occupancy Dilate")
+                            .attachment(metallicOccupancyDilated)
+                            .pipeline(HandEffectPipelines.HAND_MASK_OCCUPANCY_DILATE)
+                            .uniform("HandMetallic", HandMetallicUniforms.get())
+                            .sampler("u_Mask", metallicOccupancyRaw.getColorTextureView(), getHandMaskSampler())
+                            .end();
+                    occupancyView = metallicOccupancyDilated.getColorTextureView();
                 }
             }
+            FullScreenRenderer.begin("Combatant Hand Metallic")
+                    .attachment(dst)
+                    .pipeline(HandEffectPipelines.HAND_METALLIC)
+                    .uniform("HandMetallic", HandMetallicUniforms.get())
+                    .sampler("u_Src", src, PostProcessManager.getSampler())
+                    .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
+                    .sampler("u_Occupancy", occupancyView, getHandMaskSampler())
+                    .end();
         } else if ("Rift".equals(mode.get())) {
             int fillArgb = fillColor.getArgb();
             int fillRgb = materialFillRgb();
@@ -1203,15 +1190,13 @@ public class Chams extends Module {
                     palette.mode(), palette.speed(), palette.span(), palette.angle()
             );
 
-            try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:hands_rift")) {
-                FullScreenRenderer.begin("Combatant Hand Rift")
-                        .attachment(dst)
-                        .pipeline(HandEffectPipelines.HAND_RIFT)
-                        .uniform("HandRift", HandRiftUniforms.get())
-                        .sampler("u_Src", src, PostProcessManager.getSampler())
-                        .sampler("u_Mask", maskView, getHandMaskSampler())
-                        .end();
-            }
+            FullScreenRenderer.begin("Combatant Hand Rift")
+                    .attachment(dst)
+                    .pipeline(HandEffectPipelines.HAND_RIFT)
+                    .uniform("HandRift", HandRiftUniforms.get())
+                    .sampler("u_Src", src, PostProcessManager.getSampler())
+                    .sampler("u_Mask", maskView, getHandMaskSampler())
+                    .end();
         } else {
             int fillArgb = fillColor.getArgb();
             int fillRgb = materialFillRgb();
@@ -1239,15 +1224,13 @@ public class Chams extends Module {
                     palette.mode(), palette.speed(), palette.span(), palette.angle(), rawTime
             );
 
-            try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:hands_smoke")) {
-                FullScreenRenderer.begin("Combatant Hand Smoke")
-                        .attachment(dst)
-                        .pipeline(HandEffectPipelines.HAND_SMOKE)
-                        .uniform("HandSmoke", HandSmokeUniforms.get())
-                        .sampler("u_Src", src, PostProcessManager.getSampler())
-                        .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
-                        .end();
-            }
+            FullScreenRenderer.begin("Combatant Hand Smoke")
+                    .attachment(dst)
+                    .pipeline(HandEffectPipelines.HAND_SMOKE)
+                    .uniform("HandSmoke", HandSmokeUniforms.get())
+                    .sampler("u_Src", src, PostProcessManager.getSampler())
+                    .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
+                    .end();
         }
 
         maskReady = false;
@@ -1402,25 +1385,21 @@ public class Chams extends Module {
                 frame.smoke(), frame.rings(), frame.ringFrequency(), frame.ringSpeed()
         );
 
-        try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:ghost_history")) {
-            FullScreenRenderer.begin("Combatant Hand Ghost History")
-                    .attachment(nextHistoryView)
-                    .pipeline(HandEffectPipelines.HAND_GHOSTING_HISTORY)
-                    .uniform("HandGhosting", HandGhostingUniforms.get())
-                    .sampler("u_History", historyView, PostProcessManager.getSampler())
-                    .sampler("u_Mask", maskView, PostProcessManager.getSampler())
-                    .end();
-        }
+        FullScreenRenderer.begin("Combatant Hand Ghost History")
+                .attachment(nextHistoryView)
+                .pipeline(HandEffectPipelines.HAND_GHOSTING_HISTORY)
+                .uniform("HandGhosting", HandGhostingUniforms.get())
+                .sampler("u_History", historyView, PostProcessManager.getSampler())
+                .sampler("u_Mask", maskView, PostProcessManager.getSampler())
+                .end();
 
-        try (TracyGpuProfiler.Scope ignoredGpu = TracyGpuProfiler.beginZone("3d:chams:ghost_composite")) {
-            FullScreenRenderer.begin("Combatant Hand Ghost Composite")
-                    .attachment(dst)
-                    .pipeline(HandEffectPipelines.HAND_GHOSTING)
-                    .uniform("HandGhosting", HandGhostingUniforms.get())
-                    .sampler("u_Src", src, PostProcessManager.getSampler())
-                    .sampler("u_History", nextHistoryView, PostProcessManager.getSampler())
-                    .end();
-        }
+        FullScreenRenderer.begin("Combatant Hand Ghost Composite")
+                .attachment(dst)
+                .pipeline(HandEffectPipelines.HAND_GHOSTING)
+                .uniform("HandGhosting", HandGhostingUniforms.get())
+                .sampler("u_Src", src, PostProcessManager.getSampler())
+                .sampler("u_History", nextHistoryView, PostProcessManager.getSampler())
+                .end();
 
         swapGhostHistory();
         ghostComputeNeedsReset = true;

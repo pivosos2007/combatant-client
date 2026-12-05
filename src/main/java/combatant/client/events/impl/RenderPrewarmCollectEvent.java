@@ -29,6 +29,7 @@ import java.util.Set;
 public final class RenderPrewarmCollectEvent extends Event {
     private final String reason;
     private final LinkedHashSet<FontInfo> fonts = new LinkedHashSet<>();
+    private final LinkedHashSet<Enum<?>> fontAssets = new LinkedHashSet<>();
     private final LinkedHashSet<Identifier> svgMsdfIcons = new LinkedHashSet<>();
     private final LinkedHashSet<Identifier> glassVisualShaders = new LinkedHashSet<>();
     private final EnumSet<UiSurfaceMaterialSpec.Mode> pbrMaterials =
@@ -43,12 +44,16 @@ public final class RenderPrewarmCollectEvent extends Event {
     }
 
     public RenderPrewarmCollectEvent font(String family) {
-        return font(family, FontInfo.Type.Regular);
+        return font(family, 400);
     }
 
-    public RenderPrewarmCollectEvent font(String family, FontInfo.Type type) {
+    public RenderPrewarmCollectEvent font(String family, int weight) {
         if (family == null || family.isBlank()) return this;
-        fonts.add(new FontInfo(family.trim(), type != null ? type : FontInfo.Type.Regular));
+        return font(new FontInfo(family.trim(), weight));
+    }
+
+    public RenderPrewarmCollectEvent fontAsset(Enum<?> asset) {
+        if (asset != null) fontAssets.add(asset);
         return this;
     }
 
@@ -123,12 +128,16 @@ public final class RenderPrewarmCollectEvent extends Event {
         return Collections.unmodifiableSet(fonts);
     }
 
+    public Set<Enum<?>> fontAssets() {
+        return Collections.unmodifiableSet(fontAssets);
+    }
+
     public Set<Identifier> svgMsdfIcons() {
         return Collections.unmodifiableSet(svgMsdfIcons);
     }
 
     public boolean isEmpty() {
-        return fonts.isEmpty() && svgMsdfIcons.isEmpty() && pbrMaterials.isEmpty()
+        return fonts.isEmpty() && fontAssets.isEmpty() && svgMsdfIcons.isEmpty() && pbrMaterials.isEmpty()
                 && glassVisualShaders.isEmpty();
     }
 }

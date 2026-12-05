@@ -158,7 +158,7 @@ function clickGuiTabs(p) {
       text: tab && tab.label ? String(tab.label) : "",
       color: colorAlpha(active || hovered ? p.textPrimary : p.textSecondary, localAlpha * alpha),
       interactive: false,
-      class: cls(abs(tabX, (height - 17) * 0.5 - 1, tabW, 17), "font-OnestMedium font-size-14.4 text-align-center"),
+      class: cls(abs(tabX, (height - 17) * 0.5 - 1, tabW, 17), "font-Onest-medium font-size-14.4 text-align-center"),
     }));
   });
   return nodes;
@@ -187,7 +187,7 @@ function musicCompact(ctx, p) {
       y: 8.7,
       w: titleW,
       h: 18,
-      textClass: cls("font-OnestMedium font-size-14.76", `text-${colorAlpha(p.textPrimary, alpha)}`),
+      textClass: cls("font-Onest-medium font-size-14.76", `text-${colorAlpha(p.textPrimary, alpha)}`),
       measuredWidth: p.titleWidthCompact,
       scrollTime: p.titleScrollTime,
       fade: true,
@@ -321,7 +321,7 @@ function musicExpanded(p) {
     ui.clippedText({
       key: "music:title:expanded", text: p.title || "", x: x + 50, y: 22.5,
       w: Math.max(0, w - 63), h: 16,
-      textClass: cls("font-OnestMedium font-size-15.48", `text-${colorAlpha(p.textPrimary, alpha)}`),
+      textClass: cls("font-Onest-medium font-size-15.48", `text-${colorAlpha(p.textPrimary, alpha)}`),
       measuredWidth: p.titleWidthExpanded, scrollTime: p.titleScrollTime, fade: true,
       color: colorAlpha(p.textPrimary, alpha),
     }),

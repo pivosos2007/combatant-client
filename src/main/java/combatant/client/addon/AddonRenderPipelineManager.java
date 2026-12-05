@@ -14,8 +14,7 @@ import combatant.client.api.v0.render.CombatantPostProcessContext;
 import combatant.client.api.v0.render.CombatantRenderCallback;
 import combatant.client.api.v0.render.CombatantRenderContext;
 import combatant.client.api.v0.render.CombatantRenderStage;
-import combatant.client.features.module.HudPhase;
-import combatant.client.features.module.WorldPhase;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
@@ -88,21 +87,20 @@ public enum AddonRenderPipelineManager {
     }
 
     public static void render2D(CombatantRenderStage stage,
-                                HudPhase hudPhase,
+                                HudAnchor hudAnchor,
                                 UiDrawContext renderer,
                                 TextRenderer textRenderer,
                                 GuiGraphicsExtractor guiContext,
                                 float tickDelta) {
-        render(stage, hudPhase, null, renderer, null, null, textRenderer, guiContext, null, tickDelta);
+        render(stage, hudAnchor, renderer, null, null, textRenderer, guiContext, null, tickDelta);
     }
 
     public static void render3D(CombatantRenderStage stage,
-                                WorldPhase worldPhase,
                                 Renderer3D renderer,
                                 Renderer3D depthRenderer,
                                 PoseStack poseStack,
                                 float tickDelta) {
-        render(stage, null, worldPhase, null, renderer, depthRenderer, null, null, poseStack, tickDelta);
+        render(stage, null, null, renderer, depthRenderer, null, null, poseStack, tickDelta);
     }
 
     public static synchronized void unregisterAddon(String addonId) {
@@ -113,8 +111,7 @@ public enum AddonRenderPipelineManager {
     }
 
     private static void render(CombatantRenderStage stage,
-                               HudPhase hudPhase,
-                               WorldPhase worldPhase,
+                               HudAnchor hudAnchor,
                                UiDrawContext renderer2D,
                                Renderer3D renderer3D,
                                Renderer3D depthRenderer3D,
@@ -133,8 +130,7 @@ public enum AddonRenderPipelineManager {
                         registered.addonId(),
                         registered.callbackId(),
                         stage,
-                        hudPhase,
-                        worldPhase,
+                        hudAnchor,
                         renderer2D,
                         renderer3D,
                         depthRenderer3D,

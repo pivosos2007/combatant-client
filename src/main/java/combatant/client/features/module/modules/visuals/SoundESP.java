@@ -7,12 +7,14 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.hud.HudRenderContributions;
+import combatant.client.render.engine.hud.HudPlacement;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.SoundObservedEvent;
-import combatant.client.features.module.HudPhase;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -33,7 +35,8 @@ import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(id = "soundesp", displayName = "SoundESP", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.soundesp.description")
-public class SoundESP extends Module {
+@HudPlacement(HudAnchor.FIRST)
+public class SoundESP extends Module implements HudRenderContributions.Contributor {
     private static final String SETTING_NAME_MODE = "name_mode";
     private static final String SETTING_MAX_DISTANCE = "max_distance";
     private static final String SETTING_LIFETIME_MS = "lifetime_ms";
@@ -80,11 +83,6 @@ public class SoundESP extends Module {
         return value;
     }
 
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.FIRST;
-    }
-
     @EventHandler
     private void onSoundObserved(SoundObservedEvent event) {
         handleSound(event.getSoundId(), event.getPosition());
@@ -106,7 +104,7 @@ public class SoundESP extends Module {
     }
 
     @Override
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         long now = System.currentTimeMillis();
@@ -189,10 +187,6 @@ public class SoundESP extends Module {
         if (renderStarted) {
             textRenderer.end();
         }
-    }
-
-    @Override
-    public void onRender2D(GuiGraphicsExtractor ctx, float tickDelta) {
     }
 
     private String resolveName(Identifier id) {

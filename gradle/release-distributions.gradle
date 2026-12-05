@@ -18,9 +18,6 @@ def combatantReleaseDevEnabled = providers.gradleProperty("combatantDev")
         .orElse(providers.gradleProperty("devBuild"))
         .map { it.toBoolean() }
         .orElse(false)
-def combatantReleaseVulkanDebugEnabled = providers.gradleProperty("combatantVulkanDebug")
-        .map { it.toBoolean() }
-        .orElse(false)
 
 def combatantSupportedSlimTargets = new LinkedHashSet<String>([
         "windows-x86_64",
@@ -338,9 +335,6 @@ def registerCombatantReleaseProfile = { String taskName, Map spec ->
             if (combatantReleaseDevEnabled.get()) {
                 throw new GradleException('Combatant release artifacts cannot be built with combatantDev/dev/devBuild enabled.')
             }
-            if (combatantReleaseVulkanDebugEnabled.get()) {
-                throw new GradleException('Combatant release artifacts cannot be built with combatantVulkanDebug enabled.')
-            }
         }
 
         doLast {
@@ -636,9 +630,6 @@ tasks.register('release') {
     doFirst {
         if (combatantReleaseDevEnabled.get()) {
             throw new GradleException('Combatant release artifacts cannot be built with combatantDev/dev/devBuild enabled.')
-        }
-        if (combatantReleaseVulkanDebugEnabled.get()) {
-            throw new GradleException('Combatant release artifacts cannot be built with combatantVulkanDebug enabled.')
         }
         def requested = combatantReleaseSlimTargets.get()
         def unknown = requested.findAll { !combatantSupportedSlimTargets.contains(it) }

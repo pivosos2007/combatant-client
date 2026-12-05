@@ -7,10 +7,12 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
+import combatant.client.render.engine.hud.HudAnchor;
+import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudElementInfo;
-import combatant.client.features.gui.hud.HudRenderSpace;
+import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -22,6 +24,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
         enabledByDefault = true,
         order = Integer.MAX_VALUE,
         description = "hud.static.dev_ui_failure_probe.description")
+@HudPlacement(value = HudAnchor.AFTER_SUBTITLES, space = HudRenderSpace.SCALED)
 public final class DevUiFailureProbe extends AbstractHudElement {
     private final BooleanValue failNextRender = bool(
             "dev_ui_fail_next_render", "fail_next_render", false);
@@ -29,11 +32,6 @@ public final class DevUiFailureProbe extends AbstractHudElement {
     @Override
     public boolean usesEngineRenderer() {
         return true;
-    }
-
-    @Override
-    public HudRenderSpace getRenderSpace() {
-        return HudRenderSpace.SCALED;
     }
 
     @Override

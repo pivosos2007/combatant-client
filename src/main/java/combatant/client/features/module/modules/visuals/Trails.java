@@ -17,7 +17,6 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.mixins.accessors.PersistentProjectileEntityAccessor;
 import combatant.client.render.effects.particle.ParticleSimulationProfile;
 import combatant.client.render.effects.trail.TrailRibbonCurve;
@@ -25,7 +24,6 @@ import combatant.client.render.effects.trail.EnergyTrail;
 import combatant.client.render.effects.trail.ShardTrail;
 import combatant.client.render.helpers.PlayerPoseCapture;
 import combatant.client.features.module.modules.visuals.lootview.LootViewPipelines;
-import combatant.client.render.engine.profiler.TracyProfiler;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.depth.PreTranslucentDepth;
 import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
@@ -36,6 +34,7 @@ import combatant.client.render.engine.math.RenderMath;
 import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.engine.rig.core.RigDefinition;
 import combatant.client.render.engine.rig.core.RigInstance;
 import combatant.client.render.engine.rig.core.RigTransform;
@@ -65,7 +64,7 @@ import org.joml.Vector3f;
 
 @ModuleInfo(id = "trails", displayName = "Trails", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.trails.description")
-public class Trails extends Module {
+public class Trails extends Module implements WorldRenderContributions.Contributor, WorldRenderContributions.PlayerPoseDemand {
     private static final String SETTING_ONLY_SELF = "only_self";
     private static final String SETTING_HIDE_FIRST_PERSON = "hide_first_person";
     private static final String SETTING_DEPTH_TEST = "depth_test";
@@ -199,7 +198,7 @@ public class Trails extends Module {
     private static final double ENERGY_RANGE_SQ = 64.0 * 64.0;
     private final Map<UUID, EnergyTrail> energyTrails = new HashMap<>();
     private final List<Player> energyPlayers = new ArrayList<>();
-    private boolean energyCaptureRetained;
+    private boolean energyModeActive;
     private long energyCaptureEpoch;
     private ClientLevel trailWorld;
     private final Map<UUID, ShardTrail> shardTrails = new HashMap<>();
@@ -275,15 +274,10 @@ public class Trails extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
     public void onTick() {
         if (!isEnabled()) return;
         syncTrailWorld();
-        syncEnergyCapture();
+        syncEnergyMode();
         if (!isShardMode()) clearShards();
         if (mc.level == null || mc.player == null) return;
 
@@ -377,20 +371,18 @@ public class Trails extends Module {
     @Override
     public void onEnable() {
         syncTrailWorld();
-        syncEnergyCapture();
+        syncEnergyMode();
     }
 
     @Override
     public void onDisable() {
         clearTrailState();
-        releaseEnergyCapture();
         trailWorld = null;
     }
 
     @EventHandler
     private void onWorldChange(WorldChangeEvent event) {
         clearTrailState();
-        releaseEnergyCapture();
         trailWorld = null;
     }
 
@@ -404,6 +396,7 @@ public class Trails extends Module {
     }
 
     private void clearTrailState() {
+        energyModeActive = false;
         histories.clear();
         extraParticles.clear();
         groundState.clear();
@@ -425,33 +418,26 @@ public class Trails extends Module {
     private void syncTrailWorld() {
         if (trailWorld != mc.level) {
             clearTrailState();
-            releaseEnergyCapture();
             trailWorld = mc.level;
         }
     }
 
-    private void syncEnergyCapture() {
+    private void syncEnergyMode() {
         boolean required = isEnergyMode() && mc.level != null && mc.player != null;
-        if (required == energyCaptureRetained) return;
+        if (required == energyModeActive) return;
         clearEnergy();
-        if (required) {
-            PlayerPoseCapture.retain();
-            energyCaptureRetained = true;
-        } else releaseEnergyCapture();
-    }
-
-    private void releaseEnergyCapture() {
-        if (energyCaptureRetained) {
-            PlayerPoseCapture.release();
-            energyCaptureRetained = false;
-        }
+        energyModeActive = required;
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
-        if (!isEnabled()) return;
+    public boolean requiresPlayerPose() {
+        return isEnergyMode() && mc.player != null;
+    }
+
+    @Override
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         syncTrailWorld();
-        syncEnergyCapture();
+        syncEnergyMode();
         if (!isShardMode()) clearShards();
         if (mc.level == null || mc.player == null) return;
 
@@ -493,7 +479,7 @@ public class Trails extends Module {
     private void renderShards(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta, boolean useDepth) {
         Vec3 camera = RenderState.cameraPos;
         if (camera == null) return;
-        try (TracyProfiler.Scope ignored = TracyProfiler.beginZone("trails:shards")) {
+        {
             shardPlayers.clear();
             for (Player player : mc.level.players()) {
                 if (shouldRenderPlayer(player) && !player.isInvisible()
@@ -543,7 +529,7 @@ public class Trails extends Module {
     private void renderEnergy(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta, boolean useDepth) {
         Vec3 camera = RenderState.cameraPos;
         if (camera == null) return;
-        try (TracyProfiler.Scope ignored = TracyProfiler.beginZone("trails:energy")) {
+        {
             energyPlayers.clear();
             for (Player player : mc.level.players()) {
                 if (shouldRenderPlayer(player) && !player.isInvisible()

@@ -15,7 +15,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySwap;
 import net.minecraft.client.Minecraft;
@@ -90,7 +92,7 @@ public final class AutoFish extends Module {
             if (!rodSwapPending && !replaceRod(player, rodHand)) {
                 if (!warnedNoRod) {
                     warnedNoRod = true;
-                    Notifier.warning(I18n.get("notification.autofish.no_replacement"));
+                    NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoFish.class, NotificationMessage.Severity.WARNING, I18n.get("notification.autofish.no_replacement")));
                 }
             }
             return;

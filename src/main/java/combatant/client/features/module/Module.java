@@ -7,22 +7,15 @@
 
 package combatant.client.features.module;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import combatant.client.addon.ModuleExtensionManager;
 import combatant.client.config.*;
 import combatant.client.config.common.CommonBooleanGroupSchema;
 import combatant.client.config.common.CommonSettingSchema;
 import combatant.client.config.values.*;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.clickgui.settings.*;
 import combatant.client.features.gui.diagnostics.FailureText;
-import combatant.client.features.gui.hud.HudRenderSpace;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
-import combatant.client.render.engine.renderer.Renderer3D;
-import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
-import combatant.client.render.engine.text.FontInfo;
-import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
@@ -30,8 +23,6 @@ import combatant.client.util.logging.DebugLog;
 import java.util.*;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.locale.Language;
 
@@ -74,26 +65,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         this.subcategory = info.subcategory();
         this.subcategoryId = info.subcategoryId() == null ? "" : info.subcategoryId().trim();
         this.enabledValue = new BooleanValue("enabled", info.enabledByDefault());
-        this.keyBindSetting = createKeyBindSetting();
-
-        settings.add(keyBindSetting);
-    }
-
-    @Deprecated(forRemoval = true)
-    public Module(String name, String displayName, ModuleCategory category) {
-        this(name, displayName, category, "");
-    }
-
-    @Deprecated(forRemoval = true)
-    public Module(String name, String displayName, ModuleCategory category, String description) {
-        this.name = name.toLowerCase(Locale.ROOT);
-        this.displayName = displayName;
-        this.aliases = List.of();
-        this.description = description == null ? "" : description;
-        this.category = category;
-        this.subcategory = ModuleSubcategory.UNSPECIFIED;
-        this.subcategoryId = "";
-        this.enabledValue = new BooleanValue("enabled", false);
         this.keyBindSetting = createKeyBindSetting();
 
         settings.add(keyBindSetting);
@@ -183,7 +154,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     public final void postInit() {
         SettingDef.applyI18nAnnotations(this, declaredSettingDefs);
         settings.addAll(SettingFactory.fromDefs(declaredSettingDefs));
-        loadSettings(settings);
 
         // attach parent for settings so they can request saves
         for (Setting s : settings) {
@@ -192,10 +162,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         }
 
         ModuleManager.register(this);
-    }
-
-    @Deprecated(forRemoval = false)
-    protected void loadSettings(List<Setting> settings) {
     }
 
     protected final BooleanValue bool(String configName, boolean def) {
@@ -264,18 +230,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     protected final <E extends Enum<E>> EnumValue<E> enumSetting(String configName, String settingId, E def) {
         Class<E> enumClass = def.getDeclaringClass();
-        EnumValue<E> value = new EnumValue<>(configName, def, enumClass);
-        declare(value, SettingDef.mode(settingId, value));
-        return value;
-    }
-
-    @Deprecated(forRemoval = false)
-    protected final <E extends Enum<E>> EnumValue<E> enumMode(String configName, E def, Class<E> enumClass) {
-        return enumSetting(configName, settingIdFromConfigName(configName), def, enumClass);
-    }
-
-    @Deprecated(forRemoval = false)
-    protected final <E extends Enum<E>> EnumValue<E> enumSetting(String configName, String settingId, E def, Class<E> enumClass) {
         EnumValue<E> value = new EnumValue<>(configName, def, enumClass);
         declare(value, SettingDef.mode(settingId, value));
         return value;
@@ -444,21 +398,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return common(enumSetting(configName, settingId, def), commonI18nKey);
     }
 
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String commonI18nKey,
-                                                                E def,
-                                                                Class<E> enumClass) {
-        return enumCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, enumClass);
-    }
-
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String settingId,
-                                                                String commonI18nKey,
-                                                                E def,
-                                                                Class<E> enumClass) {
-        return common(enumSetting(configName, settingId, def, enumClass), commonI18nKey);
-    }
-
     @SafeVarargs
     protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
                                                                 String commonI18nKey,
@@ -576,21 +515,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
                                                                 CommonSettingSchema schema,
                                                                 E def) {
         return common(enumSetting(configName, settingId, def), schema);
-    }
-
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                CommonSettingSchema schema,
-                                                                E def,
-                                                                Class<E> enumClass) {
-        return enumCommon(configName, settingIdFromConfigName(configName), schema, def, enumClass);
-    }
-
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String settingId,
-                                                                CommonSettingSchema schema,
-                                                                E def,
-                                                                Class<E> enumClass) {
-        return common(enumSetting(configName, settingId, def, enumClass), schema);
     }
 
     @SafeVarargs
@@ -1062,7 +986,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             return;
         }
         if (!ErrorHandler.canRun(this)) return;
-        ModuleManager.notifyListeners(name, enabled);
+        ModuleManager.notifyListeners(this, enabled);
         enabledValue.set(enabled);
         activationSourceValue.set(activationSource);
         saveConfig();
@@ -1078,7 +1002,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         enabled = false;
         activationSource = ModuleActivationSource.NONE;
         if (!wasEnabled || failureCleanupAttempted) {
-            if (wasEnabled) ModuleManager.notifyListeners(name, false);
+            if (wasEnabled) ModuleManager.notifyListeners(this, false);
             return;
         }
         failureCleanupAttempted = true;
@@ -1088,7 +1012,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             ModuleExtensionManager.afterDisable(this);
         } finally {
             failureCleanupInProgress = false;
-            ModuleManager.notifyListeners(name, false);
+            ModuleManager.notifyListeners(this, false);
         }
     }
 
@@ -1143,19 +1067,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             FailureIsolation.reportModule(this, state ? "enable" : "disable", e, !state);
             return;
         }
-        if (ErrorHandler.canRun(this)) ModuleManager.notifyListeners(name, enabled);
-    }
-
-    public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
-        if (event == null) return;
-        event.font("Onest", FontInfo.Type.Regular)
-                .font("OnestMedium", FontInfo.Type.Regular)
-                .font("OnestBold", FontInfo.Type.Regular)
-                .font("Inter", FontInfo.Type.Regular)
-                .font("Inter", FontInfo.Type.Bold)
-                .font("OnestMedium", FontInfo.Type.Regular)
-                .font("MontserratMedium", FontInfo.Type.Regular)
-                .font("Montserrat", FontInfo.Type.Bold);
+        if (ErrorHandler.canRun(this)) ModuleManager.notifyListeners(this, enabled);
     }
 
     public void onTick() {
@@ -1171,71 +1083,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public void onDisable() {
-    }
-
-    public void onRender2D(GuiGraphicsExtractor ctx) {
-    }
-
-    public void onRender2D(GuiGraphicsExtractor ctx, float tickDelta) {
-        onRender2D(ctx);
-    }
-
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer) {
-    }
-
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, float tickDelta) {
-        onRenderHudEngine(renderer, textRenderer);
-    }
-
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
-        onRenderHudEngine(renderer, textRenderer, tickDelta);
-    }
-
-    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
-    }
-
-    public void onRenderWorld(PoseStack matrices, SubmitNodeCollector consumers) {
-    }
-
-    public void onRenderWorld(PoseStack matrices, SubmitNodeCollector consumers, float tickDelta) {
-        onRenderWorld(matrices, consumers);
-    }
-
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer) {
-    }
-
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
-        onRenderWorldEngine(renderer, depthRenderer);
-    }
-
-    /**
-     * Called immediately before PRE_HAND post-processing. Modules use this only to submit
-     * world-space post masks/requests that must be rasterized against the completed scene depth.
-     * Ordinary world geometry stays in {@link #onRenderWorldEngine(Renderer3D, Renderer3D, float)}.
-     */
-    public void onPrepareWorldPostProcess(float tickDelta) {
-    }
-
-    /** Requests entity-only depth for world rendering. */
-    public boolean needsEntityOnlyDepth() {
-        return false;
-    }
-
-    public HudPhase getHudPhase() {
-        return HudPhase.NONE;
-    }
-
-    /**
-     * Coordinate space used by the engine HUD callbacks for this module.
-     * Modules default to raw framebuffer coordinates for compatibility; overlays that
-     * define their geometry in Combatant logical HUD units override this explicitly.
-     */
-    public HudRenderSpace getHudRenderSpace() {
-        return HudRenderSpace.UNSCALED;
-    }
-
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.NONE;
     }
 
     @Override

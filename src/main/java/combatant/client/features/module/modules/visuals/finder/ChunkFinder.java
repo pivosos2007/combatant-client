@@ -7,6 +7,10 @@
 
 package combatant.client.features.module.modules.visuals.finder;
 
+import combatant.client.render.engine.hud.HudRenderContributions;
+import combatant.client.render.engine.hud.HudPlacement;
+import combatant.client.render.engine.hud.HudAnchor;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
@@ -14,11 +18,9 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
-import combatant.client.features.module.HudPhase;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.TextRenderer;
@@ -46,7 +48,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
                 "SpawnerFinder", "SpawnerESP", "SpawnerNotifier", "SpawnerNametags"},
         category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.chunkfinder.description")
-public final class ChunkFinder extends ShaderBoxModule {
+@HudPlacement(HudAnchor.BEFORE_MISC_OVERLAYS)
+public final class ChunkFinder extends ShaderBoxModule implements WorldRenderContributions.Contributor, HudRenderContributions.Contributor, HudRenderContributions.Foreground {
 
 
     private final NumberValue<Integer> scanRadius = numCommon("scan_radius", CommonSettingSchemas.FINDER_SCAN_RADIUS,
@@ -199,12 +202,7 @@ public final class ChunkFinder extends ShaderBoxModule {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderer == null) return;
         if (susActive) sus.render(renderer, this);
         if (ogActive) og.render(renderer, this);
@@ -213,18 +211,13 @@ public final class ChunkFinder extends ShaderBoxModule {
     }
 
     @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.BEFORE_MISC_OVERLAYS;
-    }
-
-    @Override
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || !spawnerActive) return;
         spawners.renderHud(renderer, textRenderer, tickDelta);
     }
 
     @Override
-    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHudForeground(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || !spawnerActive) return;
         spawners.renderHudForeground(renderer, textRenderer);
     }

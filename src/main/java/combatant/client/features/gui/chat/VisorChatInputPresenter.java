@@ -9,7 +9,9 @@ package combatant.client.features.gui.chat;
 
 import combatant.client.features.gui.chat.BetterChatInputLayout.InputLine;
 import combatant.client.features.gui.hud.draggable.impl.BetterChat;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.mixins.accessors.ChatScreenAccessor;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.renderer.RenderWarpStack;
@@ -403,7 +405,7 @@ final class VisorChatInputPresenter {
     void togglePasswordRevealFromBind() {
         BetterChat cfg = BetterChat.get();
         if (cfg == null || !cfg.passwordPrivacy()) {
-            Notifier.warning(I18n.get("better_chat.password.privacy_disabled"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(VisorChatInputPresenter.class, NotificationMessage.Severity.WARNING, I18n.get("better_chat.password.privacy_disabled")));
             return;
         }
         if (!(ClientScreen.current() instanceof ChatScreen chatScreen)) return;
@@ -417,15 +419,15 @@ final class VisorChatInputPresenter {
             passwordReveal = false;
             passwordRevealProgress = 0f;
             passwordInputSnapshot = current == null ? "" : current;
-            Notifier.info(I18n.get("better_chat.password.nothing_hidden"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(VisorChatInputPresenter.class, NotificationMessage.Severity.INFO, I18n.get("better_chat.password.nothing_hidden")));
             return;
         }
 
         passwordReveal = !current.equals(passwordInputSnapshot) || !passwordReveal;
         passwordInputSnapshot = current == null ? "" : current;
-        Notifier.info(I18n.get(passwordReveal
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(VisorChatInputPresenter.class, NotificationMessage.Severity.INFO, I18n.get(passwordReveal
                 ? "better_chat.password.revealed"
-                : "better_chat.password.hidden"));
+                : "better_chat.password.hidden")));
     }
 
     void resetFrame() {

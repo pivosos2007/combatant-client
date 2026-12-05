@@ -7,11 +7,15 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.text.TextRole;
+import combatant.client.render.engine.hud.HudRenderContributions;
+import combatant.client.render.engine.hud.HudPlacement;
+import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
-import combatant.client.features.gui.hud.HudRenderSpace;
+import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.modules.combat.PvpCooldowns;
@@ -36,6 +40,7 @@ import combatant.client.render.engine.text.LanguageFallbackTextRenderer;
 import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.text.WorldTextRenderer;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.engine.world.WorldBillboardRenderer;
 import combatant.client.render.engine.world.WorldUiPresentationService;
 import combatant.client.render.helpers.*;
@@ -93,7 +98,8 @@ import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(id = "nametags", displayName = "NameTags", aliases = {"nametag", "tags", "names"}, category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.nametags.description")
-public class NameTags extends Module {
+@HudPlacement(value = HudAnchor.AFTER_MISC_OVERLAYS, space = HudRenderSpace.UNSCALED_LOGICAL)
+public class NameTags extends Module implements WorldRenderContributions.Billboard, HudRenderContributions.Contributor, HudRenderContributions.Foreground {
 
     // Screen-space geometry is authored directly in UNSCALED_LOGICAL units.
     // No GUI-scale/framebuffer multipliers belong in the feature code.
@@ -506,22 +512,7 @@ public class NameTags extends Module {
     }
 
     @Override
-    public HudRenderSpace getHudRenderSpace() {
-        return HudRenderSpace.UNSCALED_LOGICAL;
-    }
-
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.AFTER_MISC_OVERLAYS;
-    }
-
-    @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN_BILLBOARD;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || renderer == null || mc.level == null || mc.player == null) return;
         if (presentationMode.get() == PresentationMode.TWO_D) return;
 
@@ -623,11 +614,7 @@ public class NameTags extends Module {
     }
 
     @Override
-    public void onRender2D(GuiGraphicsExtractor ctx, float tickDelta) {
-    }
-
-    @Override
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         if (presentationMode.get() == PresentationMode.THREE_D) {
@@ -793,7 +780,7 @@ public class NameTags extends Module {
     }
 
     @Override
-    public void onRenderHudEngineForeground(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
+    public void renderHudForeground(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         ensureFontCache(textRenderer);
@@ -1048,7 +1035,7 @@ public class NameTags extends Module {
         }
 
         String text = "x" + entry.totemPopCount();
-        TextRenderer badgeRenderer = BuiltinFontCatalog.INTER_MEDIUM.renderer(fallbackRenderer);
+        TextRenderer badgeRenderer = BuiltinFontCatalog.INTER_MEDIUM.renderer(TextRole.LABEL, fallbackRenderer);
         double textScale = TOTEM_BADGE_TEXT_SCALE * (0.94 + 0.06 * anim);
         double textX = iconX + iconSize + TOTEM_BADGE_TEXT_GAP;
         double textH = agHeight(badgeRenderer, textScale);
@@ -1579,7 +1566,7 @@ public class NameTags extends Module {
         CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(totemBadgeStack(), iconX, iconY, Math.max(0.1f, iconSize / 16.0f), 911, UiItemComponent.ITEM_OVERLAY_NONE, null));
 
         String text = "x" + count;
-        TextRenderer badgeRenderer = BuiltinFontCatalog.INTER_MEDIUM.renderer(fallbackRenderer);
+        TextRenderer badgeRenderer = BuiltinFontCatalog.INTER_MEDIUM.renderer(TextRole.LABEL, fallbackRenderer);
         float textScale = TOTEM_BADGE_TEXT_SCALE * (0.94f + 0.06f * anim);
         float textX = iconX + iconSize + TOTEM_BADGE_TEXT_GAP;
         float textH = (float) badgeRenderer.getHeight(false) * textScale;
@@ -1641,16 +1628,16 @@ public class NameTags extends Module {
     }
 
     private void ensureFontCache(TextRenderer fallback) {
-        TextRenderer name = BuiltinFontCatalog.INTER_MEDIUM.renderer(fallback);
-        TextRenderer hp = BuiltinFontCatalog.INTER_MEDIUM.renderer(name);
-        TextRenderer heart = Fonts.renderer(NameTagFontAssets.HEART_INFO, name);
+        TextRenderer name = Fonts.renderer(TextRole.IDENTITY, fallback);
+        TextRenderer hp = BuiltinFontCatalog.INTER_MEDIUM.renderer(TextRole.NUMERIC, name);
+        TextRenderer heart = Fonts.renderer(NameTagFontAssets.HEART, name);
         if (heart == name || !heart.hasGlyph(NameTagHealthLayout.HEART_GLYPH.codePointAt(0))) heart = null;
         if (cachedNameTr != name || cachedHpTr != hp || cachedHeartTr != heart) healthLayoutCache.clear();
         cachedNameTr = name;
         cachedHpTr = hp;
         cachedHeartTr = heart;
-        cachedLevelTr = BuiltinFontCatalog.INTER_MEDIUM.renderer(fallback);
-        cachedTimeTr = BuiltinFontCatalog.INTER_MEDIUM.renderer(fallback);
+        cachedLevelTr = BuiltinFontCatalog.INTER_MEDIUM.renderer(TextRole.NUMERIC, fallback);
+        cachedTimeTr = BuiltinFontCatalog.INTER_MEDIUM.renderer(TextRole.LABEL, fallback);
     }
 
     public void onResourceReload() {

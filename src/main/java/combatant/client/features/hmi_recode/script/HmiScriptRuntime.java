@@ -19,7 +19,6 @@ import combatant.client.features.hmi_recode.HmiContextFactory;
 import combatant.client.features.hmi_recode.HoldMyItems;
 import combatant.client.features.hmi_recode.render.HmiModelCommand;
 import combatant.client.features.hmi_recode.render.HmiTransformCommand;
-import combatant.client.render.engine.profiler.ProfilerPhase;
 import combatant.client.render.engine.renderer.ui.runtime.script.JavetRuntimeBootstrap;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
@@ -515,35 +514,27 @@ public final class HmiScriptRuntime implements AutoCloseable {
             ensureReady();
             if (runtime == null || plan == 0) return fillMissing(plan, results);
 
-            try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("hmi:v8_execute_plan")) {
+            {
                 Object raw;
                 if (scope != null && packedInput != null) {
-                    try (ProfilerPhase.Scope packing = ProfilerPhase.scope("hmi:context_pack")) {
-                        HmiContextFactory.writeNative(scope, packedInput);
-                    }
+                    HmiContextFactory.writeNative(scope, packedInput);
                     nativeInvokeArguments[0] = plan;
                     nativeInvokeArguments[1] = packedInput.metadata();
                     try {
-                        try (ProfilerPhase.Scope invoke = ProfilerPhase.scope("hmi:javet_invoke")) {
-                            raw = runtime.getGlobalObject().invokeObject(
-                                    "__hmi_execute_native_plan", nativeInvokeArguments);
-                        }
+                        raw = runtime.getGlobalObject().invokeObject(
+                                "__hmi_execute_native_plan", nativeInvokeArguments);
                     } finally {
                         nativeInvokeArguments[0] = null;
                         nativeInvokeArguments[1] = null;
                     }
                 } else {
                     if (scope != null) {
-                        try (ProfilerPhase.Scope packing = ProfilerPhase.scope("hmi:context_pack")) {
-                            context = HmiContextFactory.renderContext(scope);
-                        }
+                        context = HmiContextFactory.renderContext(scope);
                     }
-                    try (ProfilerPhase.Scope invoke = ProfilerPhase.scope("hmi:javet_invoke")) {
-                        raw = runtime.getGlobalObject().invokeObject("__hmi_execute_plan", plan, context);
-                    }
+                    raw = runtime.getGlobalObject().invokeObject("__hmi_execute_plan", plan, context);
                 }
                 if (!(raw instanceof List<?> stages)) return fillMissing(plan, results);
-                try (ProfilerPhase.Scope decode = ProfilerPhase.scope("hmi:decode_plan")) {
+                {
                     int count = Math.min(stages.size(), results.length);
                     for (int i = 0; i < count; i++) {
                         Object stage = stages.get(i);

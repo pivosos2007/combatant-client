@@ -418,7 +418,7 @@ export class SolidBrowserSurface {
           stateSource: "parent", interactive: false,
           class: ui.abs(t.navItemPadding + t.navIconSize + 12, (height - 16) * 0.5,
             Math.max(0, width - t.navItemPadding * 2 - t.navIconSize - 12), 16,
-            `font-${ui.str(props.font, "OnestMedium")}-${ui.fmt(ui.num(props.fontSize, 1.00))} text-align-left`),
+            `font-${ui.str(props.font, "Onest-medium")}-${ui.fmt(ui.num(props.fontSize, 1.00))} text-align-left`),
         })] : []),
       ],
     });
@@ -455,7 +455,7 @@ export class SolidBrowserSurface {
     const key = ui.str(props.key, "solid-row");
     const width = Math.max(1, ui.num(props.width, 92));
     const label = ui.str(props.label, "");
-    const font = ui.str(props.font, "OnestMedium");
+    const font = ui.str(props.font, "Onest-medium");
     const custom = SolidBrowserSurface._nodes(props.content);
 
     const children = [
@@ -655,7 +655,7 @@ export class SolidBrowserSurface {
           class: ui.abs(
             t.shortcutLeftInset + t.shortcutIconSize + 4, 0,
             Math.max(0, t.shortcutWidth - (t.shortcutLeftInset + t.shortcutIconSize + 4) - t.shortcutRightInset), t.shortcutHeight,
-            `font-${ui.str(props.font, "OnestMedium")}-${ui.fmt(t.shortcutFontSize)} text-align-left`
+            `font-${ui.str(props.font, "Onest-medium")}-${ui.fmt(t.shortcutFontSize)} text-align-left`
           ),
         }),
       ],
@@ -672,7 +672,7 @@ export class SolidBrowserSurface {
       interactive: false,
       class: ui.cls(
         props.class || "",
-        `font-${ui.str(props.font, "OnestMedium")}-${ui.fmt(t.emptyFontSize)} text-align-center`
+        `font-${ui.str(props.font, "Onest-medium")}-${ui.fmt(t.emptyFontSize)} text-align-center`
       ),
     });
   }
@@ -736,7 +736,7 @@ export class SolidBrowserSurface {
         t.collectionHeaderLeft, t.collectionHeaderTop,
         Math.max(0, l.collectionWidth - t.collectionHeaderLeft - t.collectionHeaderRight),
         Math.max(0, l.headerHeight - t.collectionHeaderTop - t.collectionHeaderBottom),
-        `font-${ui.str(props.collectionTitleFont, "OnestMedium")}-${ui.fmt(t.collectionTitleFontSize)} text-align-left`
+        `font-${ui.str(props.collectionTitleFont, "Onest-medium")}-${ui.fmt(t.collectionTitleFontSize)} text-align-left`
       ),
     })] : [];
 
@@ -861,7 +861,7 @@ export class SolidBrowserSurface {
         headerChildren.push(ui.text({
           key: `${key}:detail-title`, text: title, color: p.foreground, interactive: false,
           class: ui.abs(0, 0, textW, t.detailTitleHeight,
-            `font-${ui.str(props.detailTitleFont, "OnestMedium")}-${ui.fmt(t.detailTitleFontSize)} text-align-left`),
+            `font-${ui.str(props.detailTitleFont, "Onest-medium")}-${ui.fmt(t.detailTitleFontSize)} text-align-left`),
         }));
       }
       if (description) {
@@ -870,7 +870,7 @@ export class SolidBrowserSurface {
           color: ui.color.alpha(p.foreground, 0.58), interactive: false,
           class: ui.abs(0, t.detailTitleHeight + t.detailHeaderGap, textW,
             Math.max(0, l.detailHeaderHeight - t.detailTitleHeight - t.detailHeaderGap),
-            `font-${ui.str(props.detailDescriptionFont, "OnestMedium")}-${ui.fmt(t.detailDescriptionFontSize)} text-align-left`),
+            `font-${ui.str(props.detailDescriptionFont, "Onest-medium")}-${ui.fmt(t.detailDescriptionFontSize)} text-align-left`),
         }));
       }
       if (titleActions.length) {

@@ -8,7 +8,6 @@
 package combatant.client.features.gui.hud.nondraggable.impl;
 
 import com.mojang.authlib.GameProfile;
-import combatant.client.config.SettingDef;
 import combatant.client.config.subsystem.MapTriangulationConfig;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.hud.AbstractHudElement;
@@ -132,17 +131,38 @@ public final class CustomBar extends AbstractHudElement {
     private static final Map<String, Float> LOCATOR_LABEL_ANIM = new HashMap<>();
     private static final Map<String, LocatorLabel> LOCATOR_LABEL_CACHE = new HashMap<>();
     private static final Map<String, Float> LOCATOR_LABEL_POSITIONS = new HashMap<>();
-    private final HudGlassSettings glassSettings = new HudGlassSettings("custom_bar", UiGlassOpticsSpec.LIQUID);
+    private final BooleanValue xpBar =
+            bool("xp_bar", true);
+    private final HudGlassSettings glassSettings = declareGlassSettings(new HudGlassSettings("custom_bar", UiGlassOpticsSpec.LIQUID));
+    private final BooleanValue xpBarShowLevel =
+            visibleWhen(bool("xp_bar_show_level", true), () -> this.xpBar.get());
+    private final EnumValue<BarMode> barMode =
+            visibleWhen(enumSetting("bar_mode", BarMode.LEVEL, BarMode.values()), () -> this.xpBar.get());
+    private final ModeValue colorMode =
+            visibleWhen(mode("bar_color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM}), () -> this.xpBar.get());
+    private final RGBAColorValue customBgColor =
+            visibleWhen(color("custom_bg_color", "#88151515"), this::isCustomMode);
+    private final RGBAColorValue customFillColor =
+            visibleWhen(color("custom_fill_color", "#CC4CB2FF"), this::isCustomMode);
+    private final RGBAColorValue customFillGradientColor =
+            visibleWhen(color("custom_fill_gradient_color", "#CC76F0FF"), this::isCustomMode);
+    private final RGBAColorValue customTextColor =
+            visibleWhen(color("custom_text_color", "#FFA0E5FF"), this::isCustomMode);
+    private final BooleanValue locatorLabels =
+            visibleWhen(bool("locator_labels", true), this::locatorModeEnabled);
+    private final EnumValue<LocatorLabelMode> locatorLabelMode =
+            visibleWhen(enumSetting("locator_label_mode", LocatorLabelMode.CENTER, LocatorLabelMode.values()), () -> locatorModeEnabled() && this.locatorLabels.get());
+    private final NumberValue<Float> locatorLabelAngle =
+            visibleWhen(num("locator_label_angle", 6.0f, 4.0f, 45.0f), () -> locatorModeEnabled() && this.locatorLabels.get() && locatorLabelModeUsesCenter());
+    private final NumberValue<Integer> locatorLabelMaxNearby =
+            visibleWhen(num("locator_label_max_nearby", 3, 1, 8), () -> locatorModeEnabled() && this.locatorLabels.get() && locatorLabelModeUsesCenter());
+    private final BooleanValue locatorLabelDistance =
+            visibleWhen(bool("locator_label_distance", true), () -> locatorModeEnabled() && this.locatorLabels.get());
+    private final KeyBindValue locatorBarToggle =
+            visibleWhen(bind("locator_bar_toggle", "U", BindMode.PRESS), this::locatorModeEnabled);
     private final NumberValue<Integer> overlayAlpha =
             new NumberValue<>("overlay_alpha", 255, 30, 255);
-    private final BooleanValue xpBar =
-            new BooleanValue("xp_bar", true);
-    private final BooleanValue xpBarShowLevel =
-            new BooleanValue("xp_bar_show_level", true);
-    private final EnumValue<BarMode> barMode =
-            new EnumValue<>("bar_mode", BarMode.LEVEL, BarMode.values());
-    private final ModeValue colorMode =
-            new ModeValue("bar_color_mode", "Theme", COLOR_THEME, COLOR_CUSTOM);
+
     private final RGBColorValue xpBarBgColor =
             new RGBColorValue("xp_bar_bg_color", "#151515");
     private final RGBColorValue xpBarFillStart =
@@ -153,32 +173,16 @@ public final class CustomBar extends AbstractHudElement {
             new RGBColorValue("xp_bar_text_color", "#A0E5FF");
     private final EnumValue<XpBarStyle> xpBarStyle =
             new EnumValue<>("xp_bar_style", XpBarStyle.GRADIENT, XpBarStyle.values());
-    private final RGBAColorValue customBgColor =
-            new RGBAColorValue("custom_bg_color", "#88151515");
-    private final RGBAColorValue customFillColor =
-            new RGBAColorValue("custom_fill_color", "#CC4CB2FF");
+
+
     private final BooleanValue customFillGradient =
             new BooleanValue("custom_fill_gradient", true);
-    private final RGBAColorValue customFillGradientColor =
-            new RGBAColorValue("custom_fill_gradient_color", "#CC76F0FF");
+
     private final NumberValue<Float> customFillGradientAngle =
             new NumberValue<>("custom_fill_gradient_angle", 0.0f, 0.0f, 360.0f);
-    private final RGBAColorValue customTextColor =
-            new RGBAColorValue("custom_text_color", "#FFA0E5FF");
+
     private final NumberValue<Float> customTextScale =
             new NumberValue<>("custom_text_scale", (float) XP_TEXT_SCALE, 0.3f, 1.2f);
-    private final BooleanValue locatorLabels =
-            new BooleanValue("locator_labels", true);
-    private final EnumValue<LocatorLabelMode> locatorLabelMode =
-            new EnumValue<>("locator_label_mode", LocatorLabelMode.CENTER, LocatorLabelMode.values());
-    private final NumberValue<Float> locatorLabelAngle =
-            new NumberValue<>("locator_label_angle", 6.0f, 4.0f, 45.0f);
-    private final NumberValue<Integer> locatorLabelMaxNearby =
-            new NumberValue<>("locator_label_max_nearby", 3, 1, 8);
-    private final BooleanValue locatorLabelDistance =
-            new BooleanValue("locator_label_distance", true);
-    private final KeyBindValue locatorBarToggle =
-            new KeyBindValue("locator_bar_toggle", "U");
 
     private CustomBar() {
         super("vanilla_bar", "Bar", "hud.static.vanilla_bar.description", true);
@@ -1315,33 +1319,6 @@ public final class CustomBar extends AbstractHudElement {
         return rgb & 0x00FFFFFF;
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.bool(xpBar));
-        glassSettings.addSettings(defs);
-        defs.add(SettingDef.bool(xpBarShowLevel).visibleWhen(xpBar::get));
-        defs.add(SettingDef.mode(barMode).visibleWhen(xpBar::get));
-        defs.add(SettingDef.mode(colorMode).visibleWhen(xpBar::get));
-        defs.add(SettingDef.color(customBgColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.color(customFillColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.color(customFillGradientColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.color(customTextColor).visibleWhen(this::isCustomMode));
-
-        defs.add(SettingDef.bool(locatorLabels).visibleWhen(this::locatorModeEnabled));
-        defs.add(SettingDef.mode(locatorLabelMode)
-                .visibleWhen(() -> locatorModeEnabled() && locatorLabels.get()));
-        defs.add(SettingDef.number(locatorLabelAngle)
-                .visibleWhen(() -> locatorModeEnabled()
-                        && locatorLabels.get()
-                        && locatorLabelModeUsesCenter()));
-        defs.add(SettingDef.number(locatorLabelMaxNearby)
-                .visibleWhen(() -> locatorModeEnabled()
-                        && locatorLabels.get()
-                        && locatorLabelModeUsesCenter()));
-        defs.add(SettingDef.bool(locatorLabelDistance)
-                .visibleWhen(() -> locatorModeEnabled() && locatorLabels.get()));
-        defs.add(SettingDef.bind(locatorBarToggle, BindMode.PRESS).visibleWhen(this::locatorModeEnabled));
-    }
 
     @Override
     protected void onLoaded() {

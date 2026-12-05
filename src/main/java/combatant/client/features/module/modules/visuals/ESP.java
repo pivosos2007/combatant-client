@@ -7,6 +7,11 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.render.engine.hud.HudRenderContributions;
+import combatant.client.render.engine.hud.HudPlacement;
+import combatant.client.render.engine.hud.HudAnchor;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -19,7 +24,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
-import combatant.client.features.gui.hud.HudRenderSpace;
+import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.modules.combat.Hitbox;
@@ -41,7 +46,6 @@ import combatant.client.render.engine.postprocess.PostProcessBackendResourceOwne
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessPass;
-import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.impl.SeparableMaskBlurComputeBackend;
 import combatant.client.render.engine.postprocess.impl.MaskBlurPlan;
 import combatant.client.render.engine.renderer.FullScreenRenderer;
@@ -85,7 +89,13 @@ import org.joml.Quaternionf;
 
 @ModuleInfo(id = "esp", displayName = "ESP", aliases = {"wallhack", "wh", "outline"}, category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.ESP,
         description = "module.esp.description")
-public class ESP extends Module {
+@HudPlacement(value = HudAnchor.BEFORE_MISC_OVERLAYS, space = HudRenderSpace.UNSCALED_LOGICAL)
+public class ESP extends Module implements WorldRenderContributions.Contributor, HudRenderContributions.Contributor, PostProcessManager.Owner {
+    @Override
+    public java.util.List<PostProcessPass> postProcessPasses() {
+        return java.util.List.of(shaderEspPass);
+    }
+
 
     private static final String MODE_FULL = "Full";
     private static final String MODE_CORNERS = "Corners";
@@ -235,7 +245,6 @@ public class ESP extends Module {
                     () -> isShaderBox() && shaderFill.get());
     private final NumberValue<Float> shaderDarkMultiplier =
             visibleWhen(num("espShaderDarkMultiplier", "shader_dark_multiplier", 0.55f, 0.0f, 1.5f), this::isShaderBox);
-    @PostProcessRegister
     private final PostProcessPass shaderEspPass = new ShaderEspPass();
     private final SubmitNodeStorage shaderEspCommandQueue = new SubmitNodeStorage();
     private TextureTarget shaderMask;
@@ -462,22 +471,7 @@ public class ESP extends Module {
     }
 
     @Override
-    public HudRenderSpace getHudRenderSpace() {
-        return HudRenderSpace.UNSCALED_LOGICAL;
-    }
-
-    @Override
-    public HudPhase getHudPhase() {
-        return HudPhase.BEFORE_MISC_OVERLAYS;
-    }
-
-    @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderHudEngine(UiDrawContext renderer, TextRenderer textRenderer, float tickDelta) {
+    public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         Vec3 camPos = mc.gameRenderer.mainCamera().position();
@@ -495,7 +489,7 @@ public class ESP extends Module {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || !is3DBox() || mc.level == null || mc.player == null) return;
 
         Vec3 camPos = mc.gameRenderer.mainCamera().position();

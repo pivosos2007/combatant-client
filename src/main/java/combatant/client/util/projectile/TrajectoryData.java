@@ -94,13 +94,12 @@ public enum TrajectoryData {
             } catch (Throwable ignored) {
                 inGround = false;
             }
-            return inGround ? null : new TrajectoryInfo(0.05, 0.3).typed(TrajectoryType.ARROW);
+            if (inGround || persistent.isNoPhysics()) return null;
+            if (persistent instanceof ThrownTrident) return TrajectoryInfo.TRIDENT.typed(TrajectoryType.TRIDENT);
+            return new TrajectoryInfo(0.05, 0.3).typed(TrajectoryType.ARROW);
         }
         if (entity instanceof AbstractThrownPotion) {
             return TrajectoryInfo.POTION.typed(TrajectoryType.POTION);
-        }
-        if (entity instanceof ThrownTrident trident) {
-            return trident.isNoPhysics() ? null : TrajectoryInfo.TRIDENT.typed(TrajectoryType.TRIDENT);
         }
         if (entity instanceof ThrownEnderpearl) {
             return TrajectoryInfo.GENERIC.typed(TrajectoryType.ENDER_PEARL);

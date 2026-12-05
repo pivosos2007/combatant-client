@@ -192,7 +192,7 @@ public final class LitematicaSettingsPanel {
         if (value == null || value.isEmpty() || cursor <= 0) return 0f;
         long generation = Fonts.generation();
         if (textRenderer == null || textRendererGeneration != generation) {
-            textRenderer = Fonts.renderer("SourceSans3", FontInfo.Type.Regular,
+            textRenderer = Fonts.renderer(new FontInfo("SourceSans3", 400),
                     BuiltinFontCatalog.ONEST_MEDIUM.renderer());
             textRendererGeneration = generation;
         }

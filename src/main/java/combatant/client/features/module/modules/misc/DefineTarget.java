@@ -24,7 +24,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.features.relations.CategoryRules;
 import combatant.client.features.relations.CategoryType;
@@ -270,7 +272,7 @@ public class DefineTarget extends Module {
     }
 
     private void notifyToggle(String type, String target, boolean added) {
-        Notifier.state(type + ": " + target, added);
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.state(DefineTarget.class, NotificationMessage.Kind.STATE, type + ": " + target, added));
     }
 
     private void notifyBlock(Entity target) {
@@ -278,7 +280,7 @@ public class DefineTarget extends Module {
         if (now - lastBlockToast < 600) return;
         lastBlockToast = now;
         String name = target.getName() != null ? target.getName().getString() : target.getType().toString();
-        Notifier.info("Blocked damage to " + name);
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(DefineTarget.class, NotificationMessage.Severity.INFO, "Blocked damage to " + name));
     }
 
     public boolean isBedwarsRelationsActive() {

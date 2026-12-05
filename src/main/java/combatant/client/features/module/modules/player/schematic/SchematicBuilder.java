@@ -18,7 +18,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
@@ -247,7 +249,7 @@ public final class SchematicBuilder extends Module {
         reset();
         // Configuration can enable this module without an active world; defer the warning until a player exists.
         if (mc.player != null && !state.isPlaced()) {
-            Notifier.warning(I18n.get("module.schematicbuilder.notify.no_placement"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SchematicBuilder.class, NotificationMessage.Severity.WARNING, I18n.get("module.schematicbuilder.notify.no_placement")));
         }
     }
 
@@ -351,7 +353,7 @@ public final class SchematicBuilder extends Module {
             lastLevel = mc.level;
         }
         if (stopOnDamage.get() && lastHealth >= 0.0f && player.getHealth() < lastHealth - 0.01f) {
-            Notifier.warning(I18n.get("module.schematicbuilder.notify.damaged"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SchematicBuilder.class, NotificationMessage.Severity.WARNING, I18n.get("module.schematicbuilder.notify.damaged")));
             setEnabled(false);
             return;
         }
@@ -382,7 +384,7 @@ public final class SchematicBuilder extends Module {
         flagOpenCells(diff, band);
         safety.force(band + 1);
         lastPlaceTick = ticks;
-        Notifier.warning(I18n.get("module.schematicbuilder.notify.power_early"));
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SchematicBuilder.class, NotificationMessage.Severity.WARNING, I18n.get("module.schematicbuilder.notify.power_early")));
     }
 
     private void flagOpenCells(SchematicDiff diff, int band) {
@@ -1012,7 +1014,7 @@ public final class SchematicBuilder extends Module {
                 status = Status.DONE;
                 if (completedLayerNotified != Integer.MAX_VALUE) {
                     completedLayerNotified = Integer.MAX_VALUE;
-                    Notifier.success(I18n.get("module.schematicbuilder.notify.done"));
+                    NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SchematicBuilder.class, NotificationMessage.Severity.SUCCESS, I18n.get("module.schematicbuilder.notify.done")));
                     flagUnadjusted(diff);
                 }
                 return -1;
@@ -1021,7 +1023,7 @@ public final class SchematicBuilder extends Module {
                 status = Status.DONE;
                 if (completedLayerNotified != layer) {
                     completedLayerNotified = layer;
-                    Notifier.info(I18n.get("module.schematicbuilder.notify.layer_done", layer + 1));
+                    NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SchematicBuilder.class, NotificationMessage.Severity.INFO, I18n.get("module.schematicbuilder.notify.layer_done", layer + 1)));
                 }
                 return -1;
             }
@@ -1202,7 +1204,7 @@ public final class SchematicBuilder extends Module {
             list.append(entry.count()).append("x ").append(new ItemStack(entry.item()).getHoverName().getString());
         }
         if (missing.size() > 3) list.append(", ...");
-        Notifier.warning(I18n.get("module.schematicbuilder.notify.missing", list.toString()));
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SchematicBuilder.class, NotificationMessage.Severity.WARNING, I18n.get("module.schematicbuilder.notify.missing", list.toString())));
     }
 
     /**

@@ -9,7 +9,6 @@ package combatant.client.render.engine.rhi.upload;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
-import combatant.client.render.engine.profiler.RenderCostProfiler;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.MeshOwnership;
 import combatant.client.render.engine.rhi.RhiStats;
@@ -39,7 +38,7 @@ public final class Blaze3dPersistentMeshBackend implements PersistentMeshBackend
     public PersistentGpuMesh upload(String label, ByteBuffer vertices, int vertexStride,
                                     ByteBuffer indices, int indexCount, IndexType indexType) {
         String owner = label == null || label.isBlank() ? "Combatant Persistent Mesh" : label;
-        try (RenderCostProfiler.Scope ignored = RenderCostProfiler.rhiDraw("persistent_mesh_upload")) {
+        {
             if (vertices == null || indices == null || indexType == null) {
                 throw new IllegalArgumentException(owner + ": persistent mesh payload is incomplete");
             }

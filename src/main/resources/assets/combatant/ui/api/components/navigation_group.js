@@ -53,7 +53,7 @@ export class NavigationGroup {
           alphaBase: 0.72, alphaTerms: {selected: 0.28, hover: 0.15},
         }, stateSource: "parent",
         class: ui.abs(icon ? 42 : 12, 0, Math.max(1, rowInnerWidth - (icon ? 52 : 24)), rowHeight,
-          `font-${ui.str(options.font, "OnestMedium")}-${ui.fmt(ui.num(options.fontSize, 1.12))} text-align-left`),
+          `font-${ui.str(options.font, "Onest-medium")}-${ui.fmt(ui.num(options.fontSize, 1.12))} text-align-left`),
       }));
       children.push(ui.button({
         key: itemKey, class: ui.abs(inset, inset + i * (rowHeight + gap), rowInnerWidth, rowHeight, "cursor-pointer"),

@@ -19,7 +19,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.text.ServerChat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -172,7 +174,7 @@ public final class ShulkerDropper extends Module {
         List<Slot> shulkers = findShulkers(player.inventoryMenu);
         if (shulkers.isEmpty()) {
             if (!keepWatching.get()) {
-                Notifier.info(I18n.get("notification.shulkerdropper.done"));
+                NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(ShulkerDropper.class, NotificationMessage.Severity.INFO, I18n.get("notification.shulkerdropper.done")));
                 setEnabled(false);
             }
             return;
@@ -223,7 +225,7 @@ public final class ShulkerDropper extends Module {
         }
         // Cancelled by the runtime (world change, higher-priority owner) or refused by the server.
         if (++failedPasses >= MAX_FAILED_PASSES) {
-            Notifier.warning(I18n.get("notification.shulkerdropper.failed"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(ShulkerDropper.class, NotificationMessage.Severity.WARNING, I18n.get("notification.shulkerdropper.failed")));
             setEnabled(false);
             return;
         }

@@ -25,7 +25,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.entity.FreecamEntity;
 
 import java.util.Map;
@@ -126,7 +128,7 @@ public class Freecam extends Module {
                 ? "Freecam input: Camera"
                 : "Freecam input: Player";
 
-        Notifier.info(msg);
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(Freecam.class, NotificationMessage.Severity.INFO, msg));
     }
 
     public boolean freezePlayer() {
@@ -259,8 +261,9 @@ public class Freecam extends Module {
     public boolean onScroll(double vertical) {
         if (!isEnabled() || !scrollSpeed.get() || !cameraInput || vertical == 0.0) return false;
         speedScale = Mth.clamp(speedScale * (vertical > 0.0 ? 1.15 : 1.0 / 1.15), 0.1, 10.0);
-        Notifier.update("freecam.speed", I18n.get("notification.freecam.speed", String.format("%.1f", speedScale)));
+        NotificationChannels.upsert(ClientNotificationChannel.class, NotificationKey.SPEED, NotificationMessage.message(Freecam.class, NotificationMessage.Severity.INFO, I18n.get("notification.freecam.speed", String.format("%.1f", speedScale))));
         return true;
     }
 
+    private enum NotificationKey { SPEED }
 }

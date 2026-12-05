@@ -7,295 +7,211 @@
 
 package combatant.client.features.command.impl;
 
+import com.mojang.jtracy.TracyClient;
 import combatant.client.features.command.ClientCommand;
+import combatant.client.profiling.CaptureSink;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
-import combatant.client.render.engine.profiler.FrameStutterProfiler;
-import combatant.client.render.engine.profiler.JfrProfiler;
-import combatant.client.render.engine.profiler.ProfilerSettings;
-import combatant.client.render.engine.profiler.TracyProfiler;
 import combatant.client.runtime.RuntimeGate;
+import combatant.profiling.agent.TraceBridge;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.minecraft.network.chat.Component;
 
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
-@CommandInfo(
-        id = "profiler",
-        aliases = "prof",
-        usage = "@profiler [2d|3d|all|sample|stutter|tracy|jfr] ...",
-        descriptionKey = "command.profiler.description"
-)
+@CommandInfo(id = "profiler", aliases = "prof", usage = "@profiler trace|region|draws|js|overview|arm|trigger|status|stop ...",
+        descriptionKey = "command.profiler.description")
 public final class ProfilerCommand implements ClientCommand {
+    private static boolean lifecycleInstalled;
+    private static boolean running;
 
-    @Override
-    public boolean isAvailable() {
-        return RuntimeGate.canRunClientLogic();
-    }
+    @Override public boolean isAvailable() { return RuntimeGate.canRunClientLogic(); }
 
-    @Override
-    public boolean execute(CommandContext ctx) {
-        if (!RuntimeGate.canRunClientLogic()) {
-            CommandOutput.send("Profiler: disabled in Panic mode.");
-            return true;
-        }
-        String target = ctx.arg(0);
-        if (target == null
-                || !(target.equalsIgnoreCase("2d")
-                || target.equalsIgnoreCase("3d")
-                || target.equalsIgnoreCase("all")
-                || target.equalsIgnoreCase("sample")
-                || target.equalsIgnoreCase("stutter")
-                || target.equalsIgnoreCase("tracy")
-                || target.equalsIgnoreCase("jfr"))) {
-            CommandOutput.send("Usage: " + metadata().usage());
-            return true;
-        }
-
-        String mode = ctx.arg(1);
-        String targetArg = ctx.arg(2);
-        String detailArg = ctx.arg(3);
-        if (target.equalsIgnoreCase("jfr")) {
-            return executeJfr(mode, targetArg);
-        }
-        if (target.equalsIgnoreCase("stutter")) {
-            return executeStutter(mode, targetArg, detailArg);
-        }
-        if (target.equalsIgnoreCase("tracy")) {
-            boolean enable = mode == null || mode.equalsIgnoreCase("on");
-            if (mode != null && !mode.equalsIgnoreCase("on") && !mode.equalsIgnoreCase("off")) {
-                CommandOutput.send("Usage: " + metadata().usage());
-                return true;
-            }
-            boolean active = TracyProfiler.setEnabled(enable);
-            if (!enable) {
-                CommandOutput.send("Profiler tracy: off");
-            } else if (active) {
-                CommandOutput.send("Profiler tracy: on (streams to external Tracy viewer, not latest.log)");
-            } else {
-                CommandOutput.send("Profiler tracy: unavailable");
-            }
-            return true;
-        }
-        if (mode == null) {
-            mode = "chat";
-        }
-
-        ProfilerSettings.OutputMode modeOutput = ProfilerSettings.parseOutput(mode);
-        ProfilerSettings.SampleTarget modeTarget = ProfilerSettings.parseTarget(mode);
-        ProfilerSettings.SampleTarget targetTarget = ProfilerSettings.parseTarget(targetArg);
-        ProfilerSettings.OutputMode targetOutput = ProfilerSettings.parseOutput(targetArg);
-        Boolean detailMode = parseDetailMode(detailArg);
-
-        boolean modeIsOutput = modeOutput != null;
-        boolean modeIsTarget = modeTarget != null;
-
-        if (!modeIsOutput && !modeIsTarget) {
-            CommandOutput.send("Usage: " + metadata().usage());
-            return true;
-        }
-
-        String t = target.toLowerCase();
-        if (!t.equals("sample") && !modeIsOutput) {
-            CommandOutput.send("Usage: " + metadata().usage());
-            return true;
-        }
-        if (t.equals("2d")) {
-            ProfilerSettings.setOutput2d(modeOutput);
-        } else if (t.equals("3d")) {
-            ProfilerSettings.setOutput3d(modeOutput);
-        } else if (t.equals("sample")) {
-            if (modeIsTarget) {
-                ProfilerSettings.setSampleTarget(modeTarget);
-                if (targetOutput != null) {
-                    ProfilerSettings.setSampleOutput(targetOutput);
-                    modeOutput = targetOutput;
-                } else {
-                    ProfilerSettings.setSampleOutput(ProfilerSettings.OutputMode.CHAT);
-                    modeOutput = ProfilerSettings.OutputMode.CHAT;
-                }
-            } else {
-                ProfilerSettings.setSampleOutput(modeOutput);
-            }
-            if (targetTarget != null) {
-                ProfilerSettings.setSampleTarget(targetTarget);
-            }
-            if (detailMode != null) {
-                ProfilerSettings.setSampleDetailedStacks(detailMode);
-            }
-        } else {
-            ProfilerSettings.setOutput2d(modeOutput);
-            ProfilerSettings.setOutput3d(modeOutput);
-        }
-        if (t.equals("sample")) {
-            CommandOutput.send("Profiler sample output: " + modeOutput.name().toLowerCase()
-                    + " (target " + ProfilerSettings.formatTarget(ProfilerSettings.getSampleTarget())
-                    + ", stacks " + (ProfilerSettings.isSampleDetailedStacks() ? "on" : "off") + ")");
-        } else {
-            CommandOutput.send("Profiler " + t + " output: " + modeOutput.name().toLowerCase());
-        }
-        return true;
-    }
-
-    @Override
-    public List<String> suggest(CommandContext ctx, int argIndex, String token) {
-        if (argIndex == 1) {
-            return matchToken(token, List.of("2d", "3d", "all", "sample", "stutter", "tracy", "jfr"));
-        }
-        if (argIndex == 2) {
-            String t = ctx.arg(0);
-            if (t != null && (t.equalsIgnoreCase("sample") || t.equalsIgnoreCase("stutter"))) {
-                return matchToken(token, List.of("off", "log", "chat", "2d", "3d", "all"));
-            }
-            if (t != null && t.equalsIgnoreCase("tracy")) {
-                return matchToken(token, List.of("on", "off"));
-            }
-            if (t != null && t.equalsIgnoreCase("jfr")) {
-                return matchToken(token, List.of("start", "stop", "dump", "status"));
-            }
-            return matchToken(token, List.of("off", "log", "chat"));
-        }
-        if (argIndex == 3) {
-            String t = ctx.arg(0);
-            if (t != null && t.equalsIgnoreCase("sample")) {
-                return matchToken(token, List.of("2d", "3d", "all"));
-            }
-            if (t != null && t.equalsIgnoreCase("jfr")) {
-                String action = ctx.arg(1);
-                if (action == null || action.equalsIgnoreCase("start")) {
-                    return matchToken(token, List.of("gc", "alloc", "full"));
-                }
-            }
-        }
-        if (argIndex == 4) {
-            String t = ctx.arg(0);
-            if (t != null && t.equalsIgnoreCase("sample")) {
-                return matchToken(token, List.of("stacks", "nostacks"));
-            }
-        }
-        return List.of();
-    }
-
-    private boolean executeStutter(String mode, String thresholdArg, String sampleArg) {
-        if (mode == null || mode.equalsIgnoreCase("status")) {
-            CommandOutput.send(FrameStutterProfiler.statusLine());
-            return true;
-        }
-        ProfilerSettings.OutputMode output = ProfilerSettings.parseOutput(mode);
-        if (output == null) {
-            CommandOutput.send("Profiler stutter usage: @profiler stutter [off|log|chat|status] [thresholdMs] [sampleMs]");
-            return true;
-        }
-        double thresholdMs = parseDouble(thresholdArg, 35.0);
-        double sampleMs = parseDouble(sampleArg, 2.0);
-        FrameStutterProfiler.configure(output, thresholdMs, sampleMs);
-        CommandOutput.send(FrameStutterProfiler.statusLine());
-        return true;
-    }
-
-    private boolean executeJfr(String action, String presetArg) {
-        if (action == null || action.equalsIgnoreCase("status")) {
-            CommandOutput.send(JfrProfiler.statusLine());
-            return true;
-        }
-        if (action.equalsIgnoreCase("start")) {
-            JfrProfiler.Preset preset = JfrProfiler.Preset.parse(presetArg);
-            if (preset == null) {
-                CommandOutput.send("Profiler JFR usage: @profiler jfr start [gc|alloc|full]");
-                return true;
-            }
-            JfrProfiler.StartResult result = JfrProfiler.start(preset);
-            if (result.started()) {
-                CommandOutput.send("Profiler JFR: started " + preset.getId() + " -> " + absolute(result.path()));
-                return true;
-            }
-            if (result.alreadyRunning()) {
-                CommandOutput.send("Profiler JFR: already running ("
-                        + result.preset().getId() + ", file " + absolute(result.path()) + ")");
-                return true;
-            }
-            CommandOutput.send("Profiler JFR: unavailable"
-                    + (result.error() == null ? "" : " (" + result.error() + ")"));
-            return true;
-        }
-        if (action.equalsIgnoreCase("dump")) {
-            JfrProfiler.DumpResult result = JfrProfiler.dumpSnapshot();
-            if (result.dumped()) {
-                CommandOutput.send("Profiler JFR: snapshot -> " + absolute(result.path()));
-                return true;
-            }
-            if (result.notRunning()) {
-                CommandOutput.send("Profiler JFR: not running");
-                return true;
-            }
-            CommandOutput.send("Profiler JFR: snapshot failed"
-                    + (result.error() == null ? "" : " (" + result.error() + ")"));
-            return true;
-        }
-        if (action.equalsIgnoreCase("stop")) {
-            JfrProfiler.StopResult result = JfrProfiler.stop();
-            if (result.stopped()) {
-                long seconds = result.startedAt() == null
-                        ? 0L
-                        : Math.max(0L, Duration.between(result.startedAt(), Instant.now()).toSeconds());
-                CommandOutput.send("Profiler JFR: saved " + result.preset().getId()
-                        + " (" + formatDuration(seconds) + ") -> " + absolute(result.path()));
-                return true;
-            }
-            if (result.notRunning()) {
-                CommandOutput.send("Profiler JFR: not running");
-                return true;
-            }
-            CommandOutput.send("Profiler JFR: stop failed"
-                    + (result.error() == null ? "" : " (" + result.error() + ")"));
-            return true;
-        }
-        CommandOutput.send("Profiler JFR usage: @profiler jfr [start|stop|dump|status] [gc|alloc|full]");
-        return true;
-    }
-
-    private Boolean parseDetailMode(String raw) {
-        if (raw == null) return null;
-        return switch (raw.toLowerCase()) {
-            case "stacks", "stack", "detail", "detailed" -> Boolean.TRUE;
-            case "nostacks", "nostack", "basic", "light" -> Boolean.FALSE;
-            default -> null;
-        };
-    }
-
-    private double parseDouble(String raw, double fallback) {
-        if (raw == null || raw.isBlank()) return fallback;
+    @Override public boolean execute(CommandContext ctx) {
+        if (!isAvailable()) return true;
         try {
-            double value = Double.parseDouble(raw.trim());
-            return Double.isFinite(value) ? value : fallback;
-        } catch (NumberFormatException ignored) {
-            return fallback;
-        }
-    }
-
-    private List<String> matchToken(String token, List<String> options) {
-        String lower = token == null ? "" : token.toLowerCase();
-        List<String> out = new java.util.ArrayList<>();
-        for (String opt : options) {
-            if (lower.isEmpty() || opt.startsWith(lower)) {
-                out.add(opt);
+            TraceBridge.Controller controller = TraceBridge.controller();
+            String action = ctx.arg(0);
+            if (action == null) { usage(); return true; }
+            switch (action) {
+                case "trace" -> {
+                    String prefix = ctx.arg(1);
+                    if (prefix == null) { usage(); return true; }
+                    String root = ctx.arg(2);
+                    String rootClass = null, rootMethod = null, descriptor = null;
+                    if (root != null && !root.equals("-")) {
+                        int hash = root.indexOf('#');
+                        if (hash < 1 || hash == root.length() - 1) throw new IllegalArgumentException("Root: class#method(descriptor)");
+                        rootClass = root.substring(0, hash);
+                        rootMethod = root.substring(hash + 1);
+                        int paren = rootMethod.indexOf('(');
+                        if (paren >= 0) { descriptor = rootMethod.substring(paren); rootMethod = rootMethod.substring(0, paren); }
+                    }
+                    int depth = ctx.arg(3) == null ? 8 : Integer.parseInt(ctx.arg(3));
+                    long budget = ctx.arg(4) == null ? 100_000 : Long.parseLong(ctx.arg(4));
+                    int seconds = ctx.arg(5) == null ? 30 : Integer.parseInt(ctx.arg(5));
+                    int frames = ctx.arg(6) == null ? 0 : Integer.parseInt(ctx.arg(6));
+                    String gpuMode = ctx.arg(7) == null ? "off" : ctx.arg(7);
+                    if (!List.of("off", "gpu", "js", "all").contains(gpuMode))
+                        throw new IllegalArgumentException("Capture mode: off, gpu, js or all");
+                    boolean gpu = gpuMode.equals("gpu") || gpuMode.equals("all");
+                    int jsProfiles = gpuMode.equals("js") || gpuMode.equals("all")
+                            ? (ctx.arg(8) == null ? 64 : Integer.parseInt(ctx.arg(8))) : 0;
+                    var selection = new TraceBridge.Selection(prefix, rootClass, rootMethod, descriptor, depth, budget,
+                            null, TraceBridge.ThreadFilter.parse(ctx.arg(9)));
+                    var options = new TraceBridge.CaptureOptions(capturePath("trace"), seconds, frames, gpu, false, jsProfiles);
+                    TracyClient.load();
+                    if (!TracyClient.isAvailable()) throw new IllegalStateException("Tracy unavailable");
+                    TracyClient.reportAppInfo("Combatant unified profiler");
+                    installLifecycle();
+                    running = true;
+                    CommandOutput.send(controller.trace(selection, options, new CaptureSink(selection, options)));
+                }
+                case "region" -> {
+                    String root = ctx.arg(1), mode = ctx.arg(2);
+                    if (root == null || mode == null) { usage(); return true; }
+                    int hash = root.indexOf('#'), paren = root.indexOf('(', hash + 1);
+                    if (hash < 1 || paren <= hash + 1) throw new IllegalArgumentException("Region root: class#method(JVM descriptor)");
+                    String rootClass = root.substring(0, hash), rootMethod = root.substring(hash + 1, paren), descriptor = root.substring(paren);
+                    var regionMode = switch (mode) {
+                        case "lines" -> TraceBridge.RegionMode.LINES;
+                        case "insns" -> TraceBridge.RegionMode.INSTRUCTIONS;
+                        case "blocks" -> TraceBridge.RegionMode.BLOCKS;
+                        case "calls" -> TraceBridge.RegionMode.CALLS;
+                        default -> throw new IllegalArgumentException("Region mode: lines, insns, blocks or calls");
+                    };
+                    int index = 3, first = 0, last = 0;
+                    if (regionMode == TraceBridge.RegionMode.LINES || regionMode == TraceBridge.RegionMode.INSTRUCTIONS) {
+                        if (ctx.arg(index) == null || ctx.arg(index + 1) == null) throw new IllegalArgumentException("Region range requires first and last index");
+                        first = Integer.parseInt(ctx.arg(index++)); last = Integer.parseInt(ctx.arg(index++));
+                    }
+                    int seconds = ctx.arg(index) == null ? 10 : Integer.parseInt(ctx.arg(index)); index++;
+                    long budget = ctx.arg(index) == null ? 100_000 : Long.parseLong(ctx.arg(index)); index++;
+                    var filter = TraceBridge.ThreadFilter.parse(ctx.arg(index++));
+                    String prefix = ctx.arg(index) == null ? rootClass : ctx.arg(index);
+                    var selection = new TraceBridge.Selection(prefix, rootClass, rootMethod, descriptor, 8, budget,
+                            new TraceBridge.RegionSelection(regionMode, first, last), filter);
+                    var options = new TraceBridge.CaptureOptions(capturePath("region"), seconds, 0, false, false, 0);
+                    TracyClient.load();
+                    if (!TracyClient.isAvailable()) throw new IllegalStateException("Tracy unavailable");
+                    TracyClient.reportAppInfo("Combatant bytecode regions");
+                    installLifecycle();
+                    running = true;
+                    CommandOutput.send(controller.trace(selection, options, new CaptureSink(selection, options)));
+                }
+                case "draws" -> {
+                    int frames = ctx.arg(1) == null ? 120 : Integer.parseInt(ctx.arg(1));
+                    int seconds = ctx.arg(2) == null ? 20 : Integer.parseInt(ctx.arg(2));
+                    long budget = ctx.arg(3) == null ? 100_000 : Long.parseLong(ctx.arg(3));
+                    var selection = new TraceBridge.Selection("com.mojang.renderpearl", null, null, null, 8, budget,
+                            null, TraceBridge.ThreadFilter.parse(ctx.arg(4)));
+                    var options = new TraceBridge.CaptureOptions(capturePath("draws"), seconds, frames, true, true, 0);
+                    TracyClient.load();
+                    if (!TracyClient.isAvailable()) throw new IllegalStateException("Tracy unavailable");
+                    TracyClient.reportAppInfo("Combatant native GPU inspection");
+                    installLifecycle();
+                    running = true;
+                    CommandOutput.send(controller.trace(selection, options, new CaptureSink(selection, options)));
+                }
+                case "js" -> {
+                    int frames = ctx.arg(1) == null ? 120 : Integer.parseInt(ctx.arg(1));
+                    int seconds = ctx.arg(2) == null ? 20 : Integer.parseInt(ctx.arg(2));
+                    int profiles = ctx.arg(3) == null ? 64 : Integer.parseInt(ctx.arg(3));
+                    if (profiles < 1 || profiles > 256) throw new IllegalArgumentException("JS profile limit: 1–256");
+                    String gpuMode = ctx.arg(4) == null ? "off" : ctx.arg(4);
+                    if (!List.of("off", "gpu").contains(gpuMode)) throw new IllegalArgumentException("GPU mode: gpu or off");
+                    var selection = new TraceBridge.Selection("combatant.client.render.engine.renderer.ui.runtime.script", null, null, null, 16, 200_000,
+                            null, TraceBridge.ThreadFilter.parse(ctx.arg(5)));
+                    var options = new TraceBridge.CaptureOptions(capturePath("js"), seconds, frames, gpuMode.equals("gpu"), false, profiles);
+                    TracyClient.load();
+                    if (!TracyClient.isAvailable()) throw new IllegalStateException("Tracy unavailable");
+                    TracyClient.reportAppInfo("Combatant V8 inspection");
+                    installLifecycle();
+                    running = true;
+                    CommandOutput.send(controller.trace(selection, options, new CaptureSink(selection, options)));
+                }
+                case "arm" -> {
+                    String prefix = ctx.arg(1) == null ? "combatant.client" : ctx.arg(1);
+                    double threshold = ctx.arg(2) == null ? 16.0 : Double.parseDouble(ctx.arg(2));
+                    if (!Double.isFinite(threshold) || threshold < 1 || threshold > 60_000)
+                        throw new IllegalArgumentException("Frame threshold: 1–60000 ms");
+                    int pre = ctx.arg(3) == null ? 10 : Integer.parseInt(ctx.arg(3));
+                    int post = ctx.arg(4) == null ? 5 : Integer.parseInt(ctx.arg(4));
+                    int wait = ctx.arg(5) == null ? 120 : Integer.parseInt(ctx.arg(5));
+                    String mode = ctx.arg(6) == null ? "gpu" : ctx.arg(6);
+                    if (!List.of("off", "gpu", "js", "all").contains(mode))
+                        throw new IllegalArgumentException("Capture mode: off, gpu, js or all");
+                    long budget = ctx.arg(7) == null ? 200_000 : Long.parseLong(ctx.arg(7));
+                    int depth = ctx.arg(8) == null ? 8 : Integer.parseInt(ctx.arg(8));
+                    int profiles = mode.equals("js") || mode.equals("all")
+                            ? (ctx.arg(9) == null ? 64 : Integer.parseInt(ctx.arg(9))) : 0;
+                    int postFrames = ctx.arg(10) == null ? 0 : Integer.parseInt(ctx.arg(10));
+                    var selection = new TraceBridge.Selection(prefix, null, null, null, depth, budget,
+                            null, TraceBridge.ThreadFilter.parse(ctx.arg(11)));
+                    var trigger = new TraceBridge.TriggerOptions(Math.round(threshold * 1_000_000), pre, wait);
+                    var options = new TraceBridge.CaptureOptions(capturePath("arm"), post, postFrames,
+                            mode.equals("gpu") || mode.equals("all"), false, profiles, trigger);
+                    TracyClient.load();
+                    if (!TracyClient.isAvailable()) throw new IllegalStateException("Tracy unavailable");
+                    TracyClient.reportAppInfo("Combatant triggered capture");
+                    installLifecycle();
+                    running = true;
+                    CommandOutput.send(controller.trace(selection, options, new CaptureSink(selection, options)));
+                }
+                case "trigger" -> CommandOutput.send(controller.trigger());
+                case "overview" -> {
+                    int seconds = ctx.arg(1) == null ? 30 : Integer.parseInt(ctx.arg(1));
+                    Path output = capturePath("overview");
+                    installLifecycle();
+                    running = true;
+                    CommandOutput.send(controller.overview(output, seconds));
+                }
+                case "status" -> CommandOutput.send(controller.status());
+                case "stop" -> CommandOutput.send(controller.requestStop());
+                default -> usage();
             }
+        } catch (LinkageError failure) {
+            CommandOutput.send(Component.translatable("command.profiler.agent_missing"));
+        } catch (RuntimeException failure) {
+            CommandOutput.send(Component.translatable("command.profiler.error", String.valueOf(failure.getMessage())));
         }
-        return out;
+        return true;
     }
 
-    private String absolute(Path path) {
-        return path == null ? "<unknown>" : path.toAbsolutePath().toString();
+    private static void installLifecycle() {
+        if (lifecycleInstalled) return;
+        lifecycleInstalled = true;
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (!running) return;
+            if (!RuntimeGate.canRunClientLogic()) { stopIfRunning(); return; }
+            try { running = TraceBridge.controller().poll(); }
+            catch (RuntimeException | LinkageError failure) {
+                running = false;
+                CommandOutput.send(Component.translatable("command.profiler.error", String.valueOf(failure.getMessage())));
+            }
+        });
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> stopIfRunning());
     }
 
-    private String formatDuration(long totalSeconds) {
-        long minutes = totalSeconds / 60L;
-        long seconds = totalSeconds % 60L;
-        if (minutes <= 0L) {
-            return seconds + "s";
-        }
-        return minutes + "m " + seconds + "s";
+    private static void stopIfRunning() {
+        if (!running) return;
+        try { TraceBridge.controller().stop(); }
+        finally { running = false; }
+    }
+
+    private static Path capturePath(String kind) {
+        return Path.of("combatant", "profiling", kind + "-" + Instant.now().toEpochMilli()
+                + "-" + java.util.UUID.randomUUID() + ".jfr");
+    }
+
+    private static void usage() { CommandOutput.send(Component.translatable("command.profiler.usage")); }
+
+    @Override public List<String> suggest(CommandContext ctx, int argIndex, String token) {
+        if (argIndex != 0) return List.of();
+        return List.of("trace", "region", "draws", "js", "overview", "arm", "trigger", "status", "stop").stream().filter(s -> s.startsWith(token == null ? "" : token)).toList();
     }
 }

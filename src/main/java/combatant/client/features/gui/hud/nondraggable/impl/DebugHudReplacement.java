@@ -72,7 +72,7 @@ public enum DebugHudReplacement {
         CombatantRenderSystem.ensureFrameContext();
         UiDeferredScheduler.withLayer(UiLayer.SCREEN_ABSOLUTE_TOP, () -> {
             ViewportContext.beginUnscaledLogical(ctx);
-            try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP, "2d:debug_hud")) {
+            try (RenderPhaseScope ignored = CombatantRenderSystem.phase(RenderPhase.SCREEN_TOP)) {
                 render(captured);
             } finally {
                 ViewportContext.end(ctx);

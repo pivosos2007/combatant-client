@@ -22,7 +22,9 @@ import net.minecraft.world.phys.Vec3;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.PacketEvent;
-import combatant.client.features.gui.hud.draggable.impl.HudNotifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 
 public final class SelfBedTracker {
     public static final SelfBedTracker INSTANCE = new SelfBedTracker();
@@ -83,16 +85,13 @@ public final class SelfBedTracker {
         );
 
         if (bed == null) {
-            HudNotifier.pushMessage("SelfBed: cannot find any bed around you. Get closer to your bed.", HudNotifier.NotifyType.NO);
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SelfBedTracker.class, NotificationMessage.Severity.ERROR, "SelfBed: cannot find any bed around you. Get closer to your bed."));
             return;
         }
 
         trackedManualBed = bed.pos().immutable();
         lastWorld = Minecraft.getInstance().level;
-        HudNotifier.pushMessage(
-                "SelfBed: tracked bed position " + trackedManualBed.getX() + " " + trackedManualBed.getY() + " " + trackedManualBed.getZ(),
-                HudNotifier.NotifyType.YES
-        );
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SelfBedTracker.class, NotificationMessage.Severity.SUCCESS, "SelfBed: tracked bed position " + trackedManualBed.getX() + " " + trackedManualBed.getY() + " " + trackedManualBed.getZ()));
     }
 
     public void untrackManualBed() {
@@ -102,10 +101,7 @@ public final class SelfBedTracker {
 
         BlockPos pos = trackedManualBed;
         trackedManualBed = null;
-        HudNotifier.pushMessage(
-                "SelfBed: bed position " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " has been untracked.",
-                HudNotifier.NotifyType.INFO
-        );
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SelfBedTracker.class, NotificationMessage.Severity.INFO, "SelfBed: bed position " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " has been untracked."));
     }
 
     public void reset() {
@@ -149,10 +145,7 @@ public final class SelfBedTracker {
             if (trackedManualBed != null && lastWorld != null) {
                 BlockPos pos = trackedManualBed;
                 trackedManualBed = null;
-                HudNotifier.pushMessage(
-                        "SelfBed: bed position " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " has been untracked due to world change.",
-                        HudNotifier.NotifyType.INFO
-                );
+                NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(SelfBedTracker.class, NotificationMessage.Severity.INFO, "SelfBed: bed position " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " has been untracked due to world change."));
             }
             lastWorld = world;
         }

@@ -14,9 +14,9 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/** Discovers a standalone pass or a pass field owned by a registered module. */
+/** Discovers a standalone post-process pass. */
 @UsedImplicitly
 @Retention(RetentionPolicy.RUNTIME)
-@Target({ElementType.TYPE, ElementType.FIELD})
+@Target(ElementType.TYPE)
 public @interface PostProcessRegister {
 }

@@ -7,17 +7,17 @@
 
 package combatant.client.util.player.simulation;
 
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 final class RemotePlayerSimulation extends PlayerMovementSimulation {
 
-    private final RemotePlayerObservation observation;
+    private final RemotePlayerObservation.MotionSnapshot observation;
 
-    RemotePlayerSimulation(Player player, SimulatedInput input, RemotePlayerObservation observation) {
-        super(player, input);
+    RemotePlayerSimulation(PlayerActorState source, PlayerSimulationWorld world, SimulatedInput input,
+                           RemotePlayerObservation.MotionSnapshot observation) {
+        super(source, world, input, Double.NaN);
         this.observation = observation;
-        primeFlightLikeState(player);
+        primeFlightLikeState();
     }
 
     @Override
@@ -35,7 +35,7 @@ final class RemotePlayerSimulation extends PlayerMovementSimulation {
         return observation.motionKind();
     }
 
-    private void primeFlightLikeState(Player player) {
+    private void primeFlightLikeState() {
         if (!observation.isFlightLike()) {
             return;
         }

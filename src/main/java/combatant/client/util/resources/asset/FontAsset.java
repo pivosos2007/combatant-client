@@ -9,6 +9,7 @@ package combatant.client.util.resources.asset;
 
 import combatant.client.events.UsedImplicitly;
 import combatant.client.render.engine.text.FontInfo;
+import combatant.client.render.engine.text.FontFace;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -24,7 +25,13 @@ public @interface FontAsset {
 
     String family();
 
-    FontInfo.Type type() default FontInfo.Type.Regular;
+    int weight() default FontInfo.NORMAL_WEIGHT;
+
+    FontInfo.Style style() default FontInfo.Style.NORMAL;
+
+    int width() default FontInfo.NORMAL_WIDTH;
+
+    FontFace.Purpose purpose() default FontFace.Purpose.TEXT;
 
     boolean atlasOnly() default false;
 

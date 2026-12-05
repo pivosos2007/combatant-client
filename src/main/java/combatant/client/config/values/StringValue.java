@@ -21,6 +21,6 @@ public class StringValue extends ConfigValue<String> {
     @Override
     public void fromJson(Object json) {
         if (json instanceof String s)
-            this.value = s;
+            set(s);
     }
 }

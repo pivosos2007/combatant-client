@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
@@ -79,59 +81,61 @@ public final class Admins extends DraggableHudElement {
     private static final String EFFECT_NONE = "None";
     private static final String EFFECT_BLUR = "Blur";
 
-    private final ModeValue surfaceMaterial = HudMaterialChoice.setting("admins");
+    private final ModeValue surfaceMaterial =
+            common(mode("admins_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    private final NumberValue<Double> scaleValue =
+            num("admins_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
+    private final ModeValue layoutMode =
+            mode("admins_layout", "Split Header", new String[]{HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER});
+    private final ModeValue colorMode =
+            mode("admins_color_mode", "Theme", new String[]{COLOR_THEME, COLOR_CUSTOM});
+    private final ModeValue panelStyle =
+            visibleWhen(mode("admins_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT}), this::isThemeMode);
+    private final NumberValue<Integer> themeGradientStrength =
+            visibleWhen(num("admins_theme_gradient_strength", 72, 0, 100), this::isGradientPanelStyle);
+    private final RGBAColorValue bg =
+            visibleWhen(color("admins_bg", "#EB111318"), this::isCustomMode);
+    private final RGBAColorValue bg2 =
+            visibleWhen(color("admins_bg_secondary", "#F7161616"), this::isCustomMode);
+    private final BooleanValue strokeEnabled =
+            bool("admins_stroke_enabled", false);
+    private final RGBColorValue stroke =
+            visibleWhen(colorNoAlpha("admins_stroke", "#5A5A5A"), () -> this.strokeEnabled.get() && isCustomMode());
+    private final NumberValue<Integer> strokeAlpha =
+            visibleWhen(num("admins_stroke_alpha", 160, 0, 255), () -> this.strokeEnabled.get());
+    private final BooleanValue strokeGradient =
+            visibleWhen(bool("admins_stroke_gradient", true), () -> this.strokeEnabled.get() && isThemeMode());
+    private final BooleanValue shadowEnabled =
+            bool("admins_shadow_enabled", true);
+    private final ModeValue shadowMode =
+            visibleWhen(mode("admins_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK, new String[]{HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME}), () -> this.shadowEnabled.get() && isThemeMode());
+    private final NumberValue<Integer> themeShadowStrength =
+            visibleWhen(num("admins_theme_shadow_strength", 100, 0, 100), this::isThemeShadow);
+    private final NumberValue<Integer> shadowAlpha =
+            visibleWhen(num("admins_shadow_alpha", 38, 0, 255), () -> this.shadowEnabled.get());
+    private final NumberValue<Integer> bgAlpha =
+            visibleWhen(num("admins_bg_alpha", 131, 0, 255), this::isThemeMode);
+    private final RGBColorValue text =
+            visibleWhen(colorNoAlpha("admins_text", "#FFFFFF"), this::isCustomMode);
+    private final RGBColorValue muted =
+            visibleWhen(colorNoAlpha("admins_muted", "#A5A5A5"), this::isCustomMode);
+    private final ModeValue bgEffect =
+            mode("admins_bg_effect", "Blur", new String[]{EFFECT_NONE, EFFECT_BLUR});
+    private final NumberValue<Integer> blurAlpha =
+            visibleWhen(num("admins_blur_alpha", 255, 0, 255), this::hasEffect);
+    private final BooleanValue headerIconPulse =
+            bool("admins_header_icon_pulse", true);
+    private final NumberValue<Integer> headerIconPulseSpeed =
+            visibleWhen(num("admins_header_icon_pulse_speed", 18, 1, 60), () -> this.headerIconPulse.get());
+    private final NumberValue<Integer> headerIconPulseIntensity =
+            visibleWhen(num("admins_header_icon_pulse_intensity", 100, 0, 100), () -> this.headerIconPulse.get());
+    {
+        declareSetting(VanishProbe.INSTANCE.enabledValue(), SettingDef::bool);
+        visibleWhen(declareSetting(VanishProbe.INSTANCE.intervalValue(), SettingDef::number), VanishProbe.INSTANCE.enabledValue()::get);
+    }
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
     private final ScriptedListHudPanel scriptedPanel = new ScriptedListHudPanel();
-    private final NumberValue<Double> scaleValue =
-            new NumberValue<>("admins_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
-    private final ModeValue layoutMode =
-            new ModeValue("admins_layout", "Split Header", HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER);
-    private final ModeValue colorMode =
-            new ModeValue("admins_color_mode", "Theme", COLOR_THEME, COLOR_CUSTOM);
-    private final ModeValue panelStyle =
-            new ModeValue("admins_panel_style", HudRenderUtil.PANEL_STYLE_DEFAULT,
-                    HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT,
-                    HudRenderUtil.PANEL_STYLE_GRADIENT);
-    private final NumberValue<Integer> themeGradientStrength =
-            new NumberValue<>("admins_theme_gradient_strength", 72, 0, 100);
-    private final ModeValue bgEffect =
-            new ModeValue("admins_bg_effect", "Blur", EFFECT_NONE, EFFECT_BLUR);
-    private final RGBAColorValue bg =
-            new RGBAColorValue("admins_bg", "#EB111318");
-    private final RGBAColorValue bg2 =
-            new RGBAColorValue("admins_bg_secondary", "#F7161616");
-    private final NumberValue<Integer> bgAlpha =
-            new NumberValue<>("admins_bg_alpha", 131, 0, 255);
-    private final BooleanValue strokeEnabled =
-            new BooleanValue("admins_stroke_enabled", false);
-    private final NumberValue<Integer> strokeAlpha =
-            new NumberValue<>("admins_stroke_alpha", 160, 0, 255);
-    private final BooleanValue strokeGradient =
-            new BooleanValue("admins_stroke_gradient", true);
-    private final BooleanValue shadowEnabled =
-            new BooleanValue("admins_shadow_enabled", true);
-    private final ModeValue shadowMode =
-            new ModeValue("admins_shadow_mode", HudRenderUtil.SHADOW_MODE_BLACK,
-                    HudRenderUtil.SHADOW_MODE_BLACK, HudRenderUtil.SHADOW_MODE_THEME);
-    private final NumberValue<Integer> themeShadowStrength =
-            new NumberValue<>("admins_theme_shadow_strength", 100, 0, 100);
-    private final NumberValue<Integer> shadowAlpha =
-            new NumberValue<>("admins_shadow_alpha", 38, 0, 255);
-    private final RGBColorValue stroke =
-            new RGBColorValue("admins_stroke", "#5A5A5A");
-    private final RGBColorValue text =
-            new RGBColorValue("admins_text", "#FFFFFF");
-    private final RGBColorValue muted =
-            new RGBColorValue("admins_muted", "#A5A5A5");
-    private final NumberValue<Integer> blurAlpha =
-            new NumberValue<>("admins_blur_alpha", 255, 0, 255);
-    private final BooleanValue headerIconPulse =
-            new BooleanValue("admins_header_icon_pulse", true);
-    private final NumberValue<Integer> headerIconPulseSpeed =
-            new NumberValue<>("admins_header_icon_pulse_speed", 18, 1, 60);
-    private final NumberValue<Integer> headerIconPulseIntensity =
-            new NumberValue<>("admins_header_icon_pulse_intensity", 100, 0, 100);
 
     private final Map<String, Float> entryAnim = new LinkedHashMap<>();
     private final Map<String, StaffData.StaffEntry> lastEntries = new LinkedHashMap<>();
@@ -168,35 +172,6 @@ public final class Admins extends DraggableHudElement {
         return Math.max(0, Math.min(255, value));
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        defs.add(SettingDef.number(scaleValue));
-        defs.add(SettingDef.mode(layoutMode));
-        defs.add(SettingDef.mode(colorMode));
-        defs.add(SettingDef.mode(panelStyle).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.number(themeGradientStrength).visibleWhen(this::isGradientPanelStyle));
-        defs.add(SettingDef.color(bg).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.color(bg2).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.bool(strokeEnabled));
-        defs.add(SettingDef.colorNoAlpha(stroke).visibleWhen(() -> strokeEnabled.get() && isCustomMode()));
-        defs.add(SettingDef.number(strokeAlpha).visibleWhen(strokeEnabled::get));
-        defs.add(SettingDef.bool(strokeGradient).visibleWhen(() -> strokeEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.bool(shadowEnabled));
-        defs.add(SettingDef.mode(shadowMode).visibleWhen(() -> shadowEnabled.get() && isThemeMode()));
-        defs.add(SettingDef.number(themeShadowStrength).visibleWhen(this::isThemeShadow));
-        defs.add(SettingDef.number(shadowAlpha).visibleWhen(shadowEnabled::get));
-        defs.add(SettingDef.number(bgAlpha).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.colorNoAlpha(text).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(muted).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.mode(bgEffect));
-        defs.add(SettingDef.number(blurAlpha).visibleWhen(this::hasEffect));
-        defs.add(SettingDef.bool(headerIconPulse));
-        defs.add(SettingDef.number(headerIconPulseSpeed).visibleWhen(headerIconPulse::get));
-        defs.add(SettingDef.number(headerIconPulseIntensity).visibleWhen(headerIconPulse::get));
-        defs.add(SettingDef.bool(VanishProbe.INSTANCE.enabledValue()));
-        defs.add(SettingDef.number(VanishProbe.INSTANCE.intervalValue()).visibleWhen(VanishProbe.INSTANCE.enabledValue()::get));
-    }
 
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
@@ -245,7 +220,7 @@ public final class Admins extends DraggableHudElement {
         updatePalette();
 
         TextRenderer headerIconRenderer = BuiltinFontCatalog.ICONS_NUR.renderer(TextRenderer.get());
-        TextRenderer headerTextRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(TextRenderer.get());
+        TextRenderer headerTextRenderer = Fonts.renderer(TextRole.HEADING, TextRenderer.get());
         TextRenderer rowTextRenderer = BuiltinFontCatalog.ONEST_MEDIUM.renderer(TextRenderer.get());
         if (headerTextRenderer == null) headerTextRenderer = textRenderer;
         if (rowTextRenderer == null) rowTextRenderer = textRenderer;

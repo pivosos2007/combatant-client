@@ -103,11 +103,12 @@ public enum ScreenProjection {
 
     private static boolean prepare(Minecraft mc) {
         if (mc == null || mc.player == null || mc.level == null || mc.getWindow() == null) return false;
-        if (!CombatantWorldMatrices.isValid()) {
+        var matrices = CombatantWorldMatrices.snapshot();
+        if (matrices == null || matrices.cameraPosition() == null) {
             cachedVersion = -1;
             return rebuildFallback(mc);
         }
-        return cachedVersion == CombatantWorldMatrices.version() || rebuildFromWorldMatrices(mc);
+        return cachedVersion == matrices.revision() || rebuildFromWorldMatrices(matrices);
     }
 
     private static boolean projectPrepared(Minecraft mc, double x, double y, double z, double[] out) {
@@ -130,17 +131,13 @@ public enum ScreenProjection {
         return true;
     }
 
-    private static boolean rebuildFromWorldMatrices(Minecraft mc) {
-        Vec3 camPos = CombatantWorldMatrices.cameraPosition();
-        if (camPos == null) camPos = mc.gameRenderer.mainCamera().position();
-        Matrix4f view = CombatantWorldMatrices.positionMatrix();
-        Matrix4f proj = CombatantWorldMatrices.frustumProjectionMatrix();
-        if (view == null || proj == null) return false;
-        proj.mul(view, VP);
+    private static boolean rebuildFromWorldMatrices(CombatantWorldMatrices.Snapshot matrices) {
+        Vec3 camPos = matrices.cameraPosition();
+        if (camPos == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.FRUSTUM, VP)) return false;
         camX = camPos.x;
         camY = camPos.y;
         camZ = camPos.z;
-        cachedVersion = CombatantWorldMatrices.version();
+        cachedVersion = matrices.revision();
         return true;
     }
 

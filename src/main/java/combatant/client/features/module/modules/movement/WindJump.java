@@ -634,7 +634,8 @@ public class WindJump extends Module {
             return false;
         }
 
-        return simulation.getSnapshotAt(PREDICTION_TICKS).onGround();
+        var snapshot = simulation.getSnapshotAt(PREDICTION_TICKS);
+        return snapshot != null && snapshot.onGround();
     }
 
     private Vec3 resolvePredictionVelocity(LocalPlayer player, boolean jumpStartThrow) {

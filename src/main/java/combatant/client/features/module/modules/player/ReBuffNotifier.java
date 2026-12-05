@@ -13,7 +13,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.sound.MiscAlertSound;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -83,7 +85,7 @@ public final class ReBuffNotifier extends Module {
         MobEffectInstance active = player.getEffect(effect);
         if (active == null) {
             if (seen.remove(effect) && notifyOnExpire.get()) {
-                Notifier.warning(I18n.get("notification.rebuffnotifier.expired", I18n.get("module.rebuffnotifier.effect." + key)));
+                NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(ReBuffNotifier.class, NotificationMessage.Severity.WARNING, I18n.get("notification.rebuffnotifier.expired", I18n.get("module.rebuffnotifier.effect." + key))));
                 playAlert();
             }
             warned.remove(effect);
@@ -96,7 +98,7 @@ public final class ReBuffNotifier extends Module {
         }
         if (!warned.add(effect)) return;
         int seconds = Math.max(1, (active.getDuration() + 19) / 20);
-        Notifier.warning(I18n.get("notification.rebuffnotifier.expiring", I18n.get("module.rebuffnotifier.effect." + key), seconds));
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(ReBuffNotifier.class, NotificationMessage.Severity.WARNING, I18n.get("notification.rebuffnotifier.expiring", I18n.get("module.rebuffnotifier.effect." + key), seconds)));
         playAlert();
     }
 

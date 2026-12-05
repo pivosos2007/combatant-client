@@ -9,20 +9,13 @@ package combatant.client.mixins;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
-import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
-import java.nio.ByteBuffer;
-import java.util.function.Supplier;
 import combatant.client.mixininterface.IGpuDevice;
 import combatant.client.mixininterface.IMsaaDevice;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
-import combatant.client.render.engine.profiler.ProfilerPhase;
 
 @Mixin(FrontendGpuDevice.class)
 public abstract class GpuDeviceMixin implements IGpuDevice, IMsaaDevice {
@@ -41,47 +34,10 @@ public abstract class GpuDeviceMixin implements IGpuDevice, IMsaaDevice {
         return CombatantRenderSystem.rhi().msaa().createTexture(label, usage, format, width, height, samples);
     }
 
-    @Redirect(
-            method = "createTexture(Ljava/lang/String;ILcom/mojang/renderpearl/api/GpuFormat;IIII)Lcom/mojang/renderpearl/api/textures/GpuTexture;",
-            at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/backend/api/GpuDeviceBackend;createTexture(Ljava/lang/String;ILcom/mojang/renderpearl/api/GpuFormat;IIII)Lcom/mojang/renderpearl/api/textures/GpuTexture;")
-    )
-    private GpuTexture combatant$profileCreateTextureNamed(GpuDeviceBackend backend,
-                                                            String label,
-                                                            int usage,
-                                                            GpuFormat format,
-                                                            int width,
-                                                            int height,
-                                                            int depthOrLayers,
-                                                            int mipLevels) {
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("gpu_resource:create_texture")) {
-            return backend.createTexture(label, usage, format, width, height, depthOrLayers, mipLevels);
-        }
-    }
 
-    @Redirect(
-            method = "createBuffer(Ljava/util/function/Supplier;IJ)Lcom/mojang/renderpearl/api/buffers/GpuBuffer;",
-            at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/backend/api/GpuDeviceBackend;createBuffer(Ljava/util/function/Supplier;IJ)Lcom/mojang/renderpearl/api/buffers/GpuBuffer;")
-    )
-    private GpuBuffer combatant$profileCreateBuffer(GpuDeviceBackend backend,
-                                                     Supplier<String> label,
-                                                     int usage,
-                                                     long size) {
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("gpu_resource:create_buffer")) {
-            return backend.createBuffer(label, usage, size);
-        }
-    }
 
-    @Redirect(
-            method = "createBuffer(Ljava/util/function/Supplier;ILjava/nio/ByteBuffer;)Lcom/mojang/renderpearl/api/buffers/GpuBuffer;",
-            at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/backend/api/GpuDeviceBackend;createBuffer(Ljava/util/function/Supplier;ILjava/nio/ByteBuffer;)Lcom/mojang/renderpearl/api/buffers/GpuBuffer;")
-    )
-    private GpuBuffer combatant$profileCreateBufferWithData(GpuDeviceBackend backend,
-                                                             Supplier<String> label,
-                                                             int usage,
-                                                             ByteBuffer data) {
-        try (ProfilerPhase.Scope ignored = ProfilerPhase.scope("gpu_resource:create_buffer_with_data")) {
-            return backend.createBuffer(label, usage, data);
-        }
-    }
+
+
+
 
 }

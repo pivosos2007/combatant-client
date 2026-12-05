@@ -29,7 +29,7 @@ export class PlayerModelSpectrumTabs {
             interactive:false,verticalAlign:'center',stateSource:'parent',color:p.muted,
             colorReactive:{base:disabled?p.disabled:p.muted,
               mix:disabled?p.disabled:p.text,mixTerms:{selected:1}},
-            class:ui.abs(5,0,itemW-10,44,'font-OnestMedium font-size-16 text-align-center')}),
+            class:ui.abs(5,0,itemW-10,44,'font-Onest-medium font-size-16 text-align-center')}),
         ]}));
     });
     return PlayerModelSpectrumFoundation.surface(key,w,48,children);

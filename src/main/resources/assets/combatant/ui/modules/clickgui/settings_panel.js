@@ -70,7 +70,7 @@ function label(key, value, x, y, w, h, color, size, align, family) {
     key,
     text: c(value, ""),
     color,
-    class: `${abs(x, y, w, h)} font-${c(family, "OnestMedium")}-${fixed(size)}${alignment}`,
+    class: `${abs(x, y, w, h)} font-${c(family, "Onest-medium")}-${fixed(size)}${alignment}`,
   });
 }
 
@@ -144,7 +144,7 @@ export function buildTemplate(ctx) {
       text,
       0.44 * scale,
       "left",
-      "OnestMedium"
+      "Onest-medium"
     ),
 
     rect("settings-panel:close-hover", closeX, closeY, closeW, closeH, closeHoverBg),
@@ -193,10 +193,10 @@ export function buildTemplate(ctx) {
         alpha(dividerA, 0.62), alpha(dividerB, 0.62), strokeAngle),
       label("settings-panel:hud-enabled", "Enabled", selectorX, selectorY + 4.8 * scale,
         segmentW, 6.2 * scale,
-        !only || enabledHover ? text : muted, 0.36 * scale, "center", "OnestMedium"),
+        !only || enabledHover ? text : muted, 0.36 * scale, "center", "Onest-medium"),
       label("settings-panel:hud-only", "Only this", selectorX + segmentW, selectorY + 4.8 * scale,
         segmentW, 6.2 * scale,
-        only || onlyHover ? text : muted, 0.36 * scale, "center", "OnestMedium")
+        only || onlyHover ? text : muted, 0.36 * scale, "center", "Onest-medium")
     );
   }
 

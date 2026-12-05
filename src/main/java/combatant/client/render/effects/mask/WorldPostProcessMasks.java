@@ -17,6 +17,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.msaa.MsaaFramebuffer;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
@@ -61,6 +62,8 @@ public final class WorldPostProcessMasks implements PostProcessPass {
     private static final int SPHERE_LONGITUDE_SEGMENTS = 20;
     private static final int SPHERE_LATITUDE_SEGMENTS = 10;
 
+    private final Matrix4f maskView = new Matrix4f();
+    private final Matrix4f maskProjection = new Matrix4f();
     private final List<DistortionQuad> pending = new ArrayList<>();
     private final List<DistortionSphere> pendingSpheres = new ArrayList<>();
     private long pendingFrameId = Long.MIN_VALUE;
@@ -254,6 +257,11 @@ public final class WorldPostProcessMasks implements PostProcessPass {
 
         MaskRequests requests = drainRequests();
         if (requests.isEmpty()) return false;
+        var matrices = execution.context().worldMatrices();
+        Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
+        if (camera == null) return false;
+        matrices.copyPosition(maskView);
+        matrices.copyProjection(CombatantWorldMatrices.Projection.RENDER, maskProjection);
 
         GpuTextureView depth = execution.context().preTranslucentDepth();
         boolean depthUsable = usableDepth(depth, execution.context().width(), execution.context().height());
@@ -266,9 +274,9 @@ public final class WorldPostProcessMasks implements PostProcessPass {
         WorldMaskedPostUniforms.update(timeSeconds, width, height, 1.0f);
         GpuTextureView usableSceneDepth = depthUsable ? depth : null;
         GpuTextureView mask = requests.hasDistortion()
-                ? buildMask(requests, usableSceneDepth, width, height, depthSamples, false) : null;
+                ? buildMask(requests, usableSceneDepth, width, height, depthSamples, false, camera) : null;
         GpuTextureView reflection = requests.hasReflection()
-                ? buildMask(requests, usableSceneDepth, width, height, depthSamples, true) : null;
+                ? buildMask(requests, usableSceneDepth, width, height, depthSamples, true, camera) : null;
         if (mask == null && reflection == null) return false;
 
         // Reflection masks have zero blue, so they are a neutral distortion input when used alone.
@@ -285,7 +293,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
     }
 
     private GpuTextureView buildMask(MaskRequests requests, GpuTextureView depth, int width, int height,
-                                     int depthSamples, boolean reflection) {
+                                     int depthSamples, boolean reflection, Vec3 camera) {
         String name = reflection ? REFLECTION_TARGET_NAME : MASK_TARGET_NAME;
         if (depthSamples > 1) {
             if (!CombatantRenderSystem.rhi().msaa().supported()) return null;
@@ -298,7 +306,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                             width, height, false, MASK_TARGET_OWNER));
             if (maskMsaa == null || maskMsaa.getColorTextureView() == null
                     || resolved == null || resolved.getColorTextureView() == null) return null;
-            if (!renderMask(requests, maskMsaa.getColorTextureView(), depth, reflection)) return null;
+            if (!renderMask(requests, maskMsaa.getColorTextureView(), depth, reflection, camera)) return null;
             if (!CombatantRenderSystem.rhi().msaa().resolveTransient(maskMsaa, resolved, true, false)) return null;
             return resolved.getColorTextureView();
         }
@@ -306,12 +314,12 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                 TransientTargetDescriptor.frame(name, width, height, false, MASK_TARGET_OWNER));
         if (target == null || target.getColorTextureView() == null) return null;
         GpuTextureView mask = target.getColorTextureView();
-        return renderMask(requests, mask, depth, reflection) ? mask : null;
+        return renderMask(requests, mask, depth, reflection, camera) ? mask : null;
     }
 
-    private boolean renderMask(MaskRequests requests, GpuTextureView mask, GpuTextureView depth, boolean reflection) {
+    private boolean renderMask(MaskRequests requests, GpuTextureView mask, GpuTextureView depth, boolean reflection, Vec3 camera) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || RenderState.cameraPos == null) return false;
+        if (mc == null) return false;
 
         boolean attachDepth = hasUsage(depth, GpuTexture.USAGE_RENDER_ATTACHMENT);
         boolean sampleDepth = !attachDepth
@@ -341,8 +349,8 @@ public final class WorldPostProcessMasks implements PostProcessPass {
         mv.pushMatrix();
         try {
             mv.identity();
-            mv.mul(new Matrix4f().rotation(new Quaternionf(RenderState.cameraRotation).conjugate()));
-            MeshRenderer.setProjection(new Matrix4f(RenderState.worldProjection));
+            mv.mul(maskView);
+            MeshRenderer.setProjection(maskProjection);
             RenderState.rendering3D = true;
 
             for (Map.Entry<QuadBatchKey, List<DistortionQuad>> entry : byTexture.entrySet()) {
@@ -362,7 +370,7 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                         : WorldRenderPipelines.WORLD_POST_DISTORTION_MASK;
                 MeshBuilder mesh = new MeshBuilder(pipeline);
                 try {
-                    mesh.beginWorld(RenderState.cameraPos);
+                    mesh.beginWorld(camera);
                     List<DistortionQuad> quads = entry.getValue();
                     mesh.ensureCapacity(quads.size() * 4, quads.size() * 6);
                     for (DistortionQuad q : quads) addQuad(mesh, q, reflection);
@@ -402,10 +410,10 @@ public final class WorldPostProcessMasks implements PostProcessPass {
                         : WorldRenderPipelines.WORLD_SPHERE_DISTORTION_MASK;
                 MeshBuilder mesh = new MeshBuilder(pipeline);
                 try {
-                    mesh.beginWorld(RenderState.cameraPos);
+                    mesh.beginWorld(camera);
                     int sphereQuads = spheres.size() * SPHERE_LONGITUDE_SEGMENTS * SPHERE_LATITUDE_SEGMENTS;
                     mesh.ensureCapacity(sphereQuads * 4, sphereQuads * 6);
-                    for (DistortionSphere sphere : spheres) addSphere(mesh, sphere, RenderState.cameraPos);
+                    for (DistortionSphere sphere : spheres) addSphere(mesh, sphere, camera);
                     mesh.end();
                     if (mesh.getIndicesCount() <= 0) continue;
 

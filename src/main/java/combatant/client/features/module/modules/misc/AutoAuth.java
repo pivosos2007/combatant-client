@@ -21,7 +21,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.modules.misc.serverutil.AuthPromptDetector;
 import combatant.client.features.module.modules.misc.serverutil.AuthPromptDetector.Prompt;
 import net.minecraft.client.Minecraft;
@@ -94,7 +96,7 @@ public final class AutoAuth extends Module {
         if (prompt == Prompt.NONE) return;
         if (!isServerTrusted()) {
             String current = ConfigServerBindings.currentServerAddress();
-            Notifier.warning(I18n.get("notification.autoauth.untrusted_server", current.isEmpty() ? "?" : current));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoAuth.class, NotificationMessage.Severity.WARNING, I18n.get("notification.autoauth.untrusted_server", current.isEmpty() ? "?" : current)));
             return;
         }
         if (prompt == Prompt.REGISTER && !autoRegister.get()) return;
@@ -137,13 +139,13 @@ public final class AutoAuth extends Module {
         if (attempts >= maxAttempts.get() || tick - lastSentTick < RETRY_COOLDOWN_TICKS) return;
         String command = AuthPromptDetector.buildCommand(pending.prompt(), password.get(), pending.confirm());
         if (command == null) {
-            Notifier.warning(I18n.get("notification.autoauth.no_password"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoAuth.class, NotificationMessage.Severity.WARNING, I18n.get("notification.autoauth.no_password")));
             return;
         }
         attempts++;
         lastSentTick = tick;
         player.connection.sendCommand(command);
-        Notifier.info(I18n.get(pending.prompt() == Prompt.LOGIN
-                ? "notification.autoauth.login_sent" : "notification.autoauth.register_sent"));
+        NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoAuth.class, NotificationMessage.Severity.INFO, I18n.get(pending.prompt() == Prompt.LOGIN
+                ? "notification.autoauth.login_sent" : "notification.autoauth.register_sent")));
     }
 }

@@ -13,41 +13,57 @@
 
 package combatant.client.render.engine.text;
 
-public record FontInfo(String family, Type type) {
-    @Override
-    public String toString() {
-        return family + " " + type;
+import java.util.Locale;
+import java.util.Objects;
+
+/** Width uses the OpenType OS/2 width classes (1–9, normal = 5). A null family inherits the default. */
+public record FontInfo(String family, int weight, Style style, int width) {
+    public static final int NORMAL_WEIGHT = 400;
+    public static final int NORMAL_WIDTH = 5;
+
+    public FontInfo {
+        if (weight < 1 || weight > 1000) throw new IllegalArgumentException("Font weight: " + weight);
+        if (width < 1 || width > 9) throw new IllegalArgumentException("Font width: " + width);
+        Objects.requireNonNull(style, "style");
     }
 
-    public boolean equals(FontInfo info) {
-        if (this == info) return true;
-        if (info == null || family == null || type == null) return false;
-        return family.equals(info.family) && type == info.type;
+    public FontInfo(String family, int weight, Style style) {
+        this(family, weight, style, NORMAL_WIDTH);
     }
 
-    public enum Type {
-        Regular,
-        Bold,
-        Italic,
-        BoldItalic;
+    public FontInfo(String family, int weight) {
+        this(family, weight, Style.NORMAL);
+    }
 
-        public static Type fromString(String str) {
-            return switch (str) {
-                case "Bold" -> Bold;
-                case "Italic" -> Italic;
-                case "Bold Italic", "BoldItalic" -> BoldItalic;
-                default -> Regular;
-            };
-        }
+    public FontInfo(String family) {
+        this(family, NORMAL_WEIGHT);
+    }
 
-        @Override
-        public String toString() {
-            return switch (this) {
-                case Bold -> "Bold";
-                case Italic -> "Italic";
-                case BoldItalic -> "Bold Italic";
-                default -> "Regular";
-            };
-        }
+    public enum Style {
+        NORMAL, ITALIC, OBLIQUE
+    }
+
+    public static int parseWeight(String value) {
+        if (value == null) return -1;
+        String token = value.trim().toLowerCase(Locale.ROOT);
+        return switch (token) {
+            case "thin" -> 100;
+            case "extralight", "ultralight" -> 200;
+            case "light" -> 300;
+            case "normal", "regular" -> 400;
+            case "medium" -> 500;
+            case "semibold", "demibold" -> 600;
+            case "bold" -> 700;
+            case "extrabold", "ultrabold" -> 800;
+            case "black", "heavy" -> 900;
+            default -> {
+                try {
+                    int number = Integer.parseInt(token);
+                    yield number >= 1 && number <= 1000 ? number : -1;
+                } catch (NumberFormatException ignored) {
+                    yield -1;
+                }
+            }
+        };
     }
 }

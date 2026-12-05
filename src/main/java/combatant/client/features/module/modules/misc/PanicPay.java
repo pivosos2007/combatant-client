@@ -18,7 +18,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.server.AuctionMenuParser;
 import combatant.client.util.server.ServerContainerMenus;
 import combatant.client.util.text.ServerChat;
@@ -124,17 +126,17 @@ public final class PanicPay extends Module {
     private void start() {
         String name = recipient.get().strip();
         if (!NAME.matcher(name).matches()) {
-            Notifier.error(I18n.get("notification.panicpay.bad_recipient"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(PanicPay.class, NotificationMessage.Severity.ERROR, I18n.get("notification.panicpay.bad_recipient")));
             return;
         }
         if (name.equalsIgnoreCase(mc.player.getName().getString())) {
-            Notifier.error(I18n.get("notification.panicpay.self"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(PanicPay.class, NotificationMessage.Severity.ERROR, I18n.get("notification.panicpay.self")));
             return;
         }
         if (!keepAmount.get().isBlank()) {
             double kept = AuctionMenuParser.parseMoney(keepAmount.get());
             if (kept < 0.0) {
-                Notifier.error(I18n.get("notification.panicpay.bad_keep"));
+                NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(PanicPay.class, NotificationMessage.Severity.ERROR, I18n.get("notification.panicpay.bad_keep")));
                 return;
             }
             keep = BigDecimal.valueOf(kept);
@@ -211,9 +213,9 @@ public final class PanicPay extends Module {
 
     private void finish(String problem) {
         if (problem != null) {
-            Notifier.warning(problem);
+            if (!problem.isBlank()) NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(PanicPay.class, NotificationMessage.Severity.WARNING, problem));
         } else {
-            Notifier.success(I18n.get("notification.panicpay.sent", paid.stripTrailingZeros().toPlainString(), target));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(PanicPay.class, NotificationMessage.Severity.SUCCESS, I18n.get("notification.panicpay.sent", paid.stripTrailingZeros().toPlainString(), target)));
         }
         step = Step.IDLE;
     }

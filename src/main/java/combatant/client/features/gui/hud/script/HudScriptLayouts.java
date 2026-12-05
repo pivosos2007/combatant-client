@@ -16,7 +16,9 @@ import combatant.client.util.resources.asset.AssetLoadPhase;
 import combatant.client.util.resources.asset.UiScriptAsset;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.packs.resources.ResourceManager;
-import combatant.client.features.gui.hud.draggable.impl.HudNotifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.features.gui.hud.BaseHudElement;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.script.*;
@@ -198,15 +200,9 @@ public enum HudScriptLayouts {
         synchronized (REPORTED_FAILURES) { REPORTED_FAILURES.clear(); }
 
         if (uiStats.changed() > 0) {
-            HudNotifier.pushMessage(
-                    "Scripts reloaded: UI " + uiStats.changed() + " changed; HMI/PlayerAnimator invalidated",
-                    HudNotifier.NotifyType.INFO
-            );
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(HudScriptLayouts.class, NotificationMessage.Severity.INFO, "Scripts reloaded: UI " + uiStats.changed() + " changed; HMI/PlayerAnimator invalidated"));
         } else {
-            HudNotifier.pushMessage(
-                    "Scripts reloaded: UI unchanged; HMI/PlayerAnimator invalidated",
-                    HudNotifier.NotifyType.INFO
-            );
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(HudScriptLayouts.class, NotificationMessage.Severity.INFO, "Scripts reloaded: UI unchanged; HMI/PlayerAnimator invalidated"));
         }
     }
 

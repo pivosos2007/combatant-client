@@ -63,9 +63,8 @@ function withAlpha(hex, amount) {
 const alpha01 = ui.color.opacity;
 
 function font(family, size) {
-  const name = c(family, "OnestMedium");
-  const mapped = name === "OnestMedium" ? "OnestMedium" : name;
-  return cls(`font-${mapped}`, `font-size-${s(n(size, 18))}`);
+  const name = c(family, "Onest-medium");
+  return cls(`font-${name}`, `font-size-${s(n(size, 18))}`);
 }
 
 function textNode(key, text, x, y, w, h, family, fontSize, color, extra, props = {}) {
@@ -256,19 +255,19 @@ function coordinatesRow(p) {
   const labelColor = c(p.labelColor, c(p.unitColor, "#99FFFFFF"));
   const valueColor = c(p.valueColor, "#FFFFFFFF");
   const children = [
-    ui.text({ key: "x:l", text: "x", color: labelColor, class: cls(font("OnestMedium", fontSize), `text-${labelColor}`) }),
-    ui.text({ key: "x:v", text: p.xText || "0", color: valueColor, class: cls(`ml-${s(pairGap)}`, font("Onest", fontSize), `text-${valueColor}`) }),
-    ui.text({ key: "y:l", text: "y", color: labelColor, class: cls(`ml-${s(gap)}`, font("OnestMedium", fontSize), `text-${labelColor}`) }),
-    ui.text({ key: "y:v", text: p.yText || "0", color: valueColor, class: cls(`ml-${s(pairGap)}`, font("Onest", fontSize), `text-${valueColor}`) }),
-    ui.text({ key: "z:l", text: "z", color: labelColor, class: cls(`ml-${s(gap)}`, font("OnestMedium", fontSize), `text-${labelColor}`) }),
-    ui.text({ key: "z:v", text: p.zText || "0", color: valueColor, class: cls(`ml-${s(pairGap)}`, font("Onest", fontSize), `text-${valueColor}`) }),
+    ui.text({ key: "x:l", text: "x", color: labelColor, class: cls(font("Onest-medium", fontSize), "font-role-label", `text-${labelColor}`) }),
+    ui.text({ key: "x:v", text: p.xText || "0", color: valueColor, class: cls(`ml-${s(pairGap)}`, font("Onest", fontSize), "font-role-technical", `text-${valueColor}`) }),
+    ui.text({ key: "y:l", text: "y", color: labelColor, class: cls(`ml-${s(gap)}`, font("Onest-medium", fontSize), "font-role-label", `text-${labelColor}`) }),
+    ui.text({ key: "y:v", text: p.yText || "0", color: valueColor, class: cls(`ml-${s(pairGap)}`, font("Onest", fontSize), "font-role-technical", `text-${valueColor}`) }),
+    ui.text({ key: "z:l", text: "z", color: labelColor, class: cls(`ml-${s(gap)}`, font("Onest-medium", fontSize), "font-role-label", `text-${labelColor}`) }),
+    ui.text({ key: "z:v", text: p.zText || "0", color: valueColor, class: cls(`ml-${s(pairGap)}`, font("Onest", fontSize), "font-role-technical", `text-${valueColor}`) }),
   ];
   if (p.showNether === true && p.netherText) {
     children.push(ui.text({
       key: "nether",
       text: p.netherText,
       color: c(p.extraColor, "#77FFFFFF"),
-      class: cls(`ml-${s(gap)}`, font("Onest", fontSize), `text-${c(p.extraColor, "#77FFFFFF")}`),
+      class: cls(`ml-${s(gap)}`, font("Onest", fontSize), "font-role-technical", `text-${c(p.extraColor, "#77FFFFFF")}`),
     }));
   }
   return ui.row({

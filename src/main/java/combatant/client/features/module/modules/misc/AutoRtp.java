@@ -14,7 +14,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Notifier;
+import combatant.client.notification.NotificationChannels;
+import combatant.client.notification.ClientNotificationChannel;
+import combatant.client.notification.NotificationMessage;
 import combatant.client.util.server.ServerHopRules;
 import combatant.client.util.server.ServerHopRules.StopCondition;
 import combatant.client.util.text.ServerChat;
@@ -109,14 +111,14 @@ public final class AutoRtp extends Module {
         if (landed && ServerHopRules.conditionMet(stopWhen.get(), usesPlayers() ? playersNearby(player) : 0,
                 ServerHopRules.horizontalDistance(player.getX(), player.getZ(), spawnX.get(), spawnZ.get()),
                 minSpawnDistance.get())) {
-            Notifier.success(I18n.get("notification.autortp.done", attempts));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoRtp.class, NotificationMessage.Severity.SUCCESS, I18n.get("notification.autortp.done", attempts)));
             setEnabled(false);
             return;
         }
 
         int limit = maxAttempts.get();
         if (limit > 0 && attempts >= limit && landed) {
-            Notifier.warning(I18n.get("notification.autortp.limit", attempts));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoRtp.class, NotificationMessage.Severity.WARNING, I18n.get("notification.autortp.limit", attempts)));
             setEnabled(false);
             return;
         }
@@ -124,12 +126,12 @@ public final class AutoRtp extends Module {
         if (!ServerHopRules.due(ticks, nextSendTick)) return;
         if (limit > 0 && attempts >= limit) {
             // The last command is still in flight: give it one interval to land before giving up.
-            Notifier.warning(I18n.get("notification.autortp.limit", attempts));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoRtp.class, NotificationMessage.Severity.WARNING, I18n.get("notification.autortp.limit", attempts)));
             setEnabled(false);
             return;
         }
         if (!ServerChat.command(command.get())) {
-            Notifier.error(I18n.get("notification.autortp.no_command"));
+            NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoRtp.class, NotificationMessage.Severity.ERROR, I18n.get("notification.autortp.no_command")));
             setEnabled(false);
             return;
         }

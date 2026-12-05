@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.BooleanMapValue;
@@ -18,7 +19,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.helpers.PlacementPreviewRenderer;
 import combatant.client.util.aiming.features.MovementCorrection;
@@ -51,7 +51,7 @@ import java.util.Set;
         category = ModuleCategory.COMBAT,
         subcategory = ModuleSubcategory.ATTACK,
         description = "module.autotrap.description")
-public final class AutoTrap extends Module {
+public final class AutoTrap extends Module implements WorldRenderContributions.Contributor {
 
     private static final Set<Block> BLOCKS = Set.of(
             Blocks.OBSIDIAN,
@@ -198,12 +198,7 @@ public final class AutoTrap extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || !render.get() || mc.level == null) return;
         placementPreview.render(renderer, mc.level, currentTargets, previewBlockState(),
                 fillColor.getArgb(), lineColor.getArgb(), lineWidth.get());

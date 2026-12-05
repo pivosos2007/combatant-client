@@ -12,6 +12,7 @@ import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.features.module.Modules;
+import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.effects.collapse.ModelCollapse;
 import combatant.client.render.effects.burst.BurstColors;
 import combatant.client.render.effects.burst.DissolveSurface;
@@ -30,9 +31,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessPass;
+import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.effects.KillBlur;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.core.CombatantRenderSystem;
@@ -56,7 +57,12 @@ import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(id = "killeffect", displayName = "KillEffect", category = ModuleCategory.VISUALS, subcategory = ModuleSubcategory.COSMETIC,
         description = "module.killeffect.description")
-public class KillEffect extends Module implements PostProcessPass {
+public class KillEffect extends Module implements PostProcessPass, WorldRenderContributions.PostEffects, WorldRenderContributions.Contributor, PostProcessManager.Owner {
+    @Override
+    public java.util.List<PostProcessPass> postProcessPasses() {
+        return java.util.List.of(this);
+    }
+
     private static final long KILL_BLUR_ATTACK_MS = 55L;
     private static final long KILL_BLUR_DURATION_MS = 520L;
     private static final long DAMAGE_CREDIT_TTL_MS = 30_000L;
@@ -222,11 +228,6 @@ public class KillEffect extends Module implements PostProcessPass {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
     public boolean isActive() {
         return isEnabled() && blurEnabled() && mc.player != null && mc.level != null
                 && getKillBlurStrength(System.currentTimeMillis()) > 0.001f;
@@ -371,7 +372,7 @@ public class KillEffect extends Module implements PostProcessPass {
         }
     }
 
-    @Override public void onPrepareWorldPostProcess(float tickDelta) {
+    @Override public void prepareWorldEffects(float tickDelta) {
         if (isEnabled() && scanEnabled() && mc.level != null && mc.level == stateLevel) burst.prepare(System.currentTimeMillis());
     }
 
@@ -465,7 +466,7 @@ public class KillEffect extends Module implements PostProcessPass {
     }
 
     @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         EffectFrame frame = publishedFrame;

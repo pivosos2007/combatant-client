@@ -7,8 +7,8 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
+import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.ConfigValueAliasProvider;
-import combatant.client.config.SettingDef;
 import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
@@ -66,49 +66,43 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
     private static final float BASE_SOFTNESS = 0.55f;
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
+    private final ModeValue surfaceMaterial =
+            common(mode("module_list_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
     private final NumberValue<Double> scaleValue =
-            new NumberValue<>("module_list_scale", 3.67, 0.5, 5.0);
+            num("module_list_scale", 3.67, 0.5, 5.0);
     private final EnumValue<ColorMode> colorMode =
-            new EnumValue<>("module_list_color_mode", ColorMode.THEME, ColorMode.THEME, ColorMode.CUSTOM);
+            enumSetting("module_list_color_mode", ColorMode.THEME, ColorMode.THEME, ColorMode.CUSTOM);
     private final EnumValue<BgEffect> bgEffect =
-            new EnumValue<>("module_list_bg_effect", BgEffect.BLUR, BgEffect.NONE, BgEffect.BLUR);
+            enumSetting("module_list_bg_effect", BgEffect.BLUR, BgEffect.NONE, BgEffect.BLUR);
     private final NumberValue<Integer> bgAlpha =
-            new NumberValue<>("module_list_bg_alpha", 226, 0, 255);
+            visibleWhen(num("module_list_bg_alpha", 226, 0, 255), this::isThemeMode);
     private final NumberValue<Integer> blurAlpha =
-            new NumberValue<>("module_list_blur_alpha", 255, 0, 255);
+            visibleWhen(num("module_list_blur_alpha", 255, 0, 255), this::isBlurEffect);
     private final RGBAColorValue bgTopColor =
-            new RGBAColorValue("module_list_bg", "#FF444242");
+            visibleWhen(color("module_list_bg", "#FF444242"), this::isCustomMode);
     private final RGBAColorValue bgBottomColor =
-            new RGBAColorValue("module_list_bg_secondary", "#22000000");
+            visibleWhen(color("module_list_bg_secondary", "#22000000"), this::isCustomMode);
     private final RGBColorValue textTopColor =
-            new RGBColorValue("module_list_text", "RNB#E87171");
+            visibleWhen(colorNoAlpha("module_list_text", "RNB#E87171"), this::isCustomMode);
     private final RGBColorValue textBottomColor =
-            new RGBColorValue("module_list_text_secondary", "#93118C");
-    // Detail colors belong to ModuleList; source modules expose only text.
+            visibleWhen(colorNoAlpha("module_list_text_secondary", "#93118C"), this::isCustomMode);
     private final EnumValue<InfoColorMode> infoColorMode =
-            new EnumValue<>("module_list_info_color_mode",
-                    InfoColorMode.AUTO, InfoColorMode.AUTO, InfoColorMode.CUSTOM);
+            common(enumSetting("module_list_info_color_mode", InfoColorMode.AUTO, InfoColorMode.AUTO, InfoColorMode.CUSTOM), CommonSettingSchemas.MODULE_LIST_INFO_COLOR_MODE.commonI18nKey());
     private final RGBColorValue infoTopColor =
-            new RGBColorValue("module_list_info_primary", "#E1E8F0");
+            visibleWhen(common(colorNoAlpha("module_list_info_primary", "#E1E8F0"), CommonSettingSchemas.MODULE_LIST_INFO_PRIMARY.commonI18nKey()), this::isCustomInfoColors);
     private final RGBColorValue infoBottomColor =
-            new RGBColorValue("module_list_info_secondary", "#B3C0D0");
+            visibleWhen(common(colorNoAlpha("module_list_info_secondary", "#B3C0D0"), CommonSettingSchemas.MODULE_LIST_INFO_SECONDARY.commonI18nKey()), this::isCustomInfoColors);
     private final EnumValue<AnimatedRenderColors.Mode> textGradientMode =
-            new EnumValue<>("module_list_text_gradient_mode",
-                    AnimatedRenderColors.Mode.THEME,
-                    AnimatedRenderColors.Mode.STATIC,
-                    AnimatedRenderColors.Mode.RAINBOW,
-                    AnimatedRenderColors.Mode.LIGHT_RAINBOW,
-                    AnimatedRenderColors.Mode.SKY,
-                    AnimatedRenderColors.Mode.FADE,
-                    AnimatedRenderColors.Mode.DOUBLE_COLOR,
-                    AnimatedRenderColors.Mode.ANALOGOUS,
-                    AnimatedRenderColors.Mode.THEME);
+            enumSetting("module_list_text_gradient_mode", AnimatedRenderColors.Mode.THEME, AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW, AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY, AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR, AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME);
     private final NumberValue<Integer> textGradientSpeed =
-            new NumberValue<>("module_list_text_gradient_speed", 18, 2, 54);
+            visibleWhen(num("module_list_text_gradient_speed", 18, 2, 54), this::hasAnimatedTextGradient);
     private final EnumValue<TextEffect> textEffect =
-            new EnumValue<>("module_list_text_effect", TextEffect.NONE, TextEffect.NONE, TextEffect.SHIMMER);
+            enumSetting("module_list_text_effect", TextEffect.NONE, TextEffect.NONE, TextEffect.SHIMMER);
     private final NumberValue<Integer> textEffectSpeed =
-            new NumberValue<>("module_list_text_effect_speed", 30, 1, 60);
+            visibleWhen(num("module_list_text_effect_speed", 30, 1, 60), () -> this.textEffect.get() != TextEffect.NONE);
+
+    // Detail colors belong to ModuleList; source modules expose only text.
+
     private final List<Row> rows = new ArrayList<>();
     private final Map<Object, Row> rowIndex = new IdentityHashMap<>();
     private final Object previewKey = new Object();
@@ -141,34 +135,12 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
         return List.of();
     }
 
-    private final ModeValue surfaceMaterial = HudMaterialChoice.setting("module_list");
-
     @Override
     public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
         super.collectRenderPrewarm(event);
         HudMaterialChoice.collectPrewarm(event, surfaceMaterial.get());
     }
 
-    @Override
-    protected void defineSettings(List<SettingDef> defs) {
-        defs.add(SettingDef.mode(surfaceMaterial).common(CommonSettingSchemas.HUD_SURFACE_MATERIAL));
-        defs.add(SettingDef.number(scaleValue));
-        defs.add(SettingDef.mode(colorMode));
-        defs.add(SettingDef.mode(bgEffect));
-        defs.add(SettingDef.number(bgAlpha).visibleWhen(this::isThemeMode));
-        defs.add(SettingDef.number(blurAlpha).visibleWhen(this::isBlurEffect));
-        defs.add(SettingDef.color(bgTopColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.color(bgBottomColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(textTopColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.colorNoAlpha(textBottomColor).visibleWhen(this::isCustomMode));
-        defs.add(SettingDef.mode(infoColorMode).common(CommonSettingSchemas.MODULE_LIST_INFO_COLOR_MODE.commonI18nKey()));
-        defs.add(SettingDef.colorNoAlpha(infoTopColor).common(CommonSettingSchemas.MODULE_LIST_INFO_PRIMARY.commonI18nKey()).visibleWhen(this::isCustomInfoColors));
-        defs.add(SettingDef.colorNoAlpha(infoBottomColor).common(CommonSettingSchemas.MODULE_LIST_INFO_SECONDARY.commonI18nKey()).visibleWhen(this::isCustomInfoColors));
-        defs.add(SettingDef.mode(textGradientMode));
-        defs.add(SettingDef.number(textGradientSpeed).visibleWhen(this::hasAnimatedTextGradient));
-        defs.add(SettingDef.mode(textEffect));
-        defs.add(SettingDef.number(textEffectSpeed).visibleWhen(() -> textEffect.get() != TextEffect.NONE));
-    }
 
     @Override
     public void applyDefaultPosition(int screenW, int screenH) {
@@ -209,7 +181,7 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
         waveElapsed += delta;
         wavePhase = ModuleListMotion.advanceWave(wavePhase, delta, textGradientSpeed.get());
 
-        TextRenderer listRenderer = BuiltinFontCatalog.COMFORTAA_SEMIBOLD.renderer(
+        TextRenderer listRenderer = BuiltinFontCatalog.COMFORTAA_SEMIBOLD.renderer(TextRole.IDENTITY,
                 BuiltinFontCatalog.COMFORTAA.renderer(TextRenderer.get()));
         if (listRenderer == null) listRenderer = textRenderer;
         if (listRenderer == null) return;

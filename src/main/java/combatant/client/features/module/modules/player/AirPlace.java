@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.render.engine.world.WorldRenderContributions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -29,7 +30,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.WorldPhase;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.renderer.Renderer3D;
 
@@ -38,7 +38,7 @@ import combatant.client.render.engine.renderer.Renderer3D;
         displayName = "AirPlace",
         category = ModuleCategory.PLAYER, subcategory = ModuleSubcategory.EXPLOIT,
         description = "module.airplace.description")
-public class AirPlace extends Module {
+public class AirPlace extends Module implements WorldRenderContributions.Contributor {
 
     private static final String SETTING_DISTANCE = "distance";
     private static final String SETTING_FILL_COLOR = "fill_color";
@@ -146,12 +146,7 @@ public class AirPlace extends Module {
     }
 
     @Override
-    public WorldPhase getWorldPhase() {
-        return WorldPhase.END_MAIN;
-    }
-
-    @Override
-    public void onRenderWorldEngine(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
+    public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
         boolean main = mc.player.getMainHandItem().getItem() instanceof BlockItem;
         boolean off = mc.player.getOffhandItem().getItem() instanceof BlockItem;
