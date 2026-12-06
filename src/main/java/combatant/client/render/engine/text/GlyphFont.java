@@ -18,6 +18,10 @@ public interface GlyphFont {
 
     double getWidth(String string, int length);
 
+    default RuntimeTextLayout.CaretLayout caretLayout(String text, double scale) {
+        return RuntimeTextLayout.prefixCarets(text, end -> getWidth(text, end) * scale);
+    }
+
     int height();
 
     double render(MeshBuilder mesh, String string, double x, double y, RenderColor color, double scale);

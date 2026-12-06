@@ -423,6 +423,14 @@ public class CustomTextRenderer implements TextRenderer {
     }
 
     @Override
+    public RuntimeTextLayout.CaretLayout caretLayout(String text) {
+        if (text.isEmpty()) return TextRenderer.super.caretLayout(text);
+        GlyphFont source = preparedSourceFor(text, 0, 0, false);
+        double glyphScale = (building ? requestedScale : 1.0) / (source.height() / 27.0) / 1.5;
+        return source.caretLayout(text, glyphScale);
+    }
+
+    @Override
     public double getHeight(boolean shadow) {
         return (28 + (shadow ? 1 : 0)) * (building ? requestedScale : 1.0) / 1.5;
     }

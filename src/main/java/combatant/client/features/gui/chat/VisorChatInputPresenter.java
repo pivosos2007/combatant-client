@@ -8,6 +8,8 @@
 package combatant.client.features.gui.chat;
 
 import combatant.client.features.gui.chat.BetterChatInputLayout.InputLine;
+import combatant.client.features.gui.chat.BetterChatInputLayout.Span;
+import combatant.client.features.module.modules.misc.NameProtect;
 import combatant.client.features.gui.hud.draggable.impl.BetterChat;
 import combatant.client.notification.NotificationChannels;
 import combatant.client.notification.ClientNotificationChannel;
@@ -17,12 +19,15 @@ import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.render.engine.text.TextBackendPreference;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.chat.ChatPasswordHeuristics;
 import combatant.client.util.screen.ClientScreen;
 import combatant.client.util.text.GuiTextCaret;
 import java.util.List;
+import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -31,7 +36,6 @@ import net.minecraft.util.Mth;
 
 import static combatant.client.features.gui.chat.VisorChatSupport.fitText;
 import static combatant.client.features.gui.chat.VisorChatSupport.mulAlpha;
-import static combatant.client.features.gui.chat.VisorChatSupport.safeSub;
 import static combatant.client.features.gui.chat.VisorChatSupport.selectionEnd;
 import static combatant.client.features.gui.chat.VisorChatSupport.selectionStart;
 import static combatant.client.features.gui.chat.VisorChatSupport.setCursorSafe;
@@ -45,7 +49,7 @@ final class VisorChatInputPresenter {
     float inputBoxX = 0f, inputBoxY = 0f, inputBoxW = 0f, inputBoxH = 0f;
     boolean hasInputBox = false;
     float inputTextX = 0f, inputTextY = 0f, inputTextW = 0f;
-    float inputFontSize = 0f, inputLineHeight = 0f;
+    float inputLineHeight = 0f;
     String inputTextSnapshot = "";
     List<InputLine> inputLinesSnapshot = List.of();
     boolean inputSearchSnapshot = false;
@@ -90,16 +94,41 @@ final class VisorChatInputPresenter {
     }
     private String wrappedText = "";
     private float wrappedFontSize = -1f, wrappedWidth = -1f;
+    private long wrappedFontGeneration = -1L, wrappedPrivacyRevision = -1L;
+    private ChatPasswordHeuristics.SensitiveRange wrappedSensitive;
+    private RuntimeTextLayout.RasterContext wrappedRasterContext;
     private List<InputLine> wrappedLines = List.of();
+    private InputLine mouseCaretLine;
+    private RuntimeTextLayout.CaretLayout.Hit mouseCaret;
 
-    private List<InputLine> wrap(String text, float fontSize, float width) {
-        if (!text.equals(wrappedText) || fontSize != wrappedFontSize || width != wrappedWidth) {
+    private List<InputLine> wrap(String text, float fontSize, float width,
+                                 ChatPasswordHeuristics.SensitiveRange sensitive, boolean renderContext) {
+        var rasterContext = RuntimeTextLayout.rasterContext();
+        long fontGeneration = Fonts.generation();
+        long privacyRevision = NameProtect.revision();
+        if (!text.equals(wrappedText) || fontSize != wrappedFontSize || width != wrappedWidth
+                || fontGeneration != wrappedFontGeneration || privacyRevision != wrappedPrivacyRevision
+                || !Objects.equals(sensitive, wrappedSensitive)
+                || renderContext && !rasterContext.equals(wrappedRasterContext)) {
+            List<InputLine> next = BetterChatInputLayout.wrap(text, fontSize, width, sensitive);
             wrappedText = text;
             wrappedFontSize = fontSize;
             wrappedWidth = width;
-            wrappedLines = List.copyOf(BetterChatInputLayout.wrap(text, fontSize, width));
+            wrappedFontGeneration = fontGeneration;
+            wrappedPrivacyRevision = privacyRevision;
+            wrappedSensitive = sensitive;
+            wrappedRasterContext = rasterContext;
+            wrappedLines = next;
+            mouseCaretLine = null;
+            mouseCaret = null;
         }
         return wrappedLines;
+    }
+
+    private static ChatPasswordHeuristics.SensitiveRange sensitiveRange(String text, boolean search) {
+        BetterChat cfg = BetterChat.get();
+        return !search && cfg != null && cfg.passwordPrivacy()
+                ? ChatPasswordHeuristics.sensitiveRange(text) : null;
     }
 
     float reserveHeight(float fontSize, float boxW) {
@@ -111,7 +140,7 @@ final class VisorChatInputPresenter {
         float reserve = (!search && text.length() >= MAX_MESSAGE_CHARS - 20 ? 34f : 0f)
                 + (search || BetterChatSearch.hasQuery() ? 74f : 0f);
         float width = Math.max(32f, boxW - 24f - SEARCH_ICON_WIDTH - 8f - reserve);
-        return Math.max(36f, Math.max(1, wrap(text, fontSize, width).size()) * (fontSize + 2f) + 14f);
+        return Math.max(36f, Math.max(1, wrap(text, fontSize, width, sensitiveRange(text, search), false).size()) * (fontSize + 2f) + 14f);
     }
 
     void renderInput(VisorChatPainter paint, VisorChatViewState VIEW, VisorChatMouse mouse, float fontSize, float boxW, float x, float inputY) {
@@ -127,10 +156,7 @@ final class VisorChatInputPresenter {
         int selEnd = searchMode ? cursor : selectionEnd(field, cursor);
 
         BetterChat cfg = BetterChat.get();
-        ChatPasswordHeuristics.SensitiveRange sensitiveRange = !searchMode && cfg != null && cfg.passwordPrivacy()
-                ? ChatPasswordHeuristics.sensitiveRange(fieldText)
-                : null;
-        updatePasswordPrivacyState(fieldText, sensitiveRange);
+        ChatPasswordHeuristics.SensitiveRange sensitiveRange = sensitiveRange(fieldText, searchMode);
 
         float padX = 12f;
         float padY = 7f;
@@ -143,17 +169,18 @@ final class VisorChatInputPresenter {
         float rightReserve = counterReserve + modeReserve;
 
         if (!searchMode && text.length() > MAX_MESSAGE_CHARS) {
-            text = text.substring(0, MAX_MESSAGE_CHARS);
+            text = text.substring(0, RuntimeTextLayout.safeUtf16End(text, MAX_MESSAGE_CHARS));
             field.setValue(text);
             setCursorSafe(field, text.length());
+            cursor = selStart = selEnd = text.length();
+            fieldText = text;
+            sensitiveRange = sensitiveRange(fieldText, false);
         }
+        updatePasswordPrivacyState(fieldText, sensitiveRange);
         int remaining = searchMode ? Integer.MAX_VALUE : MAX_MESSAGE_CHARS - text.length();
 
         float maxLineWidth = Math.max(32f, boxW - padX * 2f - searchBoxW - iconGap - rightReserve);
-        List<InputLine> lines = wrap(text, fontSize, maxLineWidth);
-        if (lines.isEmpty()) {
-            lines = List.of(new InputLine(0, 0, 0f));
-        }
+        List<InputLine> lines = wrap(text, fontSize, maxLineWidth, sensitiveRange, true);
         float contentHeight = lines.size() * lineHeight;
         float h = Math.max(36f, contentHeight + padY * 2f);
         inputBoxX = x;
@@ -179,10 +206,9 @@ final class VisorChatInputPresenter {
         inputTextX = textX;
         inputTextY = inputY + padY;
         inputTextW = textClipW;
-        inputFontSize = fontSize;
         inputLineHeight = lineHeight;
         inputTextSnapshot = text;
-        inputLinesSnapshot = List.copyOf(lines);
+        inputLinesSnapshot = lines;
         inputSearchSnapshot = searchMode;
 
         TextRenderer tr = BetterChatTextSupport.montserratMedium();
@@ -198,11 +224,13 @@ final class VisorChatInputPresenter {
                 int selA = Math.max(min, lineStart);
                 int selB = Math.min(max, lineEnd);
                 if (selB > selA) {
-                    float selX = textX + BetterChatTextSupport.width(BetterChatTextSupport.montserratMedium(), safeSub(text, lineStart, selA), fontSize);
-                    float selW = BetterChatTextSupport.width(BetterChatTextSupport.montserratMedium(), safeSub(text, selA, selB), fontSize);
                     float sy = inputY + padY + i * lineHeight;
-                    paint.drawBlur(selX, sy, selW, lineHeight, cfg.blurOpacity());
-                    paint.drawRect(selX, sy, selW, lineHeight, withAlpha(theme().accent(), 0x72));
+                    line.selection(selA, selB, (left, right) -> {
+                        float selX = textX + left;
+                        float selW = right - left;
+                        paint.drawBlur(selX, sy, selW, lineHeight, cfg.blurOpacity());
+                        paint.drawRect(selX, sy, selW, lineHeight, withAlpha(theme().accent(), 0x72));
+                    });
                 }
             }
         }
@@ -217,14 +245,25 @@ final class VisorChatInputPresenter {
                 paint.drawText(tr, searchMode ? "Search chat..." : "Message...", textX, lineY, fontSize, theme().textMuted(), true);
             } else {
                 for (InputLine line : lines) {
-                    renderInputLine(paint, tr, text, line, sensitiveRange, textX, lineY, fontSize, lineHeight);
+                    renderInputLine(paint, tr, line, textX, lineY, fontSize, lineHeight);
                     lineY += lineHeight;
                 }
             }
         }
 
         int caretLine = BetterChatInputLayout.visualLineForCursor(lines, cursor);
-        float caretX = textX + BetterChatInputLayout.widthTo(text, lines, cursor, fontSize);
+        boolean leadingAffinity = false;
+        if (mouseCaret != null && mouseCaret.offset() == cursor) {
+            int hitLine = lines.indexOf(mouseCaretLine);
+            if (hitLine >= 0) {
+                caretLine = hitLine;
+                leadingAffinity = mouseCaret.leadingAffinity();
+            }
+        } else {
+            mouseCaretLine = null;
+            mouseCaret = null;
+        }
+        float caretX = textX + lines.get(caretLine).position(cursor, leadingAffinity);
         float caretY = inputY + padY + caretLine * lineHeight;
         float caretPulse = 0.45f + 0.55f * (0.5f + 0.5f * (float) Math.cos(System.nanoTime() * 1e-9 * Math.PI * 2));
         {
@@ -286,51 +325,29 @@ final class VisorChatInputPresenter {
         passwordRevealProgress = 0f;
         passwordInputSnapshot = "";
     }
-    void renderInputLine(VisorChatPainter paint, TextRenderer tr,
-                                        String text,
-                                        InputLine line,
-                                        ChatPasswordHeuristics.SensitiveRange sensitiveRange,
-                                        float textX,
-                                        float lineY,
-                                        float fontSize,
-                                        float lineHeight) {
-        if (sensitiveRange == null || !sensitiveRange.intersects(line.start(), line.end())) {
-            paint.drawText(tr, safeSub(text, line.start(), line.end()), textX, lineY, fontSize, theme().textPrimary(), true);
-            return;
-        }
-
-        int secretStart = Math.max(line.start(), sensitiveRange.start());
-        int secretEnd = Math.min(line.end(), sensitiveRange.end());
-        String before = safeSub(text, line.start(), secretStart);
-        String secret = safeSub(text, secretStart, secretEnd);
-        String after = safeSub(text, secretEnd, line.end());
-
+    void renderInputLine(VisorChatPainter paint, TextRenderer tr, InputLine line,
+                         float textX, float lineY, float fontSize, float lineHeight) {
         float cursorX = textX;
-        if (!before.isEmpty()) {
-            paint.drawText(tr, before, cursorX, lineY, fontSize, theme().textPrimary(), true);
-            cursorX += BetterChatTextSupport.width(tr, before, fontSize);
-        }
-
-        float secretW = Math.max(1f, BetterChatTextSupport.width(tr, secret, fontSize));
-        float easedReveal = passwordReveal ? AnimationUtility.smoothstep(passwordRevealProgress) : 0f;
-        if (easedReveal > 0.01f && !secret.isEmpty()) {
-            int textAlpha = Math.round(255f * easedReveal);
-            paint.drawText(tr, secret, cursorX, lineY, fontSize, withAlpha(theme().textPrimary(), textAlpha), true);
-        }
-
-        float maskAlpha = 1f - easedReveal;
-        if (maskAlpha > 0.01f) {
-            float maskPadX = 3.5f;
-            float maskH = Math.max(12f, fontSize * 0.88f);
-            float maskY = lineY + (lineHeight - maskH) * 0.5f;
-            float maskX = cursorX - maskPadX;
-            float maskW = Math.max(22f, secretW + maskPadX * 2f);
-            drawPasswordPrivacyMask(paint, maskX, maskY, maskW, maskH, maskAlpha);
-        }
-
-        cursorX += secretW;
-        if (!after.isEmpty()) {
-            paint.drawText(tr, after, cursorX, lineY, fontSize, theme().textPrimary(), true);
+        for (Span span : line.spans()) {
+            if (!span.source().sensitive()) {
+                paint.drawLayout(tr, span.layout(), cursorX, lineY, fontSize, theme().textPrimary(), true);
+            } else {
+                float easedReveal = passwordReveal ? AnimationUtility.smoothstep(passwordRevealProgress) : 0f;
+                if (easedReveal > 0.01f) {
+                    int textAlpha = Math.round(255f * easedReveal);
+                    paint.drawLayout(tr, span.layout(), cursorX, lineY, fontSize,
+                            withAlpha(theme().textPrimary(), textAlpha), true);
+                }
+                float maskAlpha = 1f - easedReveal;
+                if (maskAlpha > 0.01f) {
+                    float maskPadX = 3.5f;
+                    float maskH = Math.max(12f, fontSize * 0.88f);
+                    float maskY = lineY + (lineHeight - maskH) * 0.5f;
+                    float maskW = Math.max(22f, Math.max(1f, span.width()) + maskPadX * 2f);
+                    drawPasswordPrivacyMask(paint, cursorX - maskPadX, maskY, maskW, maskH, maskAlpha);
+                }
+            }
+            cursorX += span.width();
         }
     }
     void drawPasswordPrivacyMask(VisorChatPainter paint, float x, float y, float w, float h, float alpha) {
@@ -378,29 +395,12 @@ final class VisorChatInputPresenter {
         int lineIndex = Mth.clamp((int) Math.floor((mouseY - inputTextY) / lineHeight), 0, lines.size() - 1);
         InputLine line = lines.get(lineIndex);
 
-        double localX = mouseX - inputTextX;
-        if (localX <= 0.0) return line.start();
-        if (localX >= line.width()) return line.end();
-
-        float advance = 0f;
-        int index = Mth.clamp(line.start(), 0, text.length());
-        int lineEnd = Mth.clamp(line.end(), index, text.length());
-        TextRenderer tr = BetterChatTextSupport.montserratMedium();
-
-        while (index < lineEnd) {
-            int cp = text.codePointAt(index);
-            int cpLen = Character.charCount(cp);
-            if (index + cpLen > lineEnd) break;
-
-            String glyph = new String(Character.toChars(cp));
-            float glyphW = BetterChatTextSupport.width(tr, glyph, inputFontSize);
-            if (localX < advance + glyphW * 0.5f) {
-                return index;
-            }
-            advance += glyphW;
-            index += cpLen;
-        }
-        return lineEnd;
+        float localX = (float) (mouseX - inputTextX);
+        var hit = line.hit(localX);
+        int offset = RuntimeTextLayout.safeUtf16End(text, hit.offset());
+        mouseCaretLine = line;
+        mouseCaret = new RuntimeTextLayout.CaretLayout.Hit(offset, hit.leadingAffinity());
+        return offset;
     }
     void togglePasswordRevealFromBind() {
         BetterChat cfg = BetterChat.get();
@@ -444,6 +444,11 @@ final class VisorChatInputPresenter {
         wrappedText = "";
         wrappedLines = List.of();
         wrappedWidth = -1f;
+        wrappedSensitive = null;
+        wrappedRasterContext = null;
+        mouseCaretLine = null;
+        mouseCaret = null;
+        wrappedFontGeneration = wrappedPrivacyRevision = -1L;
         searchHotkeyDown = false;
     }
 
@@ -474,7 +479,7 @@ final class VisorChatInputPresenter {
         if (!pressed || inputSearchSnapshot || !isInsideInputText(x, y)) return false;
         if (!(ClientScreen.current() instanceof ChatScreen screen)) return false;
         EditBox field = ((ChatScreenAccessor) screen).getChatField();
-        if (field == null) return false;
+        if (field == null || !field.getValue().equals(inputTextSnapshot)) return false;
         boolean extend = combatant.client.input.CombatantInput.state().isPressed(
                 combatant.client.input.InputDevice.KEYBOARD, combatant.client.input.InputKeys.LEFT_SHIFT)
                 || combatant.client.input.CombatantInput.state().isPressed(
@@ -488,7 +493,9 @@ final class VisorChatInputPresenter {
         if (!inputCaretDragging || inputSearchSnapshot) return false;
         if (ClientScreen.current() instanceof ChatScreen screen) {
             EditBox field = ((ChatScreenAccessor) screen).getChatField();
-            if (field != null) field.moveCursorTo(inputCaretIndexAt(projection, x, y), true);
+            if (field != null && field.getValue().equals(inputTextSnapshot)) {
+                field.moveCursorTo(inputCaretIndexAt(projection, x, y), true);
+            }
         }
         return true;
     }

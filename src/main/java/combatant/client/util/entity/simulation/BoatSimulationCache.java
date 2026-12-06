@@ -10,8 +10,6 @@ package combatant.client.util.entity.simulation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.level.block.LilyPadBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -23,157 +21,208 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
+import combatant.client.events.impl.WorldChangeEvent;
+import combatant.client.util.world.observation.ClientWorldView;
+import combatant.client.util.world.observation.WorldBlockQueries.RegionDependencies;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat.Status;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
+import java.util.IdentityHashMap;
 
-/**
- * Shares incremental boat motion predictions within one client tick.
- * The cache is cleared by {@link GameTickEvent}; requesting a later snapshot
- * advances the same simulator rather than restarting from the boat's current state.
- */
+/** Shares passive boat predictions for one active client observation. */
 public final class BoatSimulationCache {
 
     public static final BoatSimulationCache INSTANCE = new BoatSimulationCache();
-    private static final double BOAT_GRAVITY = 0.04;
 
-    private final Map<AbstractBoat, SimulatedBoatCache> cache = new WeakHashMap<>();
+    private final Map<AbstractBoat, SimulatedBoatCache> cache = new IdentityHashMap<>();
 
-    private BoatSimulationCache() {
-    }
+    private BoatSimulationCache() { }
 
+    /** Null when the boat is not in the active client world. */
     public static SimulatedBoatCache getSimulation(AbstractBoat boat) {
-        return INSTANCE.cache.computeIfAbsent(boat, SimulatedBoatCache::new);
+        var view = ClientWorldView.current();
+        if (view == null || boat == null || boat.isRemoved() || boat.level() != Minecraft.getInstance().level) return null;
+        var previous = INSTANCE.cache.get(boat);
+        if (previous != null && previous.series.current()) return previous;
+        if (previous != null) previous.series.invalidate();
+        var next = new SimulatedBoatCache(boat, view);
+        INSTANCE.cache.put(boat, next);
+        return next;
     }
 
     @EventHandler
     private void onGameTick(GameTickEvent event) {
+        clear();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        clear();
+    }
+
+    private void clear() {
+        for (var prediction : cache.values()) prediction.series.invalidate();
         cache.clear();
     }
 
-    private enum Location {
-        IN_WATER,
-        UNDER_WATER,
-        UNDER_FLOWING_WATER,
-        ON_LAND,
-        IN_AIR
-    }
-
     public static final class SimulatedBoatCache {
-        private final SimulatedBoat simulator;
-        private final List<BoatSnapshot> snapshots = new ArrayList<>();
-        private int simulatedTicks;
+        private final BoatActorState source;
+        private final ActorPredictionSeries<BoatSnapshot> series;
 
-        private SimulatedBoatCache(AbstractBoat boat) {
-            this.simulator = new SimulatedBoat(boat);
-            this.snapshots.add(new BoatSnapshot(simulator.pos, simulator.yaw));
+        private SimulatedBoatCache(AbstractBoat boat, ClientWorldView view) {
+            source = BoatActorState.capture(boat, view);
+            series = new ActorPredictionSeries<>(new SimulatedBoat(source, new BoatSimulationWorld(boat, view)));
         }
 
-        /**
-         * Returns the predicted position and yaw after {@code ticks} simulation steps.
-         * Tick zero is the initial snapshot; the argument must be nonnegative.
-         */
+        public BoatActorState source() { return source; }
+
+        public ActorPredictionSeries.Result<BoatSnapshot> predictionAt(int ticks) {
+            return series.predictionAt(ticks);
+        }
+
+        /** Null for an unavailable or stale requested sample. */
         public BoatSnapshot getSnapshotAt(int ticks) {
-            while (simulatedTicks < ticks) {
-                simulator.tick();
-                snapshots.add(new BoatSnapshot(simulator.pos, simulator.yaw));
-                simulatedTicks++;
-            }
-            return snapshots.get(ticks);
+            return series.getSnapshotAt(ticks);
+        }
+
+        public RegionDependencies blockDependencies() { return series.blockDependencies(); }
+
+        public List<BoatSnapshot> capturedSamples() { return series.capturedSamples(); }
+    }
+
+    /** Medium is the status used by the last step; at tick zero it may not yet be observed. */
+    public record BoatSnapshot(Vec3 pos, float yaw, Vec3 velocity, AABB bounds, Status medium) { }
+
+    private static final class BoatSimulationWorld extends ActorSimulationWorld {
+        private BoatSimulationWorld(AbstractBoat boat, ClientWorldView view) {
+            super(boat, view);
+        }
+
+        boolean current(BoatActorState source) {
+            return scopeCurrent(source.observation(), source.actorAge())
+                    && source.matches((AbstractBoat) actor) && contextCurrent();
         }
     }
 
-    public record BoatSnapshot(Vec3 pos, float yaw) {
-    }
-
-    private static final class SimulatedBoat {
-        private final AbstractBoat boat;
-        private final float yaw;
+    private static final class SimulatedBoat implements ActorPredictionSeries.Stepper<BoatSnapshot> {
+        private final BoatActorState source;
+        private final BoatActorState.Profile profile;
+        private final BoatSimulationWorld world;
+        private float yaw;
         private Vec3 pos;
         private Vec3 velocity;
         private AABB boundingBox;
         private float yawVelocity;
         private double waterLevel;
         private float nearbySlipperiness;
-        private Location location;
-        private Location lastLocation;
+        private Status location;
+        private Status lastStatus;
         private double fallVelocity;
 
-        private SimulatedBoat(AbstractBoat boat) {
-            this.boat = boat;
-            this.pos = boat.position();
-            this.velocity = boat.getDeltaMovement();
-            this.boundingBox = boat.getBoundingBox();
-            this.yaw = boat.getYRot();
-            this.yawVelocity = 0.0f;
-            this.location = checkLocation();
-            this.lastLocation = location;
+        private SimulatedBoat(BoatActorState source, BoatSimulationWorld world) {
+            this.source = source;
+            this.profile = source.profile();
+            this.world = world;
+            var motion = source.motion();
+            this.pos = motion.position();
+            this.velocity = motion.velocity();
+            this.boundingBox = motion.bounds();
+            this.yaw = motion.yaw();
+            this.yawVelocity = motion.yawVelocity();
+            this.location = motion.medium();
+            this.fallVelocity = motion.lastVerticalVelocity();
         }
 
-        private void tick() {
-            lastLocation = location;
+        @Override
+        public boolean scopeCurrent() {
+            return world.scopeCurrent(source.observation(), source.actorAge());
+        }
+
+        @Override
+        public boolean current() {
+            return world.current(source);
+        }
+
+        @Override
+        public RegionDependencies dependencies() { return world.dependencies(); }
+
+        @Override
+        public BoatSnapshot snapshot() {
+            return new BoatSnapshot(pos, yaw, velocity, boundingBox, location);
+        }
+
+        @Override
+        public void tick() {
+            lastStatus = location;
             location = checkLocation();
             updateVelocity();
+            // The profile coasts: no hypothetical paddle inputs or module events.
+            if (profile.hasPassengers()) yaw += yawVelocity;
             move();
         }
 
         private void move() {
-            Vec3 adjusted = Entity.collideBoundingBox(boat, velocity, boundingBox, boat.level(), List.of());
+            Vec3 attempted = velocity;
+            Vec3 adjusted = world.resolve(boundingBox, attempted, false, 0.0f);
             pos = pos.add(adjusted);
-            boundingBox = boat.getBoundingBox().move(pos.subtract(boat.position()));
-            velocity = adjusted;
+            boundingBox = boundingBox.move(adjusted);
+            // AbstractBoat.checkFallDamage samples the pre-contact vertical velocity.
+            fallVelocity = attempted.y;
+            velocity = new Vec3(Mth.equal(attempted.x, adjusted.x) ? attempted.x : 0.0,
+                    attempted.y == adjusted.y ? attempted.y : 0.0,
+                    Mth.equal(attempted.z, adjusted.z) ? attempted.z : 0.0);
         }
 
-        private Location checkLocation() {
-            Location underWater = getUnderWaterLocation();
+        private Status checkLocation() {
+            Status underWater = getUnderWaterLocation();
             if (underWater != null) {
                 waterLevel = boundingBox.maxY;
                 return underWater;
             }
             if (checkBoatInWater()) {
-                return Location.IN_WATER;
+                return Status.IN_WATER;
             }
             float slipperiness = getNearbySlipperiness();
             if (slipperiness > 0.0f) {
                 nearbySlipperiness = slipperiness;
-                return Location.ON_LAND;
+                return Status.ON_LAND;
             }
-            return Location.IN_AIR;
+            return Status.IN_AIR;
         }
 
         private void updateVelocity() {
-            double gravity = -boat.getGravity();
+            double gravity = -profile.gravity();
             double buoyancy = 0.0;
             float drag = 0.05f;
 
-            if (lastLocation == Location.IN_AIR && location != Location.IN_AIR && location != Location.ON_LAND) {
-                waterLevel = pos.y + boat.getBbHeight();
-                double waterHeightBelow = getWaterHeightBelow() - boat.getBbHeight() + 0.101;
-                AABB movedBox = boundingBox.move(0.0, waterHeightBelow - pos.y, 0.0);
-                if (boat.level().noCollision(boat, movedBox)) {
-                    pos = new Vec3(pos.x, waterHeightBelow, pos.z);
+            if (lastStatus == Status.IN_AIR && location != Status.IN_AIR && location != Status.ON_LAND) {
+                waterLevel = pos.y + profile.height();
+                double surfaceY = getWaterLevelAbove() - profile.height() + 0.101;
+                AABB movedBox = boundingBox.move(0.0, surfaceY - pos.y, 0.0);
+                if (world.noCollision(movedBox)) {
+                    pos = new Vec3(pos.x, surfaceY, pos.z);
                     boundingBox = movedBox;
                     velocity = new Vec3(velocity.x, 0.0, velocity.z);
                     fallVelocity = 0.0;
                 }
-                location = Location.IN_WATER;
+                location = Status.IN_WATER;
             } else {
-                if (location == Location.IN_WATER) {
-                    buoyancy = (waterLevel - pos.y) / boat.getBbHeight();
+                if (location == Status.IN_WATER) {
+                    buoyancy = (waterLevel - pos.y) / profile.height();
                     drag = 0.9f;
-                } else if (location == Location.UNDER_FLOWING_WATER) {
+                } else if (location == Status.UNDER_FLOWING_WATER) {
                     gravity = -7.0E-4;
                     drag = 0.9f;
-                } else if (location == Location.UNDER_WATER) {
+                } else if (location == Status.UNDER_WATER) {
                     buoyancy = 0.01f;
                     drag = 0.45f;
-                } else if (location == Location.IN_AIR) {
+                } else if (location == Status.IN_AIR) {
                     drag = 0.9f;
-                } else if (location == Location.ON_LAND) {
+                } else if (location == Status.ON_LAND) {
                     drag = nearbySlipperiness;
-                    if (boat.getControllingPassenger() instanceof Player) {
+                    if (profile.playerControlled()) {
                         nearbySlipperiness /= 2.0f;
                     }
                 }
@@ -183,14 +232,14 @@ public final class BoatSimulationCache {
                 if (buoyancy > 0.0) {
                     velocity = new Vec3(
                             velocity.x,
-                            (velocity.y + buoyancy * (BOAT_GRAVITY / 0.65)) * 0.75,
+                            (velocity.y + buoyancy * (profile.defaultGravity() / 0.65)) * 0.75,
                             velocity.z
                     );
                 }
             }
         }
 
-        private float getWaterHeightBelow() {
+        private float getWaterLevelAbove() {
             AABB box = boundingBox;
             int minX = Mth.floor(box.minX);
             int maxX = Mth.ceil(box.maxX);
@@ -202,20 +251,20 @@ public final class BoatSimulationCache {
 
             for (int y = minY; y < maxY; y++) {
                 float fluidHeight = 0.0f;
-                for (int x = minX; x < maxX; x++) {
+                waterLayer: for (int x = minX; x < maxX; x++) {
                     for (int z = minZ; z < maxZ; z++) {
                         mutable.set(x, y, z);
-                        FluidState fluidState = boat.level().getFluidState(mutable);
+                        FluidState fluidState = world.fluid(mutable);
                         if (fluidState.is(FluidTags.WATER)) {
-                            fluidHeight = Math.max(fluidHeight, fluidState.getHeight(boat.level(), mutable));
+                            fluidHeight = Math.max(fluidHeight, (float) world.fluidHeight(mutable, fluidState));
                         }
                         if (fluidHeight >= 1.0f) {
-                            break;
+                            break waterLayer;
                         }
                     }
                 }
                 if (fluidHeight < 1.0f) {
-                    return mutable.getY() + fluidHeight;
+                    return y + fluidHeight;
                 }
             }
 
@@ -245,9 +294,9 @@ public final class BoatSimulationCache {
                     for (int y = minY; y < maxY; y++) {
                         if (edge <= 0 || y != minY && y != maxY - 1) {
                             mutable.set(x, y, z);
-                            BlockState state = boat.level().getBlockState(mutable);
+                            BlockState state = world.block(mutable);
                             if (!(state.getBlock() instanceof LilyPadBlock)
-                                    && Shapes.joinIsNotEmpty(state.getCollisionShape(boat.level(), mutable).move(mutable), shape, BooleanOp.AND)) {
+                                    && Shapes.joinIsNotEmpty(world.blockShape(mutable, state).move(mutable), shape, BooleanOp.AND)) {
                                 slipperiness += state.getBlock().getFriction();
                                 count++;
                             }
@@ -275,9 +324,9 @@ public final class BoatSimulationCache {
                 for (int y = minY; y < maxY; y++) {
                     for (int z = minZ; z < maxZ; z++) {
                         mutable.set(x, y, z);
-                        FluidState fluidState = boat.level().getFluidState(mutable);
+                        FluidState fluidState = world.fluid(mutable);
                         if (fluidState.is(FluidTags.WATER)) {
-                            float height = y + fluidState.getHeight(boat.level(), mutable);
+                            float height = y + (float) world.fluidHeight(mutable, fluidState);
                             waterLevel = Math.max(height, waterLevel);
                             inWater |= box.minY < height;
                         }
@@ -287,7 +336,7 @@ public final class BoatSimulationCache {
             return inWater;
         }
 
-        private Location getUnderWaterLocation() {
+        private Status getUnderWaterLocation() {
             AABB box = boundingBox;
             double top = box.maxY + 0.001;
             int minX = Mth.floor(box.minX);
@@ -303,10 +352,10 @@ public final class BoatSimulationCache {
                 for (int y = minY; y < maxY; y++) {
                     for (int z = minZ; z < maxZ; z++) {
                         mutable.set(x, y, z);
-                        FluidState fluidState = boat.level().getFluidState(mutable);
-                        if (fluidState.is(FluidTags.WATER) && top < mutable.getY() + fluidState.getHeight(boat.level(), mutable)) {
+                        FluidState fluidState = world.fluid(mutable);
+                        if (fluidState.is(FluidTags.WATER) && top < mutable.getY() + (float) world.fluidHeight(mutable, fluidState)) {
                             if (!fluidState.isSource()) {
-                                return Location.UNDER_FLOWING_WATER;
+                                return Status.UNDER_FLOWING_WATER;
                             }
                             still = true;
                         }
@@ -314,7 +363,7 @@ public final class BoatSimulationCache {
                 }
             }
 
-            return still ? Location.UNDER_WATER : null;
+            return still ? Status.UNDER_WATER : null;
         }
     }
 }

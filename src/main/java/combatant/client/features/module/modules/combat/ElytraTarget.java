@@ -34,7 +34,9 @@ import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
 import combatant.client.util.player.ElytraRecastUtil;
 import combatant.client.util.player.ElytraEscapePlanner;
+import combatant.client.util.player.ElytraAsyncEscape;
 import combatant.client.util.player.ElytraAscentPlanner;
+import combatant.client.runtime.time.MonotonicClock;
 import combatant.client.util.player.ElytraTargetReachability;
 import combatant.client.util.player.ElytraFlightPhysics;
 import combatant.client.util.player.ElytraFlightPhysics.FlightModel;
@@ -48,6 +50,7 @@ import combatant.client.util.world.ExplosionDamageUtil;
 import combatant.client.util.world.observation.ClientWorldView;
 
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -74,6 +77,7 @@ public final class ElytraTarget extends Module {
     private static final int MACE_JUMPER_TARGET_FORECAST_TICKS = 8;
     private static final int MACE_RECOVERY_TIMEOUT_TICKS = 100;
     private static final int ROUTE_RECHECK_TICKS = 5;
+    private static final long ROUTE_SEARCH_NANOS = 1_500_000L;
     private static final int MACE_JUMPER_MIN_CLIMB_TICKS = 4;
     private static final int MACE_JUMPER_TURN_TICKS = 6;
     private static final double COLLISION_CLEARANCE_MARGIN = 1.25;
@@ -81,6 +85,7 @@ public final class ElytraTarget extends Module {
     private static final int WATER_SAFETY_HORIZON_TICKS = 11;
     private static final int LIMITED_SAFETY_IMMINENT_TICKS = 4;
     private static final int ASCENT_REPLAN_TICKS = 5;
+    private static final long ASCENT_SEARCH_NANOS = 1_500_000L;
     private static final double GROUND_TARGET_STILL_SPEED = 0.08;
     private static final double ORBIT_MIN_RADIUS = 1.15;
     private static final double ORBIT_MAX_RADIUS = 3.35;
@@ -341,6 +346,8 @@ public final class ElytraTarget extends Module {
     private boolean preparingRotation;
     private Rotation pendingRotation;
     private Rotation blockDodgeRotation;
+    private final ElytraAsyncEscape blockEscape = new ElytraAsyncEscape();
+    private final ElytraAsyncEscape crystalEscape = new ElytraAsyncEscape();
     private final Object emergencyRotationProvider = new Object();
     private boolean attackWindowActive;
     private PursuitPhase pursuitPhase = PursuitPhase.NONE;
@@ -368,6 +375,9 @@ public final class ElytraTarget extends Module {
     private float maceJumperTurnTargetYaw;
     private double maceJumperClimbGoalY = Double.NaN;
     private Vec3 maceJumperClimbHeading;
+    private final ElytraAscentPlanner.DepartureSearch ascentSearch = new ElytraAscentPlanner.DepartureSearch();
+    private int ascentBudgetAge = Integer.MIN_VALUE;
+    private long ascentBudgetRemaining;
     private Vec3 ascentBypass;
     private boolean ascentObstructed;
     private Vec3 ascentLastFailedOrigin;
@@ -385,6 +395,7 @@ public final class ElytraTarget extends Module {
     private final Map<Integer, ReachabilityState> reachableTargets = new HashMap<>();
     private long reachabilityWorldEpoch = Long.MIN_VALUE;
     private int reachabilityPruneAge = Integer.MIN_VALUE;
+    private long reachabilityBudgetRemaining;
 
     private static Vec3 horizontal(Vec3 vector) {
         return new Vec3(vector.x, 0.0, vector.z);
@@ -417,6 +428,16 @@ public final class ElytraTarget extends Module {
         ElytraRecastUtil.INSTANCE.reset(this);
         closeAttackWindow();
         resetState();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetBlockDodge();
+        crystalEscape.reset();
+        reachableTargets.clear();
+        reachabilityWorldEpoch = Long.MIN_VALUE;
+        reachabilityPruneAge = Integer.MIN_VALUE;
+        reachabilityBudgetRemaining = 0;
     }
 
     @EventHandler
@@ -574,6 +595,7 @@ public final class ElytraTarget extends Module {
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
             resetBlockDodge();
+            crystalEscape.reset();
             return;
         }
         Rotation resolved = event.getMovementRotation();
@@ -594,6 +616,7 @@ public final class ElytraTarget extends Module {
         if (player == null || mc.level == null) {
             clearPursuitState();
             resetBlockDodge();
+            crystalEscape.reset();
             emergencyAvoidQueued = false;
             return;
         }
@@ -723,6 +746,7 @@ public final class ElytraTarget extends Module {
         preparingRotation = false;
         pendingRotation = null;
         resetBlockDodge();
+        crystalEscape.reset();
         attackWindowActive = false;
         pursuitPhase = PursuitPhase.NONE;
         pursuitRotationActive = false;
@@ -743,8 +767,11 @@ public final class ElytraTarget extends Module {
         maceRecoveryExpiryAge = -1;
         maceRecoveryOriginY = 0.0;
         reachableTargets.clear();
+        ascentBudgetAge = Integer.MIN_VALUE;
+        ascentBudgetRemaining = 0;
         reachabilityWorldEpoch = Long.MIN_VALUE;
         reachabilityPruneAge = Integer.MIN_VALUE;
+        reachabilityBudgetRemaining = 0;
         maceJumperLastAttackAge = -1;
         maceCycleLastEndAge = -1;
         maceJumperRepeatedAttacks = 0;
@@ -786,24 +813,62 @@ public final class ElytraTarget extends Module {
             reachabilityPruneAge = Integer.MIN_VALUE;
         }
         if (reachabilityPruneAge != age) {
-            reachableTargets.values().removeIf(entry -> (long) age - entry.tick() >= ROUTE_RECHECK_TICKS
-                    || age < entry.tick() || entry.entity().isRemoved());
+            reachableTargets.values().removeIf(entry -> (long) age - entry.lastRequestedAge >= ROUTE_RECHECK_TICKS
+                    || age < entry.lastRequestedAge || entry.entity.isRemoved());
             reachabilityPruneAge = age;
+            reachabilityBudgetRemaining = ROUTE_SEARCH_NANOS;
         }
         ReachabilityState cached = reachableTargets.get(entity.getId());
-        if (cached != null && cached.entity() == entity && age - cached.tick() >= 0 && age - cached.tick() < ROUTE_RECHECK_TICKS
-                && player.position().distanceToSqr(cached.playerPosition()) < 6.25
-                && entity.position().distanceToSqr(cached.targetPosition()) < 2.25) {
-            return cached.route();
+        if (cached != null && cached.entity != entity) {
+            reachableTargets.remove(entity.getId());
+            cached = null;
         }
-        ElytraTargetReachability.Route route = ElytraTargetReachability.findRoute(player, entity);
-        reachableTargets.put(entity.getId(), new ReachabilityState(entity, player.position(), entity.position(), age, route));
-        return route;
+        if (cached != null) {
+            cached.lastRequestedAge = age;
+            if (cached.result != null) {
+                long elapsed = (long) age - cached.resultAge;
+                if (cached.result.route() == null && !cached.result.singlePass()) {
+                    // A scan across observations is not proof of unreachability.
+                    // Defer one tick to allow other targets to receive search time.
+                    if (elapsed <= 1) return null;
+                } else if (elapsed < ROUTE_RECHECK_TICKS
+                        && player.position().distanceToSqr(cached.playerPosition) < 6.25
+                        && entity.position().distanceToSqr(cached.targetPosition) < 2.25) {
+                    if (cached.result.route() == null) return null;
+                    if (!ElytraTargetReachability.isSubmerged(entity)) return cached.result.route();
+                    reachableTargets.remove(entity.getId());
+                    return null;
+                }
+                cached.result = null;
+                cached.search = new ElytraTargetReachability.RouteSearch();
+            }
+        }
+        if (reachabilityBudgetRemaining <= 0) return null;
+        if (cached == null) {
+            cached = new ReachabilityState(entity);
+            cached.lastRequestedAge = age;
+            reachableTargets.put(entity.getId(), cached);
+        }
+        long started = MonotonicClock.nowNanos();
+        long deadline = started + reachabilityBudgetRemaining;
+        var result = cached.search.advance(player, entity,
+                () -> MonotonicClock.reached(MonotonicClock.nowNanos(), deadline));
+        reachabilityBudgetRemaining = Math.max(0L, reachabilityBudgetRemaining
+                - MonotonicClock.elapsedNanos(started, MonotonicClock.nowNanos()));
+        if (result.status() == ElytraTargetReachability.SearchStatus.PENDING) return null;
+        if (result.status() == ElytraTargetReachability.SearchStatus.UNAVAILABLE) {
+            reachableTargets.remove(entity.getId());
+            return null;
+        }
+        cached.result = result;
+        cached.resultAge = age;
+        cached.playerPosition = player.position();
+        cached.targetPosition = entity.position();
+        return result.route();
     }
 
     private boolean isTargetReachable(LocalPlayer player, LivingEntity entity) {
-        return entity != null && !ElytraTargetReachability.isSubmerged(entity)
-                && routeToTarget(player, entity) != null;
+        return routeToTarget(player, entity) != null;
     }
 
     private Vec3 routeWaypoint(LocalPlayer player, LivingEntity entity) {
@@ -1066,6 +1131,7 @@ public final class ElytraTarget extends Module {
             ascentObstructed = false;
             ascentLastFailedOrigin = null;
             ascentLastFailedAge = -1;
+            ascentSearch.reset();
         }
         Vec3 origin = player.getEyePosition();
         double rise = Math.max(3.0, intended.y - origin.y + 1.0);
@@ -1079,6 +1145,7 @@ public final class ElytraTarget extends Module {
             ascentObstructed = false;
             ascentLastFailedOrigin = null;
             ascentLastFailedAge = -1;
+            ascentSearch.reset();
             return intended;
         }
         if (ascentBypass != null) {
@@ -1094,16 +1161,27 @@ public final class ElytraTarget extends Module {
                 && ascentLastFailedOrigin.distanceToSqr(player.position()) < 2.25) {
             return lateralAscentFallback(player, preferredHeading);
         }
-        ElytraAscentPlanner.Ascent plan = ElytraAscentPlanner.plan(
-                world, bounds, preferredHeading, rise, intendedTravel);
+        if (ascentBudgetAge != player.tickCount) {
+            ascentBudgetAge = player.tickCount;
+            ascentBudgetRemaining = ASCENT_SEARCH_NANOS;
+        }
+        long started = MonotonicClock.nowNanos();
+        long deadline = started + ascentBudgetRemaining;
+        var plan = ascentSearch.advance(world, bounds, preferredHeading, rise,
+                () -> MonotonicClock.reached(MonotonicClock.nowNanos(), deadline));
+        ascentBudgetRemaining = Math.max(0L, ascentBudgetRemaining
+                - MonotonicClock.elapsedNanos(started, MonotonicClock.nowNanos()));
         ascentObstructed = true;
         if (plan.departure() != null) {
             ascentLastFailedOrigin = null;
             ascentBypass = player.position().add(plan.departure());
             return new Vec3(ascentBypass.x, origin.y - 0.25, ascentBypass.z);
         }
-        ascentLastFailedOrigin = player.position();
-        ascentLastFailedAge = player.tickCount;
+        // A sweep split over different observations cannot prove all departures are currently blocked.
+        if (plan.complete() && plan.singleObservation()) {
+            ascentLastFailedOrigin = player.position();
+            ascentLastFailedAge = player.tickCount;
+        }
         return lateralAscentFallback(player, preferredHeading);
     }
 
@@ -1437,6 +1515,7 @@ public final class ElytraTarget extends Module {
         ascentObstructed = false;
         ascentLastFailedOrigin = null;
         ascentLastFailedAge = -1;
+        ascentSearch.reset();
         ascentPlanTargetId = -1;
         maceJumperTurnAge = -1;
         maceJumperRepeatAllowed = maceJumperMaxRepeats.get() == 0
@@ -1512,6 +1591,7 @@ public final class ElytraTarget extends Module {
             ascentObstructed = false;
             ascentLastFailedOrigin = null;
             ascentLastFailedAge = -1;
+            ascentSearch.reset();
             currentTarget = resolveCombatTarget(player);
             if (currentTarget != null) {
                 maceJumperTargetId = currentTarget.getId();
@@ -1578,6 +1658,7 @@ public final class ElytraTarget extends Module {
             ascentObstructed = false;
             ascentLastFailedOrigin = null;
             ascentLastFailedAge = -1;
+            ascentSearch.reset();
             return;
         }
         if (!player.isFallFlying()) {
@@ -1590,6 +1671,7 @@ public final class ElytraTarget extends Module {
             ascentObstructed = false;
             ascentLastFailedOrigin = null;
             ascentLastFailedAge = -1;
+            ascentSearch.reset();
             maceRecoveryPending = true;
             maceRecoveryExpiryAge = player.tickCount + MACE_RECOVERY_TIMEOUT_TICKS;
             maceRecoveryOriginY = player.getY();
@@ -1673,6 +1755,7 @@ public final class ElytraTarget extends Module {
         ascentObstructed = false;
         ascentLastFailedOrigin = null;
         ascentLastFailedAge = -1;
+        ascentSearch.reset();
         ascentPlanTargetId = -1;
         maceJumperTargetOrigin = null;
         maceJumperRepeatAllowed = false;
@@ -1960,18 +2043,27 @@ public final class ElytraTarget extends Module {
     }
 
     private boolean queueEmergencyAvoidanceRotation(LocalPlayer player, Rotation pursuit) {
-        if (queueBlockDodgeRotation(player, pursuit)) return true;
-        return queueCrystalFearRotation(player);
+        var budget = new ElytraAsyncEscape.Budget();
+        if (queueBlockDodgeRotation(player, pursuit, budget)) {
+            crystalEscape.reset();
+            return true;
+        }
+        return queueCrystalFearRotation(player, budget);
     }
 
-    private boolean queueCrystalFearRotation(LocalPlayer player) {
-        if (!crystalFear.get()) return false;
-        if (!isValidCrystalFearSelf(player)) return false;
+    private boolean queueCrystalFearRotation(LocalPlayer player, ElytraAsyncEscape.Budget budget) {
+        if (!crystalFear.get() || !isValidCrystalFearSelf(player)) {
+            crystalEscape.reset();
+            return false;
+        }
 
         CrystalThreat threat = findCrystalThreat(player, null);
-        if (threat == null) return false;
+        if (threat == null) {
+            crystalEscape.reset();
+            return false;
+        }
 
-        Rotation crystalFearRotation = findCrystalFearRotation(player, threat);
+        Rotation crystalFearRotation = findCrystalFearRotation(player, threat, budget);
         if (crystalFearRotation == null) return false;
 
         RotationTarget plan = new RotationTarget(
@@ -2010,23 +2102,25 @@ public final class ElytraTarget extends Module {
         Vec3 predictedSelf = predictSelfCrystalPosition(player);
         Vec3 planned = plannedPoint != null ? plannedPoint : predictedSelf;
         CrystalThreat best = null;
+        ExplosionDamageUtil.CrystalDamageQuery damageQuery = null;
         double bestScore = Double.NEGATIVE_INFINITY;
 
-        for (var entity : mc.level.entitiesForRendering()) {
+        AABB currentArea = new AABB(eye, eye).inflate(range);
+        AABB plannedArea = new AABB(planned, planned).inflate(range);
+        for (var entity : ClientWorldView.of(mc.level).liveEntities(null, currentArea.minmax(plannedArea),
+                candidate -> candidate instanceof EndCrystal && candidate.isAlive() && !candidate.isRemoved())) {
             if (!(entity instanceof EndCrystal crystal)) continue;
-            if (!crystal.isAlive() || crystal.isRemoved()) continue;
 
             Vec3 crystalPos = crystal.position();
             double distanceSq = crystalPos.distanceToSqr(eye);
             double plannedDistanceSq = crystalPos.distanceToSqr(planned);
             if (distanceSq > rangeSq && plannedDistanceSq > rangeSq) continue;
 
-            float damage = ExplosionDamageUtil.getCrystalDamage(
-                    player,
-                    crystalPos,
-                    Mth.clamp(crystalFearPredictionTicks.get(), 0, 12),
-                    true
-            );
+            if (damageQuery == null) {
+                damageQuery = ExplosionDamageUtil.prepareCrystalDamage(player,
+                        Mth.clamp(crystalFearPredictionTicks.get(), 0, 12), true);
+            }
+            float damage = damageQuery.damageWithCutoff(crystalPos, crystalFearMinDamage.get());
             if (!isDangerousCrystalDamage(player, damage)) continue;
 
             double distance = Math.sqrt(Math.min(distanceSq, plannedDistanceSq));
@@ -2065,7 +2159,7 @@ public final class ElytraTarget extends Module {
         return damage >= healthThreat || health - damage <= crystalFearHealthBuffer.get();
     }
 
-    private Rotation findCrystalFearRotation(LocalPlayer player, CrystalThreat threat) {
+    private Rotation findCrystalFearRotation(LocalPlayer player, CrystalThreat threat, ElytraAsyncEscape.Budget budget) {
         Vec3 away = horizontal(player.getEyePosition().subtract(threat.pos()));
         if (away.lengthSqr() < 1.0E-5) away = horizontal(player.getDeltaMovement());
         if (away.lengthSqr() < 1.0E-5) away = horizontal(player.getLookAngle());
@@ -2074,29 +2168,20 @@ public final class ElytraTarget extends Module {
         Vec3 velocity = player.getDeltaMovement();
         int horizon = ElytraEscapePlanner.horizon(velocity, preferred, blockDodgeClearance.get(),
                 crystalFearPredictionTicks.get(), physics);
-        var world = ElytraEscapePlanner.searchWorld(player, shouldAvoidFluidFloor(player), shouldAvoidLava(player));
-        Rotation best = null;
-        double bestDistance = player.getBoundingBox().getCenter().distanceToSqr(threat.pos());
-        double bestNearest = -1.0;
+        boolean avoidFloor = shouldAvoidFluidFloor(player), avoidLava = shouldAvoidLava(player);
+        var world = ElytraEscapePlanner.world(player, avoidFloor, avoidLava);
+        var candidates = new LinkedHashSet<Rotation>();
         for (float yaw : new float[]{0, -35, 35, -70, 70, -115, 115, 180}) {
             for (float pitch : new float[]{0, -30, 30, -60}) {
-                Rotation candidate = new Rotation(preferred.yaw() + yaw, pitch).normalize();
-                var outcome = ElytraEscapePlanner.forecastSafe(world, player.getBoundingBox(), velocity,
-                        candidate, horizon, physics, threat.pos());
-                if (outcome == null) continue;
-                double distance = outcome.endPosition().distanceToSqr(threat.pos());
-                if (outcome.nearestDistanceSquared() > bestNearest
-                        || (outcome.nearestDistanceSquared() == bestNearest && distance > bestDistance)) {
-                    bestDistance = distance;
-                    bestNearest = outcome.nearestDistanceSquared();
-                    best = candidate;
-                }
+                candidates.add(new Rotation(preferred.yaw() + yaw, pitch).normalize());
             }
         }
-        return best;
+        var request = new ElytraAsyncEscape.Request(player.getBoundingBox(), velocity, preferred, horizon,
+                physics, null, threat.pos(), avoidFloor, avoidLava, List.copyOf(candidates));
+        return crystalEscape.select(player, request, world, null, budget);
     }
 
-    private boolean queueBlockDodgeRotation(LocalPlayer player, Rotation intendedRotation) {
+    private boolean queueBlockDodgeRotation(LocalPlayer player, Rotation intendedRotation, ElytraAsyncEscape.Budget budget) {
         if (!isValidBlockDodgeSelf(player) || intendedRotation == null) {
             resetBlockDodge();
             return false;
@@ -2109,9 +2194,10 @@ public final class ElytraTarget extends Module {
         if (!fullDodge || maceJumperPhase != MaceJumperPhase.NONE || maceRecoveryPending) {
             horizon = Math.min(horizon, LIMITED_SAFETY_HORIZON_TICKS);
         }
-        var world = ElytraEscapePlanner.world(player, shouldAvoidFluidFloor(player), shouldAvoidLava(player));
+        boolean avoidFloor = shouldAvoidFluidFloor(player), avoidLava = shouldAvoidLava(player);
+        var world = ElytraEscapePlanner.world(player, avoidFloor, avoidLava);
         AABB bounds = player.getBoundingBox();
-        int fluidHorizon = shouldAvoidFluidFloor(player) || shouldAvoidLava(player)
+        int fluidHorizon = avoidFloor || avoidLava
                 ? WATER_SAFETY_HORIZON_TICKS : horizon;
         var forecast = ElytraEscapePlanner.forecastWithFluidHorizon(world, bounds, velocity,
                 intendedRotation, horizon, fluidHorizon, physics);
@@ -2159,14 +2245,17 @@ public final class ElytraTarget extends Module {
             resetBlockDodge();
             return false;
         }
-        var escape = ElytraEscapePlanner.findSaferEscape(world, bounds, velocity, intendedRotation,
-                blockDodgeRotation, horizon, physics, intended, Rotation::normalize);
+        var candidates = ElytraEscapePlanner.escapeCandidates(velocity, intendedRotation, blockDodgeRotation, Rotation::normalize);
+        var request = new ElytraAsyncEscape.Request(bounds, velocity, intendedRotation, horizon,
+                physics, intended, null, avoidFloor, avoidLava, candidates);
+        Rotation escape = blockEscape.select(player, request, world, blockDodgeRotation, budget);
         if (escape == null) {
-            resetBlockDodge();
+            // No current candidate was validated; retain the advisory search, not its previous rotation.
+            clearBlockDodgeRotation();
             return false;
         }
         RotationTarget plan = new RotationTarget(
-                escape.rotation(), null, List.of(), 2, 2.0f,
+                escape, null, List.of(), 2, 2.0f,
                 false, MovementCorrection.SILENT, false, null
         );
         RotationManager.INSTANCE.setRotationTarget(plan, BLOCK_DODGE_ROTATION_PRIORITY, emergencyRotationProvider);
@@ -2175,7 +2264,7 @@ public final class ElytraTarget extends Module {
             return false;
         }
 
-        blockDodgeRotation = escape.rotation();
+        blockDodgeRotation = escape;
         return true;
     }
 
@@ -2187,7 +2276,7 @@ public final class ElytraTarget extends Module {
                 boost.active() ? boost.guaranteedTicks() : 0,
                 boost.awaitingSpawn() ? Integer.MAX_VALUE : boost.active() ? Math.max(1, boost.expectedTicks()) : 0,
                 firework != null && firework.isEnabled()
-                        ? firework::estimateBoostVelocity : ElytraFlightPhysics::rocket);
+                        ? firework.captureBoost() : ElytraFlightPhysics::rocket);
     }
 
     private boolean isBoostPathSafe(LocalPlayer player, Rotation heading) {
@@ -2203,8 +2292,9 @@ public final class ElytraTarget extends Module {
         AABB bounds = player.getBoundingBox();
         int fluidHorizon = shouldAvoidFluidFloor(player) || shouldAvoidLava(player)
                 ? WATER_SAFETY_HORIZON_TICKS : horizon;
-        var forecast = ElytraEscapePlanner.forecastWithFluidHorizon(world, bounds, velocity,
+        var forecast = ElytraEscapePlanner.forecastBoostAdmission(world, bounds, velocity,
                 heading, horizon, fluidHorizon, powered);
+        if (forecast == null) return false;
         var accelerated = forecast.trajectory();
         horizon = forecast.horizon();
         if (accelerated.safe()) return true;
@@ -2237,6 +2327,11 @@ public final class ElytraTarget extends Module {
     }
 
     private void resetBlockDodge() {
+        blockEscape.reset();
+        clearBlockDodgeRotation();
+    }
+
+    private void clearBlockDodgeRotation() {
         RotationManager.INSTANCE.release(emergencyRotationProvider, false);
         blockDodgeRotation = null;
     }
@@ -2263,8 +2358,16 @@ public final class ElytraTarget extends Module {
         DIVE
     }
 
-    private record ReachabilityState(LivingEntity entity, Vec3 playerPosition, Vec3 targetPosition, int tick,
-                                     ElytraTargetReachability.Route route) {
+    private static final class ReachabilityState {
+        private final LivingEntity entity;
+        private ElytraTargetReachability.RouteSearch search = new ElytraTargetReachability.RouteSearch();
+        private ElytraTargetReachability.SearchResult result;
+        private Vec3 playerPosition, targetPosition;
+        private int resultAge, lastRequestedAge;
+
+        private ReachabilityState(LivingEntity entity) {
+            this.entity = entity;
+        }
     }
 
     private record CrystalThreat(EndCrystal crystal, Vec3 pos, float damage, double distance) {

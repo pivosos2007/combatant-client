@@ -111,7 +111,7 @@ public final class WorldCollisionQueries {
             return unknownRay(stamp, UnknownReason.UNLOADED_CHUNK, BlockPos.containing(from));
         }
         ClipContext clip = new ClipContext(from, to, blockMode, fluidMode, context);
-        RayTraversal traversal = new RayTraversal(clip, includeBlocks);
+        RayTraversal traversal = new RayTraversal(clip, includeBlocks, fluidMode);
         // Skip the part of a ray outside the dimension's build height, retaining a cell at each
         // end for the vanilla traversal boundary convention. Narrow phase keeps the original ray.
         double dy = to.y - from.y;
@@ -159,12 +159,27 @@ public final class WorldCollisionQueries {
     private final class RayTraversal {
         private final ClipContext clip;
         private final boolean includeBlocks;
+        private final ClipContext.Fluid fluidMode;
         private int centerX, centerZ, checkedMask, loadedMask;
         private boolean initialized;
+        private int drySectionX, drySectionY, drySectionZ;
+        private boolean drySectionKnown, drySection;
 
-        private RayTraversal(ClipContext clip, boolean includeBlocks) {
+        private RayTraversal(ClipContext clip, boolean includeBlocks, ClipContext.Fluid fluidMode) {
             this.clip = clip;
             this.includeBlocks = includeBlocks;
+            this.fluidMode = fluidMode;
+        }
+
+        private boolean drySection(int sx, int sy, int sz) {
+            if (!drySectionKnown || sx != drySectionX || sy != drySectionY || sz != drySectionZ) {
+                drySectionX = sx;
+                drySectionY = sy;
+                drySectionZ = sz;
+                drySection = view.blocks().isDrySection(sx, sy, sz);
+                drySectionKnown = true;
+            }
+            return drySection;
         }
 
         private Trace visit(BlockPos pos) {
@@ -178,6 +193,7 @@ public final class WorldCollisionQueries {
                 checkedMask = loadedMask = 0;
             }
             if (!known(cx, cz)) return new Trace(null, UnknownReason.UNLOADED_CHUNK, pos.immutable());
+            if (!includeBlocks && drySection(cx, pos.getY() >> 4, cz)) return null;
             var state = includeBlocks ? level.getBlockState(pos) : null;
             var fluid = level.getFluidState(pos);
             // Local shape/interaction dependencies may cross the boundary of this particular cell.
@@ -191,7 +207,8 @@ public final class WorldCollisionQueries {
             Vec3 from = clip.getFrom(), to = clip.getTo();
             var block = includeBlocks
                     ? level.clipWithInteractionOverride(from, to, pos, clip.getBlockShape(state, level, pos), state) : null;
-            var liquid = clip.getFluidShape(fluid, level, pos).clip(from, to, pos);
+            var liquid = fluidMode == ClipContext.Fluid.NONE ? null
+                    : clip.getFluidShape(fluid, level, pos).clip(from, to, pos);
             BlockHitResult nearest = block == null ? liquid : liquid == null ? block
                     : from.distanceToSqr(block.getLocation()) <= from.distanceToSqr(liquid.getLocation()) ? block : liquid;
             return nearest == null ? null : new Trace(nearest, UnknownReason.NONE, null);
@@ -288,6 +305,12 @@ public final class WorldCollisionQueries {
         view.requireActive();
         if (totalCellBudget < 0 || boxBudget < 0) throw new IllegalArgumentException("Negative capture budget");
         return new GeometryCapture(view, level, null, volume, totalCellBudget, boxBudget, GeometryMode.BLOCK_STATE_CACHE);
+    }
+
+    /** Client-thread admission check for detached block geometry capture. */
+    public boolean staticCaptureSupported() {
+        view.requireActive();
+        return captureContextSupported(level) && BlockShapeCacheEpoch.stableRevision() >= 0;
     }
 
     private static boolean captureContextSupported(ClientLevel level) {

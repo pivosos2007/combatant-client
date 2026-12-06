@@ -18,6 +18,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /** Checks a bounded, block-clear flight corridor before admitting a pursuit target. */
 public final class ElytraTargetReachability {
@@ -31,70 +32,105 @@ public final class ElytraTargetReachability {
     public record Route(List<Vec3> waypoints) {
     }
 
+    public enum SearchStatus { FOUND, PENDING, EXHAUSTED, UNAVAILABLE }
+
+    public record SearchResult(SearchStatus status, Route route, boolean singlePass) { }
+
     public static Route findRoute(LocalPlayer player, LivingEntity target) {
-        if (player == null || target == null || isSubmerged(target)) return null;
-        Vec3 start = player.getEyePosition();
-        AABB bounds = target.getBoundingBox();
-        Vec3 center = bounds.getCenter();
-        double insetX = Math.min(0.22, bounds.getXsize() * 0.25);
-        double insetZ = Math.min(0.22, bounds.getZsize() * 0.25);
-        Vec3 top = new Vec3(center.x, bounds.maxY - 0.12, center.z);
-        Vec3[] contacts = {
-                top, center,
-                center.add(bounds.getXsize() * 0.5 - insetX, 0, 0),
-                center.add(-bounds.getXsize() * 0.5 + insetX, 0, 0),
-                center.add(0, 0, bounds.getZsize() * 0.5 - insetZ),
-                center.add(0, 0, -bounds.getZsize() * 0.5 + insetZ)
-        };
-        for (Vec3 contact : contacts) {
-            if (!isWaterAt(player.level(), contact) && flightClear(player, start, contact)) {
-                return new Route(List.of());
+        return new RouteSearch().advance(player, target, () -> false).route();
+    }
+
+    /** Retains only the candidate index. Every accepted route is checked in one live call. */
+    public static final class RouteSearch {
+        private int next;
+
+        public SearchResult advance(LocalPlayer player, LivingEntity target, BooleanSupplier expired) {
+            boolean singlePass = next == 0;
+            if (player == null || target == null || isSubmerged(target)) {
+                return new SearchResult(SearchStatus.UNAVAILABLE, null, singlePass);
             }
-        }
-
-        Vec3[] approaches = {
-                new Vec3(center.x, bounds.maxY + 1.1, center.z),
-                new Vec3(center.x + APPROACH_RADIUS, center.y + 0.55, center.z),
-                new Vec3(center.x - APPROACH_RADIUS, center.y + 0.55, center.z),
-                new Vec3(center.x, center.y + 0.55, center.z + APPROACH_RADIUS),
-                new Vec3(center.x, center.y + 0.55, center.z - APPROACH_RADIUS)
-        };
-        Vec3[] approachContacts = {top, center, center, center, center};
-        // These local contact checks do not depend on the overpass height. Keep the
-        // results for this synchronous route search rather than repeating them at every height.
-        boolean[] validApproach = new boolean[approaches.length];
-        boolean anyApproach = false;
-        for (int i = 0; i < approaches.length; i++) {
-            Vec3 approach = approaches[i];
-            validApproach[i] = freeWaypoint(player, approach) && !isWaterAt(player.level(), approach)
-                    && !isWaterAt(player.level(), approachContacts[i])
-                    && clear(player, approach, approachContacts[i]);
-            if (!validApproach[i]) continue;
-            anyApproach = true;
-            if (flightClear(player, start, approach)) return new Route(List.of(approach));
-        }
-        if (!anyApproach) return null;
-
-        // A short climb and overpass can reach a ground target behind a wall or a ridge,
-        // but never a target sealed below a solid roof.
-        double topAltitude = Math.max(start.y, bounds.maxY);
-        double maximumLength = start.distanceTo(center) * 1.9 + 24.0;
-        for (double lift : OVERPASS_HEIGHTS) {
-            double y = topAltitude + lift;
-            Vec3 departure = new Vec3(start.x, y, start.z);
-            if (!freeWaypoint(player, departure) || !flightClear(player, start, departure)) continue;
-            for (int i = 0; i < approaches.length; i++) {
-                if (!validApproach[i]) continue;
-                Vec3 arrival = new Vec3(approaches[i].x, y, approaches[i].z);
+            Vec3 start = player.getEyePosition();
+            AABB bounds = target.getBoundingBox();
+            Vec3 center = bounds.getCenter();
+            double insetX = Math.min(0.22, bounds.getXsize() * 0.25);
+            double insetZ = Math.min(0.22, bounds.getZsize() * 0.25);
+            Vec3 top = new Vec3(center.x, bounds.maxY - 0.12, center.z);
+            Vec3[] contacts = {
+                    top, center,
+                    center.add(bounds.getXsize() * 0.5 - insetX, 0, 0),
+                    center.add(-bounds.getXsize() * 0.5 + insetX, 0, 0),
+                    center.add(0, 0, bounds.getZsize() * 0.5 - insetZ),
+                    center.add(0, 0, -bounds.getZsize() * 0.5 + insetZ)
+            };
+            Vec3[] approaches = {
+                    new Vec3(center.x, bounds.maxY + 1.1, center.z),
+                    new Vec3(center.x + APPROACH_RADIUS, center.y + 0.55, center.z),
+                    new Vec3(center.x - APPROACH_RADIUS, center.y + 0.55, center.z),
+                    new Vec3(center.x, center.y + 0.55, center.z + APPROACH_RADIUS),
+                    new Vec3(center.x, center.y + 0.55, center.z - APPROACH_RADIUS)
+            };
+            Vec3[] approachContacts = {top, center, center, center, center};
+            // Scratch facts are scoped to this live call, never retained across observations.
+            Boolean[] validApproach = new Boolean[approaches.length];
+            Boolean[] validDeparture = new Boolean[OVERPASS_HEIGHTS.length];
+            int overpassStart = contacts.length + approaches.length;
+            int end = overpassStart + OVERPASS_HEIGHTS.length * approaches.length;
+            double topAltitude = Math.max(start.y, bounds.maxY);
+            double maximumLength = start.distanceTo(center) * 1.9 + 24.0;
+            while (next < end) {
+                if (expired.getAsBoolean()) return new SearchResult(SearchStatus.PENDING, null, false);
+                int candidate = next++;
+                if (candidate < contacts.length) {
+                    Vec3 contact = contacts[candidate];
+                    if (!isWaterAt(player.level(), contact) && flightClear(player, start, contact)) {
+                        return new SearchResult(SearchStatus.FOUND, new Route(List.of()), singlePass);
+                    }
+                    continue;
+                }
+                int index = (candidate - contacts.length) % approaches.length;
+                Vec3 approach = approaches[index];
+                if (candidate >= overpassStart && allInvalid(validApproach)) {
+                    next = end;
+                    break;
+                }
+                if (validApproach[index] == null) {
+                    validApproach[index] = freeWaypoint(player, approach) && !isWaterAt(player.level(), approach)
+                            && !isWaterAt(player.level(), approachContacts[index])
+                            && clear(player, approach, approachContacts[index]);
+                }
+                if (!validApproach[index]) continue;
+                if (candidate < overpassStart) {
+                    if (flightClear(player, start, approach)) {
+                        return new SearchResult(SearchStatus.FOUND, new Route(List.of(approach)), singlePass);
+                    }
+                    continue;
+                }
+                int heightIndex = (candidate - overpassStart) / approaches.length;
+                double y = topAltitude + OVERPASS_HEIGHTS[heightIndex];
+                Vec3 departure = new Vec3(start.x, y, start.z);
+                if (validDeparture[heightIndex] == null) {
+                    validDeparture[heightIndex] = freeWaypoint(player, departure) && flightClear(player, start, departure);
+                }
+                if (!validDeparture[heightIndex]) {
+                    next = overpassStart + (heightIndex + 1) * approaches.length;
+                    continue;
+                }
+                Vec3 arrival = new Vec3(approach.x, y, approach.z);
                 double length = start.distanceTo(departure) + departure.distanceTo(arrival)
-                        + arrival.distanceTo(approaches[i]);
-                if (length > maximumLength || !freeWaypoint(player, arrival)
-                        || !flightClear(player, departure, arrival)
-                        || !flightClear(player, arrival, approaches[i])) continue;
-                return new Route(List.of(departure, arrival, approaches[i]));
+                        + arrival.distanceTo(approach);
+                if (length <= maximumLength && freeWaypoint(player, arrival)
+                        && flightClear(player, departure, arrival) && flightClear(player, arrival, approach)) {
+                    return new SearchResult(SearchStatus.FOUND,
+                            new Route(List.of(departure, arrival, approach)), singlePass);
+                }
             }
+            return new SearchResult(SearchStatus.EXHAUSTED, null, singlePass);
         }
-        return null;
+
+        private static boolean allInvalid(Boolean[] values) {
+            for (Boolean value : values) if (!Boolean.FALSE.equals(value)) return false;
+            return true;
+        }
     }
 
     public static boolean hasClearSegment(LocalPlayer player, Vec3 from, Vec3 to) {

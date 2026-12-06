@@ -26,48 +26,47 @@ public enum MountedEntityPrediction {
             return Vec3.ZERO;
         }
 
+        if (!Double.isFinite(ticks) || ticks <= 0.0) return entity.position();
+
         Entity vehicle = entity.getVehicle();
-        if (vehicle == null) {
-            return entity.position();
-        }
+        if (vehicle == null) return entity.position();
 
-        Vec3 predictedVehiclePos = predictVehiclePosition(vehicle, ticks);
-        float currentVehicleYaw = vehicle.getYRot();
-        float predictedVehicleYaw = predictVehicleYaw(vehicle, ticks);
-
+        VehiclePose predicted = predictVehiclePose(vehicle, ticks);
+        float currentYaw = vehicle.getYRot();
         Vec3 currentOffset = entity.position().subtract(vehicle.position());
-        Vec3 localOffset = rotateY(currentOffset, -currentVehicleYaw);
-        Vec3 rotatedOffset = rotateY(localOffset, predictedVehicleYaw);
-
-        return predictedVehiclePos.add(rotatedOffset);
+        Vec3 localOffset = rotateY(currentOffset, -currentYaw);
+        Vec3 rotatedOffset = rotateY(localOffset, predicted.yaw());
+        return predicted.position().add(rotatedOffset);
     }
 
-    private static Vec3 predictVehiclePosition(Entity vehicle, double ticks) {
+    private record VehiclePose(Vec3 position, float yaw) { }
+
+    private static VehiclePose predictVehiclePose(Entity vehicle, double ticks) {
+        float yaw = vehicle.getYRot();
+        float observedYaw = yaw + Mth.wrapDegrees(yaw - vehicle.yRotO) * (float) ticks;
         if (vehicle.isPassenger()) {
-            return predictMountedPosition(vehicle, ticks);
+            return new VehiclePose(predictMountedPosition(vehicle, ticks), observedYaw);
         }
 
+        int horizon = (int) Math.ceil(ticks);
         if (vehicle instanceof AbstractBoat boat) {
-            return BoatSimulationCache.getSimulation(boat).getSnapshotAt((int) Math.ceil(ticks)).pos();
+            var simulation = BoatSimulationCache.getSimulation(boat);
+            var snapshot = simulation == null ? null : simulation.getSnapshotAt(horizon);
+            if (snapshot != null) return new VehiclePose(snapshot.pos(), snapshot.yaw());
+            // The position-only API retains an explicitly approximate fallback for callers
+            // that cannot consume a missing physics sample. This is not a collision-free result.
+            Vec3 observed = boat.isLocalInstanceAuthoritative() ? boat.getDeltaMovement()
+                    : boat.position().subtract(boat.xo, boat.yo, boat.zo);
+            return new VehiclePose(boat.position().add(observed.scale(ticks)), observedYaw);
         }
 
         if (vehicle instanceof Player player) {
             var simulation = PlayerSimulationCache.getSimulationForOtherPlayers(player);
-            var snapshot = simulation == null ? null : simulation.getSnapshotAt((int) Math.ceil(ticks));
-            if (snapshot != null) return snapshot.pos();
+            var snapshot = simulation == null ? null : simulation.getSnapshotAt(horizon);
+            if (snapshot != null) return new VehiclePose(snapshot.pos(), observedYaw);
         }
 
-        return PositionPredictor.predictEntityPos(vehicle, ticks);
-    }
-
-    private static float predictVehicleYaw(Entity vehicle, double ticks) {
-        if (vehicle instanceof AbstractBoat boat) {
-            return BoatSimulationCache.getSimulation(boat).getSnapshotAt((int) Math.ceil(ticks)).yaw();
-        }
-
-        float yaw = vehicle.getYRot();
-        float yawDelta = Mth.wrapDegrees(yaw - vehicle.yRotO);
-        return yaw + yawDelta * (float) ticks;
+        return new VehiclePose(PositionPredictor.predictEntityPos(vehicle, ticks), observedYaw);
     }
 
     private static Vec3 rotateY(Vec3 vec, float yawDegrees) {

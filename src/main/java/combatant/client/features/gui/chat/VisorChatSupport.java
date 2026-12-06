@@ -10,6 +10,7 @@ package combatant.client.features.gui.chat;
 import combatant.client.features.module.modules.misc.NameProtect;
 import combatant.client.mixins.accessors.TextFieldWidgetAccessor;
 import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.render.engine.text.TextRenderer;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.util.Mth;
@@ -29,12 +30,13 @@ final class VisorChatSupport {
         if (text == null) return "";
         if (BetterChatTextSupport.width(font, text, size) <= maxWidth) return text;
         String suffix = "...";
-        float suffixW = BetterChatTextSupport.width(font, suffix, size);
-        int end = text.length();
-        while (end > 0 && BetterChatTextSupport.width(font, text.substring(0, end), size) + suffixW > maxWidth) {
-            end--;
+        if (BetterChatTextSupport.width(font, suffix, size) > maxWidth) return "";
+        int[] ends = RuntimeTextLayout.clusterEnds(text);
+        for (int i = ends.length - 2; i >= 0; i--) {
+            String candidate = text.substring(0, ends[i]) + suffix;
+            if (BetterChatTextSupport.width(font, candidate, size) <= maxWidth) return candidate;
         }
-        return end <= 0 ? suffix : text.substring(0, end) + suffix;
+        return suffix;
     }
     static String safeSub(String s, int start, int end) {
         if (s == null) return "";

@@ -18,46 +18,31 @@ import java.util.function.LongFunction;
 
 final class ShapingFrameCache {
     private static volatile Thread frameOwner;
-    private static Thread storageOwner;
-    private static Generation current;
-    private static Generation previous;
-    private static long hits, misses, promotions, retiredBytes;
-    private static int retiredGenerations;
-    private static volatile TextCommandStatsSnapshot.ShapingMemory published = new TextCommandStatsSnapshot.ShapingMemory(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private static Storage storage;
+    private static volatile TextCommandStatsSnapshot.ShapingMemory published = emptySnapshot();
 
     private ShapingFrameCache() { }
 
     static void beginFrame() {
         if (frameOwner != null) throw new IllegalStateException("Shaping frame already open");
-        if (storageOwner != null && storageOwner != Thread.currentThread())
-            throw new IllegalStateException("Shaping storage owner required");
-        storageOwner = Thread.currentThread();
-        Generation recycle = previous;
-        previous = current;
-        // The completed frame's actual requested native bytes determine the next cache reservation.
-        long budget = NativePageArena.roundedCapacity(Math.max(1, previous == null ? 0 : previous.nextBudgetDemand()));
-        current = recycle == null ? new Generation(budget) : recycle.recycle(budget);
-        hits = misses = promotions = 0;
+        if (storage == null) storage = new Storage();
+        storage.requireOwner();
+        storage.beginFrame();
         frameOwner = Thread.currentThread();
     }
 
     static void endFrame() {
         if (frameOwner == null) return;
         if (frameOwner != Thread.currentThread()) throw new IllegalStateException("Shaping frame owner required");
-        published = liveSnapshot();
+        published = storage.snapshot();
         frameOwner = null;
     }
 
     static void release() {
-        if (storageOwner != null && storageOwner != Thread.currentThread())
-            throw new IllegalStateException("Shaping storage owner required");
+        if (storage == null) return;
+        storage.requireOwner();
         endFrame();
-        if (current != null) current.retire();
-        if (previous != null) previous.retire();
-        current = previous = null;
-        hits = misses = promotions = 0;
-        published = liveSnapshot();
-        if (retiredGenerations == 0) storageOwner = null;
+        storage.release();
     }
 
     static OpenTypeShaper.ShapedRun shape(OpenTypeShaper face, String text) {
@@ -70,41 +55,19 @@ final class ShapingFrameCache {
                 throw failure;
             }
         }
-        var layouts = current.layouts.computeIfAbsent(face, ignored -> new HashMap<>());
-        var layout = layouts.get(text);
-        if (layout != null) {
-            hits++;
-        } else {
-            Map<String, OpenTypeShaper.Layout> old = previous == null ? null : previous.layouts.get(face);
-            OpenTypeShaper.Layout prior = old == null ? null : old.get(text);
-            if (prior != null) {
-                hits++;
-                MemorySegment destination = current.admit(prior.data().byteSize());
-                if (destination == null) return previous.borrow(prior);
-                layout = prior.copyTo(destination);
-                promotions++;
-            } else {
-                misses++;
-                try (LayoutAllocation allocation = new LayoutAllocation(current)) {
-                    layout = face.layout(text, allocation);
-                    if (allocation.spill != null) return allocation.borrowSpill(layout);
-                }
-            }
-            layouts.put(text, layout);
-        }
-        return current.borrow(layout);
+        return storage.shape(face, text);
     }
 
     static int glyphId(OpenTypeShaper face, int codePoint, IntSupplier resolve) {
         if (frameOwner != Thread.currentThread()) return resolve.getAsInt();
-        Int2IntOpenHashMap map = current.glyphIds.computeIfAbsent(face, ignored -> {
-            Int2IntOpenHashMap ids = new Int2IntOpenHashMap();
+        var map = storage.currentGlyphIds.computeIfAbsent(face, ignored -> {
+            var ids = new Int2IntOpenHashMap();
             ids.defaultReturnValue(Integer.MIN_VALUE);
             return ids;
         });
         int found = map.get(codePoint);
         if (found != Integer.MIN_VALUE) return found;
-        Int2IntOpenHashMap old = previous == null ? null : previous.glyphIds.get(face);
+        var old = storage.previousGlyphIds.get(face);
         found = old == null ? Integer.MIN_VALUE : old.get(codePoint);
         if (found == Integer.MIN_VALUE) found = resolve.getAsInt();
         map.put(codePoint, found);
@@ -112,26 +75,173 @@ final class ShapingFrameCache {
     }
 
     static TextCommandStatsSnapshot.ShapingMemory snapshot() {
-        return frameOwner == Thread.currentThread() ? liveSnapshot() : published;
+        return frameOwner == Thread.currentThread() ? storage.snapshot() : published;
     }
 
-    private static TextCommandStatsSnapshot.ShapingMemory liveSnapshot() {
-        return new TextCommandStatsSnapshot.ShapingMemory(current == null ? 0 : current.arena.usedBytes(),
-                current == null ? 0 : current.arena.reservedBytes(),
-                previous == null ? 0 : previous.arena.reservedBytes(), retiredBytes,
-                current == null ? 0 : current.budget, current == null ? 0 : current.spillBytes,
-                hits, misses, promotions);
+    private static TextCommandStatsSnapshot.ShapingMemory emptySnapshot() {
+        return new TextCommandStatsSnapshot.ShapingMemory(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    }
+
+    private static final class Storage {
+        final Thread owner = Thread.currentThread();
+        final NativePageArena arena = new NativePageArena();
+        final Map<OpenTypeShaper, Map<String, Entry>> layouts = new IdentityHashMap<>();
+        Map<OpenTypeShaper, Int2IntOpenHashMap> currentGlyphIds = new IdentityHashMap<>();
+        Map<OpenTypeShaper, Int2IntOpenHashMap> previousGlyphIds = new IdentityHashMap<>();
+        Entry oldest, newest;
+        long frame, budget, hits, misses, promotions, retiredBytes, spillBytes;
+        long previousRetainedBytes, requestedBytes;
+        boolean released;
+
+        void requireOwner() {
+            if (Thread.currentThread() != owner) throw new IllegalStateException("Shaping storage owner required");
+        }
+
+        void beginFrame() {
+            released = false;
+            frame++;
+            while (oldest != null && oldest.lastFrame < frame - 1) evict(oldest);
+            previousRetainedBytes = arena.usedBytes() - retiredBytes;
+            // Retain the completed working set and reserve room for newly requested layouts.
+            budget = NativePageArena.roundedCapacity(Math.max(1,
+                    Math.addExact(previousRetainedBytes, requestedBytes)));
+            arena.trim(budget);
+            var recycle = previousGlyphIds;
+            previousGlyphIds = currentGlyphIds;
+            currentGlyphIds = recycle;
+            currentGlyphIds.clear();
+            requestedBytes = hits = misses = promotions = spillBytes = 0;
+        }
+
+        OpenTypeShaper.ShapedRun shape(OpenTypeShaper face, String text) {
+            var byText = layouts.get(face);
+            Entry entry = byText == null ? null : byText.get(text);
+            if (entry != null) {
+                hits++;
+                if (entry.lastFrame != frame) {
+                    promotions++;
+                    previousRetainedBytes -= entry.bytes();
+                    requestedBytes += entry.bytes();
+                    unlink(entry);
+                    append(entry);
+                }
+                return entry.borrow();
+            }
+            misses++;
+            try (LayoutAllocation allocation = new LayoutAllocation(this)) {
+                var layout = face.layout(text, allocation);
+                if (layout.count() == 0) return new OpenTypeShaper.ShapedRun(layout, () -> { });
+                if (allocation.spill != null) return allocation.borrowSpill(layout);
+                entry = new Entry(this, face, layout, allocation.block);
+                layouts.computeIfAbsent(face, ignored -> new HashMap<>()).put(text, entry);
+                append(entry);
+                allocation.block = null;
+                return entry.borrow();
+            }
+        }
+
+        private void append(Entry entry) {
+            entry.lastFrame = frame;
+            entry.older = newest;
+            if (newest != null) newest.newer = entry;
+            else oldest = entry;
+            newest = entry;
+        }
+
+        private void unlink(Entry entry) {
+            if (entry.older != null) entry.older.newer = entry.newer;
+            else oldest = entry.newer;
+            if (entry.newer != null) entry.newer.older = entry.older;
+            else newest = entry.older;
+            entry.older = entry.newer = null;
+        }
+
+        private void evict(Entry entry) {
+            unlink(entry);
+            var byText = layouts.get(entry.face);
+            byText.remove(entry.layout.text());
+            if (byText.isEmpty()) layouts.remove(entry.face);
+            entry.evict();
+        }
+
+        TextCommandStatsSnapshot.ShapingMemory snapshot() {
+            return new TextCommandStatsSnapshot.ShapingMemory(arena.usedBytes(), arena.reservedBytes(),
+                    previousRetainedBytes, retiredBytes, budget, spillBytes, hits, misses, promotions);
+        }
+
+        void release() {
+            released = true;
+            while (oldest != null) evict(oldest);
+            currentGlyphIds.clear();
+            previousGlyphIds.clear();
+            previousRetainedBytes = requestedBytes = hits = misses = promotions = spillBytes = budget = 0;
+            trimReleased();
+        }
+
+        void trimReleased() {
+            if (!released) return;
+            arena.trim(0);
+            published = snapshot();
+            if (arena.usedBytes() == 0) {
+                arena.close();
+                if (storage == this) storage = null;
+            }
+        }
+    }
+
+    private static final class Entry implements Runnable {
+        final Storage storage;
+        final OpenTypeShaper face;
+        final OpenTypeShaper.Layout layout;
+        final NativePageArena.Allocation allocation;
+        Entry older, newer;
+        long lastFrame;
+        private int readers;
+        private boolean cached = true;
+
+        Entry(Storage storage, OpenTypeShaper face, OpenTypeShaper.Layout layout, NativePageArena.Allocation allocation) {
+            this.storage = storage;
+            this.face = face;
+            this.layout = layout;
+            this.allocation = allocation;
+        }
+
+        long bytes() { return allocation.allocatedBytes(); }
+
+        OpenTypeShaper.ShapedRun borrow() {
+            var run = new OpenTypeShaper.ShapedRun(layout, this);
+            readers++;
+            return run;
+        }
+
+        void evict() {
+            cached = false;
+            if (readers == 0) allocation.close();
+            else storage.retiredBytes += bytes();
+        }
+
+        @Override public void run() {
+            if (--readers == 0 && !cached) {
+                storage.retiredBytes -= bytes();
+                allocation.close();
+                if (storage.released) storage.trimReleased();
+                else if (frameOwner == null) published = storage.snapshot();
+            }
+        }
     }
 
     private static final class LayoutAllocation implements LongFunction<MemorySegment>, AutoCloseable {
-        private final Generation generation;
+        private final Storage storage;
+        private NativePageArena.Allocation block;
         private Arena spill;
 
-        LayoutAllocation(Generation generation) { this.generation = generation; }
+        LayoutAllocation(Storage storage) { this.storage = storage; }
 
         @Override public MemorySegment apply(long bytes) {
-            MemorySegment data = generation.admit(bytes);
-            if (data != null) return data;
+            storage.requestedBytes = Math.addExact(storage.requestedBytes, bytes);
+            block = storage.arena.tryAllocate(bytes, storage.budget);
+            if (block != null) return block.segment();
+            storage.spillBytes = Math.addExact(storage.spillBytes, bytes);
             spill = Arena.ofConfined();
             return spill.allocate(bytes, 8);
         }
@@ -144,72 +254,8 @@ final class ShapingFrameCache {
         }
 
         @Override public void close() {
+            if (block != null) block.close();
             if (spill != null) spill.close();
-        }
-    }
-
-    private static final class Generation {
-        final NativePageArena arena = new NativePageArena();
-        final Map<OpenTypeShaper, Map<String, OpenTypeShaper.Layout>> layouts = new IdentityHashMap<>();
-        final Map<OpenTypeShaper, Int2IntOpenHashMap> glyphIds = new IdentityHashMap<>();
-        private int readers;
-        private boolean retired;
-        private long budget, observedBytes, spillBytes, spillPageDemand;
-
-        Generation(long budget) { this.budget = budget; }
-
-        MemorySegment admit(long bytes) {
-            observedBytes = Math.addExact(observedBytes, bytes);
-            MemorySegment data = arena.tryAllocate(bytes, budget);
-            if (data == null) {
-                spillBytes = Math.addExact(spillBytes, bytes);
-                spillPageDemand = Math.addExact(spillPageDemand, NativePageArena.roundedCapacity(bytes));
-            }
-            return data;
-        }
-
-        long nextBudgetDemand() {
-            return Math.max(observedBytes, Math.addExact(arena.usedPageBytes(), spillPageDemand));
-        }
-
-        OpenTypeShaper.ShapedRun borrow(OpenTypeShaper.Layout layout) {
-            var run = new OpenTypeShaper.ShapedRun(layout, this::releaseReader);
-            readers++;
-            return run;
-        }
-
-        private void releaseReader() {
-            if (--readers == 0 && retired) {
-                retiredBytes -= arena.reservedBytes();
-                retiredGenerations--;
-                arena.close();
-                if (frameOwner == null) published = liveSnapshot();
-                if (current == null && previous == null && retiredGenerations == 0) storageOwner = null;
-            }
-        }
-
-        Generation recycle(long retainBytes) {
-            layouts.clear();
-            glyphIds.clear();
-            if (readers != 0) {
-                retire();
-                return new Generation(retainBytes);
-            }
-            arena.reset(retainBytes);
-            budget = retainBytes;
-            observedBytes = spillBytes = spillPageDemand = 0;
-            return this;
-        }
-
-        void retire() {
-            layouts.clear();
-            glyphIds.clear();
-            retired = true;
-            if (readers == 0) arena.close();
-            else {
-                retiredGenerations++;
-                retiredBytes += arena.reservedBytes();
-            }
         }
     }
 }

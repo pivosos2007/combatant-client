@@ -10,7 +10,6 @@ package combatant.client.profiling;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.jtracy.TracyClient;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
-import com.mojang.renderpearl.backend.vulkan.VulkanQueue;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import combatant.client.render.engine.rhi.shader.ComputeDispatchCommand;
 import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
@@ -20,6 +19,7 @@ import combatant.profiling.agent.TraceBridge;
 
 import java.util.Arrays;
 import java.util.IdentityHashMap;
+import java.util.HashMap;
 
 final class DrawInspection implements AutoCloseable {
     private static final int MAX_IDENTITIES = 8192;
@@ -27,11 +27,11 @@ final class DrawInspection implements AutoCloseable {
     private final IdentityHashMap<Object, BufferState> buffers = new IdentityHashMap<>();
     private final IdentityHashMap<Object, PassInfo> passes = new IdentityHashMap<>();
     private final IdentityHashMap<Object, Long> submissions = new IdentityHashMap<>();
-    private final IdentityHashMap<Object, Long> queues = new IdentityHashMap<>();
+    private record NativeQueue(long device, long address) {}
+    private final HashMap<NativeQueue, Long> queues = new HashMap<>();
     private long identity, captureId, observedFrame = -1, glProgram, glProgramPipeline, metadataDropped, tracyErrors;
     private boolean closed;
-    private long semaphoreEvents, semaphoreDropped, submissionEvents, submissionDropped;
-    private static final long MAX_SEMAPHORE_EVENTS = 200_000;
+    private long submissionEvents, submissionDropped;
     private static final long MAX_SUBMISSION_EVENTS = 200_000;
 
     synchronized void prepare() { timestamps.initialize(); }
@@ -108,6 +108,7 @@ final class DrawInspection implements AutoCloseable {
         event.frameId = observedFrame;
         event.submissionId = id;
         event.commandBufferId = state == null ? 0 : state.id;
+        if (commandBuffer instanceof org.lwjgl.vulkan.VkCommandBuffer vk) event.nativeCommandBuffer = vk.address();
         event.stage = stage;
         event.phase = "ENQUEUED";
         submissionEvents++;
@@ -115,37 +116,32 @@ final class DrawInspection implements AutoCloseable {
         event.commit();
     }
 
-    synchronized void semaphore(Object submission, int stage, long semaphore, long value, long stageMask, boolean signal) {
-        if (closed) return;
-        if (semaphoreEvents >= MAX_SEMAPHORE_EVENTS) { semaphoreDropped++; return; }
+    synchronized long submitResult(Object submission, long device, long queue, int family, int result, long returnNanos) {
+        if (closed || submission == null) return 0;
+        if (submissionEvents >= MAX_SUBMISSION_EVENTS) { submissions.remove(submission); submissionDropped++; return 0; }
         long id = identify(submissions, submission);
-        if (id == 0) return;
-        var event = new CaptureSink.GpuSemaphoreEvent();
-        event.captureId = captureId; event.submissionId = id; event.frameId = observedFrame;
-        event.javaThreadId = Thread.currentThread().threadId(); event.monotonicNanos = System.nanoTime();
-        event.semaphore = semaphore; event.value = value; event.stageMask = stageMask; event.signal = signal;
-        event.stage = stage; event.sequence = ++semaphoreEvents;
-        event.commit();
-    }
-
-    synchronized void submitResult(Object submission, Object queue, int result) {
-        if (closed) return;
-        if (submissionEvents >= MAX_SUBMISSION_EVENTS) { submissions.remove(submission); submissionDropped++; return; }
-        long id = identify(submissions, submission);
-        if (id == 0) return;
+        if (id == 0) return 0;
         submissions.remove(submission);
         var event = new CaptureSink.GpuSubmissionEvent();
         event.captureId = captureId;
         event.frameId = observedFrame;
         event.submissionId = id;
-        event.queueId = identify(queues, queue);
-        if (queue instanceof VulkanQueue vk) event.queueFamily = vk.queueFamilyIndex();
+        if (device != 0 && queue != 0) {
+            var key = new NativeQueue(device, queue);
+            Long queueId = queues.get(key);
+            if (queueId == null && queues.size() < MAX_IDENTITIES) { queueId = ++identity; queues.put(key, queueId); }
+            if (queueId == null) metadataDropped++;
+            else event.queueId = queueId;
+        }
+        event.queueFamily = family;
+        event.nativeQueue = queue;
         event.resultKnown = true;
         event.vkResult = result;
         event.phase = "SUBMIT_RESULT";
         submissionEvents++;
-        event.monotonicNanos = System.nanoTime();
+        event.monotonicNanos = returnNanos;
         event.commit();
+        return id;
     }
 
     synchronized TraceBridge.Zone begin(TraceBridge.GpuRegion region) {
@@ -272,7 +268,7 @@ final class DrawInspection implements AutoCloseable {
     }
 
     synchronized String statistics() {
-        return timestamps.statistics() + ", metadataDropped=" + metadataDropped + ", semaphoreEvents=" + semaphoreEvents + ", semaphoreDropped=" + semaphoreDropped + ", submissionEvents=" + submissionEvents
+        return timestamps.statistics() + ", metadataDropped=" + metadataDropped + ", submissionEvents=" + submissionEvents
                 + ", submissionDropped=" + submissionDropped + ", drawTracyErrors=" + tracyErrors;
     }
 

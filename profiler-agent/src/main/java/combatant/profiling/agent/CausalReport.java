@@ -36,10 +36,11 @@ final class CausalReport {
     private record Mark(long capture, long frame, long count, long time, long thread) {}
     private record Task(long capture, long id, long submitThread, long worker, long queued, long dispatch, long end, String outcome) {}
     private record Await(long capture, long id, long task, long thread, long begin, long end, boolean exceptional) {}
-    private record Native(long capture, long id, long thread, long buffer, long issue, long begin, long end, String backend, boolean exceptional) {}
-    private record Gpu(long capture, long id, long buffer, long begin, long end, String backend, boolean mapped, String source) {}
-    private record Enqueue(long capture, long buffer, long submission, long time, long thread, int stage) {}
-    private record Submit(long capture, long id, long time, long thread, long queue, int result) {}
+    private record Native(long capture, long id, long thread, long buffer, long issue, long begin, long end, String backend, boolean exceptional, long nativeBuffer, long recordingId) {}
+    private record Gpu(long capture, long id, long buffer, long begin, long end, String backend, boolean mapped, String source, long nativeDevice, long nativeQueue, long nativeBatch,
+                       int nativeStage, long nativeBuffer, long recordingId, long submitReturn) {}
+    private record Enqueue(long capture, long buffer, long submission, long time, long thread, int stage, long nativeBuffer) {}
+    private record Submit(long capture, long id, long time, long thread, long queue, int result, long nativeQueue) {}
     private record Semaphore(long capture, long sequence, long submission, int stage, long handle, long value, boolean signal) {}
     private record SemaphoreKey(long capture, long handle, long value) {}
 
@@ -120,7 +121,8 @@ final class CausalReport {
                     long begin = e.getLong("cpuStartNanos");
                     long setup = Math.max(0, e.getLong("observerSetupNanos"));
                     var n = new Native(c, e.getLong("regionId"), thread(e), e.getLong("commandBufferId"),
-                            begin - setup, begin, e.getLong("cpuEndNanos"), e.getString("backend"), e.getBoolean("exceptional"));
+                            begin - setup, begin, e.getLong("cpuEndNanos"), e.getString("backend"), e.getBoolean("exceptional"),
+                            optionalLong(e, "nativeCommandBuffer"), optionalLong(e, "commandRecordingId"));
                     unique(natives, ambiguousNatives, new Key(c, n.id), n);
                     interval(c, n.thread, n.begin, n.end, 40, "CPU_BOUNDARY".equals(e.getString("kind")) ? "NATIVE_BOUNDARY" : "NATIVE_CALL", n.id,
                             e.getString("operation") + " | " + e.getString("pipelineName") + " | " + e.getString("method"));
@@ -140,17 +142,20 @@ final class CausalReport {
                 case "combatant.GpuInterval" -> {
                     var g = new Gpu(c, e.getLong("regionId"), e.getLong("commandBufferId"),
                             e.getLong("estimatedCpuStartNanos"), e.getLong("estimatedCpuEndNanos"), e.getString("backend"),
-                            e.getBoolean("clockEstimated"), e.getString("operation") + " | " + e.getString("pipelineName"));
+                            e.getBoolean("clockEstimated"), e.getString("operation") + " | " + e.getString("pipelineName"),
+                            optionalLong(e, "nativeDeviceId"), optionalLong(e, "nativeQueue"), optionalLong(e, "nativeBatchId"),
+                            e.hasField("nativeSubmitStage") ? e.getInt("nativeSubmitStage") : -1,
+                            optionalLong(e, "nativeCommandBuffer"), optionalLong(e, "commandRecordingId"), optionalLong(e, "nativeSubmitReturnNanos"));
                     unique(gpu, ambiguousGpu, new Key(c, g.id), g);
                 }
                 case "combatant.GpuSubmission" -> {
                     if ("ENQUEUED".equals(e.getString("phase"))) {
                         var q = new Enqueue(c, e.getLong("commandBufferId"), e.getLong("submissionId"),
-                                e.getLong("monotonicNanos"), thread(e), e.getInt("stage"));
+                                e.getLong("monotonicNanos"), thread(e), e.getInt("stage"), optionalLong(e, "nativeCommandBuffer"));
                         unique(enqueues, ambiguousBuffers, new Key(c, q.buffer), q);
                     } else if (e.getBoolean("resultKnown")) {
                         var s = new Submit(c, e.getLong("submissionId"), e.getLong("monotonicNanos"), thread(e),
-                                e.getLong("queueId"), e.getInt("vkResult"));
+                                e.getLong("queueId"), e.getInt("vkResult"), optionalLong(e, "nativeQueue"));
                         unique(submits, ambiguousSubmits, new Key(c, s.id), s);
                     }
                 }
@@ -165,6 +170,8 @@ final class CausalReport {
         return t != null && t.worker > 0 && t.dispatch >= t.queued && t.end >= t.dispatch
                 && !"CANCELLED_BEFORE_DISPATCH".equals(t.outcome);
     }
+
+    private static long optionalLong(RecordedEvent e, String field) { return e.hasField(field) ? e.getLong(field) : 0; }
 
     private static long thread(RecordedEvent e) {
         if (e.hasField("javaThreadId")) return e.getLong("javaThreadId");
@@ -279,6 +286,10 @@ final class CausalReport {
     }
 
     static String write(Path recording, DependencyReport.Result dependencies) throws IOException {
+        return write(recording, dependencies, null);
+    }
+
+    static String write(Path recording, DependencyReport.Result dependencies, VulkanSyncReport.Result sync) throws IOException {
         var data = new Data();
         try (RecordingFile in = new RecordingFile(recording)) {
             while (in.hasMoreEvents()) data.read(in.readEvent());
@@ -343,6 +354,23 @@ final class CausalReport {
                             g.mapped ? g.begin : null, true, false, false, "Missing matching native call or valid clock mapping");
                     continue;
                 }
+                if (g.recordingId != 0 && "Vulkan".equalsIgnoreCase(g.backend)) {
+                    var stage = nativeStage(sync, g, n);
+                    data.interval(g.capture, -g.id, g.begin, g.end, 20, "GPU_ESTIMATE", g.id, g.source);
+                    if (stage != null) {
+                        if (n.thread != stage.thread()) graph.link(out, g.capture,
+                                link(n.thread, n.end, stage.thread(), stage.begin(), "VK_RECORD_TO_NATIVE_SUBMIT", g.id, false),
+                                "Matching one-time command-buffer recording and native submit batch", true);
+                        graph.link(out, g.capture,
+                                link(stage.thread(), stage.begin(), -g.id, g.begin, "VK_NATIVE_SUBMIT_TO_GPU", g.id, true),
+                                "Matching native batch, queue, device and recording; GPU clock estimated; submit may return after GPU starts", true);
+                    } else {
+                        graph.rejected++;
+                        row(out, g.capture, "GPU_EXECUTION", g.id, null, null, -g.id, g.begin, true, false, false,
+                                "Native recording observed; no complete matching submission metadata");
+                    }
+                    continue;
+                }
                 if (n.buffer > 0 && g.buffer == n.buffer && "Vulkan".equalsIgnoreCase(g.backend)) {
                     Enqueue q = data.enqueues.get(new Key(g.capture, g.buffer));
                     Submit s = q == null ? null : data.submits.get(new Key(g.capture, q.submission));
@@ -368,6 +396,7 @@ final class CausalReport {
                 row(out, g.capture, "GPU_EXECUTION", g.id, null, null, -g.id, g.begin, true, false, false,
                         "No unambiguous successful submission for GPU region");
             }
+            if (sync != null) linkSemaphoreScopes(graph, out, data, sync);
         }
         long mappedWaits = 0, mappedWaitsOmitted = dependencies == null ? 0 : dependencies.omittedMappedWaits();
         boolean singleCapture = graph.frames.size() == 1 && data.captureIds.size() == 1;
@@ -437,6 +466,71 @@ final class CausalReport {
                 + ", graphAssignments=" + graph.assignments + ", assignmentLimitHit=" + graph.assignmentLimitHit
                 + ", pathStepsOmitted=" + omittedSteps + ", semaphoreCandidateRows=" + candidates
                 + ", jvmMapping=" + jvmMapping + ", mappedWaitsOmitted=" + mappedWaitsOmitted;
+    }
+
+    private record StageGpu(Gpu first, Gpu last) {
+        StageGpu add(Gpu g) {
+            return new StageGpu(g.begin < first.begin ? g : first, g.end > last.end ? g : last);
+        }
+    }
+
+    private static VulkanSyncReport.NativeStage nativeStage(VulkanSyncReport.Result sync, Gpu g, Native n) {
+        if (sync == null || n == null || n.exceptional || g.nativeBatch <= 0 || g.nativeStage < 0 || g.nativeQueue == 0
+                || g.nativeDevice == 0 || g.nativeBuffer == 0 || g.recordingId == 0 || n.recordingId != g.recordingId
+                || n.nativeBuffer != g.nativeBuffer || !"Vulkan".equalsIgnoreCase(n.backend)) return null;
+        var stage = sync.stages().get(VulkanSyncReport.nativeBatch(g.capture, g.nativeBatch, g.nativeStage));
+        if (stage == null || stage.device() != g.nativeDevice || stage.queue() != g.nativeQueue || stage.thread() <= 0
+                || !stage.buffers().contains(g.nativeBuffer) || stage.end() != g.submitReturn || n.end > stage.begin()
+                || g.begin < stage.begin()) return null;
+        return stage;
+    }
+
+    private static StageGpu stageGpu(Map<VulkanSyncReport.StageKey, StageGpu> stages, VulkanSyncReport.Op op) {
+        StageGpu stage = stages.get(VulkanSyncReport.nativeBatch(op.capture(), op.batch(), op.stage()));
+        return stage != null ? stage : stages.get(new VulkanSyncReport.StageKey(op.capture(), op.submission(), op.stage()));
+    }
+
+    private static void linkSemaphoreScopes(Graph graph, BufferedWriter out, Data data, VulkanSyncReport.Result sync) throws IOException {
+        final long allCommands = 0x10000L;
+        var stages = new HashMap<VulkanSyncReport.StageKey, StageGpu>();
+        for (Gpu g : data.gpu.values()) {
+            if (!g.mapped || g.end <= g.begin || !"Vulkan".equalsIgnoreCase(g.backend)) continue;
+            Native n = data.natives.get(new Key(g.capture, g.id));
+            if (g.recordingId != 0) {
+                if (nativeStage(sync, g, n) != null) {
+                    var key = VulkanSyncReport.nativeBatch(g.capture, g.nativeBatch, g.nativeStage);
+                    stages.compute(key, (k, old) -> old == null ? new StageGpu(g, g) : old.add(g));
+                }
+                continue;
+            }
+            Enqueue q = data.enqueues.get(new Key(g.capture, g.buffer));
+            if (n == null || n.exceptional || !"Vulkan".equalsIgnoreCase(n.backend) || n.buffer != g.buffer || q == null || q.nativeBuffer == 0 || n.end > q.time) continue;
+            Submit s = data.submits.get(new Key(g.capture, q.submission));
+            if (s == null || s.result != 0 || s.nativeQueue == 0 || q.time > s.time) continue;
+            var key = new VulkanSyncReport.StageKey(g.capture, q.submission, q.stage);
+            var nativeStage = sync.stages().get(key);
+            if (nativeStage == null || nativeStage.queue() != s.nativeQueue || !nativeStage.buffers().contains(q.nativeBuffer)) continue;
+            stages.compute(key, (k, old) -> old == null ? new StageGpu(g, g) : old.add(g));
+        }
+        for (var match : sync.matches()) {
+            var signal = match.signal(); var wait = match.waitOp();
+            if (!signal.operation().equals("QUEUE_SIGNAL") || (signal.mask() & allCommands) == 0) continue;
+            StageGpu producer = stageGpu(stages, signal);
+            if (producer == null) continue;
+            Gpu last = producer.last;
+            if (wait.operation().equals("HOST_WAIT")) {
+                graph.link(out, signal.capture(), link(-last.id, last.end, wait.thread(), wait.end(), "VK_SEMAPHORE_GPU_TO_HOST", wait.sequence(), true),
+                        "Observed timeline producer or ordered milestone; ALL_COMMANDS signal, successful host wait; measured region ends during wait; not full GPU completion",
+                        wait.thread() > 0 && last.end > wait.begin() && last.end < wait.end());
+            } else if (wait.operation().equals("QUEUE_WAIT") && (wait.mask() & allCommands) != 0) {
+                StageGpu consumer = stageGpu(stages, wait);
+                if (consumer == null) continue;
+                Gpu first = consumer.first;
+                graph.link(out, signal.capture(), link(-last.id, last.end, -first.id, first.begin, "VK_SEMAPHORE_GPU_TO_GPU", wait.sequence(), true),
+                        "Observed semaphore scope and native command buffer/queue join; ALL_COMMANDS on both sides; calibrated GPU regions, not semaphore execution timestamps",
+                        last.id != first.id && last.end < first.begin);
+            }
+        }
     }
 
     private static Link link(long fromLane, long from, long toLane, long to, String kind, long id, boolean estimate) {

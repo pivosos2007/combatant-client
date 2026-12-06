@@ -113,6 +113,11 @@ public interface TextRenderer {
         return SvgInlineText.width(this, text, shadow, iconScale);
     }
 
+    /** Caret geometry in the active measurement scale, without shadow extent. */
+    default RuntimeTextLayout.CaretLayout caretLayout(String text) {
+        return RuntimeTextLayout.prefixCarets(text, end -> getWidth(text, end, false));
+    }
+
     double getHeight(boolean shadow);
 
     default double getHeight() {

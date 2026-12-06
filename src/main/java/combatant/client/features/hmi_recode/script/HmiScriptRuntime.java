@@ -8,10 +8,6 @@
 /* HoldMyItems Recode; original project by sapling, CC0-1.0. */
 package combatant.client.features.hmi_recode.script;
 
-import com.caoccao.javet.interop.V8Runtime;
-import com.caoccao.javet.interop.converters.JavetObjectConverter;
-import com.caoccao.javet.values.reference.V8ValueArrayBuffer;
-import com.caoccao.javet.values.reference.V8ValueTypedArray;
 import com.mojang.blaze3d.vertex.PoseStack;
 import combatant.client.features.hmi_recode.render.HmiPackedCommands;
 import combatant.client.features.hmi_recode.HmiScriptKind;
@@ -20,6 +16,7 @@ import combatant.client.features.hmi_recode.HoldMyItems;
 import combatant.client.features.hmi_recode.render.HmiModelCommand;
 import combatant.client.features.hmi_recode.render.HmiTransformCommand;
 import combatant.client.render.engine.renderer.ui.runtime.script.JavetRuntimeBootstrap;
+import combatant.client.render.engine.renderer.ui.runtime.script.JavetScriptSession;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.packs.resources.Resource;
@@ -27,7 +24,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
 
 import java.io.BufferedReader;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -475,11 +471,12 @@ public final class HmiScriptRuntime implements AutoCloseable {
     public static final int HAND_POSE_STATE_ONLY = 1 << 4;
     private static final HmiScriptKind[] KINDS = HmiScriptKind.values();
 
-    private V8Runtime runtime;
+    private JavetScriptSession session;
+    private JavetScriptSession.Function packedFunction;
+    private JavetScriptSession.Function nativeFunction;
     private boolean dirty = true;
-    private V8ValueArrayBuffer packedOutputBuffer;
+    private JavetScriptSession.SourceVersion loadedVersion;
     private ByteBuffer packedOutputBytes;
-    private V8ValueArrayBuffer packedInputBuffer;
     private HmiInputBuffer packedInput;
     private final Object[] nativeInvokeArguments = new Object[2];
 
@@ -512,7 +509,7 @@ public final class HmiScriptRuntime implements AutoCloseable {
         Result[] results = new Result[KINDS.length];
         try {
             ensureReady();
-            if (runtime == null || plan == 0) return fillMissing(plan, results);
+            if (session == null || plan == 0) return fillMissing(plan, results);
 
             {
                 Object raw;
@@ -521,8 +518,7 @@ public final class HmiScriptRuntime implements AutoCloseable {
                     nativeInvokeArguments[0] = plan;
                     nativeInvokeArguments[1] = packedInput.metadata();
                     try {
-                        raw = runtime.getGlobalObject().invokeObject(
-                                "__hmi_execute_native_plan", nativeInvokeArguments);
+                        raw = nativeFunction.invoke(nativeInvokeArguments);
                     } finally {
                         nativeInvokeArguments[0] = null;
                         nativeInvokeArguments[1] = null;
@@ -531,7 +527,7 @@ public final class HmiScriptRuntime implements AutoCloseable {
                     if (scope != null) {
                         context = HmiContextFactory.renderContext(scope);
                     }
-                    raw = runtime.getGlobalObject().invokeObject("__hmi_execute_plan", plan, context);
+                    raw = packedFunction.invoke(plan, context);
                 }
                 if (!(raw instanceof List<?> stages)) return fillMissing(plan, results);
                 {
@@ -554,6 +550,7 @@ public final class HmiScriptRuntime implements AutoCloseable {
                 }
             }
         } catch (Throwable t) {
+            if (session != null && !session.isUsable()) closeRuntime();
             DebugLog.error("[HMI] JavaScript execution failed for plan %d: %s", t, plan, t.getMessage());
         }
         return fillMissing(plan, results);
@@ -584,80 +581,63 @@ public final class HmiScriptRuntime implements AutoCloseable {
     }
 
     private void ensureReady() throws Exception {
-        if (!dirty && runtime != null) return;
-        closeRuntime();
-        JavetRuntimeBootstrap.installNativeLoader();
-        runtime = JavetRuntimeBootstrap.createRuntime(this);
-        runtime.setConverter(new JavetObjectConverter());
-        runtime.setMemorySaverModeEnabled(false);
-        runtime.setBatterySaverModeEnabled(false);
-        runtime.getExecutor(BOOTSTRAP).setResourceName("combatant:hmi/bootstrap.js").executeVoid();
+        if (!dirty) return;
+        dirty = false;
+        List<JavetScriptSession.Source> sources = loadSources();
+        var version = JavetScriptSession.sourceVersion(sources);
+        if (session != null && session.isUsable() && version.equals(loadedVersion)) return;
+        var candidate = JavetRuntimeBootstrap.createRuntime(this);
+        try {
+            candidate.execute(sources);
+            ByteBuffer output = candidate.bindFloat64("__combatant_hmi_output_buffer", HmiPackedCommands.VALUE_COUNT, false);
+            if (output != null) {
+                candidate.execute("combatant:hmi/enable-binary", "globalThis.__combatant_hmi_enable_binary()");
+            }
+            ByteBuffer input = candidate.bindFloat64("__combatant_hmi_input_buffer", HmiInputBuffer.VALUE_COUNT, true);
+            HmiInputBuffer nextInput = input != null ? new HmiInputBuffer(input) : null;
+            var nextPacked = candidate.function("__hmi_execute_plan");
+            var nextNative = nextInput != null ? candidate.function("__hmi_execute_native_plan") : null;
+            closeRuntime();
+            session = candidate;
+            packedOutputBytes = output;
+            packedInput = nextInput;
+            packedFunction = nextPacked;
+            nativeFunction = nextNative;
+            loadedVersion = version;
+        } finally {
+            if (session != candidate) candidate.close();
+        }
+    }
+
+    private static List<JavetScriptSession.Source> loadSources() throws Exception {
+        var sources = new ArrayList<JavetScriptSession.Source>();
+        sources.add(new JavetScriptSession.Source("combatant:hmi/bootstrap.js", BOOTSTRAP));
         ResourceManager manager = Minecraft.getInstance().getResourceManager();
         for (HmiScriptKind kind : KINDS) {
             String source = loadStack(manager, kind);
-            String function = "__hmi_" + kind.name().toLowerCase();
+            String function = "__hmi_" + kind.name().toLowerCase(java.util.Locale.ROOT);
             String wrapped = "globalThis." + function + " = function() {\n" +
                     "const " + kind.argumentName() + " = globalThis.__hmi_context;\n" +
                     source + "\n};\n" +
                     "globalThis." + function + "_ready = true;";
-            runtime.getExecutor(wrapped).setResourceName(kind.resourceId().toString()).executeVoid();
+            sources.add(new JavetScriptSession.Source(kind.resourceId().toString(), wrapped));
         }
-        bindPackedOutput();
-        bindPackedInput();
-        dirty = false;
+        return List.copyOf(sources);
     }
 
-    private void bindPackedOutput() {
-        V8ValueArrayBuffer buffer = null;
-        try (V8ValueTypedArray array = runtime.getGlobalObject().get("__combatant_hmi_output_buffer")) {
-            if (array == null || array.getLength() != HmiPackedCommands.VALUE_COUNT) return;
-            buffer = array.getBuffer();
-            ByteBuffer bytes = buffer.getByteBuffer();
-            if (bytes == null || !bytes.isDirect() || bytes.capacity() < HmiPackedCommands.BYTE_COUNT) return;
-            ByteBuffer view = bytes.asReadOnlyBuffer().order(ByteOrder.nativeOrder());
-            runtime.getExecutor("globalThis.__combatant_hmi_enable_binary()").executeVoid();
-            packedOutputBuffer = buffer;
-            packedOutputBytes = view;
-            buffer = null;
-        } catch (Exception ignored) {
-            // Keep the list-based command protocol when direct native buffer access is unavailable.
-        } finally {
-            if (buffer != null) try { buffer.close(); } catch (Exception ignored) { }
-        }
-    }
-
-    private void bindPackedInput() {
-        V8ValueArrayBuffer buffer = null;
-        try (V8ValueTypedArray array = runtime.getGlobalObject().get("__combatant_hmi_input_buffer")) {
-            if (array == null || array.getLength() != HmiInputBuffer.VALUE_COUNT) return;
-            buffer = array.getBuffer();
-            ByteBuffer bytes = buffer.getByteBuffer();
-            if (bytes == null || !bytes.isDirect() || bytes.isReadOnly()
-                    || bytes.capacity() < HmiInputBuffer.BYTE_COUNT) return;
-            packedInput = new HmiInputBuffer(bytes);
-            packedInputBuffer = buffer;
-            buffer = null;
-        } catch (Exception ignored) {
-            // Keep the object-array input protocol when direct native buffer access is unavailable.
-        } finally {
-            if (buffer != null) try { buffer.close(); } catch (Exception ignored) { }
-        }
-    }
-
-    private static String loadStack(ResourceManager manager, HmiScriptKind kind) {
+    private static String loadStack(ResourceManager manager, HmiScriptKind kind) throws Exception {
         List<String> chunks = new ArrayList<>();
-        manager.getResource(kind.resourceId()).ifPresent(resource -> readResource(kind.resourceId().toString(), resource, chunks));
+        var base = manager.getResource(kind.resourceId());
+        if (base.isPresent()) readResource(base.get(), chunks);
         for (Resource addon : manager.getResourceStack(kind.addonResourceId())) {
-            readResource(kind.addonResourceId().toString(), addon, chunks);
+            readResource(addon, chunks);
         }
         return String.join("\n", chunks);
     }
 
-    private static void readResource(String id, Resource resource, List<String> chunks) {
+    private static void readResource(Resource resource, List<String> chunks) throws Exception {
         try (BufferedReader reader = resource.openAsReader()) {
             chunks.add(reader.lines().collect(Collectors.joining("\n")));
-        } catch (Exception e) {
-            DebugLog.error("[HMI] Failed to load %s from %s", e, id, resource.sourcePackId());
         }
     }
 
@@ -671,21 +651,13 @@ public final class HmiScriptRuntime implements AutoCloseable {
         nativeInvokeArguments[0] = null;
         nativeInvokeArguments[1] = null;
         packedInput = null;
-        if (packedInputBuffer != null) {
-            try { packedInputBuffer.close(); } catch (Exception ignored) { }
-            packedInputBuffer = null;
-        }
         packedOutputBytes = null;
-        if (packedOutputBuffer != null) {
-            try { packedOutputBuffer.close(); } catch (Exception ignored) { }
-            packedOutputBuffer = null;
-        }
-        if (runtime == null) return;
-        try {
-            JavetRuntimeBootstrap.closeRuntime(this, runtime);
-        } catch (Throwable ignored) {
-        } finally {
-            runtime = null;
+        packedFunction = null;
+        nativeFunction = null;
+        loadedVersion = null;
+        if (session != null) {
+            session.close();
+            session = null;
         }
     }
 

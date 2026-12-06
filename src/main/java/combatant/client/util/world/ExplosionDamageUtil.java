@@ -100,6 +100,34 @@ public enum ExplosionDamageUtil {
         return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, ignoreTerrain, ghostObsidianPos).finalDamage();
     }
 
+    /** Client-thread batch for one observation; do not retain across ticks or entity mutations. */
+    public static final class CrystalDamageQuery {
+        private final LivingEntity entity;
+        private final AABB box;
+        private final Vec3 distanceOrigin;
+        private final boolean ignoreTerrain;
+
+        private CrystalDamageQuery(LivingEntity entity, int predictedTicks, boolean ignoreTerrain) {
+            this.entity = entity;
+            this.box = getPredictedBox(entity, predictedTicks);
+            this.distanceOrigin = predictedTicks <= 0 ? entity.position() : box.getCenter().add(0.0, -0.9, 0.0);
+            this.ignoreTerrain = ignoreTerrain;
+        }
+
+        /** Returns zero when the unoccluded damage cannot reach the requested threshold. */
+        public float damageWithCutoff(Vec3 explosionPos, double minimumDamage) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null || entity.level() != mc.level || entity.isInvulnerable()
+                    || explosionPos == null) return 0.0f;
+            return calculatePreparedDamage(entity, explosionPos, CRYSTAL_POWER, box,
+                    distanceOrigin.distanceToSqr(explosionPos), ignoreTerrain, null, minimumDamage, false).finalDamage();
+        }
+    }
+
+    public static CrystalDamageQuery prepareCrystalDamage(LivingEntity entity, int predictedTicks, boolean ignoreTerrain) {
+        return new CrystalDamageQuery(entity, predictedTicks, ignoreTerrain);
+    }
+
     private static DamageDebug calculateExplosionDamage(LivingEntity entity,
                                                         Vec3 explosionPos,
                                                         float power,
@@ -112,20 +140,36 @@ public enum ExplosionDamageUtil {
         if (entity.isInvulnerable()) return emptyDebug("invulnerable", entity.getBoundingBox(), 0.0);
 
         AABB box = getPredictedBox(entity, predictedTicks);
+        return calculatePreparedDamage(entity, explosionPos, power, box,
+                getExposureDistanceSq(entity, box, explosionPos, predictedTicks), ignoreTerrain,
+                ghostObsidianPos, 0.0, true);
+    }
 
+    private static DamageDebug calculatePreparedDamage(LivingEntity entity, Vec3 explosionPos,
+                                                        float power, AABB box, double distanceToExplosionSq,
+                                                        boolean ignoreTerrain, BlockPos ghostObsidianPos,
+                                                        double minimumDamage, boolean debug) {
         if (!intersectsExplosionRange(explosionPos, box, power)) {
             return emptyDebug("range_box", box, entity.distanceToSqr(explosionPos));
         }
 
         double explosionDiameter = power * 2.0f;
-        double distanceToExplosionSq = getExposureDistanceSq(entity, box, explosionPos, predictedTicks);
         if (distanceToExplosionSq > explosionDiameter * explosionDiameter) {
             return new DamageDebug("distance", 0.0f, 1.0, 0.0, 0.0f, 0.0f, 0.0f, 0.0f, distanceToExplosionSq, box, 0, 0, null, null, null, false, false);
         }
 
-        ExposureDebug exposureDebug = getExposure(entity, explosionPos, box, ignoreTerrain, ghostObsidianPos);
-        float exposure = exposureDebug.exposure();
         double distanceDecay = 1.0 - (Math.sqrt(distanceToExplosionSq) / explosionDiameter);
+        if (minimumDamage > 0.0) {
+            // The cutoff must remain an upper bound even for nonstandard effect amplifiers.
+            var resistance = StatusEffectAccess.get(entity, MobEffects.RESISTANCE);
+            if (entity.getArmorValue() >= 0 && (resistance == null
+                    || resistance.getAmplifier() >= 0 && resistance.getAmplifier() < Integer.MAX_VALUE / 5)
+                    && applyDifficulty(rawDamage(distanceDecay, explosionDiameter)) < minimumDamage) {
+                return emptyDebug("below_threshold", box, distanceToExplosionSq);
+            }
+        }
+        ExposureDebug exposureDebug = getExposure(entity, explosionPos, box, ignoreTerrain, ghostObsidianPos, debug);
+        float exposure = exposureDebug.exposure();
         double impact = exposure * distanceDecay;
         if (impact <= 0.0) {
             return new DamageDebug(
@@ -149,7 +193,7 @@ public enum ExplosionDamageUtil {
             );
         }
 
-        float preDamage = (float) (((impact * impact + impact) / 2.0) * 7.0 * explosionDiameter + 1.0);
+        float preDamage = rawDamage(impact, explosionDiameter);
         float difficultyDamage = applyDifficulty(preDamage);
         float armorDamage = applyArmorReduction(entity, difficultyDamage);
         float resistanceDamage = applyResistanceReduction(entity, armorDamage);
@@ -173,6 +217,10 @@ public enum ExplosionDamageUtil {
                 exposureDebug.blockerAtSampleCell(),
                 exposureDebug.blockerAtExplosionCell()
         );
+    }
+
+    private static float rawDamage(double impact, double diameter) {
+        return impact <= 0.0 ? 0.0f : (float) (((impact * impact + impact) / 2.0) * 7.0 * diameter + 1.0);
     }
 
     private static boolean intersectsExplosionRange(Vec3 explosionPos, AABB box, float power) {
@@ -227,11 +275,11 @@ public enum ExplosionDamageUtil {
         return new DamageDebug(reason, 0.0f, 0.0, 0.0, 0.0f, 0.0f, 0.0f, 0.0f, distanceSq, box, 0, 0, null, null, null, false, false);
     }
 
-    private static ExposureDebug getExposure(LivingEntity entity, Vec3 source, AABB box, boolean ignoreTerrain, BlockPos ghostObsidianPos) {
-        return getExposureToExplosion(entity, source, box, ignoreTerrain ? 600.0f : null, ghostObsidianPos);
+    private static ExposureDebug getExposure(LivingEntity entity, Vec3 source, AABB box, boolean ignoreTerrain, BlockPos ghostObsidianPos, boolean debug) {
+        return getExposureToExplosion(entity, source, box, ignoreTerrain ? 600.0f : null, ghostObsidianPos, debug);
     }
 
-    private static ExposureDebug getExposureToExplosion(LivingEntity entity, Vec3 source, AABB box, Float maxBlastResistance, BlockPos ghostObsidianPos) {
+    private static ExposureDebug getExposureToExplosion(LivingEntity entity, Vec3 source, AABB box, Float maxBlastResistance, BlockPos ghostObsidianPos, boolean debug) {
         double sizeX = box.maxX - box.minX;
         double sizeY = box.maxY - box.minY;
         double sizeZ = box.maxZ - box.minZ;
@@ -260,7 +308,7 @@ public enum ExplosionDamageUtil {
                     sampleCountY,
                     sampleCountZ,
                     estimatedTotalSamples,
-                    ghostObsidianPos
+                    ghostObsidianPos, debug
             );
         }
 
@@ -289,7 +337,7 @@ public enum ExplosionDamageUtil {
                     ), maxBlastResistance, ghostObsidianPos);
                     if (hitResult.getType() == HitResult.Type.MISS) {
                         hits++;
-                    } else if (firstBlockedPos == null) {
+                    } else if (debug && firstBlockedPos == null) {
                         firstBlockedSample = sample;
                         firstBlockedPos = hitResult.getBlockPos();
                         firstBlockedBlock = getBlockDebugName(hitResult.getBlockPos(), ghostObsidianPos);
@@ -321,7 +369,7 @@ public enum ExplosionDamageUtil {
                                                               int baseCountY,
                                                               int baseCountZ,
                                                               long estimatedTotalSamples,
-                                                              BlockPos ghostObsidianPos) {
+                                                              BlockPos ghostObsidianPos, boolean debug) {
         int sampleCountX = baseCountX;
         int sampleCountY = baseCountY;
         int sampleCountZ = baseCountZ;
@@ -370,7 +418,7 @@ public enum ExplosionDamageUtil {
                     ), maxBlastResistance, ghostObsidianPos);
                     if (hitResult.getType() == HitResult.Type.MISS) {
                         hits++;
-                    } else if (firstBlockedPos == null) {
+                    } else if (debug && firstBlockedPos == null) {
                         firstBlockedSample = sample;
                         firstBlockedPos = hitResult.getBlockPos();
                         firstBlockedBlock = getBlockDebugName(hitResult.getBlockPos(), ghostObsidianPos);

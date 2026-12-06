@@ -22,6 +22,7 @@
     "ProjectileUtilMixin",
     "ReloadableResourceManagerMixin",
     "SlimeBlockMixin",
+    "accessors.AbstractBoatAccessor",
     "accessors.BlockItemInvoker",
     "accessors.ClientboundExplodePacketAccessor",
     "accessors.ClientboundSetEntityMotionPacketAccessor",

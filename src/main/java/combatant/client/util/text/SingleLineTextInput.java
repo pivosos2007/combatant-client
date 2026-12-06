@@ -30,11 +30,14 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     private String value = "";
     private int cursor;
     private int anchor;
+    private boolean leadingAffinity;
     private float offset;
     private float viewX;
     private float viewW;
     private float fontSize;
     private TextRenderer font;
+    private RuntimeTextLayout.CaretLayout caretLayout;
+    private String laidOutText;
     private long lastClickMs;
     private int lastClickIndex = -1;
     private String composition = "";
@@ -61,6 +64,7 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     public int compositionCaret() { return compositionCaret; }
 
     public void setText(String next) {
+        leadingAffinity = false;
         value = filter(normalize(next));
         if (value.length() > limit) value = value.substring(0, RuntimeTextLayout.safeUtf16End(value, limit));
         cursor = RuntimeTextLayout.safeUtf16End(value, cursor);
@@ -69,7 +73,7 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     }
 
     public void clear() { setText(""); cursor = anchor = 0; }
-    public void moveToEnd() { cursor = anchor = value.length(); }
+    public void moveToEnd() { cursor = anchor = value.length(); leadingAffinity = false; }
     public void unfocus() {
         if (mouseCapture == this) mouseCapture = null;
         composition = "";
@@ -103,6 +107,7 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         if (normalized.isEmpty()) return;
         value = value.substring(0, from) + normalized + value.substring(to);
         cursor = anchor = RuntimeTextLayout.ceilClusterEnd(value, from + normalized.length());
+        leadingAffinity = false;
     }
 
     @Override
@@ -123,6 +128,7 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         int from = RuntimeTextLayout.previousClusterStart(value, cursor);
         value = value.substring(0, from) + value.substring(cursor);
         cursor = anchor = RuntimeTextLayout.safeUtf16End(value, from);
+        leadingAffinity = false;
     }
 
     public void delete() {
@@ -131,6 +137,7 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         int to = RuntimeTextLayout.nextClusterEnd(value, cursor);
         value = value.substring(0, cursor) + value.substring(to);
         cursor = anchor = RuntimeTextLayout.safeUtf16End(value, cursor);
+        leadingAffinity = false;
     }
 
     private boolean eraseSelection() {
@@ -138,15 +145,17 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         int from = selectionStart(), to = selectionEnd();
         value = value.substring(0, from) + value.substring(to);
         cursor = anchor = RuntimeTextLayout.safeUtf16End(value, from);
+        leadingAffinity = false;
         return true;
     }
 
-    public void selectAll() { anchor = 0; cursor = value.length(); }
+    public void selectAll() { anchor = 0; cursor = value.length(); leadingAffinity = false; }
     public void copy() { if (hasSelection()) ClipboardUtil.copy(value.substring(selectionStart(), selectionEnd())); }
     public void cut() { if (hasSelection()) { copy(); eraseSelection(); } }
 
     public void move(int pos, boolean extend) {
         cursor = RuntimeTextLayout.safeUtf16End(value, pos);
+        leadingAffinity = false;
         if (!extend) anchor = cursor;
     }
 
@@ -229,6 +238,7 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         if (doubleClick) {
             anchor = wordBoundary(hit, -1);
             cursor = wordBoundary(hit, 1);
+            leadingAffinity = false;
         } else {
             if (!shift) anchor = hit;
             cursor = hit;
@@ -239,7 +249,7 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     }
 
     public static void mouseMoved(float mouseX) {
-        if (mouseCapture != null) mouseCapture.move(mouseCapture.hit(mouseX), true);
+        if (mouseCapture != null) mouseCapture.cursor = mouseCapture.hit(mouseX);
     }
 
     public static void mouseReleased() { mouseCapture = null; }
@@ -254,36 +264,48 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         viewW = Math.max(1f, width);
         font = textFont;
         fontSize = size;
+        refreshCarets();
         keepCursorVisible();
     }
 
     private boolean masked;
     private String displayed() { return masked ? "*".repeat(value.length()) : value; }
-    private float width(String s) { return LayoutRender2D.textWidth(font, s, fontSize); }
-    private float pos(int index) { return width(displayed().substring(0, Math.max(0, Math.min(index, value.length())))); }
+    private void refreshCarets() {
+        laidOutText = displayed();
+        caretLayout = RuntimeTextLayout.carets(font, laidOutText,
+                LayoutRender2D.scaleForSize(fontSize));
+    }
+
+    private void ensureCarets() {
+        if (caretLayout == null || !displayed().equals(laidOutText)) refreshCarets();
+    }
+
+    private float pos(int index) {
+        return caretLayout.position(Math.max(0, Math.min(index, value.length())));
+    }
 
     private int hit(float mouseX) {
         if (font == null) return cursor;
-        float px = Math.max(0f, mouseX - viewX + offset);
-        String text = displayed();
-        int previous = 0;
-        float left = 0f;
-        for (int end : RuntimeTextLayout.clusterEnds(value)) {
-            float right = width(text.substring(0, end));
-            if (px < (left + right) * 0.5f) return previous;
-            previous = end;
-            left = right;
+        ensureCarets();
+        float px = mouseX - viewX + offset;
+        var hit = caretLayout.hit(px);
+        int floor = RuntimeTextLayout.safeUtf16End(value, hit.offset());
+        if (floor == hit.offset()) {
+            leadingAffinity = hit.leadingAffinity();
+            return floor;
         }
-        return value.length();
+        int ceil = RuntimeTextLayout.ceilClusterEnd(value, hit.offset());
+        leadingAffinity = false;
+        return Math.abs(px - pos(floor)) <= Math.abs(px - pos(ceil)) ? floor : ceil;
     }
 
     private void keepCursorVisible() {
         if (font == null) return;
-        float x = pos(cursor);
+        float x = caretLayout.position(cursor, leadingAffinity);
         if (x - offset < 0) offset = x;
         float caretWidth = GuiTextCaret.width(fontSize);
         if (x - offset > viewW - caretWidth) offset = x - viewW + caretWidth;
-        offset = Math.max(0f, Math.min(offset, Math.max(0f, width(displayed()) - viewW)));
+        offset = Math.max(0f, Math.min(offset, Math.max(0f, caretLayout.width() + caretWidth - viewW)));
     }
 
     /** Uses {@code y} as the text baseline; rendering remains clipped to the supplied viewport. */
@@ -304,19 +326,18 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         float drawX = x - offset;
         boolean clipped = ScissorFunction.pushRaw(x, y - h * 0.35f, Math.max(1f, w), Math.max(1f, h * 1.7f));
         if (focused && hasSelection()) {
-            float left = drawX + pos(selectionStart());
-            float right = drawX + pos(selectionEnd());
-            LayoutRender2D.drawRect(left, y - h * 0.12f, Math.max(0f, right - left), h * 0.95f, selectionColor);
+            caretLayout.selection(selectionStart(), selectionEnd(), (left, right) ->
+                    LayoutRender2D.drawRect(drawX + left, y - h * 0.12f, right - left, h * 0.95f, selectionColor));
         }
-        LayoutRender2D.drawText(textFont, displayed(), drawX, y, size, color, false);
-        float caretX = drawX + pos(cursor);
+        LayoutRender2D.drawText(textFont, laidOutText, drawX, y, size, color, false);
+        float caretX = drawX + caretLayout.position(cursor, leadingAffinity);
         if (focused && !composition.isEmpty()) {
             String visibleComposition = mask ? "*".repeat(composition.length()) : composition;
             LayoutRender2D.drawText(textFont, visibleComposition, caretX, y, size, color, false);
-            float compositionWidth = width(visibleComposition);
-            LayoutRender2D.drawRect(caretX, y + h * 0.88f, Math.max(1f, compositionWidth), 1f, color);
-            String beforeCaret = visibleComposition.substring(0, Math.min(compositionCaret, visibleComposition.length()));
-            GuiTextCaret.draw(caretX + width(beforeCaret), y, textFont, size, color);
+            RuntimeTextLayout.CaretLayout preedit = RuntimeTextLayout.carets(textFont, visibleComposition,
+                    LayoutRender2D.scaleForSize(size));
+            LayoutRender2D.drawRect(caretX, y + h * 0.88f, Math.max(1f, preedit.width()), 1f, color);
+            GuiTextCaret.draw(caretX + preedit.position(compositionCaret), y, textFont, size, color);
         } else if (focused && (System.currentTimeMillis() / 500L) % 2 == 0) {
             GuiTextCaret.draw(caretX, y, textFont, size, color);
         }

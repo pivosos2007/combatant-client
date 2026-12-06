@@ -23,6 +23,7 @@ import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import combatant.client.util.world.observation.WorldBlockQueries;
+import combatant.client.util.entity.simulation.ActorPredictionSeries;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
@@ -30,7 +31,7 @@ import net.minecraft.world.phys.Vec3;
 import combatant.client.mixins.accessors.EntityInvoker;
 import combatant.client.util.player.ElytraFlightPhysics;
 
-abstract class PlayerMovementSimulation {
+abstract class PlayerMovementSimulation implements ActorPredictionSeries.Stepper<PlayerSimulationCache.SimulatedPlayerSnapshot> {
     private final PlayerActorState source;
     private final PlayerActorState.Profile profile;
     private final PlayerSimulationWorld world;
@@ -88,19 +89,23 @@ abstract class PlayerMovementSimulation {
         return source;
     }
 
-    boolean current() {
+    @Override
+    public boolean current() {
         return world.current(source);
     }
 
-    boolean scopeCurrent() {
+    @Override
+    public boolean scopeCurrent() {
         return world.scopeCurrent(source);
     }
 
-    WorldBlockQueries.RegionDependencies dependencies() {
+    @Override
+    public WorldBlockQueries.RegionDependencies dependencies() {
         return world.dependencies();
     }
 
-    void tick() {
+    @Override
+    public void tick() {
         clipLedged = false;
 
         updateWaterState();
@@ -671,6 +676,11 @@ abstract class PlayerMovementSimulation {
 
     protected void setSimulatedGliding(boolean gliding) {
         this.gliding = gliding;
+    }
+
+    @Override
+    public PlayerSimulationCache.SimulatedPlayerSnapshot snapshot() {
+        return new PlayerSimulationCache.SimulatedPlayerSnapshot(motion());
     }
 
     PlayerActorState.Motion motion() {

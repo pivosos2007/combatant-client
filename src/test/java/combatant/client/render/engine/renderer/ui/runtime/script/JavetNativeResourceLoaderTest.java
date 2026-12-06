@@ -95,11 +95,36 @@ class JavetNativeResourceLoaderTest {
     @Test
     void bundledHostNativeStillCreatesAndExecutesV8() throws Exception {
         AutoCloseable owner = () -> { };
-        var runtime = JavetRuntimeBootstrap.createRuntime(owner);
-        try {
-            assertEquals(42, runtime.getExecutor("21 * 2").executeInteger());
-        } finally {
-            JavetRuntimeBootstrap.closeRuntime(owner, runtime);
+        try (var session = JavetRuntimeBootstrap.createRuntime(owner)) {
+            assertEquals(42, session.runtime().getExecutor("21 * 2").executeInteger());
+        }
+    }
+
+    @Test
+    void candidateGenerationsKeepTheirOwnHandlesAndExactNativeViews() throws Exception {
+        AutoCloseable owner = () -> { };
+        try (var first = JavetRuntimeBootstrap.createRuntime(owner)) {
+            first.execute("test:first", """
+                    globalThis.value = () => 17;
+                    globalThis.storage = new Float64Array(4);
+                    globalThis.subview = storage.subarray(1, 3);
+                    globalThis.wrong = new Int32Array(2);
+                    """);
+            var value = first.function("value");
+            var view = first.bindFloat64("subview", 2, true);
+            assertNotNull(view);
+            assertEquals(2 * Double.BYTES, view.capacity());
+            view.putDouble(0, 29.0);
+            assertEquals(29.0, first.runtime().getExecutor("storage[1]").executeDouble().doubleValue());
+            assertNull(first.bindFloat64("wrong", 2, true));
+            try (var candidate = JavetRuntimeBootstrap.createRuntime(owner)) {
+                candidate.execute("test:candidate", "globalThis.value = () => 42");
+                assertEquals(42, ((Number) candidate.function("value").invoke()).intValue());
+                assertEquals(17, ((Number) value.invoke()).intValue());
+            }
+            assertEquals(17, ((Number) value.invoke()).intValue());
+            first.close();
+            assertThrows(IllegalStateException.class, () -> value.invoke());
         }
     }
 

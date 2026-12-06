@@ -13,7 +13,6 @@ import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
 import combatant.client.mixininterface.IGlBackendInfo;
 import com.mojang.renderpearl.backend.opengl.GlQueryPool;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
-import com.mojang.renderpearl.backend.vulkan.VulkanQueryPool;
 import combatant.client.mixininterface.IVulkanBackendInfo;
 import combatant.client.mixins.accessors.FrontendGpuDeviceAccessor;
 import org.lwjgl.opengl.GL;
@@ -21,7 +20,6 @@ import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL33C;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.vulkan.KHRSynchronization2;
 import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkQueueFamilyProperties;
@@ -33,7 +31,7 @@ import java.util.OptionalLong;
 
 final class GpuTimestampCapture implements AutoCloseable {
     private static final int PAIRS_PER_PAGE = 1024;
-    private static final int MAX_PAGES = 8;
+    private static final int MAX_PAGES = 8, VK_MAX_PAGES = 32, VK_PAIRS_PER_PAGE = 256;
     private static final int GL_POLL_PAIRS_PER_PUMP = 2048;
     private static final long VK_CALIBRATION_INTERVAL_NANOS = 1_000_000_000L;
     private final ArrayList<Page> pages = new ArrayList<>();
@@ -42,7 +40,8 @@ final class GpuTimestampCapture implements AutoCloseable {
     private Thread owner;
     private GLCapabilities capabilities;
     private long deviceGeneration;
-    private int validBits, queueFamily = -1;
+    private int validBits, graphicsFamily = -1;
+    private int[] vulkanFamilyBits = new int[0];
     private double period;
     private boolean closed, disabled;
     private long resolved, saturated, unsupported, unresolved, invalid, errors, abandonedPages;
@@ -82,19 +81,23 @@ final class GpuTimestampCapture implements AutoCloseable {
             period = 1.0;
         } else if (current instanceof VulkanDevice vk) {
             if (!(vk instanceof IVulkanBackendInfo access) || access.combatant$physicalDevice() == null) return false;
-            queueFamily = vk.graphicsQueue().queueFamilyIndex();
+            graphicsFamily = vk.graphicsQueue().queueFamilyIndex();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 var physical = access.combatant$physicalDevice().vkPhysicalDevice();
                 var count = stack.mallocInt(1);
                 VK12.vkGetPhysicalDeviceQueueFamilyProperties(physical, count, null);
                 var properties = VkQueueFamilyProperties.calloc(count.get(0), stack);
                 VK12.vkGetPhysicalDeviceQueueFamilyProperties(physical, count, properties);
-                if (queueFamily < 0 || queueFamily >= count.get(0)) return false;
-                validBits = properties.get(queueFamily).timestampValidBits();
+                if (count.get(0) < 1) return false;
+                vulkanFamilyBits = new int[count.get(0)];
+                for (int i = 0; i < vulkanFamilyBits.length; i++) vulkanFamilyBits[i] = properties.get(i).timestampValidBits();
+                if (graphicsFamily < 0 || graphicsFamily >= vulkanFamilyBits.length) return false;
+                validBits = vulkanFamilyBits[graphicsFamily];
             }
             period = vk.getDeviceInfo().timestampPeriod();
         }
-        if (validBits < 1 || validBits > 64 || !Double.isFinite(period) || period <= 0) return false;
+        if ((current instanceof IGlBackendInfo && (validBits < 1 || validBits > 64))
+                || !Double.isFinite(period) || period <= 0) return false;
         backend = current;
         owner = Thread.currentThread();
         deviceGeneration++;
@@ -148,39 +151,69 @@ final class GpuTimestampCapture implements AutoCloseable {
     record Start(Ticket ticket, String status) {}
 
     synchronized Start begin(boolean vulkan, Object commandBuffer, boolean knownGraphics, CaptureSink.NativeCallEvent call) {
-        if (vulkan && (!knownGraphics || !(commandBuffer instanceof VkCommandBuffer))) {
+        if (vulkan && !(commandBuffer instanceof VkCommandBuffer)) {
             unsupported++;
-            return new Start(null, "unknown Vulkan queue");
+            return new Start(null, "unknown Vulkan command buffer");
         }
         try {
-            if (!prepare(vulkan)) { unsupported++; return new Start(null, "backend or owner unavailable"); }
-            VkCommandBuffer commands = vulkan ? (VkCommandBuffer) commandBuffer : null;
-            if (vulkan && commands.getDevice() != ((VulkanDevice) backend).vkDevice()) {
-                unsupported++;
-                return new Start(null, "foreign Vulkan device");
+            // Device discovery and calibration stay on the render thread. Vulkan recording can run on a worker.
+            if (closed || disabled || (vulkan ? (backend instanceof VulkanDevice
+                    ? RenderSystem.isOnRenderThread() && !sameOwner() : !prepare(true)) : !prepare(false))) {
+                unsupported++; return new Start(null, "backend or owner unavailable");
             }
-            Page page = pages.isEmpty() ? null : pages.getLast();
-            if (page == null || page.sealed || page.used == PAIRS_PER_PAGE) {
-                if (page != null) page.sealed = true;
+            VkCommandBuffer commands = vulkan ? (VkCommandBuffer) commandBuffer : null;
+            VulkanRecordingQueries.Recording recording = null;
+            int family = -1, bits = validBits;
+            if (vulkan) {
+                if (commands.getDevice().address() != ((VulkanDevice) backend).vkDevice().address()) {
+                    unsupported++; return new Start(null, "foreign Vulkan device");
+                }
+                recording = VulkanRecordingQueries.recording(commands);
+                if (recording == null) {
+                    unsupported++; return new Start(null, "unknown or reusable Vulkan recording");
+                }
+                family = recording.family();
+                bits = family >= 0 && family < vulkanFamilyBits.length ? vulkanFamilyBits[family] : 0;
+                call.nativeCommandBuffer = recording.buffer();
+                call.commandRecordingId = recording.generation();
+                call.recordingQueueFamily = family;
+                if (bits < 1 || bits > 64) {
+                    unsupported++; return new Start(null, "queue family has no timestamp support");
+                }
+            }
+            int pairsPerPage = vulkan ? VK_PAIRS_PER_PAGE : PAIRS_PER_PAGE;
+            Page page = null;
+            for (int i = pages.size() - 1; i >= 0; i--) {
+                Page candidate = pages.get(i);
+                if (!candidate.sealed && candidate.used < pairsPerPage
+                        && (vulkan ? candidate.pool instanceof VulkanRecordingQueries.QueryPage vk && vk.recording == recording
+                                   : candidate.pool instanceof GlPool)) {
+                    page = candidate;
+                    break;
+                }
+            }
+            if (page == null) {
                 page = vulkan ? null : freeGlPages.pollFirst();
                 if (page != null) glPagesReused++;
                 else {
-                    if (pages.size() + freeGlPages.size() >= MAX_PAGES) {
+                    if (pages.size() + freeGlPages.size() >= (vulkan ? VK_MAX_PAGES : MAX_PAGES)) {
                         saturated++; return new Start(null, "query capacity");
                     }
                     long createStart = System.nanoTime();
-                    GpuQueryPool pool = vulkan ? new VkPool((VulkanDevice) backend) : new GlPool();
+                    GpuQueryPool pool = vulkan ? VulkanRecordingQueries.createPage(commands, recording, pairsPerPage * 2) : new GlPool();
                     poolCreationNanos += System.nanoTime() - createStart;
+                    if (pool == null) { saturated++; return new Start(null, "recording query capacity or allocation failure"); }
                     pagesCreated++;
                     page = new Page(pool);
                 }
                 pages.add(page);
             }
             int index = page.used++ * 2;
-            Ticket ticket = new Ticket(page, index, commands, call, deviceGeneration, validBits, period, queueFamily, calibration);
-            timestamp(ticket, index);
+            Ticket ticket = new Ticket(page, index, commands, call, deviceGeneration, bits, period, family, calibration);
+            if (!timestamp(ticket, index)) { unsupported++; return new Start(null, "recording no longer writable"); }
             page.open++;
-            if (tracy != null) ticket.tracy = tracy.begin(call);
+            // Independent queues retain their native JFR intervals; the existing Tracy context is graphics-owner only.
+            if (tracy != null && (!vulkan || knownGraphics && family == graphicsFamily && sameOwner())) ticket.tracy = tracy.begin(call);
             call.tracyGpuZoneIssued = ticket.tracy != null;
             return new Start(ticket, "issued");
         } catch (RuntimeException | LinkageError failure) {
@@ -190,11 +223,10 @@ final class GpuTimestampCapture implements AutoCloseable {
         }
     }
 
-    private static void timestamp(Ticket ticket, int index) {
-        if (ticket.page.pool instanceof VkPool vk) {
-            KHRSynchronization2.vkCmdWriteTimestamp2KHR(ticket.commands,
-                    KHRSynchronization2.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR, vk.handle(), index);
-        } else ((GlPool) ticket.page.pool).write(index);
+    private static boolean timestamp(Ticket ticket, int index) {
+        if (ticket.page.pool instanceof VulkanRecordingQueries.QueryPage vk) return vk.write(ticket.commands, index);
+        ((GlPool) ticket.page.pool).write(index);
+        return true;
     }
 
     synchronized boolean end(Ticket ticket, boolean exceptional, long endNanos) {
@@ -203,8 +235,9 @@ final class GpuTimestampCapture implements AutoCloseable {
         if (closed || ticket.deviceGeneration != deviceGeneration) return false;
         ticket.page.open--;
         try {
-            if (!sameOwner()) { unresolved++; ticket.page.reusable = false; return false; }
-            timestamp(ticket, ticket.index + 1);
+            if ((ticket.commands == null && !sameOwner()) || !timestamp(ticket, ticket.index + 1)) {
+                unresolved++; ticket.page.reusable = false; return false;
+            }
             ticket.exceptional = exceptional;
             ticket.cpuEndNanos = endNanos;
             var pending = ticket.page.pending;
@@ -230,7 +263,7 @@ final class GpuTimestampCapture implements AutoCloseable {
         if (closed || disabled || pages.isEmpty() || !sameOwner()) return;
         long started = System.nanoTime();
         int glBudget = GL_POLL_PAIRS_PER_PUMP;
-        for (Page page : pages) page.sealed = true;
+        for (Page page : pages) if (page.pool instanceof GlPool) page.sealed = true;
         try {
             if (backend instanceof VulkanDevice vk && vk.vkDevice().getCapabilities().VK_EXT_calibrated_timestamps
                     && (!calibrationAttempted || started - lastCalibrationAttempt >= VK_CALIBRATION_INTERVAL_NANOS)) {
@@ -239,7 +272,7 @@ final class GpuTimestampCapture implements AutoCloseable {
             for (Iterator<Page> iterator = pages.iterator(); iterator.hasNext();) {
                 Page page = iterator.next();
                 if (!page.pending.isEmpty()) {
-                    if (page.pool instanceof VkPool) {
+                    if (page.pool instanceof VulkanRecordingQueries.QueryPage vkPage) {
                         int first = page.pending.getFirst().index;
                         int last = page.pending.getLast().index + 2;
                         OptionalLong[] values = page.pool.getValues(first, last - first);
@@ -247,7 +280,10 @@ final class GpuTimestampCapture implements AutoCloseable {
                             Ticket ticket = work.next();
                             OptionalLong begin = values[ticket.index - first];
                             OptionalLong end = values[ticket.index + 1 - first];
-                            if (begin.isEmpty() || end.isEmpty()) continue;
+                            if (begin.isEmpty() || end.isEmpty()) {
+                                if (vkPage.retired()) { work.remove(); unresolved++; }
+                                continue;
+                            }
                             work.remove();
                             publish(ticket, begin.getAsLong(), end.getAsLong());
                         }
@@ -312,6 +348,18 @@ final class GpuTimestampCapture implements AutoCloseable {
         event.commandLabel = call.commandLabel;
         event.backend = call.backend;
         event.queueFamily = ticket.queueFamily;
+        event.nativeCommandBuffer = call.nativeCommandBuffer;
+        event.commandRecordingId = call.commandRecordingId;
+        if (ticket.page.pool instanceof VulkanRecordingQueries.QueryPage vkPage) {
+            var submission = vkPage.submission();
+            if (submission != null) {
+                event.nativeQueue = submission.queue();
+                event.nativeDeviceId = submission.deviceId();
+                if (submission.captureId() == call.captureId) event.nativeBatchId = submission.batchId();
+                event.nativeSubmitStage = submission.stage();
+                event.nativeSubmitReturnNanos = submission.returnedNanos();
+            }
+        }
         event.method = call.method;
         event.operation = call.operation;
         event.cpuStartNanos = call.cpuStartNanos;
@@ -379,7 +427,7 @@ final class GpuTimestampCapture implements AutoCloseable {
         boolean current = backend != null && sameOwner();
         for (Page page : pages) {
             unresolved += page.pending.size() + page.open;
-            if (current) {
+            if (current || page.pool instanceof VulkanRecordingQueries.QueryPage) {
                 try { page.pool.close(); }
                 catch (RuntimeException | LinkageError failure) { errors++; abandonedPages++; }
             } else abandonedPages++;
@@ -392,7 +440,7 @@ final class GpuTimestampCapture implements AutoCloseable {
             } else abandonedPages++;
         }
         freeGlPages.clear();
-        backend = null; owner = null; capabilities = null; queueFamily = -1; deviceGeneration++;
+        backend = null; owner = null; capabilities = null; graphicsFamily = -1; vulkanFamilyBits = new int[0]; deviceGeneration++;
         calibration = null;
         calibrationAttempted = false;
         lastCalibrationAttempt = 0;
@@ -414,17 +462,12 @@ final class GpuTimestampCapture implements AutoCloseable {
                 + ", glPagesReused=" + glPagesReused + ", calibration=" + calibrationStatus
                 + ", calibrationNanos=" + calibrationNanos + ", calibrationMaxNanos=" + calibrationMaxNanos
                 + ", calibrationAttempts=" + calibrationAttempts + ", calibrationFailures=" + calibrationFailures + "; "
-                + (tracy == null ? "Tracy GPU " + tracyStatus : tracy.statistics());
+                + (tracy == null ? "Tracy GPU " + tracyStatus : tracy.statistics()) + "; " + VulkanRecordingQueries.statistics();
     }
 
     private static final class GlPool extends GlQueryPool {
         GlPool() { super(PAIRS_PER_PAGE * 2); }
         void write(int index) { writeTimestamp(index); }
-    }
-
-    private static final class VkPool extends VulkanQueryPool {
-        VkPool(VulkanDevice device) { super(device, PAIRS_PER_PAGE * 2); }
-        long handle() { return vkQueryPool(); }
     }
 
     private static final class Page {

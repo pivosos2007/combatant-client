@@ -170,13 +170,7 @@ public final class OpenTypeShaper {
 
     public record LineMetrics(double ascent, double descent, double leading, double lineHeight) { }
 
-    record Layout(String text, MemorySegment data, int count, double advance, LineMetrics metrics) {
-        Layout copyTo(MemorySegment target) {
-            if (count == 0) return this;
-            target.copyFrom(data);
-            return new Layout(text, target.asReadOnly(), count, advance, metrics);
-        }
-    }
+    record Layout(String text, MemorySegment data, int count, double advance, LineMetrics metrics) { }
 
     /** Borrowed immutable glyph data. The lease must close on the acquiring thread. */
     public static final class ShapedRun implements AutoCloseable {

@@ -50,7 +50,8 @@ public final class CaptureSink implements TraceBridge.Sink {
         FlightRecorder.register(GpuSubmissionEvent.class);
         FlightRecorder.register(FrameBeginEvent.class);
         FlightRecorder.register(TaskAwaitEvent.class);
-        FlightRecorder.register(GpuSemaphoreEvent.class);
+        FlightRecorder.register(VulkanSyncHooks.SyncEvent.class);
+        FlightRecorder.register(VulkanSyncHooks.SyncSummary.class);
         FlightRecorder.register(TriggerEvent.class);
         detailed = options.trigger() == null;
     }
@@ -72,7 +73,7 @@ public final class CaptureSink implements TraceBridge.Sink {
     @Override public void started(long capture, long originNanos) {
         this.capture = capture;
         origin = originNanos;
-        if (gpu != null) gpu.started(capture);
+        if (gpu != null) { gpu.started(capture); VulkanSyncHooks.startCapture(capture); }
     }
 
     private long cpuNanos() {
@@ -184,12 +185,8 @@ public final class CaptureSink implements TraceBridge.Sink {
         if (!closed && gpu != null) gpu.enqueued(submission, commandBuffer, stage);
     }
 
-    @Override public void gpuSemaphore(Object submission, int stage, long semaphore, long value, long stageMask, boolean signal) {
-        if (!closed && gpu != null) gpu.semaphore(submission, stage, semaphore, value, stageMask, signal);
-    }
-
-    @Override public void gpuSubmitResult(Object submission, Object queue, int result) {
-        if (!closed && gpu != null) gpu.submitResult(submission, queue, result);
+    @Override public long gpuSubmitted(Object submission, long device, long queue, int family, int result, long returnNanos) {
+        return !closed && gpu != null ? gpu.submitResult(submission, device, queue, family, result, returnNanos) : 0;
     }
 
     @Override public boolean drainGpu() { return gpu == null || gpu.drain(); }
@@ -222,7 +219,7 @@ public final class CaptureSink implements TraceBridge.Sink {
 
     @Override public void finish(String reason, String statistics) {
         closed = true;
-        if (gpu != null) gpu.close();
+        if (gpu != null) { VulkanSyncHooks.finishCapture(capture); gpu.close(); }
         if (js != null) js.close();
         SummaryEvent event = new SummaryEvent();
         event.captureId = capture;
@@ -279,7 +276,8 @@ public final class CaptureSink implements TraceBridge.Sink {
     @Name("combatant.NativeGpuCall") @Category({"Combatant", "GPU"}) @StackTrace(true)
     public static final class NativeCallEvent extends Event {
         public long captureId, regionId, parentSpanId, frameId, javaThreadId, commandBufferId, passId;
-        public long nativePipeline, nativeProgramPipeline, cpuStartNanos, cpuEndNanos;
+        public long nativePipeline, nativeProgramPipeline, cpuStartNanos, cpuEndNanos, nativeCommandBuffer, commandRecordingId;
+        public int recordingQueueFamily = -1;
         public int logicalDraws, passWidth, passHeight, colorAttachments;
         @Timespan(Timespan.NANOSECONDS) public long cpuElapsedNanos, observerSetupNanos;
         public String backend, kind, operation, method, integerArguments, pipelineName, timingStatus, passLabel, commandLabel;
@@ -290,6 +288,8 @@ public final class CaptureSink implements TraceBridge.Sink {
     public static final class GpuEvent extends Event {
         public long captureId, regionId, parentSpanId, frameId, contextGeneration, commandBufferId;
         public long cpuStartNanos, cpuEndNanos, gpuStartTicks, gpuEndTicks;
+        public long nativeCommandBuffer, commandRecordingId, nativeQueue, nativeDeviceId, nativeBatchId, nativeSubmitReturnNanos;
+        public int nativeSubmitStage = -1;
         public long passId, nativePipeline, nativeProgramPipeline;
         public long clockReferenceTicks, clockReferenceNanos, clockSampleUncertaintyNanos;
         public long clockSecondReferenceTicks, clockSecondReferenceNanos, clockSecondSampleUncertaintyNanos, clockAnchorDeltaNanos;
@@ -307,17 +307,10 @@ public final class CaptureSink implements TraceBridge.Sink {
 
     @Name("combatant.GpuSubmission") @Category({"Combatant", "GPU"}) @StackTrace(false)
     public static final class GpuSubmissionEvent extends Event {
-        public long captureId, frameId, submissionId, commandBufferId, monotonicNanos, queueId;
+        public long captureId, frameId, submissionId, commandBufferId, monotonicNanos, queueId, nativeCommandBuffer, nativeQueue;
         public int queueFamily = -1, vkResult, stage = -1;
         public boolean resultKnown;
         public String phase;
-    }
-
-    @Name("combatant.GpuSemaphore") @Category({"Combatant", "GPU"}) @StackTrace(false)
-    public static final class GpuSemaphoreEvent extends Event {
-        public long captureId, submissionId, frameId, javaThreadId, monotonicNanos, semaphore, value, stageMask, sequence;
-        public int stage;
-        public boolean signal;
     }
 
     @Name("combatant.TaskAwait") @Category({"Combatant", "Trace"}) @StackTrace(false)

@@ -48,6 +48,46 @@ final class RuntimeTextLayoutTest {
         assertEquals(4, RuntimeTextLayout.ceilClusterEnd(text, 3));
     }
 
+    @Test
+    void joinsFallbackGeometryWithoutReshapingPrefixes() {
+        var builder = new RuntimeTextLayout.CaretBuilder("ab\ud83d\ude00");
+        builder.append(RuntimeTextLayout.prefixCarets("ab", end -> end * 2.0), 0);
+        builder.append(RuntimeTextLayout.prefixCarets("\ud83d\ude00", end -> 5.0), 2);
+        var layout = builder.build();
+        assertEquals(9f, layout.width());
+        assertEquals(4f, layout.position(3));
+        assertEquals(4, layout.hit(8).offset());
+    }
+
+    @Test
+    void linearGeometryOnlyRecordsCompleteGraphemes() {
+        var carets = new RuntimeTextLayout.LinearCarets("a\u0301b", 2.0);
+        carets.advance(1, 4);
+        carets.advance(2, 4);
+        carets.advance(3, 7);
+        var layout = carets.build();
+        assertEquals(0f, layout.position(1));
+        assertEquals(8f, layout.position(2));
+        assertEquals(14f, layout.width());
+        java.util.List<Float> bounds = new java.util.ArrayList<>();
+        layout.selection(0, 3, (left, right) -> { bounds.add(left); bounds.add(right); });
+        assertEquals(java.util.List.of(0f, 14f), bounds);
+    }
+
+    @Test
+    void inlineGlyphUsesTheSameGeometryForWrappingAndHitTesting() {
+        var builder = new RuntimeTextLayout.CaretBuilder("a\ud83d\udd25b");
+        builder.append(RuntimeTextLayout.prefixCarets("a", end -> 3), 0);
+        builder.appendInline(1, 3, 10f);
+        builder.append(RuntimeTextLayout.prefixCarets("b", end -> 4), 3);
+        var layout = builder.build();
+        assertEquals(17f, layout.width());
+        assertEquals(10f, layout.advanceBetween(1, 3));
+        assertEquals(14f, layout.advanceBetween(1, 4));
+        assertEquals(3f, layout.position(2));
+        assertEquals(3, layout.hit(12).offset());
+    }
+
     private static final class FakeRenderer implements TextRenderer {
         private boolean building;
         private double lastScale;

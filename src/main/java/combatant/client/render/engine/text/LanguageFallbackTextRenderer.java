@@ -198,6 +198,26 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
     }
 
     @Override
+    public RuntimeTextLayout.CaretLayout caretLayout(String text) {
+        if (!text.equals(NameProtect.applyMeasure(text))) {
+            return TextRenderer.super.caretLayout(text);
+        }
+        boolean implicitBegin = !building;
+        if (implicitBegin) begin(scale, true, big);
+        try {
+            RuntimeTextLayout.CaretBuilder result = new RuntimeTextLayout.CaretBuilder(text);
+            visitRuns(text, text.length(), (renderer, start, finish) ->
+                    measureWithRenderer(renderer, () -> {
+                        result.append(renderer.caretLayout(text.substring(start, finish)), start);
+                        return 0.0;
+                    }));
+            return result.build();
+        } finally {
+            if (implicitBegin) end();
+        }
+    }
+
+    @Override
     public double getHeight(boolean shadow) {
         // Preserve the selected family's layout metrics. Fallback glyphs are
         // baseline-aligned during rendering and must not make HUD rows jump.

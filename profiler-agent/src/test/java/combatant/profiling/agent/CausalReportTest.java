@@ -51,6 +51,7 @@ class CausalReportTest {
     @Name("combatant.NativeGpuCall")
     static final class NativeCall extends Event {
         public long captureId = 1, regionId, javaThreadId, commandBufferId, cpuStartNanos, cpuEndNanos, observerSetupNanos;
+        public long nativeCommandBuffer, commandRecordingId;
         public String backend, kind = "DRAW", operation = "draw", pipelineName = "fixture", method = "fixture";
         public boolean exceptional;
     }
@@ -58,6 +59,10 @@ class CausalReportTest {
     @Name("combatant.GpuInterval")
     static final class Gpu extends Event {
         public long captureId = 1, regionId, commandBufferId, estimatedCpuStartNanos, estimatedCpuEndNanos;
+        public long nativeDeviceId, nativeQueue, nativeBatchId, nativeCommandBuffer, commandRecordingId, nativeSubmitReturnNanos;
+        public long elapsedNanos, frameId;
+        public int nativeSubmitStage = -1, queueFamily;
+        public boolean exceptional;
         public boolean clockEstimated = true;
         public String backend, operation = "draw", pipelineName = "fixture";
     }
@@ -146,6 +151,39 @@ class CausalReportTest {
                 && row.get("source").equals("jdk.ThreadPark fixture  next")));
         assertTrue(steps.stream().anyMatch(row -> row.get("kind").equals("GC_PAUSE_ESTIMATE")
                 && row.get("estimated").equals("true")));
+    }
+
+    @Test void nativeQueueJoinUsesRecordingIdentityAndSubmitBeginNotReturn() throws Exception {
+        Path recording = temp.resolve("native-queues.jfr");
+        long thread = Thread.currentThread().threadId();
+        try (Recording r = new Recording()) {
+            r.enable(Frame.class); r.enable(NativeCall.class); r.enable(Gpu.class); r.start();
+            frame(1, 100, thread);
+            for (int i = 1; i <= 2; i++) {
+                var n = new NativeCall();
+                n.regionId = i; n.javaThreadId = thread; n.backend = "Vulkan";
+                n.cpuStartNanos = 110; n.cpuEndNanos = 120; n.nativeCommandBuffer = 45; n.commandRecordingId = 70;
+                n.commit();
+                var g = new Gpu();
+                g.regionId = i; g.backend = "Vulkan"; g.nativeDeviceId = 2; g.nativeQueue = 8; g.nativeBatchId = 5;
+                g.nativeSubmitStage = 0; g.nativeCommandBuffer = 45; g.commandRecordingId = i == 1 ? 70 : 71;
+                g.nativeSubmitReturnNanos = 170; g.estimatedCpuStartNanos = 150; g.estimatedCpuEndNanos = 180;
+                g.elapsedNanos = 30; g.frameId = 1; g.queueFamily = 3; g.commit();
+            }
+            frame(2, 200, thread); r.stop(); r.dump(recording);
+        }
+        var stage = new VulkanSyncReport.NativeStage(2, 8, 3, 140, 170, thread, java.util.Set.of(45L));
+        var sync = new VulkanSyncReport.Result(List.of(), Map.of(VulkanSyncReport.nativeBatch(1, 5, 0), stage), "fixture");
+        CausalReport.write(recording, null, sync);
+        var edges = rows(recording, ".causal-edges.tsv");
+        assertEdge(edges, "VK_NATIVE_SUBMIT_TO_GPU", "1", true);
+        assertEdge(edges, "GPU_EXECUTION", "2", false);
+        assertTrue(edges.stream().anyMatch(row -> row.get("kind").equals("VK_NATIVE_SUBMIT_TO_GPU") && row.get("from_ns").equals("140")));
+        GpuQueueReport.write(recording);
+        var queues = rows(recording, ".gpu-queues.tsv");
+        assertEquals(1, queues.size());
+        assertEquals("60", queues.getFirst().get("interval_sum_ns"));
+        assertEquals("30", queues.getFirst().get("mapped_union_ns"));
     }
 
     private static void assertEdge(List<Map<String, String>> edges, String kind, String id, boolean expected) {

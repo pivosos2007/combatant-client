@@ -16,7 +16,6 @@ import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
 import combatant.client.render.engine.svg.SvgRenderOptions;
 import combatant.client.render.engine.text.TextBackendPreference;
-import combatant.client.render.engine.text.TextGlyphFallback;
 import combatant.client.render.engine.text.TextRenderer;
 
 import static combatant.client.features.theme.Theme.theme;
@@ -69,48 +68,45 @@ final class VisorChatPainter {
 
     void drawText(TextRenderer tr, String text, float x, float y, float size, int argb, boolean shadow) {
         text = NameProtect.applyDisplay(text);
-        argb = VisorChatSupport.mulAlpha(argb, opacity);
-        if (tr == null || text == null || text.isEmpty()) return;
-        if (((argb >>> 24) & 0xFF) <= 0) return;
-        float scale = BetterChatTextSupport.scale(size);
-        float shadowOpacity = shadow ? shadowAlpha(settings) : 0f;
-        float radius = shadowRadius(size);
-        float svgSize = BetterChatTextSupport.svgGlyphSize(tr, size, shadow);
-        float svgY = y + (BetterChatTextSupport.height(tr, size) - svgSize) * 0.5f;
-        applyColor(argb);
-        TextRenderer current = null;
-        float cursorX = x;
-        try {
-            for (int i = 0; i < text.length(); ) {
-                int cp = text.codePointAt(i);
-                if (TextGlyphFallback.shouldUseVanillaSvg(tr, cp)) {
-                    if (current != null) {
-                        current.end();
-                        current = null;
-                    }
-                    String svgName = TextGlyphFallback.vanillaSvgName(cp);
-                    if (renderer != null && svgName != null) {
-                        renderer.submit(UiSvgComponent.of(svgName, cursorX, svgY, svgSize, svgSize,
-                                SvgRenderOptions.fromFile().withAlpha(((argb >>> 24) & 0xFF) / 255.0f)));
-                    }
-                    cursorX += svgSize;
-                    i += Character.charCount(cp);
-                    continue;
-                }
-                String glyph = new String(Character.toChars(cp));
-                TextRenderer next = BetterChatTextSupport.rendererForGlyph(tr, cp);
-                if (next != current) {
-                    if (current != null) current.end();
-                    current = next;
-                    current.begin(scale, false, false, TextBackendPreference.MSDF);
-                }
-                cursorX = (float) (shadowOpacity > 0.001f
-                        ? current.renderOutlined(glyph, cursorX, y, color, radius, shadowOpacity)
-                        : current.render(glyph, cursorX, y, color, false));
-                i += Character.charCount(cp);
+        int colorArgb = VisorChatSupport.mulAlpha(argb, opacity);
+        if (tr == null || text == null || text.isEmpty() || (colorArgb >>> 24) == 0) return;
+        float[] cursor = {x};
+        BetterChatTextSupport.visitRuns(tr, text, true, (run, value, svg, start, end) -> {
+            float svgSize = svg == null ? 0f : BetterChatTextSupport.svgGlyphSize(tr, size, false);
+            cursor[0] += drawRun(tr, run, value, svg, cursor[0], y, size, svgSize, colorArgb, shadow);
+        });
+    }
+
+    void drawLayout(TextRenderer preferred, BetterChatTextSupport.TextLayout layout,
+                    float x, float y, float size, int argb, boolean shadow) {
+        int colorArgb = VisorChatSupport.mulAlpha(argb, opacity);
+        if (preferred == null || (colorArgb >>> 24) == 0) return;
+        for (BetterChatTextSupport.TextRun run : layout.runs()) {
+            drawRun(preferred, run.renderer(), run.text(), run.svgName(),
+                    x + run.x(), y, size, run.width(), colorArgb, shadow);
+        }
+    }
+
+    private float drawRun(TextRenderer preferred, TextRenderer run, String text, String svg,
+                          float x, float y, float size, float svgSize, int argb, boolean shadow) {
+        if (svg != null) {
+            if (renderer != null) {
+                float svgY = y + (BetterChatTextSupport.height(preferred, size) - svgSize) * 0.5f;
+                renderer.submit(UiSvgComponent.of(svg, x, svgY, svgSize, svgSize,
+                        SvgRenderOptions.fromFile().withAlpha((argb >>> 24) / 255.0f)));
             }
+            return svgSize;
+        }
+        applyColor(argb);
+        float shadowOpacity = shadow ? shadowAlpha(settings) : 0f;
+        run.begin(BetterChatTextSupport.scale(size), false, false, TextBackendPreference.MSDF);
+        try {
+            double end = shadowOpacity > 0.001f
+                    ? run.renderOutlined(text, x, y, color, shadowRadius(size), shadowOpacity)
+                    : run.render(text, x, y, color, false);
+            return (float) (end - x);
         } finally {
-            if (current != null) current.end();
+            run.end();
         }
     }
 

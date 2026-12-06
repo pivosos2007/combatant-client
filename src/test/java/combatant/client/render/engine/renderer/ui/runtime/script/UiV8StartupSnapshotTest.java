@@ -15,25 +15,27 @@ class UiV8StartupSnapshotTest {
     void startupApiIsPresentInIndependentContextsWithOrWithoutNativeSnapshotSupport() throws Exception {
         AutoCloseable firstOwner = () -> {};
         AutoCloseable secondOwner = () -> {};
-        V8Runtime first = null;
-        V8Runtime second = null;
+        JavetScriptSession firstSession = null;
+        JavetScriptSession secondSession = null;
         try {
             var firstPrepared = UiV8StartupSnapshot.createRuntime(firstOwner);
-            first = firstPrepared.runtime();
+            firstSession = firstPrepared.session();
+            V8Runtime first = firstSession.runtime();
             if (!firstPrepared.hasUiCore()) JavetUiEngine.installCore(first);
             assertTrue(first.getExecutor("typeof ui.root === 'function'").executeBoolean());
             assertTrue(first.getExecutor("typeof __combatant_render_tracked === 'function'").executeBoolean());
             first.getExecutor("globalThis.__snapshot_test_marker = 17").executeVoid();
 
             var secondPrepared = UiV8StartupSnapshot.createRuntime(secondOwner);
-            second = secondPrepared.runtime();
+            secondSession = secondPrepared.session();
+            V8Runtime second = secondSession.runtime();
             if (!secondPrepared.hasUiCore()) JavetUiEngine.installCore(second);
             assertTrue(second.getExecutor("typeof ui.root === 'function'").executeBoolean());
             assertTrue(second.getExecutor("typeof __combatant_render_tracked === 'function'").executeBoolean());
             assertTrue(second.getExecutor("typeof globalThis.__snapshot_test_marker === 'undefined'").executeBoolean());
         } finally {
-            JavetRuntimeBootstrap.closeRuntime(firstOwner, first);
-            JavetRuntimeBootstrap.closeRuntime(secondOwner, second);
+            if (firstSession != null) firstSession.close();
+            if (secondSession != null) secondSession.close();
         }
     }
 }

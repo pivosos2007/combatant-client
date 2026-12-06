@@ -384,15 +384,30 @@ public class Font implements GlyphFont {
         return glyph != null ? glyph : availableGlyph('?');
     }
 
+    @Override
+    public RuntimeTextLayout.CaretLayout caretLayout(String text, double scale) {
+        try (OpenTypeShaper.ShapedRun run = shaped(text)) {
+            if (run != null) return RuntimeTextLayout.shapedCarets(run, shapedEmScale * scale);
+        }
+        RuntimeTextLayout.LinearCarets carets = new RuntimeTextLayout.LinearCarets(text, scale);
+        unshapedWidth(text, text.length(), carets);
+        return carets.build();
+    }
+
+    @Override
     public double getWidth(String string, int length) {
         if (string == null || length <= 0) return 0.0;
-        double width = 0;
-        int previous = -1;
         int end = RuntimeTextLayout.safeUtf16End(string, length);
         if (end == 0) return 0.0;
         try (OpenTypeShaper.ShapedRun run = shaped(string.substring(0, end))) {
             if (run != null) return run.advance() * shapedEmScale;
         }
+        return unshapedWidth(string, end, null);
+    }
+
+    private double unshapedWidth(String string, int end, RuntimeTextLayout.LinearCarets carets) {
+        double width = 0;
+        int previous = -1;
         for (int i = 0; i < end; ) {
             int cp = string.codePointAt(i);
             CharData c = resolvedGlyph(cp);
@@ -400,6 +415,7 @@ public class Font implements GlyphFont {
             if (c != null) width += c.xAdvance + kerning(previous, current);
             previous = current;
             i += Character.charCount(cp);
+            if (carets != null) carets.advance(i, width);
         }
         return width;
     }

@@ -40,6 +40,7 @@ public final class AgentController implements TraceBridge.Installer, TraceBridge
     @Override public void install(Instrumentation value) {
         instrumentation = value;
         if (!value.isRetransformClassesSupported()) throw new IllegalStateException("Retransformation unsupported");
+        value.addTransformer(new VulkanSyncTransformer(), false);
         transformer = new TraceTransformer();
         value.addTransformer(transformer, true);
         TraceBridge.install(this);
@@ -87,7 +88,7 @@ public final class AgentController implements TraceBridge.Installer, TraceBridge
             // Custom events are registered by the dev sink before the controller starts the recording.
             for (String event : List.of("combatant.TraceSpan", "combatant.TraceFrame", "combatant.GpuInterval",
                     "combatant.CaptureSummary", "combatant.TaskExecution", "combatant.NativeGpuCall", "combatant.GpuSubmission",
-                    "combatant.FrameBegin", "combatant.TaskAwait", "combatant.GpuSemaphore", "combatant.JsExecution", "combatant.CaptureTrigger")) recording.enable(event).withThreshold(Duration.ZERO).withoutStackTrace();
+                    "combatant.FrameBegin", "combatant.TaskAwait", "combatant.VulkanSync", "combatant.VulkanSyncSummary", "combatant.JsExecution", "combatant.CaptureTrigger")) recording.enable(event).withThreshold(Duration.ZERO).withoutStackTrace();
             if (options.gpu()) recording.enable("combatant.NativeGpuCall").withThreshold(Duration.ZERO).withStackTrace();
             for (String event : List.of("jdk.ThreadPark", "jdk.JavaMonitorEnter", "jdk.JavaMonitorWait", "jdk.ThreadSleep",
                     "jdk.FileRead", "jdk.FileWrite", "jdk.SocketRead", "jdk.SocketWrite"))

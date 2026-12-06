@@ -380,6 +380,14 @@ public final class WorldBlockQueries {
         return true;
     }
 
+    /** True only for a loaded in-height section with no fluid cells. */
+    public boolean isDrySection(int sx, int sy, int sz) {
+        view.requireActive();
+        if (level.isDebug()) return false;
+        var section = section(sx, sy, sz);
+        return section != null && !section.hasFluid();
+    }
+
     /** True only for a loaded section proven air by the vanilla section counter. */
     public boolean isAirSection(int sx, int sy, int sz) {
         view.requireActive();

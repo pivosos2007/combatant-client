@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.chat;
 
+import combatant.client.render.engine.text.RuntimeTextLayout;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -64,7 +66,7 @@ public enum BetterChatSearch {
             return;
         }
         String cleaned = value.replace("\r", " ").replace("\n", " ");
-        text = cleaned.length() > MAX_QUERY_CHARS ? cleaned.substring(0, MAX_QUERY_CHARS) : cleaned;
+        text = cleaned.substring(0, RuntimeTextLayout.safeUtf16End(cleaned, MAX_QUERY_CHARS));
     }
 
     public static boolean hasQuery() {
@@ -79,19 +81,20 @@ public enum BetterChatSearch {
         return results;
     }
 
-    public static void append(char c) {
-        if (c < 32) return;
-        if (text.length() >= MAX_QUERY_CHARS) return;
-        text += c;
+    public static void append(int codePoint) {
+        if (!Character.isValidCodePoint(codePoint) || codePoint < 32
+                || codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) return;
+        append(new String(Character.toChars(codePoint)));
     }
 
     public static void append(String value) {
         if (value == null || value.isEmpty()) return;
         String cleaned = value.replace("\r", " ").replace("\n", " ");
         if (cleaned.isEmpty()) return;
-        int room = MAX_QUERY_CHARS - text.length();
-        if (room <= 0) return;
-        text += cleaned.length() > room ? cleaned.substring(0, room) : cleaned;
+        if (text.length() >= MAX_QUERY_CHARS) return;
+        String combined = text + cleaned;
+        int end = RuntimeTextLayout.safeUtf16End(combined, MAX_QUERY_CHARS);
+        if (end >= text.length()) text = combined.substring(0, end);
     }
 
     public static synchronized void clearText() {
@@ -103,7 +106,7 @@ public enum BetterChatSearch {
 
     public static void backspace() {
         if (text.isEmpty()) return;
-        text = text.substring(0, text.offsetByCodePoints(text.length(), -1));
+        text = text.substring(0, RuntimeTextLayout.previousClusterStart(text, text.length()));
     }
 
     public static synchronized void reset() {

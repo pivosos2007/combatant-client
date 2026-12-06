@@ -8,7 +8,7 @@
 // TODO: Extend existing dependency tracking for component props, bindings and environment changes; avoid unconditional script template rebuilds.
 // Installed once per V8 isolate. The render function remains the module's own
 // function. Tracking is enabled only for callers using bakeTracked().
-globalThis.__combatant_render_tracked = function (context) {
+globalThis.__combatant_render_tracked = function (render, context) {
   const MAX_DEPENDENCIES = 2048;
   const dependencies = new Map();
   const proxies = new WeakMap();
@@ -89,7 +89,7 @@ globalThis.__combatant_render_tracked = function (context) {
     return copy;
   }
 
-  const tree = unwrap(globalThis.__combatant_render(wrap(context, [])));
+  const tree = unwrap(render(wrap(context, [])));
   if (overflow) return { tree, dependencies: null };
 
   // Reading ctx.props followed by ctx.props.foo must not turn every change

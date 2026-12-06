@@ -7,10 +7,6 @@
 
 package combatant.client.features.playeranimator.script;
 
-import com.caoccao.javet.interop.V8Runtime;
-import com.caoccao.javet.interop.converters.JavetObjectConverter;
-import com.caoccao.javet.values.reference.V8ValueArrayBuffer;
-import com.caoccao.javet.values.reference.V8ValueTypedArray;
 
 import combatant.client.features.playeranimator.PlayerRigBone;
 import combatant.client.features.playeranimator.PlayerRigDeformer;
@@ -18,6 +14,7 @@ import combatant.client.features.playeranimator.PlayerRigInstance;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import combatant.client.render.engine.renderer.ui.runtime.script.JavetRuntimeBootstrap;
+import combatant.client.render.engine.renderer.ui.runtime.script.JavetScriptSession;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.resources.asset.AssetAutoLoader;
 import net.minecraft.client.Minecraft;
@@ -27,7 +24,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
 
 import java.io.BufferedReader;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -43,21 +39,20 @@ import java.util.stream.Collectors;
  */
 public final class PlayerRigScriptRuntime implements AutoCloseable {
 
-    private V8Runtime runtime;
+    private JavetScriptSession session;
+    private JavetScriptSession.Function packedFunction;
+    private JavetScriptSession.Function nativeFunction;
     private boolean dirty = true;
-    // Retain the ArrayBuffer handle for the entire lifetime of the native ByteBuffer view.
-    // Access is confined to the same synchronized script-runtime thread as V8 execution.
-    private V8ValueArrayBuffer packedOutputBuffer;
+    private JavetScriptSession.SourceVersion loadedVersion;
     private ByteBuffer packedOutputBytes;
-    private V8ValueArrayBuffer packedInputBuffer;
     private PlayerRigInputBuffer packedInput;
     private static final Object[] EMPTY_CONTEXT = new Object[0];
-    private final Object[] reusableInvocationArguments = new Object[1];
+    private final Object[] reusableInvocationArguments = invocationArguments(EMPTY_CONTEXT);
 
     public synchronized List<PlayerRigScriptCommand> execute(Object[] packedContext) {
         try {
             ensureReady();
-            if (runtime == null) return List.of();
+            if (session == null) return List.of();
             {
                 Object raw = invokePackedReusable(packedContext);
                 if (packedOutputBytes != null) {
@@ -75,6 +70,7 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
                 return PlayerRigScriptCommand.decode(raw);
             }
         } catch (Throwable t) {
+            if (session != null && !session.isUsable()) closeRuntime();
             DebugLog.error("[PlayerAnimator] JavaScript execution failed: %s", t, t.getMessage());
             return List.of();
         }
@@ -84,9 +80,10 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
         if (instance == null) return;
         try {
             ensureReady();
-            if (runtime == null) return;
+            if (session == null) return;
             applyOutput(invokePackedReusable(packedContext), instance);
         } catch (Throwable t) {
+            if (session != null && !session.isUsable()) closeRuntime();
             DebugLog.error("[PlayerAnimator] JavaScript execution failed: %s", t, t.getMessage());
         }
     }
@@ -101,7 +98,7 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
         if (instance == null) return;
         try {
             ensureReady();
-            if (runtime == null) return;
+            if (session == null) return;
             {
                 Object raw;
                 if (packedInput != null) {
@@ -110,8 +107,7 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
                             attackTimeSeconds, attackDurationSeconds, attackActive);
                     reusableInvocationArguments[0] = packedInput.strings();
                     try {
-                        raw = runtime.getGlobalObject().invokeObject(
-                                "__combatant_player_rig_execute_native", reusableInvocationArguments);
+                        raw = nativeFunction.invoke(reusableInvocationArguments);
                     } finally {
                         reusableInvocationArguments[0] = null;
                     }
@@ -123,6 +119,7 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
                 applyOutput(raw, instance);
             }
         } catch (Throwable t) {
+            if (session != null && !session.isUsable()) closeRuntime();
             DebugLog.error("[PlayerAnimator] JavaScript execution failed: %s", t, t.getMessage());
         }
     }
@@ -151,20 +148,10 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
     private Object invokePackedReusable(Object[] packedContext) throws Exception {
         reusableInvocationArguments[0] = packedContext != null ? packedContext : EMPTY_CONTEXT;
         try {
-            return runtime.getGlobalObject().invokeObject(
-                    "__combatant_player_rig_execute", reusableInvocationArguments);
+            return packedFunction.invoke(reusableInvocationArguments);
         } finally {
             reusableInvocationArguments[0] = null;
         }
-    }
-
-    /** Keep the packed array as one V8 argument instead of spreading Object[] through varargs. */
-    static Object invokePacked(V8Runtime runtime, Object[] packedContext) throws Exception {
-        if (runtime == null) throw new IllegalArgumentException("Player rig V8 runtime must not be null");
-        Object[] safe = packedContext != null ? packedContext : new Object[0];
-        return runtime.getGlobalObject().invokeObject(
-                "__combatant_player_rig_execute", invocationArguments(safe)
-        );
     }
 
     static Object[] invocationArguments(Object[] packedContext) {
@@ -176,65 +163,42 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
     }
 
     private void ensureReady() throws Exception {
-        if (!dirty && runtime != null) return;
-        closeRuntime();
+        if (!dirty) return;
+        dirty = false;
+        List<JavetScriptSession.Source> sources = loadSources();
+        var version = JavetScriptSession.sourceVersion(sources);
+        if (session != null && session.isUsable() && version.equals(loadedVersion)) return;
+        var candidate = JavetRuntimeBootstrap.createRuntime(this);
+        try {
+            candidate.execute(sources);
+            ByteBuffer output = candidate.bindFloat64("__combatant_rig_output_buffer", PlayerRigPackedCommands.VALUE_COUNT, false);
+            if (output != null) {
+                candidate.execute("combatant:rig/enable-binary", "globalThis.__combatant_rig_enable_binary()");
+            }
+            ByteBuffer input = candidate.bindFloat64("__combatant_rig_input_buffer", PlayerRigInputBuffer.VALUE_COUNT, true);
+            PlayerRigInputBuffer nextInput = input != null ? new PlayerRigInputBuffer(input) : null;
+            var nextPacked = candidate.function("__combatant_player_rig_execute");
+            var nextNative = nextInput != null ? candidate.function("__combatant_player_rig_execute_native") : null;
+            closeRuntime();
+            session = candidate;
+            packedOutputBytes = output;
+            packedInput = nextInput;
+            packedFunction = nextPacked;
+            nativeFunction = nextNative;
+            loadedVersion = version;
+        } finally {
+            if (session != candidate) candidate.close();
+        }
+    }
 
-        runtime = JavetRuntimeBootstrap.createRuntime(this);
-        runtime.setConverter(new JavetObjectConverter());
-        runtime.setMemorySaverModeEnabled(false);
-        runtime.setBatterySaverModeEnabled(false);
-        runtime.getExecutor(bootstrap())
-                .setResourceName("combatant:playeranimator/bootstrap.js")
-                .executeVoid();
-
+    private static List<JavetScriptSession.Source> loadSources() throws Exception {
+        var sources = new ArrayList<JavetScriptSession.Source>();
+        sources.add(new JavetScriptSession.Source("combatant:playeranimator/bootstrap.js", bootstrap()));
         ResourceManager manager = Minecraft.getInstance().getResourceManager();
         for (AssetAutoLoader.ScriptDefinition definition : AssetAutoLoader.scriptAssets(PlayerRigScriptAssets.class)) {
-            executeDefinition(manager, definition);
+            loadDefinition(manager, definition, sources);
         }
-        // Never switch JS into the binary protocol until the native buffer is validated.
-        bindPackedOutput();
-        bindPackedInput();
-        dirty = false;
-    }
-
-    private void bindPackedOutput() {
-        V8ValueArrayBuffer buffer = null;
-        try (V8ValueTypedArray array = runtime.getGlobalObject().get("__combatant_rig_output_buffer")) {
-            if (array == null || array.getLength() != PlayerRigPackedCommands.VALUE_COUNT) return;
-            buffer = array.getBuffer();
-            ByteBuffer bytes = buffer.getByteBuffer();
-            if (bytes == null || !bytes.isDirect()
-                    || bytes.capacity() < PlayerRigPackedCommands.BYTE_COUNT) return;
-            ByteBuffer view = bytes.asReadOnlyBuffer().order(ByteOrder.nativeOrder());
-            runtime.getExecutor("globalThis.__combatant_rig_enable_binary()").executeVoid();
-            packedOutputBuffer = buffer;
-            packedOutputBytes = view;
-            buffer = null; // The runtime now owns this handle until closeRuntime().
-        } catch (Exception ignored) {
-            // Use the existing array-of-commands protocol on unsupported native backends.
-        } finally {
-            if (buffer != null) {
-                try { buffer.close(); } catch (Exception ignored) { }
-            }
-        }
-    }
-
-    private void bindPackedInput() {
-        V8ValueArrayBuffer buffer = null;
-        try (V8ValueTypedArray array = runtime.getGlobalObject().get("__combatant_rig_input_buffer")) {
-            if (array == null || array.getLength() != PlayerRigInputBuffer.VALUE_COUNT) return;
-            buffer = array.getBuffer();
-            ByteBuffer bytes = buffer.getByteBuffer();
-            if (bytes == null || !bytes.isDirect() || bytes.isReadOnly()
-                    || bytes.capacity() < PlayerRigInputBuffer.BYTE_COUNT) return;
-            packedInput = new PlayerRigInputBuffer(bytes);
-            packedInputBuffer = buffer;
-            buffer = null;
-        } catch (Exception ignored) {
-            // Old boxed-context protocol remains available if writable native input is unsupported.
-        } finally {
-            if (buffer != null) try { buffer.close(); } catch (Exception ignored) { }
-        }
+        return List.copyOf(sources);
     }
 
     static String bootstrap() {
@@ -553,43 +517,33 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
         return out.append('}').toString();
     }
 
-    private void executeDefinition(ResourceManager manager, AssetAutoLoader.ScriptDefinition definition) throws Exception {
+    private static void loadDefinition(ResourceManager manager, AssetAutoLoader.ScriptDefinition definition,
+                                       List<JavetScriptSession.Source> sources) throws Exception {
         if (definition.tree()) {
-            executeDirectory(manager, definition.resource());
+            List<Map.Entry<Identifier, Resource>> resources = new ArrayList<>(
+                    manager.listResources(definition.resource().getPath(), id -> id.getPath().endsWith(".js")).entrySet());
+            resources.sort(Comparator.comparing(entry -> entry.getKey().toString()));
+            for (Map.Entry<Identifier, Resource> entry : resources) {
+                loadResource(entry.getKey(), entry.getValue(), sources);
+            }
         } else {
-            executeResource(manager, definition.resource());
+            Identifier id = definition.resource();
+            Resource resource = manager.getResource(id).orElseThrow(
+                    () -> new IllegalStateException("Missing player animation resource: " + id));
+            loadResource(id, resource, sources);
         }
         Identifier addon = definition.addonResource();
         if (addon != null) {
             for (Resource resource : manager.getResourceStack(addon)) {
-                executeResource(addon, resource);
+                loadResource(addon, resource, sources);
             }
         }
     }
 
-    private void executeResource(ResourceManager manager, Identifier id) throws Exception {
-        Resource resource = manager.getResource(id).orElseThrow(
-                () -> new IllegalStateException("Missing player animation resource: " + id)
-        );
-        executeResource(id, resource);
-    }
-
-    /** Loads one declared script tree in deterministic resource-id order. */
-    private void executeDirectory(ResourceManager manager, Identifier directory) throws Exception {
-        String root = directory.getPath();
-        List<Map.Entry<Identifier, Resource>> resources = new ArrayList<>(
-                manager.listResources(root, id -> id.getPath().endsWith(".js")).entrySet()
-        );
-        resources.sort(Comparator.comparing(entry -> entry.getKey().toString()));
-        for (Map.Entry<Identifier, Resource> entry : resources) {
-            executeResource(entry.getKey(), entry.getValue());
-        }
-    }
-
-    private void executeResource(Identifier id, Resource resource) throws Exception {
+    private static void loadResource(Identifier id, Resource resource,
+                                     List<JavetScriptSession.Source> sources) throws Exception {
         try (BufferedReader reader = resource.openAsReader()) {
-            String source = reader.lines().collect(Collectors.joining("\n"));
-            runtime.getExecutor(source).setResourceName(id.toString()).executeVoid();
+            sources.add(new JavetScriptSession.Source(id.toString(), reader.lines().collect(Collectors.joining("\n"))));
         }
     }
 
@@ -602,21 +556,13 @@ public final class PlayerRigScriptRuntime implements AutoCloseable {
     private void closeRuntime() {
         reusableInvocationArguments[0] = null;
         packedInput = null;
-        if (packedInputBuffer != null) {
-            try { packedInputBuffer.close(); } catch (Exception ignored) { }
-            packedInputBuffer = null;
-        }
         packedOutputBytes = null;
-        if (packedOutputBuffer != null) {
-            try { packedOutputBuffer.close(); } catch (Exception ignored) { }
-            packedOutputBuffer = null;
-        }
-        if (runtime == null) return;
-        try {
-            JavetRuntimeBootstrap.closeRuntime(this, runtime);
-        } catch (Throwable ignored) {
-        } finally {
-            runtime = null;
+        packedFunction = null;
+        nativeFunction = null;
+        loadedVersion = null;
+        if (session != null) {
+            session.close();
+            session = null;
         }
     }
 }

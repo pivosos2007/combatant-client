@@ -5,8 +5,10 @@
  */
 package combatant.client.render.engine.text;
 
+import combatant.client.render.engine.memory.NativePageArena;
 import org.junit.jupiter.api.Test;
 import java.awt.Font;
+import java.lang.foreign.ValueLayout;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OpenTypeShaperTest {
@@ -68,6 +70,45 @@ class OpenTypeShaperTest {
     }
 
     @Test
+    void caretGeometryUsesFullRunAdvanceAndGraphemeBoundaries() {
+        String text = "AV office a\u0301";
+        RuntimeTextLayout.CaretLayout layout;
+        try (var run = SHAPER.shape(text)) {
+            layout = RuntimeTextLayout.shapedCarets(run, 18);
+            assertEquals(run.advance() * 18, layout.width(), 0.0001);
+        }
+        assertEquals(0f, layout.position(0));
+        assertEquals(layout.width(), layout.position(text.length()), 0.0001);
+        int combining = text.length() - 2;
+        assertEquals(layout.position(combining), layout.position(combining + 1));
+        assertEquals(text.length(), layout.hit(layout.width() + 1).offset());
+    }
+
+    @Test
+    void rtlCaretGeometryUsesVisualClusterOrder() {
+        String text = "\u05e9\u05dc\u05d5\u05dd";
+        try (var run = SHAPER.shape(text)) {
+            var layout = RuntimeTextLayout.shapedCarets(run, 18);
+            assertEquals(layout.width(), layout.position(0), 0.0001);
+            assertEquals(0f, layout.position(text.length()), 0.0001);
+            assertEquals(text.length(), layout.hit(-1).offset());
+        }
+    }
+
+    @Test
+    void mixedDirectionBoundaryRetainsClickAffinity() {
+        String text = "abc \u05e9\u05dc\u05d5\u05dd";
+        try (var run = SHAPER.shape(text)) {
+            var layout = RuntimeTextLayout.shapedCarets(run, 18);
+            assertNotEquals(layout.position(4, false), layout.position(4, true));
+            var hit = layout.hit(layout.position(4, true) - 0.01f);
+            assertEquals(4, hit.offset());
+            assertTrue(hit.leadingAffinity());
+            assertEquals(layout.position(4, true), layout.position(hit.offset(), hit.leadingAffinity()));
+        }
+    }
+
+    @Test
     void repeatedTextReturnsCachedImmutableLayout() {
         ShapingFrameCache.beginFrame();
         try {
@@ -80,11 +121,16 @@ class OpenTypeShaperTest {
                     assertEquals(first.x(i), second.x(i));
                 }
             }
+            long allocated = ShapingFrameCache.snapshot().usedBytes();
+            long reserved = ShapingFrameCache.snapshot().reservedBytes();
             ShapingFrameCache.endFrame();
             ShapingFrameCache.beginFrame();
             try (var promoted = SHAPER.shape("same string"); var empty = SHAPER.shape("")) {
                 assertTrue(promoted.glyphCount() > 0);
                 assertEquals(1, ShapingFrameCache.snapshot().promotions());
+                assertEquals(allocated, ShapingFrameCache.snapshot().usedBytes());
+                assertEquals(reserved, ShapingFrameCache.snapshot().reservedBytes());
+                assertEquals(0, ShapingFrameCache.snapshot().previousRetainedBytes());
                 assertEquals(0.0, empty.advance());
                 assertEquals(0, empty.glyphCount());
             }
@@ -134,6 +180,51 @@ class OpenTypeShaperTest {
             }
         } finally {
             ShapingFrameCache.release();
+        }
+    }
+
+    @Test
+    void retiredRangeStaysPinnedUntilLeaseClosesEvenOnShutdown() {
+        ShapingFrameCache.beginFrame();
+        var held = SHAPER.shape("held run");
+        try {
+            int first = held.glyphId(0);
+            long used = ShapingFrameCache.snapshot().usedBytes();
+            ShapingFrameCache.release();
+            assertEquals(used, ShapingFrameCache.snapshot().retiredPinnedBytes());
+            assertEquals(first, held.glyphId(0));
+            held.close();
+            assertEquals(0, ShapingFrameCache.snapshot().usedBytes());
+            assertEquals(0, ShapingFrameCache.snapshot().reservedBytes());
+        } finally {
+            held.close();
+            ShapingFrameCache.release();
+        }
+    }
+
+    @Test
+    void nativePageCoalescesFreedRangesAndPreservesLiveNeighbors() {
+        try (var arena = new NativePageArena()) {
+            long budget = NativePageArena.roundedCapacity(1);
+            try (var a = arena.tryAllocate(48, budget);
+                 var b = arena.tryAllocate(96, budget);
+                 var c = arena.tryAllocate(48, budget)) {
+                long start = a.segment().address();
+                c.segment().set(ValueLayout.JAVA_LONG, 0, 123L);
+                a.close();
+                b.close();
+                try (var combined = arena.tryAllocate(144, budget)) {
+                    assertNotNull(combined);
+                    assertEquals(start, combined.segment().address());
+                    assertEquals(192, arena.usedBytes());
+                    arena.trim(0);
+                    assertEquals(budget, arena.reservedBytes());
+                    assertEquals(123L, c.segment().get(ValueLayout.JAVA_LONG, 0));
+                }
+            }
+            assertEquals(0, arena.usedBytes());
+            arena.trim(0);
+            assertEquals(0, arena.reservedBytes());
         }
     }
 

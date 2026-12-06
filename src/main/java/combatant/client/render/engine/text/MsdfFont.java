@@ -123,6 +123,16 @@ public final class MsdfFont implements GlyphFont {
     }
 
     @Override
+    public RuntimeTextLayout.CaretLayout caretLayout(String text, double scale) {
+        try (OpenTypeShaper.ShapedRun run = shaped(text)) {
+            if (run != null) return RuntimeTextLayout.shapedCarets(run, pixelScale * scale);
+        }
+        RuntimeTextLayout.LinearCarets carets = new RuntimeTextLayout.LinearCarets(text, scale);
+        unshapedWidth(text, text.length(), carets);
+        return carets.build();
+    }
+
+    @Override
     public double getWidth(String string, int length) {
         if (string == null || string.isEmpty() || length <= 0) return 0.0;
         int safeLength = RuntimeTextLayout.safeUtf16End(string, length);
@@ -143,21 +153,25 @@ public final class MsdfFont implements GlyphFont {
                 return width;
             }
         }
+        double width = unshapedWidth(string, safeLength, null);
+        // An unavailable shaped glyph may become resident later on the render thread.
+        if (atlas.shaper == null) widthCache[slot] = new WidthEntry(string, safeLength, width);
+        return width;
+    }
+
+    private double unshapedWidth(String string, int end, RuntimeTextLayout.LinearCarets carets) {
         double width = 0;
         int previous = -1;
-        for (int i = 0; i < safeLength; ) {
+        for (int i = 0; i < end; ) {
             int cp = string.codePointAt(i);
             Glyph g = atlas.glyphForCodePoint(cp);
             int resolved = g != null ? cp : -1;
             if (g == null) g = atlas.fallback;
-            if (g != null) {
-                width += (g.advance + atlas.kerning(previous, resolved)) * pixelScale;
-            }
+            if (g != null) width += (g.advance + atlas.kerning(previous, resolved)) * pixelScale;
             previous = resolved;
             i += Character.charCount(cp);
+            if (carets != null) carets.advance(i, width);
         }
-        // An unavailable shaped glyph may become resident later on the render thread.
-        if (atlas.shaper == null) widthCache[slot] = new WidthEntry(string, safeLength, width);
         return width;
     }
 

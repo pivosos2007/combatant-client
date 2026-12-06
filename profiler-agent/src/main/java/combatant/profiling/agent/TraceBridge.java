@@ -128,10 +128,9 @@ public final class TraceBridge {
         default void gpuBackendClosed(Object backend) {}
         default void gpuBinding(String operation, Object commandBuffer, int bindPoint, long handle) {}
         default void gpuEnqueued(Object submission, Object commandBuffer, int stage) {}
-        default void gpuSubmitResult(Object submission, Object queue, int result) {}
+        default long gpuSubmitted(Object submission, long device, long queue, int family, int result, long returnNanos) { return 0; }
         default void gpuCommandBuffer(Object commandBuffer) {}
         default void frameBegin(long frameId, long nanos) {}
-        default void gpuSemaphore(Object submission, int stage, long semaphore, long value, long stageMask, boolean signal) {}
         default void taskAwait(TaskAwait await) {}
         default Zone jsBegin(JsExecution execution) { return null; }
         default void gpuPass(Object pass, Object descriptor) {}
@@ -459,23 +458,17 @@ public final class TraceBridge {
         finally { IN_SINK.remove(); }
     }
 
-    public static void gpuSemaphore(long generation, Object submission, int stage, long semaphore, long value, long stageMask, boolean signal) {
+    public static long gpuSyncCapture() {
         Session s = active;
-        if (s == null || s.generation != generation || !s.options.gpu() || IN_SINK.get() != null
-                || (s.options.trigger() != null && s.triggerMark == null)) return;
-        IN_SINK.set(Boolean.TRUE);
-        try { s.sink.gpuSemaphore(submission, stage, semaphore, value, stageMask, signal); }
-        catch (RuntimeException | LinkageError failure) { s.errors.incrementAndGet(); }
-        finally { IN_SINK.remove(); }
+        return s != null && s.options.gpu() && IN_SINK.get() == null && s.accepting() ? s.generation : 0;
     }
 
-    public static void gpuSubmitResult(long generation, Object submission, Object queue, int result) {
+    public static long gpuSubmitted(long capture, Object submission, long device, long queue, int family, int result, long returnNanos) {
         Session s = active;
-        if (s == null || s.generation != generation || !s.options.gpu() || IN_SINK.get() != null
-                || (s.options.trigger() != null && s.triggerMark == null)) return;
+        if (s == null || capture == 0 || s.generation != capture || !s.options.gpu() || IN_SINK.get() != null) return 0;
         IN_SINK.set(Boolean.TRUE);
-        try { s.sink.gpuSubmitResult(submission, queue, result); }
-        catch (RuntimeException | LinkageError failure) { s.errors.incrementAndGet(); }
+        try { return s.sink.gpuSubmitted(submission, device, queue, family, result, returnNanos); }
+        catch (RuntimeException | LinkageError failure) { s.errors.incrementAndGet(); return 0; }
         finally { IN_SINK.remove(); }
     }
 

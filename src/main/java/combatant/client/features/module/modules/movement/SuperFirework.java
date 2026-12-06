@@ -7,6 +7,7 @@
 
 package combatant.client.features.module.modules.movement;
 
+import java.util.function.BiFunction;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import net.minecraft.client.Minecraft;
@@ -55,12 +56,17 @@ public class SuperFirework extends Module {
      * ElytraTarget steering. All speed/mode settings belong to SuperFirework.
      */
     private Vec3 applyMode(Vec3 velocity, float yaw, float pitch, Vec3 movementDirection) {
+        return applyMode(velocity, yaw, pitch, movementDirection, mode.get(), speed.get() / 20.0);
+    }
+
+    private static Vec3 applyMode(Vec3 velocity, float yaw, float pitch, Vec3 movementDirection,
+                                  FireworkMode selectedMode, double customSpeed) {
         int quadrant = yaw > 0.0f ? 45 : -45;
         double acceleration = Math.abs((yaw + quadrant) % 90.0 - quadrant) / 45.0;
         double rotationBoost = 1.0 + 0.3 * acceleration * acceleration;
         boolean accelerateY = Math.abs(pitch) > 60.0f;
 
-        if (mode.get() == FireworkMode.GRIM) {
+        if (selectedMode == FireworkMode.GRIM) {
             return new Vec3(
                     velocity.x * rotationBoost,
                     accelerateY ? velocity.y * rotationBoost : velocity.y,
@@ -68,7 +74,6 @@ public class SuperFirework extends Module {
             );
         }
 
-        double customSpeed = speed.get() / 20.0;
         return new Vec3(
                 movementDirection.x * customSpeed * rotationBoost,
                 movementDirection.y * customSpeed * (accelerateY ? rotationBoost : 1.0),
@@ -84,6 +89,14 @@ public class SuperFirework extends Module {
         Vec3 direction = steering.directionVector();
         Vec3 substitute = applyMode(currentVelocity, steering.yaw(), steering.pitch(), direction);
         return ElytraFlightPhysics.rocket(substitute, steering);
+    }
+
+    public BiFunction<Vec3, Rotation, Vec3> captureBoost() {
+        FireworkMode selectedMode = mode.get();
+        double customSpeed = speed.get() / 20.0;
+        return (velocity, steering) -> ElytraFlightPhysics.rocket(
+                applyMode(velocity, steering.yaw(), steering.pitch(), steering.directionVector(), selectedMode, customSpeed),
+                steering);
     }
 
     @EventHandler

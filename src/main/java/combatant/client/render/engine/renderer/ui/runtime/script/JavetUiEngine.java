@@ -9,7 +9,6 @@ package combatant.client.render.engine.renderer.ui.runtime.script;
 
 import com.caoccao.javet.exceptions.JavetException;
 import com.caoccao.javet.interop.V8Runtime;
-import com.caoccao.javet.interop.converters.JavetObjectConverter;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
 
 import java.util.ArrayList;
@@ -50,12 +49,19 @@ final class JavetUiEngine implements UiScriptEngine {
               return undefined;
             })();
             globalThis.__combatant_render_ready = typeof globalThis.__combatant_render === "function";
+            if (typeof globalThis.__combatant_render_tracked !== "function" || globalThis.__combatant_render_tracked.length !== 2) {
+              throw new Error("Incompatible UI dependency tracker");
+            }
+            globalThis.__combatant_tracked_render = globalThis.__combatant_render_ready
+                ? globalThis.__combatant_render_tracked.bind(undefined, globalThis.__combatant_render.bind(globalThis))
+                : undefined;
             """;
 
     private final UiScriptObjectConverter converter = new UiScriptObjectConverter();
     private final Map<String, Object> reusableContext = new LinkedHashMap<>(6);
-    private V8Runtime runtime;
-    private boolean renderReady;
+    private JavetScriptSession session;
+    private JavetScriptSession.Function renderFunction;
+    private JavetScriptSession.Function trackedFunction;
     private UiScriptModule loadedModule;
     private String loadedSource = "";
 
@@ -67,14 +73,11 @@ final class JavetUiEngine implements UiScriptEngine {
 
         try {
             prepare(module);
-            if (!renderReady) {
-                return UiScriptRenderResult.failed(new UiScriptRuntimeError(module.getId(), "render", "Script module does not export render(ctx).", null));
-            }
-
-            Object raw = runtime.getGlobalObject().invokeObject("__combatant_render", contextMap(context));
+            Object raw = renderFunction.invoke(contextMap(context));
             UiNodeSpec root = converter.convert(raw);
             return UiScriptRenderResult.ok(root);
         } catch (Throwable t) {
+            if (session != null && !session.isUsable()) closeRuntime();
             return UiScriptRenderResult.failed(new UiScriptRuntimeError(module.getId(), "render", message(t), t));
         } finally {
             reusableContext.clear(); // Release the potentially large detached props snapshot.
@@ -88,17 +91,14 @@ final class JavetUiEngine implements UiScriptEngine {
         }
         try {
             prepare(module);
-            if (!renderReady) {
-                return UiScriptRenderResult.failed(new UiScriptRuntimeError(module.getId(), "render",
-                        "Script module does not export render(ctx).", null));
-            }
-            Object raw = runtime.getGlobalObject().invokeObject("__combatant_render_tracked", contextMap(context));
+            Object raw = trackedFunction.invoke(contextMap(context));
             if (!(raw instanceof Map<?, ?> wrapped)) {
                 throw new IllegalStateException("Tracked JS render returned an invalid envelope.");
             }
             UiNodeSpec root = converter.convert(wrapped.get("tree"));
             return UiScriptRenderResult.tracked(root, UiScriptDependencies.parse(wrapped.get("dependencies")));
         } catch (Throwable error) {
+            if (session != null && !session.isUsable()) closeRuntime();
             return UiScriptRenderResult.failed(new UiScriptRuntimeError(module.getId(), "render", message(error), error));
         } finally {
             reusableContext.clear();
@@ -112,20 +112,29 @@ final class JavetUiEngine implements UiScriptEngine {
 
     private void prepare(UiScriptModule module) throws JavetException {
         if (isLoaded(module)) return;
-        closeRuntime();
-
-        JavetNativeResourceLoader.install();
-        UiV8StartupSnapshot.PreparedRuntime prepared = UiV8StartupSnapshot.createRuntime(this);
-        runtime = prepared.runtime();
-        runtime.setConverter(new JavetObjectConverter());
-        runtime.setMemorySaverModeEnabled(false);
-        runtime.setBatterySaverModeEnabled(false);
-        if (!prepared.hasUiCore()) installCore(runtime);
-        runtime.getExecutor(executableSource(module)).setResourceName(module.getId().toString()).executeVoid();
-        runtime.getExecutor(RESOLVE_RENDER_SOURCE).executeVoid();
-        renderReady = Boolean.TRUE.equals(runtime.getGlobalObject().getBoolean("__combatant_render_ready"));
-        loadedModule = module;
-        loadedSource = module.source();
+        JavetScriptSession candidate = null;
+        try {
+            UiV8StartupSnapshot.PreparedRuntime prepared = UiV8StartupSnapshot.createRuntime(this);
+            candidate = prepared.session();
+            V8Runtime runtime = candidate.runtime();
+            if (!prepared.hasUiCore()) installCore(runtime);
+            candidate.execute(module.getId().toString(), executableSource(module));
+            candidate.execute("combatant:ui/resolve-render", RESOLVE_RENDER_SOURCE);
+            if (!Boolean.TRUE.equals(runtime.getGlobalObject().getBoolean("__combatant_render_ready"))) {
+                throw new IllegalStateException("Script module does not export render(ctx).");
+            }
+            var nextRender = candidate.function("__combatant_render");
+            var nextTracked = candidate.function("__combatant_tracked_render");
+            closeRuntime();
+            session = candidate;
+            candidate = null;
+            renderFunction = nextRender;
+            trackedFunction = nextTracked;
+            loadedModule = module;
+            loadedSource = module.source();
+        } finally {
+            if (candidate != null) candidate.close();
+        }
     }
 
     /** Shared pure-JavaScript core, safe to embed in a V8 startup snapshot. */
@@ -140,7 +149,7 @@ final class JavetUiEngine implements UiScriptEngine {
     }
 
     private boolean isLoaded(UiScriptModule module) {
-        return runtime != null
+        return session != null && session.isUsable()
                 && loadedModule != null
                 && module != null
                 && Objects.equals(loadedModule.getId(), module.getId())
@@ -211,15 +220,13 @@ final class JavetUiEngine implements UiScriptEngine {
 
     private void closeRuntime() {
         reusableContext.clear();
-        renderReady = false;
         loadedModule = null;
         loadedSource = "";
-        if (runtime == null) return;
-        try {
-            JavetRuntimeBootstrap.closeRuntime(this, runtime);
-        } catch (Throwable ignored) {
-        } finally {
-            runtime = null;
+        renderFunction = null;
+        trackedFunction = null;
+        if (session != null) {
+            session.close();
+            session = null;
         }
     }
 

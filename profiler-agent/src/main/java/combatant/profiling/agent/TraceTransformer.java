@@ -54,7 +54,6 @@ final class TraceTransformer implements ClassFileTransformer {
     private static final Method GPU_PASS = new Method("gpuPass", "(Ljava/lang/Object;Ljava/lang/Object;J)V");
     private static final Method GPU_BUFFER = new Method("gpuCommandBuffer", "(Ljava/lang/Object;J)V");
     private static final Method GPU_ENQUEUED = new Method("gpuEnqueued", "(JLjava/lang/Object;Ljava/lang/Object;I)V");
-    private static final Method GPU_SEMAPHORE = new Method("gpuSemaphore", "(JLjava/lang/Object;IJJJZ)V");
     private static final Method TASK_AWAIT_BEGIN = new Method("taskAwaitBegin", "(JLjava/lang/Object;)Ljava/lang/Object;");
     private static final Method TASK_AWAIT_END = new Method("taskAwaitEnd", "(Ljava/lang/Object;Z)V");
     private static final Method TASK_RESERVED = new Method("taskReserved", "(Ljava/lang/Object;J)V");
@@ -191,14 +190,12 @@ final class TraceTransformer implements ClassFileTransformer {
                             && name.equals("allocateAndBeginTransientCommandBuffer") && desc.equals("()Lorg/lwjgl/vulkan/VkCommandBuffer;");
                     boolean enqueue = current.gpu() && SUBMISSION.equals(owner) && name.equals("executeCommands")
                             && desc.equals("(Lorg/lwjgl/vulkan/VkCommandBuffer;)V");
-                    boolean semaphore = current.gpu() && SUBMISSION.equals(owner)
-                            && (name.equals("waitSemaphore") || name.equals("signalSemaphore")) && desc.equals("(JJJ)V");
                     boolean await = TASK_TYPE.equals(owner) && name.equals("await") && desc.equals("(Ljava/time/Duration;)V");
                     boolean reserve = TASK_SCOPE.equals(owner) && name.equals("reserve") && desc.equals("()L" + TASK_TYPE + ";");
                     boolean dispatch = TASK_SCOPE.equals(owner) && name.equals("execute")
                             && desc.equals("(L" + TASK_TYPE + ";Ljava/util/function/Consumer;)V");
                     boolean cancel = TASK_TYPE.equals(owner) && name.equals("cancelLocked") && desc.equals("(Z)V");
-                    if (!trace && !frameBegin && !frame && !drawContext && !passCreated && !passClosed && !gpuClose && !gpuBuffer && !enqueue && !semaphore && !await && !reserve && !dispatch && !cancel) return delegate;
+                    if (!trace && !frameBegin && !frame && !drawContext && !passCreated && !passClosed && !gpuClose && !gpuBuffer && !enqueue && !await && !reserve && !dispatch && !cancel) return delegate;
                     boolean root = trace && current.root(owner, name, desc);
                     if (trace) counts[0]++;
                     if (root) counts[1]++;
@@ -284,11 +281,6 @@ final class TraceTransformer implements ClassFileTransformer {
                             if (gpuBuffer && opcode == ARETURN) { dup(); push(current.generation()); invokeStatic(BRIDGE, GPU_BUFFER); }
                             if (enqueue) {
                                 push(current.generation()); loadThis(); loadArg(0); loadSubmissionStage(); invokeStatic(BRIDGE, GPU_ENQUEUED);
-                            }
-                            if (semaphore) {
-                                push(current.generation()); loadThis(); loadSubmissionStage();
-                                loadArg(0); loadArg(1); loadArg(2); push(name.equals("signalSemaphore"));
-                                invokeStatic(BRIDGE, GPU_SEMAPHORE);
                             }
                             if (frame) { push(current.generation()); invokeStatic(BRIDGE, FRAME); }
                         }

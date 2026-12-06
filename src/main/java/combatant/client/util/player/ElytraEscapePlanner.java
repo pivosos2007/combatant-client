@@ -19,7 +19,9 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.function.UnaryOperator;
 
 /** Evaluates swept collision paths under gliding and attached-firework acceleration. */
@@ -97,7 +99,7 @@ public final class ElytraEscapePlanner {
     private static final class LiveCollisionWorld implements CollisionWorld {
         private final LocalPlayer player;
         private final WorldCollisionQueries collisions;
-        private final WorldEnvironmentQueries.ColumnBatch columns;
+        private final ColumnSource columns;
         private final boolean avoidFluidFloor;
         private final boolean avoidLavaIgnition;
 
@@ -107,7 +109,7 @@ public final class ElytraEscapePlanner {
             this.collisions = view.collisions();
             this.avoidFluidFloor = avoidFluidFloor;
             this.avoidLavaIgnition = fearLava && !player.hasEffect(MobEffects.FIRE_RESISTANCE);
-            this.columns = avoidFluidFloor || avoidLavaIgnition ? view.environment().columnBatch() : null;
+            this.columns = avoidFluidFloor || avoidLavaIgnition ? view.environment().columnBatch()::fluidColumn : null;
         }
 
         @Override
@@ -117,67 +119,83 @@ public final class ElytraEscapePlanner {
 
         @Override
         public FluidRisk fluidRisk(AABB bounds, Vec3 movement) {
-            if (!avoidFluidFloor && !avoidLavaIgnition) return FluidRisk.CLEAR;
-            AABB moved = bounds.move(movement);
-            double feet = moved.minY;
-            double centerX = (bounds.minX + bounds.maxX) * 0.5;
-            double centerZ = (bounds.minZ + bounds.maxZ) * 0.5;
-            // Preserve the planner's existing footprint sampling policy. A column is evaluated
-            // once for both media, not once for water and again for lava.
-            RiskAccumulator risk = new RiskAccumulator(feet);
-            risk.sample(centerX + movement.x * 0.5, centerZ + movement.z * 0.5);
-            risk.sample(centerX + movement.x, centerZ + movement.z);
-            risk.sample(moved.minX + 0.01, moved.minZ + 0.01);
-            risk.sample(moved.maxX - 0.01, moved.minZ + 0.01);
-            risk.sample(moved.minX + 0.01, moved.maxZ - 0.01);
-            risk.sample(moved.maxX - 0.01, moved.maxZ - 0.01);
-            return risk.known ? new FluidRisk(true, risk.water, risk.lava) : FluidRisk.UNKNOWN;
+            return evaluateFluidRisk(bounds, movement, avoidFluidFloor, avoidLavaIgnition,
+                    columns);
+        }
+    }
+
+    @FunctionalInterface
+    interface ColumnSource {
+        WorldEnvironmentQueries.FluidColumn fluidColumn(int x, int anchorY, int z, int above, int below);
+    }
+
+    static FluidRisk evaluateFluidRisk(AABB bounds, Vec3 movement, boolean avoidFluidFloor,
+                                       boolean avoidLavaIgnition, ColumnSource columns) {
+        if (!avoidFluidFloor && !avoidLavaIgnition) return FluidRisk.CLEAR;
+        AABB moved = bounds.move(movement);
+        double feet = moved.minY;
+        double centerX = (bounds.minX + bounds.maxX) * 0.5;
+        double centerZ = (bounds.minZ + bounds.maxZ) * 0.5;
+        // Preserve the planner's existing footprint sampling policy. A column is evaluated
+        // once for both media, not once for water and again for lava.
+        RiskAccumulator risk = new RiskAccumulator(feet, columns, avoidFluidFloor, avoidLavaIgnition);
+        risk.sample(centerX + movement.x * 0.5, centerZ + movement.z * 0.5);
+        risk.sample(centerX + movement.x, centerZ + movement.z);
+        risk.sample(moved.minX + 0.01, moved.minZ + 0.01);
+        risk.sample(moved.maxX - 0.01, moved.minZ + 0.01);
+        risk.sample(moved.minX + 0.01, moved.maxZ - 0.01);
+        risk.sample(moved.maxX - 0.01, moved.maxZ - 0.01);
+        return risk.known ? new FluidRisk(true, risk.water, risk.lava) : FluidRisk.UNKNOWN;
+    }
+
+    private static final class RiskAccumulator {
+        private final double feet;
+        private final int anchorY;
+        private final ColumnSource columns;
+        private final boolean avoidFluidFloor, avoidLavaIgnition;
+        // Six probes are defined by the existing planner policy; duplicate columns do not
+        // need to validate the same dependency token several times in one operation.
+        private final long[] seen = new long[6];
+        private int count;
+        private boolean known = true;
+        private double water, lava;
+
+        private RiskAccumulator(double feet, ColumnSource columns, boolean avoidFluidFloor, boolean avoidLavaIgnition) {
+            this.columns = columns;
+            this.avoidFluidFloor = avoidFluidFloor;
+            this.avoidLavaIgnition = avoidLavaIgnition;
+            this.feet = feet;
+            this.anchorY = Mth.floor(feet);
         }
 
-        private final class RiskAccumulator {
-            private final double feet;
-            private final int anchorY;
-            // Six probes are defined by the existing planner policy; duplicate columns do not
-            // need to validate the same dependency token several times in one operation.
-            private final long[] seen = new long[6];
-            private int count;
-            private boolean known = true;
-            private double water, lava;
-
-            private RiskAccumulator(double feet) {
-                this.feet = feet;
-                this.anchorY = Mth.floor(feet);
-            }
-
-            private void sample(double x, double z) {
-                if (!known) return;
-                int bx = Mth.floor(x), bz = Mth.floor(z);
-                long key = ((long) bx << 32) | (bz & 0xFFFFFFFFL);
-                for (int i = 0; i < count; i++) if (seen[i] == key) return;
-                seen[count++] = key;
-                var column = columns.fluidColumn(bx, anchorY, bz, 2, FLUID_SCAN_DEPTH);
-                if (!column.complete()) { known = false; return; }
-                double waterFloor = Double.NEGATIVE_INFINITY;
-                double lavaFloor = Double.NEGATIVE_INFINITY;
-                double ignition = Double.NEGATIVE_INFINITY;
-                for (var layer : column.layers()) {
-                    boolean solid = layer.bottom() == WorldEnvironmentQueries.Bottom.SOLID;
-                    if (layer.kind() == WorldCollisionQueries.FluidKind.WATER) {
-                        if (avoidFluidFloor && solid && waterFloor == Double.NEGATIVE_INFINITY) {
-                            waterFloor = layer.supportY() + fluidFloorClearance(layer.depth());
-                        }
-                    } else if (layer.kind() == WorldCollisionQueries.FluidKind.LAVA) {
-                        if (avoidFluidFloor && solid && lavaFloor == Double.NEGATIVE_INFINITY) {
-                            lavaFloor = layer.supportY() + fluidFloorClearance(layer.depth());
-                        }
-                        if (avoidLavaIgnition) {
-                            ignition = Math.max(ignition, layer.surfaceY() + LAVA_IGNITION_CLEARANCE);
-                        }
+        private void sample(double x, double z) {
+            if (!known) return;
+            int bx = Mth.floor(x), bz = Mth.floor(z);
+            long key = ((long) bx << 32) | (bz & 0xFFFFFFFFL);
+            for (int i = 0; i < count; i++) if (seen[i] == key) return;
+            seen[count++] = key;
+            var column = columns.fluidColumn(bx, anchorY, bz, 2, FLUID_SCAN_DEPTH);
+            if (!column.complete()) { known = false; return; }
+            double waterFloor = Double.NEGATIVE_INFINITY;
+            double lavaFloor = Double.NEGATIVE_INFINITY;
+            double ignition = Double.NEGATIVE_INFINITY;
+            for (var layer : column.layers()) {
+                boolean solid = layer.bottom() == WorldEnvironmentQueries.Bottom.SOLID;
+                if (layer.kind() == WorldCollisionQueries.FluidKind.WATER) {
+                    if (avoidFluidFloor && solid && waterFloor == Double.NEGATIVE_INFINITY) {
+                        waterFloor = layer.supportY() + fluidFloorClearance(layer.depth());
+                    }
+                } else if (layer.kind() == WorldCollisionQueries.FluidKind.LAVA) {
+                    if (avoidFluidFloor && solid && lavaFloor == Double.NEGATIVE_INFINITY) {
+                        lavaFloor = layer.supportY() + fluidFloorClearance(layer.depth());
+                    }
+                    if (avoidLavaIgnition) {
+                        ignition = Math.max(ignition, layer.surfaceY() + LAVA_IGNITION_CLEARANCE);
                     }
                 }
-                water = Math.max(water, clearanceRisk(feet, waterFloor));
-                lava = Math.max(lava, lavaRiskAtFeet(feet, lavaFloor, ignition, avoidFluidFloor, avoidLavaIgnition));
             }
+            water = Math.max(water, clearanceRisk(feet, waterFloor));
+            lava = Math.max(lava, lavaRiskAtFeet(feet, lavaFloor, ignition, avoidFluidFloor, avoidLavaIgnition));
         }
     }
 
@@ -228,9 +246,14 @@ public final class ElytraEscapePlanner {
         return forecast(world, bounds, velocity, heading, ticks, physics, avoidPoint, new SearchConstraint(true, 0.0f));
     }
 
-    private record SearchConstraint(boolean requireSafe, float maximumDamage) {
+    private record SearchConstraint(boolean requireSafe, float maximumDamage, boolean rejectImpact) {
+        private SearchConstraint(boolean requireSafe, float maximumDamage) {
+            this(requireSafe, maximumDamage, false);
+        }
+
         boolean rejects(float damage, boolean blocked, int waterTick, int lavaTick) {
             return meaningfulReduction(damage, maximumDamage)
+                    || rejectImpact && (damage > 0.0f || blocked)
                     || requireSafe && (damage > 0.0f || blocked || waterTick != 0 || lavaTick != 0);
         }
 
@@ -254,8 +277,26 @@ public final class ElytraEscapePlanner {
     public static SafetyForecast forecastWithFluidHorizon(CollisionWorld world, AABB bounds, Vec3 velocity,
                                                            Rotation heading, int horizon, int fluidHorizon,
                                                            FlightModel physics) {
-        var series = new ForecastSeries(world, bounds, velocity, heading, physics, null, null);
+        return forecastWithFluidHorizon(world, bounds, velocity, heading, horizon, fluidHorizon, physics, null);
+    }
+
+    /** Null denotes an irrecoverable primary-horizon rejection of a proposed boost. */
+    public static SafetyForecast forecastBoostAdmission(CollisionWorld world, AABB bounds, Vec3 velocity,
+                                                         Rotation heading, int horizon, int fluidHorizon,
+                                                         FlightModel physics) {
+        return forecastWithFluidHorizon(world, bounds, velocity, heading, horizon, fluidHorizon, physics,
+                new SearchConstraint(false, 0.0f, true));
+    }
+
+    private static SafetyForecast forecastWithFluidHorizon(CollisionWorld world, AABB bounds, Vec3 velocity,
+                                                            Rotation heading, int horizon, int fluidHorizon,
+                                                            FlightModel physics, SearchConstraint primaryConstraint) {
+        var series = new ForecastSeries(world, bounds, velocity, heading, physics, null, primaryConstraint);
         var primary = series.at(horizon);
+        if (primary == null) return null;
+        // Extension is selected only when it detects a fluid hazard. Its other contacts
+        // must not reject a safe primary result when there is no such hazard.
+        series.constraint = null;
         if (fluidHorizon > horizon) {
             var extended = series.at(fluidHorizon);
             if (extended.waterHazardTick() > 0 || extended.lavaHazardTick() > 0) {
@@ -278,7 +319,7 @@ public final class ElytraEscapePlanner {
         private final GlideHeading prepared;
         private final FlightModel physics;
         private final Vec3 avoidPoint;
-        private final SearchConstraint constraint;
+        private SearchConstraint constraint;
         private final BranchPair after;
         private final BranchPair before;
 
@@ -490,14 +531,24 @@ public final class ElytraEscapePlanner {
         // baseline admits only safe alternatives; a known baseline cannot be beaten by
         // a strictly worse accumulated damage. Do not rank incomplete trajectories.
         var constraint = new SearchConstraint(baseline.unknown(), baseline.damage());
+        for (Rotation candidate : escapeCandidates(velocity, intended, committed, normalize)) {
+            Trajectory outcome = forecast(world, bounds, velocity, candidate, horizon, physics, null, constraint);
+            if (outcome == null || !better(outcome, baseline)) continue;
+            if (best == null || compareEscape(outcome, candidate, best.trajectory(), best.rotation(), intended) < 0) {
+                best = new EscapeChoice(candidate, outcome);
+                if (outcome.safe() && (candidate.equals(committed) || deviation(candidate, intended) <= 12.0)) return best;
+            }
+        }
+        return best;
+    }
+
+    public static List<Rotation> escapeCandidates(Vec3 velocity, Rotation intended, Rotation committed,
+                                                  UnaryOperator<Rotation> normalize) {
+        var candidates = new ArrayList<Rotation>();
         var evaluated = new HashSet<Rotation>();
         if (committed != null) {
             evaluated.add(committed);
-            Trajectory held = forecast(world, bounds, velocity, committed, horizon, physics, null, constraint);
-            if (held != null && better(held, baseline)) {
-                best = new EscapeChoice(committed, held);
-                if (held.safe()) return best;
-            }
+            candidates.add(committed);
         }
         Vec3 forward = new Vec3(velocity.x, 0, velocity.z);
         float yaw = forward.lengthSqr() > 1.0E-8 ? Rotation.fromRotationVec(forward).yaw() : intended.yaw();
@@ -505,18 +556,24 @@ public final class ElytraEscapePlanner {
             for (int pitchIndex = -1; pitchIndex < PITCHES.length; pitchIndex++) {
                 float pitch = pitchIndex < 0 ? intended.pitch() : PITCHES[pitchIndex];
                 Rotation candidate = normalize.apply(new Rotation(yaw + yawOffset, pitch));
-                if (!evaluated.add(candidate)) continue;
-                Trajectory outcome = forecast(world, bounds, velocity, candidate, horizon, physics, null, constraint);
-                if (outcome == null || !better(outcome, baseline)) continue;
-                if (best == null || compareRisk(outcome, best.trajectory()) < 0
-                        || (compareRisk(outcome, best.trajectory()) == 0
-                        && deviation(candidate, intended) < deviation(best.rotation(), intended))) {
-                    best = new EscapeChoice(candidate, outcome);
-                    if (outcome.safe() && deviation(candidate, intended) <= 12.0) return best;
-                }
+                if (evaluated.add(candidate)) candidates.add(candidate);
             }
         }
-        return best;
+        return List.copyOf(candidates);
+    }
+
+    static Trajectory evaluateEscapeCandidate(CollisionWorld world, AABB bounds, Vec3 velocity,
+                                               Rotation candidate, int horizon, FlightModel physics,
+                                               Trajectory baseline) {
+        var result = forecast(world, bounds, velocity, candidate, horizon, physics, null,
+                new SearchConstraint(baseline.unknown(), baseline.damage()));
+        return result != null && better(result, baseline) ? result : null;
+    }
+
+    static int compareEscape(Trajectory first, Rotation firstHeading, Trajectory second,
+                             Rotation secondHeading, Rotation intended) {
+        int risk = compareRisk(first, second);
+        return risk != 0 ? risk : Double.compare(deviation(firstHeading, intended), deviation(secondHeading, intended));
     }
 
     private static boolean better(Trajectory alternative, Trajectory original) {
@@ -549,7 +606,7 @@ public final class ElytraEscapePlanner {
                 && originalDamage - replacementDamage > 1.0E-4f;
     }
 
-    private static double deviation(Rotation candidate, Rotation intended) {
+    static double deviation(Rotation candidate, Rotation intended) {
         return Math.hypot(Mth.wrapDegrees(candidate.yaw() - intended.yaw()), candidate.pitch() - intended.pitch());
     }
 

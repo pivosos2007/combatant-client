@@ -7,14 +7,23 @@
 
 package combatant.client.render.engine.text;
 
+import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.renderer.RenderWarpStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 
+import org.lwjgl.system.MemoryStack;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.text.Bidi;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.IntToDoubleFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -83,6 +92,289 @@ public enum RuntimeTextLayout {
         int count = 0;
         while (matcher.find()) ends[count++] = matcher.end();
         return Arrays.copyOf(ends, count);
+    }
+
+    public record RasterContext(double pixelDensity, ViewportContext.ProjectionMode mode, boolean warped) { }
+
+    public static RasterContext rasterContext() {
+        return new RasterContext(FontRasterSelection.activePixelDensity(), ViewportContext.activeMode(), RenderWarpStack.active());
+    }
+
+    public static CaretLayout carets(TextRenderer renderer, String text, double scale) {
+        if (renderer == null) return prefixCarets(text, end -> 0);
+        boolean started = !renderer.isBuilding();
+        if (started) renderer.begin(scale, true, false);
+        try {
+            return renderer.caretLayout(text);
+        } finally {
+            if (started) renderer.end();
+        }
+    }
+
+    static CaretLayout prefixCarets(String text, IntToDoubleFunction measure) {
+        int[] ends = clusterEnds(text);
+        float[] leading = new float[ends.length];
+        float[] trailing = new float[ends.length];
+        float width = 0;
+        for (int i = 0; i < ends.length; i++) {
+            leading[i] = width;
+            width = (float) finiteNonNegative(measure.applyAsDouble(ends[i]));
+            trailing[i] = width;
+        }
+        return new CaretLayout(ends, leading, trailing, width);
+    }
+
+    static CaretLayout shapedCarets(OpenTypeShaper.ShapedRun run, double scale) {
+        String text = run.text();
+        int[] ends = clusterEnds(text);
+        int count = ends.length;
+        if (count == 0) return new CaretLayout(ends, new float[0], new float[0], 0);
+        long bytes = (long) count * CARET_SCRATCH_STRIDE;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            if (bytes + 8 <= stack.getPointer()) {
+                MemorySegment scratch = MemorySegment.ofBuffer(stack.malloc(8, (int) bytes)).fill((byte) 0);
+                return shapedCarets(run, scale, ends, scratch);
+            }
+            try (Arena arena = Arena.ofConfined()) {
+                return shapedCarets(run, scale, ends, arena.allocate(bytes, 8));
+            }
+        }
+    }
+
+    // Per-grapheme scratch: advance (double), visual order (int), level and mapped flag (bytes).
+    private static final long CARET_SCRATCH_STRIDE = 16;
+
+    private static long scratchOffset(int cluster) { return cluster * CARET_SCRATCH_STRIDE; }
+
+    private static int visualIndex(MemorySegment scratch, int index) {
+        return scratch.get(ValueLayout.JAVA_INT, scratchOffset(index) + 8);
+    }
+
+    private static int visualLevel(MemorySegment scratch, int index) {
+        return scratch.get(ValueLayout.JAVA_BYTE, scratchOffset(visualIndex(scratch, index)) + 12);
+    }
+
+    private static CaretLayout shapedCarets(OpenTypeShaper.ShapedRun run, double scale, int[] ends,
+                                            MemorySegment scratch) {
+        int count = ends.length;
+        for (int i = 0, glyphs = run.glyphCount(); i < glyphs; i++) {
+            int cluster = Arrays.binarySearch(ends, run.cluster(i) + 1);
+            if (cluster < 0) cluster = -cluster - 1;
+            long at = scratchOffset(cluster);
+            double advance = scratch.get(ValueLayout.JAVA_DOUBLE, at) + run.advanceX(i) * scale;
+            scratch.set(ValueLayout.JAVA_DOUBLE, at, advance);
+            scratch.set(ValueLayout.JAVA_BYTE, at + 13, (byte) 1);
+        }
+
+        String text = run.text();
+        Bidi bidi = simpleGraphemeText(text, text.length()) ? null : new Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT);
+        int highest = 0, lowestOdd = Integer.MAX_VALUE;
+        for (int i = 0; i < count; i++) {
+            int level = bidi == null ? 0 : bidi.getLevelAt(i == 0 ? 0 : ends[i - 1]);
+            long at = scratchOffset(i);
+            scratch.set(ValueLayout.JAVA_BYTE, at + 12, (byte) level);
+            scratch.set(ValueLayout.JAVA_INT, at + 8, i);
+            highest = Math.max(highest, level);
+            if ((level & 1) != 0) lowestOdd = Math.min(lowestOdd, level);
+        }
+        // A ligature may cover several graphemes without exposing internal caret positions.
+        for (int start = 0; start < count; ) {
+            long at = scratchOffset(start);
+            int end = start + 1;
+            if (scratch.get(ValueLayout.JAVA_BYTE, at + 13) != 0) {
+                byte level = scratch.get(ValueLayout.JAVA_BYTE, at + 12);
+                while (end < count && scratch.get(ValueLayout.JAVA_BYTE, scratchOffset(end) + 13) == 0
+                        && scratch.get(ValueLayout.JAVA_BYTE, scratchOffset(end) + 12) == level) end++;
+                double advance = Math.max(0, scratch.get(ValueLayout.JAVA_DOUBLE, at)) / (end - start);
+                for (int i = start; i < end; i++) scratch.set(ValueLayout.JAVA_DOUBLE, scratchOffset(i), advance);
+            }
+            start = end;
+        }
+        for (int level = highest; level >= lowestOdd; level--) {
+            for (int start = 0; start < count; ) {
+                if (visualLevel(scratch, start) < level) { start++; continue; }
+                int end = start + 1;
+                while (end < count && visualLevel(scratch, end) >= level) end++;
+                for (int a = start, b = end - 1; a < b; a++, b--) {
+                    int tmp = visualIndex(scratch, a);
+                    scratch.set(ValueLayout.JAVA_INT, scratchOffset(a) + 8, visualIndex(scratch, b));
+                    scratch.set(ValueLayout.JAVA_INT, scratchOffset(b) + 8, tmp);
+                }
+                start = end;
+            }
+        }
+        double total = 0;
+        for (int i = 0; i < count; i++) total += Math.max(0, scratch.get(ValueLayout.JAVA_DOUBLE, scratchOffset(i)));
+        float width = (float) finiteNonNegative(run.advance() * scale);
+        double factor = total > 0 ? width / total : 0;
+        float[] leading = new float[count];
+        float[] trailing = new float[count];
+        double x = 0;
+        for (int i = 0; i < count; i++) {
+            int index = visualIndex(scratch, i);
+            long at = scratchOffset(index);
+            float left = (float) x;
+            x += Math.max(0, scratch.get(ValueLayout.JAVA_DOUBLE, at)) * factor;
+            float right = (float) x;
+            boolean rtl = (scratch.get(ValueLayout.JAVA_BYTE, at + 12) & 1) != 0;
+            leading[index] = rtl ? right : left;
+            trailing[index] = rtl ? left : right;
+        }
+        return new CaretLayout(ends, leading, trailing, width);
+    }
+
+    static final class LinearCarets {
+        private final int[] ends;
+        private final float[] leading, trailing;
+        private final double scale;
+        private int count;
+        private float width;
+
+        LinearCarets(String text, double scale) {
+            ends = clusterEnds(text);
+            leading = new float[ends.length];
+            trailing = new float[ends.length];
+            this.scale = scale;
+        }
+
+        void advance(int offset, double cumulative) {
+            if (count < ends.length && ends[count] == offset) {
+                leading[count] = width;
+                width = (float) finiteNonNegative(cumulative * scale);
+                trailing[count++] = width;
+            }
+        }
+
+        CaretLayout build() {
+            if (count != ends.length) throw new IllegalStateException("Incomplete linear caret layout");
+            return new CaretLayout(ends, leading, trailing, width);
+        }
+    }
+
+    public static final class CaretBuilder {
+        private final String text;
+        private int[] ends;
+        private float[] leading, trailing;
+        private int count;
+        private float width;
+        private CaretLayout direct;
+
+        public CaretBuilder(String text) { this.text = text; }
+
+        public void append(CaretLayout run, int start) {
+            if (direct != null || start < 0 || start > text.length()) throw new IllegalStateException("Invalid text run order");
+            if (count == 0 && start == 0 && run.ends.length > 0 && run.ends[run.ends.length - 1] == text.length()) {
+                direct = run;
+                return;
+            }
+            if (ends == null) {
+                ends = clusterEnds(text);
+                leading = new float[ends.length];
+                trailing = new float[ends.length];
+            }
+            for (int i = 0; i < run.ends.length; i++, count++) {
+                if (count >= ends.length || ends[count] != start + run.ends[i]) throw new IllegalStateException("Invalid text run boundary");
+                leading[count] = width + run.leading[i];
+                trailing[count] = width + run.trailing[i];
+            }
+            width += run.width;
+        }
+
+        public void appendInline(int start, int end, float advance) {
+            if (start < 0 || end <= start || end > text.length() || safeUtf16End(text, start) != start
+                    || nextClusterEnd(text, start) != end || !Float.isFinite(advance) || advance < 0f) {
+                throw new IllegalArgumentException("Invalid inline grapheme geometry");
+            }
+            append(new CaretLayout(new int[]{end - start}, new float[]{0f},
+                    new float[]{advance}, advance), start);
+        }
+
+        public CaretLayout build() {
+            if (direct != null) return direct;
+            if (ends == null && text.isEmpty()) return new CaretLayout(new int[0], new float[0], new float[0], 0);
+            if (ends == null || count != ends.length) throw new IllegalStateException("Incomplete caret layout");
+            return new CaretLayout(ends, leading, trailing, width);
+        }
+    }
+
+    /** Detached grapheme geometry. No reference to a native glyph lease or atlas is retained. */
+    public static final class CaretLayout {
+        private final int[] ends;
+        private final float[] leading, trailing;
+        private final float width;
+
+        private CaretLayout(int[] ends, float[] leading, float[] trailing, float width) {
+            this.ends = ends;
+            this.leading = leading;
+            this.trailing = trailing;
+            this.width = width;
+        }
+
+        public float width() { return width; }
+
+        public float advanceBetween(int start, int end) {
+            if (end <= start) return 0f;
+            int i = Arrays.binarySearch(ends, start);
+            i = i >= 0 ? i + 1 : -i - 1;
+            float advance = 0f;
+            for (; i < ends.length && (i == 0 || ends[i - 1] < end); i++) {
+                advance += Math.abs(trailing[i] - leading[i]);
+            }
+            return advance;
+        }
+
+        public float position(int offset) { return position(offset, false); }
+
+        public float position(int offset, boolean leadingAffinity) {
+            if (ends.length == 0) return 0;
+            int i = Arrays.binarySearch(ends, offset);
+            if (i < 0) i = -i - 2;
+            if (i < 0) return leading[0];
+            if (leadingAffinity && i + 1 < ends.length) return leading[i + 1];
+            return trailing[Math.min(i, ends.length - 1)];
+        }
+
+        public Hit hit(float x) {
+            Hit nearest = new Hit(0, true);
+            float distance = Float.POSITIVE_INFINITY;
+            for (int i = 0; i < ends.length; i++) {
+                float a = Math.abs(x - leading[i]), b = Math.abs(x - trailing[i]);
+                int start = i == 0 ? 0 : ends[i - 1];
+                if (x > Math.min(leading[i], trailing[i]) && x < Math.max(leading[i], trailing[i])) {
+                    return a <= b ? new Hit(start, true) : new Hit(ends[i], false);
+                }
+                if (a < distance) { distance = a; nearest = new Hit(start, true); }
+                if (b < distance) { distance = b; nearest = new Hit(ends[i], false); }
+            }
+            return nearest;
+        }
+
+        public record Hit(int offset, boolean leadingAffinity) { }
+
+        public void selection(int start, int end, SelectionVisitor visitor) {
+            if (end <= start) return;
+            float left = 0, right = 0;
+            boolean pending = false;
+            for (int i = 0; i < ends.length; i++) {
+                if (ends[i] <= start) continue;
+                if (i > 0 && ends[i - 1] >= end) break;
+                float a = Math.min(leading[i], trailing[i]);
+                float b = Math.max(leading[i], trailing[i]);
+                if (b <= a) continue;
+                if (pending && a <= right && b >= left) {
+                    left = Math.min(left, a); right = Math.max(right, b);
+                } else {
+                    if (pending) visitor.visit(left, right);
+                    left = a; right = b; pending = true;
+                }
+            }
+            if (pending) visitor.visit(left, right);
+        }
+    }
+
+    @FunctionalInterface
+    public interface SelectionVisitor {
+        void visit(float left, float right);
     }
 
     public static String ellipsize(TextRenderer renderer, String text, double maxWidth,

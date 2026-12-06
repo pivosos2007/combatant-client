@@ -105,6 +105,14 @@ final class GlyphMaskFont implements GlyphFont {
         }
     }
 
+    @Override
+    public RuntimeTextLayout.CaretLayout caretLayout(String text, double scale) {
+        try (OpenTypeShaper.ShapedRun run = rasterizer.shape(text)) {
+            if (run != null) return RuntimeTextLayout.shapedCarets(run, rasterizer.emScale() * scale);
+        }
+        return GlyphFont.super.caretLayout(text, scale);
+    }
+
     @Override public double getWidth(String text, int length) {
         if (text == null || length <= 0) return 0;
         int end = RuntimeTextLayout.safeUtf16End(text, length);

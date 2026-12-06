@@ -63,11 +63,18 @@ public enum TextJsonUtil {
 
     public static String toJson(Component text) {
         if (text == null) return "";
+        String encoded = tryToJson(text);
+        return encoded != null ? encoded : text.getString();
+    }
+
+    /** Returns null if a component cannot be encoded with the current registry lookup. */
+    public static String tryToJson(Component text) {
+        if (text == null) return null;
         try {
             JsonElement el = ComponentSerialization.CODEC.encodeStart(ops(), text).result().orElse(null);
-            if (el != null) return el.toString();
+            return el == null ? null : el.toString();
         } catch (Throwable ignored) {
+            return null;
         }
-        return text.getString();
     }
 }

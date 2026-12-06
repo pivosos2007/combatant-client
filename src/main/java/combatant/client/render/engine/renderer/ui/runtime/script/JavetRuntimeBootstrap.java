@@ -15,13 +15,15 @@ import combatant.client.runtime.distribution.DistributionCapabilities;
 import combatant.client.runtime.distribution.AndroidRuntime;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Set;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
 /** Shared owner of Combatant's bundled Javet V8 native runtime. */
 public final class JavetRuntimeBootstrap {
-    private static final Map<AutoCloseable, V8Runtime> RUNTIMES = new IdentityHashMap<>();
+    private static final Map<JavetScriptSession, AutoCloseable> RUNTIMES = new IdentityHashMap<>();
     private static boolean shuttingDown;
     private static boolean nativeUsed;
 
@@ -33,12 +35,12 @@ public final class JavetRuntimeBootstrap {
         JavetNativeResourceLoader.install();
     }
 
-    public static synchronized V8Runtime createRuntime(AutoCloseable owner) throws JavetException {
+    public static synchronized JavetScriptSession createRuntime(AutoCloseable owner) throws JavetException {
         return createRuntime(owner, null);
     }
 
-    /** Create an owned isolate, optionally restoring a V8 startup snapshot. */
-    public static synchronized V8Runtime createRuntime(AutoCloseable owner, V8RuntimeOptions options) throws JavetException {
+    /** Creates a candidate generation; the owner closes the previous generation after publication. */
+    public static synchronized JavetScriptSession createRuntime(AutoCloseable owner, V8RuntimeOptions options) throws JavetException {
         if (owner == null) throw new IllegalArgumentException("Javet runtime owner must not be null");
         if (shuttingDown) throw new IllegalStateException("Javet runtime is shutting down");
         if (!isJavetRuntimeAvailable()) {
@@ -50,20 +52,18 @@ public final class JavetRuntimeBootstrap {
         }
 
         JavetNativeResourceLoader.install();
-        V8Runtime previous = RUNTIMES.remove(owner);
-        if (previous != null) {
-            try {
-                previous.close();
-            } catch (Throwable ignored) {
-            }
-        }
-
         V8Runtime runtime = options == null
                 ? V8Host.getV8Instance().createV8Runtime()
                 : V8Host.getV8Instance().createV8Runtime(options);
         nativeUsed = true;
-        RUNTIMES.put(owner, runtime);
-        return runtime;
+        try {
+            JavetScriptSession session = new JavetScriptSession(owner, runtime);
+            RUNTIMES.put(session, owner);
+            return session;
+        } catch (JavetException | RuntimeException | Error failure) {
+            try { runtime.close(); } catch (Exception closeFailure) { failure.addSuppressed(closeFailure); }
+            throw failure;
+        }
     }
 
     private static boolean isJavetRuntimeAvailable() {
@@ -74,18 +74,14 @@ public final class JavetRuntimeBootstrap {
                 || (!AndroidRuntime.isAndroid() && DistributionCapabilities.isJavetAvailable());
     }
 
-    public static void closeRuntime(AutoCloseable owner, V8Runtime runtime) {
-        if (runtime == null) return;
+    static void closeSession(AutoCloseable owner, JavetScriptSession session, V8Runtime runtime) {
         synchronized (JavetRuntimeBootstrap.class) {
-            if (owner != null && RUNTIMES.get(owner) == runtime) {
-                RUNTIMES.remove(owner);
-            } else {
-                RUNTIMES.values().removeIf(candidate -> candidate == runtime);
-            }
+            if (RUNTIMES.get(session) == owner) RUNTIMES.remove(session);
         }
         try {
             runtime.close();
-        } catch (Throwable ignored) {
+        } catch (Throwable failure) {
+            DebugLog.errorOnce("javet-runtime-close", "[Javet] Failed to close isolate", failure);
         }
     }
 
@@ -109,7 +105,9 @@ public final class JavetRuntimeBootstrap {
     private static void closeRuntimeOwners() {
         List<AutoCloseable> owners;
         synchronized (JavetRuntimeBootstrap.class) {
-            owners = new ArrayList<>(RUNTIMES.keySet());
+            Set<AutoCloseable> uniqueOwners = Collections.newSetFromMap(new IdentityHashMap<>());
+            uniqueOwners.addAll(RUNTIMES.values());
+            owners = new ArrayList<>(uniqueOwners);
         }
 
         for (AutoCloseable owner : owners) {
@@ -122,12 +120,12 @@ public final class JavetRuntimeBootstrap {
         }
 
         // Safety net for a broken owner.close(): make sure no isolate remains registered.
-        List<V8Runtime> remaining;
+        List<JavetScriptSession> remaining;
         synchronized (JavetRuntimeBootstrap.class) {
-            remaining = new ArrayList<>(RUNTIMES.values());
+            remaining = new ArrayList<>(RUNTIMES.keySet());
             RUNTIMES.clear();
         }
-        for (V8Runtime runtime : remaining) {
+        for (JavetScriptSession runtime : remaining) {
             try {
                 runtime.close();
             } catch (Throwable ignored) {

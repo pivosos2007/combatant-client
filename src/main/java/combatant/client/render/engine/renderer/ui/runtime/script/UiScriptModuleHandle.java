@@ -117,9 +117,14 @@ public final class UiScriptModuleHandle {
             DebugLog.renderThread("[UI Scripts] load begin id=%s initial=%s", id, initial);
             UiScriptModule fresh = loader.load(manager, id);
             long freshChecksum = checksum(fresh);
-            if (!initial && module != null && freshChecksum == checksum) {
-                lastError = "";
-                lastErrorCause = null;
+            if (!initial && module != null && freshChecksum == checksum
+                    && module.getId().equals(fresh.getId())
+                    && module.sourceKind() == fresh.sourceKind()
+                    && module.source().equals(fresh.source())) {
+                if (!runtimeBlocked) {
+                    lastError = "";
+                    lastErrorCause = null;
+                }
                 DebugLog.renderThread("[UI Scripts] load unchanged id=%s checksum=%s resource=%s",
                         id, Long.toUnsignedString(checksum, 16), module.metadata().string("resource", ""));
                 return ReloadResult.UNCHANGED;

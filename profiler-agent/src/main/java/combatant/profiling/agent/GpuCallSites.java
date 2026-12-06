@@ -99,11 +99,7 @@ final class GpuCallSites {
                     weaveBinding(method, call, generation);
                     bindings++;
                 } else if (work(call) || cpuWait(call)) {
-                    boolean submitResult = owner.name.equals("com/mojang/renderpearl/backend/vulkan/VulkanQueue$Submission")
-                            && method.name.equals("close") && method.desc.equals("()V")
-                            && canonical(call.name).equals("vkQueueSubmit2KHR")
-                            && call.desc.equals("(Lorg/lwjgl/vulkan/VkQueue;Lorg/lwjgl/vulkan/VkSubmitInfo2$Buffer;J)I");
-                    weaveWork(method, call, generation, knownGraphicsOwner(owner.name), work(call), owner.name.replace('/', '.') + "#" + method.name + method.desc + ":" + line + "@" + callIndex, submitResult);
+                    weaveWork(method, call, generation, knownGraphicsOwner(owner.name), work(call), owner.name.replace('/', '.') + "#" + method.name + method.desc + ":" + line + "@" + callIndex);
                     sites++;
                 }
             }
@@ -157,7 +153,7 @@ final class GpuCallSites {
         method.instructions.insert(call, after);
     }
 
-    private static void weaveWork(MethodNode method, MethodInsnNode call, long generation, boolean graphicsQueue, boolean timestamp, String site, boolean submitResult) {
+    private static void weaveWork(MethodNode method, MethodInsnNode call, long generation, boolean graphicsQueue, boolean timestamp, String site) {
         Type[] args = Type.getArgumentTypes(call.desc);
         InsnList before = new InsnList();
         int[] slots = spill(method, args, before);
@@ -197,16 +193,6 @@ final class GpuCallSites {
         after.add(new VarInsnNode(ALOAD, token)); after.add(new InsnNode(ICONST_1));
         after.add(hook("gpuExit", "(Ljava/lang/Object;Z)V"));
         after.add(new VarInsnNode(ALOAD, error)); after.add(new InsnNode(ATHROW)); after.add(done);
-        if (submitResult) {
-            int result = method.maxLocals++;
-            after.add(new InsnNode(DUP)); after.add(new VarInsnNode(ISTORE, result));
-            after.add(new LdcInsnNode(generation)); after.add(new VarInsnNode(ALOAD, 0));
-            after.add(new VarInsnNode(ALOAD, 0));
-            after.add(new FieldInsnNode(GETFIELD, "com/mojang/renderpearl/backend/vulkan/VulkanQueue$Submission",
-                    "this$0", "Lcom/mojang/renderpearl/backend/vulkan/VulkanQueue;"));
-            after.add(new VarInsnNode(ILOAD, result));
-            after.add(hook("gpuSubmitResult", "(JLjava/lang/Object;Ljava/lang/Object;I)V"));
-        }
         method.instructions.insert(call, after);
         // Catch the native invocation before surrounding handlers; rethrow inside their original protected range.
         method.tryCatchBlocks.add(0, new TryCatchBlockNode(start, end, handler, null));

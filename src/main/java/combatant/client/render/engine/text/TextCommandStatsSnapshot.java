@@ -25,7 +25,7 @@ public record TextCommandStatsSnapshot(int recorded,
                                        long uploadedVertexBytes,
                                        long uploadedIndexBytes,
                                        ShapingMemory shapingMemory) {
-    public record ShapingMemory(long usedBytes, long reservedBytes, long previousReservedBytes,
+    public record ShapingMemory(long usedBytes, long reservedBytes, long previousRetainedBytes,
                                 long retiredPinnedBytes, long budgetBytes, long spillRequestedBytes,
                                 long hits, long misses, long promotions) { }
 }

@@ -31,6 +31,8 @@ public final class CaptureReports {
         }
         try { summary += DetailedCaptureReport.write(recording) + "; "; }
         catch (Exception failure) { summary += "detail export failed: " + failure + "; "; }
+        try { summary += GpuQueueReport.write(recording) + "; "; }
+        catch (Exception failure) { summary += "GPU queue export failed: " + failure + "; "; }
         try { summary += JsCaptureReport.write(recording) + "; "; }
         catch (Exception failure) { summary += "JS export failed: " + failure + "; "; }
         DependencyReport.Result dependencies = null;
@@ -38,7 +40,10 @@ public final class CaptureReports {
             dependencies = DependencyReport.write(recording);
             summary += dependencies.summary() + "; ";
         } catch (Exception failure) { summary += "dependency export failed: " + failure + "; "; }
-        try { return summary + CausalReport.write(recording, dependencies); }
+        VulkanSyncReport.Result sync = null;
+        try { sync = VulkanSyncReport.write(recording); summary += sync.summary() + "; "; }
+        catch (Exception failure) { summary += "Vulkan synchronization export failed: " + failure + "; "; }
+        try { return summary + CausalReport.write(recording, dependencies, sync); }
         catch (Exception failure) { return summary + "causal export failed: " + failure; }
     }
 }

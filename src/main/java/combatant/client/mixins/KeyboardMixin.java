@@ -76,7 +76,7 @@ public class KeyboardMixin {
                 && ClientScreen.current() instanceof ChatScreen
                 && BetterChat.isActive()
                 && BetterChatSearch.isActive()) {
-            BetterChatSearch.append((char) input.codepoint());
+            BetterChatSearch.append(input.codepoint());
             ci.cancel();
             return;
         }

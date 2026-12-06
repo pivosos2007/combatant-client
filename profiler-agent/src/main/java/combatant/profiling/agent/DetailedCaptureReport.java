@@ -28,7 +28,9 @@ final class DetailedCaptureReport {
     private record Interval(long elapsed, long startTicks, long endTicks, int bits, double period,
                             int family, long deviceGeneration, boolean estimated, long start, long end,
                             long uncertainty, long referenceTicks, long referenceNanos, String clockStatus, boolean tracySubmitted,
-                            int anchors, long secondTicks, long secondNanos, long secondUncertainty, Long anchorDelta) {
+                            int anchors, long secondTicks, long secondNanos, long secondUncertainty, Long anchorDelta,
+                            long nativeQueue, long nativeDevice, long nativeBatch, int nativeStage, long nativeBuffer,
+                            long recordingId, long nativeSubmitReturn) {
         static Interval read(RecordedEvent e) {
             return new Interval(e.getLong("elapsedNanos"), e.getLong("gpuStartTicks"), e.getLong("gpuEndTicks"),
                     e.getInt("timestampValidBits"), e.getDouble("timestampPeriodNanos"), e.getInt("queueFamily"),
@@ -40,9 +42,15 @@ final class DetailedCaptureReport {
                     e.hasField("clockSecondReferenceTicks") ? e.getLong("clockSecondReferenceTicks") : 0,
                     e.hasField("clockSecondReferenceNanos") ? e.getLong("clockSecondReferenceNanos") : 0,
                     e.hasField("clockSecondSampleUncertaintyNanos") ? e.getLong("clockSecondSampleUncertaintyNanos") : 0,
-                    e.hasField("clockAnchorDeltaKnown") && e.getBoolean("clockAnchorDeltaKnown") ? e.getLong("clockAnchorDeltaNanos") : null);
+                    e.hasField("clockAnchorDeltaKnown") && e.getBoolean("clockAnchorDeltaKnown") ? e.getLong("clockAnchorDeltaNanos") : null,
+                    optionalLong(e, "nativeQueue"), optionalLong(e, "nativeDeviceId"), optionalLong(e, "nativeBatchId"),
+                    e.hasField("nativeSubmitStage") ? e.getInt("nativeSubmitStage") : -1,
+                    optionalLong(e, "nativeCommandBuffer"), optionalLong(e, "commandRecordingId"), optionalLong(e, "nativeSubmitReturnNanos"));
         }
     }
+    private static String unsignedOrNull(long value) { return value == 0 ? null : Long.toUnsignedString(value); }
+    private static Long nonzeroOrNull(long value) { return value == 0 ? null : value; }
+    private static long optionalLong(RecordedEvent e, String field) { return e.hasField(field) ? e.getLong(field) : 0; }
     private record Enqueue(long submission, long nanos, long frame, int stage) {}
     private record Submit(long queue, int family, int result, long nanos, long frame) {}
     private record MethodKey(long capture, long thread, String method) {}
@@ -177,7 +185,7 @@ final class DetailedCaptureReport {
             line(out, preamble);
             line(out, "# Missing GPU or submission data is blank, not zero; submit return is not GPU execution start.");
             line(out, "# GPU alignment is estimated; Vulkan may interpolate between two checked anchors. Anchor disagreement and sample brackets are not bounds on nonlinear clock drift. GPU interval is not shader self time.");
-            line(out, "capture_id\tregion_id\tframe_id\tjava_thread_id\tparent_span_id\tparent_method\ttask_id\tbackend\tkind\tcaller\tnative_operation\tinteger_arguments\tlogical_draws\tpass_id\tpass_label\tpass_width\tpass_height\tcolor_attachments\tdepth_attachment\tpipeline_name\tcommand_label\tnative_pipeline\tprogram_pipeline\tcommand_buffer_id\tsubmission_id\tsubmit_stage\tenqueue_frame\tenqueue_ns\tqueue_id\tqueue_family\tsubmit_frame\tvk_result\tsubmit_return_ns\trecord_to_submit_return_ns\tcpu_begin_ns\tcpu_end_ns\tcpu_native_wall_ns\tobserver_setup_ns\texceptional\ttimestamp_issued\ttracy_gpu_zone_issued\ttracy_gpu_submitted\ttiming_status\tgpu_interval_ns\tgpu_start_ticks\tgpu_end_ticks\ttimestamp_valid_bits\ttimestamp_period_ns\tdevice_generation\tclock_status\tclock_reference_ticks\tclock_reference_ns\tclock_sample_uncertainty_ns\tclock_anchor_count\tclock_second_reference_ticks\tclock_second_reference_ns\tclock_second_sample_uncertainty_ns\tclock_anchor_delta_ns\tgpu_estimated_cpu_begin_ns\tgpu_estimated_cpu_end_ns\tstack");
+            line(out, "capture_id\tregion_id\tframe_id\tjava_thread_id\tparent_span_id\tparent_method\ttask_id\tbackend\tkind\tcaller\tnative_operation\tinteger_arguments\tlogical_draws\tpass_id\tpass_label\tpass_width\tpass_height\tcolor_attachments\tdepth_attachment\tpipeline_name\tcommand_label\tnative_pipeline\tprogram_pipeline\tcommand_buffer_id\tsubmission_id\tsubmit_stage\tenqueue_frame\tenqueue_ns\tqueue_id\tqueue_family\tsubmit_frame\tvk_result\tsubmit_return_ns\trecord_to_submit_return_ns\tcpu_begin_ns\tcpu_end_ns\tcpu_native_wall_ns\tobserver_setup_ns\texceptional\ttimestamp_issued\ttracy_gpu_zone_issued\ttracy_gpu_submitted\ttiming_status\tgpu_interval_ns\tgpu_start_ticks\tgpu_end_ticks\ttimestamp_valid_bits\ttimestamp_period_ns\tdevice_generation\tclock_status\tclock_reference_ticks\tclock_reference_ns\tclock_sample_uncertainty_ns\tclock_anchor_count\tclock_second_reference_ticks\tclock_second_reference_ns\tclock_second_sample_uncertainty_ns\tclock_anchor_delta_ns\tgpu_estimated_cpu_begin_ns\tgpu_estimated_cpu_end_ns\tnative_device_id\tnative_queue_handle\tnative_batch_id\tnative_submit_stage\tnative_command_buffer\tcommand_recording_id\tnative_submit_return_ns\tstack");
             while (input.hasMoreEvents()) {
                 RecordedEvent e = input.readEvent();
                 if (!"combatant.NativeGpuCall".equals(e.getEventType().getName())) continue;
@@ -189,7 +197,9 @@ final class DetailedCaptureReport {
                 if (enqueue != null && enqueue.nanos < cpuEnd) enqueue = null;
                 Submit submit = enqueue == null ? null : submits.get(new Key(capture, enqueue.submission));
                 if (submit != null && submit.nanos < enqueue.nanos) submit = null;
-                Integer queueFamily = submit != null ? Integer.valueOf(submit.family) : gpu != null ? Integer.valueOf(gpu.family) : null;
+                Integer queueFamily = gpu != null && gpu.family >= 0 ? Integer.valueOf(gpu.family)
+                        : submit != null ? Integer.valueOf(submit.family)
+                        : e.hasField("recordingQueueFamily") && e.getInt("recordingQueueFamily") >= 0 ? Integer.valueOf(e.getInt("recordingQueueFamily")) : null;
                 row(out, capture, region, e.getLong("frameId"), e.getLong("javaThreadId"), parentId,
                         parent == null ? null : parent.method, parent == null ? null : parent.task,
                         e.getString("backend"), e.getString("kind"), e.getString("method"), e.getString("operation"),
@@ -216,6 +226,13 @@ final class DetailedCaptureReport {
                         gpu == null || gpu.anchors < 2 ? null : gpu.secondUncertainty,
                         gpu == null ? null : gpu.anchorDelta,
                         gpu == null || !gpu.estimated ? null : gpu.start, gpu == null || !gpu.estimated ? null : gpu.end,
+                        gpu == null || gpu.nativeDevice == 0 ? null : gpu.nativeDevice,
+                        gpu == null || gpu.nativeQueue == 0 ? null : Long.toUnsignedString(gpu.nativeQueue),
+                        gpu == null || gpu.nativeBatch == 0 ? null : gpu.nativeBatch,
+                        gpu == null || gpu.nativeStage < 0 ? null : gpu.nativeStage,
+                        unsignedOrNull(gpu == null ? optionalLong(e, "nativeCommandBuffer") : gpu.nativeBuffer),
+                        nonzeroOrNull(gpu == null ? optionalLong(e, "commandRecordingId") : gpu.recordingId),
+                        gpu == null || gpu.nativeQueue == 0 ? null : gpu.nativeSubmitReturn,
                         stack(e));
             }
         }

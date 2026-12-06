@@ -26,19 +26,23 @@ final class UiV8StartupSnapshot {
     static synchronized PreparedRuntime createRuntime(AutoCloseable owner) throws JavetException {
         if (!disabled && snapshot == null) initialize();
         if (snapshot != null) {
+            JavetScriptSession session = null;
             try {
                 V8RuntimeOptions options = new V8RuntimeOptions();
                 options.setSnapshotBlob(snapshot);
-                V8Runtime runtime = JavetRuntimeBootstrap.createRuntime(owner, options);
+                session = JavetRuntimeBootstrap.createRuntime(owner, options);
+                V8Runtime runtime = session.runtime();
                 // A native version or snapshot incompatibility may return an empty context
                 // without throwing. Verify the actual API before skipping the normal bootstrap.
                 if (!runtime.getExecutor("typeof ui === 'object' && "
                         + "typeof ui.root === 'function' && "
-                        + "typeof __combatant_render_tracked === 'function'").executeBoolean()) {
+                        + "typeof __combatant_render_tracked === 'function' && "
+                        + "__combatant_render_tracked.length === 2").executeBoolean()) {
                     throw new IllegalStateException("Snapshot restored without the Combatant UI API");
                 }
-                return new PreparedRuntime(runtime, true);
-            } catch (JavetException | RuntimeException error) {
+                return new PreparedRuntime(session, true);
+            } catch (JavetException | RuntimeException | LinkageError error) {
+                if (session != null) session.close();
                 disable("V8 rejected the UI startup snapshot", error);
             }
         }
@@ -71,5 +75,5 @@ final class UiV8StartupSnapshot {
                 reason, error != null ? ": " + error : "");
     }
 
-    record PreparedRuntime(V8Runtime runtime, boolean hasUiCore) { }
+    record PreparedRuntime(JavetScriptSession session, boolean hasUiCore) { }
 }

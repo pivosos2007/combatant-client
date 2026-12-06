@@ -14,6 +14,7 @@
 package combatant.client.util.player.simulation;
 
 import net.minecraft.client.Minecraft;
+import combatant.client.util.entity.simulation.ActorPredictionSeries;
 import combatant.client.util.world.observation.ClientWorldView;
 import combatant.client.util.world.observation.WorldCollisionQueries.UnknownReason;
 import combatant.client.util.world.observation.WorldBlockQueries.RegionDependencies;
@@ -193,17 +194,14 @@ public final class PlayerSimulationCache {
     }
 
     public static final class SimulatedPlayerCache {
-        private PlayerMovementSimulation simulator;
+        private final ActorPredictionSeries<SimulatedPlayerSnapshot> series;
         private final PlayerActorState source;
         private final RemotePlayerObservation.MotionKind motionKind;
-        private final List<SimulatedPlayerSnapshot> snapshots = new ArrayList<>();
-        private UnknownReason terminalReason = UnknownReason.NONE;
 
         private SimulatedPlayerCache(PlayerMovementSimulation simulator) {
-            this.simulator = simulator;
             this.source = simulator.source();
             this.motionKind = simulator.motionKind();
-            this.snapshots.add(new SimulatedPlayerSnapshot(simulator.motion()));
+            this.series = new ActorPredictionSeries<>(simulator);
         }
 
         public PlayerActorState source() {
@@ -212,58 +210,30 @@ public final class PlayerSimulationCache {
 
         /** Owner-thread lookup. No sample is published for an unavailable or stale requested tick. */
         public PredictionResult predictionAt(int ticks) {
-            var status = ensurePrediction(ticks);
-            return new PredictionResult(status, ticks, snapshots.size() - 1,
-                    status == PredictionStatus.UNKNOWN_WORLD ? terminalReason : UnknownReason.NONE,
-                    status == PredictionStatus.COMPLETE ? snapshots.get(ticks) : null);
+            var result = series.predictionAt(ticks);
+            PredictionStatus status = switch (result.status()) {
+                case COMPLETE -> PredictionStatus.COMPLETE;
+                case UNKNOWN_WORLD -> PredictionStatus.UNKNOWN_WORLD;
+                case STALE -> PredictionStatus.STALE;
+            };
+            return new PredictionResult(status, ticks, result.availableTicks(), result.reason(), result.snapshot());
         }
 
         /** Nullable convenience lookup for current consumers. For termination details use predictionAt. */
         public SimulatedPlayerSnapshot getSnapshotAt(int ticks) {
-            return ensurePrediction(ticks) == PredictionStatus.COMPLETE ? snapshots.get(ticks) : null;
-        }
-
-        private PredictionStatus ensurePrediction(int ticks) {
-            if (ticks < 0) throw new IllegalArgumentException("Negative prediction horizon");
-            if (!current()) {
-                invalidate();
-                return PredictionStatus.STALE;
-            }
-            if (ticks < snapshots.size()) return PredictionStatus.COMPLETE;
-            if (terminalReason != UnknownReason.NONE) return PredictionStatus.UNKNOWN_WORLD;
-
-            int committed = snapshots.size();
-            var active = simulator;
-            while (snapshots.size() <= ticks && terminalReason == UnknownReason.NONE) {
-                try {
-                    active.tick();
-                } catch (PlayerSimulationWorld.Unavailable failure) {
-                    terminalReason = failure.reason();
-                    break;
-                }
-                if (simulator != active || !active.scopeCurrent()) return discardUncommitted(committed);
-                snapshots.add(new SimulatedPlayerSnapshot(active.motion()));
-            }
-            if (!current()) return discardUncommitted(committed);
-            return ticks < snapshots.size() ? PredictionStatus.COMPLETE : PredictionStatus.UNKNOWN_WORLD;
-        }
-
-        private PredictionStatus discardUncommitted(int committed) {
-            snapshots.subList(committed, snapshots.size()).clear();
-            invalidate();
-            return PredictionStatus.STALE;
+            return series.getSnapshotAt(ticks);
         }
 
         /** Read set of the current trajectory, including a failed terminal query. Null for stale predictions.
          * The token covers block contents only; it is not sufficient to validate actor/context state.
          */
         public RegionDependencies blockDependencies() {
-            return current() ? simulator.dependencies() : null;
+            return series.blockDependencies();
         }
 
         /** Previously captured samples, including those from an expired observation; owner-thread copy. */
         public List<SimulatedPlayerSnapshot> capturedSamples() {
-            return List.copyOf(snapshots);
+            return series.capturedSamples();
         }
 
         public boolean isRemoteFlightLike() {
@@ -278,11 +248,11 @@ public final class PlayerSimulationCache {
         }
 
         private boolean current() {
-            return simulator != null && simulator.current();
+            return series.current();
         }
 
         private void invalidate() {
-            simulator = null;
+            series.invalidate();
         }
     }
 
