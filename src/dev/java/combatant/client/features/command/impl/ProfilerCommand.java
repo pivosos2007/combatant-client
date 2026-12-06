@@ -36,11 +36,11 @@ public final class ProfilerCommand implements ClientCommand {
         try {
             TraceBridge.Controller controller = TraceBridge.controller();
             String action = ctx.arg(0);
-            if (action == null) { usage(); return true; }
+            if (action == null) { sendUsage(); return true; }
             switch (action) {
                 case "trace" -> {
                     String prefix = ctx.arg(1);
-                    if (prefix == null) { usage(); return true; }
+                    if (prefix == null) { sendUsage(); return true; }
                     String root = ctx.arg(2);
                     String rootClass = null, rootMethod = null, descriptor = null;
                     if (root != null && !root.equals("-")) {
@@ -73,7 +73,7 @@ public final class ProfilerCommand implements ClientCommand {
                 }
                 case "region" -> {
                     String root = ctx.arg(1), mode = ctx.arg(2);
-                    if (root == null || mode == null) { usage(); return true; }
+                    if (root == null || mode == null) { sendUsage(); return true; }
                     int hash = root.indexOf('#'), paren = root.indexOf('(', hash + 1);
                     if (hash < 1 || paren <= hash + 1) throw new IllegalArgumentException("Region root: class#method(JVM descriptor)");
                     String rootClass = root.substring(0, hash), rootMethod = root.substring(hash + 1, paren), descriptor = root.substring(paren);
@@ -172,7 +172,7 @@ public final class ProfilerCommand implements ClientCommand {
                 }
                 case "status" -> CommandOutput.send(controller.status());
                 case "stop" -> CommandOutput.send(controller.requestStop());
-                default -> usage();
+                default -> sendUsage();
             }
         } catch (LinkageError failure) {
             CommandOutput.send(Component.translatable("command.profiler.agent_missing"));
@@ -208,7 +208,7 @@ public final class ProfilerCommand implements ClientCommand {
                 + "-" + java.util.UUID.randomUUID() + ".jfr");
     }
 
-    private static void usage() { CommandOutput.send(Component.translatable("command.profiler.usage")); }
+    private static void sendUsage() { CommandOutput.send(Component.translatable("command.profiler.usage")); }
 
     @Override public List<String> suggest(CommandContext ctx, int argIndex, String token) {
         if (argIndex != 0) return List.of();

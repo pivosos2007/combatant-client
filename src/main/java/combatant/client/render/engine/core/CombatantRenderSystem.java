@@ -401,6 +401,7 @@ public enum CombatantRenderSystem {
             UNIFORMS.onFramePresented();
             lifecycle = FrameLifecycle.PRESENTED;
         } finally {
+            TextRenderSystem.endFrame();
             SCENE_INSTANCES.endFrame(frameId);
             currentContext = null;
             currentSceneView = null;
@@ -502,6 +503,7 @@ public enum CombatantRenderSystem {
     public static void shutdown() {
         if (!initialized) return;
         try {
+            TextRenderSystem.releaseShapingStorage();
             UiMsaaClipLayer.shutdown();
             combatant.client.render.engine.renderer.ui.impl.UiClimateField.release();
             UiBlurResources.onBackendChanged();

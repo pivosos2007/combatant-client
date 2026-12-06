@@ -33,24 +33,6 @@ public final class UiTextRenderer {
         }
     };
 
-    private static String ellipsize(TextRenderer renderer, String text, float maxWidth, boolean shadow) {
-        if (renderer.getWidth(text, shadow) <= maxWidth) return text;
-        String suffix = "...";
-        float suffixWidth = (float) renderer.getWidth(suffix, shadow);
-        int low = 0;
-        int high = text.codePointCount(0, text.length());
-        while (low < high) {
-            int mid = (low + high + 1) >>> 1;
-            int end = text.offsetByCodePoints(0, mid);
-            if (renderer.getWidth(text, end, shadow) + suffixWidth <= maxWidth) {
-                low = mid;
-            } else {
-                high = mid - 1;
-            }
-        }
-        return low <= 0 ? suffix : text.substring(0, text.offsetByCodePoints(0, low)) + suffix;
-    }
-
     public float measureWidth(TextRenderer fallback, String text, UiStyle style) {
         return layout(fallback, text, style).width();
     }
@@ -99,7 +81,7 @@ public final class UiTextRenderer {
             if (!style.wrapsText()) {
                 String line = RuntimeTextLayout.singleLine(safe);
                 if (style.ellipsizesText() && constraint > 0.0f) {
-                    line = ellipsize(renderer, line, constraint, shadow);
+                    line = RuntimeTextLayout.ellipsize(renderer, line, constraint, shadow, "...", false);
                 }
                 lines.add(line);
             } else {
@@ -125,18 +107,23 @@ public final class UiTextRenderer {
                 int last = lines.size() - 1;
                 String value = lines.get(last);
                 lines.set(last, constraint > 0.0f
-                        ? ellipsizeWithSuffix(renderer, value, constraint, shadow)
+                        ? RuntimeTextLayout.ellipsize(renderer, value, constraint, shadow, "...", true)
                         : value + "...");
             }
 
+            List<TextLine> measuredLines = new ArrayList<>(lines.size());
             float width = 0.0f;
-            for (String line : lines) width = Math.max(width, (float) renderer.getWidth(line, shadow));
+            for (String line : lines) {
+                float measuredWidth = (float) renderer.getWidth(line, shadow);
+                measuredLines.add(new TextLine(line, measuredWidth));
+                width = Math.max(width, measuredWidth);
+            }
             if (constraint > 0.0f && (!style.wrapsText()
                     || "break-word".equals(style.overflowWrap())
                     || "anywhere".equals(style.overflowWrap()))) {
                 width = Math.min(width, constraint);
             }
-            return new TextLayout(List.copyOf(lines), width, lineHeight * lines.size(), lineHeight);
+            return new TextLayout(measuredLines, width, lineHeight * lines.size(), lineHeight);
         } finally {
             renderer.end();
         }
@@ -194,10 +181,11 @@ public final class UiTextRenderer {
 
         StringBuilder line = new StringBuilder();
         int lastBreak = -1;
-        for (int offset = 0; offset < paragraph.length(); ) {
+        int offset = 0;
+        for (int end : RuntimeTextLayout.clusterEnds(paragraph)) {
             int cp = paragraph.codePointAt(offset);
-            int count = Character.charCount(cp);
-            line.appendCodePoint(cp);
+            int count = end - offset;
+            line.append(paragraph, offset, end);
             if (Character.isWhitespace(cp)) lastBreak = line.length();
 
             if (renderer.getWidth(line.toString(), shadow) > maxWidth) {
@@ -211,8 +199,8 @@ public final class UiTextRenderer {
                     out.add(line.toString());
                     line.setLength(0);
                     lastBreak = -1;
-                } else if (!"normal".equals(style.overflowWrap()) && line.codePointCount(0, line.length()) > 1) {
-                    int cpStart = line.offsetByCodePoints(line.length(), -1);
+                } else if (!"normal".equals(style.overflowWrap()) && line.length() > count) {
+                    int cpStart = line.length() - count;
                     String tail = line.substring(cpStart);
                     line.delete(cpStart, line.length());
                     out.add(line.toString());
@@ -228,11 +216,11 @@ public final class UiTextRenderer {
 
     private static int lastWhitespaceBreak(CharSequence value) {
         int last = -1;
-        for (int offset = 0; offset < value.length(); ) {
-            int cp = Character.codePointAt(value, offset);
-            int count = Character.charCount(cp);
-            if (Character.isWhitespace(cp)) last = offset + count;
-            offset += count;
+        String text = value.toString();
+        int offset = 0;
+        for (int end : RuntimeTextLayout.clusterEnds(text)) {
+            if (Character.isWhitespace(text.codePointAt(offset))) last = end;
+            offset = end;
         }
         return last;
     }
@@ -244,32 +232,17 @@ public final class UiTextRenderer {
                                          List<String> out,
                                          StringBuilder remainder) {
         StringBuilder part = new StringBuilder();
-        for (int offset = 0; offset < word.length(); ) {
-            int cp = word.codePointAt(offset);
-            String next = part.toString() + new String(Character.toChars(cp));
+        int offset = 0;
+        for (int end : RuntimeTextLayout.clusterEnds(word)) {
+            String next = part.toString() + word.substring(offset, end);
             if (!part.isEmpty() && renderer.getWidth(next, shadow) > maxWidth) {
                 out.add(part.toString());
                 part.setLength(0);
             }
-            part.appendCodePoint(cp);
-            offset += Character.charCount(cp);
+            part.append(word, offset, end);
+            offset = end;
         }
         remainder.append(part);
-    }
-
-    private static String ellipsizeWithSuffix(TextRenderer renderer, String text, float maxWidth, boolean shadow) {
-        String suffix = "...";
-        float suffixWidth = (float) renderer.getWidth(suffix, shadow);
-        if (suffixWidth >= maxWidth) return suffix;
-        int low = 0;
-        int high = text.codePointCount(0, text.length());
-        while (low < high) {
-            int mid = (low + high + 1) >>> 1;
-            int end = text.offsetByCodePoints(0, mid);
-            if (renderer.getWidth(text, end, shadow) + suffixWidth <= maxWidth) low = mid;
-            else high = mid - 1;
-        }
-        return text.substring(0, text.offsetByCodePoints(0, low)) + suffix;
     }
 
     private static float textConstraint(UiStyle style) {
@@ -296,7 +269,7 @@ public final class UiTextRenderer {
         TextRenderer renderer = resolve(fallback, style);
         float fontSize = style.fontSize();
         boolean shadow = style.textShadow();
-        HeightKey key = new HeightKey(System.identityHashCode(renderer), fontSize, shadow);
+        HeightKey key = new HeightKey(renderer, Fonts.generation(), fontSize, shadow);
         Float cached = heightCache.get(key);
         if (cached != null) return cached;
 
@@ -342,7 +315,7 @@ public final class UiTextRenderer {
         renderer.beginSize(fontSize, false, false);
         try {
             String renderText = style.ellipsizesText() && style.maxTextWidth() > 0.0f
-                    ? ellipsize(renderer, text, style.maxTextWidth() * scale, style.textShadow())
+                    ? RuntimeTextLayout.ellipsize(renderer, text, style.maxTextWidth() * scale, style.textShadow(), "...", false)
                     : text;
             float timeSec = (System.currentTimeMillis() % 3_600_000L) / 1000.0f;
             if (!UiTextEffectRenderer.render(
@@ -397,7 +370,7 @@ public final class UiTextRenderer {
         renderer.beginSize(fontSize, false, false);
         try {
             String renderText = style.ellipsizesText() && style.maxTextWidth() > 0.0f
-                    ? ellipsize(renderer, text, style.maxTextWidth() * scale, style.textShadow())
+                    ? RuntimeTextLayout.ellipsize(renderer, text, style.maxTextWidth() * scale, style.textShadow(), "...", false)
                     : text;
             renderer.renderGlow(renderText, x, y, new RenderColor(color), spread, power);
         } finally {
@@ -436,7 +409,7 @@ public final class UiTextRenderer {
         renderer.beginSize(fontSize, false, false);
         try {
             String renderText = style.ellipsizesText() && style.maxTextWidth() > 0.0f
-                    ? ellipsize(renderer, text, style.maxTextWidth() * scale, style.textShadow())
+                    ? RuntimeTextLayout.ellipsize(renderer, text, style.maxTextWidth() * scale, style.textShadow(), "...", false)
                     : text;
             renderer.renderQuadGradient(renderText, x, y, (idx, cp, x0, y0, x1, y1, out) ->
                     linearGradientColors(x0, y0, x1, y1, startColor, endColor, angleDeg, out),
@@ -544,7 +517,7 @@ public final class UiTextRenderer {
     }
 
     private TextRenderer resolve(TextRenderer fallback, UiStyle style) {
-        return resolve(fallback, style, "auto");
+        return resolve(fallback, style, style.textBackend());
     }
 
     private TextRenderer resolve(TextRenderer fallback, UiStyle style, String backend) {
@@ -566,12 +539,18 @@ public final class UiTextRenderer {
         return Fonts.renderer(role, request, base);
     }
 
-    public record TextLayout(List<String> lines, float width, float height, float lineHeight) {
+    public record TextLine(String text, float width) { }
+
+    public record TextLayout(List<TextLine> lines, float width, float height, float lineHeight) {
+        public TextLayout {
+            lines = List.copyOf(lines);
+        }
+
         public boolean multiline() {
             return lines.size() > 1;
         }
     }
 
-    private record HeightKey(int rendererId, float fontSize, boolean shadow) {
+    private record HeightKey(TextRenderer renderer, long generation, float fontSize, boolean shadow) {
     }
 }

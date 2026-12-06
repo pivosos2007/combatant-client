@@ -11,10 +11,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 
+import java.util.Arrays;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * Safe metrics for single-line text supplied by servers or other runtime data.
+ * Runtime text normalization, grapheme boundaries and renderer-based layout metrics.
  *
  * <p>The important invariant is that screen layout is measured through the same
  * {@link TextRenderer} (including its language fallback) and at the same scale
@@ -23,6 +28,136 @@ import java.util.Optional;
  */
 public enum RuntimeTextLayout {
     ;
+
+    private static final Pattern GRAPHEME_CLUSTER = Pattern.compile("\\X");
+
+    private static boolean simpleGrapheme(char c) {
+        return c >= 0x20 && c <= 0x7E || c >= 0x0400 && c <= 0x0481
+                || c >= 0x048A && c <= 0x052F;
+    }
+
+    private static boolean simpleGraphemeText(String text, int end) {
+        for (int i = 0; i < end; i++) if (!simpleGrapheme(text.charAt(i))) return false;
+        return true;
+    }
+
+    public static int safeUtf16End(String text, int requestedLength) {
+        int end = Math.max(0, Math.min(requestedLength, text.length()));
+        if (end == 0 || end == text.length()) return end;
+        if (simpleGraphemeText(text, text.length())) return end;
+        Matcher matcher = GRAPHEME_CLUSTER.matcher(text);
+        int boundary = 0;
+        while (matcher.find() && matcher.end() <= end) boundary = matcher.end();
+        return boundary;
+    }
+
+    public static int previousClusterStart(String text, int offset) {
+        int end = Math.max(0, Math.min(offset, text.length()));
+        return end == 0 ? 0 : safeUtf16End(text, end - 1);
+    }
+
+    public static int ceilClusterEnd(String text, int offset) {
+        int end = Math.max(0, Math.min(offset, text.length()));
+        int floor = safeUtf16End(text, end);
+        return floor == end ? end : nextClusterEnd(text, floor);
+    }
+
+    /** The supplied start must be a grapheme boundary in text. */
+    public static int nextClusterEnd(String text, int start) {
+        if (start < 0 || start >= text.length()) return text.length();
+        int next = start + 1;
+        if (simpleGrapheme(text.charAt(start)) && (next == text.length() || simpleGrapheme(text.charAt(next)))) {
+            return next;
+        }
+        Matcher matcher = GRAPHEME_CLUSTER.matcher(text).region(start, text.length());
+        return matcher.lookingAt() ? matcher.end() : start + Character.charCount(text.codePointAt(start));
+    }
+
+    public static int[] clusterEnds(String text) {
+        int[] ends = new int[text.length()];
+        if (simpleGraphemeText(text, text.length())) {
+            for (int i = 0; i < ends.length; i++) ends[i] = i + 1;
+            return ends;
+        }
+        Matcher matcher = GRAPHEME_CLUSTER.matcher(text);
+        int count = 0;
+        while (matcher.find()) ends[count++] = matcher.end();
+        return Arrays.copyOf(ends, count);
+    }
+
+    public static String ellipsize(TextRenderer renderer, String text, double maxWidth,
+                                   boolean shadow, String suffix, boolean forceSuffix) {
+        if (!forceSuffix && renderer.getWidth(text, shadow) <= maxWidth) return text;
+        int[] ends = clusterEnds(text);
+        int low = 0, high = ends.length;
+        while (low < high) {
+            int mid = (low + high + 1) >>> 1;
+            String candidate = text.substring(0, ends[mid - 1]) + suffix;
+            if (renderer.getWidth(candidate, shadow) <= maxWidth) low = mid;
+            else high = mid - 1;
+        }
+        return low == 0 ? suffix : text.substring(0, ends[low - 1]) + suffix;
+    }
+
+    static <T> double visitClusterRuns(String text, int end, Function<String, T> selector, RunVisitor<T> visitor) {
+        if (end <= 0) return 0.0;
+        double result = 0.0;
+        int runStart = 0;
+        T runRenderer = null;
+        if (simpleGraphemeText(text, end)) {
+            for (int offset = 0; offset < end; ) {
+                int next = offset + Character.charCount(text.codePointAt(offset));
+                T renderer = selector.apply(text.substring(offset, next));
+                if (offset > runStart && !Objects.equals(runRenderer, renderer)) {
+                    result += visitor.visit(runRenderer, runStart, offset);
+                    runStart = offset;
+                }
+                runRenderer = renderer;
+                offset = next;
+            }
+        } else {
+            Matcher matcher = GRAPHEME_CLUSTER.matcher(text);
+            matcher.region(0, end);
+            while (matcher.find()) {
+                int clusterStart = matcher.start();
+                T renderer = selector.apply(text.substring(clusterStart, matcher.end()));
+                if (clusterStart > runStart && !Objects.equals(runRenderer, renderer)) {
+                    result += visitor.visit(runRenderer, runStart, clusterStart);
+                    runStart = clusterStart;
+                }
+                runRenderer = renderer;
+            }
+        }
+        return runStart < end ? result + visitor.visit(runRenderer, runStart, end) : result;
+    }
+
+    static boolean mayContainMultiCodepointGraphemes(String text, int end) {
+        for (int i = 0; i < end; ) {
+            int cp = text.codePointAt(i);
+            int type = Character.getType(cp);
+            if (type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+                    || type == Character.ENCLOSING_MARK || cp == 0x200C || cp == 0x200D
+                    || (cp >= 0x1F1E6 && cp <= 0x1F1FF)
+                    || (cp >= 0x1F3FB && cp <= 0x1F3FF)
+                    || (cp >= 0x1100 && cp <= 0x11FF)
+                    || (cp >= 0xFE00 && cp <= 0xFE0F)
+                    || (cp >= 0xE0020 && cp <= 0xE007F)
+                    || (cp >= 0xE0100 && cp <= 0xE01EF)) return true;
+            i += Character.charCount(cp);
+        }
+        if (!simpleGraphemeText(text, end)) {
+            Matcher matcher = GRAPHEME_CLUSTER.matcher(text).region(0, end);
+            while (matcher.find()) {
+                if (matcher.end() - matcher.start() > Character.charCount(text.codePointAt(matcher.start()))) return true;
+            }
+        }
+        return false;
+    }
+
+    @FunctionalInterface
+    interface RunVisitor<T> {
+        double visit(T renderer, int start, int end);
+    }
 
     public static String singleLine(String value) {
         if (value == null || value.isEmpty()) return "";

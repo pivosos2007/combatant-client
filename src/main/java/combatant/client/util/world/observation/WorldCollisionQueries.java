@@ -11,14 +11,18 @@ import combatant.client.events.Events;
 import combatant.client.events.impl.BlockCollisionShapeEvent;
 import combatant.client.events.impl.EventCollision;
 import combatant.client.mixins.accessors.EntityInvoker;
+import combatant.client.runtime.time.MonotonicClock;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Cursor3D;
 import net.minecraft.core.SectionPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.BlockCollisions;
 import combatant.client.util.world.observation.WorldBlockQueries.DependencyTracker;
 import net.minecraft.world.level.ClipContext;
@@ -28,9 +32,13 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.List;
+
+import combatant.client.util.world.observation.WorldCollisionSnapshot.GeometryMode;
 
 /** Live owner-thread collision and environment queries. Returned values are detached. */
 public final class WorldCollisionQueries {
@@ -48,7 +56,7 @@ public final class WorldCollisionQueries {
     }
 
     public enum Status { CLEAR, HIT, UNKNOWN }
-    public enum UnknownReason { NONE, INVALID_GEOMETRY, UNLOADED_CHUNK, SHAPE_DEPENDENCY, VANILLA_CURSOR_OVERFLOW, OUTSIDE_CAPTURE }
+    public enum UnknownReason { NONE, INVALID_GEOMETRY, UNLOADED_CHUNK, SHAPE_DEPENDENCY, VANILLA_CURSOR_OVERFLOW, OUTSIDE_CAPTURE, UNSUPPORTED_GEOMETRY }
     public enum OverlapMode { BLOCKS, EFFECTIVE }
     public enum MovementMode { BLOCKS_AND_BORDER, EFFECTIVE }
     public enum FluidKind { EMPTY, WATER, LAVA, OTHER, UNKNOWN }
@@ -253,61 +261,408 @@ public final class WorldCollisionQueries {
         return new SupportResult(stamp, best == null ? Status.CLEAR : Status.HIT, best, UnknownReason.NONE);
     }
 
-    /** Captures block collision geometry for the context at capture time. No entity or border
-     * geometry is included. The caller budgets cursor cells and retained boxes independently.
-     * A failed capture publishes no partial geometry. Capture and validation are client-thread only.
-     */
+    /** Captures block geometry in one owner-thread operation. The cell budget includes empty cursor cells. */
     public WorldCollisionSnapshot.Capture captureBlockGeometry(Entity actor, AABB volume,
                                                                long cellBudget, int boxBudget) {
         view.requireActive();
         if (cellBudget < 0 || boxBudget < 0) throw new IllegalArgumentException("Negative capture budget");
-        var stamp = view.stamp();
-        if (!validMovement(volume, Vec3.ZERO)) {
-            return WorldCollisionSnapshot.Capture.unavailable(UnknownReason.INVALID_GEOMETRY);
+        try (GeometryCapture capture = new GeometryCapture(view, level, actor, volume, cellBudget, boxBudget, GeometryMode.OBSERVED_CONTEXT)) {
+            return capture.advance(cellBudget);
         }
-        if (level.isDebug() || Events.BUS.hasListeners(EventCollision.class)
-                || Events.BUS.hasListeners(BlockCollisionShapeEvent.class)) {
-            return WorldCollisionSnapshot.Capture.failed(WorldCollisionSnapshot.CaptureStatus.UNSUPPORTED_CONTEXT, 0);
+    }
+
+    /** Resumable capture with an empty collision context, confined to a single world observation.
+     * A changed tick, world or collision override invalidates unfinished work. Close abandoned captures.
+     */
+    public GeometryCapture beginBlockGeometryCapture(AABB volume, long totalCellBudget, int boxBudget) {
+        view.requireActive();
+        if (totalCellBudget < 0 || boxBudget < 0) throw new IllegalArgumentException("Negative capture budget");
+        return new GeometryCapture(view, level, null, volume, totalCellBudget, boxBudget, GeometryMode.OBSERVED_CONTEXT);
+    }
+
+    /** Captures only vanilla cached block-state shapes, rejecting dynamic shapes. May span game ticks;
+     * section dependencies and the shape-cache epoch must remain unchanged. No actor context is retained.
+     * The result is not a substitute for effective movement resolution.
+     */
+    public GeometryCapture beginStaticBlockGeometryCapture(AABB volume, long totalCellBudget, int boxBudget) {
+        view.requireActive();
+        if (totalCellBudget < 0 || boxBudget < 0) throw new IllegalArgumentException("Negative capture budget");
+        return new GeometryCapture(view, level, null, volume, totalCellBudget, boxBudget, GeometryMode.BLOCK_STATE_CACHE);
+    }
+
+    private static boolean captureContextSupported(ClientLevel level) {
+        return !level.isDebug() && !Events.BUS.hasListeners(EventCollision.class)
+                && !Events.BUS.hasListeners(BlockCollisionShapeEvent.class);
+    }
+
+    /** Client-thread cursor and retained box budget. Only a COMPLETE result exposes a detached snapshot. */
+    public static final class GeometryCapture implements AutoCloseable {
+        private ClientWorldView view;
+        private ClientLevel level;
+        private final Thread owner = Thread.currentThread();
+        private final WorldObservationStamp stamp;
+        private final GeometryMode mode;
+        private final long shapeCacheRevision;
+        private ChunkRegion requiredChunks;
+        private final AABB coverage;
+        private AABB captureArea;
+        private CollisionContext context;
+        private VoxelShape captureShape;
+        private Cursor3D cursor;
+        private int brickX, brickY, brickZ, brickCells, brickRemaining;
+        private long brickSectionKey;
+        private int brickIndex;
+        private WorldSectionFacts brickFacts;
+        private WorldBlockQueries.SectionRevision brickRevision;
+        private WorldCollisionSnapshot.Builder brickBuilder;
+        private long reusedBricks;
+        private DependencyTracker tracker;
+        private WorldCollisionSnapshot.Builder builder;
+        private LongOpenHashSet checkedColumns;
+        private LongOpenHashSet checkedSections;
+        private LongOpenHashSet airSections;
+        private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        private int minX, minY, minZ, maxX, maxY, maxZ;
+        private long totalCells, processedCells, visitedCells;
+        private WorldCollisionSnapshot.Capture result;
+        private BlockGetter cachedChunk;
+        private long cachedColumn;
+
+        private GeometryCapture(ClientWorldView view, ClientLevel level, Entity actor, AABB volume,
+                                long totalCellBudget, int boxBudget, GeometryMode mode) {
+            this.view = view;
+            this.level = level;
+            stamp = view.stamp();
+            this.mode = mode;
+            shapeCacheRevision = BlockShapeCacheEpoch.stableRevision();
+            coverage = volume;
+            if (!validMovement(volume, Vec3.ZERO) || (actor != null && actor.level() != level)) {
+                terminate(WorldCollisionSnapshot.Capture.unavailable(UnknownReason.INVALID_GEOMETRY));
+                return;
+            }
+            if (!captureContextSupported(level)) {
+                fail(WorldCollisionSnapshot.CaptureStatus.UNSUPPORTED_CONTEXT);
+                return;
+            }
+            if (shapeCacheRevision < 0) {
+                fail(WorldCollisionSnapshot.CaptureStatus.STALE);
+                return;
+            }
+            captureArea = volume.inflate(BLOCK_CURSOR_EPSILON * 2.0);
+            if (!ClientWorldView.validRegion(captureArea)) {
+                terminate(WorldCollisionSnapshot.Capture.unavailable(UnknownReason.INVALID_GEOMETRY));
+                return;
+            }
+            if (!cursorRepresentable(captureArea)) {
+                terminate(WorldCollisionSnapshot.Capture.unavailable(UnknownReason.VANILLA_CURSOR_OVERFLOW));
+                return;
+            }
+            minX = Mth.floor(captureArea.minX - BLOCK_CURSOR_EPSILON) - BLOCK_CURSOR_HALO;
+            minY = Mth.floor(captureArea.minY - BLOCK_CURSOR_EPSILON) - BLOCK_CURSOR_HALO;
+            minZ = Mth.floor(captureArea.minZ - BLOCK_CURSOR_EPSILON) - BLOCK_CURSOR_HALO;
+            maxX = Mth.floor(captureArea.maxX + BLOCK_CURSOR_EPSILON) + BLOCK_CURSOR_HALO;
+            maxY = Mth.floor(captureArea.maxY + BLOCK_CURSOR_EPSILON) + BLOCK_CURSOR_HALO;
+            maxZ = Mth.floor(captureArea.maxZ + BLOCK_CURSOR_EPSILON) + BLOCK_CURSOR_HALO;
+            totalCells = ((long) maxX - minX + 1) * ((long) maxY - minY + 1) * ((long) maxZ - minZ + 1);
+            if (totalCells > totalCellBudget) {
+                fail(WorldCollisionSnapshot.CaptureStatus.BUDGET_EXHAUSTED);
+                return;
+            }
+            requiredChunks = new ChunkRegion((minX - LOCAL_SHAPE_HALO) >> 4, (minZ - LOCAL_SHAPE_HALO) >> 4,
+                    (maxX + LOCAL_SHAPE_HALO) >> 4, (maxZ + LOCAL_SHAPE_HALO) >> 4);
+            if (!view.chunkWindow().contains(requiredChunks) || requiredChunks.count() > level.getChunkSource().getLoadedChunksCount()) {
+                unavailable(UnknownReason.UNLOADED_CHUNK);
+                return;
+            }
+            if (mode == GeometryMode.BLOCK_STATE_CACHE) {
+                brickX = minX & ~3;
+                brickY = minY & ~3;
+                brickZ = minZ & ~3;
+            } else {
+                cursor = new Cursor3D(minX, minY, minZ, maxX, maxY, maxZ);
+            }
+            context = mode == GeometryMode.BLOCK_STATE_CACHE ? null
+                    : actor == null ? CollisionContext.empty() : CollisionContext.of(actor);
+            captureShape = Shapes.create(captureArea);
+            tracker = view.blocks().trackDependencies();
+            builder = new WorldCollisionSnapshot.Builder(boxBudget);
+            checkedColumns = new LongOpenHashSet();
+            checkedSections = new LongOpenHashSet();
+            airSections = new LongOpenHashSet();
+            result = WorldCollisionSnapshot.Capture.failed(WorldCollisionSnapshot.CaptureStatus.IN_PROGRESS, totalCells);
         }
-        AABB captureArea = volume.inflate(BLOCK_CURSOR_EPSILON * 2.0);
-        if (!ClientWorldView.validRegion(captureArea)) {
-            return WorldCollisionSnapshot.Capture.unavailable(UnknownReason.INVALID_GEOMETRY);
+
+        public long totalCells() { requireOwner(); return totalCells; }
+        /** Logical cursor coverage; a reused brick advances all its cells without visiting them. */
+        public long processedCells() { requireOwner(); return processedCells; }
+        public long visitedCells() { requireOwner(); return visitedCells; }
+        public long reusedBricks() { requireOwner(); return reusedBricks; }
+        public WorldCollisionSnapshot.Capture result() { requireOwner(); return result; }
+
+        /** At most cellBudget work units: a cursor cell or a cached/empty brick lookup. */
+        public WorldCollisionSnapshot.Capture advance(long cellBudget) {
+            return advance(cellBudget, false, 0);
         }
-        if (!cursorRepresentable(captureArea)) {
-            return WorldCollisionSnapshot.Capture.unavailable(UnknownReason.VANILLA_CURSOR_OVERFLOW);
+
+        /** Monotonic deadline is checked between work units, not during shape decomposition or publication. */
+        public WorldCollisionSnapshot.Capture advanceUntil(long cellBudget, long deadlineNanos) {
+            return advance(cellBudget, true, deadlineNanos);
         }
-        long cells = cursorSpan(captureArea.minX, captureArea.maxX)
-                * cursorSpan(captureArea.minY, captureArea.maxY) * cursorSpan(captureArea.minZ, captureArea.maxZ);
-        if (cells > cellBudget) {
-            return WorldCollisionSnapshot.Capture.failed(WorldCollisionSnapshot.CaptureStatus.BUDGET_EXHAUSTED, cells);
+
+        private WorldCollisionSnapshot.Capture advance(long cellBudget, boolean timed, long deadline) {
+            requireOwner();
+            if (cellBudget < 0) throw new IllegalArgumentException("Negative capture budget");
+            if (result.status() != WorldCollisionSnapshot.CaptureStatus.IN_PROGRESS) return result;
+            if (!captureEpochCurrent()) return fail(WorldCollisionSnapshot.CaptureStatus.STALE);
+            if (!captureContextSupported(level)) return fail(WorldCollisionSnapshot.CaptureStatus.UNSUPPORTED_CONTEXT);
+            // A cached chunk must not be borrowed across separate client operations.
+            cachedChunk = null;
+            long count = Math.min(cellBudget, totalCells - processedCells);
+            try {
+                if (brickFacts != null && view.blocks().compareRevision(brickSectionKey, brickRevision)
+                        != WorldBlockQueries.SectionStatus.CURRENT) return fail(WorldCollisionSnapshot.CaptureStatus.STALE);
+                for (long i = 0; i < count && processedCells < totalCells; i++) {
+                    if (timed && MonotonicClock.reached(MonotonicClock.nowNanos(), deadline)) return result;
+                    if (mode == GeometryMode.BLOCK_STATE_CACHE) {
+                        if (!advanceStaticCell()) return result;
+                    } else {
+                        if (!cursor.advance()) throw new IllegalStateException("Collision cursor ended early");
+                        processedCells++;
+                        visitedCells++;
+                        if (!captureCell(cursor.nextX(), cursor.nextY(), cursor.nextZ(), cursor.getNextType())) return result;
+                    }
+                }
+                if (processedCells != totalCells) return result;
+                if (!captureEpochCurrent() || !tracker.current()) {
+                    return fail(WorldCollisionSnapshot.CaptureStatus.STALE);
+                }
+                if (!view.regionLoaded(requiredChunks)) return unavailable(UnknownReason.UNLOADED_CHUNK);
+                if (!captureContextSupported(level)) return fail(WorldCollisionSnapshot.CaptureStatus.UNSUPPORTED_CONTEXT);
+                var published = builder.finish(mode == GeometryMode.BLOCK_STATE_CACHE ? view.stamp() : stamp,
+                        coverage, mode, shapeCacheRevision, requiredChunks, tracker.snapshot());
+                if (!captureEpochCurrent()) return fail(WorldCollisionSnapshot.CaptureStatus.STALE);
+                return terminate(new WorldCollisionSnapshot.Capture(WorldCollisionSnapshot.CaptureStatus.COMPLETE,
+                        UnknownReason.NONE, published, totalCells));
+            } catch (RuntimeException | Error failure) {
+                fail(WorldCollisionSnapshot.CaptureStatus.CANCELLED);
+                throw failure;
+            } finally {
+                cachedChunk = null;
+            }
         }
-        var tracker = view.blocks().trackDependencies();
-        UnknownReason reason = volumeCoverage(actor, captureArea, tracker);
-        if (reason != UnknownReason.NONE) return WorldCollisionSnapshot.Capture.unavailable(reason);
-        var builder = new WorldCollisionSnapshot.Builder(boxBudget);
-        if (!knownAirCursor(captureArea)) {
-            var candidates = new BlockCollisions<Boolean>(level, actor, captureArea, false, (pos, shape) ->
-                    builder.add(SectionPos.asLong(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4), shape));
-            while (candidates.hasNext()) {
-                if (!candidates.next()) {
-                    return WorldCollisionSnapshot.Capture.failed(builder.failureStatus(), cells);
+
+        private boolean captureEpochCurrent() {
+            return BlockShapeCacheEpoch.current(shapeCacheRevision) && (mode == GeometryMode.BLOCK_STATE_CACHE
+                    ? view.isWorldCurrent(stamp) : view.isObservationCurrent(stamp));
+        }
+
+        private boolean advanceStaticCell() {
+            if (cursor == null) {
+                int x0 = Math.max(minX, brickX), y0 = Math.max(minY, brickY), z0 = Math.max(minZ, brickZ);
+                int x1 = Math.min(maxX, brickX + 3), y1 = Math.min(maxY, brickY + 3), z1 = Math.min(maxZ, brickZ + 3);
+                brickCells = (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+                int sy = brickY >> 4;
+                brickSectionKey = SectionPos.asLong(brickX >> 4, sy, brickZ >> 4);
+                boolean inHeight = y1 >= level.getMinY() && y0 < level.getMaxY();
+                if (!prepareRegion(x0, inHeight ? Math.max(y0, level.getMinY()) : y0, z0)) return false;
+                if (!inHeight || airSections.contains(brickSectionKey)) {
+                    processedCells += brickCells;
+                    nextBrick();
+                    return true;
+                }
+                // Only complete interior bricks are independent of the capture boundary rules.
+                boolean reusable = brickCells == 64 && x0 > minX && y0 > minY && z0 > minZ
+                        && x1 < maxX && y1 < maxY && z1 < maxZ
+                        && y0 >= level.getMinY() && y1 < level.getMaxY();
+                if (reusable) {
+                    brickFacts = view.blocks().staticGeometryFacts(brickX >> 4, sy, brickZ >> 4);
+                    if (brickFacts == null) { unavailable(UnknownReason.UNLOADED_CHUNK); return false; }
+                    brickIndex = WorldSectionFacts.brickIndex(brickX & 15, brickY & 15, brickZ & 15);
+                    var cached = brickFacts.staticBrick(brickSectionKey, shapeCacheRevision, brickIndex);
+                    if (cached != null) {
+                        if (!builder.addBucket(brickSectionKey, cached)) { fail(builder.failureStatus()); return false; }
+                        reusedBricks++;
+                        processedCells += brickCells;
+                        nextBrick();
+                        return true;
+                    }
+                    brickRevision = view.blocks().revision(brickSectionKey);
+                    if (brickRevision == null) { unavailable(UnknownReason.UNLOADED_CHUNK); return false; }
+                }
+                brickBuilder = new WorldCollisionSnapshot.Builder(builder.remainingCapacity());
+                cursor = new Cursor3D(x0, y0, z0, x1, y1, z1);
+                brickRemaining = brickCells;
+            }
+            if (!cursor.advance()) throw new IllegalStateException("Brick cursor ended early");
+            int x = cursor.nextX(), y = cursor.nextY(), z = cursor.nextZ();
+            int type = (x == minX || x == maxX ? 1 : 0) + (y == minY || y == maxY ? 1 : 0)
+                    + (z == minZ || z == maxZ ? 1 : 0);
+            processedCells++;
+            visitedCells++;
+            if (!captureCell(x, y, z, type)) return false;
+            if (--brickRemaining == 0) {
+                if (brickBuilder != null) {
+                    if (brickFacts != null && (!captureEpochCurrent() || view.blocks().compareRevision(brickSectionKey, brickRevision)
+                            != WorldBlockQueries.SectionStatus.CURRENT)) {
+                        fail(WorldCollisionSnapshot.CaptureStatus.STALE);
+                        return false;
+                    }
+                    var payload = brickBuilder.finishBrick(brickSectionKey);
+                    if (!builder.addBucket(brickSectionKey, payload)) { fail(builder.failureStatus()); return false; }
+                    if (brickFacts != null) brickFacts.rememberStaticBrick(brickSectionKey, shapeCacheRevision, brickIndex, payload);
+                }
+                nextBrick();
+            }
+            return true;
+        }
+
+        private void nextBrick() {
+            cursor = null;
+            brickFacts = null;
+            brickRevision = null;
+            brickBuilder = null;
+            if (brickX + 3 < maxX) brickX += 4;
+            else {
+                brickX = minX & ~3;
+                if (brickY + 3 < maxY) brickY += 4;
+                else {
+                    brickY = minY & ~3;
+                    brickZ += 4;
                 }
             }
         }
-        if (!view.isObservationCurrent(stamp) || !tracker.current()) {
-            return WorldCollisionSnapshot.Capture.failed(WorldCollisionSnapshot.CaptureStatus.STALE, cells);
+
+        private boolean prepareRegion(int x, int y, int z) {
+            int sx = x >> 4, sy = y >> 4, sz = z >> 4;
+            long column = SectionPos.asLong(sx, 0, sz);
+            if (checkedColumns.add(column)) {
+                var required = new ChunkRegion((Math.max(minX, sx << 4) - LOCAL_SHAPE_HALO) >> 4,
+                        (Math.max(minZ, sz << 4) - LOCAL_SHAPE_HALO) >> 4,
+                        (Math.min(maxX, (sx << 4) + 15) + LOCAL_SHAPE_HALO) >> 4,
+                        (Math.min(maxZ, (sz << 4) + 15) + LOCAL_SHAPE_HALO) >> 4);
+                if (!view.regionLoaded(required)) { unavailable(UnknownReason.UNLOADED_CHUNK); return false; }
+            }
+            if (y < level.getMinY() || y >= level.getMaxY()) return true;
+            long key = SectionPos.asLong(sx, sy, sz);
+            if (checkedSections.add(key)) {
+                // The cursor already includes the vanilla one-cell shape extent halo.
+                var lo = new BlockPos(Math.max(minX, sx << 4) - LOCAL_SHAPE_HALO,
+                        Math.max(minY, sy << 4) - LOCAL_SHAPE_HALO, Math.max(minZ, sz << 4) - LOCAL_SHAPE_HALO);
+                var hi = new BlockPos(Math.min(maxX, (sx << 4) + 15) + LOCAL_SHAPE_HALO,
+                        Math.min(maxY, (sy << 4) + 15) + LOCAL_SHAPE_HALO,
+                        Math.min(maxZ, (sz << 4) + 15) + LOCAL_SHAPE_HALO);
+                if (!tracker.capture(lo, hi)) { unavailable(UnknownReason.SHAPE_DEPENDENCY); return false; }
+                boolean empty = mode == GeometryMode.BLOCK_STATE_CACHE
+                        ? view.blocks().isCachedShapeEmptySection(sx, sy, sz)
+                        : view.blocks().isAirSection(sx, sy, sz);
+                if (empty) airSections.add(key);
+            }
+            return true;
         }
-        return new WorldCollisionSnapshot.Capture(WorldCollisionSnapshot.CaptureStatus.COMPLETE,
-                UnknownReason.NONE, builder.finish(stamp, volume, tracker.snapshot()), cells);
+
+        private boolean captureCell(int x, int y, int z, int type) {
+            if (mode == GeometryMode.OBSERVED_CONTEXT && !prepareRegion(x, y, z)) return false;
+            if (y < level.getMinY() || y >= level.getMaxY()) return true;
+            int sx = x >> 4, sy = y >> 4, sz = z >> 4;
+            long key = SectionPos.asLong(sx, sy, sz);
+            if (airSections.contains(key) || type == Cursor3D.TYPE_CORNER) return true;
+            long column = SectionPos.asLong(sx, 0, sz);
+            if (cachedChunk == null || cachedColumn != column) {
+                if (!view.hasChunk(sx, sz)) { unavailable(UnknownReason.UNLOADED_CHUNK); return false; }
+                cachedChunk = level.getChunkForCollisions(sx, sz);
+                cachedColumn = column;
+                if (cachedChunk == null) { unavailable(UnknownReason.UNLOADED_CHUNK); return false; }
+            }
+            pos.set(x, y, z);
+            var state = cachedChunk.getBlockState(pos);
+            // BlockCollisions#computeNext, MC 26.3: outer faces need a large shape;
+            // outer edges admit only moving pistons. Preserve the original cursor boundary types.
+            if ((type == Cursor3D.TYPE_FACE && !state.hasLargeCollisionShape())
+                    || (type == Cursor3D.TYPE_EDGE && !state.is(Blocks.MOVING_PISTON))) return true;
+            VoxelShape shape;
+            if (mode == GeometryMode.BLOCK_STATE_CACHE) {
+                if (state.getBlock().hasDynamicShape()) {
+                    fail(WorldCollisionSnapshot.CaptureStatus.UNSUPPORTED_CONTEXT);
+                    return false;
+                }
+                shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            } else {
+                shape = context.getCollisionShape(state, level, pos);
+            }
+            var target = brickBuilder == null ? builder : brickBuilder;
+            if (shape == Shapes.block()) {
+                if (brickFacts == null && !captureArea.intersects(x, y, z, x + 1.0, y + 1.0, z + 1.0)) return true;
+                if (target.addBox(key, x, y, z, x + 1.0, y + 1.0, z + 1.0)) return true;
+            } else {
+                if (shape.isEmpty()) return true;
+                shape = shape.move(pos);
+                if (brickFacts == null && !Shapes.joinIsNotEmpty(shape, captureShape, BooleanOp.AND)) return true;
+                if (target.add(key, shape)) return true;
+            }
+            fail(target.failureStatus());
+            return false;
+        }
+
+        private WorldCollisionSnapshot.Capture unavailable(UnknownReason reason) {
+            return terminate(new WorldCollisionSnapshot.Capture(WorldCollisionSnapshot.CaptureStatus.UNAVAILABLE,
+                    reason, null, totalCells));
+        }
+
+        private WorldCollisionSnapshot.Capture fail(WorldCollisionSnapshot.CaptureStatus status) {
+            return terminate(WorldCollisionSnapshot.Capture.failed(status, totalCells));
+        }
+
+        private WorldCollisionSnapshot.Capture terminate(WorldCollisionSnapshot.Capture terminal) {
+            result = terminal;
+            builder = null;
+            brickBuilder = null;
+            brickFacts = null;
+            brickRevision = null;
+            tracker = null;
+            checkedColumns = null;
+            checkedSections = null;
+            airSections = null;
+            cursor = null;
+            context = null;
+            captureShape = null;
+            captureArea = null;
+            cachedChunk = null;
+            view = null;
+            level = null;
+            return terminal;
+        }
+
+        private void requireOwner() {
+            if (Thread.currentThread() != owner) throw new IllegalStateException("Collision capture outside owner thread");
+        }
+
+        @Override public void close() {
+            requireOwner();
+            if (result.status() == WorldCollisionSnapshot.CaptureStatus.IN_PROGRESS) {
+                fail(WorldCollisionSnapshot.CaptureStatus.CANCELLED);
+            }
+        }
     }
 
     /** Validates the captured world observation and section contents, not a future actor context. */
     public boolean geometryObservationCurrent(WorldCollisionSnapshot snapshot) {
         view.requireActive();
-        return snapshot != null && !level.isDebug()
-                && !Events.BUS.hasListeners(EventCollision.class) && !Events.BUS.hasListeners(BlockCollisionShapeEvent.class)
-                && view.isObservationCurrent(snapshot.observation())
-                && view.blocks().dependenciesCurrent(snapshot.dependencies());
+        return snapshot != null && snapshot.mode() == GeometryMode.OBSERVED_CONTEXT
+                && view.isObservationCurrent(snapshot.observation()) && geometryDependenciesCurrent(snapshot);
+    }
+
+    /** Validates cached block shapes independently of tick, actor and unrelated section changes. */
+    public boolean staticGeometryCurrent(WorldCollisionSnapshot snapshot) {
+        view.requireActive();
+        return snapshot != null && snapshot.mode() == GeometryMode.BLOCK_STATE_CACHE
+                && view.isWorldCurrent(snapshot.observation()) && geometryDependenciesCurrent(snapshot);
+    }
+
+    private boolean geometryDependenciesCurrent(WorldCollisionSnapshot snapshot) {
+        return captureContextSupported(level) && BlockShapeCacheEpoch.current(snapshot.shapeCacheRevision())
+                && view.regionLoaded(snapshot.requiredChunks())
+                && view.blocks().dependenciesCurrent(snapshot.dependencies())
+                && BlockShapeCacheEpoch.current(snapshot.shapeCacheRevision());
     }
 
     /** Continuous translation of an axis-aligned footprint against current effective collision shapes.

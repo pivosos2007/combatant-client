@@ -25,9 +25,10 @@ layout(std430,binding=7) readonly buffer ReconstructParams {
     vec4 windDelta;    // current minus previous lowXZ, highXZ
     vec4 layers;       // base, thickness, scale, cirrus enabled
 };
+#include <combatant:shared/world_ray.glsl>
+
 vec3 worldRay(vec2 uv){
-    vec4 p=inverseProjection*vec4(uv*2.-1.,.5,1.);
-    return normalize(mat3(inverseView)*(p.xyz/max(abs(p.w),.00001)));
+    return combatantWorldRay(inverseProjection, inverseView, uv);
 }
 void main(){
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);

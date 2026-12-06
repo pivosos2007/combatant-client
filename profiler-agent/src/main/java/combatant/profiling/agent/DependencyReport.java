@@ -40,6 +40,8 @@ final class DependencyReport {
     private record Estimate(long nanos, long bracket, Long adjacentDelta) {}
     private record Mark(long capture, long frame, long count, long nanos, long thread) {}
     private record Interval(long start, long end, long thread, Kind kind, String source, long id) {}
+    record MappedWait(long start, long end, long thread, boolean gc, String source) {}
+    record Result(String summary, List<MappedWait> mappedWaits, long omittedMappedWaits) {}
     private record Task(long thread, long dispatch, long end, String outcome) {}
     private record Submission(long queue, int family, int result, long nanos) {}
     private record Trigger(long capture, long frame, long count, long nanos, long interval, long threshold,
@@ -83,7 +85,7 @@ final class DependencyReport {
         }
     }
 
-    static String write(Path recording) throws IOException {
+    static Result write(Path recording) throws IOException {
         var anchors = new ArrayList<Anchor>();
         var presents = new ArrayList<Mark>();
         var begins = new HashMap<Key, Mark>();
@@ -150,6 +152,8 @@ final class DependencyReport {
         var frameThreads = new java.util.HashSet<Long>();
         for (FrameWindow frame : frames) frameThreads.add(frame.present.thread);
         var intervals = new ArrayList<Interval>();
+        var mappedWaits = new ArrayList<MappedWait>();
+        long omittedMappedWaits = 0;
         long omittedIntervals = 0, waits = 0, unmappedWaits = 0, awaits = 0, semaphores = 0, submissionsWritten = 0;
         long samples = 0, omittedSamples = 0, unmappedSamples = 0;
         String preamble = "# Retained events only; JFR loss_events=" + losses + "; omitted_join_keys=" + omittedKeys;
@@ -204,8 +208,16 @@ final class DependencyReport {
                             start == null ? null : start.nanos, end == null ? null : end.nanos,
                             start == null ? null : start.bracket, end == null ? null : end.bracket,
                             start == null ? null : start.adjacentDelta, end == null ? null : end.adjacentDelta, stack);
-                    if (start != null) interval = new Interval(start.nanos, end.nanos, thread(e),
-                            type.equals("jdk.GCPhasePause") ? Kind.GC_PAUSE : Kind.JVM_WAIT, type + " " + firstFrame(stack), 0);
+                    if (start != null) {
+                        boolean gc = type.equals("jdk.GCPhasePause");
+                        interval = new Interval(start.nanos, end.nanos, thread(e),
+                                gc ? Kind.GC_PAUSE : Kind.JVM_WAIT, type + " " + firstFrame(stack), 0);
+                        if (end.nanos > start.nanos && (gc || interval.thread > 0)) {
+                            if (mappedWaits.size() < MAX_KEYS)
+                                mappedWaits.add(new MappedWait(interval.start, interval.end, interval.thread, gc, interval.source));
+                            else omittedMappedWaits++;
+                        }
+                    }
                 } else switch (type) {
                     case "combatant.TraceSpan" -> interval = new Interval(e.getLong("startNanos"), e.getLong("endNanos"),
                             thread(e), Kind.TRACE, e.getString("method"), e.getLong("spanId"));
@@ -290,10 +302,12 @@ final class DependencyReport {
                 row(out, cells.toArray());
             }
         }
-        return "frameWindows=" + frames.size() + ", jvmWaits=" + waits + ", unmappedWaits=" + unmappedWaits
+        String summary = "frameWindows=" + frames.size() + ", jvmWaits=" + waits + ", unmappedWaits=" + unmappedWaits
                 + ", awaits=" + awaits + ", semaphoreOps=" + semaphores + ", submissionRows=" + submissionsWritten
                 + ", samples=" + samples + ", unmappedSamples=" + unmappedSamples + ", omittedSamples=" + omittedSamples
-                + ", omittedKeys=" + omittedKeys + ", omittedIntervals=" + omittedIntervals + ", assignmentLimitHit=" + limited;
+                + ", omittedKeys=" + omittedKeys + ", omittedIntervals=" + omittedIntervals + ", assignmentLimitHit=" + limited
+                + ", mappedWaitsForGraph=" + mappedWaits.size() + ", omittedMappedWaits=" + omittedMappedWaits;
+        return new Result(summary, List.copyOf(mappedWaits), omittedMappedWaits);
     }
 
     private static String phase(FrameWindow frame, ArmSummary arm, Trigger trigger) {

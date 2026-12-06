@@ -11,6 +11,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MaceItem;
 import combatant.client.util.combat.LethalStrikeCalculator;
@@ -25,10 +26,6 @@ import combatant.client.util.player.inventory.InventorySwap;
 public final class AttackPressing {
 
     public static final AttackPressing INSTANCE = new AttackPressing();
-    // A modern attack is evaluated against the next server combat tick, not
-    // just the already-rendered client tick. This is a bounded lookahead, not
-    // permission to ignore the weapon's attack speed.
-    public static final int ATTACK_LOOKAHEAD_TICKS = 1;
     private static final float READY_COOLDOWN_PROGRESS = 0.9F;
     private static final float SMASH_COOLDOWN_PROGRESS = 0.9F;
 
@@ -66,13 +63,24 @@ public final class AttackPressing {
         return getStrikeReadiness(player, target, Math.max(0, ticks)).canStrike();
     }
 
-    /** A wounded entity ignores weaker follow-up damage during its hurt window. */
-    public boolean canHitTarget(LivingEntity target, int lookaheadTicks) {
+    public boolean canHitTarget(LivingEntity target) {
         return target == null || (target.isAlive()
                 && !target.isRemoved()
                 && target.isAttackable()
-                && !target.isInvulnerable()
-                && target.hurtTime <= Math.max(0, lookaheadTicks));
+                && !target.isInvulnerable());
+    }
+
+    // Player.attack samples charge at 0.5 and requires strictly more than 0.9.
+    public static float cooldownSample(int ticksUntilAttack) {
+        return Math.max(0, ticksUntilAttack) + 0.5f;
+    }
+
+    public static boolean isCharged(float strength) {
+        return strength > READY_COOLDOWN_PROGRESS;
+    }
+
+    public static boolean isChargedAt(Player player, int ticksUntilAttack) {
+        return player != null && isCharged(player.getAttackStrengthScale(cooldownSample(ticksUntilAttack)));
     }
 
     /**
@@ -81,11 +89,11 @@ public final class AttackPressing {
      * only if the predicted NON-critical damage is already lethal.
      */
     public StrikeReadiness getStrikeReadiness(LocalPlayer player, LivingEntity target, int lookaheadTicks) {
-        if (player == null || !canHitTarget(target, lookaheadTicks)) return StrikeReadiness.WAIT;
+        if (player == null || !canHitTarget(target)) return StrikeReadiness.WAIT;
 
         int safeTicks = Math.max(0, lookaheadTicks);
-        float strength = player.getAttackStrengthScale(safeTicks);
-        if (strength > READY_COOLDOWN_PROGRESS) return StrikeReadiness.FULL;
+        float strength = player.getAttackStrengthScale(cooldownSample(safeTicks));
+        if (isCharged(strength)) return StrikeReadiness.FULL;
 
         if (player.getMainHandItem().is(Items.MACE)
                 && MaceItem.canSmashAttack(player)
@@ -94,16 +102,17 @@ public final class AttackPressing {
             return StrikeReadiness.SMASH;
         }
 
-        // Never speculate about a future critical hit to justify an early swing.
-        if (target != null && LethalStrikeCalculator.canKillNow(player, target, safeTicks, false)) {
+        // Hurt animation cannot gate full hits: vanilla can accept stronger damage during immunity.
+        // Without server lastHurt, a finisher must not assume its entire damage will be applied.
+        if (target != null && target.hurtTime <= safeTicks
+                && LethalStrikeCalculator.canKillNow(player, target, safeTicks, false)) {
             return StrikeReadiness.FINISHER;
         }
         return StrikeReadiness.WAIT;
     }
 
     public StrikeReadiness getStrikeReadinessAtAttack(LocalPlayer player, LivingEntity target, int ticksUntilAttack) {
-        return getStrikeReadiness(player, target,
-                Math.max(0, ticksUntilAttack) + ATTACK_LOOKAHEAD_TICKS);
+        return getStrikeReadiness(player, target, ticksUntilAttack);
     }
 
     public long lastClickPassed() {

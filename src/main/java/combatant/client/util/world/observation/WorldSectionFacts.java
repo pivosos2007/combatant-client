@@ -12,6 +12,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 import java.lang.ref.WeakReference;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Owner-thread metadata attached lazily to a vanilla section. No chunk or world references. */
@@ -38,6 +40,35 @@ public final class WorldSectionFacts {
     private long emptyCollisionBricks;
     // Captures own the payload; the section only remembers it while some reader retains it.
     private WeakReference<WorldBlockSnapshot.Payload> snapshot;
+    private Map<Integer, WeakReference<WorldCollisionSnapshot.Bucket>> staticBricks;
+    private long emptyStaticBricks;
+    private long staticShapeEpoch = -1;
+    private long staticSectionKey;
+
+    WorldCollisionSnapshot.Bucket staticBrick(long key, long shapeEpoch, int brick) {
+        if (staticShapeEpoch != shapeEpoch || staticSectionKey != key) return null;
+        if ((emptyStaticBricks & (1L << brick)) != 0) return WorldCollisionSnapshot.Bucket.EMPTY;
+        if (staticBricks == null) return null;
+        var reference = staticBricks.get(brick);
+        return reference == null ? null : reference.get();
+    }
+
+    void rememberStaticBrick(long key, long shapeEpoch, int brick, WorldCollisionSnapshot.Bucket payload) {
+        if (staticShapeEpoch != shapeEpoch || staticSectionKey != key) {
+            staticBricks = null;
+            emptyStaticBricks = 0;
+            staticShapeEpoch = shapeEpoch;
+            staticSectionKey = key;
+        }
+        if (payload == WorldCollisionSnapshot.Bucket.EMPTY) {
+            emptyStaticBricks |= 1L << brick;
+            if (staticBricks != null) staticBricks.remove(brick);
+        } else {
+            emptyStaticBricks &= ~(1L << brick);
+            if (staticBricks == null) staticBricks = new HashMap<>();
+            staticBricks.put(brick, new WeakReference<>(payload));
+        }
+    }
 
     WorldBlockSnapshot.Payload snapshot(LevelChunkSection section) {
         WorldBlockSnapshot.Payload payload = existingSnapshot();
@@ -63,6 +94,8 @@ public final class WorldSectionFacts {
         revision++;
         snapshot = null;
         int brick = brickIndex(x, y, z);
+        if (staticBricks != null) staticBricks.remove(brick);
+        emptyStaticBricks &= ~(1L << brick);
         if (!canonicalAir(after)) emptyCollisionBricks &= ~(1L << brick);
         if ((readyBricks & (1L << brick)) != 0) {
             long bit = 1L << cellIndex(x, y, z);
@@ -76,6 +109,8 @@ public final class WorldSectionFacts {
         revision++;
         snapshot = null;
         readyBricks = 0;
+        staticBricks = null;
+        emptyStaticBricks = 0;
         emptyCollisionBricks = 0;
         fluids = null;
         publishChange();

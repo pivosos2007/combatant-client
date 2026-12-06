@@ -7,6 +7,8 @@
 
 package combatant.client.util.combat;
 
+import combatant.client.util.click.AttackPressing;
+
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
@@ -67,9 +69,7 @@ public enum LethalStrikeCalculator {
         ItemStack weapon = attacker.getMainHandItem();
         DamageSource source = getDamageSource(attacker, weapon);
 
-        // Use exactly the tick lookahead approved by the attack gate.
-        // An extra half-tick here led to lethal damage being overestimated.
-        float cooldown = attacker.getAttackStrengthScale(cooldownTicks);
+        float cooldown = attacker.getAttackStrengthScale(AttackPressing.cooldownSample(cooldownTicks));
         float cooldownScale = 0.2f + cooldown * cooldown * 0.8f;
 
         float baseDamage = (float) attacker.getAttributeValue(Attributes.ATTACK_DAMAGE);

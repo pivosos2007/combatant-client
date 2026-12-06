@@ -156,7 +156,7 @@ public enum WorldTextRenderer {
         }
         CustomTextRenderer initial = primary;
         List<Run> runs = new ArrayList<>();
-        double width = LanguageFallbackTextRenderer.visitClusterRuns(text, text.length(),
+        double width = RuntimeTextLayout.visitClusterRuns(text, text.length(),
                 cluster -> select(initial, base, candidates, selections, cluster, scale, big),
                 (selection, start, end) -> {
                     Run run = run(selection, text.substring(start, end));

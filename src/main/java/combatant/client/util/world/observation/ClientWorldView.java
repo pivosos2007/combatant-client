@@ -212,11 +212,16 @@ public final class ClientWorldView {
         }
     }
 
-    /** Conservative validity check for live predictions, not a local section dependency token. */
-    public boolean isObservationCurrent(WorldObservationStamp observation) {
+    /** World identity only; does not establish that captured content remains current. */
+    public boolean isWorldCurrent(WorldObservationStamp observation) {
         Minecraft client = Minecraft.getInstance();
         if (!client.isSameThread()) throw new IllegalStateException("World query outside client thread");
-        return observation != null && client.level == level && observation.worldEpoch() == worldEpoch
+        return observation != null && client.level == level && observation.worldEpoch() == worldEpoch;
+    }
+
+    /** Conservative validity check for live predictions, not a local section dependency token. */
+    public boolean isObservationCurrent(WorldObservationStamp observation) {
+        return isWorldCurrent(observation)
                 && observation.gameTick() == level.getGameTime() && observation.entityTick() == entityTick
                 && observation.observedWorldRevision() == observedWorldRevision;
     }

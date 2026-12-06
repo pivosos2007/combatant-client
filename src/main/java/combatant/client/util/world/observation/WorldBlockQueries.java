@@ -13,6 +13,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.world.phys.AABB;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -361,17 +362,20 @@ public final class WorldBlockQueries {
         return true;
     }
 
-    /** Cheap negative proof only: no fluid anywhere in the loaded sections of this interval.
-     * A wet section is not proof that this column is wet; the exact column scan handles it.
-     */
-    boolean knownDrySections(int x, int y0, int y1, int z) {
+    /** Negative proof from vanilla section fluid counts. Unavailable sections are not dry. */
+    boolean knownDry(int x0, int y0, int z0, int x1, int y1, int z1) {
         if (level.isDebug()) return false;
-        var chunk = level.getChunkSource().getChunk(x >> 4, z >> 4, ChunkStatus.FULL, false);
-        if (chunk == null) return false;
-        var sections = chunk.getSections();
-        for (int sy = y0 >> 4; sy <= y1 >> 4; sy++) {
-            var section = sections[level.getSectionIndexFromSectionY(sy)];
-            if (section == null || section.hasFluid()) return false;
+        y0 = Math.max(y0, level.getMinY());
+        y1 = Math.min(y1, level.getMaxY() - 1);
+        if (y0 > y1) return true;
+        for (int sx = x0 >> 4; sx <= x1 >> 4; sx++) for (int sz = z0 >> 4; sz <= z1 >> 4; sz++) {
+            var chunk = level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false);
+            if (chunk == null) return false;
+            var sections = chunk.getSections();
+            for (int sy = y0 >> 4; sy <= y1 >> 4; sy++) {
+                var section = sections[level.getSectionIndexFromSectionY(sy)];
+                if (section == null || section.hasFluid()) return false;
+            }
         }
         return true;
     }
@@ -382,6 +386,22 @@ public final class WorldBlockQueries {
         if (level.isDebug()) return false;
         var section = section(sx, sy, sz);
         return section != null && section.hasOnlyAir() && !section.hasFluid();
+    }
+
+    /** Negative proof for the state-cache geometry mode, including nonstandard air states. */
+    boolean isCachedShapeEmptySection(int sx, int sy, int sz) {
+        view.requireActive();
+        if (level.isDebug()) return false;
+        var section = section(sx, sy, sz);
+        return section != null && section.hasOnlyAir() && !section.hasFluid()
+                && !section.maybeHas(state -> state.getBlock().hasDynamicShape()
+                || !state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty());
+    }
+
+    WorldSectionFacts staticGeometryFacts(int sx, int sy, int sz) {
+        view.requireActive();
+        var section = section(sx, sy, sz);
+        return section == null ? null : ((SectionFactsOwner) section).combatant$sectionFacts();
     }
 
     private LevelChunkSection section(int sx, int sy, int sz) {

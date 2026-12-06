@@ -5,6 +5,7 @@
  */
 package combatant.client.features.gui.hud.nondraggable.impl;
 
+import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.preview.api.PreviewFrame;
@@ -396,13 +397,12 @@ final class BetterTooltipPresentation {
             }
             while (!word.isEmpty() && font.getWidth(word, false) > cap) {
                 int fit = 0;
-                for (int j = Character.charCount(word.codePointAt(0)); j <= word.length();) {
-                    if (font.getWidth(word.substring(0, j), false) > cap) break;
-                    fit = j;
-                    if (j == word.length()) break;
-                    j += Character.charCount(word.codePointAt(j));
+                int[] ends = RuntimeTextLayout.clusterEnds(word);
+                for (int end : ends) {
+                    if (font.getWidth(word.substring(0, end), false) > cap) break;
+                    fit = end;
                 }
-                if (fit == 0) fit = Character.charCount(word.codePointAt(0));
+                if (fit == 0) fit = ends[0];
                 result.add(word.substring(0, fit));
                 word = word.substring(fit);
             }

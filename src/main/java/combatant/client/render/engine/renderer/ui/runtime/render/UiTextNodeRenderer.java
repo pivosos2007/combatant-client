@@ -36,6 +36,11 @@ final class UiTextNodeRenderer {
                 style = UiStyle.builder(style).fontSize(size).lineHeight(targetLeading).build();
             }
         }
+        String textBackend = node.props().string(
+                "textBackend", node.props().string("backend", style.textBackend()));
+        if (!java.util.Objects.equals(textBackend, style.textBackend())) {
+            style = UiStyle.builder(style).textBackend(textBackend).build();
+        }
         String text = node.props().string("text", "");
         UiTextRenderer.TextLayout textLayout = textRenderer.layout(context.textRenderer(), text, style);
         if (textLayout.lines().isEmpty()) return;
@@ -43,7 +48,7 @@ final class UiTextNodeRenderer {
             renderMultiline(node, bounds, style, context, textLayout);
             return;
         }
-        text = textLayout.lines().get(0);
+        text = textLayout.lines().getFirst().text();
         float renderScale = context.transform().scale();
         UiVectorSpace vector = context.vectorSpace();
         String coordinateSpace = node.props().string("coordinateSpace", "viewBox").trim().toLowerCase();
@@ -56,8 +61,8 @@ final class UiTextNodeRenderer {
         if (vectorPosition) {
             textX = (float) vector.logicalX(node.props().number("vectorX", 0.0f));
             textY = (float) vector.logicalY(node.props().number("vectorY", 0.0f));
-            float measuredWidth = textRenderer.measureWidth(context.textRenderer(), text, style);
-            float measuredHeight = textRenderer.measureHeight(context.textRenderer(), style);
+            float measuredWidth = textLayout.width();
+            float measuredHeight = textLayout.height();
             String anchor = node.props().string("textAnchor", "start").trim().toLowerCase();
             if (anchor.equals("middle") || anchor.equals("center")) textX -= measuredWidth * 0.5f;
             else if (anchor.equals("end") || anchor.equals("right")) textX -= measuredWidth;
@@ -66,10 +71,10 @@ final class UiTextNodeRenderer {
             else if (verticalAnchor.equals("bottom") || verticalAnchor.equals("end")) textY -= measuredHeight;
             textY += textRenderer.lineOffsetY(context.textRenderer(), style);
         } else {
-            textX = textX(node, context, text, bounds, style);
+            textX = textX(textLayout.width(), bounds, style);
             String verticalAlign = node.props().string("verticalAlign", "top").trim().toLowerCase(java.util.Locale.ROOT);
             float contentHeight = Math.max(0.0f, bounds.height() - style.paddingTop() - style.paddingBottom());
-            float glyphHeight = textRenderer.measureHeight(context.textRenderer(), style);
+            float glyphHeight = textLayout.lineHeight();
             float verticalOffset = switch (verticalAlign) {
                 case "center", "middle" -> (contentHeight - glyphHeight) * 0.5f;
                 case "bottom", "end" -> contentHeight - glyphHeight;
@@ -85,7 +90,7 @@ final class UiTextNodeRenderer {
         // The layout's measured width is capped at the element width. A marquee
         // needs the *unclipped glyph advance* or its overflow is always zero.
         float marqueeOverflow = runtimeMarquee
-                ? Math.max(0.0f, textRenderer.measureUnclippedWidth(context.textRenderer(), text, style)
+                ? Math.max(0.0f, textLayout.lines().getFirst().width()
                     - Math.max(0.0f, bounds.width() - style.paddingX()))
                 : 0.0f;
         float runtimeMarqueeOffset = runtimeMarquee ? marqueeOffset(node, marqueeOverflow) : 0.0f;
@@ -99,8 +104,7 @@ final class UiTextNodeRenderer {
         int rawColor = UiReactiveVisual.color(
                 node, "color", style.textColor() != null ? style.textColor() : 0xFFFFFFFF);
         int color = UiColor.multiplyAlpha(rawColor, context.alpha());
-        String textBackend = node.props().string(
-                "textBackend", node.props().string("backend", style.textBackend()));
+
         float glowWidth = node.props().number("textGlowWidth", 0.0f);
         float glowStrength = node.props().number("textGlowStrength", 0.0f);
         if (glowWidth > 0.0f && glowStrength > 0.0f) {
@@ -214,8 +218,7 @@ final class UiTextNodeRenderer {
         int rawColor = UiReactiveVisual.color(
                 node, "color", style.textColor() != null ? style.textColor() : 0xFFFFFFFF);
         int color = UiColor.multiplyAlpha(rawColor, context.alpha());
-        String textBackend = node.props().string(
-                "textBackend", node.props().string("backend", style.textBackend()));
+        String textBackend = style.textBackend();
         float glowWidth = node.props().number("textGlowWidth", 0.0f);
         float glowStrength = node.props().number("textGlowStrength", 0.0f);
         boolean textGradient = node.props().bool("textGradient", false);
@@ -230,9 +233,10 @@ final class UiTextNodeRenderer {
         TextEffectSpec effectSpec = TextEffectSpec.of(effect, Math.max(0.1f, effectSpeed * 0.08f)).withPhase(effectPhase);
 
         for (int i = 0; i < layout.lines().size(); i++) {
-            String line = layout.lines().get(i);
+            var measuredLine = layout.lines().get(i);
+            String line = measuredLine.text();
             if (line.isEmpty()) continue;
-            float lineWidth = textRenderer.measureWidth(context.textRenderer(), line, style);
+            float lineWidth = measuredLine.width();
             float lineX = alignedTextX(blockX, availableWidth, lineWidth, style.textAlign()) + textOffsetX;
             float lineY = blockY + layout.lineHeight() * i;
 
@@ -313,11 +317,11 @@ final class UiTextNodeRenderer {
         return offset;
     }
 
-    private float textX(UiNode node, UiRenderContext context, String text, UiBounds bounds, UiStyle style) {
+    private static float textX(float measuredWidth, UiBounds bounds, UiStyle style) {
         float x = bounds.x() + style.paddingLeft();
-        if ("left".equals(style.textAlign()) || text == null || text.isEmpty()) return x;
+        if ("left".equals(style.textAlign())) return x;
         float available = Math.max(0.0f, bounds.width() - style.paddingX());
-        float textWidth = Math.min(available, textRenderer.measureWidth(context.textRenderer(), text, style));
+        float textWidth = Math.min(available, measuredWidth);
         return switch (style.textAlign()) {
             case "center" -> x + Math.max(0.0f, available - textWidth) * 0.5f;
             case "right", "end" -> x + Math.max(0.0f, available - textWidth);

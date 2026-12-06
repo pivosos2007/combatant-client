@@ -92,10 +92,7 @@ public class VanillaTextRenderer implements TextRenderer {
     @Override
     public double getWidth(String text, int length, boolean shadow) {
         if (text.isEmpty()) return 0;
-        int end = Math.max(0, Math.min(length, text.length()));
-        if (end > 0 && end < text.length()
-                && Character.isHighSurrogate(text.charAt(end - 1))
-                && Character.isLowSurrogate(text.charAt(end))) end--;
+        int end = RuntimeTextLayout.safeUtf16End(text, length);
         if (end == 0) return 0.0;
         if (end != text.length()) text = text.substring(0, end);
         return (getInstance().font.width(unicodeSequence(text)) + (shadow ? 1 : 0)) * scale;

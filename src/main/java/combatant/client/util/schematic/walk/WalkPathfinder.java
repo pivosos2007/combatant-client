@@ -63,6 +63,12 @@ public final class WalkPathfinder {
     private WalkPathfinder() {
     }
 
+    /** Missing cells may return UNKNOWN provisionally; the expansion must not commit until ready. */
+    public interface DeferredTerrain extends WalkTerrain {
+        void beginExpansion();
+        boolean expansionReady();
+    }
+
     @FunctionalInterface
     interface MoveSink {
         void accept(int x, int y, int z, double cost);
@@ -253,6 +259,11 @@ public final class WalkPathfinder {
         private static final int CLOCK_STRIDE = 8;
 
         private final WalkTerrain terrain;
+        private final DeferredTerrain deferred;
+        private long[] stagedKeys;
+        private double[] stagedCosts;
+        private double[] stagedExtra;
+        private int stagedCount;
         private final LongIndex index = new LongIndex();
         private long[] keys = new long[256];
         private double[] g = new double[256];
@@ -283,6 +294,12 @@ public final class WalkPathfinder {
 
         public Search(WalkTerrain terrain) {
             this.terrain = terrain;
+            this.deferred = terrain instanceof DeferredTerrain value ? value : null;
+            if (deferred != null) {
+                stagedKeys = new long[16];
+                stagedCosts = new double[16];
+                stagedExtra = new double[16];
+            }
         }
 
         public void startPath(long start, long goal, int maxDrop, int maxNodes, LongPredicate reserved) {
@@ -324,12 +341,12 @@ public final class WalkPathfinder {
             push(node);
         }
 
-        /** Runs to the end. */
+        /** Runs until terminal or a deferred terrain needs more input. */
         public int run() {
             return step(Long.MAX_VALUE);
         }
 
-        /** Expands nodes until the search ends or {@code System.nanoTime()} passes {@code deadlineNanos}. */
+        /** Expands nodes until terminal, missing deferred terrain, or the monotonic deadline. */
         public int step(long deadlineNanos) {
             int batch = 0;
             while (status == RUNNING) {
@@ -341,6 +358,8 @@ public final class WalkPathfinder {
                     batch = 0;
                     if (System.nanoTime() - deadlineNanos > 0) break;
                 }
+                int nextNode = heap[0];
+                if (deferred != null && (flooding || keys[nextNode] != goal) && !stageExpansion(nextNode)) break;
                 int node = pop();
                 heapPos[node] = CLOSED;
                 if (!flooding && keys[node] == goal) {
@@ -355,10 +374,47 @@ public final class WalkPathfinder {
                 if (closest < 0 || h[node] < h[closest] || h[node] == h[closest] && g[node] < g[closest]) closest = node;
                 current = node;
                 long key = keys[node];
-                forEachMove(terrain, WalkTerrain.unpackX(key), WalkTerrain.unpackY(key), WalkTerrain.unpackZ(key),
-                        maxDrop, this);
+                if (deferred == null) {
+                    forEachMove(terrain, WalkTerrain.unpackX(key), WalkTerrain.unpackY(key), WalkTerrain.unpackZ(key),
+                            maxDrop, this);
+                } else {
+                    for (int i = 0; i < stagedCount; i++) {
+                        acceptPrepared(stagedKeys[i], stagedCosts[i], stagedExtra[i]);
+                    }
+                }
             }
             return status;
+        }
+
+        private boolean stageExpansion(int node) {
+            deferred.beginExpansion();
+            stagedCount = 0;
+            long key = keys[node];
+            forEachMove(terrain, WalkTerrain.unpackX(key), WalkTerrain.unpackY(key), WalkTerrain.unpackZ(key),
+                    maxDrop, this::stageMove);
+            return deferred.expansionReady();
+        }
+
+        private void stageMove(int x, int y, int z, double cost) {
+            long key = WalkTerrain.pack(x, y, z);
+            if (stagedCount == stagedKeys.length) {
+                int capacity = stagedCount * 2;
+                stagedKeys = Arrays.copyOf(stagedKeys, capacity);
+                stagedCosts = Arrays.copyOf(stagedCosts, capacity);
+                stagedExtra = Arrays.copyOf(stagedExtra, capacity);
+            }
+            stagedKeys[stagedCount] = key;
+            stagedCosts[stagedCount] = cost;
+            stagedExtra[stagedCount] = index.get(key) < 0 ? extraCost(key, x, y, z) : 0.0;
+            stagedCount++;
+        }
+
+        private double extraCost(long key, int x, int y, int z) {
+            double cell = cellCost(terrain, x, y, z, maxDrop);
+            if (cell >= 0.0 && reserved != null && (reserved.test(key) || reserved.test(WalkTerrain.pack(x, y + 1, z)))) {
+                cell += RESERVED_COST;
+            }
+            return cell;
         }
 
         @Override
@@ -367,12 +423,21 @@ public final class WalkPathfinder {
             int node = index.get(key);
             if (node < 0) {
                 node = add(key);
-                double cell = cellCost(terrain, x, y, z, maxDrop);
-                if (cell >= 0.0 && reserved != null && (reserved.test(key) || reserved.test(WalkTerrain.pack(x, y + 1, z)))) {
-                    cell += RESERVED_COST;
-                }
+                extra[node] = extraCost(key, x, y, z);
+            }
+            relax(node, cost);
+        }
+
+        private void acceptPrepared(long key, double cost, double cell) {
+            int node = index.get(key);
+            if (node < 0) {
+                node = add(key);
                 extra[node] = cell;
             }
+            relax(node, cost);
+        }
+
+        private void relax(int node, double cost) {
             if (heapPos[node] == CLOSED || extra[node] < 0.0) return;
             double next = g[current] + cost + extra[node];
             if (next > maxCost || next >= g[node]) return;

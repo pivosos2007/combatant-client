@@ -9,5 +9,5 @@ package combatant.client.render.engine.rhi.resource;
 
 import combatant.client.render.engine.Texture;
 
-public record GlyphAtlasPage(String id, Texture texture, int width, int height, boolean msdf) {
+public record GlyphAtlasPage(Texture texture, int width, int height, boolean msdf) {
 }

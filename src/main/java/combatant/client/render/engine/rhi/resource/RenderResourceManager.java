@@ -174,7 +174,7 @@ public final class RenderResourceManager implements AutoCloseable {
         frameGraphResources.invalidateAll();
         framebufferPool.invalidateSizeDependent();
         msaaFramebufferPool.invalidate();
-        glyphAtlasManager.clear();
+        glyphAtlasManager.resetUploadStats();
         texturePool.drain(Integer.MAX_VALUE);
     }
 

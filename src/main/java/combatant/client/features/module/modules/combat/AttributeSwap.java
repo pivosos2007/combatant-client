@@ -1339,8 +1339,7 @@ public class AttributeSwap extends Module {
         // Fast swap attacks are only meaningful in the descending smash window.
         // Do not turn an available mace into a global cooldown bypass.
         if (!MaceItem.canSmashAttack(player) || player.getDeltaMovement().y >= 0.0) return false;
-        if (player.getAttackStrengthScale(AttackPressing.ATTACK_LOOKAHEAD_TICKS) < 0.9f
-                || target.hurtTime > AttackPressing.ATTACK_LOOKAHEAD_TICKS) return false;
+        if (!AttackPressing.isChargedAt(player, 0)) return false;
         if (System.currentTimeMillis() - lastFastAuraMaceAttackMs < nextFastAuraMaceDelayMs) return false;
         return !player.getMainHandItem().is(Items.MACE)
                 || ((PlayerInventoryAccessor) player.getInventory()).combatant$getSelectedSlot() != maceSlot;
@@ -1350,7 +1349,7 @@ public class AttributeSwap extends Module {
         if (player == null) return false;
         if (player.isUsingItem()) return false;
         return AttackPressing.INSTANCE.isCooldownComplete(
-                player, false, AttackPressing.ATTACK_LOOKAHEAD_TICKS);
+                player, false, 0);
     }
 
     private boolean canUseBestDamageWeaponNow(LocalPlayer player) {

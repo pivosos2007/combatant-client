@@ -13,7 +13,6 @@ import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
-import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -23,7 +22,6 @@ final class GlyphMaskRasterizer {
     static final int SUPERSAMPLE = 4;
     static final int MASK_BORDER = SUPERSAMPLE + 2;
     static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
-    private final java.awt.Font face;
     private final OpenTypeShaper shaper;
     private final double lineHeight;
     private final double ascender;
@@ -33,13 +31,11 @@ final class GlyphMaskRasterizer {
         }
     };
 
-    GlyphMaskRasterizer(InputStream source, double lineHeight, double ascender) throws Exception {
-        face = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, source);
-        shaper = OpenTypeShaper.fromFont(face);
-        var metrics = face.deriveFont(1024f).getLineMetrics("Hg", CONTEXT);
-        // STB bitmap faces include the font line gap in their line-height normalization.
-        this.lineHeight = lineHeight > 0 ? lineHeight : metrics.getHeight() / 1024.0;
-        this.ascender = ascender > 0 ? ascender : metrics.getAscent() / 1024.0;
+    GlyphMaskRasterizer(OpenTypeShaper shaper, double lineHeight, double ascender) {
+        this.shaper = shaper;
+        var metrics = shaper.metrics();
+        this.lineHeight = lineHeight > 0 ? lineHeight : metrics.lineHeight();
+        this.ascender = ascender > 0 ? ascender : metrics.ascent();
     }
 
     double emScale() { return 27.0 / lineHeight; }
@@ -47,9 +43,9 @@ final class GlyphMaskRasterizer {
     OpenTypeShaper.ShapedRun shape(String text) { return shaper.shape(text); }
     boolean hasGlyph(int codePoint) { return shaper.canDisplay(codePoint); }
 
-    boolean canShape(String text) {
-        for (var glyph : shape(text).glyphs()) {
-            if (glyph.glyphId() == face.getMissingGlyphCode()) return false;
+    boolean canShape(OpenTypeShaper.ShapedRun run) {
+        for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
+            if (shaper.isMissingGlyph(run.glyphId(glyphIndex))) return false;
         }
         return true;
     }
@@ -72,7 +68,7 @@ final class GlyphMaskRasterizer {
 
 
     Mask rasterize(Key key) {
-        java.awt.Font font = sizes.computeIfAbsent(key.size(), size -> face.deriveFont(size / 64f));
+        java.awt.Font font = sizes.computeIfAbsent(key.size(), size -> shaper.rasterFont(size / 64f));
         GlyphVector glyph = font.createGlyphVector(CONTEXT, new int[]{key.glyphId()});
         Rectangle outline = glyph.getGlyphPixelBounds(0, CONTEXT, 0, 0);
         if (outline.isEmpty()) return new Mask(0, 0, 0, 0, new byte[0]);

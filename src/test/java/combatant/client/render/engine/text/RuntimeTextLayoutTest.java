@@ -38,6 +38,16 @@ final class RuntimeTextLayoutTest {
         assertFalse(renderer.isBuilding());
     }
 
+    @Test
+    void caretBoundariesDoNotSplitCombiningSequencesOrSupplementaryCharacters() {
+        String text = "a\u0301\ud83d\ude00b";
+        assertEquals(0, RuntimeTextLayout.safeUtf16End(text, 1));
+        assertEquals(2, RuntimeTextLayout.ceilClusterEnd(text, 1));
+        assertEquals(2, RuntimeTextLayout.previousClusterStart(text, 4));
+        assertEquals(4, RuntimeTextLayout.nextClusterEnd(text, 2));
+        assertEquals(4, RuntimeTextLayout.ceilClusterEnd(text, 3));
+    }
+
     private static final class FakeRenderer implements TextRenderer {
         private boolean building;
         private double lastScale;

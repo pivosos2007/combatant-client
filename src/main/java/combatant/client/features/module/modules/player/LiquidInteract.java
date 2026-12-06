@@ -7,7 +7,9 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
+import combatant.client.events.impl.BlockPlacementInputEvent;
 import combatant.client.events.impl.CrosshairTargetUpdateEvent;
 import combatant.client.events.impl.BlockOutlineShapeEvent;
 import combatant.client.features.module.Module;
@@ -15,16 +17,18 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.render.helpers.TickDelta;
+import combatant.client.util.block.interaction.BlockInteractionPipeline;
+import combatant.client.util.block.interaction.LiquidPlacementRaycast;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 
 @ModuleInfo(
         id = "liquidinteract",
@@ -35,6 +39,7 @@ import net.minecraft.world.phys.Vec3;
         description = "module.liquidinteract.description")
 public final class LiquidInteract extends Module {
     private final Minecraft mc = Minecraft.getInstance();
+    private final NumberValue<Double> distance = num("liquidinteract_distance", "distance", 4.5, 0.5, 6.0);
 
     @EventHandler
     private void onBlockOutlineShape(BlockOutlineShapeEvent event) {
@@ -52,22 +57,49 @@ public final class LiquidInteract extends Module {
         HitResult current = event.getHitResult();
         if (current instanceof EntityHitResult || event.getTargetedEntity() != null) return;
 
-        LocalPlayer player = mc.player;
-        Vec3 eyes = player.getEyePosition(event.getTickDelta());
-        double reach = player.blockInteractionRange();
-        Vec3 end = eyes.add(player.getViewVector(event.getTickDelta()).scale(reach));
-        BlockHitResult fluidHit = mc.level.clip(new ClipContext(
-                eyes, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, player));
-
-        if (fluidHit.getType() != HitResult.Type.BLOCK
-                || mc.level.getFluidState(fluidHit.getBlockPos()).isEmpty()) return;
-
-        if (current != null && current.getType() == HitResult.Type.BLOCK
-                && current.getLocation().distanceToSqr(eyes)
-                <= fluidHit.getLocation().distanceToSqr(eyes) + 1.0e-7) return;
-
-        event.setHitResult(fluidHit);
+        BlockHitResult target = trace(event.getTickDelta());
+        if (current instanceof BlockHitResult block && block.getType() == HitResult.Type.BLOCK
+                && !isLiquidTarget(block)) {
+            double currentDistance = block.getLocation().distanceToSqr(mc.player.getEyePosition(event.getTickDelta()));
+            double range = range();
+            if (currentDistance <= range * range && (!isLiquidTarget(target)
+                    || currentDistance <= target.getLocation().distanceToSqr(
+                            mc.player.getEyePosition(event.getTickDelta())) + 1.0e-7)) return;
+        }
+        event.setHitResult(target);
         event.setTargetedEntity(null);
+    }
+
+    @EventHandler(priority = -500)
+    private void onPlacementInput(BlockPlacementInputEvent event) {
+        if (!isEnabled() || event.isCancelled() || event.getReplayOwner() != null
+                || mc.level == null || mc.player == null || !hasBlockInHand(mc.player)
+                || !(event.getTarget() instanceof BlockHitResult hit) || !isLiquidTarget(hit)) return;
+
+        InteractionHand hand = isBlockItem(mc.player.getMainHandItem())
+                ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+        event.claim(hand);
+        BlockHitResult target = trace(TickDelta.tickProgress(false));
+        if (target.getType() == HitResult.Type.BLOCK) {
+            BlockInteractionPipeline.INSTANCE.useBlockInput(this, target);
+        }
+    }
+
+    private BlockHitResult trace(float tickDelta) {
+        LocalPlayer player = mc.player;
+        return LiquidPlacementRaycast.trace(mc.level, player.getEyePosition(tickDelta),
+                player.getViewVector(tickDelta), range(),
+                CollisionContext.of(player), player.getBoundingBox());
+    }
+
+    private double range() {
+        return Math.min(distance.get(), mc.player.blockInteractionRange());
+    }
+
+    private boolean isLiquidTarget(BlockHitResult hit) {
+        if (hit.getType() != HitResult.Type.BLOCK) return false;
+        BlockState state = mc.level.getBlockState(hit.getBlockPos());
+        return !state.getFluidState().isEmpty() && state.getShape(mc.level, hit.getBlockPos()).isEmpty();
     }
 
     /**

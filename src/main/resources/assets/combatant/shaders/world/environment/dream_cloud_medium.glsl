@@ -24,10 +24,10 @@ layout(std430,binding=7) readonly buffer DreamClouds {
     vec4 cloudShadowColor;
 };
 const float DREAM_PI=3.14159265358979323846;
+#include <combatant:shared/world_ray.glsl>
 
 vec3 dreamRay(vec2 uv) {
-    vec4 q=inverseProjection*vec4(uv*2.-1.,.5,1.);
-    return normalize(mat3(inverseView)*(q.xyz/max(abs(q.w),.00001)));
+    return combatantWorldRay(inverseProjection, inverseView, uv);
 }
 vec3 dreamSun() { return normalize(vec3(-sin(light.x),cos(light.x),0.)); }
 vec3 dreamLightDir() {return mix(dreamSun(),-dreamSun(),step(.55,appearance.y));}

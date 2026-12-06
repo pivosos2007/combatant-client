@@ -36,6 +36,9 @@ import java.util.Map;
  */
 public final class LevelWalkTerrain implements TerrainCache.SectionSource {
 
+    /** Detached capture sentinel, not a WalkTerrain classification. */
+    public static final byte DETACHED_UNSUPPORTED = -1;
+
     /** Reused scratch only within a single bulk classification; tags may change between calls. */
     private final Map<BlockState, Byte> stateClasses = new IdentityHashMap<>();
     private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
@@ -51,31 +54,47 @@ public final class LevelWalkTerrain implements TerrainCache.SectionSource {
 
     @Override
     public void fillSection(int sectionX, int sectionY, int sectionZ, byte[] out) {
+        fillSection(sectionX, sectionY, sectionZ, out, false);
+    }
+
+    /** Owner-thread capture; false means the array must not be published to a detached search. */
+    public boolean fillDetachedSection(int sectionX, int sectionY, int sectionZ, byte[] out) {
+        return fillSection(sectionX, sectionY, sectionZ, out, true);
+    }
+
+    private boolean fillSection(int sectionX, int sectionY, int sectionZ, byte[] out, boolean detached) {
         if (out.length != 4096) throw new IllegalArgumentException("Expected one walk section");
         ClientLevel level = Minecraft.getInstance().level;
         int baseY = sectionY << 4;
         if (level == null || baseY >= level.getMaxY() || baseY + 15 < level.getMinY()) {
             Arrays.fill(out, WalkTerrain.UNKNOWN);
-            return;
+            return true;
         }
+        if (detached && level.isDebug()) return false;
         var view = ClientWorldView.of(level);
         var blocks = view.blocks();
         if (baseY >= level.getMinY() && baseY + 15 < level.getMaxY()
                 && blocks.isAirSection(sectionX, sectionY, sectionZ)) {
             Arrays.fill(out, WalkTerrain.OPEN);
-            return;
+            return true;
         }
         Arrays.fill(out, WalkTerrain.UNKNOWN);
         stateClasses.clear();
         try {
             blocks.visitSection(SectionPos.asLong(sectionX, sectionY, sectionZ), state -> true, (x, y, z, state) -> {
-                at.set(x, y, z);
-                out[(y & 15) << 8 | (z & 15) << 4 | (x & 15)] = classifyCached(view, level, at, state);
+                int index = (y & 15) << 8 | (z & 15) << 4 | (x & 15);
+                if (detached && state.getBlock().hasDynamicShape()) {
+                    out[index] = DETACHED_UNSUPPORTED;
+                } else {
+                    at.set(x, y, z);
+                    out[index] = classifyCached(view, level, at, state);
+                }
                 return true;
             });
         } finally {
             stateClasses.clear();
         }
+        return true;
     }
 
     private byte classifyCached(ClientWorldView view, ClientLevel level, BlockPos pos, BlockState state) {

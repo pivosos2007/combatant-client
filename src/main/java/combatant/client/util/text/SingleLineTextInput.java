@@ -15,8 +15,11 @@ import combatant.client.input.InputModifiers;
 import combatant.client.input.event.TextCompositionEvent;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
 import combatant.client.input.minecraft.CombatantTextInputTarget;
+import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ScissorFunction;
+
+import java.util.Arrays;
 
 //TODO: Reuse the existing text editing model as the foundation of shared text field behavior. Separate text operations and editing constraints from screen-specific geometry, rendering and focus handling.
 /** Shared single-line editing, selection and horizontal viewport for custom GUI fields. */
@@ -59,9 +62,9 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
 
     public void setText(String next) {
         value = filter(normalize(next));
-        if (value.length() > limit) value = value.substring(0, limit);
-        cursor = Math.min(cursor, value.length());
-        anchor = Math.min(anchor, value.length());
+        if (value.length() > limit) value = value.substring(0, RuntimeTextLayout.safeUtf16End(value, limit));
+        cursor = RuntimeTextLayout.safeUtf16End(value, cursor);
+        anchor = RuntimeTextLayout.safeUtf16End(value, anchor);
         offset = 0f;
     }
 
@@ -94,9 +97,12 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         int from = selectionStart(), to = selectionEnd();
         int available = Math.max(0, limit - (value.length() - (to - from)));
         if (available == 0) return;
-        if (normalized.length() > available) normalized = normalized.substring(0, available);
+        if (normalized.length() > available) {
+            normalized = normalized.substring(0, RuntimeTextLayout.safeUtf16End(normalized, available));
+        }
+        if (normalized.isEmpty()) return;
         value = value.substring(0, from) + normalized + value.substring(to);
-        cursor = anchor = from + normalized.length();
+        cursor = anchor = RuntimeTextLayout.ceilClusterEnd(value, from + normalized.length());
     }
 
     @Override
@@ -108,28 +114,30 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     @Override
     public void updateComposition(TextCompositionEvent event) {
         composition = filter(normalize(event.text()));
-        compositionCaret = Math.max(0, Math.min(composition.length(), event.caretPosition()));
+        compositionCaret = RuntimeTextLayout.safeUtf16End(composition, event.caretPosition());
     }
 
     public void backspace() {
         if (eraseSelection()) return;
         if (cursor == 0) return;
-        value = value.substring(0, cursor - 1) + value.substring(cursor);
-        cursor = anchor = cursor - 1;
+        int from = RuntimeTextLayout.previousClusterStart(value, cursor);
+        value = value.substring(0, from) + value.substring(cursor);
+        cursor = anchor = RuntimeTextLayout.safeUtf16End(value, from);
     }
 
     public void delete() {
         if (eraseSelection()) return;
         if (cursor >= value.length()) return;
-        value = value.substring(0, cursor) + value.substring(cursor + 1);
-        anchor = cursor;
+        int to = RuntimeTextLayout.nextClusterEnd(value, cursor);
+        value = value.substring(0, cursor) + value.substring(to);
+        cursor = anchor = RuntimeTextLayout.safeUtf16End(value, cursor);
     }
 
     private boolean eraseSelection() {
         if (!hasSelection()) return false;
         int from = selectionStart(), to = selectionEnd();
         value = value.substring(0, from) + value.substring(to);
-        cursor = anchor = from;
+        cursor = anchor = RuntimeTextLayout.safeUtf16End(value, from);
         return true;
     }
 
@@ -138,26 +146,44 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     public void cut() { if (hasSelection()) { copy(); eraseSelection(); } }
 
     public void move(int pos, boolean extend) {
-        cursor = Math.max(0, Math.min(value.length(), pos));
+        cursor = RuntimeTextLayout.safeUtf16End(value, pos);
         if (!extend) anchor = cursor;
     }
 
     private int wordBoundary(int pos, int direction) {
-        int i = Math.max(0, Math.min(value.length(), pos));
+        int[] ends = RuntimeTextLayout.clusterEnds(value);
+        int boundary = RuntimeTextLayout.safeUtf16End(value, pos);
+        int i = boundary == 0 ? 0 : Arrays.binarySearch(ends, boundary) + 1;
         if (direction < 0) {
-            while (i > 0 && Character.isWhitespace(value.charAt(i - 1))) i--;
+            while (i > 0 && Character.isWhitespace(clusterCodePoint(ends, i - 1))) i--;
             if (i > 0) {
-                boolean word = Character.isLetterOrDigit(value.charAt(i - 1)) || value.charAt(i - 1) == '_';
-                while (i > 0 && (Character.isLetterOrDigit(value.charAt(i - 1)) || value.charAt(i - 1) == '_') == word && !Character.isWhitespace(value.charAt(i - 1))) i--;
+                boolean word = wordCharacter(clusterCodePoint(ends, i - 1));
+                while (i > 0) {
+                    int cp = clusterCodePoint(ends, i - 1);
+                    if (Character.isWhitespace(cp) || wordCharacter(cp) != word) break;
+                    i--;
+                }
             }
         } else {
-            if (i < value.length()) {
-                boolean word = Character.isLetterOrDigit(value.charAt(i)) || value.charAt(i) == '_';
-                while (i < value.length() && (Character.isLetterOrDigit(value.charAt(i)) || value.charAt(i) == '_') == word && !Character.isWhitespace(value.charAt(i))) i++;
+            if (i < ends.length) {
+                boolean word = wordCharacter(clusterCodePoint(ends, i));
+                while (i < ends.length) {
+                    int cp = clusterCodePoint(ends, i);
+                    if (Character.isWhitespace(cp) || wordCharacter(cp) != word) break;
+                    i++;
+                }
             }
-            while (i < value.length() && Character.isWhitespace(value.charAt(i))) i++;
+            while (i < ends.length && Character.isWhitespace(clusterCodePoint(ends, i))) i++;
         }
-        return i;
+        return i == 0 ? 0 : ends[i - 1];
+    }
+
+    private int clusterCodePoint(int[] ends, int index) {
+        return value.codePointAt(index == 0 ? 0 : ends[index - 1]);
+    }
+
+    private static boolean wordCharacter(int codePoint) {
+        return Character.isLetterOrDigit(codePoint) || codePoint == '_';
     }
 
     /** Returns true for keys owned by a focused text field (including unrecognized shortcuts). */
@@ -186,8 +212,8 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         switch (key) {
             case InputKeys.BACKSPACE -> backspace();
             case InputKeys.DELETE -> delete();
-            case InputKeys.LEFT -> move(!shift && hasSelection() ? selectionStart() : cursor - 1, shift);
-            case InputKeys.RIGHT -> move(!shift && hasSelection() ? selectionEnd() : cursor + 1, shift);
+            case InputKeys.LEFT -> move(!shift && hasSelection() ? selectionStart() : RuntimeTextLayout.previousClusterStart(value, cursor), shift);
+            case InputKeys.RIGHT -> move(!shift && hasSelection() ? selectionEnd() : RuntimeTextLayout.nextClusterEnd(value, cursor), shift);
             case InputKeys.HOME -> move(0, shift);
             case InputKeys.END -> move(value.length(), shift);
             default -> { return false; }
@@ -239,9 +265,14 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     private int hit(float mouseX) {
         if (font == null) return cursor;
         float px = Math.max(0f, mouseX - viewX + offset);
-        for (int i = 0; i < value.length(); i++) {
-            float a = pos(i), b = pos(i + 1);
-            if (px < (a + b) * 0.5f) return i;
+        String text = displayed();
+        int previous = 0;
+        float left = 0f;
+        for (int end : RuntimeTextLayout.clusterEnds(value)) {
+            float right = width(text.substring(0, end));
+            if (px < (left + right) * 0.5f) return previous;
+            previous = end;
+            left = right;
         }
         return value.length();
     }

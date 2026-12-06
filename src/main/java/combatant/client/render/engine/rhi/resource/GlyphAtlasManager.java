@@ -9,37 +9,31 @@ package combatant.client.render.engine.rhi.resource;
 
 import combatant.client.render.engine.Texture;
 
-import java.util.LinkedHashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 
 /**
  * Resource-owned glyph atlas registry and dirty-upload stats.
  */
 public final class GlyphAtlasManager {
-    private final Map<String, GlyphAtlasPage> pages = new LinkedHashMap<>();
+    private final Map<Texture, GlyphAtlasPage> pages = new IdentityHashMap<>();
     private int glyphCount;
     private long uploadedBytes;
     private int dirtyUploads;
+    private long registeredTextureBytes;
 
-    public GlyphAtlasPage registerPage(String id, Texture texture, int width, int height, boolean msdf) {
-        String key = id != null ? id : "glyph_page_" + pages.size();
-        GlyphAtlasPage page = new GlyphAtlasPage(key, texture, width, height, msdf);
-        pages.put(key, page);
-        return page;
+    public void registerPage(Texture texture, boolean msdf) {
+        if (texture == null || pages.containsKey(texture)) {
+            throw new IllegalArgumentException("Invalid or duplicate glyph atlas texture");
+        }
+        GlyphAtlasPage page = new GlyphAtlasPage(texture, texture.getWidth(), texture.getHeight(), msdf);
+        pages.put(texture, page);
+        registeredTextureBytes += textureBytes(page);
     }
 
-    public void onPageCreated() {
-        registerPage("legacy_page_" + pages.size(), null, 0, 0, false);
-    }
-
-    public void unregisterPage(String id) {
-        pages.remove(id);
-    }
-
-    public void onGlyphUploaded(int bytes) {
-        glyphCount++;
-        uploadedBytes += Math.max(0, bytes);
-        dirtyUploads++;
+    public void unregisterPage(Texture texture) {
+        GlyphAtlasPage page = pages.remove(texture);
+        if (page != null) registeredTextureBytes -= textureBytes(page);
     }
 
     public void onDirtyRectUpload(int glyphs, int bytes) {
@@ -50,15 +44,24 @@ public final class GlyphAtlasManager {
 
     public void clear() {
         pages.clear();
+        registeredTextureBytes = 0;
+        resetUploadStats();
+    }
+
+    void resetUploadStats() {
         glyphCount = 0;
         uploadedBytes = 0;
         dirtyUploads = 0;
     }
 
     public GlyphAtlasStats stats() {
-        return new GlyphAtlasStats(pages.size(), glyphCount, dirtyUploads, uploadedBytes);
+        return new GlyphAtlasStats(pages.size(), glyphCount, dirtyUploads, uploadedBytes, registeredTextureBytes);
     }
 
-    public record GlyphAtlasStats(int pageCount, int glyphCount, int dirtyUploads, long uploadedBytes) {
+    private static long textureBytes(GlyphAtlasPage page) {
+        return (long) page.width() * page.height() * (page.msdf() ? 4 : 1);
+    }
+
+    public record GlyphAtlasStats(int pageCount, int glyphCount, int dirtyUploads, long uploadedBytes, long registeredTextureBytes) {
     }
 }

@@ -6,25 +6,22 @@
  */
 package combatant.client.util.combat;
 
-import combatant.client.util.click.AttackPressing;
 import combatant.client.features.module.modules.combat.AttributeSwap;
+import combatant.client.util.click.AttackPressing;
+import combatant.client.util.click.AttackPressing.StrikeReadiness;
 import combatant.client.util.player.simulation.PlayerSimulationCache;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** Selects attack ticks using charge readiness, predicted critical descent and target reach. */
+import java.util.function.IntFunction;
+
 public final class CombatAttackPlanner {
     public static final CombatAttackPlanner INSTANCE = new CombatAttackPlanner();
-    private static final int AIRBORNE_LOOKAHEAD = 4;
-    private static final int JUMP_LOOKAHEAD = 7;
+    private static final int LOOKAHEAD = 7;
     private static final double RANGE_MARGIN = 0.15;
-    private LocalPlayer committedPlayer;
-    private int committedTargetId = Integer.MIN_VALUE;
-    private int expectedCritAge = -1;
-    private int lastCommittedAge = -1;
-    private int committedAtAge = -1;
 
     private CombatAttackPlanner() {
     }
@@ -33,123 +30,89 @@ public final class CombatAttackPlanner {
         public boolean attackNow() {
             return attackTick == 0 && !startJump;
         }
+
         public boolean hasAttackWithin(int ticks) {
             return attackTick >= 0 && attackTick <= Math.max(0, ticks);
         }
     }
 
-    /** Retains a predicted jump-critical window until landing or two ticks after its expected attack tick. */
-    public void commitJump(LocalPlayer player, LivingEntity target, int predictedAttackTick) {
-        if (player == null || target == null || predictedAttackTick <= 0) return;
-        committedPlayer = player;
-        committedTargetId = target.getId();
-        committedAtAge = player.tickCount;
-        expectedCritAge = player.tickCount + predictedAttackTick;
-        lastCommittedAge = expectedCritAge + 2;
-    }
+    record Opportunity(StrikeReadiness readiness, boolean critical, boolean reachable, boolean onGround) { }
 
-    public void clearCommitment() {
-        committedPlayer = null;
-        committedTargetId = Integer.MIN_VALUE;
-        expectedCritAge = -1;
-        lastCommittedAge = -1;
-        committedAtAge = -1;
-    }
-
-    private boolean isAwaitingJumpCrit(LocalPlayer player, LivingEntity target) {
-        if (player != committedPlayer || target.getId() != committedTargetId) return false;
-        if (player.tickCount > lastCommittedAge) {
-            clearCommitment();
-            return false;
-        }
-        if (player.onGround() && player.tickCount > committedAtAge + 1) {
-            clearCommitment();
-            return false;
-        }
-        return !player.onGround();
-    }
-
-    /** Returns a candidate attack tick. Attack execution rechecks the current strike conditions. */
     public Plan plan(LocalPlayer player, LivingEntity target, double reach,
                      boolean naturalCritAllowed, boolean ignoreSprint,
-                     double forcedJumpMotion) {
-        if (player == null || target == null || !target.isAlive() || target.isRemoved()) {
+                     boolean jumpRequested, boolean autoJump, double forcedJumpMotion) {
+        AttackPressing pressing = AttackPressing.INSTANCE;
+        if (player == null || target == null || !pressing.canHitTarget(target)) {
             return new Plan(-1, false, false);
         }
 
-        AttackPressing pressing = AttackPressing.INSTANCE;
-        int lookahead = AttackPressing.ATTACK_LOOKAHEAD_TICKS;
-        AttackPressing.StrikeReadiness now = pressing.getStrikeReadiness(player, target, lookahead);
-        boolean readyNow = pressing.canHitTarget(target, lookahead)
-                && (now.canStrike() || AttributeSwap.shouldBypassAuraCooldownFor(player, target));
-        if (readyNow && (now == AttackPressing.StrikeReadiness.SMASH
-                || now == AttackPressing.StrikeReadiness.FINISHER)) {
-            return new Plan(0, false, false);
+        StrikeReadiness readiness = pressing.getStrikeReadiness(player, target, 0);
+        if (readiness == StrikeReadiness.WAIT && AttributeSwap.shouldBypassAuraCooldownFor(player, target)) {
+            readiness = StrikeReadiness.FULL;
         }
+        boolean critAllowed = naturalCritAllowed && (!player.isSprinting() || ignoreSprint);
+        Opportunity now = new Opportunity(readiness,
+                critAllowed && !player.onGround() && player.fallDistance > 0.0
+                        && AttackPressing.isChargedAt(player, 0), true, player.onGround());
+        boolean pursueCritical = critAllowed && (!player.onGround() || jumpRequested || autoJump);
+        boolean startJump = player.onGround() && autoJump && !jumpRequested;
 
-        if (naturalCritAllowed && (!player.isSprinting() || ignoreSprint)) {
-            if (isCriticalNow(player) && readyNow && readyForCriticalAt(player, target, 0)) {
-                clearCommitment();
-                return new Plan(0, true, false);
-            }
-
-            boolean grounded = player.onGround();
-            PlayerSimulationCache.SimulatedPlayerCache simulation = grounded
+        return select(now, pursueCritical, startJump, tick -> {
+            var simulation = player.onGround()
                     ? PlayerSimulationCache.getSimulationForLocalPlayerWithForcedJump(forcedJumpMotion)
                     : PlayerSimulationCache.getSimulationForLocalPlayer();
-            if (simulation != null) {
-                int maxTicks = grounded ? JUMP_LOOKAHEAD : AIRBORNE_LOOKAHEAD;
-                for (int tick = 1; tick <= maxTicks; tick++) {
-                    PlayerSimulationCache.SimulatedPlayerSnapshot snapshot = simulation.getSnapshotAt(tick);
-                    if (snapshot == null) break;
-                    if (!isCriticalSnapshot(snapshot) || !inPredictedReach(player, target, snapshot, reach, tick)) {
-                        continue;
-                    }
-                    if (readyForCriticalAt(player, target, tick)) {
-                        return new Plan(tick, true, grounded);
-                    }
+            var snapshot = simulation != null ? simulation.getSnapshotAt(tick) : null;
+            if (snapshot == null) return null;
+            return new Opportunity(pressing.getStrikeReadiness(player, target, tick),
+                    isCriticalSnapshot(snapshot) && AttackPressing.isChargedAt(player, tick),
+                    inPredictedReach(player, target, snapshot, reach, tick), snapshot.onGround());
+        }, tick -> pressing.getStrikeReadiness(player, target, tick));
+    }
+
+    static Plan select(Opportunity now, boolean pursueCritical, boolean startJump,
+                       IntFunction<Opportunity> prediction, IntFunction<StrikeReadiness> readiness) {
+        if (now.readiness() == StrikeReadiness.SMASH || now.readiness() == StrikeReadiness.FINISHER) {
+            return new Plan(0, false, false);
+        }
+        if (now.critical() && now.readiness().canStrike()) {
+            return new Plan(0, true, false);
+        }
+        if (pursueCritical) {
+            for (int tick = 1; tick <= LOOKAHEAD; tick++) {
+                Opportunity future = prediction.apply(tick);
+                // A missing snapshot or landing ends this trajectory, including a blocked jump.
+                if (future == null || future.onGround()) break;
+                if (future.critical() && future.reachable() && future.readiness().canStrike()) {
+                    return new Plan(tick, true, startJump);
                 }
             }
-            if (isAwaitingJumpCrit(player, target)) {
-                return new Plan(Math.max(1, expectedCritAge - player.tickCount), true, false);
-            }
         }
-
-        return new Plan(readyNow ? 0 : nextNormalTick(player, target), false, false);
-    }
-
-    /** Requires attack strength above {@code 0.9} at {@code ticks + 0.5} for predicted criticals. */
-    private static boolean readyForCriticalAt(LocalPlayer player, LivingEntity target, int ticks) {
-        return AttackPressing.INSTANCE.canHitTarget(target, ticks)
-                && player.getAttackStrengthScale(ticks + 0.5f) > 0.9f;
-    }
-
-    private static int nextNormalTick(LocalPlayer player, LivingEntity target) {
-        for (int tick = 1; tick <= JUMP_LOOKAHEAD; tick++) {
-            if (AttackPressing.INSTANCE.getStrikeReadiness(player, target,
-                    tick + AttackPressing.ATTACK_LOOKAHEAD_TICKS).canStrike()) {
-                return tick;
-            }
+        if (now.readiness().canStrike()) return new Plan(0, false, false);
+        for (int tick = 1; tick <= LOOKAHEAD; tick++) {
+            if (readiness.apply(tick).canStrike()) return new Plan(tick, false, false);
         }
-        return -1;
+        return new Plan(-1, false, false);
     }
 
-    private static boolean isCriticalNow(LocalPlayer player) {
-        return !player.onGround() && player.fallDistance > 0.0f
-                && player.getDeltaMovement().y <= 0.0;
-    }
-
-    private static boolean isCriticalSnapshot(PlayerSimulationCache.SimulatedPlayerSnapshot snapshot) {
-        return snapshot != null && !snapshot.onGround()
-                && snapshot.fallDistance() > 0.0 && snapshot.velocity().y <= 0.0;
+    static boolean isCriticalSnapshot(PlayerSimulationCache.SimulatedPlayerSnapshot snapshot) {
+        return !snapshot.onGround() && snapshot.fallDistance() > 0.0
+                && !snapshot.motion().touchingWater() && snapshot.motion().lavaHeight() <= 0.0
+                && !snapshot.motion().gliding();
     }
 
     private static boolean inPredictedReach(LocalPlayer player, LivingEntity target,
                                             PlayerSimulationCache.SimulatedPlayerSnapshot snapshot,
                                             double reach, int tick) {
         Vec3 eyes = snapshot.pos().add(0.0, player.getEyeHeight(), 0.0);
-        Vec3 targetMotion = target.getDeltaMovement();
-        AABB box = target.getBoundingBox().move(targetMotion.scale(Math.min(tick, 3)));
+        AABB box;
+        if (target instanceof Player targetPlayer) {
+            var targetSimulation = PlayerSimulationCache.getSimulationForOtherPlayers(targetPlayer);
+            var targetSnapshot = targetSimulation != null ? targetSimulation.getSnapshotAt(tick) : null;
+            if (targetSnapshot == null) return false;
+            box = targetSnapshot.motion().bounds();
+        } else {
+            box = target.getBoundingBox().move(target.getDeltaMovement().scale(Math.min(tick, 3)));
+        }
         double dx = Math.max(Math.max(box.minX - eyes.x, 0.0), eyes.x - box.maxX);
         double dy = Math.max(Math.max(box.minY - eyes.y, 0.0), eyes.y - box.maxY);
         double dz = Math.max(Math.max(box.minZ - eyes.z, 0.0), eyes.z - box.maxZ);

@@ -13,19 +13,12 @@ import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import java.util.List;
-import java.util.Objects;
-import java.util.function.Function;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Keeps the selected face for covered graphemes, then uses related physical faces
  * before delegating uncovered Unicode runs to Minecraft's lazy font provider.
  */
 public final class LanguageFallbackTextRenderer implements TextRenderer {
-    // JDK's extended grapheme cluster matcher follows Unicode text boundaries,
-    // including ZWJ emoji, regional-indicator flags and combining marks.
-    private static final Pattern GRAPHEME_CLUSTER = Pattern.compile("\\X");
     private static final int WIDTH_CACHE_SLOTS = 512;
 
     private record WidthEntry(String text, int length, int flags, long scaleBits, long densityBits,
@@ -160,7 +153,8 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         double width = measureWidth(text, length, shadow);
         // Runs measured by the vanilla fallback depend on Minecraft's font state, which has no
         // invalidation signal here, so only primary-font measurements are cached.
-        if (!measuredWithFallback) {
+        if (!measuredWithFallback && fontState == custom.measureStateToken()
+                && fontsGeneration == Fonts.generation()) {
             widthCache[slot] = new WidthEntry(text, requested, flags, scaleBits, densityBits,
                     fontsGeneration, nameProtectRevision, fontState, width);
         }
@@ -179,7 +173,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
     }
 
     private double measureWidth(String text, int length, boolean shadow) {
-        int rawEnd = safeUtf16End(text, length);
+        int rawEnd = RuntimeTextLayout.safeUtf16End(text, length);
         String measured = NameProtect.applyMeasure(text.substring(0, rawEnd));
         boolean implicitBegin = !building;
         if (implicitBegin) begin(scale, true, big);
@@ -581,7 +575,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         return fallbackFaces;
     }
 
-    private double visitRuns(String text, int end, RunVisitor<TextRenderer> visitor) {
+    private double visitRuns(String text, int end, RuntimeTextLayout.RunVisitor<TextRenderer> visitor) {
         if (end <= 0) return 0.0;
         String complete = text.substring(0, end);
         if (complete.indexOf('\u200d') < 0 && supportsPrimary(complete)) {
@@ -592,56 +586,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
             return visitor.visit(languageRenderer(complete), 0, end);
         }
 
-        return visitClusterRuns(text, end, this::rendererForCluster, visitor);
-    }
-
-    static <T> double visitClusterRuns(String text, int end, Function<String, T> selector, RunVisitor<T> visitor) {
-        if (end <= 0) return 0.0;
-        double result = 0.0;
-        int runStart = 0;
-        T runRenderer = null;
-        if (!mayContainMultiCodepointGraphemes(text, end)) {
-            for (int offset = 0; offset < end; ) {
-                int next = offset + Character.charCount(text.codePointAt(offset));
-                T renderer = selector.apply(text.substring(offset, next));
-                if (offset > runStart && !Objects.equals(runRenderer, renderer)) {
-                    result += visitor.visit(runRenderer, runStart, offset);
-                    runStart = offset;
-                }
-                runRenderer = renderer;
-                offset = next;
-            }
-        } else {
-            Matcher matcher = GRAPHEME_CLUSTER.matcher(text);
-            matcher.region(0, end);
-            while (matcher.find()) {
-                int clusterStart = matcher.start();
-                T renderer = selector.apply(text.substring(clusterStart, matcher.end()));
-                if (clusterStart > runStart && !Objects.equals(runRenderer, renderer)) {
-                    result += visitor.visit(runRenderer, runStart, clusterStart);
-                    runStart = clusterStart;
-                }
-                runRenderer = renderer;
-            }
-        }
-        return runStart < end ? result + visitor.visit(runRenderer, runStart, end) : result;
-    }
-
-    static boolean mayContainMultiCodepointGraphemes(String text, int end) {
-        for (int i = 0; i < end; ) {
-            int cp = text.codePointAt(i);
-            int type = Character.getType(cp);
-            if (type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
-                    || type == Character.ENCLOSING_MARK || cp == 0x200C || cp == 0x200D
-                    || (cp >= 0x1F1E6 && cp <= 0x1F1FF)
-                    || (cp >= 0x1F3FB && cp <= 0x1F3FF)
-                    || (cp >= 0x1100 && cp <= 0x11FF)
-                    || (cp >= 0xFE00 && cp <= 0xFE0F)
-                    || (cp >= 0xE0020 && cp <= 0xE007F)
-                    || (cp >= 0xE0100 && cp <= 0xE01EF)) return true;
-            i += Character.charCount(cp);
-        }
-        return false;
+        return RuntimeTextLayout.visitClusterRuns(text, end, this::rendererForCluster, visitor);
     }
 
     private TextRenderer rendererForCluster(String cluster) {
@@ -712,31 +657,6 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         }
         activeRenderer = null;
         ownsActiveRenderer = false;
-    }
-
-    static int safeUtf16End(String text, int requestedLength) {
-        int end = Math.max(0, Math.min(requestedLength, text.length()));
-        if (end == 0 || end == text.length()) return end;
-        if (Character.isHighSurrogate(text.charAt(end - 1))
-                && Character.isLowSurrogate(text.charAt(end))) end--;
-
-        // A prefix width is also used for caret positioning. Stopping between
-        // a base letter and its combining mark, or in the middle of a ZWJ emoji,
-        // must not create half a grapheme that the renderer would never draw.
-        // Keep simple Latin/Cyrillic prefixes on the allocation-free fast path.
-        if (!mayContainMultiCodepointGraphemes(text, text.length())) return end;
-        Matcher matcher = GRAPHEME_CLUSTER.matcher(text);
-        int boundary = 0;
-        while (matcher.find()) {
-            if (matcher.end() > end) break;
-            boundary = matcher.end();
-        }
-        return boundary;
-    }
-
-    @FunctionalInterface
-    interface RunVisitor<T> {
-        double visit(T renderer, int start, int end);
     }
 
     @FunctionalInterface

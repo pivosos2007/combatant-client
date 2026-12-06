@@ -78,19 +78,19 @@ final class LanguageFallbackTextRendererTest {
     @Test
     void prefixWidthsNeverSplitUnicodeGraphemeClusters() {
         String combining = "a\u0304b";
-        assertEquals(0, LanguageFallbackTextRenderer.safeUtf16End(combining, 1));
-        assertEquals(2, LanguageFallbackTextRenderer.safeUtf16End(combining, 2));
-        assertEquals(3, LanguageFallbackTextRenderer.safeUtf16End(combining, 3));
+        assertEquals(0, RuntimeTextLayout.safeUtf16End(combining, 1));
+        assertEquals(2, RuntimeTextLayout.safeUtf16End(combining, 2));
+        assertEquals(3, RuntimeTextLayout.safeUtf16End(combining, 3));
 
         String zwj = "A\uD83D\uDC69\u200D\uD83D\uDCBBB"; // A + woman technologist + B
-        assertEquals(1, LanguageFallbackTextRenderer.safeUtf16End(zwj, 2));
-        assertEquals(1, LanguageFallbackTextRenderer.safeUtf16End(zwj, 3));
-        assertEquals(1, LanguageFallbackTextRenderer.safeUtf16End(zwj, 4));
-        assertEquals(1, LanguageFallbackTextRenderer.safeUtf16End(zwj, 5));
-        assertEquals(6, LanguageFallbackTextRenderer.safeUtf16End(zwj, 6));
-        assertEquals(7, LanguageFallbackTextRenderer.safeUtf16End(zwj, 7));
+        assertEquals(1, RuntimeTextLayout.safeUtf16End(zwj, 2));
+        assertEquals(1, RuntimeTextLayout.safeUtf16End(zwj, 3));
+        assertEquals(1, RuntimeTextLayout.safeUtf16End(zwj, 4));
+        assertEquals(1, RuntimeTextLayout.safeUtf16End(zwj, 5));
+        assertEquals(6, RuntimeTextLayout.safeUtf16End(zwj, 6));
+        assertEquals(7, RuntimeTextLayout.safeUtf16End(zwj, 7));
 
-        assertEquals(2, LanguageFallbackTextRenderer.safeUtf16End("hello", 2));
+        assertEquals(2, RuntimeTextLayout.safeUtf16End("hello", 2));
     }
 
     @Test

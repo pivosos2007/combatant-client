@@ -9,13 +9,15 @@ import java.awt.Font;
 import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
 import java.awt.font.TextAttribute;
-import java.awt.geom.Point2D;
 import java.io.InputStream;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.text.Bidi;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.LongFunction;
+import org.lwjgl.system.MemoryStack;
 
 /**
  * Shapes Unicode into font-specific glyph IDs and positioned runs, in em units.
@@ -24,20 +26,13 @@ import java.util.Map;
  * in OpenJDK). This is not a codepoint-to-glyph substitution table: GSUB/GPOS,
  * kerning and bidi visual run order are resolved before atlas lookup. An atlas
  * must still contain the resulting glyph IDs; consumers must fall back when it
- * does not. The shaper owns no GPU resources and is shared by MSDF sizes.</p>
+ * does not. The shaper owns no GPU resources; raster sizes of a face share its cache.</p>
  */
 public final class OpenTypeShaper {
     private static final float EM_SIZE = 1024f;
-    private static final int CACHE_LIMIT = 4096;
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
     private final Font font;
-    private final Map<Integer, Integer> characterMap = new HashMap<>();
-    private final Map<String, ShapedRun> cache = new LinkedHashMap<>(CACHE_LIMIT, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, ShapedRun> eldest) {
-            return size() > CACHE_LIMIT;
-        }
-    };
+    private final LineMetrics metrics;
 
     private OpenTypeShaper(Font font) {
         Map<TextAttribute, Object> attributes = new HashMap<>();
@@ -45,6 +40,9 @@ public final class OpenTypeShaper {
         attributes.put(TextAttribute.KERNING, TextAttribute.KERNING_ON);
         attributes.put(TextAttribute.LIGATURES, TextAttribute.LIGATURES_ON);
         this.font = font.deriveFont(attributes);
+        var line = this.font.getLineMetrics("Hg", CONTEXT);
+        metrics = new LineMetrics(line.getAscent() / EM_SIZE, line.getDescent() / EM_SIZE,
+                line.getLeading() / EM_SIZE, line.getHeight() / EM_SIZE);
     }
 
     static OpenTypeShaper fromFont(Font font) {
@@ -59,13 +57,21 @@ public final class OpenTypeShaper {
         }
     }
 
+    LineMetrics metrics() { return metrics; }
+
+    Font rasterFont(float size) { return font.deriveFont(size); }
+
+    boolean isMissingGlyph(int glyphId) { return glyphId == font.getMissingGlyphCode(); }
+
     public boolean canDisplay(int codePoint) {
         return font.canDisplay(codePoint);
     }
 
     public synchronized int glyphId(int codePoint) {
-        Integer cached = characterMap.get(codePoint);
-        if (cached != null) return cached;
+        return ShapingFrameCache.glyphId(this, codePoint, () -> resolveGlyphId(codePoint));
+    }
+
+    private int resolveGlyphId(int codePoint) {
         int result = -1;
         if (Character.isValidCodePoint(codePoint) && font.canDisplay(codePoint)) {
             char[] text = Character.toChars(codePoint);
@@ -75,32 +81,34 @@ public final class OpenTypeShaper {
                 if (glyph > 0 && glyph < 0xFFFE) result = glyph;
             }
         }
-        if (characterMap.size() >= 4096) characterMap.clear();
-        characterMap.put(codePoint, result);
         return result;
     }
 
     public synchronized ShapedRun shape(String text) {
-        if (text == null || text.isEmpty()) return new ShapedRun(new PositionedGlyph[0], 0.0);
-        ShapedRun existing = cache.get(text);
-        if (existing != null) return existing;
-        ShapedRun result = layout(text);
-        cache.put(text, result);
-        return result;
+        return ShapingFrameCache.shape(this, text == null ? "" : text);
     }
 
-    private ShapedRun layout(String text) {
+    synchronized Layout layout(String text, LongFunction<MemorySegment> allocate) {
+        if (text.isEmpty()) return new Layout(text, MemorySegment.NULL, 0, 0, metrics);
         char[] chars = text.toCharArray();
-        // Logical code-point indices are stable across ligatures, multiple
-        // glyphs per combining cluster, and reordered bidi visual runs.
-        int[] cpOrdinal = new int[chars.length + 1];
-        for (int i = 0, cpIndex = 0; i < chars.length; ) {
-            int size = Character.charCount(Character.codePointAt(chars, i));
-            for (int j = 0; j < size; j++) cpOrdinal[i + j] = cpIndex;
-            i += size;
-            cpIndex++;
-            cpOrdinal[i] = cpIndex;
+        long ordinalBytes = Math.multiplyExact((long) chars.length + 1, Integer.BYTES);
+        try (MemoryStack stack = MemoryStack.stackPush(); Arena scratch = Arena.ofConfined()) {
+            // Large inputs spill into a scoped native allocation rather than overflowing the LWJGL stack.
+            MemorySegment cpOrdinal = ordinalBytes + 8 <= stack.getPointer()
+                    ? MemorySegment.ofBuffer(stack.mallocInt(chars.length + 1))
+                    : scratch.allocate(ordinalBytes, Integer.BYTES);
+            for (int i = 0, cpIndex = 0; i < chars.length; ) {
+                int size = Character.charCount(Character.codePointAt(chars, i));
+                for (int k = 0; k < size; k++) cpOrdinal.setAtIndex(ValueLayout.JAVA_INT, i + k, cpIndex);
+                i += size;
+                cpIndex++;
+                cpOrdinal.setAtIndex(ValueLayout.JAVA_INT, i, cpIndex);
+            }
+            return layout(text, chars, cpOrdinal, allocate);
         }
+    }
+
+    private Layout layout(String text, char[] chars, MemorySegment cpOrdinal, LongFunction<MemorySegment> allocate) {
         Bidi bidi = new Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT);
         int count = bidi.getRunCount();
         VisualRun[] runs = new VisualRun[count];
@@ -111,34 +119,105 @@ public final class OpenTypeShaper {
             levels[i] = (byte) level;
         }
         Bidi.reorderVisually(levels, 0, runs, 0, count);
-        PositionedGlyph[] result = new PositionedGlyph[Math.max(chars.length, 8)];
+        GlyphVector[] vectors = new GlyphVector[count];
+        int capacity = 0;
+        int largestRun = 0;
+        for (int r = 0; r < count; r++) {
+            VisualRun run = runs[r];
+            vectors[r] = font.layoutGlyphVector(CONTEXT, chars, run.start, run.end,
+                    run.rtl ? Font.LAYOUT_RIGHT_TO_LEFT : Font.LAYOUT_LEFT_TO_RIGHT);
+            int glyphs = vectors[r].getNumGlyphs();
+            capacity = Math.addExact(capacity, glyphs);
+            largestRun = Math.max(largestRun, glyphs);
+        }
+        MemorySegment data = capacity == 0 ? MemorySegment.NULL : allocate.apply((long) capacity * STRIDE);
+        float[] positions = new float[Math.multiplyExact(Math.addExact(largestRun, 1), 2)];
         int written = 0;
         double cursor = 0.0;
-        for (VisualRun run : runs) {
-            GlyphVector vector = font.layoutGlyphVector(CONTEXT, chars, run.start, run.end,
-                    run.rtl ? Font.LAYOUT_RIGHT_TO_LEFT : Font.LAYOUT_LEFT_TO_RIGHT);
+        for (int r = 0; r < count; r++) {
+            VisualRun run = runs[r];
+            GlyphVector vector = vectors[r];
             int n = vector.getNumGlyphs();
-            if (written + n > result.length) result = Arrays.copyOf(result, Math.max(result.length * 2, written + n));
+            vector.getGlyphPositions(0, n + 1, positions);
             for (int i = 0; i < n; i++) {
                 // Indices are UTF-16 offsets into the input; one glyph can represent a
                 // multi-codepoint cluster and multiple glyphs may refer to one cluster.
                 int at = Math.max(run.start, Math.min(run.end - 1, run.start + vector.getGlyphCharIndex(i)));
                 int glyphId = vector.getGlyphCode(i);
                 if (glyphId == 0xFFFE || glyphId == 0xFFFF) continue;
-                Point2D position = vector.getGlyphPosition(i);
-                result[written++] = new PositionedGlyph(glyphId,
-                        chars.length == 0 ? -1 : Character.codePointAt(chars, at),
-                        at, cpOrdinal[at], cursor + position.getX() / EM_SIZE, position.getY() / EM_SIZE);
+                int p = i * 2;
+                double x = positions[p] / (double) EM_SIZE;
+                double y = positions[p + 1] / (double) EM_SIZE;
+                long offset = (long) written++ * STRIDE;
+                data.set(ValueLayout.JAVA_INT, offset, glyphId);
+                data.set(ValueLayout.JAVA_INT, offset + 4, Character.codePointAt(chars, at));
+                data.set(ValueLayout.JAVA_INT, offset + 8, at);
+                data.set(ValueLayout.JAVA_INT, offset + 12, cpOrdinal.getAtIndex(ValueLayout.JAVA_INT, at));
+                data.set(ValueLayout.JAVA_DOUBLE, offset + 16, cursor + x);
+                data.set(ValueLayout.JAVA_DOUBLE, offset + 24, y);
+                data.set(ValueLayout.JAVA_DOUBLE, offset + 32, positions[p + 2] / (double) EM_SIZE - x);
+                data.set(ValueLayout.JAVA_DOUBLE, offset + 40, positions[p + 3] / (double) EM_SIZE - y);
             }
-            cursor += vector.getGlyphPosition(n).getX() / EM_SIZE;
+            cursor += positions[n * 2] / (double) EM_SIZE;
         }
-        return new ShapedRun(Arrays.copyOf(result, written), cursor);
+        return new Layout(text, written == 0 ? MemorySegment.NULL
+                : data.asSlice(0, (long) written * STRIDE).asReadOnly(), written, cursor, metrics);
     }
 
     private record VisualRun(int start, int end, boolean rtl) { }
 
-    public record PositionedGlyph(int glyphId, int codePoint, int cluster, int codePointIndex,
-                                  double x, double y) { }
+    private static final long STRIDE = 48;
 
-    public record ShapedRun(PositionedGlyph[] glyphs, double advance) { }
+    public record LineMetrics(double ascent, double descent, double leading, double lineHeight) { }
+
+    record Layout(String text, MemorySegment data, int count, double advance, LineMetrics metrics) {
+        Layout copyTo(MemorySegment target) {
+            if (count == 0) return this;
+            target.copyFrom(data);
+            return new Layout(text, target.asReadOnly(), count, advance, metrics);
+        }
+    }
+
+    /** Borrowed immutable glyph data. The lease must close on the acquiring thread. */
+    public static final class ShapedRun implements AutoCloseable {
+        private final Layout layout;
+        private final Runnable release;
+        private final Thread owner = Thread.currentThread();
+        private boolean closed;
+
+        ShapedRun(Layout layout, Runnable release) {
+            this.layout = layout;
+            this.release = release;
+        }
+
+        private void requireOpen() {
+            if (closed || owner != Thread.currentThread()) throw new IllegalStateException("Shaped run lease is not active");
+        }
+
+        private long offset(int index) {
+            requireOpen();
+            if (index < 0 || index >= layout.count()) throw new IndexOutOfBoundsException(index);
+            return (long) index * STRIDE;
+        }
+
+        public String text() { requireOpen(); return layout.text(); }
+        public int glyphCount() { requireOpen(); return layout.count(); }
+        public double advance() { requireOpen(); return layout.advance(); }
+        public LineMetrics metrics() { requireOpen(); return layout.metrics(); }
+        public int glyphId(int i) { return layout.data().get(ValueLayout.JAVA_INT, offset(i)); }
+        public int codePoint(int i) { return layout.data().get(ValueLayout.JAVA_INT, offset(i) + 4); }
+        public int cluster(int i) { return layout.data().get(ValueLayout.JAVA_INT, offset(i) + 8); }
+        public int codePointIndex(int i) { return layout.data().get(ValueLayout.JAVA_INT, offset(i) + 12); }
+        public double x(int i) { return layout.data().get(ValueLayout.JAVA_DOUBLE, offset(i) + 16); }
+        public double y(int i) { return layout.data().get(ValueLayout.JAVA_DOUBLE, offset(i) + 24); }
+        public double advanceX(int i) { return layout.data().get(ValueLayout.JAVA_DOUBLE, offset(i) + 32); }
+        public double advanceY(int i) { return layout.data().get(ValueLayout.JAVA_DOUBLE, offset(i) + 40); }
+
+        @Override public void close() {
+            if (closed) return;
+            requireOpen();
+            closed = true;
+            release.run();
+        }
+    }
 }

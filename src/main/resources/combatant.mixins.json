@@ -8,6 +8,7 @@
     "AbstractContainerMenuMixin",
     "BlockCollisionSpliteratorMixin",
     "BlockMixin",
+    "BlockStateCacheMixin",
     "ConnectionMixin",
     "EntityMixin",
     "FlowingFluidMixin",

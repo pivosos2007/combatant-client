@@ -97,6 +97,6 @@ public final class TextCommandStats {
         return new TextCommandStatsSnapshot(recorded, submitted, vanilla, bitmap, msdf, worldPlacements, effect, clipped,
                 glyphs, meshUploads, routerCacheHits, routerCacheMisses, routerFallbackMisses, adjacentBatchedCommands,
                 directAdjacentBatchedCommands,
-                uploadedVertexBytes, uploadedIndexBytes);
+                uploadedVertexBytes, uploadedIndexBytes, ShapingFrameCache.snapshot());
     }
 }

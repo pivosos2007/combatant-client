@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 
 final class DetailedCaptureReport {
@@ -83,6 +84,8 @@ final class DetailedCaptureReport {
         var intervals = new HashMap<Key, Interval>();
         var enqueues = new HashMap<Key, Enqueue>();
         var submits = new HashMap<Key, Submit>();
+        var ambiguousEnqueues = new HashSet<Key>();
+        var ambiguousSubmits = new HashSet<Key>();
         var spans = new HashMap<Key, Span>();
         long joinDropped = 0, dataLoss = 0, nativeRows = 0, taskRows = 0, spanRows = 0;
         try (RecordingFile input = new RecordingFile(recording)) {
@@ -104,11 +107,23 @@ final class DetailedCaptureReport {
                         if ("ENQUEUED".equals(event.getString("phase"))) {
                             Enqueue value = new Enqueue(event.getLong("submissionId"), event.getLong("monotonicNanos"), event.getLong("frameId"),
                                     event.hasField("stage") ? event.getInt("stage") : -1);
-                            if (event.getLong("commandBufferId") != 0 && !retain(enqueues, key(event, "commandBufferId"), value)) joinDropped++;
+                            if (event.getLong("commandBufferId") != 0) {
+                                Key buffer = key(event, "commandBufferId");
+                                if (!ambiguousEnqueues.contains(buffer)) {
+                                    if (enqueues.containsKey(buffer)) { enqueues.remove(buffer); ambiguousEnqueues.add(buffer); }
+                                    else if (enqueues.size() + ambiguousEnqueues.size() >= MAX_JOIN_KEYS) joinDropped++;
+                                    else enqueues.put(buffer, value);
+                                }
+                            }
                         } else if (event.getBoolean("resultKnown")) {
                             Submit value = new Submit(event.getLong("queueId"), event.getInt("queueFamily"), event.getInt("vkResult"),
                                     event.getLong("monotonicNanos"), event.getLong("frameId"));
-                            if (!retain(submits, key(event, "submissionId"), value)) joinDropped++;
+                            Key submission = key(event, "submissionId");
+                            if (!ambiguousSubmits.contains(submission)) {
+                                if (submits.containsKey(submission)) { submits.remove(submission); ambiguousSubmits.add(submission); }
+                                else if (submits.size() + ambiguousSubmits.size() >= MAX_JOIN_KEYS) joinDropped++;
+                                else submits.put(submission, value);
+                            }
                         }
                     }
                     default -> { }
@@ -117,7 +132,8 @@ final class DetailedCaptureReport {
         }
         computeChildCoverage(spans);
         String preamble = "# JFR retained events only; loss_events=" + dataLoss + "; join_keys_dropped=" + joinDropped
-                + "; join_limit_per_type=" + MAX_JOIN_KEYS;
+                + "; join_limit_per_type=" + MAX_JOIN_KEYS + "; ambiguous_buffers=" + ambiguousEnqueues.size()
+                + "; ambiguous_submissions=" + ambiguousSubmits.size();
         if (nativeRows != 0) writeCalls(recording, intervals, enqueues, submits, spans, preamble);
         if (spanRows != 0) writeSpans(recording, spans, preamble);
         if (taskRows != 0) writeTasks(recording, preamble);
@@ -170,7 +186,9 @@ final class DetailedCaptureReport {
                 Span parent = spans.get(new Key(capture, parentId));
                 Interval gpu = intervals.get(new Key(capture, region));
                 Enqueue enqueue = enqueues.get(new Key(capture, buffer));
+                if (enqueue != null && enqueue.nanos < cpuEnd) enqueue = null;
                 Submit submit = enqueue == null ? null : submits.get(new Key(capture, enqueue.submission));
+                if (submit != null && submit.nanos < enqueue.nanos) submit = null;
                 Integer queueFamily = submit != null ? Integer.valueOf(submit.family) : gpu != null ? Integer.valueOf(gpu.family) : null;
                 row(out, capture, region, e.getLong("frameId"), e.getLong("javaThreadId"), parentId,
                         parent == null ? null : parent.method, parent == null ? null : parent.task,

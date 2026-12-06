@@ -498,8 +498,7 @@ public class AutoAttack extends Module {
 
     private boolean canAttackNow(LocalPlayer player, LivingEntity target) {
         if (player == null) return false;
-        int lookahead = isLegacyAttackProtocol() ? 0 : AttackPressing.ATTACK_LOOKAHEAD_TICKS;
-        return AttackPressing.INSTANCE.isCooldownComplete(player, target, isLegacyAttackProtocol(), lookahead);
+        return AttackPressing.INSTANCE.isCooldownComplete(player, target, isLegacyAttackProtocol(), 0);
     }
 
     private boolean isLegacyAttackProtocol() {

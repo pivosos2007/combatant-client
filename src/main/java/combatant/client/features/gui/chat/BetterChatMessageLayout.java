@@ -5,6 +5,7 @@
  */
 package combatant.client.features.gui.chat;
 
+import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.features.module.modules.misc.NameProtect;
 
@@ -123,10 +124,10 @@ final class BetterChatMessageLayout {
                 int rawSegmentStart = charIndex;
                 for (int offset = 0; offset < text.length(); ) {
                     int codePoint = text.codePointAt(offset);
-                    int clusterEnd = BetterChatTextSupport.nextClusterEnd(text, offset);
+                    int clusterEnd = RuntimeTextLayout.nextClusterEnd(text, offset);
                     int rawStart = rawSegmentStart + display.rawOffset(offset);
                     int rawEnd = rawSegmentStart + display.rawOffset(clusterEnd);
-                    if (codePoint == '\n') {
+                    if (codePoint == '\n' || codePoint == '\r') {
                         BetterChatWordWrapper.appendParagraph(
                                 paragraph, paragraphStart, rawStart, maxWidth, lines);
                         paragraph = new ArrayList<>();

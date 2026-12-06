@@ -108,12 +108,11 @@ public final class CombatStrikeController {
             return StrikeDecision.NONE;
         }
 
-        int lookahead = AttackPressing.ATTACK_LOOKAHEAD_TICKS;
-        if (!AttackPressing.INSTANCE.canHitTarget(target, lookahead)) {
+        if (!AttackPressing.INSTANCE.canHitTarget(target)) {
             return StrikeDecision.NONE;
         }
         AttackPressing.StrikeReadiness readiness = AttackPressing.INSTANCE.getStrikeReadiness(
-                player, target, lookahead);
+                player, target, 0);
 
         if (readiness == AttackPressing.StrikeReadiness.WAIT) {
             return AttributeSwap.shouldBypassAuraCooldownFor(player, target)

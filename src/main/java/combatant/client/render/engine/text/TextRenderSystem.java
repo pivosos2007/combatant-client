@@ -72,7 +72,12 @@ public enum TextRenderSystem {
         glyphFrame++;
         COMMANDS.clear();
         STATS.reset();
+        ShapingFrameCache.beginFrame();
     }
+
+    public static void endFrame() { ShapingFrameCache.endFrame(); }
+
+    public static void releaseShapingStorage() { ShapingFrameCache.release(); }
 
     static long glyphFrame() {
         return glyphFrame;

@@ -55,10 +55,10 @@ float hash12(vec2 p) {
     return fract(p.x * p.y);
 }
 #include <combatant:shared/scene_color.glsl>
+#include <combatant:shared/world_ray.glsl>
 
 vec3 worldRay(vec2 uv) {
-    vec4 viewPoint = u_InverseProjection * vec4(uv * 2.0 - 1.0, 0.5, 1.0);
-    return normalize(mat3(u_InverseView) * normalize(viewPoint.xyz / max(abs(viewPoint.w), 1.e-5)));
+    return combatantWorldRay(u_InverseProjection, u_InverseView, uv);
 }
 vec3 orbitDirection(float angle) {
     return vec3(-sin(angle), cos(angle), 0.0);

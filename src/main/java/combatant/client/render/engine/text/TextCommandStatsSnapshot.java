@@ -23,5 +23,9 @@ public record TextCommandStatsSnapshot(int recorded,
                                        int adjacentBatchedCommands,
                                        int directAdjacentBatchedCommands,
                                        long uploadedVertexBytes,
-                                       long uploadedIndexBytes) {
+                                       long uploadedIndexBytes,
+                                       ShapingMemory shapingMemory) {
+    public record ShapingMemory(long usedBytes, long reservedBytes, long previousReservedBytes,
+                                long retiredPinnedBytes, long budgetBytes, long spillRequestedBytes,
+                                long hits, long misses, long promotions) { }
 }

@@ -41,6 +41,7 @@ import combatant.client.features.module.modules.movement.Flight;
 import combatant.client.util.time.TimerController;
 import combatant.client.mixins.accessors.ServerboundMovePlayerPacketAccessor;
 import combatant.client.util.click.ClickScheduler;
+import combatant.client.util.click.AttackPressing;
 import combatant.client.util.target.TargetManager;
 
 import java.util.LinkedHashMap;
@@ -538,7 +539,7 @@ public final class Criticals extends Module {
         if (player == null) return false;
 
         return allowsCriticalHit(ignoreOnGround)
-                && player.getAttackStrengthScale(0.5f) > 0.9f
+                && AttackPressing.isChargedAt(player, 0)
                 && (!player.isSprinting() || ignoreSprint);
     }
 
@@ -585,13 +586,13 @@ public final class Criticals extends Module {
         if (player.distanceToSqr(target) > range * range) return false;
 
         return player.getDeltaMovement().y > 0.0
-                && player.getAttackStrengthScale(0.5f) > 0.9f;
+                && AttackPressing.isChargedAt(player, 0);
     }
 
     private boolean shouldWaitForJump() {
         LocalPlayer player = currentPlayer();
         if (player == null || !allowsCriticalHit(true) || getMode() != Mode.JUMP) return false;
-        return player.getAttackStrengthScale(0.5f) < 0.9f;
+        return !AttackPressing.isChargedAt(player, 0);
     }
 
     private Entity getTargetInRange() {

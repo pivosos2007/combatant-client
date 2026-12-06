@@ -33,6 +33,12 @@ public final class CaptureReports {
         catch (Exception failure) { summary += "detail export failed: " + failure + "; "; }
         try { summary += JsCaptureReport.write(recording) + "; "; }
         catch (Exception failure) { summary += "JS export failed: " + failure + "; "; }
-        return summary + DependencyReport.write(recording);
+        DependencyReport.Result dependencies = null;
+        try {
+            dependencies = DependencyReport.write(recording);
+            summary += dependencies.summary() + "; ";
+        } catch (Exception failure) { summary += "dependency export failed: " + failure + "; "; }
+        try { return summary + CausalReport.write(recording, dependencies); }
+        catch (Exception failure) { return summary + "causal export failed: " + failure; }
     }
 }

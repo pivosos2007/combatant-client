@@ -13,6 +13,12 @@ import combatant.client.render.engine.core.ViewportContext;
  * Text metrics and vertex coordinates remain expressed in the caller's logical units.
  */
 final class FontRasterSelection {
+    static final int ATLAS_COUNT = 5;
+
+    static int atlasHeight(int index) {
+        return Math.round(27f * (1f + index * 0.5f));
+    }
+
     private FontRasterSelection() {
     }
 
@@ -47,9 +53,8 @@ final class FontRasterSelection {
         return physicalHeight > 0.0 && physicalHeight <= 32.0;
     }
 
-    static int selectAtlas(GlyphFont[] fonts, double requestedScale, double pixelDensity, boolean big) {
-        if (fonts == null || fonts.length == 0) return 0;
-        if (big) return fonts.length - 1;
+    static int selectAtlas(double requestedScale, double pixelDensity, boolean big) {
+        if (big) return ATLAS_COUNT - 1;
 
         double scale = Double.isFinite(requestedScale) && requestedScale > 0.0 ? requestedScale : 1.0;
         double density = Double.isFinite(pixelDensity) && pixelDensity > 0.0 ? pixelDensity : 1.0;
@@ -57,10 +62,9 @@ final class FontRasterSelection {
         // Prefer a source raster at least as large as the framebuffer footprint.
         // For MSDF fonts all entries share the same texture; this only changes the
         // nominal metric size, not the atlas allocation.
-        for (int index = 0; index < fonts.length; index++) {
-            GlyphFont font = fonts[index];
-            if (font != null && font.height() >= targetRasterHeight) return index;
+        for (int index = 0; index < ATLAS_COUNT; index++) {
+            if (atlasHeight(index) >= targetRasterHeight) return index;
         }
-        return fonts.length - 1;
+        return ATLAS_COUNT - 1;
     }
 }

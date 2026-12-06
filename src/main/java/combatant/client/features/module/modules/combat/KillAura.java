@@ -209,6 +209,9 @@ public class KillAura extends Module {
                     Criticals.SelectionMode.SMART,
                     Criticals.SelectionMode.values()
             ), () -> !isLegacyAttackProtocol());
+    private final BooleanValue smartAutoJump =
+            visibleWhen(bool("killauraSmartAutoJump", "smart_auto_jump", false),
+                    () -> !isLegacyAttackProtocol() && criticalsSelection.get() == Criticals.SelectionMode.SMART);
     private final EnumValue<AngleSmoothMode> rotationMode =
             visibleWhen(enumCommon(
                     "killauraRotationMode",
@@ -525,7 +528,6 @@ public class KillAura extends Module {
     @Override
     public void onEnable() {
         clicker.reset();
-        CombatAttackPlanner.INSTANCE.clearCommitment();
         currentTarget = null;
         lastRotation = null;
         lastRotationTick = -1;
@@ -534,7 +536,6 @@ public class KillAura extends Module {
 
     @Override
     public void onDisable() {
-        CombatAttackPlanner.INSTANCE.clearCommitment();
         currentTarget = null;
         TargetManager.clear(this, "prediction");
         TargetManager.clear(this);
@@ -559,7 +560,6 @@ public class KillAura extends Module {
 
         if (isElytraCombatReserved()) {
             if (event.getType() == RotationUpdateEvent.Type.PRE) {
-                CombatAttackPlanner.INSTANCE.clearCommitment();
                 SprintController.INSTANCE.clearSprintBlock();
                 clearRotationState(false);
             }
@@ -622,10 +622,10 @@ public class KillAura extends Module {
         if (!canPlanNaturalCrit(criticals, target)) return;
 
         PlayerSimulationCache.refreshLocalMovementPrediction(event);
-        CombatAttackPlanner.Plan plan = getSmartAttackPlan(target, criticals);
+        CombatAttackPlanner.Plan plan = getSmartAttackPlan(target, criticals, event.isJump());
 
         // Start a LEGIT sprint reset before the predicted critical attack tick.
-        if (plan.critical() && plan.attackTick() >= 1 && plan.attackTick() <= 2
+        if (plan.critical() && plan.attackTick() >= 0 && plan.attackTick() <= 2
                 && CombatStrikeController.INSTANCE.resolveSprintResetMode(resolveStrikeResetMode())
                     == CombatStrikeController.SprintResetMode.LEGIT) {
             if (!SprintController.INSTANCE.prepareLegitAttack(mc, mc.player, 2)) {
@@ -635,7 +635,6 @@ public class KillAura extends Module {
         }
 
         if (!mc.player.onGround() || event.isJump() || !plan.startJump()) return;
-        CombatAttackPlanner.INSTANCE.commitJump(mc.player, target, plan.attackTick());
         event.setJump(true);
         PlayerSimulationCache.refreshLocalMovementPrediction(event);
         if (criticals != null && criticals.isEnabled()) {
@@ -780,7 +779,6 @@ public class KillAura extends Module {
     }
 
     private void clearTargetImmediate() {
-        CombatAttackPlanner.INSTANCE.clearCommitment();
         currentTarget = null;
         TargetManager.clear(this, "prediction");
         TargetManager.clear(this);
@@ -791,7 +789,6 @@ public class KillAura extends Module {
     }
 
     private void clearTargetRuntime() {
-        CombatAttackPlanner.INSTANCE.clearCommitment();
         currentTarget = null;
         TargetManager.clear(this, "prediction");
         TargetManager.clear(this);
@@ -865,7 +862,6 @@ public class KillAura extends Module {
     }
 
     private void setActiveTarget(LivingEntity target) {
-        if (currentTarget != target) CombatAttackPlanner.INSTANCE.clearCommitment();
         currentTarget = target;
         TargetManager.clear(this, "prediction");
         TargetManager.publish(this, target, TargetManager.Source.MODULE, 650);
@@ -1227,10 +1223,17 @@ public class KillAura extends Module {
     }
 
     private CombatAttackPlanner.Plan getSmartAttackPlan(LivingEntity target, Criticals criticals) {
+        boolean jumpRequested = mc.options.keyJump.isDown()
+                || mc.player != null && mc.player.input != null && mc.player.input.keyPresses.jump();
+        return getSmartAttackPlan(target, criticals, jumpRequested);
+    }
+
+    private CombatAttackPlanner.Plan getSmartAttackPlan(LivingEntity target, Criticals criticals,
+                                                      boolean jumpRequested) {
         double jumpMotion = criticals != null ? criticals.getPlannedJumpMotion() : Double.NaN;
         return CombatAttackPlanner.INSTANCE.plan(mc.player, target,
                 getEffectiveAttackRange(target), canPlanNaturalCrit(criticals, target),
-                ignoresSprintForCrit(), jumpMotion);
+                ignoresSprintForCrit(), jumpRequested, smartAutoJump.get(), jumpMotion);
     }
 
     private int calculateTicks(Rotation rotation) {

@@ -84,34 +84,6 @@ final class BetterChatTextSupport {
         return TextGlyphFallback.VANILLA_KEY;
     }
 
-    static int nextClusterEnd(String text, int start) {
-        int offset = start + Character.charCount(text.codePointAt(start));
-        boolean afterJoiner = false;
-        while (offset < text.length()) {
-            int codePoint = text.codePointAt(offset);
-            if (afterJoiner) {
-                offset += Character.charCount(codePoint);
-                afterJoiner = false;
-                continue;
-            }
-            if (codePoint == 0x200D) {
-                offset += Character.charCount(codePoint);
-                afterJoiner = true;
-                continue;
-            }
-            int type = Character.getType(codePoint);
-            boolean combining = type == Character.NON_SPACING_MARK
-                    || type == Character.COMBINING_SPACING_MARK
-                    || type == Character.ENCLOSING_MARK;
-            boolean variationSelector = codePoint >= 0xFE00 && codePoint <= 0xFE0F
-                    || codePoint >= 0xE0100 && codePoint <= 0xE01EF;
-            boolean emojiModifier = codePoint >= 0x1F3FB && codePoint <= 0x1F3FF;
-            if (!combining && !variationSelector && !emojiModifier) break;
-            offset += Character.charCount(codePoint);
-        }
-        return offset;
-    }
-
     static TextRenderer rendererForGlyph(TextRenderer preferred, int codePoint) {
         return TextGlyphFallback.rendererForGlyph(preferred, codePoint);
     }

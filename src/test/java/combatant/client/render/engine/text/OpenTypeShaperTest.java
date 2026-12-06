@@ -14,67 +14,135 @@ class OpenTypeShaperTest {
 
     @Test
     void widthsAndPositionsAreFiniteAndInEmUnits() {
-        var result = SHAPER.shape("AV office");
-        assertTrue(result.advance() > 0.0 && result.advance() < 15.0);
-        assertTrue(result.glyphs().length > 0);
-        for (var glyph : result.glyphs()) {
-            assertTrue(Double.isFinite(glyph.x()));
-            assertTrue(Double.isFinite(glyph.y()));
-            assertTrue(glyph.glyphId() >= 0);
+        try (var result = SHAPER.shape("AV office")) {
+            assertTrue(result.advance() > 0.0 && result.advance() < 15.0);
+            assertTrue(result.glyphCount() > 0);
+            for (int i = 0; i < result.glyphCount(); i++) {
+                assertTrue(Double.isFinite(result.x(i)));
+                assertTrue(Double.isFinite(result.y(i)));
+                assertTrue(result.glyphId(i) >= 0);
+            }
         }
     }
 
     @Test
     void bidiRunsRetainAbsoluteUtf16ClusterOffsets() {
         String text = "abc \u0633\u0644\u0627\u0645 def";
-        var result = SHAPER.shape(text);
-        assertTrue(result.glyphs().length > 6);
-        boolean foundArabic = false;
-        for (var glyph : result.glyphs()) {
-            assertTrue(glyph.cluster() >= 0 && glyph.cluster() < text.length());
-            if (glyph.cluster() >= 4 && glyph.cluster() < 8) {
-                foundArabic = true;
-                assertTrue(Character.UnicodeScript.of(glyph.codePoint()) == Character.UnicodeScript.ARABIC);
+        try (var result = SHAPER.shape(text)) {
+            assertTrue(result.glyphCount() > 6);
+            boolean foundArabic = false;
+            for (int i = 0; i < result.glyphCount(); i++) {
+                assertTrue(result.cluster(i) >= 0 && result.cluster(i) < text.length());
+                if (result.cluster(i) >= 4 && result.cluster(i) < 8) {
+                    foundArabic = true;
+                    assertTrue(Character.UnicodeScript.of(result.codePoint(i)) == Character.UnicodeScript.ARABIC);
+                }
             }
+            assertTrue(foundArabic);
         }
-        assertTrue(foundArabic);
     }
 
     @Test
     void bidiPositionsReferToDistinctLogicalClusters() {
         String text = "abc \u05e9\u05dc\u05d5\u05dd xyz";
-        var run = SHAPER.shape(text);
-        java.util.Set<Integer> logicalOffsets = new java.util.HashSet<>();
-        for (var glyph : run.glyphs()) {
-            if (glyph.cluster() >= 4 && glyph.cluster() < 8) {
-                logicalOffsets.add(glyph.cluster());
-                assertEquals(text.codePointCount(0, glyph.cluster()), glyph.codePointIndex());
-                assertEquals(text.codePointAt(glyph.cluster()), glyph.codePoint());
+        try (var run = SHAPER.shape(text)) {
+            java.util.Set<Integer> logicalOffsets = new java.util.HashSet<>();
+            for (int i = 0; i < run.glyphCount(); i++) {
+                if (run.cluster(i) >= 4 && run.cluster(i) < 8) {
+                    logicalOffsets.add(run.cluster(i));
+                    assertEquals(text.codePointCount(0, run.cluster(i)), run.codePointIndex(i));
+                    assertEquals(text.codePointAt(run.cluster(i)), run.codePoint(i));
+                }
             }
+            assertTrue(logicalOffsets.size() >= 2, "visual RTL glyph indices must not all map to the first character");
         }
-        assertTrue(logicalOffsets.size() >= 2, "visual RTL glyph indices must not all map to the first character");
     }
 
     @Test
     void ligatureColorsTrackLogicalCodepointIndices() {
-        var layout = SHAPER.shape("office");
-        for (var glyph : layout.glyphs()) {
-            assertEquals("office".codePointCount(0, glyph.cluster()), glyph.codePointIndex());
+        try (var layout = SHAPER.shape("office")) {
+            for (int i = 0; i < layout.glyphCount(); i++) {
+                assertEquals("office".codePointCount(0, layout.cluster(i)), layout.codePointIndex(i));
+            }
         }
     }
 
     @Test
     void repeatedTextReturnsCachedImmutableLayout() {
-        assertSame(SHAPER.shape("same string"), SHAPER.shape("same string"));
-        assertEquals(0.0, SHAPER.shape("").advance());
-        assertEquals(0, SHAPER.shape("").glyphs().length);
+        ShapingFrameCache.beginFrame();
+        try {
+            try (var first = SHAPER.shape("same string"); var second = SHAPER.shape("same string")) {
+                assertEquals(first.glyphCount(), second.glyphCount());
+                assertEquals(first.advance(), second.advance());
+                assertEquals(1, ShapingFrameCache.snapshot().hits());
+                for (int i = 0; i < first.glyphCount(); i++) {
+                    assertEquals(first.glyphId(i), second.glyphId(i));
+                    assertEquals(first.x(i), second.x(i));
+                }
+            }
+            ShapingFrameCache.endFrame();
+            ShapingFrameCache.beginFrame();
+            try (var promoted = SHAPER.shape("same string"); var empty = SHAPER.shape("")) {
+                assertTrue(promoted.glyphCount() > 0);
+                assertEquals(1, ShapingFrameCache.snapshot().promotions());
+                assertEquals(0.0, empty.advance());
+                assertEquals(0, empty.glyphCount());
+            }
+        } finally {
+            ShapingFrameCache.release();
+        }
+    }
+
+    @Test
+    void liveLeaseSurvivesGenerationRetirementAndRejectsUseAfterClose() {
+        ShapingFrameCache.beginFrame();
+        var held = SHAPER.shape("held run");
+        try {
+            int first = held.glyphId(0);
+            ShapingFrameCache.endFrame();
+            ShapingFrameCache.beginFrame();
+            ShapingFrameCache.endFrame();
+            ShapingFrameCache.beginFrame();
+            assertEquals(first, held.glyphId(0));
+            assertTrue(ShapingFrameCache.snapshot().retiredPinnedBytes() > 0);
+            held.close();
+            assertEquals(0, ShapingFrameCache.snapshot().retiredPinnedBytes());
+            assertThrows(IllegalStateException.class, () -> held.glyphId(0));
+        } finally {
+            held.close();
+            ShapingFrameCache.release();
+        }
+    }
+
+    @Test
+    void largeRunSpillsThenInformsNextReservation() {
+        String text = "a".repeat(256);
+        ShapingFrameCache.beginFrame();
+        try {
+            long firstBudget = ShapingFrameCache.snapshot().budgetBytes();
+            try (var run = SHAPER.shape(text)) {
+                assertEquals(text.length(), run.glyphCount());
+                assertTrue(ShapingFrameCache.snapshot().spillRequestedBytes() > firstBudget);
+                assertTrue(ShapingFrameCache.snapshot().reservedBytes() <= firstBudget);
+            }
+            ShapingFrameCache.endFrame();
+            ShapingFrameCache.beginFrame();
+            assertTrue(ShapingFrameCache.snapshot().budgetBytes() > firstBudget);
+            try (var run = SHAPER.shape(text)) {
+                assertEquals(text.length(), run.glyphCount());
+                assertEquals(0, ShapingFrameCache.snapshot().spillRequestedBytes());
+            }
+        } finally {
+            ShapingFrameCache.release();
+        }
     }
 
     @Test
     void supplementaryCharacterRemainsOneTextCluster() {
-        var layout = SHAPER.shape("A\ud83d\ude00B");
-        for (var glyph : layout.glyphs()) {
-            assertNotEquals(2, glyph.cluster(), "glyph must not start within surrogate pair");
+        try (var layout = SHAPER.shape("A\ud83d\ude00B")) {
+            for (int i = 0; i < layout.glyphCount(); i++) {
+                assertNotEquals(2, layout.cluster(i), "glyph must not start within surrogate pair");
+            }
         }
     }
 }
