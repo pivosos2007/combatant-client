@@ -6,9 +6,11 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
+import combatant.client.runtime.task.TaskScope;
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -27,7 +29,9 @@ final class UiScriptWorkerPool {
     private static final int QUEUE_CAPACITY = 128;
     private static final AtomicInteger NEXT_LANE = new AtomicInteger();
     private static final ThreadPoolExecutor[] EXECUTORS = createExecutors();
-    private static final ArrayList<Set<UiScriptEngine>> OWNED_ENGINES = createEngineSets();
+    private static final UiScriptEngine[] ENGINES = new UiScriptEngine[LANES];
+    private static final ArrayList<ArrayList<OwnedInstance>> INSTANCES = createInstanceLists();
+    private static volatile boolean shuttingDown;
 
     private UiScriptWorkerPool() {
     }
@@ -41,6 +45,7 @@ final class UiScriptWorkerPool {
     }
 
     static boolean submit(int lane, Runnable task) {
+        if (shuttingDown) return false;
         try {
             EXECUTORS[lane].execute(task);
             return true;
@@ -50,20 +55,45 @@ final class UiScriptWorkerPool {
         }
     }
 
-    // These sets are accessed only from their owning executor's thread.
-    static void trackEngine(int lane, UiScriptEngine engine) {
-        OWNED_ENGINES.get(lane).add(engine);
+    static boolean submit(int lane, TaskScope scope, Consumer<TaskScope.Task> work) {
+        if (shuttingDown) return false;
+        try {
+            scope.submit(EXECUTORS[lane], work);
+            return true;
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            return false;
+        }
     }
 
-    static void untrackEngine(int lane, UiScriptEngine engine) {
-        OWNED_ENGINES.get(lane).remove(engine);
+    static UiScriptEngine.Instance openInstance(int lane, BooleanSupplier alive) {
+        if (ENGINES[lane] == null) ENGINES[lane] = UiScriptEngineProvider.javet();
+        UiScriptEngine.Instance instance = ENGINES[lane].openInstance();
+        INSTANCES.get(lane).add(new OwnedInstance(instance, alive));
+        return instance;
     }
+
+    private static void sweep(int lane) {
+        var iterator = INSTANCES.get(lane).iterator();
+        while (iterator.hasNext()) {
+            OwnedInstance owned = iterator.next();
+            if (!owned.alive.getAsBoolean()) {
+                try { owned.instance.close(); }
+                finally { iterator.remove(); }
+            }
+        }
+    }
+
+    /** A full queue already guarantees another sweep; disposal cannot be dropped with a visual task. */
+    static void invalidate(int lane) { submit(lane, () -> {}); }
+
+    private record OwnedInstance(UiScriptEngine.Instance instance, BooleanSupplier alive) { }
 
     /**
      * Drain then close V8 isolates on their owning lanes before native unload.
      * Called exclusively at process shutdown, never during a render frame.
      */
     static boolean shutdown() {
+        shuttingDown = true;
         boolean scheduled = true;
         for (int lane = 0; lane < LANES; lane++) {
             int index = lane;
@@ -72,10 +102,12 @@ final class UiScriptWorkerPool {
             boolean accepted;
             try {
                 accepted = executor.getQueue().offer(() -> {
-                    for (UiScriptEngine engine : OWNED_ENGINES.get(index)) {
-                        try { engine.close(); } catch (Throwable ignored) {}
+                    for (OwnedInstance owned : INSTANCES.get(index)) {
+                        try { owned.instance.close(); } catch (Throwable ignored) { }
                     }
-                    OWNED_ENGINES.get(index).clear();
+                    INSTANCES.get(index).clear();
+                    if (ENGINES[index] != null) ENGINES[index].close();
+                    ENGINES[index] = null;
                 }, 10, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -97,9 +129,9 @@ final class UiScriptWorkerPool {
         return scheduled && drained;
     }
 
-    private static ArrayList<Set<UiScriptEngine>> createEngineSets() {
-        ArrayList<Set<UiScriptEngine>> result = new ArrayList<>(LANES);
-        for (int i = 0; i < LANES; i++) result.add(new HashSet<>());
+    private static ArrayList<ArrayList<OwnedInstance>> createInstanceLists() {
+        ArrayList<ArrayList<OwnedInstance>> result = new ArrayList<>(LANES);
+        for (int i = 0; i < LANES; i++) result.add(new ArrayList<>());
         return result;
     }
 
@@ -116,7 +148,18 @@ final class UiScriptWorkerPool {
                         return thread;
                     },
                     new ThreadPoolExecutor.AbortPolicy()
-            );
+            ) {
+                @Override protected void beforeExecute(Thread thread, Runnable task) {
+                    super.beforeExecute(thread, task);
+                    sweep(index);
+                }
+
+                @Override protected void afterExecute(Runnable task, Throwable failure) {
+                    // Cancelled TaskScope futures still need to trigger owner-affine disposal.
+                    try { sweep(index); }
+                    finally { super.afterExecute(task, failure); }
+                }
+            };
         }
         return executors;
     }

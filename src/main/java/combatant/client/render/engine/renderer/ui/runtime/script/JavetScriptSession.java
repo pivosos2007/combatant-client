@@ -12,6 +12,7 @@ import com.caoccao.javet.exceptions.JavetTerminatedException;
 import com.caoccao.javet.interop.V8Runtime;
 import com.caoccao.javet.interop.converters.JavetObjectConverter;
 import com.caoccao.javet.values.V8Value;
+import com.caoccao.javet.values.reference.V8Module;
 import com.caoccao.javet.values.reference.V8ValueArrayBuffer;
 import com.caoccao.javet.values.reference.V8ValueFunction;
 import com.caoccao.javet.values.reference.V8ValueGlobalObject;
@@ -35,6 +36,7 @@ public final class JavetScriptSession implements AutoCloseable {
     private final V8Runtime runtime;
     private final V8ValueGlobalObject global;
     private final ArrayList<V8Value> retained = new ArrayList<>();
+    private final ArrayList<V8Module> modules = new ArrayList<>();
     private boolean closed;
     private boolean terminated;
 
@@ -104,16 +106,35 @@ public final class JavetScriptSession implements AutoCloseable {
         for (Source source : sources) execute(source.resourceName(), source.code());
     }
 
+    V8Module compileModule(String resourceName, String source, byte[] cachedData) throws JavetException {
+        requireUsable();
+        V8Module module = runtime.getExecutor(source, cachedData).setResourceName(resourceName).compileV8Module();
+        if (module == null) throw new IllegalStateException("Failed to compile module: " + resourceName);
+        modules.add(module);
+        return module;
+    }
+
+    void releaseModule(V8Module module) throws JavetException {
+        if (closed) return;
+        // Javet referrer wrappers can remove the name entry while the owned handle remains live.
+        module.close(true);
+        modules.remove(module);
+    }
+
+    Function retainFunction(V8Value value, String name) throws JavetException {
+        requireUsable();
+        if (!(value instanceof V8ValueFunction function)) {
+            if (value != null) value.close();
+            throw new IllegalStateException("Missing script function: " + name);
+        }
+        retained.add(function);
+        return new Function(function);
+    }
+
     public Function function(String name) throws JavetException {
         requireUsable();
         try (var guard = runtime.getGuard()) {
-            V8Value value = global.get(name);
-            if (!(value instanceof V8ValueFunction function)) {
-                if (value != null) value.close();
-                throw new IllegalStateException("Missing script function: " + name);
-            }
-            retained.add(function);
-            return new Function(function);
+            return retainFunction(global.get(name), name);
         } catch (JavetTerminatedException failure) {
             terminated = true;
             throw failure;
@@ -157,8 +178,9 @@ public final class JavetScriptSession implements AutoCloseable {
         }
     }
 
-    public final class Function {
+    public final class Function implements AutoCloseable {
         private final V8ValueFunction handle;
+        private boolean released;
 
         private Function(V8ValueFunction handle) {
             this.handle = handle;
@@ -166,12 +188,27 @@ public final class JavetScriptSession implements AutoCloseable {
 
         public Object invoke(Object... arguments) throws JavetException {
             requireUsable();
+            if (released) throw new IllegalStateException("Script function is released");
             try (var guard = runtime.getGuard();
                  V8Value result = handle.call(global, arguments)) {
+                if (result instanceof com.caoccao.javet.values.reference.V8ValuePromise promise) {
+                    promise.markAsHandled();
+                    throw new IllegalStateException("Asynchronous script results are not supported");
+                }
                 return runtime.toObject(result);
             } catch (JavetTerminatedException failure) {
                 terminated = true;
                 throw failure;
+            }
+        }
+
+        @Override public void close() {
+            if (released) return;
+            released = true;
+            retained.remove(handle);
+            if (!closed) {
+                try { handle.close(); }
+                catch (JavetException failure) { DebugLog.warn("[Javet] Failed to release function: %s", failure); }
             }
         }
     }
@@ -190,7 +227,19 @@ public final class JavetScriptSession implements AutoCloseable {
             }
         } finally {
             retained.clear();
-            JavetRuntimeBootstrap.closeSession(owner, this, runtime);
+            try {
+                runtime.setV8ModuleResolver(null);
+                for (int i = modules.size() - 1; i >= 0; i--) {
+                    try {
+                        modules.get(i).close(true);
+                    } catch (Exception failure) {
+                        DebugLog.warn("[Javet] Failed to release module: %s", failure);
+                    }
+                }
+            } finally {
+                modules.clear();
+                JavetRuntimeBootstrap.closeSession(owner, this, runtime);
+            }
         }
     }
 }

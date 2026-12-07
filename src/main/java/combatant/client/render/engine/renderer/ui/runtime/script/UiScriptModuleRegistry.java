@@ -20,16 +20,12 @@ import java.util.Map;
  */
 // TODO: Integrate design kit and component registration with existing module loading; preserve resource identity, reload and disposal semantics.
 public final class UiScriptModuleRegistry {
-    private final Map<String, UiScriptModuleHandle> handles = new LinkedHashMap<>();
+    private final Map<UiScriptModuleId, UiScriptModuleHandle> handles = new LinkedHashMap<>();
+    private final UiScriptModuleLoader loader = new UiScriptModuleLoader();
 
     public UiScriptModuleHandle handle(UiScriptModuleId id) {
         UiScriptModuleId moduleId = id != null ? id : UiScriptModuleId.of("combatant:main");
-        String key = moduleId.toString();
-        UiScriptModuleHandle existing = handles.get(key);
-        if (existing != null) return existing;
-        UiScriptModuleHandle created = new UiScriptModuleHandle(moduleId);
-        handles.put(key, created);
-        return created;
+        return handles.computeIfAbsent(moduleId, key -> new UiScriptModuleHandle(key, loader));
     }
 
     public ReloadStats reloadChanged(ResourceManager manager) {
@@ -47,10 +43,22 @@ public final class UiScriptModuleRegistry {
         String firstError = "";
         Throwable firstCause = null;
         ArrayList<ReloadFailure> failures = new ArrayList<>();
+        if (handles.isEmpty()) return new ReloadStats(0, 0, 0, "", null);
+        UiScriptModuleLoader.SourceSet sources = null;
+        Exception sourceFailure = null;
+        try {
+            sources = initialOnly ? loader.sources(manager) : loader.refresh(manager);
+        } catch (Exception failure) {
+            sourceFailure = failure;
+        }
         for (UiScriptModuleHandle handle : handles.values()) {
-            UiScriptModuleHandle.ReloadResult result = initialOnly && handle.module() == null
-                    ? (handle.ensureLoaded(manager) ? UiScriptModuleHandle.ReloadResult.CHANGED : UiScriptModuleHandle.ReloadResult.ERROR)
-                    : handle.reloadIfChanged(manager);
+            UiScriptModuleHandle.ReloadResult result;
+            if (sourceFailure != null) {
+                handle.recordLoadError(sourceFailure.getMessage(), sourceFailure);
+                result = UiScriptModuleHandle.ReloadResult.ERROR;
+            } else {
+                result = handle.reload(sources);
+            }
             switch (result) {
                 case CHANGED -> changed++;
                 case UNCHANGED -> unchanged++;

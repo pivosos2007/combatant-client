@@ -32,15 +32,21 @@ class ConfigAssignmentsRuntimeTest {
     void loadsRealSpectrumImportsAndRoutesTranslatedClicksAndScroll() throws Exception {
         ResourceManager resources = (ResourceManager) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{ResourceManager.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("listResources")) return Map.of();
                     throw new AssertionError("Missing UI source: " + method.getName());
                 });
         var module = new UiScriptModuleLoader().load(resources,
                 UiScriptModuleId.of("combatant:modules/clickgui/config_assignments"));
-        try (var engine = new JavetUiEngine()) {
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance(); var independent = engine.openInstance()) {
             for (boolean local : List.of(false, true)) {
-                var result = engine.renderTracked(module,
+                var result = instance.renderTracked(module,
                         new UiScriptRenderContext(1, 0, 0, 716, 422, new UiProps(props(local))));
                 assertTrue(result.success(), () -> String.valueOf(result.error()));
+                var other = independent.renderTracked(module,
+                        new UiScriptRenderContext(1, 0, 0, 716, 422, new UiProps(props(local))));
+                assertTrue(other.success(), () -> String.valueOf(other.error()));
+                assertNotSame(result.root(), other.root());
+                assertEquals(1, engine.isolateCreations());
                 var runtime = new UiRuntime();
                 runtime.setTree(result.root());
                 new ConfigBindingsView().update(runtime, props(local));
@@ -81,14 +87,15 @@ class ConfigAssignmentsRuntimeTest {
     void editsProfileScopedRetainedNodesWithoutAnotherScriptEvaluation() throws Exception {
         ResourceManager resources = (ResourceManager) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{ResourceManager.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("listResources")) return Map.of();
                     throw new AssertionError("Missing UI source: " + method.getName());
                 });
         var module = new UiScriptModuleLoader().load(resources,
                 UiScriptModuleId.of("combatant:modules/clickgui/config_assignments"));
         var runtime = new UiRuntime();
         var values = props(false);
-        try (var engine = new JavetUiEngine()) {
-            var result = engine.render(module, new UiScriptRenderContext(1, 0, 0, 716, 422, new UiProps(values)));
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var result = instance.render(module, new UiScriptRenderContext(1, 0, 0, 716, 422, new UiProps(values)));
             assertTrue(result.success(), () -> String.valueOf(result.error()));
             runtime.setTree(result.root());
         }

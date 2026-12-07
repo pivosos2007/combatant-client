@@ -11,7 +11,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import combatant.client.util.logging.DebugLog;
 
 import java.nio.charset.StandardCharsets;
-import java.util.zip.CRC32;
 
 /**
  * Maintains the loaded revision, reload state and last error of one UI script module.
@@ -21,7 +20,6 @@ public final class UiScriptModuleHandle {
     private final UiScriptModuleId id;
     private final UiScriptModuleLoader loader;
     private UiScriptModule module;
-    private long checksum = Long.MIN_VALUE;
     private boolean changed;
     private String lastError = "";
     private Throwable lastErrorCause;
@@ -36,15 +34,6 @@ public final class UiScriptModuleHandle {
         this.id = id != null ? id : UiScriptModuleId.of("combatant:main");
         this.loader = loader != null ? loader : new UiScriptModuleLoader();
         DebugLog.renderThread("[UI Scripts] handle init id=%s", this.id);
-    }
-
-    private static long checksum(UiScriptModule module) {
-        CRC32 crc = new CRC32();
-        if (module != null && module.source() != null) {
-            byte[] bytes = module.source().getBytes(StandardCharsets.UTF_8);
-            crc.update(bytes, 0, bytes.length);
-        }
-        return crc.getValue();
     }
 
     public UiScriptModuleId id() {
@@ -89,15 +78,24 @@ public final class UiScriptModuleHandle {
     }
 
     public boolean ensureLoaded(ResourceManager manager) {
-        if (module != null) {
-            return true;
+        if (module != null) return true;
+        try {
+            return reload(loader.sources(manager)) == ReloadResult.CHANGED;
+        } catch (Exception failure) {
+            lastError = failure.getMessage();
+            lastErrorCause = failure;
+            return false;
         }
-        return reload(manager, true) == ReloadResult.CHANGED;
     }
 
-    /** Reloads the source when its checksum changes; retains the current module after a load failure. */
     public ReloadResult reloadIfChanged(ResourceManager manager) {
-        return reload(manager, false);
+        try {
+            return reload(loader.refresh(manager));
+        } catch (Exception failure) {
+            lastError = failure.getMessage();
+            lastErrorCause = failure;
+            return ReloadResult.ERROR;
+        }
     }
 
     /** Returns and clears the flag indicating that a new module revision was published. */
@@ -107,46 +105,29 @@ public final class UiScriptModuleHandle {
         return out;
     }
 
-    private ReloadResult reload(ResourceManager manager, boolean initial) {
-        if (manager == null) {
-            lastError = "ResourceManager is null.";
-            lastErrorCause = null;
-            return ReloadResult.ERROR;
-        }
+    ReloadResult reload(UiScriptModuleLoader.SourceSet sources) {
         try {
-            DebugLog.renderThread("[UI Scripts] load begin id=%s initial=%s", id, initial);
-            UiScriptModule fresh = loader.load(manager, id);
-            long freshChecksum = checksum(fresh);
-            if (!initial && module != null && freshChecksum == checksum
-                    && module.getId().equals(fresh.getId())
-                    && module.sourceKind() == fresh.sourceKind()
-                    && module.source().equals(fresh.source())) {
+            UiScriptModule fresh = UiScriptModuleLoader.load(sources, id);
+            if (module != null && module.refreshIfUnchanged(fresh)) {
                 if (!runtimeBlocked) {
                     lastError = "";
                     lastErrorCause = null;
                 }
-                DebugLog.renderThread("[UI Scripts] load unchanged id=%s checksum=%s resource=%s",
-                        id, Long.toUnsignedString(checksum, 16), module.metadata().string("resource", ""));
                 return ReloadResult.UNCHANGED;
             }
             module = fresh;
-            checksum = freshChecksum;
             changed = true;
             lastError = "";
             lastErrorCause = null;
             runtimeBlocked = false;
             lastReportedError = "";
-            DebugLog.renderThread("[UI Scripts] load ok id=%s initial=%s checksum=%s bytes=%d kind=%s resource=%s",
-                    id,
-                    initial,
-                    Long.toUnsignedString(checksum, 16),
-                    fresh.source() != null ? fresh.source().getBytes(StandardCharsets.UTF_8).length : 0,
-                    fresh.sourceKind(),
+            DebugLog.renderThread("[UI Scripts] load ok id=%s generation=%d bytes=%d resource=%s",
+                    id, sources.generation(), fresh.source().getBytes(StandardCharsets.UTF_8).length,
                     fresh.metadata().string("resource", ""));
             return ReloadResult.CHANGED;
-        } catch (Exception e) {
-            lastError = e.getMessage();
-            lastErrorCause = e;
+        } catch (Exception failure) {
+            lastError = failure.getMessage();
+            lastErrorCause = failure;
             return ReloadResult.ERROR;
         }
     }

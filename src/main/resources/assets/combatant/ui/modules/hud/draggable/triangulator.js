@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { HudPanelLayout } from "./panel_base.js";
+import { HudPanelLayout, abs, alpha, arr, c, cls, color, font, n, prop, s } from "./panel_base.js";
 
 class TriangulatorLayout extends HudPanelLayout {
   constructor(ctx) {

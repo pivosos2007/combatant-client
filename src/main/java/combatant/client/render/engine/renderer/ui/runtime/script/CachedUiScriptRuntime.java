@@ -16,6 +16,7 @@ import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidat
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.util.Util;
+import combatant.client.runtime.task.TaskScope;
 
 import java.lang.reflect.Array;
 import java.util.LinkedHashMap;
@@ -43,9 +44,6 @@ public final class CachedUiScriptRuntime {
     private final LinkedHashMap<String, State> states = new LinkedHashMap<>();
     private final Reporter reporter;
     private final int workerLane;
-    // Owned exclusively by workerLane; never call the engine from the render thread.
-    private UiScriptEngine workerEngine;
-    private long workerGeneration = Long.MIN_VALUE;
     private volatile long generation;
     private long frame;
     private long lastFrameMs;
@@ -653,59 +651,44 @@ public final class CachedUiScriptRuntime {
     }
 
     private void schedule(State state) {
+        if (state.disposed) return;
         if (!state.scheduled.compareAndSet(false, true)) return;
-        if (!UiScriptWorkerPool.submit(workerLane, () -> evaluate(state))) {
+        if (!UiScriptWorkerPool.submit(workerLane, state.tasks, task -> evaluate(state, task))) {
             ASYNC_REJECTED.incrementAndGet();
             state.scheduled.set(false);
             // Keep the latest mailbox request; later frames attempt dispatch again.
         }
     }
 
-    private void evaluate(State state) {
+    private void evaluate(State state, TaskScope.Task task) {
         try {
             RenderRequest request = state.mailbox.getAndSet(null);
-            if (request == null || request.generation != generation) return;
+            if (request == null || state.disposed || request.generation != generation) return;
             long start = System.nanoTime();
             long queueWaitNanos = Math.max(0L, start - request.enqueuedNanos);
             try {
-                if (workerEngine == null || workerGeneration != request.generation) {
-                    closeWorkerEngine();
-                    workerEngine = UiScriptEngineProvider.javet();
-                    UiScriptWorkerPool.trackEngine(workerLane, workerEngine);
-                    workerGeneration = request.generation;
+                if (state.workerInstance == null) {
+                    state.workerInstance = UiScriptWorkerPool.openInstance(workerLane, () -> !state.disposed);
                 }
-                UiScriptRenderResult result;
-                result = request.tracked
-                        ? workerEngine.renderTracked(request.module, request.context)
-                        : workerEngine.render(request.module, request.context);
+                UiScriptRenderResult result = request.tracked
+                        ? state.workerInstance.renderTracked(request.module, request.context)
+                        : state.workerInstance.render(request.module, request.context);
                 if (request.generation == generation) {
-                    state.completed.set(new Completed(request.generation, request.module,
+                    task.tryCommit(() -> state.completed.set(new Completed(request.generation, request.module,
                             request.signature, result, request.context, request.tracked,
-                            queueWaitNanos, System.nanoTime() - start));
+                            queueWaitNanos, System.nanoTime() - start)));
                 }
             } catch (Throwable error) {
                 if (request.generation == generation) {
-                    state.completed.set(new Completed(request.generation, request.module, request.signature,
+                    task.tryCommit(() -> state.completed.set(new Completed(request.generation, request.module, request.signature,
                             UiScriptRenderResult.failed(new UiScriptRuntimeError(
                                     request.module.getId(), "render", error.getMessage(), error)),
-                            request.context, request.tracked, queueWaitNanos, System.nanoTime() - start));
+                            request.context, request.tracked, queueWaitNanos, System.nanoTime() - start)));
                 }
             }
         } finally {
             state.scheduled.set(false);
             if (state.mailbox.get() != null) schedule(state);
-        }
-    }
-
-    private void closeWorkerEngine() {
-        if (workerEngine == null) return;
-        try {
-            UiScriptWorkerPool.untrackEngine(workerLane, workerEngine);
-            workerEngine.close();
-        } catch (Throwable ignored) {
-        } finally {
-            workerEngine = null;
-            workerGeneration = Long.MIN_VALUE;
         }
     }
 
@@ -775,13 +758,15 @@ public final class CachedUiScriptRuntime {
 
     public void reset() {
         generation++; // invalidates in-flight results and queued work without waiting
+        for (State state : states.values()) {
+            state.disposed = true;
+            state.tasks.close();
+            state.mailbox.set(null);
+            state.completed.set(null);
+        }
         states.clear();
         lastFrameMs = 0L;
-        // V8 must be closed on the same lane that owns it. A future request also
-        // observes generation changes and closes the old engine before execution.
-        UiScriptWorkerPool.submit(workerLane, () -> {
-            if (workerGeneration != generation) closeWorkerEngine();
-        });
+        UiScriptWorkerPool.invalidate(workerLane);
     }
 
     private State state(String key) {
@@ -928,6 +913,10 @@ public final class CachedUiScriptRuntime {
     }
 
     private static final class State {
+        private volatile boolean disposed;
+        // A running evaluation may enqueue its single successor before leaving TaskScope.execute().
+        private final TaskScope tasks = new TaskScope(2, () -> !disposed);
+        private UiScriptEngine.Instance workerInstance;
         private final UiRuntime runtime = new UiRuntime();
         private final UiDynamicPatchBuffer dynamicPatches = new UiDynamicPatchBuffer();
         private final AtomicReference<RenderRequest> mailbox = new AtomicReference<>();

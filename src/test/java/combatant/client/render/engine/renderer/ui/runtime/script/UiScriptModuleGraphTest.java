@@ -1,0 +1,208 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+package combatant.client.render.engine.renderer.ui.runtime.script;
+
+import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class UiScriptModuleGraphTest {
+    @Test
+    void linksEveryBundledModuleWithTheConfiguredNativeV8() throws Exception {
+        var resources = (net.minecraft.server.packs.resources.ResourceManager) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{net.minecraft.server.packs.resources.ResourceManager.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("listResources")) return Map.of();
+                    throw new AssertionError(method.getName());
+                });
+        var sources = new UiScriptModuleLoader().sources(resources);
+        try (var session = JavetRuntimeBootstrap.createRuntime(() -> {});
+             var graph = new JavetUiModuleGraph(session, sources)) {
+            var runtime = session.runtime();
+            JavetUiEngine.installCore(runtime);
+            runtime.setV8ModuleResolver(graph);
+            try (var guard = runtime.getGuard(); var api = graph.evaluate(UiScriptModuleLoader.API);
+                 var ui = api.get("ui")) {
+                runtime.getGlobalObject().set("ui", ui);
+                var root = java.nio.file.Path.of("src/main/resources/assets/combatant/ui");
+                try (var files = java.nio.file.Files.walk(root)) {
+                    for (var file : files.filter(p -> p.toString().endsWith(".js")).sorted().toList()) {
+                        var id = new UiScriptModuleId("combatant", root.relativize(file).toString());
+                        try (var namespace = graph.evaluate(id)) { assertNotNull(namespace, id.toString()); }
+                    }
+                }
+            } finally {
+                runtime.setV8ModuleResolver(null);
+            }
+        }
+    }
+
+    private static UiScriptModule counter(String source) throws Exception {
+        var id = UiScriptModuleId.of("combatant:test/counter.js");
+        return UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(id, source)), id);
+    }
+
+    private static final String COUNTER = """
+            let count = 0;
+            export function render() { return { type: 'text', text: String(++count) }; }
+            """;
+    private static final UiScriptRenderContext CONTEXT = new UiScriptRenderContext(1, 0, 0, 100, 100, UiProps.EMPTY);
+
+    private static String text(UiScriptRenderResult result) {
+        assertTrue(result.success(), () -> String.valueOf(result.error()));
+        return result.root().props().string("text", "");
+    }
+
+    @Test
+    void sharesOneIsolateWhileKeepingInstanceStateAndLifetimeIndependent() throws Exception {
+        var module = counter(COUNTER);
+        try (var engine = new JavetUiEngine(); var first = engine.openInstance(); var second = engine.openInstance()) {
+            assertEquals("1", text(first.render(module, CONTEXT)));
+            assertNotNull(module.sources().bytecode(module.id()));
+            assertEquals("1", text(second.renderTracked(module, CONTEXT)));
+            assertEquals("2", text(first.renderTracked(module, CONTEXT)));
+            assertEquals("2", text(second.render(module, CONTEXT)));
+            assertEquals(1, engine.isolateCreations());
+            first.close();
+            assertThrows(IllegalStateException.class, () -> first.render(module, CONTEXT));
+            assertEquals("3", text(second.render(module, CONTEXT)));
+            assertEquals(1, engine.instanceCount());
+            try (var third = engine.openInstance()) {
+                assertEquals("1", text(third.render(module, CONTEXT)));
+                assertEquals(1, engine.isolateCreations());
+            }
+        }
+    }
+
+    @Test
+    void failedReloadRetainsWorkingStateAndReleasesUnpublishedHandles() throws Exception {
+        var good = counter(COUNTER);
+        var invalid = counter("import { missing } from './absent.js'; export function render() {} ");
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            assertEquals("1", text(instance.render(good, CONTEXT)));
+            int references = engine.referenceCount();
+            for (int i = 0; i < 10; i++) {
+                assertFalse(instance.render(invalid, CONTEXT).success());
+                assertEquals(references, engine.referenceCount());
+            }
+            assertEquals("2", text(instance.render(good, CONTEXT)));
+            assertEquals(1, engine.isolateCreations());
+        }
+    }
+
+    @Test
+    void repeatedMountsAndChangedEntryRevisionsDoNotRetainNativeHandles() throws Exception {
+        var module = counter(COUNTER);
+        try (var engine = new JavetUiEngine()) {
+            try (var initial = engine.openInstance()) { text(initial.render(module, CONTEXT)); }
+            int references = engine.referenceCount();
+            for (int i = 0; i < 20; i++) {
+                try (var instance = engine.openInstance()) {
+                    assertEquals("1", text(instance.render(module, CONTEXT)));
+                    var changed = counter(COUNTER + "\n// revision " + i);
+                    assertEquals("1", text(instance.render(changed, CONTEXT)));
+                }
+                assertEquals(references, engine.referenceCount());
+            }
+            assertEquals(1, engine.isolateCreations());
+        }
+    }
+
+    @Test
+    void rejectsAsynchronousResults() throws Exception {
+        var async = counter("export async function render() { return { type: 'text', text: 'late' }; }");
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            assertFalse(instance.render(async, CONTEXT).success());
+            assertFalse(instance.renderTracked(async, CONTEXT).success());
+        }
+    }
+
+    @Test
+    void differentCoreGenerationsCanCoexistWithoutResettingNeighborState() throws Exception {
+        var oldModule = counter(COUNTER);
+        var changedSources = new java.util.HashMap<UiScriptModuleId, String>();
+        changedSources.put(oldModule.id(), COUNTER);
+        changedSources.put(UiScriptModuleLoader.API, UiScriptHostApiSource.moduleSource() + "\nui.generationMarker = 2;");
+        var newModule = UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(changedSources), oldModule.id());
+        try (var engine = new JavetUiEngine(); var first = engine.openInstance(); var second = engine.openInstance()) {
+            assertEquals("1", text(first.render(oldModule, CONTEXT)));
+            assertEquals("1", text(second.render(newModule, CONTEXT)));
+            assertEquals("2", text(first.render(oldModule, CONTEXT)));
+            assertEquals("2", text(second.render(newModule, CONTEXT)));
+            assertEquals(1, engine.isolateCreations());
+        }
+    }
+
+    @Test
+    void releasesHandlesAfterSuccessfulImportLinking() throws Exception {
+        var id = UiScriptModuleId.of("combatant:test/entry.js");
+        var dep = UiScriptModuleId.of("combatant:test/dep.js");
+        var module = UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(
+                id, "import { value } from './dep.js'; export function render() { return {type:'text', text:value}; }",
+                dep, "export const value = 'imported';")), id);
+        try (var engine = new JavetUiEngine()) {
+            try (var initial = engine.openInstance()) { text(initial.render(module, CONTEXT)); }
+            int references = engine.referenceCount();
+            for (int i = 0; i < 10; i++) {
+                try (var instance = engine.openInstance()) { assertEquals("imported", text(instance.render(module, CONTEXT))); }
+                assertEquals(references, engine.referenceCount());
+            }
+        }
+    }
+
+    @Test
+    void resolvesAliasesCyclesAndLiveBindingsThroughV8() throws Exception {
+        UiScriptModuleId entry = UiScriptModuleId.of("combatant:test/entry.js");
+        UiScriptModuleId dep = UiScriptModuleId.of("combatant:test/dep.js");
+        UiScriptModuleId reexport = UiScriptModuleId.of("combatant:test/reexport.js");
+        var sources = new UiScriptModuleLoader.SourceSet(Map.of(
+                entry, """
+                    import { count as value, advance } from './reexport.js';
+                    export function addOne(x) { return x + 1; }
+                    export function render(ctx) { advance(); return { type: 'text', text: String(value) }; }
+                    """,
+                dep, """
+                    import { addOne } from './entry.js';
+                    export let count = 0;
+                    export function advance() { count = addOne(count); }
+                    """,
+                reexport, "export { count, advance } from './dep.js';"));
+        var module = UiScriptModuleLoader.load(sources, entry);
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var ctx = new UiScriptRenderContext(1, 0, 0, 100, 100, UiProps.EMPTY);
+            var first = instance.render(module, ctx);
+            assertTrue(first.success(), () -> String.valueOf(first.error()));
+            assertEquals("1", first.root().props().string("text", ""));
+            var second = instance.renderTracked(module, ctx);
+            assertTrue(second.success(), () -> String.valueOf(second.error()));
+            assertEquals("2", second.root().props().string("text", ""));
+            assertTrue(module.refreshIfUnchanged(UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(
+                    entry, sources.code(entry), dep, sources.code(dep), reexport, sources.code(reexport),
+                    UiScriptModuleId.of("combatant:unrelated.js"), "export const value = 5;")), entry)));
+            assertFalse(module.refreshIfUnchanged(UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(
+                    entry, sources.code(entry), dep, "export let count = 10; export function advance() {}",
+                    reexport, sources.code(reexport))), entry)));
+        }
+    }
+
+    @Test
+    void comparesActualResolutionAndRejectsNamespaceEscape() throws Exception {
+        var entry = UiScriptModuleId.of("combatant:test/entry.js");
+        var requested = UiScriptModuleId.resolveImport(entry, "./dep");
+        var resolved = requested.withExtension("js");
+        var module = UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(
+                entry, "export function render() {}", resolved, "export const x = 1;")), entry);
+        module.recordImports(Set.of(new UiScriptModule.ImportRequest(requested, resolved)));
+        assertFalse(module.refreshIfUnchanged(UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(
+                entry, module.source(), resolved, "export const x = 2;")), entry)));
+        assertThrows(IllegalArgumentException.class, () -> UiScriptModuleId.resolveImport(entry, "../../outside.js"));
+    }
+}

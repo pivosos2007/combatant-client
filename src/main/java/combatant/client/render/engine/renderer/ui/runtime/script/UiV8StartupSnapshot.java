@@ -13,8 +13,8 @@ import com.caoccao.javet.interop.options.V8RuntimeOptions;
 import combatant.client.util.logging.DebugLog;
 
 /**
- * JVM-lifetime snapshot of the resource-pack-independent UI core. V8 functions, contracts,
- * and dependency tracking are installed once in a temporary isolate and reused by UI workers.
+ * JVM-lifetime snapshot of the resource-pack-independent UI bootstrap. The Java schema and
+ * host globals are installed once; API and dependency-tracker modules are linked per generation.
  * The blob is never persisted: native V8 versions and the embedded UI API must match exactly.
  */
 final class UiV8StartupSnapshot {
@@ -34,11 +34,9 @@ final class UiV8StartupSnapshot {
                 V8Runtime runtime = session.runtime();
                 // A native version or snapshot incompatibility may return an empty context
                 // without throwing. Verify the actual API before skipping the normal bootstrap.
-                if (!runtime.getExecutor("typeof ui === 'object' && "
-                        + "typeof ui.root === 'function' && "
-                        + "typeof __combatant_render_tracked === 'function' && "
-                        + "__combatant_render_tracked.length === 2").executeBoolean()) {
-                    throw new IllegalStateException("Snapshot restored without the Combatant UI API");
+                if (!runtime.getExecutor("typeof __combatant_ui_contract === 'object' && "
+                        + "typeof console.log === 'function' && typeof ui === 'undefined'").executeBoolean()) {
+                    throw new IllegalStateException("Snapshot restored without the Combatant UI bootstrap");
                 }
                 return new PreparedRuntime(session, true);
             } catch (JavetException | RuntimeException | LinkageError error) {

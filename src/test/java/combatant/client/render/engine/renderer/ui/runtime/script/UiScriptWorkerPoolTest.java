@@ -16,6 +16,44 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class UiScriptWorkerPoolTest {
     @Test
+    void saturatedVisualQueueStillReleasesInvalidatedInstancesOnTheirLane() throws Exception {
+        int lane = UiScriptWorkerPool.selectLane();
+        var alive = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var instance = new AtomicReference<UiScriptEngine.Instance>();
+        var failure = new AtomicReference<Throwable>();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch drained = new CountDownLatch(128);
+        try {
+            assertTrue(UiScriptWorkerPool.submit(lane, () -> {
+                instance.set(UiScriptWorkerPool.openInstance(lane, alive::get));
+                started.countDown();
+                try { release.await(5, TimeUnit.SECONDS); }
+                catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+            }));
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            for (int i = 0; i < 128; i++) assertTrue(UiScriptWorkerPool.submit(lane, drained::countDown));
+            assertFalse(UiScriptWorkerPool.submit(lane, () -> {}));
+            alive.set(false);
+            UiScriptWorkerPool.invalidate(lane);
+            release.countDown();
+            assertTrue(drained.await(3, TimeUnit.SECONDS));
+            CountDownLatch checked = new CountDownLatch(1);
+            assertTrue(UiScriptWorkerPool.submit(lane, () -> {
+                try { assertThrows(IllegalStateException.class, () -> instance.get().render(null, null)); }
+                catch (Throwable error) { failure.set(error); }
+                finally { checked.countDown(); }
+            }));
+            assertTrue(checked.await(2, TimeUnit.SECONDS));
+            assertNull(failure.get());
+        } finally {
+            alive.set(false);
+            release.countDown();
+            UiScriptWorkerPool.invalidate(lane);
+        }
+    }
+
+    @Test
     void interactiveWorkDoesNotWaitForBackgroundLanes() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch started = new CountDownLatch(UiScriptWorkerPool.interactiveLane());
