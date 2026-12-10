@@ -48,7 +48,7 @@ Combatant requires:
 - Fabric Loader 0.19.5 or newer
 - Fabric API [`0.163.0+26.3`](https://modrinth.com/mod/fabric-api/version/0.163.0%2B26.3)
 - Java 25
-- Sodium [`0.9.2` for Minecraft 26.3](https://modrinth.com/mod/sodium/version/mc26.3-0.9.2-fabric)
+- Sodium [`0.9.4` for Minecraft 26.3](https://modrinth.com/mod/sodium/version/mc26.3-0.9.4-fabric)
 
 The build versions are defined in [`gradle.properties`](gradle.properties); runtime dependency constraints are declared in [`fabric.mod.json`](src/main/resources/fabric.mod.json).
 
@@ -77,7 +77,7 @@ The Xaero integration can create, list, and remove waypoints through the `@xaero
 3. Download the Combatant jar for Minecraft 26.3 from the project's GitHub release, or build it from source.
 4. Download the required dependency jars:
    - Fabric API [`0.163.0+26.3`](https://modrinth.com/mod/fabric-api/version/0.163.0%2B26.3)
-   - Sodium [`0.9.2` for 26.3](https://modrinth.com/mod/sodium/version/mc26.3-0.9.2-fabric)
+   - Sodium [`0.9.4` for 26.3](https://modrinth.com/mod/sodium/version/mc26.3-0.9.4-fabric)
 5. Put the Combatant jar, Fabric API, and Sodium into your Minecraft `mods` folder.
 6. Start the Fabric 26.3 profile.
 
