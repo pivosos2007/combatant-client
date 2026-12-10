@@ -6,10 +6,12 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
+import combatant.client.runtime.task.TaskScope;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -54,6 +56,47 @@ class UiScriptWorkerPoolTest {
     }
 
     @Test
+    void cancelledWorkDoesNotConsumeQueueCapacityAfterOwnerInvalidation() throws Exception {
+        int lane = UiScriptWorkerPool.selectLane();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch checked = new CountDownLatch(1);
+        CountDownLatch drained = new CountDownLatch(128);
+        AtomicInteger accepted = new AtomicInteger();
+        AtomicInteger staleRuns = new AtomicInteger();
+        try (var scope = new TaskScope(127)) {
+            assertTrue(UiScriptWorkerPool.submit(lane, () -> {
+                started.countDown();
+                try { release.await(5, TimeUnit.SECONDS); }
+                catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+            }));
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            // The marker is the first live task after the blocker. It observes capacity before
+            // cancelled tasks could otherwise be drained one by one by the executor.
+            assertTrue(UiScriptWorkerPool.submit(lane, () -> {
+                for (int i = 0; i < 128; i++) {
+                    if (UiScriptWorkerPool.submit(lane, drained::countDown)) accepted.incrementAndGet();
+                    else drained.countDown();
+                }
+                checked.countDown();
+            }));
+            for (int i = 0; i < 127; i++) {
+                assertTrue(UiScriptWorkerPool.submit(lane, scope, task -> staleRuns.incrementAndGet()));
+            }
+            assertFalse(UiScriptWorkerPool.submit(lane, () -> {}));
+            scope.close();
+            for (int i = 0; i < 256; i++) UiScriptWorkerPool.invalidate(lane);
+            release.countDown();
+            assertTrue(checked.await(3, TimeUnit.SECONDS));
+            assertTrue(drained.await(3, TimeUnit.SECONDS));
+            assertEquals(128, accepted.get());
+            assertEquals(0, staleRuns.get());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
     void interactiveWorkDoesNotWaitForBackgroundLanes() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch started = new CountDownLatch(UiScriptWorkerPool.interactiveLane());
@@ -73,6 +116,24 @@ class UiScriptWorkerPoolTest {
         } finally {
             release.countDown();
         }
+    }
+
+    @Test
+    void failedTaskDoesNotReplaceIsolateOwnerThread() throws Exception {
+        int lane = UiScriptWorkerPool.selectLane();
+        CountDownLatch checked = new CountDownLatch(1);
+        AtomicReference<Thread> owner = new AtomicReference<>();
+        AtomicReference<Thread> successor = new AtomicReference<>();
+        assertTrue(UiScriptWorkerPool.submit(lane, () -> {
+            owner.set(Thread.currentThread());
+            throw new IllegalStateException("intentional lane task failure");
+        }));
+        assertTrue(UiScriptWorkerPool.submit(lane, () -> {
+            successor.set(Thread.currentThread());
+            checked.countDown();
+        }));
+        assertTrue(checked.await(3, TimeUnit.SECONDS));
+        assertSame(owner.get(), successor.get());
     }
 
     @Test

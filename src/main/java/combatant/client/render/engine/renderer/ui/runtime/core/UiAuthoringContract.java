@@ -24,10 +24,10 @@ import java.util.Set;
 /**
  * Canonical authoring contract shared by Java runtime validation and script bootstrap.
  *
- * <p>The source of truth is {@code /assets/combatant/ui/api/ui.contract.json}. Java enums,
- * script factories and TypeScript declarations are verified against it by the Gradle
- * {@code verifyUiApiContract} task. Runtime code reads the same contract instead of carrying
- * duplicate lists of style/promoted/reserved keys.</p>
+ * <p>Runtime metadata is generated from {@code tools/ui-script-compiler/ui.schema.json}
+ * into {@code /assets/combatant/ui/api/ui.contract.json}. The Gradle
+ * {@code verifyUiApiContract} task checks it and the shared TypeScript declarations
+ * against that schema and the Java node enum.</p>
  */
 // TODO: Define shared native/script authoring contracts for control behavior, bindings, modifiers, events and custom viewports. Keep schema validation, runtime implementation and script declarations synchronized.
 public final class UiAuthoringContract {

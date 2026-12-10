@@ -1,0 +1,238 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+final String beginMarker = '// BEGIN GENERATED UI CONTRACT'
+final String endMarker = '// END GENERATED UI CONTRACT'
+final File schemaFile = file('tools/ui-script-compiler/ui.schema.json')
+final File generatorFile = file('gradle/ui-authoring-contract.gradle')
+
+def resolveSource = { roots, String relative, String fallback ->
+    roots.collect { new File(it, relative) }.find { it.isFile() } ?:
+            roots.collect { new File(it, relative) }.find { it.parentFile.isDirectory() } ?: file(fallback)
+}
+final File contractFile = resolveSource(sourceSets.main.resources.srcDirs,
+        'assets/combatant/ui/api/ui.contract.json', 'resources/assets/combatant/ui/api/ui.contract.json')
+final File declarationsFile = resolveSource(sourceSets.main.resources.srcDirs,
+        'assets/combatant/ui/api/ui.d.ts', 'resources/assets/combatant/ui/api/ui.d.ts')
+final File nodeTypeFile = resolveSource(sourceSets.main.java.srcDirs,
+        'combatant/client/render/engine/renderer/ui/runtime/core/UiNodeType.java',
+        'java/combatant/client/render/engine/renderer/ui/runtime/core/UiNodeType.java')
+
+def require = { boolean condition, String message ->
+    if (!condition) throw new GradleException("UI authoring schema: ${message}")
+}
+def identifier = { Object value -> value instanceof String && value ==~ /[A-Za-z_$][A-Za-z0-9_$]*/ }
+def distinctStrings = { Object values ->
+    values instanceof List && !values.isEmpty() && values.every { it instanceof String && !it.isBlank() } &&
+            new HashSet(values).size() == values.size()
+}
+def docsValid = { Object docs ->
+    docs == null || (docs instanceof List && docs.every {
+        it instanceof String && !it.contains('\n') && !it.contains('\r') && !it.contains('*/')
+    })
+}
+def loadSchema = {
+    require(schemaFile.isFile(), "missing ${schemaFile}")
+    def schema = new JsonSlurper().parse(schemaFile, 'UTF-8')
+    require(schema.version instanceof Integer && schema.version > 0, 'version must be positive')
+    require(distinctStrings(schema.nodeTypes) && schema.nodeTypes.every(identifier), 'invalid or duplicate node types')
+    require(schema.nodeFields instanceof List && !schema.nodeFields.isEmpty(), 'nodeFields must be a non-empty list')
+    Set structuralKeys = new LinkedHashSet()
+    schema.nodeFields.each { field ->
+        require(field instanceof Map && identifier(field.key) && structuralKeys.add(field.key), 'invalid or duplicate structural field')
+        require(field.type instanceof String && !field.type.isBlank() && !field.type.contains('\n') &&
+                !field.type.contains('\r') && docsValid(field.doc), "invalid structural type for ${field.key}")
+        require(!field.containsKey('required') || field.required instanceof Boolean, "invalid required flag for ${field.key}")
+    }
+    require(schema.styles instanceof List && !schema.styles.isEmpty(), 'styles must be a non-empty list')
+    ['eventAliases', 'eventDocs', 'promotedStyles', 'styleValues', 'styleAliases', 'styleValueAliases'].each { key ->
+        require(schema[key] instanceof Map, "${key} must be an object")
+    }
+    Map styles = new LinkedHashMap()
+    schema.styles.each { field ->
+        require(field instanceof Map && identifier(field.key), 'invalid style field')
+        String key = field.key
+        require(!styles.containsKey(key), "duplicate style ${key}")
+        boolean constrained = schema.styleValues.containsKey(key)
+        require(constrained ? !field.containsKey('type') : field.type instanceof String && !field.type.isBlank() &&
+                !field.type.contains('\n') && !field.type.contains('\r'), "${key} must have one type source")
+        require(docsValid(field.doc) && docsValid(field.layoutDoc), "invalid documentation for ${key}")
+        require(!field.containsKey('layout') || field.layout instanceof Boolean, "invalid layout flag for ${key}")
+        if (field.layout == true) require(schema.promotedStyles.containsKey(key), "layout field ${key} is not promoted")
+        styles.put(key, field)
+    }
+    schema.promotedStyles.each { key, target ->
+        require(styles.containsKey(key) && styles.containsKey(target) && !structuralKeys.contains(key),
+                "unknown or reserved promoted style ${key} -> ${target}")
+    }
+    schema.styleAliases.each { key, target ->
+        require(styles.containsKey(key) && styles.containsKey(target) && key != target, "unknown style alias ${key} -> ${target}")
+        require(!schema.styleAliases.containsKey(target), "style alias ${key} must target a canonical key")
+        def aliasType = schema.styleValues.containsKey(key) ? schema.styleValues[key] : styles[key].type
+        def targetType = schema.styleValues.containsKey(target) ? schema.styleValues[target] : styles[target].type
+        require(aliasType == targetType, "style alias ${key} must use the type of ${target}")
+    }
+    schema.styleValues.each { key, values ->
+        require(styles.containsKey(key) && distinctStrings(values), "invalid style values for ${key}")
+    }
+    schema.styleValueAliases.each { key, aliases ->
+        def values = schema.styleValues[key]
+        require(values instanceof List && aliases instanceof Map, "unknown value alias field ${key}")
+        aliases.each { alias, target ->
+            require(values.contains(alias) && values.contains(target) && alias != target && !aliases.containsKey(target),
+                    "invalid value alias ${key}: ${alias} -> ${target}")
+        }
+    }
+    require(!schema.eventAliases.isEmpty(), 'missing event aliases')
+    schema.eventAliases.each { alias, event ->
+        require(identifier(alias) && identifier(event) && !structuralKeys.contains(alias) &&
+                !schema.promotedStyles.containsKey(alias), "invalid event alias ${alias}")
+    }
+    schema.eventDocs.each { event, docs ->
+        require(schema.eventAliases.containsValue(event) && docsValid(docs), "invalid event documentation ${event}")
+    }
+    return [schema: schema, styles: styles]
+}
+
+def runtimeContract = { schema, styles ->
+    [version: schema.version, nodeTypes: schema.nodeTypes, structuralNodeKeys: schema.nodeFields.collect { it.key },
+     eventAliases: schema.eventAliases, styleKeys: new ArrayList(styles.keySet()),
+     promotedStyles: schema.promotedStyles, styleValues: schema.styleValues,
+     styleAliases: schema.styleAliases, styleValueAliases: schema.styleValueAliases]
+}
+def quote = { String value -> JsonOutput.toJson(value) }
+def union = { values -> values.collect { quote(it) }.join(' | ') }
+def emitDocs = { List<String> lines, docs ->
+    (docs ?: []).each { doc -> lines.add("  /** ${doc} */".toString()) }
+}
+def declarationSection = { schema, styles ->
+    List<String> lines = [beginMarker,
+            '// Generated from tools/ui-script-compiler/ui.schema.json; run generateUiApiContract to update.', '',
+            '/** Runtime authoring contract exposed by ui.contract. */',
+            'export type UiAuthoringContract = {',
+            '  readonly version: number;',
+            '  readonly nodeTypes: readonly UiNodeType[];',
+            '  readonly styleKeys: readonly (keyof UiInlineStyle)[];',
+            '  /** Legacy/alternate authoring keys normalized to one canonical style key by ui.js. */',
+            '  readonly styleAliases: Readonly<Record<string, keyof UiInlineStyle>>;',
+            '};', '', '/** Node kinds understood by the runtime layout/render/input layers. */', 'export type UiNodeType =']
+    schema.nodeTypes.eachWithIndex { value, i ->
+        lines.add("  | ${quote(value)}${i == schema.nodeTypes.size() - 1 ? ';' : ''}".toString())
+    }
+    lines.addAll(['', '/** String reference dispatched through UiActionRegistry. */', 'export type UiActionRef = string;', '',
+                  '/** Event map stored on a node spec. Values reference registered runtime actions. */', 'export type UiEvents = {'])
+    new LinkedHashSet(schema.eventAliases.values()).each { event ->
+        emitDocs(lines, schema.eventDocs[event])
+        lines.add("  ${event}?: UiActionRef;".toString())
+    }
+    lines.addAll(['};', '', '/** Convenience event aliases normalized into events. */', 'export type UiEventAliases = {'])
+    schema.eventAliases.keySet().each { alias -> lines.add("  ${alias}?: UiActionRef;".toString()) }
+    lines.addAll(['};', ''])
+    [UiAlign: ['alignItems', 'Cross-axis alignment used by row/column/stack assignment.'],
+     UiJustify: ['justifyContent', 'Main-axis free-space placement used by row/column/stack assignment.'],
+     UiOverflow: ['overflow', 'Overflow mode. Non-visible modes clip and may use scroll state.']].each { name, entry ->
+        def values = schema.styleValues[entry[0]]
+        require(values instanceof List, "missing canonical values for ${name}")
+        def aliases = schema.styleValueAliases[entry[0]] ?: [:]
+        lines.add("/** ${entry[1]} */".toString())
+        lines.add("export type ${name} = ${union(values.findAll { !aliases.containsKey(it) })};".toString())
+        lines.add('')
+    }
+    lines.add('export type UiInlineStyle = {')
+    styles.each { key, field ->
+        emitDocs(lines, field.doc)
+        String type = schema.styleValues.containsKey(key) ? union(schema.styleValues[key]) : field.type
+        lines.add("  ${key}?: ${type};".toString())
+    }
+    lines.addAll(['};', '', '/** Layout fields that can be placed inline on node init objects. */', 'export type UiLayoutProps = {'])
+    styles.each { key, field ->
+        if (field.layout == true) {
+            emitDocs(lines, field.layoutDoc)
+            lines.add("  ${key}?: UiInlineStyle[${quote(key)}];".toString())
+        }
+    }
+    lines.addAll(['};', '', '/** Plain object shape returned by script render functions. */', 'export type UiNode = {'])
+    schema.nodeFields.each { field ->
+        emitDocs(lines, field.doc)
+        lines.add("  ${field.key}${field.required == true ? '' : '?'}: ${field.type};".toString())
+    }
+    lines.addAll(['} & UiLayoutProps & UiEventAliases;', endMarker])
+    return lines.join('\n')
+}
+
+def replaceSection = { String text, String section ->
+    String normalized = text.replace('\r\n', '\n')
+    int start = normalized.indexOf(beginMarker)
+    int end = normalized.indexOf(endMarker)
+    require(start >= 0 && end > start && normalized.indexOf(beginMarker, start + beginMarker.length()) < 0 &&
+            normalized.indexOf(endMarker, end + endMarker.length()) < 0, 'missing or duplicated declaration markers')
+    require((start == 0 || normalized.charAt(start - 1) == '\n'.charAt(0)) &&
+            (end + endMarker.length() == normalized.length() || normalized.charAt(end + endMarker.length()) == '\n'.charAt(0)),
+            'declaration markers must occupy their own lines')
+    normalized.substring(0, start) + section + normalized.substring(end + endMarker.length())
+}
+
+def verifyJavaNodeTypes = { schema ->
+    require(nodeTypeFile.isFile(), "missing ${nodeTypeFile}")
+    def enumMatcher = nodeTypeFile.getText('UTF-8') =~ /(?s)public\s+enum\s+UiNodeType\s*\{(.*)\}\s*$/
+    require(enumMatcher.find(), 'could not parse UiNodeType enum')
+    Set enumNames = new LinkedHashSet()
+    (enumMatcher.group(1) =~ /(?m)^\s*([A-Z][A-Z0-9_]*)\s*,?\s*$/).each { match ->
+        enumNames.add(match[1].toLowerCase(Locale.ROOT))
+    }
+    require(enumNames == new LinkedHashSet(schema.nodeTypes), "node type mismatch: Java=${enumNames}, schema=${schema.nodeTypes}")
+}
+
+def runtimeMatches = { expected ->
+    if (!contractFile.isFile()) return false
+    try {
+        return JsonOutput.toJson(new JsonSlurper().parse(contractFile, 'UTF-8')) == JsonOutput.toJson(expected)
+    } catch (groovy.json.JsonException ignored) {
+        return false
+    }
+}
+
+tasks.register('generateUiApiContract') {
+    group = 'render assets'
+    description = 'Regenerates runtime UI metadata and the common TypeScript declaration section from the typed schema.'
+    doLast {
+        def model = loadSchema()
+        verifyJavaNodeTypes(model.schema)
+        require(declarationsFile.isFile(), "missing declaration template ${declarationsFile}")
+        String previous = declarationsFile.getText('UTF-8')
+        String generated = replaceSection(previous, declarationSection(model.schema, model.styles))
+        def expected = runtimeContract(model.schema, model.styles)
+        // Preserve the order of promotion/alias entries: runtime normalization is order-sensitive.
+        if (!runtimeMatches(expected)) {
+            contractFile.parentFile.mkdirs()
+            contractFile.setText(JsonOutput.prettyPrint(JsonOutput.toJson(expected)) + '\n', 'UTF-8')
+        }
+        if (previous.replace('\r\n', '\n') != generated) {
+            declarationsFile.setText(generated, 'UTF-8')
+        }
+    }
+}
+
+tasks.register('verifyUiApiContract') {
+    group = 'verification'
+    description = 'Verifies generated UI metadata and declarations against the typed schema and Java node kinds.'
+    inputs.files(schemaFile, generatorFile, contractFile, declarationsFile, nodeTypeFile)
+    doLast {
+        def model = loadSchema()
+        verifyJavaNodeTypes(model.schema)
+        require(contractFile.isFile() && declarationsFile.isFile(), 'missing generated contract files')
+        def expected = runtimeContract(model.schema, model.styles)
+        require(runtimeMatches(expected),
+                'ui.contract.json is stale; run generateUiApiContract')
+        String previous = declarationsFile.getText('UTF-8').replace('\r\n', '\n')
+        require(previous == replaceSection(previous, declarationSection(model.schema, model.styles)),
+                'ui.d.ts generated section is stale; run generateUiApiContract')
+    }
+}

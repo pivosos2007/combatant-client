@@ -33,22 +33,23 @@ public final class UiScriptObjectConverter {
         if (value instanceof Iterable<?> iterable) {
             List<UiNodeSpec> children = new ArrayList<>();
             appendChildren(iterable, children, "root");
-            return new UiNodeSpec(
-                    "root",
-                    UiNodeType.ROOT,
-                    UiProps.EMPTY,
-                    UiStyle.DEFAULT,
-                    "",
-                    UiInlineStyle.EMPTY,
-                    Map.of(),
-                    Map.of(),
-                    children
-            );
+            return fragment(children);
         }
         throw new IllegalArgumentException("UI script render must return a node object or fragment/iterable of nodes.");
     }
 
+    UiNodeSpec fragment(List<UiNodeSpec> children) {
+        return new UiNodeSpec("root", UiNodeType.ROOT, UiProps.EMPTY, UiStyle.DEFAULT, "",
+                UiInlineStyle.EMPTY, Map.of(), Map.of(), children);
+    }
+
     private UiNodeSpec node(Map<?, ?> map) {
+        validateChildrenField(map);
+        return nodeFields(map, children(map.get("children")));
+    }
+
+    /** The caller owns scratch fields; only copied props/style/events/meta escape. */
+    UiNodeSpec nodeFields(Map<?, ?> map, List<UiNodeSpec> children) {
         validateFieldShape(map, "type", String.class);
         validateFieldShape(map, "key", String.class);
         validateFieldShape(map, "class", String.class);
@@ -57,7 +58,6 @@ public final class UiScriptObjectConverter {
         validateMapField(map, "props");
         validateMapField(map, "events");
         validateMapField(map, "meta");
-        validateChildrenField(map);
 
         UiNodeType type = nodeType(string(map.get("type"), "panel"));
         // Most fields on a script node are reserved. Allocate a props map only when the node
@@ -88,7 +88,7 @@ public final class UiScriptObjectConverter {
                 style.isEmpty() ? UiInlineStyle.EMPTY : new UiInlineStyle(style),
                 events(map),
                 mapObject(map.get("meta")),
-                children(map.get("children"))
+                children
         );
     }
 
@@ -99,7 +99,7 @@ public final class UiScriptObjectConverter {
         return children.isEmpty() ? List.of() : children;
     }
 
-    private void appendChildren(Object value, List<UiNodeSpec> out, String path) {
+    void appendChildren(Object value, List<UiNodeSpec> out, String path) {
         if (value == null || value instanceof Boolean) return;
         if (value instanceof Map<?, ?> childMap) {
             out.add(node(childMap));

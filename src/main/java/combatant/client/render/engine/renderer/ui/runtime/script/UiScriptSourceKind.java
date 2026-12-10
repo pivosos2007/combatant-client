@@ -11,7 +11,9 @@ import java.util.Locale;
 
 public enum UiScriptSourceKind {
     JAVASCRIPT("js"),
-    TYPESCRIPT("ts");
+    TYPESCRIPT("ts"),
+    JSX("jsx"),
+    TSX("tsx");
 
     private final String extension;
 
@@ -22,8 +24,17 @@ public enum UiScriptSourceKind {
     public static UiScriptSourceKind fromPath(String path) {
         if (path == null) return JAVASCRIPT;
         String normalized = path.toLowerCase(Locale.ROOT);
+        if (normalized.endsWith(".tsx")) return TSX;
+        if (normalized.endsWith(".jsx")) return JSX;
         return normalized.endsWith(".ts") ? TYPESCRIPT : JAVASCRIPT;
     }
+
+    static boolean executable(String path) {
+        return path.endsWith(".js") || path.endsWith(".mjs") || path.endsWith(".jsx")
+                || path.endsWith(".tsx") || (path.endsWith(".ts") && !path.endsWith(".d.ts"));
+    }
+
+    boolean requiresTransform() { return this != JAVASCRIPT; }
 
     public String extension() {
         return extension;

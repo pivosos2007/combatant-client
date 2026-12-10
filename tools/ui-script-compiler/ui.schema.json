@@ -1,0 +1,1179 @@
+{
+  "version": 1,
+  "nodeTypes": [
+    "root",
+    "panel",
+    "row",
+    "column",
+    "stack",
+    "text",
+    "image",
+    "svg",
+    "shape",
+    "connector",
+    "vector",
+    "path",
+    "item",
+    "button",
+    "scroll",
+    "spacer",
+    "input",
+    "input_text",
+    "checkbox",
+    "slider",
+    "divider",
+    "canvas"
+  ],
+  "nodeFields": [
+    {
+      "key": "type",
+      "type": "UiNodeType",
+      "required": true,
+      "doc": [
+        "Runtime node kind."
+      ]
+    },
+    {
+      "key": "key",
+      "type": "string",
+      "doc": [
+        "Stable reconciliation key. Use keys for dynamic lists."
+      ]
+    },
+    {
+      "key": "class",
+      "type": "string",
+      "doc": [
+        "Utility token class string parsed by UiStyleParser."
+      ]
+    },
+    {
+      "key": "className",
+      "type": "string",
+      "doc": [
+        "React-style alias merged with class."
+      ]
+    },
+    {
+      "key": "style",
+      "type": "UiInlineStyle",
+      "doc": [
+        "Sparse inline style applied after class tokens."
+      ]
+    },
+    {
+      "key": "props",
+      "type": "Record<string, unknown>",
+      "doc": [
+        "Raw data props visible to renderers, input, and asset providers."
+      ]
+    },
+    {
+      "key": "events",
+      "type": "UiEvents",
+      "doc": [
+        "Event bindings by event name."
+      ]
+    },
+    {
+      "key": "meta",
+      "type": "Record<string, unknown>",
+      "doc": [
+        "Extra debug/tooling metadata."
+      ]
+    },
+    {
+      "key": "children",
+      "type": "UiNode[]",
+      "doc": [
+        "Child nodes."
+      ]
+    }
+  ],
+  "eventAliases": {
+    "onClick": "click",
+    "onChange": "change",
+    "onInput": "input",
+    "onScroll": "scroll"
+  },
+  "promotedStyles": {
+    "width": "width",
+    "height": "height",
+    "minWidth": "minWidth",
+    "minHeight": "minHeight",
+    "maxWidth": "maxWidth",
+    "maxHeight": "maxHeight",
+    "grow": "flexGrow",
+    "flexGrow": "flexGrow",
+    "shrink": "flexShrink",
+    "flexShrink": "flexShrink",
+    "display": "display",
+    "flexDirection": "flexDirection",
+    "padding": "padding",
+    "paddingX": "paddingX",
+    "paddingHorizontal": "paddingHorizontal",
+    "paddingY": "paddingY",
+    "paddingVertical": "paddingVertical",
+    "paddingLeft": "paddingLeft",
+    "paddingTop": "paddingTop",
+    "paddingRight": "paddingRight",
+    "paddingBottom": "paddingBottom",
+    "margin": "margin",
+    "marginX": "marginX",
+    "marginHorizontal": "marginHorizontal",
+    "marginY": "marginY",
+    "marginVertical": "marginVertical",
+    "marginLeft": "marginLeft",
+    "marginTop": "marginTop",
+    "marginRight": "marginRight",
+    "marginBottom": "marginBottom",
+    "gap": "gap",
+    "position": "position",
+    "absolute": "absolute",
+    "x": "left",
+    "y": "top",
+    "left": "left",
+    "top": "top",
+    "right": "right",
+    "bottom": "bottom",
+    "align": "alignItems",
+    "alignItems": "alignItems",
+    "justify": "justifyContent",
+    "justifyContent": "justifyContent",
+    "overflow": "overflow",
+    "fontSize": "fontSize",
+    "lineHeight": "lineHeight",
+    "fontRole": "fontRole",
+    "fontFamily": "fontFamily",
+    "fontWeight": "fontWeight",
+    "fontStyle": "fontStyle",
+    "textAlign": "textAlign",
+    "maxTextWidth": "maxTextWidth",
+    "ellipsis": "ellipsis",
+    "whiteSpace": "whiteSpace",
+    "overflowWrap": "overflowWrap",
+    "maxLines": "maxLines",
+    "textOverflow": "textOverflow",
+    "marquee": "marquee"
+  },
+  "styleValues": {
+    "display": [
+      "flex",
+      "block"
+    ],
+    "flexDirection": [
+      "row",
+      "column",
+      "horizontal",
+      "vertical",
+      "x",
+      "y",
+      "col"
+    ],
+    "position": [
+      "absolute",
+      "relative",
+      "static",
+      "flow"
+    ],
+    "align": [
+      "start",
+      "center",
+      "end",
+      "stretch",
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "middle",
+      "fill"
+    ],
+    "alignItems": [
+      "start",
+      "center",
+      "end",
+      "stretch",
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "middle",
+      "fill"
+    ],
+    "justify": [
+      "start",
+      "center",
+      "end",
+      "between",
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "middle",
+      "space-between"
+    ],
+    "justifyContent": [
+      "start",
+      "center",
+      "end",
+      "between",
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "middle",
+      "space-between"
+    ],
+    "overflow": [
+      "visible",
+      "hidden",
+      "clip",
+      "scroll-x",
+      "scroll-y",
+      "scroll",
+      "x",
+      "y",
+      "auto"
+    ],
+    "fontRole": [
+      "display",
+      "heading",
+      "body",
+      "action",
+      "label",
+      "identity",
+      "numeric",
+      "technical"
+    ],
+    "fontStyle": [
+      "normal",
+      "italic",
+      "oblique"
+    ],
+    "whiteSpace": [
+      "nowrap",
+      "normal",
+      "pre-wrap"
+    ],
+    "overflowWrap": [
+      "normal",
+      "break-word",
+      "anywhere"
+    ],
+    "textOverflow": [
+      "clip",
+      "ellipsis"
+    ]
+  },
+  "styleAliases": {
+    "paddingHorizontal": "paddingX",
+    "paddingVertical": "paddingY",
+    "marginHorizontal": "marginX",
+    "marginVertical": "marginY",
+    "grow": "flexGrow",
+    "shrink": "flexShrink",
+    "x": "left",
+    "y": "top",
+    "align": "alignItems",
+    "justify": "justifyContent",
+    "radius": "borderRadius",
+    "background": "backgroundColor",
+    "strokeColor": "borderColor",
+    "strokeWidth": "borderWidth",
+    "shadow": "boxShadow",
+    "textColor": "color"
+  },
+  "styleValueAliases": {
+    "flexDirection": {
+      "horizontal": "row",
+      "x": "row",
+      "vertical": "column",
+      "y": "column",
+      "col": "column"
+    },
+    "position": {
+      "static": "relative",
+      "flow": "relative"
+    },
+    "alignItems": {
+      "left": "start",
+      "top": "start",
+      "right": "end",
+      "bottom": "end",
+      "middle": "center",
+      "fill": "stretch"
+    },
+    "justifyContent": {
+      "left": "start",
+      "top": "start",
+      "right": "end",
+      "bottom": "end",
+      "middle": "center",
+      "space-between": "between"
+    },
+    "overflow": {
+      "clip": "hidden",
+      "x": "scroll-x",
+      "y": "scroll-y",
+      "auto": "scroll"
+    }
+  },
+  "styles": [
+    {
+      "key": "width",
+      "type": "number",
+      "layout": true,
+      "layoutDoc": [
+        "Explicit width in logical UI units."
+      ]
+    },
+    {
+      "key": "height",
+      "type": "number",
+      "layout": true,
+      "layoutDoc": [
+        "Explicit height in logical UI units."
+      ]
+    },
+    {
+      "key": "minWidth",
+      "type": "number",
+      "layout": true,
+      "layoutDoc": [
+        "Minimum resolved width."
+      ]
+    },
+    {
+      "key": "minHeight",
+      "type": "number",
+      "layout": true,
+      "layoutDoc": [
+        "Minimum resolved height."
+      ]
+    },
+    {
+      "key": "maxWidth",
+      "type": "number",
+      "layout": true,
+      "layoutDoc": [
+        "Maximum resolved width."
+      ]
+    },
+    {
+      "key": "maxHeight",
+      "type": "number",
+      "layout": true,
+      "layoutDoc": [
+        "Maximum resolved height."
+      ]
+    },
+    {
+      "key": "padding",
+      "type": "number",
+      "layout": true,
+      "layoutDoc": [
+        "Spacing fields use canonical logical UI units and are scaled once at paint time."
+      ]
+    },
+    {
+      "key": "paddingX",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "paddingHorizontal",
+      "type": "number",
+      "doc": [
+        "@deprecated Prefer paddingX."
+      ],
+      "layout": true
+    },
+    {
+      "key": "paddingY",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "paddingVertical",
+      "type": "number",
+      "doc": [
+        "@deprecated Prefer paddingY."
+      ],
+      "layout": true
+    },
+    {
+      "key": "paddingLeft",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "paddingTop",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "paddingRight",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "paddingBottom",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "margin",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "marginX",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "marginHorizontal",
+      "type": "number",
+      "doc": [
+        "@deprecated Prefer marginX."
+      ],
+      "layout": true
+    },
+    {
+      "key": "marginY",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "marginVertical",
+      "type": "number",
+      "doc": [
+        "@deprecated Prefer marginY."
+      ],
+      "layout": true
+    },
+    {
+      "key": "marginLeft",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "marginTop",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "marginRight",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "marginBottom",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "gap",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "grow",
+      "type": "number",
+      "doc": [
+        "@deprecated Prefer flexGrow."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "@deprecated Prefer style.flexGrow (or flexGrow while using legacy promoted props)."
+      ]
+    },
+    {
+      "key": "flexGrow",
+      "type": "number",
+      "layout": true,
+      "layoutDoc": [
+        "Main-axis grow weight inside row/column layout."
+      ]
+    },
+    {
+      "key": "shrink",
+      "type": "number",
+      "doc": [
+        "Explicit main-axis shrink weight. Default 0 preserves legacy fixed-size behavior.",
+        "@deprecated Prefer flexShrink."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "@deprecated Prefer style.flexShrink (or flexShrink while using legacy promoted props)."
+      ]
+    },
+    {
+      "key": "flexShrink",
+      "type": "number",
+      "layout": true,
+      "layoutDoc": [
+        "Explicit main-axis shrink weight."
+      ]
+    },
+    {
+      "key": "display",
+      "doc": [
+        "Browser-like container flow. display:flex defaults to row; block maps to vertical flow."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "Browser-style flow aliases promoted into inline style."
+      ]
+    },
+    {
+      "key": "flexDirection",
+      "layout": true
+    },
+    {
+      "key": "position",
+      "layout": true,
+      "layoutDoc": [
+        "Browser-style position. Canonical values are absolute or relative; static/flow remain legacy aliases."
+      ]
+    },
+    {
+      "key": "absolute",
+      "type": "boolean",
+      "doc": [
+        "@deprecated Prefer position: \"absolute\" or \"relative\"."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "Removes the node from normal parent flow and uses x/y offsets."
+      ]
+    },
+    {
+      "key": "left",
+      "type": "number",
+      "layout": true,
+      "layoutDoc": [
+        "Canonical inset aliases. left/top override x/y when both are supplied."
+      ]
+    },
+    {
+      "key": "top",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "right",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "bottom",
+      "type": "number",
+      "layout": true
+    },
+    {
+      "key": "x",
+      "type": "number",
+      "doc": [
+        "@deprecated Prefer left."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "@deprecated Legacy absolute x alias. Prefer left."
+      ]
+    },
+    {
+      "key": "y",
+      "type": "number",
+      "doc": [
+        "@deprecated Prefer top."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "@deprecated Legacy absolute y alias. Prefer top."
+      ]
+    },
+    {
+      "key": "align",
+      "doc": [
+        "@deprecated Prefer alignItems."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "Parent-controlled cross-axis alignment. left/right/top/bottom are web-style aliases."
+      ]
+    },
+    {
+      "key": "alignItems",
+      "layout": true
+    },
+    {
+      "key": "justify",
+      "doc": [
+        "@deprecated Prefer justifyContent."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "Parent-controlled main-axis placement."
+      ]
+    },
+    {
+      "key": "justifyContent",
+      "layout": true
+    },
+    {
+      "key": "overflow",
+      "layout": true,
+      "layoutDoc": [
+        "Overflow and scroll behavior."
+      ]
+    },
+    {
+      "key": "radius",
+      "type": "number",
+      "doc": [
+        "@deprecated Prefer borderRadius for ordinary layout boxes."
+      ]
+    },
+    {
+      "key": "borderRadius",
+      "type": "number"
+    },
+    {
+      "key": "background",
+      "type": "string | number",
+      "doc": [
+        "@deprecated Prefer backgroundColor."
+      ]
+    },
+    {
+      "key": "backgroundColor",
+      "type": "string | number"
+    },
+    {
+      "key": "borderColor",
+      "type": "string | number"
+    },
+    {
+      "key": "strokeColor",
+      "type": "string | number",
+      "doc": [
+        "@deprecated Prefer borderColor."
+      ]
+    },
+    {
+      "key": "borderWidth",
+      "type": "number"
+    },
+    {
+      "key": "strokeWidth",
+      "type": "number",
+      "doc": [
+        "@deprecated Prefer borderWidth."
+      ]
+    },
+    {
+      "key": "shadow",
+      "type": "false | { color?: string | number; blur?: number; innerAlpha?: number }",
+      "doc": [
+        "@deprecated Prefer boxShadow."
+      ]
+    },
+    {
+      "key": "boxShadow",
+      "type": "false | { color?: string | number; blur?: number; innerAlpha?: number }"
+    },
+    {
+      "key": "shadowColor",
+      "type": "string | number"
+    },
+    {
+      "key": "shadowBlur",
+      "type": "number"
+    },
+    {
+      "key": "shadowInnerAlpha",
+      "type": "number"
+    },
+    {
+      "key": "blur",
+      "type": "boolean"
+    },
+    {
+      "key": "blurQuality",
+      "type": "number"
+    },
+    {
+      "key": "blurBrightness",
+      "type": "number"
+    },
+    {
+      "key": "blurAlpha",
+      "type": "number"
+    },
+    {
+      "key": "liquidGlass",
+      "type": "boolean"
+    },
+    {
+      "key": "structureMode",
+      "type": "\"voronoi\" | \"voronoi-cracks\" | \"voronoi-crystal\" | \"voronoi-relief\" | string",
+      "doc": [
+        "Optional Voronoi structure on top of the current material (primitive shapes only)."
+      ]
+    },
+    {
+      "key": "structureCellSize",
+      "type": "number"
+    },
+    {
+      "key": "structureJitter",
+      "type": "number"
+    },
+    {
+      "key": "structureLineWidth",
+      "type": "number"
+    },
+    {
+      "key": "structureDepth",
+      "type": "number"
+    },
+    {
+      "key": "structureOpacity",
+      "type": "number"
+    },
+    {
+      "key": "structureSeed",
+      "type": "number"
+    },
+    {
+      "key": "structureColor",
+      "type": "string | number"
+    },
+    {
+      "key": "materialMode",
+      "type": "string"
+    },
+    {
+      "key": "materialAccent",
+      "type": "string | number"
+    },
+    {
+      "key": "materialDetailScale",
+      "type": "number"
+    },
+    {
+      "key": "materialRoughness",
+      "type": "number"
+    },
+    {
+      "key": "materialBevelStrength",
+      "type": "number"
+    },
+    {
+      "key": "materialResponse",
+      "type": "number"
+    },
+    {
+      "key": "materialMicrotexture",
+      "type": "boolean",
+      "doc": [
+        "Standard surfaces are procedural; set true to opt into the KTX PBR maps. Ice always uses its texture."
+      ]
+    },
+    {
+      "key": "materialThemeSync",
+      "type": "boolean"
+    },
+    {
+      "key": "materialPatternScale",
+      "type": "number",
+      "doc": [
+        "Physical scale of procedural grain or machining (larger means broader patterns)."
+      ]
+    },
+    {
+      "key": "materialTileSize",
+      "type": "number"
+    },
+    {
+      "key": "materialNormalStrength",
+      "type": "number"
+    },
+    {
+      "key": "materialHeightStrength",
+      "type": "number"
+    },
+    {
+      "key": "materialRelief",
+      "type": "number"
+    },
+    {
+      "key": "materialRoughnessVariation",
+      "type": "number"
+    },
+    {
+      "key": "materialMetallic",
+      "type": "number"
+    },
+    {
+      "key": "materialSpecularStrength",
+      "type": "number"
+    },
+    {
+      "key": "materialTintStrength",
+      "type": "number"
+    },
+    {
+      "key": "materialAnisotropy",
+      "type": "number"
+    },
+    {
+      "key": "materialDirection",
+      "type": "number"
+    },
+    {
+      "key": "materialSceneLighting",
+      "type": "boolean",
+      "doc": [
+        "Explicit opt-in: samples a snapshot of the background, not the material's own output."
+      ]
+    },
+    {
+      "key": "materialSceneSource",
+      "type": "\"current\" | \"captured\""
+    },
+    {
+      "key": "materialSceneStrength",
+      "type": "number"
+    },
+    {
+      "key": "materialSceneRadius",
+      "type": "number"
+    },
+    {
+      "key": "materialCoatOpacity",
+      "type": "number"
+    },
+    {
+      "key": "iceSeed",
+      "type": "number",
+      "doc": [
+        "Local, deterministic ice material for solid primitives and optional glass composition."
+      ]
+    },
+    {
+      "key": "iceDensity",
+      "type": "number"
+    },
+    {
+      "key": "iceFrost",
+      "type": "number"
+    },
+    {
+      "key": "iceCracks",
+      "type": "number"
+    },
+    {
+      "key": "iceBlueAbsorption",
+      "type": "number"
+    },
+    {
+      "key": "iceDisplacementPx",
+      "type": "number",
+      "doc": [
+        "Displacement of the captured background in framebuffer pixels; glass only."
+      ]
+    },
+    {
+      "key": "iceFacetContrast",
+      "type": "number"
+    },
+    {
+      "key": "iceClarity",
+      "type": "number",
+      "doc": [
+        "Maximum extra clean-source reveal along ice fractures; glass only."
+      ]
+    },
+    {
+      "key": "glassIce",
+      "type": "boolean",
+      "doc": [
+        "Enable ice composition on liquid glass without replacing its optical model."
+      ]
+    },
+    {
+      "key": "glassMaterial",
+      "type": "\"ice\" | string"
+    },
+    {
+      "key": "glassOptics",
+      "type": "\"reactive-refraction\" | \"reactive-smoked\" | \"etched-glass\" | \"soft-lens\" | string"
+    },
+    {
+      "key": "glassRefraction",
+      "type": "number"
+    },
+    {
+      "key": "glassBevelWidth",
+      "type": "number"
+    },
+    {
+      "key": "glassBevelDepth",
+      "type": "number"
+    },
+    {
+      "key": "glassOpticalThickness",
+      "type": "number",
+      "doc": [
+        "Relative optical depth of the refracting medium; zero disables geometric bending."
+      ]
+    },
+    {
+      "key": "glassIOR",
+      "type": "number",
+      "doc": [
+        "Refractive index of the lens medium."
+      ]
+    },
+    {
+      "key": "glassRoughness",
+      "type": "number",
+      "doc": [
+        "Surface and transmitted-image roughness [0..1]."
+      ]
+    },
+    {
+      "key": "glassFrost",
+      "type": "number",
+      "doc": [
+        "Frosted subsurface scattering [0..1]."
+      ]
+    },
+    {
+      "key": "glassFilmThicknessNm",
+      "type": "number",
+      "doc": [
+        "Thin-film coating thickness in nanometers."
+      ]
+    },
+    {
+      "key": "glassFilmStrength",
+      "type": "number",
+      "doc": [
+        "Angular interference contribution [0..1]."
+      ]
+    },
+    {
+      "key": "glassCoatingResponse",
+      "type": "number",
+      "doc": [
+        "Pointer-reactive surface film response [0..1]."
+      ]
+    },
+    {
+      "key": "glassInteraction",
+      "type": "boolean",
+      "doc": [
+        "Fluid optical response only when explicitly enabled on this surface."
+      ]
+    },
+    {
+      "key": "glassDeformShape",
+      "type": "boolean",
+      "doc": [
+        "Optional liquidGL-like SDF deformation; never implied by reactive refraction."
+      ]
+    },
+    {
+      "key": "glassStacked",
+      "type": "boolean",
+      "doc": [
+        "Opt-in ordered snapshot of underlying UI/lenses; incurs an extra capture."
+      ]
+    },
+    {
+      "key": "glassAberration",
+      "type": "number"
+    },
+    {
+      "key": "glassMagnification",
+      "type": "number"
+    },
+    {
+      "key": "glassTiltX",
+      "type": "number"
+    },
+    {
+      "key": "glassTiltY",
+      "type": "number"
+    },
+    {
+      "key": "glassSpecular",
+      "type": "boolean"
+    },
+    {
+      "key": "glassInteractionStrength",
+      "type": "number"
+    },
+    {
+      "key": "glassInteractionRadius",
+      "type": "number"
+    },
+    {
+      "key": "glassInteractionViscosity",
+      "type": "number"
+    },
+    {
+      "key": "glassCleanReveal",
+      "type": "number"
+    },
+    {
+      "key": "clip",
+      "type": "boolean"
+    },
+    {
+      "key": "marquee",
+      "type": "boolean"
+    },
+    {
+      "key": "color",
+      "type": "string | number"
+    },
+    {
+      "key": "textColor",
+      "type": "string | number",
+      "doc": [
+        "@deprecated Prefer color."
+      ]
+    },
+    {
+      "key": "fontRole"
+    },
+    {
+      "key": "fontFamily",
+      "type": "string"
+    },
+    {
+      "key": "fontWeight",
+      "type": "number | string",
+      "doc": [
+        "Numeric font weight 1–1000 or a named weight such as medium or semibold."
+      ]
+    },
+    {
+      "key": "fontStyle"
+    },
+    {
+      "key": "fontSize",
+      "type": "number",
+      "doc": [
+        "Preferred authored font size in logical UI units. 18 equals backend scale 1.0."
+      ]
+    },
+    {
+      "key": "lineHeight",
+      "type": "number",
+      "doc": [
+        "Optional line-box height in logical UI units."
+      ]
+    },
+    {
+      "key": "fontScale",
+      "type": "number",
+      "doc": [
+        "@deprecated Legacy multiplicative backend scale. Prefer fontSize."
+      ]
+    },
+    {
+      "key": "textScale",
+      "type": "number",
+      "doc": [
+        "@deprecated Legacy multiplicative backend scale. Prefer fontSize."
+      ]
+    },
+    {
+      "key": "textShadow",
+      "type": "boolean"
+    },
+    {
+      "key": "textEffect",
+      "type": "string"
+    },
+    {
+      "key": "textEffectSpeed",
+      "type": "number"
+    },
+    {
+      "key": "textBackend",
+      "type": "string"
+    },
+    {
+      "key": "maxTextWidth",
+      "type": "number"
+    },
+    {
+      "key": "ellipsis",
+      "type": "boolean"
+    },
+    {
+      "key": "whiteSpace",
+      "doc": [
+        "Text wrapping mode. nowrap preserves legacy single-line behavior; pre-wrap preserves authored spaces and line breaks."
+      ]
+    },
+    {
+      "key": "overflowWrap",
+      "doc": [
+        "Long-token wrapping policy used when whiteSpace allows wrapping."
+      ]
+    },
+    {
+      "key": "maxLines",
+      "type": "number",
+      "doc": [
+        "Maximum rendered line count. 0/undefined means unlimited."
+      ]
+    },
+    {
+      "key": "textOverflow",
+      "doc": [
+        "Overflow handling for constrained text."
+      ]
+    },
+    {
+      "key": "textAlign",
+      "type": "\"left\" | \"center\" | \"right\" | \"end\" | string"
+    },
+    {
+      "key": "cursor",
+      "type": "string"
+    },
+    {
+      "key": "blend",
+      "type": "string"
+    },
+    {
+      "key": "opacity",
+      "type": "number",
+      "doc": [
+        "Multiplies this node and its rendered subtree alpha."
+      ]
+    }
+  ],
+  "eventDocs": {
+    "click": [
+      "Fired by pointer release on the same pressed node."
+    ],
+    "change": [
+      "Value change event for host-backed controls."
+    ],
+    "input": [
+      "Text/input event for host-backed controls."
+    ],
+    "scroll": [
+      "Scroll event for scroll containers or host-backed controls."
+    ]
+  }
+}

@@ -155,6 +155,8 @@ def svgMsdfGeneratedResources = layout.projectDirectory.dir(".gradle/combatant/g
 def generatedUniformResources = layout.buildDirectory.dir("generated/resources/combatantUniforms")
 def generatedUniformCache = layout.buildDirectory.dir("cache/uniform-codegen")
 def javetNativeGeneratedResources = layout.buildDirectory.dir("generated/resources/javetNatives")
+// Shared first-party script compiler artifacts survive clean; their content keys are checked at runtime.
+def generatedUiScriptResources = layout.projectDirectory.dir(".gradle/combatant/generated/uiScripts")
 def javetVersion = "6.0.3"
 def targetJavaVersion = 25
 
@@ -172,6 +174,12 @@ sourceSets {
     codegenSmoke {
         java.srcDir("tools/uniform-codegen")
         java.include("CodegenSmoke.java")
+    }
+    uiScriptCompilerTool {
+        java.srcDirs("tools/ui-script-compiler", "src/main/java")
+        java.include("UiScriptPreprocessor.java", "combatant/client/render/engine/renderer/ui/runtime/script/UiScriptCompilerProgram.java")
+        resources.srcDir("src/main/resources")
+        resources.include("assets/combatant/script-compiler/**", "assets/combatant/ui/api/ui.contract.json")
     }
     svgMsdfTool {
         java.srcDir("src/svgMsdfTool/java")
@@ -312,6 +320,7 @@ dependencies {
     // Javet core only. Native V8 binaries are copied into resources/javet/natives.
     bundledLibrary "com.caoccao.javet:javet:${javetVersion}"
     testImplementation "com.caoccao.javet:javet:${javetVersion}"
+    uiScriptCompilerToolImplementation "com.caoccao.javet:javet:${javetVersion}"
 
     // Javet in minimal V8 mode only: no Node runtime. The canonical jar
     // stays universal; release slim artifacts retain only their target native.
@@ -343,135 +352,7 @@ if (combatantDevEnabled.get()) {
     tasks.named('check') { dependsOn tasks.named('devTest') }
 }
 
-def resolveUiContractSource = { roots, relativePath, fallbackPath ->
-    File resolved = roots.collect { new File(it, relativePath) }.find { it.isFile() }
-    resolved != null ? resolved : file(fallbackPath)
-}
-
-tasks.register("verifyUiApiContract") {
-    group = "verification"
-    description = "Verifies the canonical Combatant UI authoring contract against Java and TypeScript surfaces."
-
-    inputs.files(
-            file("src/main/resources/assets/combatant/ui/api/ui.contract.json"),
-            file("src/main/resources/assets/combatant/ui/api/ui.d.ts"),
-            file("src/main/java/combatant/client/render/engine/renderer/ui/runtime/core/UiNodeType.java"),
-            file("resources/assets/combatant/ui/api/ui.contract.json"),
-            file("resources/assets/combatant/ui/api/ui.d.ts"),
-            file("java/combatant/client/render/engine/renderer/ui/runtime/core/UiNodeType.java")
-    )
-
-    doLast {
-        File contractFile = resolveUiContractSource(
-                sourceSets.main.resources.srcDirs,
-                "assets/combatant/ui/api/ui.contract.json",
-                "resources/assets/combatant/ui/api/ui.contract.json"
-        )
-        File declarationsFile = resolveUiContractSource(
-                sourceSets.main.resources.srcDirs,
-                "assets/combatant/ui/api/ui.d.ts",
-                "resources/assets/combatant/ui/api/ui.d.ts"
-        )
-        File nodeTypeFile = resolveUiContractSource(
-                sourceSets.main.java.srcDirs,
-                "combatant/client/render/engine/renderer/ui/runtime/core/UiNodeType.java",
-                "java/combatant/client/render/engine/renderer/ui/runtime/core/UiNodeType.java"
-        )
-
-        [contractFile, declarationsFile, nodeTypeFile].each { candidate ->
-            if (!candidate.isFile()) {
-                throw new GradleException("UI contract verification input is missing: ${candidate}")
-            }
-        }
-
-        def contract = new groovy.json.JsonSlurper().parse(contractFile)
-        def rawNodeTypes = (contract.nodeTypes ?: []).collect { String.valueOf(it) }
-        def expectedNodeTypes = new LinkedHashSet(rawNodeTypes)
-        if (expectedNodeTypes.isEmpty()) {
-            throw new GradleException("ui.contract.json must declare at least one node type.")
-        }
-        if (expectedNodeTypes.size() != rawNodeTypes.size()) {
-            throw new GradleException("ui.contract.json contains duplicate nodeTypes.")
-        }
-
-        String enumSource = nodeTypeFile.getText("UTF-8")
-        def enumMatcher = enumSource =~ /(?s)public\s+enum\s+UiNodeType\s*\{(.*)\}\s*$/
-        if (!enumMatcher.find()) {
-            throw new GradleException("Could not parse UiNodeType enum for UI contract verification.")
-        }
-        def enumNames = new LinkedHashSet()
-        (enumMatcher.group(1) =~ /(?m)^\s*([A-Z][A-Z0-9_]*)\s*,?\s*$/).each { match ->
-            enumNames.add(match[1].toLowerCase(java.util.Locale.ROOT))
-        }
-        if (enumNames != expectedNodeTypes) {
-            def missingInJava = new LinkedHashSet(expectedNodeTypes)
-            missingInJava.removeAll(enumNames)
-            def missingInContract = new LinkedHashSet(enumNames)
-            missingInContract.removeAll(expectedNodeTypes)
-            throw new GradleException(
-                    "UI node-type contract mismatch. Missing in UiNodeType=${missingInJava}, "
-                            + "missing in ui.contract.json=${missingInContract}"
-            )
-        }
-
-        String declarations = declarationsFile.getText("UTF-8")
-        def nodeTypeMatcher = declarations =~ /(?s)export\s+type\s+UiNodeType\s*=\s*(.*?);/
-        if (!nodeTypeMatcher.find()) {
-            throw new GradleException("Could not parse UiNodeType from ui.d.ts.")
-        }
-        def declarationNodeTypes = new LinkedHashSet()
-        (nodeTypeMatcher.group(1) =~ /"([^"]+)"/).each { match -> declarationNodeTypes.add(match[1]) }
-        if (declarationNodeTypes != expectedNodeTypes) {
-            def missingInTypes = new LinkedHashSet(expectedNodeTypes)
-            missingInTypes.removeAll(declarationNodeTypes)
-            def extraInTypes = new LinkedHashSet(declarationNodeTypes)
-            extraInTypes.removeAll(expectedNodeTypes)
-            throw new GradleException(
-                    "UI TypeScript node-type contract mismatch. Missing=${missingInTypes}, extra=${extraInTypes}"
-            )
-        }
-
-        def styleMatcher = declarations =~ /(?s)export\s+type\s+UiInlineStyle\s*=\s*\{(.*?)\r?\n\};/
-        if (!styleMatcher.find()) {
-            throw new GradleException("Could not parse UiInlineStyle from ui.d.ts.")
-        }
-        def declarationStyleKeys = new LinkedHashSet()
-        (styleMatcher.group(1) =~ /(?m)^\s{2}([A-Za-z_$][A-Za-z0-9_$]*)\?:/).each { match ->
-            declarationStyleKeys.add(match[1])
-        }
-        def rawStyleKeys = (contract.styleKeys ?: []).collect { String.valueOf(it) }
-        def expectedStyleKeys = new LinkedHashSet(rawStyleKeys)
-        if (expectedStyleKeys.size() != rawStyleKeys.size()) {
-            throw new GradleException("ui.contract.json contains duplicate styleKeys.")
-        }
-        if (declarationStyleKeys != expectedStyleKeys) {
-            def missingInTypes = new LinkedHashSet(expectedStyleKeys)
-            missingInTypes.removeAll(declarationStyleKeys)
-            def extraInTypes = new LinkedHashSet(declarationStyleKeys)
-            extraInTypes.removeAll(expectedStyleKeys)
-            throw new GradleException(
-                    "UI TypeScript style-key contract mismatch. Missing=${missingInTypes}, extra=${extraInTypes}"
-            )
-        }
-
-        (contract.promotedStyles ?: [:]).each { sourceKey, targetKey ->
-            if (!expectedStyleKeys.contains(String.valueOf(targetKey))) {
-                throw new GradleException(
-                        "UI promoted style '${sourceKey}' targets unknown style key '${targetKey}'."
-                )
-            }
-        }
-        (contract.styleValues ?: [:]).each { styleKey, values ->
-            if (!expectedStyleKeys.contains(String.valueOf(styleKey))
-                    && !(contract.promotedStyles ?: [:]).containsKey(styleKey)) {
-                throw new GradleException("UI styleValues declares unknown style key '${styleKey}'.")
-            }
-            if (!(values instanceof Collection) || values.isEmpty()) {
-                throw new GradleException("UI styleValues['${styleKey}'] must be a non-empty array.")
-            }
-        }
-    }
-}
+apply from: "gradle/ui-authoring-contract.gradle"
 
 tasks.register("verifyUniformCodegen", UniformCodegenTask) {
     group = "verification"
@@ -1213,6 +1094,23 @@ tasks.register("unpackJavetNatives", Sync) {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
+tasks.register("preprocessUiScripts", JavaExec) {
+    group = "render assets"
+    description = "Precompiles first-party TypeScript and JSX resources using the runtime's compiler program."
+    dependsOn tasks.named("uiScriptCompilerToolClasses"), tasks.named("unpackJavetNatives"), tasks.named("verifyUiApiContract")
+    // The existing unpacked desktop native directory is a classpath root for Javet's standard loader.
+    classpath = sourceSets.uiScriptCompilerTool.runtimeClasspath + files(javetNativeGeneratedResources.map { it.dir("javet/natives") })
+    mainClass = "combatant.client.render.engine.renderer.ui.runtime.script.UiScriptPreprocessor"
+    jvmArgs "--enable-native-access=ALL-UNNAMED"
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(targetJavaVersion) })
+    inputs.files(fileTree("src/main/resources/assets") {
+        include "*/ui/**/*.ts", "*/ui/**/*.tsx", "*/ui/**/*.jsx", "combatant/ui/api/ui.js", "combatant/ui/api/dependency_tracking.js"
+        exclude "**/*.d.ts"
+    }).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(generatedUiScriptResources)
+    args file("src/main/resources").absolutePath, generatedUiScriptResources.asFile.absolutePath
+}
+
 tasks.register("syncJavetNatives", Copy) {
     group = "runtime assets"
     description = "Copies Javet V8 native binaries into src/main/resources/javet/natives for committing/debugging."
@@ -1237,6 +1135,8 @@ processResources {
     dependsOn tasks.named("generateSvgMsdf")
     dependsOn tasks.named("unpackJavetNatives")
     from(javetNativeGeneratedResources)
+    dependsOn tasks.named("preprocessUiScripts")
+    from(generatedUiScriptResources)
     inputs.property "mod_id", combatantModId
     inputs.property "mod_name", combatantModName
     inputs.property "mod_license", combatantModLicense
@@ -1354,6 +1254,10 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.named("compileUniformCodegenJava", JavaCompile) {
     options.release.set(21)
+    options.compilerArgs.add("-proc:none")
+}
+
+tasks.named("compileUiScriptCompilerToolJava", JavaCompile) {
     options.compilerArgs.add("-proc:none")
 }
 

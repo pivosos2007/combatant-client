@@ -5,9 +5,10 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-/** Node kinds understood by the runtime layout/render/input layers. */
-// TODO: Declare typed props, events, slots, bindings and modifiers for all shared controls; keep declarations synchronized with UiAuthoringContract and runtime validation.
-/** Runtime authoring contract loaded from ui.contract.json. Useful for tooling/diagnostics. */
+// BEGIN GENERATED UI CONTRACT
+// Generated from tools/ui-script-compiler/ui.schema.json; run generateUiApiContract to update.
+
+/** Runtime authoring contract exposed by ui.contract. */
 export type UiAuthoringContract = {
   readonly version: number;
   readonly nodeTypes: readonly UiNodeType[];
@@ -16,18 +17,19 @@ export type UiAuthoringContract = {
   readonly styleAliases: Readonly<Record<string, keyof UiInlineStyle>>;
 };
 
+/** Node kinds understood by the runtime layout/render/input layers. */
 export type UiNodeType =
   | "root"
   | "panel"
   | "row"
   | "column"
   | "stack"
-  | "vector"
   | "text"
   | "image"
   | "svg"
   | "shape"
   | "connector"
+  | "vector"
   | "path"
   | "item"
   | "button"
@@ -55,20 +57,20 @@ export type UiEvents = {
   scroll?: UiActionRef;
 };
 
-/** Asset kind name passed to UiAssetResolver and UiAssetRegistry. */
-export type UiAssetKind =
-  | "texture"
-  | "gui-sprite"
-  | "svg"
-  | "player-head"
-  | "media-artwork"
-  | "item"
-  | string;
+/** Convenience event aliases normalized into events. */
+export type UiEventAliases = {
+  onClick?: UiActionRef;
+  onChange?: UiActionRef;
+  onInput?: UiActionRef;
+  onScroll?: UiActionRef;
+};
 
 /** Cross-axis alignment used by row/column/stack assignment. */
 export type UiAlign = "start" | "center" | "end" | "stretch";
+
 /** Main-axis free-space placement used by row/column/stack assignment. */
 export type UiJustify = "start" | "center" | "end" | "between";
+
 /** Overflow mode. Non-visible modes clip and may use scroll state. */
 export type UiOverflow = "visible" | "hidden" | "scroll-x" | "scroll-y" | "scroll";
 
@@ -79,7 +81,6 @@ export type UiInlineStyle = {
   minHeight?: number;
   maxWidth?: number;
   maxHeight?: number;
-
   padding?: number;
   paddingX?: number;
   /** @deprecated Prefer paddingX. */
@@ -91,7 +92,6 @@ export type UiInlineStyle = {
   paddingTop?: number;
   paddingRight?: number;
   paddingBottom?: number;
-
   margin?: number;
   marginX?: number;
   /** @deprecated Prefer marginX. */
@@ -103,7 +103,6 @@ export type UiInlineStyle = {
   marginTop?: number;
   marginRight?: number;
   marginBottom?: number;
-
   gap?: number;
   /** @deprecated Prefer flexGrow. */
   grow?: number;
@@ -114,8 +113,7 @@ export type UiInlineStyle = {
   flexShrink?: number;
   /** Browser-like container flow. display:flex defaults to row; block maps to vertical flow. */
   display?: "flex" | "block";
-  flexDirection?: "row" | "column";
-
+  flexDirection?: "row" | "column" | "horizontal" | "vertical" | "x" | "y" | "col";
   position?: "absolute" | "relative" | "static" | "flow";
   /** @deprecated Prefer position: "absolute" or "relative". */
   absolute?: boolean;
@@ -127,15 +125,13 @@ export type UiInlineStyle = {
   x?: number;
   /** @deprecated Prefer top. */
   y?: number;
-
   /** @deprecated Prefer alignItems. */
-  align?: UiAlign;
-  alignItems?: UiAlign;
+  align?: "start" | "center" | "end" | "stretch" | "left" | "right" | "top" | "bottom" | "middle" | "fill";
+  alignItems?: "start" | "center" | "end" | "stretch" | "left" | "right" | "top" | "bottom" | "middle" | "fill";
   /** @deprecated Prefer justifyContent. */
-  justify?: UiJustify;
-  justifyContent?: UiJustify;
-  overflow?: UiOverflow;
-
+  justify?: "start" | "center" | "end" | "between" | "left" | "right" | "top" | "bottom" | "middle" | "space-between";
+  justifyContent?: "start" | "center" | "end" | "between" | "left" | "right" | "top" | "bottom" | "middle" | "space-between";
+  overflow?: "visible" | "hidden" | "clip" | "scroll-x" | "scroll-y" | "scroll" | "x" | "y" | "auto";
   /** @deprecated Prefer borderRadius for ordinary layout boxes. */
   radius?: number;
   borderRadius?: number;
@@ -148,14 +144,12 @@ export type UiInlineStyle = {
   borderWidth?: number;
   /** @deprecated Prefer borderWidth. */
   strokeWidth?: number;
-
   /** @deprecated Prefer boxShadow. */
   shadow?: false | { color?: string | number; blur?: number; innerAlpha?: number };
   boxShadow?: false | { color?: string | number; blur?: number; innerAlpha?: number };
   shadowColor?: string | number;
   shadowBlur?: number;
   shadowInnerAlpha?: number;
-
   blur?: boolean;
   blurQuality?: number;
   blurBrightness?: number;
@@ -246,7 +240,6 @@ export type UiInlineStyle = {
   glassCleanReveal?: number;
   clip?: boolean;
   marquee?: boolean;
-
   color?: string | number;
   /** @deprecated Prefer color. */
   textColor?: string | number;
@@ -287,83 +280,69 @@ export type UiInlineStyle = {
 /** Layout fields that can be placed inline on node init objects. */
 export type UiLayoutProps = {
   /** Explicit width in logical UI units. */
-  width?: number;
+  width?: UiInlineStyle["width"];
   /** Explicit height in logical UI units. */
-  height?: number;
+  height?: UiInlineStyle["height"];
   /** Minimum resolved width. */
-  minWidth?: number;
+  minWidth?: UiInlineStyle["minWidth"];
   /** Minimum resolved height. */
-  minHeight?: number;
+  minHeight?: UiInlineStyle["minHeight"];
   /** Maximum resolved width. */
-  maxWidth?: number;
+  maxWidth?: UiInlineStyle["maxWidth"];
   /** Maximum resolved height. */
-  maxHeight?: number;
-  /** @deprecated Prefer style.flexGrow (or flexGrow while using legacy promoted props). */
-  grow?: number;
-  /** Main-axis grow weight inside row/column layout. */
-  flexGrow?: number;
-  /** @deprecated Prefer style.flexShrink (or flexShrink while using legacy promoted props). */
-  shrink?: number;
-  /** Explicit main-axis shrink weight. */
-  flexShrink?: number;
-  /** Browser-style flow aliases promoted into inline style. */
-  display?: "flex" | "block";
-  flexDirection?: "row" | "column";
+  maxHeight?: UiInlineStyle["maxHeight"];
   /** Spacing fields use canonical logical UI units and are scaled once at paint time. */
-  padding?: number;
-  paddingX?: number;
-  paddingHorizontal?: number;
-  paddingY?: number;
-  paddingVertical?: number;
-  paddingLeft?: number;
-  paddingTop?: number;
-  paddingRight?: number;
-  paddingBottom?: number;
-  margin?: number;
-  marginX?: number;
-  marginHorizontal?: number;
-  marginY?: number;
-  marginVertical?: number;
-  marginLeft?: number;
-  marginTop?: number;
-  marginRight?: number;
-  marginBottom?: number;
-  gap?: number;
+  padding?: UiInlineStyle["padding"];
+  paddingX?: UiInlineStyle["paddingX"];
+  paddingHorizontal?: UiInlineStyle["paddingHorizontal"];
+  paddingY?: UiInlineStyle["paddingY"];
+  paddingVertical?: UiInlineStyle["paddingVertical"];
+  paddingLeft?: UiInlineStyle["paddingLeft"];
+  paddingTop?: UiInlineStyle["paddingTop"];
+  paddingRight?: UiInlineStyle["paddingRight"];
+  paddingBottom?: UiInlineStyle["paddingBottom"];
+  margin?: UiInlineStyle["margin"];
+  marginX?: UiInlineStyle["marginX"];
+  marginHorizontal?: UiInlineStyle["marginHorizontal"];
+  marginY?: UiInlineStyle["marginY"];
+  marginVertical?: UiInlineStyle["marginVertical"];
+  marginLeft?: UiInlineStyle["marginLeft"];
+  marginTop?: UiInlineStyle["marginTop"];
+  marginRight?: UiInlineStyle["marginRight"];
+  marginBottom?: UiInlineStyle["marginBottom"];
+  gap?: UiInlineStyle["gap"];
+  /** @deprecated Prefer style.flexGrow (or flexGrow while using legacy promoted props). */
+  grow?: UiInlineStyle["grow"];
+  /** Main-axis grow weight inside row/column layout. */
+  flexGrow?: UiInlineStyle["flexGrow"];
+  /** @deprecated Prefer style.flexShrink (or flexShrink while using legacy promoted props). */
+  shrink?: UiInlineStyle["shrink"];
+  /** Explicit main-axis shrink weight. */
+  flexShrink?: UiInlineStyle["flexShrink"];
+  /** Browser-style flow aliases promoted into inline style. */
+  display?: UiInlineStyle["display"];
+  flexDirection?: UiInlineStyle["flexDirection"];
   /** Browser-style position. Canonical values are absolute or relative; static/flow remain legacy aliases. */
-  position?: "absolute" | "relative" | "static" | "flow";
+  position?: UiInlineStyle["position"];
   /** Removes the node from normal parent flow and uses x/y offsets. */
-  absolute?: boolean;
-  /** @deprecated Legacy absolute x alias. Prefer left. */
-  x?: number;
-  /** @deprecated Legacy absolute y alias. Prefer top. */
-  y?: number;
+  absolute?: UiInlineStyle["absolute"];
   /** Canonical inset aliases. left/top override x/y when both are supplied. */
-  left?: number;
-  top?: number;
-  right?: number;
-  bottom?: number;
+  left?: UiInlineStyle["left"];
+  top?: UiInlineStyle["top"];
+  right?: UiInlineStyle["right"];
+  bottom?: UiInlineStyle["bottom"];
+  /** @deprecated Legacy absolute x alias. Prefer left. */
+  x?: UiInlineStyle["x"];
+  /** @deprecated Legacy absolute y alias. Prefer top. */
+  y?: UiInlineStyle["y"];
   /** Parent-controlled cross-axis alignment. left/right/top/bottom are web-style aliases. */
-  align?: UiAlign | "left" | "right" | "top" | "bottom";
-  alignItems?: UiAlign | "left" | "right" | "top" | "bottom";
+  align?: UiInlineStyle["align"];
+  alignItems?: UiInlineStyle["alignItems"];
   /** Parent-controlled main-axis placement. */
-  justify?: UiJustify;
-  justifyContent?: UiJustify | "left" | "right" | "top" | "bottom" | "space-between";
+  justify?: UiInlineStyle["justify"];
+  justifyContent?: UiInlineStyle["justifyContent"];
   /** Overflow and scroll behavior. */
-  overflow?: UiOverflow;
-};
-
-/** Common asset fields copied into node props. */
-export type UiAsset = {
-  /** Asset kind. Alias: kind. */
-  assetType?: UiAssetKind;
-  /** Asset id, usually a Minecraft identifier string. Alias: id. */
-  asset?: string;
-  /** Asset id alias. */
-  id?: string;
-  /** Intrinsic width used by layout when explicit width is absent. */
-  intrinsicWidth?: number;
-  /** Intrinsic height used by layout when explicit height is absent. */
-  intrinsicHeight?: number;
+  overflow?: UiInlineStyle["overflow"];
 };
 
 /** Plain object shape returned by script render functions. */
@@ -378,11 +357,6 @@ export type UiNode = {
   className?: string;
   /** Sparse inline style applied after class tokens. */
   style?: UiInlineStyle;
-  /** Convenience event aliases normalized into events. */
-  onClick?: UiActionRef;
-  onChange?: UiActionRef;
-  onInput?: UiActionRef;
-  onScroll?: UiActionRef;
   /** Raw data props visible to renderers, input, and asset providers. */
   props?: Record<string, unknown>;
   /** Event bindings by event name. */
@@ -391,7 +365,32 @@ export type UiNode = {
   meta?: Record<string, unknown>;
   /** Child nodes. */
   children?: UiNode[];
-} & UiLayoutProps;
+} & UiLayoutProps & UiEventAliases;
+// END GENERATED UI CONTRACT
+
+/** Asset kind name passed to UiAssetResolver and UiAssetRegistry. */
+export type UiAssetKind =
+  | "texture"
+  | "gui-sprite"
+  | "svg"
+  | "player-head"
+  | "media-artwork"
+  | "item"
+  | string;
+
+/** Common asset fields copied into node props. */
+export type UiAsset = {
+  /** Asset kind. Alias: kind. */
+  assetType?: UiAssetKind;
+  /** Asset id, usually a Minecraft identifier string. Alias: id. */
+  asset?: string;
+  /** Asset id alias. */
+  id?: string;
+  /** Intrinsic width used by layout when explicit width is absent. */
+  intrinsicWidth?: number;
+  /** Intrinsic height used by layout when explicit height is absent. */
+  intrinsicHeight?: number;
+};
 
 
 export type UiViewBox =

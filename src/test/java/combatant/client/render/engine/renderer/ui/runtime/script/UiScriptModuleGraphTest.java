@@ -62,6 +62,86 @@ class UiScriptModuleGraphTest {
     }
 
     @Test
+    void compilerArtifactsAreContentAddressedAndRejectWrongOrDamagedPayloads() throws Exception {
+        String context = UiScriptCompilerProgram.contextKey("api", "tracker");
+        String id = "combatant:test/entry.ts";
+        String source = "export const value: number = 1;";
+        String key = UiScriptCompilerProgram.artifactKey(context, id, source);
+        assertEquals(64, key.length());
+        assertEquals(key, UiScriptCompilerProgram.artifactKey(context, id, source));
+        assertNotEquals(key, UiScriptCompilerProgram.artifactKey(context, id, source + "\n"));
+        assertNotEquals(key, UiScriptCompilerProgram.artifactKey(context, id + "x", source));
+        assertNotEquals(key, UiScriptCompilerProgram.artifactKey(
+                UiScriptCompilerProgram.contextKey("changed api", "tracker"), id, source));
+        assertNotEquals(key, UiScriptCompilerProgram.artifactKey(
+                UiScriptCompilerProgram.contextKey("api", "changed tracker"), id, source));
+        String code = "export const value = 'Привет';\n//# sourceMappingURL=data:application/json;base64,e30=\n";
+        byte[] artifact = UiScriptCompilerProgram.encodeArtifact(key, code);
+        assertEquals(code, UiScriptCompilerProgram.readArtifact(new java.io.ByteArrayInputStream(artifact), key));
+        assertNull(UiScriptCompilerProgram.readArtifact(new java.io.ByteArrayInputStream(artifact), "0".repeat(64)));
+        artifact[artifact.length - 1] ^= 1;
+        assertNull(UiScriptCompilerProgram.readArtifact(new java.io.ByteArrayInputStream(artifact), key));
+        assertNull(UiScriptCompilerProgram.readArtifact(new java.io.ByteArrayInputStream(new byte[5]), key));
+    }
+
+    @Test
+    void transformsTypescriptTsxAndJsxBeforeNativeEsmLinking() throws Exception {
+        var entry = UiScriptModuleId.of("combatant:test/entry.tsx");
+        var dep = UiScriptModuleId.of("combatant:test/dep.ts");
+        var view = UiScriptModuleId.of("combatant:test/view.jsx");
+        var declarations = UiScriptModuleId.of("combatant:test/types.d.ts");
+        var sources = new UiScriptModuleLoader.SourceSet(Map.of(
+                entry, """
+                    import { advance } from './dep';
+                    import { View } from './view.jsx';
+                    import type { Ignored } from './types.d.ts';
+                    export function render(): unknown { return <View value={advance()} />; }
+                    """,
+                dep, "let count: number = 0; export function advance(): number { return ++count; }",
+                view, "export function View({value}) { return <text text={String(value)} />; }",
+                declarations, "export type Ignored = string;"));
+        var module = UiScriptModuleLoader.load(sources, UiScriptModuleId.of("combatant:test/entry"));
+        assertEquals(entry, module.id());
+        assertNull(sources.resolve(declarations));
+        try (var engine = new JavetUiEngine(); var first = engine.openInstance(); var second = engine.openInstance()) {
+            assertEquals("1", text(first.render(module, CONTEXT)));
+            assertEquals("2", text(first.renderTracked(module, CONTEXT)));
+            assertEquals("1", text(second.render(module, CONTEXT)));
+            assertEquals(1, engine.isolateCreations());
+            String generated = sources.executableCode(entry);
+            assertTrue(generated.contains("ui.h(View"));
+            assertFalse(generated.contains("import type"));
+            String marker = "sourceMappingURL=data:application/json;base64,";
+            int start = generated.lastIndexOf(marker);
+            assertTrue(start >= 0);
+            String map = new String(java.util.Base64.getDecoder().decode(generated.substring(start + marker.length()).strip()),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(map.contains(entry.toString()));
+            assertTrue(map.contains("sourcesContent"));
+        }
+    }
+
+    @Test
+    void compilerDiagnosticsArePerSourceAndDoNotReplaceWorkingInstances() throws Exception {
+        var good = counter(COUNTER);
+        var entry = UiScriptModuleId.of("combatant:test/bad.ts");
+        var unrelated = UiScriptModuleId.of("combatant:test/unrelated.js");
+        var sources = new UiScriptModuleLoader.SourceSet(Map.of(
+                entry, "export const = 1;", unrelated, "export function render() { return {type:'text', text:'ok'}; }"));
+        var invalid = UiScriptModuleLoader.load(sources, entry);
+        try (var engine = new JavetUiEngine(); var first = engine.openInstance(); var second = engine.openInstance()) {
+            assertEquals("1", text(first.render(good, CONTEXT)));
+            var failure = first.render(invalid, CONTEXT);
+            assertFalse(failure.success());
+            assertEquals("prepare", failure.error().phase());
+            assertTrue(failure.error().message().contains("combatant:test/bad.ts:1:"));
+            assertEquals("2", text(first.render(good, CONTEXT)));
+            assertEquals("ok", text(second.render(UiScriptModuleLoader.load(sources, unrelated), CONTEXT)));
+            assertEquals(1, engine.isolateCreations());
+        }
+    }
+
+    @Test
     void sharesOneIsolateWhileKeepingInstanceStateAndLifetimeIndependent() throws Exception {
         var module = counter(COUNTER);
         try (var engine = new JavetUiEngine(); var first = engine.openInstance(); var second = engine.openInstance()) {
@@ -90,10 +170,35 @@ class UiScriptModuleGraphTest {
             assertEquals("1", text(instance.render(good, CONTEXT)));
             int references = engine.referenceCount();
             for (int i = 0; i < 10; i++) {
-                assertFalse(instance.render(invalid, CONTEXT).success());
+                var failure = instance.render(invalid, CONTEXT);
+                assertFalse(failure.success());
+                assertEquals("prepare", failure.error().phase());
                 assertEquals(references, engine.referenceCount());
             }
             assertEquals("2", text(instance.render(good, CONTEXT)));
+            assertEquals(1, engine.isolateCreations());
+        }
+    }
+
+    @Test
+    void failedFirstRenderOrConversionKeepsLastWorkingInstanceState() throws Exception {
+        var good = counter(COUNTER);
+        var throwsOnRender = counter("export function render() { throw new Error('render failure'); }");
+        var invalidTree = counter("export function render() { return 42; }");
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            assertEquals("1", text(instance.render(good, CONTEXT)));
+            int references = engine.referenceCount();
+            for (int i = 0; i < 5; i++) {
+                var renderFailure = instance.render(throwsOnRender, CONTEXT);
+                assertFalse(renderFailure.success());
+                assertEquals("render", renderFailure.error().phase());
+                assertTrue(renderFailure.error().message().contains("generation=" + throwsOnRender.sources().generation()));
+                var decodeFailure = instance.renderTracked(invalidTree, CONTEXT);
+                assertFalse(decodeFailure.success());
+                assertEquals("decode", decodeFailure.error().phase());
+                assertEquals(references, engine.referenceCount());
+            }
+            assertEquals("2", text(instance.renderTracked(good, CONTEXT)));
             assertEquals(1, engine.isolateCreations());
         }
     }
@@ -194,13 +299,68 @@ class UiScriptModuleGraphTest {
     }
 
     @Test
+    void sealedGraphKeepsLinkedNamespacesAndChecksOnlyItsActualSources() throws Exception {
+        var entry = UiScriptModuleId.of("combatant:test/sealed.js");
+        var dep = UiScriptModuleId.of("combatant:test/value.js");
+        var extra = UiScriptModuleId.of("combatant:test/unrelated.js");
+        String code = "import { value } from './value.js'; export const result = value;";
+        var sources = new UiScriptModuleLoader.SourceSet(Map.of(entry, code, dep, "export const value = 7;",
+                extra, "export const extra = 1;"));
+        try (var session = JavetRuntimeBootstrap.createRuntime(() -> {});
+             var graph = new JavetUiModuleGraph(session, sources)) {
+            var runtime = session.runtime();
+            runtime.setV8ModuleResolver(graph);
+            try (var guard = runtime.getGuard(); var namespace = graph.evaluate(entry)) {
+                assertEquals(7, namespace.getInteger("result").intValue());
+            } finally {
+                runtime.setV8ModuleResolver(null);
+            }
+            graph.seal();
+            assertTrue(graph.matches(new UiScriptModuleLoader.SourceSet(Map.of(entry, code,
+                    dep, "export const value = 7;", extra, "export const extra = 2;"))));
+            assertFalse(graph.matches(new UiScriptModuleLoader.SourceSet(Map.of(entry, code,
+                    dep, "export const value = 8;", extra, "export const extra = 1;"))));
+            try (var guard = runtime.getGuard(); var namespace = graph.evaluate(entry)) {
+                assertEquals(7, namespace.getInteger("result").intValue());
+            }
+            assertThrows(com.caoccao.javet.exceptions.JavetException.class, () -> graph.evaluate(extra));
+        }
+    }
+
+    @Test
+    void lateLinkObservationsCannotPublishAgainstChangedSourceAndDoNotEraseOtherLaneDependencies() throws Exception {
+        var entry = UiScriptModuleId.of("combatant:test/entry.js");
+        var first = UiScriptModuleId.of("combatant:test/first.js");
+        var second = UiScriptModuleId.of("combatant:test/second.js");
+        String code = "export function render() {}";
+        var initial = new UiScriptModuleLoader.SourceSet(Map.of(entry, code, first, "export const x = 1;",
+                second, "export const y = 1;"));
+        var module = UiScriptModuleLoader.load(initial, entry);
+        var firstImport = new UiScriptModule.ImportRequest(first, first);
+        var secondImport = new UiScriptModule.ImportRequest(second, second);
+        assertTrue(module.recordImports(initial, Set.of(firstImport)));
+
+        var changed = new UiScriptModuleLoader.SourceSet(Map.of(entry, code, first, "export const x = 1;",
+                second, "export const y = 2;"));
+        assertTrue(module.refreshIfUnchanged(UiScriptModuleLoader.load(changed, entry)));
+        assertFalse(module.recordImports(initial, Set.of(secondImport)));
+        assertTrue(module.recordImports(changed, Set.of(secondImport)));
+        // A narrower observation from another lane must not replace the first dependency.
+        assertTrue(module.recordImports(changed, Set.of(secondImport)));
+        var changedFirst = new UiScriptModuleLoader.SourceSet(Map.of(entry, code, first, "export const x = 2;",
+                second, "export const y = 2;"));
+        assertFalse(module.refreshIfUnchanged(UiScriptModuleLoader.load(changedFirst, entry)));
+        assertSame(changed, module.sources());
+    }
+
+    @Test
     void comparesActualResolutionAndRejectsNamespaceEscape() throws Exception {
         var entry = UiScriptModuleId.of("combatant:test/entry.js");
         var requested = UiScriptModuleId.resolveImport(entry, "./dep");
         var resolved = requested.withExtension("js");
         var module = UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(
                 entry, "export function render() {}", resolved, "export const x = 1;")), entry);
-        module.recordImports(Set.of(new UiScriptModule.ImportRequest(requested, resolved)));
+        assertTrue(module.recordImports(module.sources(), Set.of(new UiScriptModule.ImportRequest(requested, resolved))));
         assertFalse(module.refreshIfUnchanged(UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(
                 entry, module.source(), resolved, "export const x = 2;")), entry)));
         assertThrows(IllegalArgumentException.class, () -> UiScriptModuleId.resolveImport(entry, "../../outside.js"));

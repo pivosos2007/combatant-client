@@ -147,6 +147,8 @@ public final class UiScriptDependencies {
         if (a == b) return true;
         if (a == null || b == null || depth >= MAX_DEPTH) return false;
         if (a instanceof Number x && b instanceof Number y) {
+            boolean xBig = isScriptBigInt(x), yBig = isScriptBigInt(y);
+            if (xBig || yBig) return xBig && yBig && exactInteger(x).equals(exactInteger(y));
             return Double.doubleToLongBits(x.doubleValue()) == Double.doubleToLongBits(y.doubleValue());
         }
         if (a instanceof Map<?, ?> left && b instanceof Map<?, ?> right) {
@@ -165,6 +167,17 @@ public final class UiScriptDependencies {
             return false;
         }
         return Objects.equals(a, b);
+    }
+
+    private static boolean isScriptBigInt(Number value) {
+        if (value instanceof java.math.BigInteger) return true;
+        return (value instanceof Long || value instanceof java.util.concurrent.atomic.AtomicLong
+                || value instanceof java.util.concurrent.atomic.LongAdder || value instanceof java.util.concurrent.atomic.LongAccumulator)
+                && !UiScriptPacket.safeInteger(value.longValue());
+    }
+
+    private static java.math.BigInteger exactInteger(Number value) {
+        return value instanceof java.math.BigInteger integer ? integer : java.math.BigInteger.valueOf(value.longValue());
     }
 
     private static boolean equalSequence(Object left, Object right, int depth) {

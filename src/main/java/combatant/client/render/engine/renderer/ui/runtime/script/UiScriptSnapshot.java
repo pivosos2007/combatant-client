@@ -25,15 +25,21 @@ final class UiScriptSnapshot {
     static Map<String, Object> capture(Map<String, ?> props) {
         if (props == null || props.isEmpty()) return Map.of();
         @SuppressWarnings("unchecked")
-        Map<String, Object> result = (Map<String, Object>) copy(props, new IdentityHashMap<>());
+        Map<String, Object> result = (Map<String, Object>) copy(props, new Capture(), 0);
         return result;
     }
 
-    private static Object copy(Object value, IdentityHashMap<Object, Boolean> visiting) {
-        // JS Number is a double: don't let Javet turn Long values into bigint.
-        if (value instanceof Long number) {
-            long n = number.longValue();
-            return n >= Integer.MIN_VALUE && n <= Integer.MAX_VALUE ? (Object) (int) n : (double) n;
+    private static final class Capture {
+        final IdentityHashMap<Object, Boolean> visiting = new IdentityHashMap<>();
+        int values;
+    }
+
+    private static Object copy(Object value, Capture capture, int depth) {
+        if (depth > UiScriptPacket.MAX_DEPTH || ++capture.values > UiScriptPacket.MAX_VALUES) {
+            throw new IllegalArgumentException("UI snapshot value limit exceeded");
+        }
+        if (value instanceof java.math.BigDecimal) {
+            throw new IllegalArgumentException("BigDecimal has no lossless JavaScript numeric representation; provide a string or explicit number");
         }
         // Native Minecraft items cannot cross into the worker/V8 isolate. Capture
         // only plain, immutable JS-visible metadata on the caller (render) thread.
@@ -42,41 +48,49 @@ final class UiScriptSnapshot {
         if (value instanceof ItemStack stack) return itemStackSnapshot(stack);
         if (value == null || value instanceof String || value instanceof Boolean
                 || value instanceof Character || value instanceof Enum<?>
-                || value instanceof Byte || value instanceof Short || value instanceof Integer
+                || value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long
                 || value instanceof Float || value instanceof Double
-                || value instanceof java.math.BigInteger || value instanceof java.math.BigDecimal) {
+                || value instanceof java.math.BigInteger) {
             return value;
         }
-        // Some Number implementations (e.g. AtomicInteger) are mutable.
+        // Mutable integral counters must be detached without losing high bits.
+        if (value instanceof java.util.concurrent.atomic.AtomicInteger n) return n.get();
+        if (value instanceof java.util.concurrent.atomic.AtomicLong n) return n.get();
+        if (value instanceof java.util.concurrent.atomic.LongAdder n) return n.sum();
+        if (value instanceof java.util.concurrent.atomic.LongAccumulator n) return n.get();
         if (value instanceof Number number) return number.doubleValue();
-        if (visiting.put(value, Boolean.TRUE) != null) {
+        if (capture.visiting.put(value, Boolean.TRUE) != null) {
             throw new IllegalArgumentException("Cyclic JS props cannot be snapshotted.");
         }
         try {
             if (value instanceof Map<?, ?> raw) {
+                if (raw.size() > UiScriptPacket.MAX_VALUES - capture.values) throw new IllegalArgumentException("UI snapshot record too large");
                 Map<String, Object> out = new LinkedHashMap<>(raw.size());
                 for (Map.Entry<?, ?> entry : raw.entrySet()) {
                     if (entry.getKey() != null) {
-                        out.put(String.valueOf(entry.getKey()), copy(entry.getValue(), visiting));
+                        String key = String.valueOf(entry.getKey());
+                        if (out.containsKey(key)) throw new IllegalArgumentException("Duplicate UI snapshot record key: " + key);
+                        out.put(key, copy(entry.getValue(), capture, depth + 1));
                     }
                 }
                 return Collections.unmodifiableMap(out);
             }
             if (value instanceof Iterable<?> source) {
                 List<Object> out = new ArrayList<>();
-                for (Object item : source) out.add(copy(item, visiting));
+                for (Object item : source) out.add(copy(item, capture, depth + 1));
                 return Collections.unmodifiableList(out);
             }
             if (value.getClass().isArray()) {
                 int length = Array.getLength(value);
+                if (length > UiScriptPacket.MAX_VALUES - capture.values) throw new IllegalArgumentException("UI snapshot array too large");
                 List<Object> out = new ArrayList<>(length);
-                for (int i = 0; i < length; i++) out.add(copy(Array.get(value, i), visiting));
+                for (int i = 0; i < length; i++) out.add(copy(Array.get(value, i), capture, depth + 1));
                 return Collections.unmodifiableList(out);
             }
             // Never expose a mutable Minecraft or UI object to an off-thread engine.
             throw new IllegalArgumentException("Unsupported async JS prop type: " + value.getClass().getName());
         } finally {
-            visiting.remove(value);
+            capture.visiting.remove(value);
         }
     }
 

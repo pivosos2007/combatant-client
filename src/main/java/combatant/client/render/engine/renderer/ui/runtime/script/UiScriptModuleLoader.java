@@ -6,6 +6,8 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
+import com.caoccao.javet.exceptions.JavetException;
+
 import combatant.client.config.ConfigPaths;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import net.fabricmc.loader.api.FabricLoader;
@@ -74,7 +76,7 @@ public final class UiScriptModuleLoader {
             }
         }
         SourceSet next = new SourceSet(sources, failures);
-        if (cachedSources != null) next.reuseBytecode(cachedSources);
+        if (cachedSources != null) next.reuseCompiledSources(cachedSources);
         if (cachedSources != null && cachedSources.sameContent(next)) next = cachedSources;
         cachedManager = new java.lang.ref.WeakReference<>(manager);
         cachedSources = next;
@@ -89,15 +91,12 @@ public final class UiScriptModuleLoader {
         UiScriptModuleId id = sources.resolve(requested != null ? requested : UiScriptModuleId.of("combatant:main"));
         if (id == null) throw new IOException("UI script not found: " + requested);
         if (sources.failure(id) != null) throw new IOException(id + ": " + sources.failure(id));
-        if (UiScriptSourceKind.fromPath(id.path()) == UiScriptSourceKind.TYPESCRIPT) {
-            throw new IOException("TypeScript requires compilation to JavaScript: " + id);
-        }
         return new UiScriptModule(id, sources,
                 new UiProps(Map.of("resource", id.namespace() + ":" + id.resourceManagerPath())));
     }
 
     private static boolean isSource(String path) {
-        return path.endsWith(".js") || path.endsWith(".mjs") || (path.endsWith(".ts") && !path.endsWith(".d.ts"));
+        return UiScriptSourceKind.executable(path);
     }
 
     private static String loadOverride(Set<Path> roots, UiScriptModuleId id) throws IOException {
@@ -197,6 +196,9 @@ public final class UiScriptModuleLoader {
         private final long generation = NEXT_GENERATION.incrementAndGet();
         private final Map<UiScriptModuleId, String> sources;
         private final Map<UiScriptModuleId, String> failures;
+        private final List<UiScriptModuleId> transformIds;
+        private final java.util.concurrent.ConcurrentMap<UiScriptModuleId, UiScriptCompilerProgram.Result> transformed = new java.util.concurrent.ConcurrentHashMap<>();
+        private volatile boolean transformsReady;
         private final java.util.concurrent.ConcurrentMap<UiScriptModuleId, byte[]> bytecode = new java.util.concurrent.ConcurrentHashMap<>();
 
         SourceSet(Map<UiScriptModuleId, String> sources) {
@@ -209,6 +211,10 @@ public final class UiScriptModuleLoader {
             if (!failures.containsKey(TRACKER)) copy.putIfAbsent(TRACKER, UiScriptHostApiSource.dependencyTrackingSource());
             this.sources = Map.copyOf(copy);
             this.failures = Map.copyOf(failures);
+            transformIds = this.sources.keySet().stream()
+                    .filter(id -> UiScriptSourceKind.executable(id.path()) && UiScriptSourceKind.fromPath(id.path()).requiresTransform())
+                    .sorted(Comparator.comparing(UiScriptModuleId::toString)).toList();
+            transformsReady = transformIds.isEmpty();
         }
 
         long generation() { return generation; }
@@ -216,21 +222,60 @@ public final class UiScriptModuleLoader {
         void cacheBytecode(UiScriptModuleId id, byte[] bytes) {
             if (bytes != null && bytes.length > 0) bytecode.putIfAbsent(id, bytes);
         }
-        private void reuseBytecode(SourceSet previous) {
+        private void reuseCompiledSources(SourceSet previous) {
+            // Single-file emission is independent of imported implementations; the ESM graph owns dependency invalidation.
+            if (!Objects.equals(code(API), previous.code(API)) || !Objects.equals(code(TRACKER), previous.code(TRACKER))) return;
+            for (var entry : previous.transformed.entrySet()) {
+                if (failure(entry.getKey()) == null && Objects.equals(code(entry.getKey()), previous.code(entry.getKey()))) {
+                    transformed.put(entry.getKey(), entry.getValue());
+                }
+            }
+            transformsReady = transformed.size() == transformIds.size();
             for (var entry : previous.bytecode.entrySet()) {
                 if (Objects.equals(code(entry.getKey()), previous.code(entry.getKey()))) {
                     bytecode.put(entry.getKey(), entry.getValue());
                 }
             }
         }
+        // Must run before native module instantiation, not inside V8's module resolver callback.
+        void prepareTransforms(JavetScriptSession session) throws JavetException {
+            if (transformsReady) return;
+            String context = UiScriptCompilerProgram.contextKey(code(API), code(TRACKER));
+            UiScriptCompiler compiler = null;
+            try {
+                for (UiScriptModuleId id : transformIds) {
+                    if (transformed.containsKey(id)) continue;
+                    String key = UiScriptCompilerProgram.artifactKey(context, id.toString(), code(id));
+                    String precompiled = UiScriptCompilerProgram.packagedArtifact(key);
+                    if (precompiled != null) {
+                        transformed.putIfAbsent(id, new UiScriptCompilerProgram.Result(precompiled, null));
+                    } else {
+                        if (compiler == null) compiler = UiScriptCompiler.open(session);
+                        transformed.putIfAbsent(id, compiler.transform(id, code(id)));
+                    }
+                }
+                transformsReady = true;
+            } finally {
+                if (compiler != null) compiler.close();
+            }
+        }
+
+        String executableCode(UiScriptModuleId id) {
+            if (!UiScriptSourceKind.fromPath(id.path()).requiresTransform()) return code(id);
+            UiScriptCompilerProgram.Result result = transformed.get(id);
+            if (result == null) throw new IllegalStateException("UI source has not been transformed: " + id);
+            if (result.error() != null) throw new IllegalArgumentException(result.error());
+            return result.code();
+        }
+
         String code(UiScriptModuleId id) { return sources.get(id); }
         String failure(UiScriptModuleId id) { return failures.get(id); }
         boolean sameContent(SourceSet other) { return sources.equals(other.sources) && failures.equals(other.failures); }
-        private boolean contains(UiScriptModuleId id) { return sources.containsKey(id) || failures.containsKey(id); }
+        private boolean contains(UiScriptModuleId id) { return UiScriptSourceKind.executable(id.path()) && (sources.containsKey(id) || failures.containsKey(id)); }
 
         UiScriptModuleId resolve(UiScriptModuleId requested) {
             if (requested.hasExtension()) return contains(requested) ? requested : null;
-            for (String extension : List.of("js", "mjs", "ts")) {
+            for (String extension : List.of("js", "mjs", "ts", "jsx", "tsx")) {
                 UiScriptModuleId candidate = requested.withExtension(extension);
                 if (contains(candidate)) return candidate;
             }
