@@ -9,6 +9,7 @@ package combatant.client.input.minecraft;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.event.TextCompositionEvent;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 
 // TODO: Adapt the target contract to runtime-managed text controls and focus lifecycle instead of individual GUI implementations. Prevent input from leaking into gameplay while a control owns focus.
@@ -91,5 +92,8 @@ public final class CombatantTextInputBridge {
         Screen screen = combatant.client.util.screen.ClientScreen.current(minecraft);
         Object focused = screen == null ? null : screen.getFocused();
         if (focused != null) minecraft.textInputManager().onTextInputFocusChange(focused, true);
+        if (focused instanceof EditBox editBox && editBox.canConsumeInput()) {
+            CombatantInput.focus().claimText(focused);
+        }
     }
 }

@@ -11,6 +11,7 @@ import combatant.client.util.logging.DebugLog;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -19,13 +20,19 @@ import java.util.Set;
  */
 public final class InputBindingRegistry {
     private final InputState state;
+    private final InputFocus focus;
     private final Map<String, Binding> bindings = new HashMap<>();
     private final Map<PhysicalId, Set<Binding>> byPhysicalKey = new HashMap<>();
     // Exact number of queued game-scope presses (not just bindings with pending presses).
     private int pendingGamePresses;
 
     InputBindingRegistry(InputState state) {
-        this.state = state;
+        this(state, CombatantInput.focus());
+    }
+
+    InputBindingRegistry(InputState state, InputFocus focus) {
+        this.state = Objects.requireNonNull(state, "state");
+        this.focus = Objects.requireNonNull(focus, "focus");
     }
 
     public synchronized void bind(String id, String serializedChord) {
@@ -48,7 +55,7 @@ public final class InputBindingRegistry {
         if (id == null) return;
         Binding binding = bindings.remove(id);
         if (binding == null) return;
-        pendingGamePresses -= binding.pendingGame;
+        pendingGamePresses = Math.max(0, pendingGamePresses - binding.pendingGame);
         for (InputChord chord : binding.chords) {
             for (InputKey key : chord.keys()) {
                 PhysicalId physical = PhysicalId.of(key);
@@ -62,6 +69,7 @@ public final class InputBindingRegistry {
     }
 
     public synchronized boolean consumePress(String id, InputScope scope) {
+        if (id == null || scope == null) return false;
         Binding binding = bindings.get(id);
         if (binding == null) return false;
         if (scope == InputScope.GLOBAL) {
@@ -69,15 +77,15 @@ public final class InputBindingRegistry {
             binding.pendingGlobal--;
             return true;
         }
-        if (!CombatantInput.focus().snapshot().allowsGameBindings()) {
+        if (!focus.snapshot().allowsGameBindings()) {
             // Clearing one binding is consistent with the original consumer behavior.
-            pendingGamePresses -= binding.pendingGame;
+            pendingGamePresses = Math.max(0, pendingGamePresses - binding.pendingGame);
             binding.pendingGame = 0;
             return false;
         }
         if (binding.pendingGame == 0) return false;
         binding.pendingGame--;
-        pendingGamePresses--;
+        pendingGamePresses = Math.max(0, pendingGamePresses - 1);
         return true;
     }
 
@@ -87,18 +95,21 @@ public final class InputBindingRegistry {
     }
 
     public synchronized boolean isHeld(String id, InputScope scope) {
+        if (id == null || scope == null) return false;
         Binding binding = bindings.get(id);
         if (binding == null || !binding.isHeld(state)) return false;
-        return scope == InputScope.GLOBAL || CombatantInput.focus().snapshot().allowsGameBindings();
+        return scope == InputScope.GLOBAL || focus.snapshot().allowsGameBindings();
     }
 
     public synchronized boolean isChordHeld(String serializedChord, InputScope scope) {
+        if (scope == null || !InputKeyCatalog.isValidChord(serializedChord)) return false;
         InputChord chord = InputKeyCatalog.parseChord(serializedChord);
-        if (!chord.isHeld(state)) return false;
-        return scope == InputScope.GLOBAL || CombatantInput.focus().snapshot().allowsGameBindings();
+        if (chord.isEmpty() || !chord.isHeld(state)) return false;
+        return scope == InputScope.GLOBAL || focus.snapshot().allowsGameBindings();
     }
 
     public synchronized boolean isBound(String serializedChord) {
+        if (!InputKeyCatalog.isValidChord(serializedChord)) return false;
         InputChord requested = InputKeyCatalog.parseChord(serializedChord);
         if (requested.isEmpty()) return false;
         for (Binding binding : bindings.values()) {
@@ -108,27 +119,37 @@ public final class InputBindingRegistry {
     }
 
     public synchronized void onFocusChanged(InputFocus.Snapshot focus) {
-        if (focus.allowsGameBindings() || pendingGamePresses == 0) return;
+        if (focus == null || focus.allowsGameBindings() || pendingGamePresses == 0) return;
         // Queued in-game presses must not replay after closing a screen.
         for (Binding binding : bindings.values()) binding.pendingGame = 0;
         pendingGamePresses = 0;
     }
 
     synchronized void onStateChanged(InputKey changedKey, InputFocus.Snapshot focus) {
+        if (changedKey == null || focus == null) return;
         onFocusChanged(focus);
         Set<Binding> affected = byPhysicalKey.get(PhysicalId.of(changedKey));
         if (affected == null) return;
         for (Binding binding : affected) {
             boolean held = binding.isHeld(state);
             if (held && !binding.held) {
-                binding.pendingGlobal++;
+                if (binding.pendingGlobal < Integer.MAX_VALUE) binding.pendingGlobal++;
                 if (focus.allowsGameBindings()) {
-                    binding.pendingGame++;
-                    pendingGamePresses++;
+                    if (binding.pendingGame < Integer.MAX_VALUE) binding.pendingGame++;
+                    if (pendingGamePresses < Integer.MAX_VALUE) pendingGamePresses++;
                 }
             }
             binding.held = held;
         }
+    }
+
+    public synchronized void clearPendingPresses() {
+        for (Binding binding : bindings.values()) {
+            binding.pendingGame = 0;
+            binding.pendingGlobal = 0;
+            binding.held = binding.isHeld(state);
+        }
+        pendingGamePresses = 0;
     }
 
     public synchronized void clearState() {

@@ -33,7 +33,7 @@ final class CommandUtils {
         String lower = normalize(token);
         return ModuleManager.getModules().stream()
                 .map(Module::name)
-                .filter(name -> lower.isEmpty() || name.startsWith(lower))
+                .filter(name -> lower.isEmpty() || name.toLowerCase(Locale.ROOT).startsWith(lower))
                 .sorted(String.CASE_INSENSITIVE_ORDER)
                 .toList();
     }

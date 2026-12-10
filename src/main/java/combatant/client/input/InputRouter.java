@@ -21,6 +21,7 @@ public final class InputRouter {
     }
 
     public <T extends InputButtonEvent> T route(T event) {
+        if (event == null) return null;
         boolean changed = state.apply(event.key(), event.action());
         if (event instanceof MouseInputEvent mouse) state.updateMousePosition(mouse.x(), mouse.y());
         if (changed) bindings.onStateChanged(event.key(), event.focus());
@@ -29,6 +30,7 @@ public final class InputRouter {
     }
 
     public <T extends Event> T route(T event) {
+        if (event == null) return null;
         return Events.BUS.post(event);
     }
 }

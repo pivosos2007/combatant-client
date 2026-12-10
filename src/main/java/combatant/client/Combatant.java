@@ -191,6 +191,33 @@ public class Combatant implements ClientModInitializer {
                 combatant.client.config.ConfigSerializer.flushPending();
             }
         });
+        ClientRuntime.registerParticipant(new RuntimeShutdownParticipant() {
+            @Override
+            public String id() {
+                return "input";
+            }
+
+            @Override
+            public void shutdown(RuntimeShutdownContext context) {
+                if (context.jarReplacement()) {
+                    CombatantInput.clearState();
+                } else {
+                    CombatantInput.bindings().clearPendingPresses();
+                }
+                CombatantTextInputBridge.clear();
+            }
+        });
+        ClientRuntime.registerResumeParticipant(new RuntimeResumeParticipant() {
+            @Override
+            public String id() {
+                return "input";
+            }
+
+            @Override
+            public void resume(String reason) {
+                CombatantInput.bindings().clearPendingPresses();
+            }
+        });
     }
 
     @Override

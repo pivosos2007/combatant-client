@@ -17,17 +17,19 @@ public final class InputState {
 
     /** Returns whether the physical state actually changed (REPEAT is not a new edge). */
     public boolean apply(InputKey key, InputAction action) {
+        if (key == null || action == null || key.physicalKey() <= 0) return false;
         Set<Integer> pressed = key.device() == InputDevice.KEYBOARD ? keyboard : mouse;
         return action.isDown() ? pressed.add(key.physicalKey()) : pressed.remove(key.physicalKey());
     }
 
     public boolean isPressed(InputKey key) {
-        if (key == null) return false;
+        if (key == null || key.physicalKey() <= 0) return false;
         Set<Integer> pressed = key.device() == InputDevice.KEYBOARD ? keyboard : mouse;
         return pressed.contains(key.physicalKey());
     }
 
     public boolean isPressed(InputDevice device, int physicalKey) {
+        if (device == null || physicalKey <= 0) return false;
         return (device == InputDevice.KEYBOARD ? keyboard : mouse).contains(physicalKey);
     }
 

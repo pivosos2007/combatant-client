@@ -9,6 +9,7 @@ package combatant.client.input.minecraft;
 import com.mojang.blaze3d.platform.InputConstants;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputAction;
+import combatant.client.input.InputBindingRegistry;
 import combatant.client.input.InputFocus;
 import combatant.client.input.InputKey;
 import combatant.client.input.InputKeyCatalog;
@@ -70,8 +71,9 @@ public final class MinecraftInputAdapter {
 
     public static TextInputEvent text(String text) {
         refreshFocus();
-        TextInputEvent event = CombatantInput.router().route(new TextInputEvent(text, CombatantInput.focus().snapshot()));
-        if (!event.isCancelled() && CombatantTextInputBridge.deliverText(text)) event.cancel();
+        String safe = text == null ? "" : text;
+        TextInputEvent event = CombatantInput.router().route(new TextInputEvent(safe, CombatantInput.focus().snapshot()));
+        if (!safe.isEmpty() && !event.isCancelled() && CombatantTextInputBridge.deliverText(safe)) event.cancel();
         return event;
     }
 
@@ -105,6 +107,7 @@ public final class MinecraftInputAdapter {
     public static boolean isPressed(KeyMapping mapping) {
         if (mapping == null) return false;
         InputConstants.Key key = InputConstants.getKey(mapping.saveString());
+        if (key.equals(InputConstants.UNKNOWN) || key.getValue() <= 0) return false;
         combatant.client.input.InputDevice device = key.getType() == InputConstants.Type.MOUSE
                 ? combatant.client.input.InputDevice.MOUSE
                 : combatant.client.input.InputDevice.KEYBOARD;
@@ -112,6 +115,7 @@ public final class MinecraftInputAdapter {
     }
 
     public static void forwardMovementKey(Options options, KeyEvent event, boolean pressed) {
+        if (options == null || event == null) return;
         if (options.keyUp.matches(event)
                 || options.keyDown.matches(event)
                 || options.keyLeft.matches(event)
@@ -127,16 +131,29 @@ public final class MinecraftInputAdapter {
         Minecraft minecraft = Minecraft.getInstance();
         Screen screen = minecraft == null ? null : ClientScreen.current(minecraft);
         CombatantTextInputBridge.syncScreen(screen);
-        CombatantInput.focus().updateScreen(screen);
 
         Object focused = screen == null ? null : screen.getFocused();
         Object nextTextOwner = focused instanceof EditBox editBox && editBox.canConsumeInput() ? focused : null;
+        syncFocus(CombatantInput.focus(), CombatantInput.bindings(), screen, nextTextOwner,
+                CombatantTextInputBridge.hasOwner());
+    }
+
+    static void syncFocus(InputFocus focus,
+                          InputBindingRegistry bindings,
+                          Object screen,
+                          Object nextTextOwner,
+                          boolean bridgeHasOwner) {
+        focus.updateScreen(screen);
         if (platformTextOwner != nextTextOwner) {
-            if (platformTextOwner != null) CombatantInput.focus().releaseText(platformTextOwner);
+            if (platformTextOwner != null) focus.releaseText(platformTextOwner);
             platformTextOwner = nextTextOwner;
-            if (platformTextOwner != null) CombatantInput.focus().claimText(platformTextOwner);
+            if (platformTextOwner != null && !bridgeHasOwner) {
+                focus.claimText(platformTextOwner);
+            }
+        } else if (platformTextOwner != null && !bridgeHasOwner && !focus.hasTextOwner()) {
+            focus.claimText(platformTextOwner);
         }
-        CombatantInput.bindings().onFocusChanged(CombatantInput.focus().snapshot());
+        bindings.onFocusChanged(focus.snapshot());
     }
 
     private static InputAction action(int action) {
