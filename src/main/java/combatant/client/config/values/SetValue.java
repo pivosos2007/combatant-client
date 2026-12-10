@@ -24,7 +24,10 @@ public class SetValue extends ConfigValue<Set<String>> {
 
     @Override
     public void set(Set<String> v) {
-        value = v == null ? new LinkedHashSet<>() : new LinkedHashSet<>(v);
+        LinkedHashSet<String> next = v == null ? new LinkedHashSet<>() : new LinkedHashSet<>(v);
+        if (value.equals(next)) return;
+        value = next;
+        changed();
     }
 
     @Override
@@ -40,7 +43,10 @@ public class SetValue extends ConfigValue<Set<String>> {
                 if (o instanceof String s)
                     copy.add(s);
             }
-            value = copy;
+            if (!value.equals(copy)) {
+                value = copy;
+                changed();
+            }
         }
     }
 }

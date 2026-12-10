@@ -74,19 +74,26 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
         if (existing != null) return existing;
         Rule created = getDefaultRule(normalized).normalized();
         value.put(normalized, created);
+        changed();
         return created;
     }
 
     public void putRule(String itemId, Rule rule) {
         String normalized = normalizeItemId(itemId);
         if (normalized == null || rule == null) return;
-        value.put(normalized, rule.normalized());
+        Rule normalizedRule = rule.normalized();
+        Rule previous = value.put(normalized, normalizedRule);
+        if (!Objects.equals(previous, normalizedRule)) {
+            changed();
+        }
     }
 
     public void removeRule(String itemId) {
         String normalized = normalizeItemId(itemId);
         if (normalized == null) return;
-        value.remove(normalized);
+        if (value.remove(normalized) != null) {
+            changed();
+        }
     }
 
     public boolean containsRule(String itemId) {
@@ -114,21 +121,24 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
 
     @Override
     public void fromJson(Object json) {
-        value.clear();
-        value.putAll(defaults);
-
         if (!(json instanceof Map<?, ?> map)) return;
 
+        LinkedHashMap<String, Rule> next = new LinkedHashMap<>(defaults);
         for (var entry : map.entrySet()) {
             if (!(entry.getKey() instanceof String rawKey)) continue;
             String itemId = normalizeItemId(rawKey);
             if (itemId == null) continue;
 
-            Rule base = value.getOrDefault(itemId, Rule.DEFAULT);
+            Rule base = next.getOrDefault(itemId, Rule.DEFAULT);
             Rule parsed = Rule.fromJson(entry.getValue(), base);
             if (parsed != null) {
-                value.put(itemId, parsed.normalized());
+                next.put(itemId, parsed.normalized());
             }
+        }
+        if (!value.equals(next)) {
+            value.clear();
+            value.putAll(next);
+            changed();
         }
     }
 

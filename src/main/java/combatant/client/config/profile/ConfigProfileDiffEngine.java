@@ -40,7 +40,7 @@ public final class ConfigProfileDiffEngine {
                 boolean hasSelected = sv.containsKey(key);
                 Object currentValue = cv.get(key);
                 Object selectedValue = sv.get(key);
-                if (hasCurrent && hasSelected && Objects.equals(currentValue, selectedValue)) continue;
+                if (hasCurrent && hasSelected && ConfigProfileChangeSet.valuesEqual(currentValue, selectedValue)) continue;
                 ConfigProfileDiff.Kind kind;
                 if (!hasCurrent) kind = ConfigProfileDiff.Kind.ADDED;
                 else if (!hasSelected) kind = ConfigProfileDiff.Kind.REMOVED;

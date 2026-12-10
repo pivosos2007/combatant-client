@@ -7,8 +7,11 @@
 
 package combatant.client.config.values;
 
-import java.text.DecimalFormat;
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.util.Locale;
 import java.util.Objects;
 
 public class NumberValue<N extends Number> extends ConfigValue<N> {
@@ -53,6 +56,12 @@ public class NumberValue<N extends Number> extends ConfigValue<N> {
     @SuppressWarnings("unchecked")
     private N decode(Number number) {
         if (min instanceof Integer || min instanceof Long) {
+            if (!(number instanceof Integer || number instanceof Long || number instanceof Short
+                    || number instanceof Byte || number instanceof BigInteger || number instanceof BigDecimal)) {
+                if (!Double.isFinite(number.doubleValue())) {
+                    throw new IllegalArgumentException("Non-finite numeric value");
+                }
+            }
             BigDecimal clamped = decimal(number).max(decimal(min)).min(decimal(max));
             if (min instanceof Integer) return (N) Integer.valueOf(clamped.intValue());
             return (N) Long.valueOf(clamped.longValue());
@@ -80,7 +89,8 @@ public class NumberValue<N extends Number> extends ConfigValue<N> {
     @Override
     public String toDisplay() {
         if (value instanceof Float || value instanceof Double) {
-            return new DecimalFormat("0.##").format(value.doubleValue());
+            return new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(Locale.ROOT))
+                    .format(value.doubleValue());
         }
         return super.toDisplay();
     }

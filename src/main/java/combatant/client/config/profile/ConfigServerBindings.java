@@ -13,6 +13,7 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.command.CommandOutput;
+import combatant.client.runtime.time.MonotonicClock;
 import combatant.client.util.logging.DebugLog;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -25,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.TreeMap;
 import net.minecraft.client.Minecraft;
@@ -152,7 +154,7 @@ public final class ConfigServerBindings {
         if (mc == null || mc.level == null) return;
         String address = currentAddress();
         if (address.isEmpty()) return;
-        long now = System.nanoTime();
+        long now = MonotonicClock.nowNanos();
         for (var entry : new ArrayList<>(active.entrySet())) {
             ConfigProfileType type = entry.getKey();
             ActiveProfile profile = entry.getValue();
@@ -163,7 +165,8 @@ public final class ConfigServerBindings {
                     profile.resetPending();
                     continue;
                 }
-                if (profile.firstDirtyAt == 0L) {
+                if (!profile.dirty) {
+                    profile.dirty = true;
                     profile.firstDirtyAt = now;
                     profile.lastChangedAt = now;
                 }
@@ -171,8 +174,8 @@ public final class ConfigServerBindings {
                     profile.lastObserved = current;
                     profile.lastChangedAt = now;
                 }
-                if (now - profile.lastChangedAt < AUTO_SAVE_QUIET_NANOS
-                        && now - profile.firstDirtyAt < AUTO_SAVE_MAX_NANOS) continue;
+                if (MonotonicClock.elapsedNanos(profile.lastChangedAt, now) < AUTO_SAVE_QUIET_NANOS
+                        && MonotonicClock.elapsedNanos(profile.firstDirtyAt, now) < AUTO_SAVE_MAX_NANOS) continue;
                 saveActive(type, profile, current);
             } catch (IOException | RuntimeException e) {
                 DebugLog.error("Failed to auto-save bound profile %s", e, profile.id);
@@ -211,9 +214,11 @@ public final class ConfigServerBindings {
     }
 
     public synchronized void set(ConfigProfileType type, String id, String context) throws IOException {
+        Objects.requireNonNull(type, "type");
+        String validId = checkedId(id);
         ensureLoaded();
         String key = checkedKey(type, context);
-        String previous = bindings.put(key, id);
+        String previous = bindings.put(key, validId);
         try { save(); } catch (IOException e) {
             if (previous == null) bindings.remove(key);
             else bindings.put(key, previous);
@@ -226,26 +231,29 @@ public final class ConfigServerBindings {
      */
     public synchronized void replace(ConfigProfileType type, String id,
                                      String previousContext, String nextContext) throws IOException {
+        Objects.requireNonNull(type, "type");
+        String validId = checkedId(id);
         ensureLoaded();
         String nextKey = checkedKey(type, nextContext);
         String oldKey = previousContext == null || previousContext.isEmpty()
                 ? null : checkedKey(type, previousContext);
-        if (oldKey != null && !id.equals(bindings.get(oldKey)))
+        if (oldKey != null && !validId.equals(bindings.get(oldKey)))
             throw new IllegalStateException("profile binding changed while editing");
         String replaced = bindings.get(nextKey);
         if (oldKey != null && !oldKey.equals(nextKey)) bindings.remove(oldKey);
-        bindings.put(nextKey, id);
+        bindings.put(nextKey, validId);
         try {
             save();
         } catch (IOException e) {
             if (replaced == null) bindings.remove(nextKey);
             else bindings.put(nextKey, replaced);
-            if (oldKey != null && !oldKey.equals(nextKey)) bindings.put(oldKey, id);
+            if (oldKey != null && !oldKey.equals(nextKey)) bindings.put(oldKey, validId);
             throw e;
         }
     }
 
     public synchronized void unbind(ConfigProfileType type, String context) throws IOException {
+        Objects.requireNonNull(type, "type");
         ensureLoaded();
         String key = checkedKey(type, context);
         String previous = bindings.remove(key);
@@ -262,7 +270,15 @@ public final class ConfigServerBindings {
         ensureLoaded();
     }
 
+    private static String checkedId(String id) {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("profile id must not be blank");
+        }
+        return id;
+    }
+
     private static String checkedKey(ConfigProfileType type, String context) {
+        Objects.requireNonNull(type, "type");
         String normalized = normalize(context);
         if (normalized.isBlank() || normalized.equals("local:") || normalized.indexOf('|') >= 0
                 || normalized.indexOf('\n') >= 0 || normalized.indexOf('\r') >= 0)
@@ -275,6 +291,7 @@ public final class ConfigServerBindings {
         private final String context;
         private List<ConfigProfileEntry> baseline;
         private List<ConfigProfileEntry> lastObserved;
+        private boolean dirty;
         private long firstDirtyAt;
         private long lastChangedAt;
 
@@ -291,6 +308,7 @@ public final class ConfigServerBindings {
         }
 
         private void resetPending() {
+            dirty = false;
             firstDirtyAt = 0L;
             lastChangedAt = 0L;
             lastObserved = baseline;
@@ -309,15 +327,17 @@ public final class ConfigServerBindings {
 
     /** Toggles the profile binding for the normalized world key. */
     public synchronized boolean toggle(ConfigProfileType type, String profileId, String address) throws IOException {
+        Objects.requireNonNull(type, "type");
+        String validId = checkedId(profileId);
         ensureLoaded();
         String key = checkedKey(type, address);
         String previous = bindings.get(key);
         boolean nowBound;
-        if (profileId.equals(previous)) {
+        if (validId.equals(previous)) {
             bindings.remove(key);
             nowBound = false;
         } else {
-            bindings.put(key, profileId);
+            bindings.put(key, validId);
             nowBound = true;
         }
         try {
@@ -372,12 +392,14 @@ public final class ConfigServerBindings {
         if (mc == null) return;
         // The event fires at setLevel HEAD. Resolve the local world path only after setLevel returns.
         mc.schedule(() -> {
-            if (mc.level == null) return;
-            String address = currentAddress();
-            if (address.isEmpty() || address.equals(appliedFor)) return;
-            active.clear();
-            appliedFor = address;
-            applyFor(address);
+            synchronized (ConfigServerBindings.this) {
+                if (mc.level == null) return;
+                String address = currentAddress();
+                if (address.isEmpty() || address.equals(appliedFor)) return;
+                active.clear();
+                appliedFor = address;
+                applyFor(address);
+            }
         });
     }
 

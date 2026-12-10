@@ -52,7 +52,10 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
     }
 
     public void set(String key, boolean val) {
-        value.put(key, val);
+        Boolean previous = value.put(key, val);
+        if (!Boolean.valueOf(val).equals(previous)) {
+            changed();
+        }
     }
 
     @Override
@@ -62,17 +65,19 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
 
     @Override
     public void fromJson(Object json) {
-        value.clear();
-        // start with defaults so new keys always exist
-        value.putAll(defaults);
-        if (json instanceof Map<?, ?> map) {
-            for (var entry : map.entrySet()) {
-                if (entry.getKey() instanceof String key &&
-                        entry.getValue() instanceof Boolean b &&
-                        defaults.containsKey(key)) {
-                    value.put(key, b);
-                }
+        if (!(json instanceof Map<?, ?> map)) return;
+        LinkedHashMap<String, Boolean> next = new LinkedHashMap<>(defaults);
+        for (var entry : map.entrySet()) {
+            if (entry.getKey() instanceof String key &&
+                    entry.getValue() instanceof Boolean b &&
+                    defaults.containsKey(key)) {
+                next.put(key, b);
             }
+        }
+        if (!value.equals(next)) {
+            value.clear();
+            value.putAll(next);
+            changed();
         }
     }
 

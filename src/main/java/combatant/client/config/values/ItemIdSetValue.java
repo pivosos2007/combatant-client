@@ -11,6 +11,7 @@ import combatant.client.util.logging.DebugLog;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -26,7 +27,7 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
         super(name, normalizeCopy(def));
     }
 
-    private static LinkedHashSet<String> normalizeCopy(Set<String> source) {
+    protected static LinkedHashSet<String> normalizeCopy(Set<String> source) {
         LinkedHashSet<String> copy = new LinkedHashSet<>();
         if (source == null) return copy;
 
@@ -39,7 +40,7 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
 
     protected static String normalizeStatic(String s) {
         if (s == null || s.isBlank()) return null;
-        s = s.trim().toLowerCase();
+        s = s.trim().toLowerCase(Locale.ROOT);
         if (!s.contains(":")) s = "minecraft:" + s;
         return s;
     }
@@ -70,7 +71,10 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
                     if (norm != null) copy.add(norm);
                 }
             }
-            value = copy;
+            if (!value.equals(copy)) {
+                value = copy;
+                changed();
+            }
             log("fromJson()", value);
         }
     }

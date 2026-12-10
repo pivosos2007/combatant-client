@@ -12,9 +12,13 @@ import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.StringValue;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -155,5 +159,160 @@ class ConfigProfileCodecLimitsTest {
         // Let's verify isSensitive on the ConfigValue
         assertFalse(normal.isSensitive());
         assertTrue(secret.isSensitive());
+    }
+
+    private static byte[] wrapProfileBytes(int flags, byte typeWireId, byte[] rawPayload) throws IOException {
+        ByteArrayOutputStream compRaw = new ByteArrayOutputStream();
+        Deflater deflater = new Deflater(Deflater.BEST_SPEED);
+        try (DeflaterOutputStream zip = new DeflaterOutputStream(compRaw, deflater)) {
+            zip.write(rawPayload);
+        } finally {
+            deflater.end();
+        }
+        byte[] payload = (flags & 1) != 0 ? compRaw.toByteArray() : rawPayload;
+        CRC32 crc = new CRC32();
+        crc.update(payload);
+
+        ByteArrayOutputStream fileRaw = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(fileRaw)) {
+            out.writeInt(ConfigProfileBinaryCodec.MAGIC);
+            out.writeByte(ConfigProfileBinaryCodec.VERSION);
+            out.writeByte(typeWireId);
+            out.writeShort(flags);
+            out.writeLong(1000L);
+            out.writeLong(2000L);
+            ConfigProfileValueCodec.writeString(out, "author");
+            ConfigProfileValueCodec.writeString(out, "name");
+            ConfigProfileValueCodec.writeString(out, "id");
+            ConfigProfileValueCodec.writeVarInt(out, payload.length);
+            out.write(payload);
+            out.writeInt((int) crc.getValue());
+        }
+        return fileRaw.toByteArray();
+    }
+
+    @Test
+    void deeplyNestedListAndMapRejectedOnWriteReadAndShareDecode() throws IOException {
+        ConfigProfileBinaryCodec codec = new ConfigProfileBinaryCodec();
+        List<Object> deepList = List.of("leaf");
+        for (int i = 0; i < ConfigProfileValueCodec.MAX_NESTING_DEPTH + 2; i++) {
+            deepList = List.of(deepList);
+        }
+        ConfigProfileMeta meta = new ConfigProfileMeta("deep", "Deep", ConfigProfileType.MODULES, "me", 1L, 2L, 1);
+        ConfigProfileSnapshot tooDeep = new ConfigProfileSnapshot(meta,
+                List.of(new ConfigProfileEntry("m:x", "X", Map.of("v", deepList))));
+
+        IOException writeEx = assertThrows(IOException.class, () -> codec.write(tooDeep));
+        assertTrue(writeEx.getMessage().contains("nesting"));
+
+        // Craft wire payload with 40 nested LIST tags directly.
+        ByteArrayOutputStream payloadRaw = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(payloadRaw)) {
+            ConfigProfileValueCodec.writeVarInt(out, 1); // 1 entry
+            ConfigProfileValueCodec.writeString(out, "m:x");
+            ConfigProfileValueCodec.writeString(out, "X");
+            ConfigProfileValueCodec.writeVarInt(out, 1); // 1 value
+            ConfigProfileValueCodec.writeString(out, "v");
+            for (int i = 0; i < 40; i++) {
+                out.writeByte(7); // LIST
+                ConfigProfileValueCodec.writeVarInt(out, 1);
+            }
+            out.writeByte(0); // NULL
+        }
+        byte[] malicious = wrapProfileBytes(1, ConfigProfileType.MODULES.wireId(), payloadRaw.toByteArray());
+
+        IOException readEx = assertThrows(IOException.class, () -> codec.read(malicious));
+        assertTrue(readEx.getMessage().contains("nesting"));
+
+        String shareCode = ConfigShareCodec.PROFILE_PREFIX
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(malicious);
+        ConfigShareCodec.ShareCodeException shareEx =
+                assertThrows(ConfigShareCodec.ShareCodeException.class, () -> new ConfigShareCodec().decode(shareCode));
+        assertEquals(ConfigShareCodec.Failure.CORRUPT, shareEx.failure());
+
+        // Map nesting > MAX_NESTING_DEPTH also rejected on write.
+        Map<String, Object> deepMap = Map.of("k", "leaf");
+        for (int i = 0; i < ConfigProfileValueCodec.MAX_NESTING_DEPTH + 2; i++) {
+            deepMap = Map.of("k", deepMap);
+        }
+        ConfigProfileSnapshot tooDeepMap = new ConfigProfileSnapshot(meta,
+                List.of(new ConfigProfileEntry("m:x", "X", Map.of("m", deepMap))));
+        assertThrows(IOException.class, () -> codec.write(tooDeepMap));
+    }
+
+    @Test
+    void truncatedPayloadAndStringFailWithEofWithoutLargeAllocation() throws IOException {
+        ConfigProfileBinaryCodec codec = new ConfigProfileBinaryCodec();
+
+        // Claim 10 MiB payload length in header with only 3 bytes following.
+        ByteArrayOutputStream truncatedPayload = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(truncatedPayload)) {
+            out.writeInt(ConfigProfileBinaryCodec.MAGIC);
+            out.writeByte(ConfigProfileBinaryCodec.VERSION);
+            out.writeByte(ConfigProfileType.MODULES.wireId());
+            out.writeShort(1);
+            out.writeLong(1L);
+            out.writeLong(2L);
+            ConfigProfileValueCodec.writeString(out, "a");
+            ConfigProfileValueCodec.writeString(out, "n");
+            ConfigProfileValueCodec.writeString(out, "id");
+            ConfigProfileValueCodec.writeVarInt(out, 10 * 1024 * 1024);
+            out.write(new byte[]{1, 2, 3});
+        }
+        byte[] bytes = truncatedPayload.toByteArray();
+        assertThrows(EOFException.class, () -> codec.read(bytes));
+        assertThrows(EOFException.class, () -> codec.readMeta(bytes));
+
+        // Claim 1 MiB string length with only 2 bytes available.
+        ByteArrayOutputStream truncatedString = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(truncatedString)) {
+            ConfigProfileValueCodec.writeVarInt(out, ConfigProfileValueCodec.MAX_STRING_LENGTH);
+            out.writeByte('a');
+            out.writeByte('b');
+        }
+        DataInputStream stringIn = new DataInputStream(new ByteArrayInputStream(truncatedString.toByteArray()));
+        assertThrows(EOFException.class, () -> ConfigProfileValueCodec.readString(stringIn));
+    }
+
+    @Test
+    void rejectsUnknownFlagsInvalidWireTypeOverlongVarintAndRoundtripsByteShort() throws IOException {
+        ConfigProfileBinaryCodec codec = new ConfigProfileBinaryCodec();
+
+        // Unknown header flags.
+        byte[] badFlags = wrapProfileBytes(0x0002, ConfigProfileType.MODULES.wireId(), new byte[]{0});
+        assertThrows(IOException.class, () -> codec.read(badFlags));
+
+        // Invalid profile type wireId -> IOException (not IllegalArgumentException).
+        byte[] badType = wrapProfileBytes(1, (byte) 99, new byte[]{0});
+        assertThrows(IOException.class, () -> codec.read(badType));
+        assertThrows(IOException.class, () -> codec.readMeta(badType));
+
+        // 6-byte varint rejected without reading 6th byte.
+        byte[] overlongVarInt = new byte[]{(byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x01};
+        DataInputStream varIn = new DataInputStream(new ByteArrayInputStream(overlongVarInt));
+        assertThrows(IOException.class, () -> ConfigProfileValueCodec.readVarInt(varIn));
+
+        // 5-byte varint with overflow bits (0x70) rejected.
+        byte[] overflowVarInt = new byte[]{(byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x10};
+        DataInputStream overflowIn = new DataInputStream(new ByteArrayInputStream(overflowVarInt));
+        assertThrows(IOException.class, () -> ConfigProfileValueCodec.readVarInt(overflowIn));
+
+        // Negative int (-1) uses valid 5-byte varint and roundtrips cleanly.
+        ByteArrayOutputStream negOut = new ByteArrayOutputStream();
+        ConfigProfileValueCodec.writeVarInt(new DataOutputStream(negOut), -1);
+        assertEquals(-1, ConfigProfileValueCodec.readVarInt(new DataInputStream(new ByteArrayInputStream(negOut.toByteArray()))));
+
+        // Byte and Short roundtrip as integers (not doubles).
+        ConfigProfileMeta meta = new ConfigProfileMeta("nums", "Nums", ConfigProfileType.MODULES, "me", 1L, 2L, 1);
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("b", (byte) 7);
+        values.put("s", (short) -123);
+        ConfigProfileSnapshot decoded = codec.read(codec.write(
+                new ConfigProfileSnapshot(meta, List.of(new ConfigProfileEntry("m:n", "N", values)))));
+        Map<String, Object> readValues = decoded.entries().getFirst().values();
+        assertEquals(7, readValues.get("b"));
+        assertInstanceOf(Integer.class, readValues.get("b"));
+        assertEquals(-123, readValues.get("s"));
+        assertInstanceOf(Integer.class, readValues.get("s"));
     }
 }

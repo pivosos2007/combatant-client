@@ -19,6 +19,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -72,6 +73,8 @@ public final class AtomicFileStore {
      * when {@code validator} (if non-null) accepts it, so a corrupt primary never overwrites a good backup.
      */
     public static void write(Path target, byte[] data, Validator validator) throws IOException {
+        Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(data, "data");
         Path parent = target.toAbsolutePath().getParent();
         if (parent != null) Files.createDirectories(parent);
 
@@ -105,6 +108,9 @@ public final class AtomicFileStore {
             Path backupTemp = backup.resolveSibling(backup.getFileName() + TEMP_INFIX + Long.toHexString(TEMP_SEQ.incrementAndGet()));
             try {
                 Files.copy(target, backupTemp, StandardCopyOption.REPLACE_EXISTING);
+                try (FileChannel channel = FileChannel.open(backupTemp, StandardOpenOption.WRITE)) {
+                    channel.force(true);
+                }
                 moveIntoPlace(backupTemp, backup);
             } finally {
                 Files.deleteIfExists(backupTemp);
@@ -206,7 +212,8 @@ public final class AtomicFileStore {
     private static boolean quarantine(Path file) {
         java.util.function.Predicate<Path> override = quarantineOverride;
         if (override != null) return override.test(file);
-        Path dest = file.resolveSibling(file.getFileName() + CORRUPT_INFIX + LocalDateTime.now().format(STAMP));
+        Path dest = file.resolveSibling(file.getFileName() + CORRUPT_INFIX
+                + LocalDateTime.now().format(STAMP) + "-" + Long.toHexString(TEMP_SEQ.incrementAndGet()));
         try {
             Files.move(file, dest, StandardCopyOption.REPLACE_EXISTING);
             DebugLog.warn("Corrupt config quarantined: %s", dest.toAbsolutePath());

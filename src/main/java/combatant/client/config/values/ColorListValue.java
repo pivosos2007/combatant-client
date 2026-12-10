@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -73,19 +74,29 @@ public final class ColorListValue extends ItemIdSetValue {
         ColorValue own = overrides.get(key);
         if (own == null) {
             overrides.put(key, newColor(hex));
+            changed();
         } else {
+            String before = own.get();
             own.set(hex);
+            if (!Objects.equals(before, own.get())) {
+                changed();
+            }
         }
     }
 
     public void clearOverride(String id) {
         String key = normalizeStatic(id);
-        if (key != null) overrides.remove(key);
+        if (key != null && overrides.remove(key) != null) {
+            changed();
+        }
     }
 
     /** Drops every explicit colour so all entries follow the default again. */
     public void clearOverrides() {
-        overrides.clear();
+        if (!overrides.isEmpty()) {
+            overrides.clear();
+            changed();
+        }
     }
 
     private ColorValue newColor(String hex) {
@@ -96,8 +107,14 @@ public final class ColorListValue extends ItemIdSetValue {
 
     @Override
     public void set(Set<String> v) {
-        super.set(v);
-        overrides.keySet().retainAll(value);
+        LinkedHashSet<String> normalized = normalizeCopy(v);
+        boolean overridesChanged = overrides.keySet().retainAll(normalized);
+        boolean idsChanged = !Objects.equals(value, normalized);
+        if (idsChanged) {
+            super.set(normalized);
+        } else if (overridesChanged) {
+            changed();
+        }
     }
 
     @Override
@@ -144,10 +161,21 @@ public final class ColorListValue extends ItemIdSetValue {
         } else {
             return;
         }
+        Map<String, String> previousColors = new LinkedHashMap<>();
+        for (Map.Entry<String, ColorValue> e : overrides.entrySet()) {
+            previousColors.put(e.getKey(), e.getValue().get());
+        }
+        boolean idsChanged = !Objects.equals(value, ids);
         value = ids;
         overrides.clear();
+        Map<String, String> nextColors = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : colors.entrySet()) {
-            overrides.put(e.getKey(), newColor(e.getValue()));
+            ColorValue color = newColor(e.getValue());
+            overrides.put(e.getKey(), color);
+            nextColors.put(e.getKey(), color.get());
+        }
+        if (idsChanged || !previousColors.equals(nextColors)) {
+            changed();
         }
     }
 }

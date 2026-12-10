@@ -9,6 +9,8 @@ package combatant.client.config.values;
 
 import combatant.client.render.engine.color.ColorUtils;
 
+import java.util.Locale;
+
 /**
  * Keeps color as hex-string and provides access as ARGB int.
  * Supported formats: #RRGGBB, #AARRGGBB, 0xRRGGBB, 0xAARRGGBB.
@@ -23,24 +25,24 @@ public class RGBAColorValue extends ConfigValue<String> implements ColorValue {
 
     public static boolean isRainbowValue(String s) {
         if (s == null) return false;
-        String t = s.trim().toUpperCase();
+        String t = s.trim().toUpperCase(Locale.ROOT);
         return t.startsWith("RNB") || t.startsWith("RAINBOW");
     }
 
     public static boolean isRgbaValue(String s) {
         if (s == null) return false;
-        String t = s.trim().toUpperCase();
+        String t = s.trim().toUpperCase(Locale.ROOT);
         return t.startsWith("RGBA");
     }
 
     public static String toRainbow(String hex) {
         int argb = parseToArgb(hex);
-        return "RNB#" + String.format("%08X", argb);
+        return "RNB#" + String.format(Locale.ROOT, "%08X", argb);
     }
 
     public static String rainbowFallbackHex(String s) {
         int argb = rainbowFallbackArgb(s);
-        return String.format("#%02X%02X%02X%02X",
+        return String.format(Locale.ROOT, "#%02X%02X%02X%02X",
                 (argb >>> 24) & 0xFF,
                 (argb >>> 16) & 0xFF,
                 (argb >>> 8) & 0xFF,
@@ -56,14 +58,26 @@ public class RGBAColorValue extends ConfigValue<String> implements ColorValue {
             s = stripRgbaPrefix(s);
         }
         if (s.startsWith("0x") || s.startsWith("0X")) s = s.substring(2);
-        if (!s.startsWith("#")) s = "#" + s;
-        s = s.toUpperCase();
-        return rgba ? "RGBA" + s : s;
+        if (s.startsWith("#")) s = s.substring(1);
+        if ((s.length() != 6 && s.length() != 8) || !isHex(s)) {
+            return "#FFFFFFFF";
+        }
+        String normalized = "#" + s.toUpperCase(Locale.ROOT);
+        return rgba ? "RGBA" + normalized : normalized;
+    }
+
+    private static boolean isHex(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!hex) return false;
+        }
+        return true;
     }
 
     private static String normalizeRainbow(String s) {
         if (s == null) return "RNB";
-        String upper = s.trim().toUpperCase();
+        String upper = s.trim().toUpperCase(Locale.ROOT);
         String tail = upper.startsWith("RAINBOW") ? upper.substring(7) : upper.substring(3);
         tail = tail.trim();
         if (!tail.isEmpty() && (tail.charAt(0) == ':' || tail.charAt(0) == '=')) {

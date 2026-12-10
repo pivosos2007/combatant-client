@@ -201,4 +201,37 @@ class ConfigPersistenceTest {
         AtomicFileStore.write(f, b("{\"v\":3}"), OBJ);
         assertEquals("{\"v\":1}", s(AtomicFileStore.backupOf(f)));
     }
+
+    @Test
+    void backToBackQuarantinesCreateDistinctFiles() throws IOException {
+        Path f = dir.resolve("multi.json");
+        for (int i = 0; i < 4; i++) {
+            Files.writeString(f, "{corrupt-" + i);
+            AtomicFileStore.ReadResult res = AtomicFileStore.readRecovering(f, OBJ);
+            assertEquals(AtomicFileStore.Origin.UNUSABLE, res.origin());
+            assertFalse(Files.exists(f));
+        }
+        try (var list = Files.list(dir)) {
+            long quarantined = list
+                    .filter(p -> p.getFileName().toString().contains(AtomicFileStore.CORRUPT_INFIX))
+                    .count();
+            assertEquals(4, quarantined);
+        }
+    }
+
+    @Test
+    void fileSinkPreservesUnknownFieldsFromBackupWhenPrimaryIsCorrupt() throws IOException {
+        Path f = dir.resolve("recover-addon.json");
+        AtomicFileStore.write(f, b("{\"known\":1,\"addonExtra\":{\"nested\":42}}"), OBJ);
+        AtomicFileStore.write(f, b("{\"known\":2,\"addonExtra\":{\"nested\":42}}"), OBJ); // .bak has addonExtra
+        Files.writeString(f, "{corrupt primary");
+
+        ConfigWriteScheduler sched = new ConfigWriteScheduler(10, ConfigWriteScheduler.fileSink());
+        sched.writeNow(f, ConfigDocument.json(GSON, "{\"known\":3}", Set.of()));
+
+        var root = ConfigDocument.parseObject(Files.readAllBytes(f));
+        assertNotNull(root);
+        assertEquals(3, root.get("known").getAsInt());
+        assertEquals(42, root.getAsJsonObject("addonExtra").get("nested").getAsInt());
+    }
 }

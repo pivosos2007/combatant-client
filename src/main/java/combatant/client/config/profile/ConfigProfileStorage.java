@@ -12,6 +12,7 @@ import combatant.client.config.persist.AtomicFileStore;
 import combatant.client.util.logging.DebugLog;
 
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -25,10 +26,19 @@ import java.util.Map;
 public final class ConfigProfileStorage {
     public static final String EXTENSION = ".cbcfg";
 
+    private final Path rootOverride;
     private final ConfigProfileBinaryCodec codec = new ConfigProfileBinaryCodec();
     private final Map<ConfigProfileType, List<ConfigProfileMeta>> cached = new EnumMap<>(ConfigProfileType.class);
     private final Map<ConfigProfileType, Long> refreshedAt = new EnumMap<>(ConfigProfileType.class);
     private long lastLooseScanMs;
+
+    public ConfigProfileStorage() {
+        this(null);
+    }
+
+    ConfigProfileStorage(Path rootOverride) {
+        this.rootOverride = rootOverride;
+    }
 
     public synchronized void invalidate() {
         cached.clear();
@@ -43,17 +53,45 @@ public final class ConfigProfileStorage {
         StringBuilder out = new StringBuilder(base.length());
         for (int i = 0; i < base.length(); i++) {
             char c = base.charAt(i);
-            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.') {
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
                 out.append(c);
+            } else if (c == '.') {
+                if (!out.isEmpty() && out.charAt(out.length() - 1) != '.') {
+                    out.append('.');
+                }
             } else {
                 out.append('_');
             }
         }
-        return out.isEmpty() ? "config" : out.toString();
+        int end = out.length();
+        while (end > 0 && out.charAt(end - 1) == '.') {
+            end--;
+        }
+        int start = 0;
+        while (start < end && out.charAt(start) == '.') {
+            start++;
+        }
+        String sanitized = start < end ? out.substring(start, end) : "";
+        if (sanitized.isEmpty()) return "config";
+        int dot = sanitized.indexOf('.');
+        String stem = dot >= 0 ? sanitized.substring(0, dot) : sanitized;
+        if (isWindowsReservedDevice(stem)) {
+            sanitized = "_" + sanitized;
+        }
+        return sanitized;
+    }
+
+    private static boolean isWindowsReservedDevice(String stem) {
+        return switch (stem) {
+            case "con", "prn", "aux", "nul",
+                 "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+                 "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9" -> true;
+            default -> false;
+        };
     }
 
     public Path root() {
-        return ConfigPaths.profilesRoot();
+        return rootOverride != null ? rootOverride : ConfigPaths.profilesRoot();
     }
 
     public Path directory(ConfigProfileType type) {
@@ -97,7 +135,7 @@ public final class ConfigProfileStorage {
         return result;
     }
 
-    public ImportResult importProfileFile(Path source, boolean moveSource) throws IOException {
+    public synchronized ImportResult importProfileFile(Path source, boolean moveSource) throws IOException {
         if (source == null) throw new IllegalArgumentException("profile path is null");
         if (!Files.isRegularFile(source)) throw new IOException("profile is not a regular file: " + source);
         String fileName = source.getFileName() == null ? "" : source.getFileName().toString();
@@ -132,7 +170,7 @@ public final class ConfigProfileStorage {
         return read(meta.type(), meta.getId());
     }
 
-    public void save(ConfigProfileSnapshot snapshot) throws IOException {
+    public synchronized void save(ConfigProfileSnapshot snapshot) throws IOException {
         if (snapshot == null) throw new IllegalArgumentException("snapshot is null");
         Files.createDirectories(directory(snapshot.meta().type()));
         Path path = file(snapshot.meta().type(), snapshot.meta().getId());
@@ -165,18 +203,18 @@ public final class ConfigProfileStorage {
         }
     }
 
-    public boolean delete(ConfigProfileType type, String idOrName) throws IOException {
+    public synchronized boolean delete(ConfigProfileType type, String idOrName) throws IOException {
         Path path = file(type, idOrName);
-        boolean deleted = Files.deleteIfExists(path);
-        if (deleted) {
-            // Explicit deletion must not be reversed by recovery from an orphaned .bak.
-            Files.deleteIfExists(AtomicFileStore.backupOf(path));
+        boolean deletedPrimary = Files.deleteIfExists(path);
+        // Explicit deletion must not be reversed by recovery from an orphaned .bak.
+        boolean deletedBackup = Files.deleteIfExists(AtomicFileStore.backupOf(path));
+        if (deletedPrimary || deletedBackup) {
             invalidate();
         }
-        return deleted;
+        return deletedPrimary || deletedBackup;
     }
 
-    public ConfigProfileSnapshot rename(ConfigProfileType type, String idOrName, String newName) throws IOException {
+    public synchronized ConfigProfileSnapshot rename(ConfigProfileType type, String idOrName, String newName) throws IOException {
         if (newName == null || newName.isBlank()) throw new IllegalArgumentException("profile name is blank");
         ConfigProfileSnapshot old = read(type, idOrName);
         ConfigProfileMeta oldMeta = old.meta();
@@ -201,7 +239,7 @@ public final class ConfigProfileStorage {
     }
 
     /** Validates and restores a .cbcfg backup without overwriting the backup itself. */
-    public void restoreBackup(ConfigProfileType type, String idOrName) throws IOException {
+    public synchronized void restoreBackup(ConfigProfileType type, String idOrName) throws IOException {
         Path target = file(type, idOrName);
         Path backup = AtomicFileStore.backupOf(target);
         byte[] bytes = Files.readAllBytes(backup);
@@ -244,9 +282,17 @@ public final class ConfigProfileStorage {
                 Path candidateAbs = candidate.toAbsolutePath().normalize();
                 Path destAbs = dest.toAbsolutePath().normalize();
                 if (candidateAbs.equals(destAbs)) continue;
+                if (Files.exists(dest)) {
+                    DebugLog.warn("Skipping loose config profile %s; target already exists at %s", candidateAbs, destAbs);
+                    continue;
+                }
                 Files.createDirectories(dest.getParent());
-                Files.move(candidate, dest, StandardCopyOption.REPLACE_EXISTING);
-                DebugLog.config("Moved config profile %s -> %s", candidateAbs, destAbs);
+                try {
+                    Files.move(candidate, dest);
+                    DebugLog.config("Moved config profile %s -> %s", candidateAbs, destAbs);
+                } catch (FileAlreadyExistsException exists) {
+                    DebugLog.warn("Skipping loose config profile %s; target already exists at %s", candidateAbs, destAbs);
+                }
             } catch (Exception e) {
                 DebugLog.error("Failed to normalize config profile %s", e, candidate.toAbsolutePath());
             }
