@@ -22,6 +22,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -124,6 +125,7 @@ public final class EventBus {
             if (subs == null || subs.length == 0) return;
 
             for (Subscriber sub : subs) {
+                sub.active = false;
                 Subscriber[] old = exactHandlers.get(sub.eventType);
                 if (old == null || old.length == 0) continue;
 
@@ -146,6 +148,7 @@ public final class EventBus {
      */
     public boolean hasListeners(Class<? extends Event> eventType) {
         for (Subscriber sub : subscribersFor(eventType)) {
+            if (!sub.active) continue;
             Module gate = sub.gateModule;
             if (gate == null || gate.isLifecycleEnabled()) return true;
         }
@@ -170,9 +173,11 @@ public final class EventBus {
 
     private static void dispatch(Event event, Subscriber[] subscribers) {
         for (Subscriber sub : subscribers) {
+            if (!RuntimeGate.canRunClientLogic()) break;
+            if (!sub.active) continue;
             Module gate = sub.gateModule;
             if (gate != null && !gate.isEnabled()) continue;
-            if (sub.boundary == FailureBoundary.ISOLATE && !ErrorHandler.canRun(sub.owner)) continue;
+            if (sub.boundary == FailureBoundary.ISOLATE && !ErrorHandler.canRun(sub.isolationKey)) continue;
 
             try {
                 sub.invoker.invoke(event);
@@ -192,14 +197,20 @@ public final class EventBus {
         } else {
             // Non-module listeners may not have reversible state. Do not quarantine
             // an entire shared service or claim that its state has been recovered.
-            DebugLog.error("Event handler failed: %s", cause, sub.describe());
-            if (cause instanceof RuntimeException runtime) throw runtime;
-            throw new IllegalStateException("Unisolated event handler failed: " + sub.describe(), cause);
+            Throwable actual = FailureBoundary.unwrap(cause);
+            DebugLog.error("Event handler failed: %s", actual, sub.describe());
+            if (actual instanceof RuntimeException runtime) throw runtime;
+            throw new IllegalStateException("Unisolated event handler failed: " + sub.describe(), actual);
         }
     }
 
     public void clear() {
         synchronized (lock) {
+            for (Subscriber[] subs : ownerIndex.values()) {
+                for (Subscriber sub : subs) {
+                    sub.active = false;
+                }
+            }
             exactHandlers.clear();
             dispatchCache.clear();
             ownerIndex.clear();
@@ -238,10 +249,12 @@ public final class EventBus {
 
     private EventInvoker createInvoker(Object listener, Method method) {
         method.setAccessible(true);
+        boolean isStatic = Modifier.isStatic(method.getModifiers());
         try {
             MethodHandles.Lookup lookup = MethodHandles.lookup();
             // Adapt the method handle once to the Event signature used by invokeExact.
-            MethodHandle handle = lookup.unreflect(method).bindTo(listener)
+            MethodHandle raw = lookup.unreflect(method);
+            MethodHandle handle = (isStatic ? raw : raw.bindTo(listener))
                     .asType(MethodType.methodType(void.class, Event.class));
             return event -> {
                 handle.invokeExact(event);
@@ -249,7 +262,8 @@ public final class EventBus {
         } catch (Throwable t) {
             DebugLog.error("Failed to create MethodHandle event invoker, falling back to reflection: %s", t,
                     listener.getClass().getName() + "#" + method.getName());
-            return event -> method.invoke(listener, event);
+            Object target = isStatic ? null : listener;
+            return event -> method.invoke(target, event);
         }
     }
 
@@ -305,12 +319,14 @@ public final class EventBus {
     private static final class Subscriber {
         final Object owner;
         final Module gateModule;
+        final Object isolationKey;
         final FailureBoundary boundary;
         final Method method;
         final EventInvoker invoker;
         final Class<? extends Event> eventType;
         final int priority;
         final String description;
+        volatile boolean active = true;
 
         Subscriber(Object owner,
                    Module gateModule,
@@ -321,6 +337,7 @@ public final class EventBus {
                    int priority) {
             this.owner = owner;
             this.gateModule = gateModule;
+            this.isolationKey = gateModule != null ? gateModule : owner;
             this.boundary = boundary;
             this.method = method;
             this.invoker = invoker;

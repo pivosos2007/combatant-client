@@ -15,7 +15,7 @@ import java.util.Objects;
 
 @ClientService
 public final class NotificationChannels implements ClientServiceProvider {
-    private static NotificationRegistry registry;
+    private static volatile NotificationRegistry registry;
 
     public record Entry(Class<? extends NotificationChannelType> type,
                         NotificationChannelDefinition.Scope scope) { }
@@ -49,19 +49,27 @@ public final class NotificationChannels implements ClientServiceProvider {
     }
 
     /** Publishes to every currently attached collector. A consumer attached later receives no replay. */
-    public static synchronized boolean publish(Class<? extends NotificationChannelType> channel, NotificationMessage message) {
-        return registry != null && registry.publish(channel, null, message);
+    public static boolean publish(Class<? extends NotificationChannelType> channel, NotificationMessage message) {
+        Objects.requireNonNull(channel, "channel");
+        Objects.requireNonNull(message, "message");
+        NotificationRegistry current = registry;
+        return current != null && current.publish(channel, null, message);
     }
 
-    public static synchronized boolean upsert(Class<? extends NotificationChannelType> channel, Enum<?> key,
-                                               NotificationMessage message) {
+    public static boolean upsert(Class<? extends NotificationChannelType> channel, Enum<?> key,
+                                 NotificationMessage message) {
+        Objects.requireNonNull(channel, "channel");
         Objects.requireNonNull(key, "key");
-        return registry != null && registry.publish(channel, key, message);
+        Objects.requireNonNull(message, "message");
+        NotificationRegistry current = registry;
+        return current != null && current.publish(channel, key, message);
     }
 
-    public static synchronized boolean remove(Class<? extends NotificationChannelType> channel, Class<?> source, Enum<?> key) {
+    public static boolean remove(Class<? extends NotificationChannelType> channel, Class<?> source, Enum<?> key) {
+        Objects.requireNonNull(channel, "channel");
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(key, "key");
-        return registry != null && registry.remove(channel, source, key);
+        NotificationRegistry current = registry;
+        return current != null && current.remove(channel, source, key);
     }
 }

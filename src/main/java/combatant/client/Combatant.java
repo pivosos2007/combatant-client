@@ -47,6 +47,7 @@ import combatant.client.util.combat.SprintController;
 import combatant.client.util.combat.VulcanReachController;
 import combatant.client.util.combat.protocol.CombatProtocolHeuristics;
 import combatant.client.util.entity.simulation.BoatSimulationCache;
+import combatant.client.util.logging.DebugLog;
 import combatant.client.util.media.MediaSessionService;
 import combatant.client.util.network.BacktrackController;
 import combatant.client.util.network.BlinkManager;
@@ -63,7 +64,29 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 
+import java.util.List;
+import java.util.Objects;
+
 public class Combatant implements ClientModInitializer {
+
+    record ShutdownStep(String name, Runnable action) {
+        ShutdownStep {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(action, "action");
+        }
+    }
+
+    static void runShutdownSteps(List<ShutdownStep> steps) {
+        for (ShutdownStep step : steps) {
+            try {
+                step.action().run();
+            } catch (Error err) {
+                throw err;
+            } catch (Throwable t) {
+                DebugLog.error("Client shutdown step failed: %s", t, step.name());
+            }
+        }
+    }
 
     private static void registerRuntimeLifecycle() {
         AddonManager.registerRuntimeLifecycle();
@@ -185,15 +208,22 @@ public class Combatant implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             // Stop all Combatant callbacks before native-backed subsystems begin one-way shutdown.
             // Minecraft can still extract one final GUI frame while disconnecting.
-            ClientRuntime.beginShutdown("client stopping");
-            ModuleManager.closeOwnerScopes();
-            combatant.client.config.ConfigSerializer.flushPending();
-            combatant.client.render.engine.renderer.ui.UiPbrTextureSets.close();
-            MediaSessionService.get().shutdown();
-            JavetRuntimeBootstrap.shutdown();
-            MapLocationRuntime.get().shutdown();
-            HeuristicRuntime.get().shutdown();
-            MapLinkRuntime.get().shutdown();
+            runShutdownSteps(List.of(
+                    new ShutdownStep("runtime.beginShutdown", () -> ClientRuntime.beginShutdown("client stopping")),
+                    new ShutdownStep("modules.closeOwnerScopes", ModuleManager::closeOwnerScopes),
+                    new ShutdownStep("events.clear", Events.BUS::clear),
+                    new ShutdownStep("config.flushServerBindings",
+                            combatant.client.config.profile.ConfigServerBindings.INSTANCE::flushActive),
+                    new ShutdownStep("config.flushPending", combatant.client.config.ConfigSerializer::flushPending),
+                    new ShutdownStep("ui.closePbrTextureSets",
+                            combatant.client.render.engine.renderer.ui.UiPbrTextureSets::close),
+                    new ShutdownStep("media.shutdown", () -> MediaSessionService.get().shutdown()),
+                    new ShutdownStep("javet.shutdown", JavetRuntimeBootstrap::shutdown),
+                    new ShutdownStep("mapLocation.shutdown", () -> MapLocationRuntime.get().shutdown()),
+                    new ShutdownStep("heuristic.shutdown", () -> HeuristicRuntime.get().shutdown()),
+                    new ShutdownStep("mapLink.shutdown", () -> MapLinkRuntime.get().shutdown()),
+                    new ShutdownStep("runtime.markDead", () -> ClientRuntime.markDead("client stopped"))
+            ));
         });
 
         combatant.client.runtime.discovery.ClientServices.start();

@@ -238,4 +238,74 @@ final class NotificationCollectorTest {
             }
         }
     }
+
+    @Test
+    void closedRegistryPublishAndRemoveReturnFalseWithoutThrowing() {
+        var registry = new NotificationRegistry();
+        try (var owner = owner(OwnerScope.Lifetime.FEATURE)) {
+            registry.register(CHANNEL, NotificationChannelDefinition.Scope.CLIENT);
+            registry.create(CHANNEL, owner, persistent(NotificationChannelDefinition.Persistent.UNTIL_DISMISSED));
+            registry.close();
+
+            assertFalse(registry.publish(CHANNEL, null, message("after close")));
+            assertFalse(registry.publish(CHANNEL, Key.PROGRESS, active("persistent after close")));
+            assertFalse(registry.remove(CHANNEL, NotificationCollectorTest.class, Key.PROGRESS));
+        }
+    }
+
+    @Test
+    void removeAndResetRejectNullArgumentsEvenWithZeroCollectors() {
+        try (var registry = new NotificationRegistry()) {
+            registry.register(CHANNEL, NotificationChannelDefinition.Scope.CLIENT);
+            assertThrows(NullPointerException.class, () -> registry.remove(null, NotificationCollectorTest.class, Key.PROGRESS));
+            assertThrows(NullPointerException.class, () -> registry.remove(CHANNEL, null, Key.PROGRESS));
+            assertThrows(NullPointerException.class, () -> registry.reset(null));
+        }
+    }
+
+    @Test
+    void concurrentPublishRemoveResetAndCloseCompleteWithoutDeadlockOrException() throws Exception {
+        var registry = new NotificationRegistry();
+        try (var owner = owner(OwnerScope.Lifetime.WORLD); var executor = Executors.newFixedThreadPool(4)) {
+            registry.register(CHANNEL, NotificationChannelDefinition.Scope.WORLD);
+            registry.create(CHANNEL, owner, persistent(NotificationChannelDefinition.Persistent.UNTIL_DISMISSED));
+
+            var failures = new java.util.concurrent.CopyOnWriteArrayList<Throwable>();
+            var jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int i = 0; i < 2; i++) {
+                jobs.add(executor.submit(() -> {
+                    try {
+                        for (int j = 0; j < 200; j++) {
+                            registry.publish(CHANNEL, Key.PROGRESS, active("msg-" + j));
+                            registry.remove(CHANNEL, NotificationCollectorTest.class, Key.PROGRESS);
+                        }
+                    } catch (Throwable t) {
+                        failures.add(t);
+                    }
+                }));
+            }
+            jobs.add(executor.submit(() -> {
+                try {
+                    for (int j = 0; j < 50; j++) {
+                        registry.reset(NotificationChannelDefinition.Scope.WORLD);
+                    }
+                } catch (Throwable t) {
+                    failures.add(t);
+                }
+            }));
+            jobs.add(executor.submit(() -> {
+                try {
+                    Thread.sleep(2);
+                    registry.close();
+                } catch (Throwable t) {
+                    failures.add(t);
+                }
+            }));
+
+            for (var job : jobs) job.get(5, TimeUnit.SECONDS);
+            assertTrue(failures.isEmpty(), "Unexpected concurrent failures: " + failures);
+        } finally {
+            registry.close();
+        }
+    }
 }
