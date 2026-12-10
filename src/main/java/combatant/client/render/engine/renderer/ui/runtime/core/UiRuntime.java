@@ -25,10 +25,13 @@ import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyleCache;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyleResolver;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiInlineStyle;
 import combatant.client.render.engine.text.TextRenderer;
 
 import java.util.Map;
 import java.util.List;
+import java.util.IdentityHashMap;
+import java.util.HashMap;
 
 /**
  * Owns the current runtime UI tree and the base services around it.
@@ -52,6 +55,8 @@ public final class UiRuntime {
     private final Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> nodesByKey = new Object2ObjectOpenHashMap<>();
     private UiErrorPolicy errorPolicy = UiErrorPolicy.KEEP_LAST_SUCCESSFUL;
     private UiNode lastSuccessfulRoot;
+    private UiNodeSpec lastAuthoredSnapshot, lastResolvedSnapshot;
+    private long resolvedStyleRevision = -1, resolvedFontGeneration = Long.MIN_VALUE;
     private UiDocument document;
     private UiNode root;
     private TextRenderer lastLayoutTextRenderer;
@@ -96,19 +101,28 @@ public final class UiRuntime {
 
     public void setTree(UiNodeSpec spec) {
         try {
+            long styleRevision = styleCache.revision(), fontGeneration = Fonts.generation();
+            boolean sameEnvironment = resolvedStyleRevision == styleRevision && resolvedFontGeneration == fontGeneration;
             UiTreeValidator.validate(spec);
             long styleStart = System.nanoTime();
-            UiNodeSpec resolved = resolveStyles(spec);
+            UiNodeSpec resolved = resolveStyles(spec, sameEnvironment ? lastAuthoredSnapshot : null,
+                    sameEnvironment ? lastResolvedSnapshot : null);
             diagnostics.counters().setStyleNanos(System.nanoTime() - styleStart);
             long reconcileStart = System.nanoTime();
+            boolean unchanged = root != null && root.hasAppliedSnapshot(resolved);
             this.root = reconciler.reconcile(root, resolved);
-            rebuildKeyIndex();
-            treeRevision++;
-            renderer.compile(root);
+            if (!unchanged) {
+                rebuildKeyIndex();
+                treeRevision++;
+                renderer.compile(root);
+            }
             diagnostics.counters().setReconcileNanos(System.nanoTime() - reconcileStart);
             this.lastSuccessfulRoot = root;
-            diagnostics.counters().setNodeCount(countNodes(root));
+            if (!unchanged) diagnostics.counters().setNodeCount(countNodes(root));
             diagnostics.counters().setLastError("");
+            lastAuthoredSnapshot = spec != null && spec.isDetachedSnapshot() ? spec : null;
+            lastResolvedSnapshot = lastAuthoredSnapshot != null ? resolved : null;
+            resolvedStyleRevision = styleRevision; resolvedFontGeneration = fontGeneration;
         } catch (RuntimeException e) {
             diagnostics.counters().setLastError(e.getMessage());
             // Authoring errors must surface at the first bad tree in development. The release
@@ -379,13 +393,40 @@ public final class UiRuntime {
         diagnostics.counters().setRenderNanos(System.nanoTime() - start);
     }
 
-    private UiNodeSpec resolveStyles(UiNodeSpec spec) {
+    private UiNodeSpec resolveStyles(UiNodeSpec spec, UiNodeSpec previous, UiNodeSpec resolved) {
         if (spec == null) return null;
+        if (spec.isDetachedSnapshot() && spec == previous) return resolved;
+        IdentityHashMap<UiNodeSpec, UiNodeSpec> oldChildren = null;
+        Map<String, UiNodeSpec> oldKeys = null;
+        if (previous != null && resolved != null && !previous.children().isEmpty()) {
+            oldChildren = new IdentityHashMap<>(previous.children().size());
+            oldKeys = new HashMap<>(previous.children().size());
+            for (int i = 0; i < previous.children().size(); i++) {
+                UiNodeSpec child = previous.children().get(i);
+                oldChildren.put(child, resolved.children().get(i));
+                if (!child.key().isBlank()) oldKeys.put(child.key(), child);
+            }
+        }
         ObjectArrayList<UiNodeSpec> children = new ObjectArrayList<>(spec.children().size());
-        for (UiNodeSpec child : spec.children()) {
-            children.add(resolveStyles(child));
+        for (int i = 0; i < spec.children().size(); i++) {
+            UiNodeSpec child = spec.children().get(i);
+            UiNodeSpec oldResolved = oldChildren == null ? null : oldChildren.get(child);
+            UiNodeSpec old = oldResolved != null ? child : null;
+            if (old == null && oldKeys != null) {
+                old = child.key().isBlank()
+                        ? (i < previous.children().size() ? previous.children().get(i) : null)
+                        : oldKeys.get(child.key());
+                if (old != null && (old.type() != child.type() || !old.key().equals(child.key()))) old = null;
+                oldResolved = old == null ? null : oldChildren.get(old);
+            }
+            children.add(resolveStyles(child, old, oldResolved));
         }
         children.trim();
+        if (spec.isDetachedSnapshot()) {
+            return UiNodeSpec.fromDetachedSnapshot(spec.key(), spec.type(), spec.props(), styleResolver.resolve(spec),
+                    spec.styleClass(), UiInlineStyle.EMPTY,
+                    spec.events(), spec.metadata(), children);
+        }
         return new UiNodeSpec(
                 spec.key(),
                 spec.type(),

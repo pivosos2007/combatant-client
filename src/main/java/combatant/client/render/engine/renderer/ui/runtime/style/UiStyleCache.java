@@ -20,15 +20,22 @@ public final class UiStyleCache {
     private int hits;
     private int misses;
     private UiTheme cachedTheme;
-    private int cachedVersion = -1;
+    private long cachedRevision = -1;
+    private long revision;
 
-    public UiStyle resolve(String classString) {
+    public long revision() {
         UiTheme theme = UiThemeRegistry.current();
-        if (cachedTheme != theme || cachedVersion != theme.version()) {
+        if (cachedTheme != theme || cachedRevision != theme.revision()) {
             cache.clear();
             cachedTheme = theme;
-            cachedVersion = theme.version();
+            cachedRevision = theme.revision();
+            revision++;
         }
+        return revision;
+    }
+
+    public UiStyle resolve(String classString) {
+        revision();
         // The cache belongs to one theme generation. No per-lookup key concatenation is needed.
         String key = classString != null ? classString : "";
         UiStyle cached = cache.get(key);
@@ -52,9 +59,10 @@ public final class UiStyleCache {
     }
 
     public void clear() {
+        revision++;
         cache.clear();
         cachedTheme = null;
-        cachedVersion = -1;
+        cachedRevision = -1;
         hits = 0;
         misses = 0;
     }

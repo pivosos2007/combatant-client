@@ -15,6 +15,8 @@ import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,20 +24,20 @@ import java.util.Map;
 
 import static combatant.client.render.engine.renderer.ui.runtime.script.UiScriptPacket.*;
 
-/** Protocol 1, schema 8: scoped templates, scalar deltas and exact retained subtree wire replay.
+/** Protocol 1, schema 9: scoped templates, typed value deltas and exact retained subtree wire replay.
  * Child arrays can encode runs of consecutive stable handles without depending on old ordinals.
  * Subtree references are resolved only against the previous acknowledged native bank.
  */
 final class UiScriptResultPacket {
-    static final int RESULT_SCHEMA = 8;
+    static final int RESULT_SCHEMA = 9;
     static final int DEFINE_NODE = 14, INSTANTIATE_NODE = 15, REUSE_SLOT = 16, REUSE_SUBTREE = 17,
             REUSE_CHILD_RUN = 18;
     static final int SUBTREE_BUDGET = 256 * 1024, MAX_SUBTREE_BYTES = 16 * 1024;
     static final int SLOT_BUDGET = 256 * 1024, MAX_CACHED_SLOT_BYTES = 4096;
-    private static final int SLOT_HEADER = 16;
+    private static final int SLOT_HEADER = 28;
     static final int MAX_NODE_HANDLES = 8192, NODE_HANDLE_BUDGET = 512 * 1024;
     private static final int HANDLE_COST = 32;
-    // At most floor(SLOT_BUDGET / (SLOT_HEADER + 2)) entries; keep load below 1/2.
+    // At most floor(SLOT_BUDGET / (SLOT_HEADER + 1)) entries; keep load below 1/2.
     private static final int MAX_SLOT_INDEX = 32768;
 
     private static final class NodeScope {
@@ -52,12 +54,15 @@ final class UiScriptResultPacket {
     /** Owned by one Prepared generation; no references into the V8 result buffer survive read(). */
     static final class Templates implements AutoCloseable {
         private final ArrayList<String[]> definitions = new ArrayList<>();
-        private SlotStore committedSlots = new SlotStore(), stagingSlots = new SlotStore();
+        private ValueStore committedSlots = new ValueStore(), stagingSlots = new ValueStore();
         private SubtreeStore committedSubtrees = new SubtreeStore(), stagingSubtrees = new SubtreeStore();
         private NodeGraph committedGraph = new NodeGraph(), stagingGraph = new NodeGraph();
         private int highHandle;
         private long revision;
         private int bytes;
+        private int loweredNodes, reusedNodes, decodedValues, reusedValues;
+        private int rootHandle, rootValues;
+        private int visitedNodes, carriedNodes, reusedRoots, stagedValueBytes, stagedSubtreeBytes;
         long revision() { return revision; }
         int size() { return definitions.size(); }
         int slotBytes() { return committedSlots.used; }
@@ -67,10 +72,25 @@ final class UiScriptResultPacket {
         int retainedParent(int handle) { return committedGraph.field(handle, NodeGraph.PARENT); }
         int retainedOrdinal(int handle) { return committedGraph.field(handle, NodeGraph.ORDINAL); }
         int retainedTemplate(int handle) { return committedGraph.field(handle, NodeGraph.TEMPLATE); }
+        int graphInsertedNodes() { return committedGraph.inserted; }
+        int graphRemovedNodes() { return committedGraph.removed; }
+        int graphTopologyWrites() { return committedGraph.topologyWrites; }
+        int graphJournaledNodes() { return committedGraph.journaled; }
         long graphCapacityBytes() { return committedGraph.capacityBytes() + stagingGraph.capacityBytes(); }
         int subtreeBytes() { return committedSubtrees.used; }
+        int loweredNodes() { return loweredNodes; }
+        int reusedNodes() { return reusedNodes; }
+        int decodedValues() { return decodedValues; }
+        int reusedValues() { return reusedValues; }
+        int visitedNodes() { return visitedNodes; }
+        int carriedNodes() { return carriedNodes; }
+        int reusedRoots() { return reusedRoots; }
+        int stagedValueBytes() { return stagedValueBytes; }
+        int stagedSubtreeBytes() { return stagedSubtreeBytes; }
         void clear() {
             definitions.clear(); revision = 0; bytes = 0; highHandle = 0;
+            loweredNodes = reusedNodes = decodedValues = reusedValues = 0;
+            rootHandle = rootValues = visitedNodes = carriedNodes = reusedRoots = stagedValueBytes = stagedSubtreeBytes = 0;
             committedGraph.close(); stagingGraph.close();
             committedSlots.close(); stagingSlots.close();
             committedSubtrees.close(); stagingSubtrees.close();
@@ -78,20 +98,50 @@ final class UiScriptResultPacket {
         @Override public void close() { clear(); }
     }
 
-    /** Dense native topology with a sparse handle index. Keys are UTF-16 code units in a
-     * separate bounded arena. Record offsets remain stable across growth; the index is rebuilt.
+    /** Lane-owned topology with before-images for rollback and reads of the acknowledged revision.
+     * Unchanged fields and keys stay in place. Removed records are compacted after validation;
+     * offsets are private, while scoped handles remain stable. Reparenting requires a new handle.
      * Only retained authored nodes appear here, never ephemeral nodes or text literals.
      * Sibling links therefore enumerate retained children; ordinal preserves authored position.
      * This is the single Java authority for handle identity and subtree span ownership.
+     * A nonzero carry span budget requires retained spans and every value entry for all retained
+     * nodes in that branch; otherwise decoding must replay the wire stream.
      */
     private static final class NodeGraph implements AutoCloseable {
         static final int HANDLE = 0, PARENT = 4, ORDINAL = 8, TEMPLATE = 12,
                 KEY_OFFSET = 16, KEY_LENGTH = 20, FIRST_CHILD = 24, NEXT = 28,
-                SUBTREE_OFFSET = 32, SUBTREE_LENGTH = 36, STRIDE = 40;
+                SUBTREE_OFFSET = 32, SUBTREE_LENGTH = 36, LOGICAL_VALUES = 40, RELATIVE_DEPTH = 44,
+                CARRY_VALUE_BYTES = 48, CARRY_SUBTREE_BYTES = 52, STRIDE = 56;
         private Arena arena, keyArena;
         private MemorySegment indexSegment;
-        private ByteBuffer records, index, keys;
+        private ByteBuffer records, index, keys, journal;
         private int capacity, count, keyUsed, rootFirst;
+        private static final int SEEN = STRIDE, SAVED = STRIDE + 4, JOURNAL_STRIDE = STRIDE + 8;
+        private int epoch, oldCount, oldKeyUsed, oldRoot, visited;
+        private int inserted, removed, topologyWrites, journaled;
+        private int pendingWrites, pendingJournaled;
+        private boolean transaction;
+        private UiNodeSpec[] outputs, savedOutputs;
+
+        UiNodeSpec output(int handle) { return outputs[require(handle) / STRIDE]; }
+
+        void retainRoot() {
+            inserted = removed = topologyWrites = journaled = 0;
+        }
+
+        UiNodeSpec originalOutput(int handle) {
+            int offset = originalFind(handle);
+            if (offset < 0) return null;
+            int entry = offset / STRIDE;
+            return savedOutputs[entry] != null ? savedOutputs[entry] : outputs[entry];
+        }
+
+        void setOutput(int handle, UiNodeSpec output) {
+            int entry = require(handle) / STRIDE;
+            if (outputs[entry] == output) return;
+            if (entry < oldCount && savedOutputs[entry] == null) savedOutputs[entry] = outputs[entry];
+            outputs[entry] = output;
+        }
 
         private static int bucket(ByteBuffer table, ByteBuffer nodes, int handle) {
             int hash = handle * 0x9e3779b9;
@@ -118,19 +168,126 @@ final class UiScriptResultPacket {
         int field(int handle, int field) { return records.getInt(require(handle) + field); }
         int firstChild(int parent) { return parent == 0 ? rootFirst : field(parent, FIRST_CHILD); }
 
+        private int journalOffset(int offset) { return offset / STRIDE * JOURNAL_STRIDE; }
+
+        int originalFind(int handle) {
+            int offset = find(handle);
+            return offset >= 0 && offset < oldCount * STRIDE ? offset : -1;
+        }
+
+        int originalField(int offset, int field) {
+            int entry = journalOffset(offset);
+            return journal.getInt(entry + SAVED) == epoch
+                    ? journal.getInt(entry + field) : records.getInt(offset + field);
+        }
+
+        private void write(int offset, int field, int value) {
+            if (records.getInt(offset + field) == value) return;
+            int entry = journalOffset(offset);
+            if (offset < oldCount * STRIDE && journal.getInt(entry + SAVED) != epoch) {
+                journal.put(entry, records, offset, STRIDE);
+                journal.putInt(entry + SAVED, epoch);
+                pendingJournaled++;
+            }
+            records.putInt(offset + field, value);
+            if (field == PARENT || field == ORDINAL || field == TEMPLATE || field == FIRST_CHILD || field == NEXT) {
+                pendingWrites++;
+            }
+        }
+
+        void begin() {
+            if (transaction) throw new IllegalStateException("UI graph transaction is active");
+            // Reclaim dead key ranges only under pressure, before any before-images can reference them.
+            if (keyUsed > NODE_HANDLE_BUDGET) compactKeys();
+            if (++epoch == 0) {
+                if (journal != null) MemorySegment.ofBuffer(journal).fill((byte) 0);
+                epoch = 1;
+            }
+            oldCount = count; oldKeyUsed = keyUsed; oldRoot = rootFirst;
+            visited = pendingWrites = pendingJournaled = 0;
+            transaction = true;
+        }
+
+        void finishScope(int parent, int lastHandle) {
+            if (parent < 0) return;
+            if (lastHandle != 0) write(require(lastHandle), NEXT, 0);
+            else if (parent == 0) {
+                if (rootFirst != 0) { rootFirst = 0; pendingWrites++; }
+            } else write(require(parent), FIRST_CHILD, 0);
+        }
+
+        void commit() {
+            int added = count - oldCount, deleted = count - visited;
+            int previousCount = count;
+            if (deleted != 0) {
+                for (int i = count - 1; i >= 0; i--) {
+                    int offset = i * STRIDE;
+                    if (journal.getInt(journalOffset(offset) + SEEN) == epoch) continue;
+                    int last = --count * STRIDE;
+                    if (offset != last) {
+                        records.put(offset, records, last, STRIDE);
+                        outputs[i] = outputs[last / STRIDE];
+                    }
+                }
+                rebuildIndex();
+            }
+            if (outputs != null) {
+                Arrays.fill(outputs, count, previousCount, null);
+                Arrays.fill(savedOutputs, 0, oldCount, null);
+            }
+            inserted = added; removed = deleted;
+            topologyWrites = pendingWrites; journaled = pendingJournaled;
+            transaction = false;
+        }
+
+        void rollback() {
+            if (!transaction) return;
+            for (int offset = 0; offset < oldCount * STRIDE; offset += STRIDE) {
+                int entry = journalOffset(offset);
+                if (journal.getInt(entry + SAVED) == epoch) records.put(offset, journal, entry, STRIDE);
+                int slot = offset / STRIDE;
+                if (savedOutputs[slot] != null) outputs[slot] = savedOutputs[slot];
+            }
+            if (outputs != null) {
+                Arrays.fill(outputs, oldCount, count, null);
+                Arrays.fill(savedOutputs, 0, oldCount, null);
+            }
+            boolean added = count != oldCount;
+            count = oldCount; keyUsed = oldKeyUsed; rootFirst = oldRoot;
+            if (added) rebuildIndex();
+            transaction = false;
+        }
+
+        private void rebuildIndex() {
+            if (indexSegment == null) return;
+            indexSegment.fill((byte) 0);
+            for (int offset = 0; offset < count * STRIDE; offset += STRIDE) {
+                index.putInt(bucket(index, records, records.getInt(offset + HANDLE)), offset + 1);
+            }
+        }
+
         private void ensureRecords() {
             if (count < capacity) return;
             int nextCapacity = capacity == 0 ? 64 : capacity * 2;
-            if (nextCapacity > MAX_NODE_HANDLES) throw new IllegalStateException("UI node graph limit");
+            // Old and candidate handles coexist until commit; each snapshot is bounded separately.
+            if (nextCapacity > 2 * MAX_NODE_HANDLES) throw new IllegalStateException("UI node graph limit");
             Arena replacement = Arena.ofConfined();
-            ByteBuffer nextRecords, nextIndex;
+            ByteBuffer nextRecords, nextIndex, nextJournal;
+            UiNodeSpec[] nextOutputs, nextSavedOutputs;
             MemorySegment nextSegment;
             try {
+                nextOutputs = outputs == null ? new UiNodeSpec[nextCapacity] : Arrays.copyOf(outputs, nextCapacity);
+                nextSavedOutputs = savedOutputs == null ? new UiNodeSpec[nextCapacity] : Arrays.copyOf(savedOutputs, nextCapacity);
                 nextRecords = replacement.allocate((long) nextCapacity * STRIDE, 8)
+                        .asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
+                nextJournal = replacement.allocate((long) nextCapacity * JOURNAL_STRIDE, 8)
                         .asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
                 nextSegment = replacement.allocate((long) nextCapacity * 2 * Integer.BYTES, Integer.BYTES);
                 nextIndex = nextSegment.asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
-                if (count != 0) nextRecords.put(0, records, 0, count * STRIDE);
+                if (count != 0) {
+                    nextRecords.put(0, records, 0, count * STRIDE);
+                    nextJournal.put(0, journal, 0, count * JOURNAL_STRIDE);
+                }
                 for (int offset = 0; offset < count * STRIDE; offset += STRIDE) {
                     nextIndex.putInt(bucket(nextIndex, nextRecords, nextRecords.getInt(offset + HANDLE)), offset + 1);
                 }
@@ -139,30 +296,52 @@ final class UiScriptResultPacket {
                 throw failure;
             }
             if (arena != null) arena.close();
-            arena = replacement; records = nextRecords; index = nextIndex;
+            arena = replacement; records = nextRecords; index = nextIndex; journal = nextJournal;
             indexSegment = nextSegment; capacity = nextCapacity;
+            outputs = nextOutputs; savedOutputs = nextSavedOutputs;
         }
 
         void reserve(int handle, int template, int ordinal, NodeScope scope) {
-            ensureRecords();
-            int offset = count * STRIDE;
-            // Every field is initialized, including links/spans from the previous use of this bank.
-            for (int field = 0; field < STRIDE; field += Integer.BYTES) records.putInt(offset + field, 0);
-            records.putInt(offset + HANDLE, handle).putInt(offset + PARENT, scope.parent)
-                    .putInt(offset + ORDINAL, ordinal).putInt(offset + TEMPLATE, template);
-            index.putInt(bucket(index, records, handle), offset + 1);
-            count++;
-            if (scope.lastHandle != 0) records.putInt(require(scope.lastHandle) + NEXT, handle);
-            else if (scope.parent == 0) rootFirst = handle;
-            else records.putInt(require(scope.parent) + FIRST_CHILD, handle);
+            if (visited >= MAX_NODE_HANDLES) throw new IllegalStateException("UI node handle limit");
+            int offset = find(handle);
+            if (offset < 0) {
+                ensureRecords();
+                offset = count * STRIDE;
+                for (int field = 0; field < STRIDE; field += Integer.BYTES) records.putInt(offset + field, 0);
+                int entry = journalOffset(offset);
+                journal.putInt(entry + SEEN, 0).putInt(entry + SAVED, 0);
+                records.putInt(offset + HANDLE, handle);
+                outputs[count] = savedOutputs[count] = null;
+                index.putInt(bucket(index, records, handle), offset + 1);
+                count++;
+            }
+            int entry = journalOffset(offset);
+            if (journal.getInt(entry + SEEN) == epoch) throw new IllegalStateException("Duplicate UI node handle");
+            journal.putInt(entry + SEEN, epoch);
+            visited++;
+            write(offset, PARENT, scope.parent);
+            write(offset, ORDINAL, ordinal);
+            write(offset, TEMPLATE, template);
+            if (scope.lastHandle != 0) write(require(scope.lastHandle), NEXT, handle);
+            else if (scope.parent == 0) {
+                if (rootFirst != handle) { rootFirst = handle; pendingWrites++; }
+            } else write(require(scope.parent), FIRST_CHILD, handle);
             scope.lastHandle = handle;
+        }
+
+        void retainDescendant(int handle) {
+            if (visited >= MAX_NODE_HANDLES) throw new IllegalStateException("UI node handle limit");
+            int entry = journalOffset(require(handle));
+            if (journal.getInt(entry + SEEN) == epoch) throw new IllegalStateException("Duplicate UI node handle");
+            journal.putInt(entry + SEEN, epoch);
+            visited++;
         }
 
         private void ensureKeys(int required) {
             if (keys != null && keys.capacity() >= required) return;
             int nextCapacity = keys == null ? 4096 : keys.capacity();
             while (nextCapacity < required) nextCapacity *= 2;
-            if (nextCapacity > NODE_HANDLE_BUDGET) throw new IllegalStateException("UI node graph key limit");
+            if (nextCapacity > 2 * NODE_HANDLE_BUDGET) throw new IllegalStateException("UI node graph key limit");
             Arena replacement = Arena.ofConfined();
             ByteBuffer next;
             try {
@@ -179,9 +358,10 @@ final class UiScriptResultPacket {
         void setKey(int handle, String key) {
             if (key == null) return;
             int offset = require(handle);
+            if (offset < oldCount * STRIDE) return;
             int length = key.length();
             int bytes = Math.multiplyExact(length, Character.BYTES);
-            if (bytes > NODE_HANDLE_BUDGET - keyUsed) throw new IllegalStateException("UI node graph key budget");
+            if (bytes > 2 * NODE_HANDLE_BUDGET - keyUsed) throw new IllegalStateException("UI node graph key budget");
             ensureKeys(keyUsed + bytes);
             for (int i = 0; i < length; i++) keys.putChar(keyUsed + i * Character.BYTES, key.charAt(i));
             records.putInt(offset + KEY_OFFSET, keyUsed).putInt(offset + KEY_LENGTH, length);
@@ -189,43 +369,81 @@ final class UiScriptResultPacket {
         }
 
         boolean matches(int offset, int parent, int ordinal, String key) {
-            if (records.getInt(offset + PARENT) != parent) return false;
-            int length = records.getInt(offset + KEY_LENGTH);
-            if (key == null) return length == 0 && records.getInt(offset + ORDINAL) == ordinal;
+            if (originalField(offset, PARENT) != parent) return false;
+            int length = originalField(offset, KEY_LENGTH);
+            if (key == null) return length == 0 && originalField(offset, ORDINAL) == ordinal;
             if (length != key.length()) return false;
-            int start = records.getInt(offset + KEY_OFFSET);
+            int start = originalField(offset, KEY_OFFSET);
             for (int i = 0; i < length; i++) if (keys.getChar(start + i * Character.BYTES) != key.charAt(i)) return false;
             return true;
         }
 
         void setSubtree(int handle, int offset, int length) {
             int record = require(handle);
-            if (records.getInt(record + SUBTREE_LENGTH) != 0) throw new IllegalStateException("Duplicate retained UI subtree");
-            records.putInt(record + SUBTREE_OFFSET, offset).putInt(record + SUBTREE_LENGTH, length);
+            write(record, SUBTREE_OFFSET, offset);
+            write(record, SUBTREE_LENGTH, length);
         }
 
-        void reset() {
-            if (count != 0) indexSegment.fill((byte) 0);
-            count = keyUsed = rootFirst = 0;
+        void setCarry(int handle, int values, int depth, int valueBytes, int subtreeBytes) {
+            int record = require(handle);
+            write(record, LOGICAL_VALUES, values);
+            write(record, RELATIVE_DEPTH, depth);
+            write(record, CARRY_VALUE_BYTES, valueBytes);
+            write(record, CARRY_SUBTREE_BYTES, subtreeBytes);
+        }
+
+        private void compactKeys() {
+            int used = 0;
+            for (int offset = 0; offset < count * STRIDE; offset += STRIDE) {
+                used += records.getInt(offset + KEY_LENGTH) * Character.BYTES;
+            }
+            int size = 4096;
+            while (size < used) size *= 2;
+            Arena replacement = Arena.ofConfined();
+            ByteBuffer next;
+            try {
+                next = replacement.allocate(size, 8).asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
+                int end = 0;
+                for (int offset = 0; offset < count * STRIDE; offset += STRIDE) {
+                    int bytes = records.getInt(offset + KEY_LENGTH) * Character.BYTES;
+                    if (bytes != 0) next.put(end, keys, records.getInt(offset + KEY_OFFSET), bytes);
+                    end += bytes;
+                }
+            } catch (RuntimeException | Error failure) {
+                replacement.close();
+                throw failure;
+            }
+            int end = 0;
+            for (int offset = 0; offset < count * STRIDE; offset += STRIDE) {
+                records.putInt(offset + KEY_OFFSET, end);
+                end += records.getInt(offset + KEY_LENGTH) * Character.BYTES;
+            }
+            keyArena.close();
+            keyArena = replacement; keys = next; keyUsed = used;
         }
 
         long capacityBytes() {
-            return (long) capacity * (STRIDE + 2 * Integer.BYTES) + (keys == null ? 0 : keys.capacity());
+            return (long) capacity * (STRIDE + JOURNAL_STRIDE + 2 * Integer.BYTES)
+                    + (keys == null ? 0 : keys.capacity());
         }
 
         @Override public void close() {
             if (arena != null) arena.close();
             if (keyArena != null) keyArena.close();
-            arena = keyArena = null; indexSegment = null; records = index = keys = null;
+            arena = keyArena = null; indexSegment = null; records = index = keys = journal = null;
             capacity = count = keyUsed = rootFirst = 0;
+            epoch = oldCount = oldKeyUsed = oldRoot = visited = 0;
+            inserted = removed = topologyWrites = journaled = pendingWrites = pendingJournaled = 0;
+            transaction = false;
+            outputs = savedOutputs = null;
         }
     }
 
-    /** Packed records: node handle, template ID, field index, byte length, scalar wire bytes.
-     * Two independently owned banks allow publication only after complete validation. No boxed values
-     * or views into transient packet storage are retained. The arena is confined to the engine lane.
+    /** Native typed values keyed by node/template/field, with logical count, depth and projection index.
+     * Heap projections are immutable and may outlive either lane-owned bank; they never borrow native bytes.
+     * Two banks keep rejected values isolated from the acknowledged revision.
      */
-    private static final class SlotStore implements AutoCloseable {
+    private static final class ValueStore implements AutoCloseable {
         private Arena arena;
         private ByteBuffer buffer;
         private int used, entries;
@@ -233,6 +451,7 @@ final class UiScriptResultPacket {
         private MemorySegment indexSegment;
         private ByteBuffer index;
         private int indexCapacity;
+        private Object[] projections = new Object[0];
 
         private static int hash(int handle, int field) {
             int h = (handle * 0x9e3779b9) ^ (field * 0x85ebca6b);
@@ -277,6 +496,7 @@ final class UiScriptResultPacket {
 
         void reset() {
             if (entries != 0) indexSegment.fill((byte) 0);
+            Arrays.fill(projections, 0, entries, null);
             used = entries = 0;
         }
 
@@ -298,28 +518,35 @@ final class UiScriptResultPacket {
             buffer = next;
         }
 
-        boolean append(int handle, int template, int field, ByteBuffer source, int offset, int length) {
-            if (handle <= 0 || template <= 0 || length <= 1 || length > MAX_CACHED_SLOT_BYTES
+        boolean append(int handle, int template, int field, ByteBuffer source, int offset, int length,
+                       int logicalValues, int relativeDepth, Object projection) {
+            if (handle <= 0 || template <= 0 || length < 1 || length > MAX_CACHED_SLOT_BYTES
                     || length + SLOT_HEADER > SLOT_BUDGET - used) return false;
             int end = used + SLOT_HEADER + length;
             ensure(end);
             ensureIndex();
+            if (entries == projections.length) projections = Arrays.copyOf(projections, Math.max(64, entries * 2));
             int slot = bucket(index, indexCapacity, buffer, handle, field) * Integer.BYTES;
             if (index.getInt(slot) != 0) throw new IllegalStateException("Duplicate retained UI slot");
             buffer.putInt(used, handle).putInt(used + 4, template).putInt(used + 8, field)
-                    .putInt(used + 12, length);
+                    .putInt(used + 12, length).putInt(used + 16, logicalValues)
+                    .putInt(used + 20, relativeDepth).putInt(used + 24, entries);
             buffer.put(used + SLOT_HEADER, source, offset, length);
+            projections[entries] = projection;
             index.putInt(slot, used + 1);
             entries++;
             used = end;
             return true;
         }
 
+        Object projection(int entry) { return projections[buffer.getInt(entry + 24)]; }
+
         @Override public void close() {
             if (arena != null) arena.close();
             arena = null; buffer = null; used = entries = 0;
             if (indexArena != null) indexArena.close();
             indexArena = null; indexSegment = null; index = null; indexCapacity = 0;
+            projections = new Object[0];
         }
     }
 
@@ -369,13 +596,17 @@ final class UiScriptResultPacket {
     // New definitions are staged until the entire result (including dependencies) validates.
     private final ArrayList<String[]> pending = new ArrayList<>();
     private Templates templates;
+    private NodeGraph graph;
     private int baseCount, templateBytes, highHandle, handleBytes;
     private boolean resetTemplates;
     private final UiScriptObjectConverter converter = new UiScriptObjectConverter();
     // One scratch record per active depth; the converter copies all fields that escape into a spec.
     private final List<Map<String, Object>> scratch = new ArrayList<>();
     private ByteBuffer source;
-    private int position, total, values, definitionOps;
+    private int position, total, values, definitionOps, valuePeakDepth;
+    private int loweredNodes, reusedNodes, decodedValues, reusedValues, replayDepth, visitedNodes, carriedNodes;
+    private int uncarryableNodes;
+    private boolean slotUnchanged, slotRetained;
 
     static final class DecodeFailure extends IllegalArgumentException {
         DecodeFailure(String message) { super(message); }
@@ -409,39 +640,72 @@ final class UiScriptResultPacket {
             highHandle = resetTemplates ? 0 : state.highHandle;
             state.stagingSlots.reset();
             state.stagingSubtrees.reset();
-            state.stagingGraph.reset();
-            NodeScope scope = new NodeScope(0);
+            graph = resetTemplates ? state.stagingGraph : state.committedGraph;
             int tag = tag(0);
+            boolean retainRoot = !resetTemplates && tag == REUSE_SUBTREE && state.rootHandle > 0
+                    && total - position >= Integer.BYTES && source.getInt(position) == state.rootHandle;
+            int rootHandle;
             UiNodeSpec root;
-            if (tag == DEFINE_NODE || tag == INSTANTIATE_NODE) root = node(tag, 0, scope);
-            else if (tag == REUSE_SUBTREE) root = reuseSubtree(0, scope);
-            else if (tag == ARRAY) {
-                var children = new ArrayList<UiNodeSpec>();
-                childArray(0, children, "root", scope);
-                root = converter.fragment(children);
-            } else throw invalid("root must be a node or fragment");
+            if (retainRoot) {
+                rootHandle = source.getInt(take(Integer.BYTES));
+                int length = graph.field(rootHandle, NodeGraph.SUBTREE_LENGTH);
+                int offset = graph.field(rootHandle, NodeGraph.SUBTREE_OFFSET);
+                if (length <= 0 || offset < 0 || offset > state.committedSubtrees.used - length) {
+                    throw invalid("unknown retained subtree");
+                }
+                // The complete root stays at depth zero with the same scope/order. Its validated
+                // banks remain authoritative; a nested reference still requires normal staging.
+                root = graph.output(rootHandle);
+                values = state.rootValues;
+            } else {
+                graph.begin();
+                NodeScope scope = new NodeScope(0);
+                if (tag == DEFINE_NODE || tag == INSTANTIATE_NODE) root = node(tag, 0, scope);
+                else if (tag == REUSE_SUBTREE) root = reuseSubtree(0, scope);
+                else if (tag == ARRAY) {
+                    var children = new ArrayList<UiNodeSpec>();
+                    childArray(0, children, "root", scope);
+                    root = converter.fragment(children);
+                } else throw invalid("root must be a node or fragment");
+                graph.finishScope(scope.parent, scope.lastHandle);
+                rootHandle = tag == ARRAY ? 0 : scope.lastHandle;
+            }
+            int rootValues = values;
             var dependencies = tracked ? UiScriptDependencies.parse(value(tag(0), 0)) : null;
             if (position != total) throw invalid("trailing payload bytes");
             UiScriptRenderResult result = tracked ? UiScriptRenderResult.tracked(root, dependencies) : UiScriptRenderResult.ok(root);
-            // Reserve capacity before dropping a last-good dictionary, then publish as one lane-owned commit.
-            state.definitions.ensureCapacity(baseCount + pending.size());
-            if (resetTemplates) state.definitions.clear();
-            for (int i = 0; i < pending.size(); i++) state.definitions.add(pending.get(i));
-            state.bytes = templateBytes;
-            SlotStore previous = state.committedSlots;
-            state.committedSlots = state.stagingSlots;
-            state.stagingSlots = previous;
-            state.stagingSlots.reset();
-            SubtreeStore previousSubtrees = state.committedSubtrees;
-            state.committedSubtrees = state.stagingSubtrees;
-            state.stagingSubtrees = previousSubtrees;
-            state.stagingSubtrees.reset();
-            NodeGraph previousGraph = state.committedGraph;
-            state.committedGraph = state.stagingGraph;
-            state.stagingGraph = previousGraph;
-            state.stagingGraph.reset();
+            if (retainRoot) {
+                graph.retainRoot();
+            } else {
+                // Reserve capacity before dropping a last-good dictionary.
+                state.definitions.ensureCapacity(baseCount + pending.size());
+                graph.commit();
+                if (resetTemplates) state.definitions.clear();
+                for (int i = 0; i < pending.size(); i++) state.definitions.add(pending.get(i));
+                state.bytes = templateBytes;
+                ValueStore previous = state.committedSlots;
+                state.committedSlots = state.stagingSlots;
+                state.stagingSlots = previous;
+                state.stagingSlots.reset();
+                SubtreeStore previousSubtrees = state.committedSubtrees;
+                state.committedSubtrees = state.stagingSubtrees;
+                state.stagingSubtrees = previousSubtrees;
+                state.stagingSubtrees.reset();
+                if (resetTemplates) {
+                    state.stagingGraph = state.committedGraph;
+                    state.committedGraph = graph;
+                    state.stagingGraph.close();
+                }
+            }
             state.highHandle = highHandle;
             state.revision = revision;
+            state.loweredNodes = loweredNodes; state.reusedNodes = reusedNodes;
+            state.decodedValues = decodedValues; state.reusedValues = reusedValues;
+            state.rootHandle = rootHandle; state.rootValues = rootValues;
+            state.visitedNodes = visitedNodes; state.reusedRoots = retainRoot ? 1 : 0;
+            state.carriedNodes = carriedNodes;
+            state.stagedValueBytes = retainRoot ? 0 : state.committedSlots.used;
+            state.stagedSubtreeBytes = retainRoot ? 0 : state.committedSubtrees.used;
             return result;
         } catch (DecodeFailure failure) {
             throw failure;
@@ -449,16 +713,20 @@ final class UiScriptResultPacket {
             throw new DecodeFailure("Invalid UI result: " + failure.getMessage(), failure);
         } finally {
             source = null;
+            if (graph != null) graph.rollback();
+            graph = null;
             if (templates != null) {
                 templates.stagingSlots.reset();
                 templates.stagingSubtrees.reset();
-                templates.stagingGraph.reset();
             }
             templates = null;
             pending.clear();
             baseCount = templateBytes = highHandle = handleBytes = 0;
             resetTemplates = false;
             position = total = values = definitionOps = 0;
+            valuePeakDepth = loweredNodes = reusedNodes = decodedValues = reusedValues = replayDepth = 0;
+            visitedNodes = carriedNodes = uncarryableNodes = 0;
+            slotUnchanged = slotRetained = false;
         }
     }
 
@@ -494,16 +762,15 @@ final class UiScriptResultPacket {
 
     private void beginHandle(int handle, int templateId, int ordinal, NodeScope scope) {
         if (handle == 0) return;
-        if (handle < 0 || scope.parent < 0 || templates.stagingGraph.count >= MAX_NODE_HANDLES
-                || templates.stagingGraph.find(handle) >= 0) throw invalid("node handle bounds or duplicate");
+        if (handle < 0 || scope.parent < 0) throw invalid("node handle bounds or scope");
         if (handle > highHandle) {
             if (handle != highHandle + 1) throw invalid("nonsequential new node handle");
             highHandle = handle;
-        } else if (resetTemplates || templates.committedGraph.find(handle) < 0) {
+        } else if (graph.originalFind(handle) < 0) {
             throw invalid("unknown or retired node handle");
         }
         // Reserve before descending; a descendant must not claim its ancestor's handle.
-        templates.stagingGraph.reserve(handle, templateId, ordinal, scope);
+        graph.reserve(handle, templateId, ordinal, scope);
     }
 
     private void validateHandle(int handle, NodeScope scope, int ordinal, Object rawKey) {
@@ -516,18 +783,25 @@ final class UiScriptResultPacket {
         long cost = HANDLE_COST + (key == null ? 0L : 2L * key.length());
         if (cost > NODE_HANDLE_BUDGET - handleBytes) throw invalid("node handle budget");
         handleBytes += (int) cost;
-        NodeGraph previous = templates.committedGraph;
-        int old = resetTemplates ? -1 : previous.find(handle);
-        if (old >= 0 && !previous.matches(old, scope.parent, ordinal, key)) throw invalid("node handle identity mismatch");
-        templates.stagingGraph.setKey(handle, key);
+        int old = graph.originalFind(handle);
+        if (old >= 0 && !graph.matches(old, scope.parent, ordinal, key)) throw invalid("node handle identity mismatch");
+        graph.setKey(handle, key);
     }
 
     private UiNodeSpec node(int op, int depth, NodeScope scope) {
+        visitedNodes++;
+        int beforeValues = values - 1, previousPeak = valuePeakDepth;
+        valuePeakDepth = depth;
+        int beforeUncarryable = uncarryableNodes;
+        int beforeValueBytes = templates.stagingSlots.used, beforeSubtreeBytes = templates.stagingSubtrees.used;
+        boolean retainedFields = true;
         int start = position - 1, definitionsBefore = definitionOps;
         int ordinal = ++scope.ordinal;
         int templateId = source.getInt(take(4));
         int handle = source.getInt(take(4));
         beginHandle(handle, templateId, ordinal, scope);
+        UiNodeSpec previous = handle > 0 ? graph.originalOutput(handle) : null;
+        boolean unchanged = previous != null && templateId == graph.originalField(graph.originalFind(handle), NodeGraph.TEMPLATE);
         String[] keys = nodeTemplate(op, templateId);
         int count = keys.length;
         if (count > total - position || count > MAX_VALUES - values) throw invalid("slot count");
@@ -538,6 +812,7 @@ final class UiScriptResultPacket {
             scratch.set(depth, fields);
         }
         List<UiNodeSpec> children = List.of();
+        NodeScope childScope = null;
         try {
             for (int i = 0; i < count; i++) {
                 String key = keys[i];
@@ -549,21 +824,42 @@ final class UiScriptResultPacket {
                     }
                     if (tag != NULL && tag != UNDEFINED && tag != FALSE && tag != TRUE) {
                         children = new ArrayList<>();
-                        child(tag, depth + 1, children, "children", new NodeScope(handle == 0 ? -1 : handle));
+                        childScope = new NodeScope(handle == 0 ? -1 : handle);
+                        child(tag, depth + 1, children, "children", childScope);
                     }
                 } else {
                     fields.put(key, slot(handle, templateId, i, depth + 1));
+                    unchanged &= slotUnchanged;
+                    retainedFields &= slotRetained;
                 }
             }
             validateHandle(handle, scope, ordinal, fields.get("key"));
-            UiNodeSpec spec = converter.nodeFields(fields, children);
+            graph.finishScope(handle == 0 ? -1 : handle, childScope == null ? 0 : childScope.lastHandle);
+            if (unchanged && replayDepth == 0) {
+                unchanged = previous.children().size() == children.size();
+                for (int i = 0; unchanged && i < children.size(); i++) unchanged = previous.children().get(i) == children.get(i);
+            }
+            UiNodeSpec spec;
+            if (unchanged) { spec = previous; reusedNodes++; }
+            else { spec = converter.nodeFields(fields, children); loweredNodes++; }
+            if (handle > 0) graph.setOutput(handle, spec);
+            int subtreeOffset = 0, subtreeLength = 0;
             if (handle > 0 && op == INSTANTIATE_NODE && definitionsBefore == definitionOps) {
                 int length = position - start;
                 int offset = templates.stagingSubtrees.append(source, start, length);
-                if (offset >= 0) templates.stagingGraph.setSubtree(handle, offset, length);
+                if (offset >= 0) { subtreeOffset = offset; subtreeLength = length; }
+            }
+            if (handle > 0) {
+                graph.setSubtree(handle, subtreeOffset, subtreeLength);
+                boolean carryable = retainedFields && subtreeLength > 0 && beforeUncarryable == uncarryableNodes;
+                graph.setCarry(handle, values - beforeValues, valuePeakDepth - depth,
+                        carryable ? templates.stagingSlots.used - beforeValueBytes : 0,
+                        carryable ? templates.stagingSubtrees.used - beforeSubtreeBytes : 0);
+                if (!carryable) uncarryableNodes++;
             }
             return spec;
         } finally {
+            valuePeakDepth = Math.max(previousPeak, valuePeakDepth);
             fields.clear();
             // Avoid permanently retaining a very large hash table after an unusual node.
             if (count > 256) scratch.set(depth, null);
@@ -577,17 +873,35 @@ final class UiScriptResultPacket {
     private UiNodeSpec reuseSubtree(int handle, int depth, NodeScope scope) {
         if (resetTemplates || handle <= 0) throw invalid("subtree reuse without acknowledged handle");
         SubtreeStore old = templates.committedSubtrees;
-        NodeGraph graph = templates.committedGraph;
-        int record = graph.find(handle);
+        int record = graph.originalFind(handle);
         if (record < 0) throw invalid("unknown retained subtree");
-        if (scope.parent < 0 || graph.records.getInt(record + NodeGraph.PARENT) != scope.parent) {
+        if (scope.parent < 0 || graph.originalField(record, NodeGraph.PARENT) != scope.parent) {
             throw invalid("retained subtree parent mismatch");
         }
-        int length = graph.records.getInt(record + NodeGraph.SUBTREE_LENGTH);
-        int offset = graph.records.getInt(record + NodeGraph.SUBTREE_OFFSET);
+        int length = graph.originalField(record, NodeGraph.SUBTREE_LENGTH);
+        int offset = graph.originalField(record, NodeGraph.SUBTREE_OFFSET);
         if (length <= 0 || offset < 0 || offset > old.used - length) throw invalid("unknown retained subtree");
+        int subtreeBytes = graph.originalField(record, NodeGraph.CARRY_SUBTREE_BYTES);
+        int valueBytes = graph.originalField(record, NodeGraph.CARRY_VALUE_BYTES);
+        if (subtreeBytes > 0 && subtreeBytes <= SUBTREE_BUDGET - templates.stagingSubtrees.used
+                && valueBytes <= SLOT_BUDGET - templates.stagingSlots.used) {
+            int logicalValues = graph.originalField(record, NodeGraph.LOGICAL_VALUES);
+            int relativeDepth = graph.originalField(record, NodeGraph.RELATIVE_DEPTH);
+            if (logicalValues < 1 || logicalValues - 1 > MAX_VALUES - values || relativeDepth > MAX_DEPTH - depth) {
+                throw invalid("retained subtree limits");
+            }
+            UiNodeSpec output = graph.originalOutput(handle);
+            int ordinal = ++scope.ordinal;
+            beginHandle(handle, graph.originalField(record, NodeGraph.TEMPLATE), ordinal, scope);
+            validateHandle(handle, scope, ordinal, output.key());
+            values += logicalValues - 1;
+            valuePeakDepth = Math.max(valuePeakDepth, depth + relativeDepth);
+            carrySubtree(handle, record, true);
+            return output;
+        }
         ByteBuffer packet = source;
         int packetPosition = position, packetTotal = total;
+        replayDepth++;
         try {
             source = old.buffer;
             position = offset;
@@ -599,61 +913,112 @@ final class UiScriptResultPacket {
             // The marker already consumed the root value. Descendants consume their normal
             // logical values/depth, and use the same parent/slot validation as fresh nodes.
             UiNodeSpec spec = node(INSTANTIATE_NODE, depth, scope);
-            if (position != total || templates.stagingGraph.field(handle, NodeGraph.SUBTREE_LENGTH) == 0) {
+            if (position != total || graph.field(handle, NodeGraph.SUBTREE_LENGTH) == 0) {
                 throw invalid("retained subtree bounds or budget");
             }
             return spec;
         } finally {
+            replayDepth--;
             source = packet;
             position = packetPosition;
             total = packetTotal;
         }
     }
 
-    private static boolean cacheableScalar(int tag) {
-        return switch (tag) {
-            case I8, I16, I32, I64, F32, F64, STRING, BIGINT -> true;
-            default -> false;
-        };
+    /** Copies retained entries in template order; literals/fragments need no entries of their own.
+     * The caller checked the branch's aggregate depth/value/storage limits. Descendant scopes and
+     * identities are unchanged, but each handle must still be claimed once in this transaction.
+     */
+    private void carrySubtree(int handle, int record, boolean root) {
+        carriedNodes++;
+        if (!root) {
+            graph.retainDescendant(handle);
+            int cost = HANDLE_COST + graph.originalField(record, NodeGraph.KEY_LENGTH) * Character.BYTES;
+            if (cost > NODE_HANDLE_BUDGET - handleBytes) throw invalid("node handle budget");
+            handleBytes += cost;
+        }
+        int template = graph.originalField(record, NodeGraph.TEMPLATE);
+        String[] fields = templates.definitions.get(template - 1);
+        ValueStore oldValues = templates.committedSlots, nextValues = templates.stagingSlots;
+        for (int field = 0; field < fields.length; field++) {
+            if ("children".equals(fields[field])) {
+                int child = graph.originalField(record, NodeGraph.FIRST_CHILD);
+                while (child != 0) {
+                    int childRecord = graph.originalFind(child);
+                    carrySubtree(child, childRecord, false);
+                    child = graph.originalField(childRecord, NodeGraph.NEXT);
+                }
+            } else {
+                int entry = oldValues.find(handle, field);
+                if (entry < 0 || !nextValues.append(handle, template, field, oldValues.buffer, entry + SLOT_HEADER,
+                        oldValues.buffer.getInt(entry + 12), oldValues.buffer.getInt(entry + 16),
+                        oldValues.buffer.getInt(entry + 20), oldValues.projection(entry))) {
+                    throw invalid("retained branch value storage");
+                }
+                reusedValues++;
+            }
+        }
+        int length = graph.originalField(record, NodeGraph.SUBTREE_LENGTH);
+        int offset = templates.stagingSubtrees.append(templates.committedSubtrees.buffer,
+                graph.originalField(record, NodeGraph.SUBTREE_OFFSET), length);
+        if (offset < 0) throw invalid("retained branch subtree storage");
+        graph.setSubtree(handle, offset, length);
     }
 
     private Object slot(int handle, int templateId, int field, int depth) {
-        int start = position;
-        int wireTag = tag(depth);
-        SlotStore next = templates.stagingSlots;
-        if (wireTag != REUSE_SLOT) {
-            Object decoded = value(wireTag, depth);
-            if (cacheableScalar(wireTag)) next.append(handle, templateId, field, source, start, position - start);
-            return decoded;
-        }
-        if (resetTemplates || templateId == 0 || handle == 0) throw invalid("slot reuse without acknowledged node/template");
-        SlotStore old = templates.committedSlots;
-        int entry = old.find(handle, field);
-        if (entry < 0 || old.buffer.getInt(entry + 4) != templateId) {
-            throw invalid("unknown retained slot");
-        }
-        int length = old.buffer.getInt(entry + 12);
-        int offset = entry + SLOT_HEADER;
-        // Re-decode only a previously validated scalar. The current packet's bounds and value count
-        // are restored even on failure. A reused scalar consumes exactly one logical value.
-        ByteBuffer packet = source;
-        int packetPosition = position, packetTotal = total;
+        int start = position, beforeValues = values, previousPeak = valuePeakDepth;
+        valuePeakDepth = depth;
+        slotUnchanged = false;
+        slotRetained = false;
         try {
-            source = old.buffer;
-            position = offset;
-            total = offset + length;
-            int cachedTag = Byte.toUnsignedInt(source.get(take(1)));
-            if (!cacheableScalar(cachedTag)) throw invalid("retained slot type");
-            Object decoded = value(cachedTag, depth);
-            if (position != total || !next.append(handle, templateId, field, source, offset, length)) {
-                throw invalid("retained slot bounds or budget");
+            int wireTag = tag(depth);
+            ValueStore old = templates.committedSlots, next = templates.stagingSlots;
+            int entry = resetTemplates ? -1 : old.find(handle, field);
+            if (entry >= 0 && old.buffer.getInt(entry + 4) != templateId) entry = -1;
+            if (wireTag == REUSE_SLOT) {
+                if (handle == 0 || templateId == 0 || entry < 0) throw invalid("unknown retained value");
+                return reuseValue(old, next, entry, handle, templateId, field, depth, true);
             }
+            if (entry >= 0) {
+                int length = old.buffer.getInt(entry + 12);
+                if (length <= total - start && equalBytes(source, start, old.buffer, entry + SLOT_HEADER, length)) {
+                    position = start + length;
+                    return reuseValue(old, next, entry, handle, templateId, field, depth, false);
+                }
+            }
+            Object decoded = value(wireTag, depth);
+            slotRetained = next.append(handle, templateId, field, source, start, position - start,
+                    values - beforeValues, valuePeakDepth - depth, decoded);
             return decoded;
         } finally {
-            source = packet;
-            position = packetPosition;
-            total = packetTotal;
+            valuePeakDepth = Math.max(previousPeak, valuePeakDepth);
         }
+    }
+
+    private static boolean equalBytes(ByteBuffer left, int a, ByteBuffer right, int b, int length) {
+        int i = 0;
+        for (; i + Long.BYTES <= length; i += Long.BYTES) if (left.getLong(a + i) != right.getLong(b + i)) return false;
+        for (; i < length; i++) if (left.get(a + i) != right.get(b + i)) return false;
+        return true;
+    }
+
+    private Object reuseValue(ValueStore old, ValueStore next, int entry, int handle, int template, int field,
+                              int depth, boolean reference) {
+        int logicalValues = old.buffer.getInt(entry + 16), relativeDepth = old.buffer.getInt(entry + 20);
+        if (logicalValues < 1 || logicalValues - 1 > MAX_VALUES - values || relativeDepth > MAX_DEPTH - depth) {
+            throw invalid("retained value limits");
+        }
+        values += logicalValues - 1;
+        valuePeakDepth = Math.max(valuePeakDepth, depth + relativeDepth);
+        Object projection = old.projection(entry);
+        // A retained subtree stream may contain this reference in the next revision.
+        boolean retained = next.append(handle, template, field, old.buffer, entry + SLOT_HEADER, old.buffer.getInt(entry + 12),
+                logicalValues, relativeDepth, projection);
+        slotRetained = retained;
+        if (reference && !retained) throw invalid("retained value budget");
+        slotUnchanged = true;
+        reusedValues++;
+        return projection;
     }
 
     private void childArray(int depth, List<UiNodeSpec> out, String path, NodeScope scope) {
@@ -711,9 +1076,10 @@ final class UiScriptResultPacket {
     }
 
     private Object value(int tag, int depth) {
+        decodedValues++;
         return switch (tag) {
-            // Existing Java props/style contracts normalize undefined to null. The wire retains
-            // a distinct tag and absent keys are still absent. Typed slots can later retain it.
+            // Java props/style projections normalize undefined to null; native values retain
+            // its distinct tag, and absent keys remain absent.
             case NULL, UNDEFINED -> null;
             case FALSE -> false;
             case TRUE -> true;
@@ -729,7 +1095,7 @@ final class UiScriptResultPacket {
                 int count = count(1);
                 var list = new ArrayList<Object>(Math.min(count, 1024));
                 for (int i = 0; i < count; i++) list.add(value(tag(depth + 1), depth + 1));
-                yield list;
+                yield Collections.unmodifiableList(list);
             }
             case RECORD -> {
                 int count = count(5);
@@ -739,7 +1105,7 @@ final class UiScriptResultPacket {
                     if (map.containsKey(key)) throw invalid("duplicate record key");
                     map.put(key, value(tag(depth + 1), depth + 1));
                 }
-                yield map;
+                yield Collections.unmodifiableMap(map);
             }
             default -> throw invalid("unknown value tag " + tag);
         };
@@ -747,6 +1113,7 @@ final class UiScriptResultPacket {
 
     private int tag(int depth) {
         if (depth > MAX_DEPTH || ++values > MAX_VALUES) throw invalid("value limit");
+        valuePeakDepth = Math.max(valuePeakDepth, depth);
         return Byte.toUnsignedInt(source.get(take(1)));
     }
 
@@ -822,7 +1189,7 @@ final class UiScriptResultPacket {
             const slotBudget = %d, maxSlotBytes = %d, slotHeader = %d;
             const maxNodeHandles = %d, nodeHandleBudget = %d, handleCost = %d, maxSlotIndex = %d;
             let resultBuffer = null, resultView = null, resultCapacity = 0, resultBusy = false;
-            function newSlotStore() { return {buffer: null, view: null, capacity: 0, used: 0, index: null, entries: 0}; }
+            function newValueStore() { return {buffer: null, view: null, capacity: 0, used: 0, index: null, entries: 0}; }
             function resetSlots(store) {
               if (store.entries !== 0) clearIndex(store.index, 0);
               store.entries = store.used = 0;
@@ -856,7 +1223,7 @@ final class UiScriptResultPacket {
             function newNodeScope(parent) { return {parent, ordinal: 0, retained: null}; }
             function newResultTemplates() {
               return {buckets: new NativeMap(), count: 0, bytes: 0, revision: 0n,
-                slots: newSlotStore(), staging: newSlotStore(), handles: new NativeMap(), highHandle: 0,
+                slots: newValueStore(), staging: newValueStore(), handles: new NativeMap(), highHandle: 0,
                 subtrees: newSubtreeStore(), stagingSubtrees: newSubtreeStore()};
             }
             function resetResultTemplates(state) {
@@ -979,10 +1346,8 @@ final class UiScriptResultPacket {
                 function writeSlot(v, depth, handle, template, field) {
                   const start = p;
                   write(v, depth, false);
-                  const length = p - start, tag = getU8(resultView, start);
-                  // Null/undefined/boolean already occupy one byte. Complex values are still full.
-                  if (handle === 0 || template === 0 || length <= 1 || length > maxSlotBytes ||
-                      (tag !== resultI32 && tag !== resultF64 && tag !== resultString && tag !== resultBig) ||
+                  const length = p - start;
+                  if (handle === 0 || template === 0 || length < 1 || length > maxSlotBytes ||
                       slotHeader + length > slotBudget - next.used) return;
                   const entry = findSlot(old, handle, field), oldStart = entry + slotHeader;
                   let same = entry >= 0 && getU32(old.view, entry + 4, true) === template &&

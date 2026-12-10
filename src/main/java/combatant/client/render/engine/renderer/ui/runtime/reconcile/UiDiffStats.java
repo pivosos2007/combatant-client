@@ -13,6 +13,11 @@ public final class UiDiffStats {
     private int reused;
     private int replaced;
     private int unmounted;
+    private int skippedSubtrees;
+
+    /** Number of immutable branch roots skipped, without visiting their descendants. */
+    public int skippedSubtrees() { return skippedSubtrees; }
+    void noteSkippedSubtree() { skippedSubtrees++; }
 
     public int mounted() {
         return mounted;
@@ -51,5 +56,6 @@ public final class UiDiffStats {
         reused = 0;
         replaced = 0;
         unmounted = 0;
+        skippedSubtrees = 0;
     }
 }

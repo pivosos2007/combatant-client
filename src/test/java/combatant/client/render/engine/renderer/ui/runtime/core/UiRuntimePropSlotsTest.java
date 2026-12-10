@@ -7,11 +7,62 @@
 package combatant.client.render.engine.renderer.ui.runtime.core;
 
 import org.junit.jupiter.api.Test;
+import combatant.client.render.engine.renderer.ui.runtime.reconcile.UiReconciler;
+import combatant.client.render.engine.renderer.ui.runtime.reconcile.UiReconcileContext;
+import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptObjectConverter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class UiRuntimePropSlotsTest {
+    @Test
+    void replacingParentRemountsPreviouslyUnmountedSnapshotChildren() {
+        var converter = new UiScriptObjectConverter();
+        var child = converter.convert(Map.of("type", "text", "key", "child", "text", "stable"));
+        var original = UiNodeSpec.fromDetachedSnapshot("parent", UiNodeType.PANEL, UiProps.EMPTY, null, "",
+                null, Map.of(), Map.of(), List.of(child));
+        var replacement = UiNodeSpec.fromDetachedSnapshot("parent", UiNodeType.ROW, UiProps.EMPTY, null, "",
+                null, Map.of(), Map.of(), List.of(child));
+        var reconciler = new UiReconciler();
+        var first = reconciler.reconcile(null, original);
+        var removed = new ArrayList<UiNode>();
+        var mounted = new ArrayList<UiNode>();
+        var context = new UiReconcileContext(new UiLifecycle() {
+            @Override public void onUnmount(UiNode node) { removed.add(node); }
+            @Override public void onMount(UiNode node) { mounted.add(node); }
+        });
+        var next = reconciler.reconcile(first, replacement, context);
+        assertEquals(List.of(first.children().getFirst(), first), removed);
+        assertNotSame(first.children().getFirst(), next.children().getFirst());
+        assertEquals(List.of(next, next.children().getFirst()), mounted);
+        assertEquals(0, context.stats().skippedSubtrees());
+    }
+
+    @Test
+    void replacingAChildUnmountsItOnceAndPreservesTheOtherSnapshot() {
+        var converter = new UiScriptObjectConverter();
+        var fixed = converter.convert(Map.of("type", "text", "key", "fixed"));
+        var changing = converter.convert(Map.of("type", "text", "key", "changing"));
+        var root = UiNodeSpec.fromDetachedSnapshot("root", UiNodeType.PANEL, UiProps.EMPTY, null, "",
+                null, Map.of(), Map.of(), List.of(changing, fixed));
+        var replacement = UiNodeSpec.fromDetachedSnapshot("root", UiNodeType.PANEL, UiProps.EMPTY, null, "",
+                null, Map.of(), Map.of(), List.of(converter.convert(Map.of("type", "panel", "key", "changing")), fixed));
+        var reconciler = new UiReconciler();
+        var current = reconciler.reconcile(null, root);
+        var old = current.children().getFirst();
+        var fixedNode = current.children().get(1);
+        var removed = new ArrayList<UiNode>();
+        var context = new UiReconcileContext(new UiLifecycle() {
+            @Override public void onUnmount(UiNode node) { removed.add(node); }
+        });
+        var next = reconciler.reconcile(current, replacement, context);
+        assertEquals(List.of(old), removed);
+        assertSame(fixedNode, next.children().get(1));
+        assertEquals(1, context.stats().skippedSubtrees());
+    }
+
     @Test
     void dynamicPatchReusesNodeOwnedPropsWithoutTouchingSpec() {
         UiNodeSpec spec = UiNodeSpec.text("label", "initial", null);

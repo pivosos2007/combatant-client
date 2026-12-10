@@ -19,7 +19,7 @@ import java.util.List;
  * Reconciles a retained UI node tree with a new specification.
  * Reusable nodes retain their state; replaced and removed subtrees receive unmount callbacks.
  */
-// TODO: Implement component-aware state-preserving reconciliation and scoped invalidation. Audit replacement/removal paths for duplicate unmount callbacks, duplicate key reuse and stale focus/capture/action references; preserve compatible keyed children across filtering and reorder.
+// TODO: Implement component-aware state preservation and scoped invalidation, including stale focus/capture/action references after removal.
 public final class UiReconciler {
     private final UiNodeMatcher matcher = new UiNodeMatcher();
     private UiDiffStats lastStats = new UiDiffStats();
@@ -36,6 +36,10 @@ public final class UiReconciler {
         if (spec == null) {
             if (current != null) unmountSubtree(current, context);
             return null;
+        }
+        if (current != null && current.hasAppliedSnapshot(spec)) {
+            context.stats().noteSkippedSubtree();
+            return current;
         }
 
         UiNode node;
@@ -54,7 +58,8 @@ public final class UiReconciler {
             context.lifecycle().onMount(node);
         }
 
-        node.replaceChildren(reconcileChildren(node, current, spec, context));
+        node.replaceChildren(reconcileChildren(node, node == current ? current : null, spec, context));
+        node.markAppliedSnapshot(spec);
         return node;
     }
 
@@ -86,11 +91,11 @@ public final class UiReconciler {
                 candidate = previousChildren.get(i);
             }
 
+            if (candidate != null && !used.add(candidate)) candidate = null;
             UiNode child = reconcile(candidate, childSpec, context);
             if (child != null) {
                 child.setParent(parent);
                 next.add(child);
-                used.add(child);
             }
         }
 

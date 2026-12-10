@@ -41,6 +41,16 @@ public final class UiNode {
     private String lastError;
     private float measuredWidth;
     private float measuredHeight;
+    private UiNodeSpec appliedSnapshot;
+
+    public boolean hasAppliedSnapshot(UiNodeSpec spec) {
+        return spec != null && spec.isDetachedSnapshot() && appliedSnapshot == spec;
+    }
+
+    /** Called only after this node and its children have reconciled successfully. */
+    public void markAppliedSnapshot(UiNodeSpec spec) {
+        appliedSnapshot = spec.isDetachedSnapshot() ? spec : null;
+    }
 
     private UiNode(String key, UiNodeType type) {
         this.runtimeId = NEXT_RUNTIME_ID.getAndIncrement();
@@ -311,6 +321,7 @@ public final class UiNode {
      * Copies spec fields into this runtime node without resetting state.
      */
     public void updateFromSpec(UiNodeSpec spec) {
+        appliedSnapshot = null;
         this.props = spec.props();
         this.runtimePropsPrepared = false;
         this.style = spec.style();
@@ -344,6 +355,7 @@ public final class UiNode {
      * Replaces the children list and assigns parent for every child.
      */
     public void replaceChildren(List<UiNode> newChildren) {
+        appliedSnapshot = null;
         children.clear();
         if (newChildren == null) return;
         for (UiNode child : newChildren) {

@@ -16,6 +16,7 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiInlineStyle;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -39,16 +40,17 @@ public final class UiScriptObjectConverter {
     }
 
     UiNodeSpec fragment(List<UiNodeSpec> children) {
-        return new UiNodeSpec("root", UiNodeType.ROOT, UiProps.EMPTY, UiStyle.DEFAULT, "",
+        return UiNodeSpec.fromDetachedSnapshot("root", UiNodeType.ROOT, UiProps.EMPTY, UiStyle.DEFAULT, "",
                 UiInlineStyle.EMPTY, Map.of(), Map.of(), children);
     }
 
     private UiNodeSpec node(Map<?, ?> map) {
+        map = UiScriptSnapshot.capture(mapObject(map));
         validateChildrenField(map);
         return nodeFields(map, children(map.get("children")));
     }
 
-    /** The caller owns scratch fields; only copied props/style/events/meta escape. */
+    /** Scratch fields belong to the caller; nested values and children must be immutable snapshots. */
     UiNodeSpec nodeFields(Map<?, ?> map, List<UiNodeSpec> children) {
         validateFieldShape(map, "type", String.class);
         validateFieldShape(map, "key", String.class);
@@ -79,10 +81,10 @@ public final class UiScriptObjectConverter {
         }
         Map<String, Object> style = inlineStyle(map, type);
 
-        return new UiNodeSpec(
+        return UiNodeSpec.fromDetachedSnapshot(
                 string(map.get("key"), ""),
                 type,
-                props == null ? UiProps.EMPTY : new UiProps(props),
+                props == null ? UiProps.EMPTY : UiProps.fromDetachedSnapshot(Collections.unmodifiableMap(props)),
                 UiStyle.DEFAULT,
                 styleClass(map),
                 style.isEmpty() ? UiInlineStyle.EMPTY : new UiInlineStyle(style),
@@ -106,11 +108,11 @@ public final class UiScriptObjectConverter {
             return;
         }
         if (value instanceof String text) {
-            out.add(UiNodeSpec.text("", text, UiStyle.DEFAULT));
+            out.add(nodeFields(Map.of("type", "text", "text", text), List.of()));
             return;
         }
         if (value instanceof Number number) {
-            out.add(UiNodeSpec.text("", String.valueOf(number), UiStyle.DEFAULT));
+            out.add(nodeFields(Map.of("type", "text", "text", String.valueOf(number)), List.of()));
             return;
         }
         if (value instanceof Iterable<?> iterable) {

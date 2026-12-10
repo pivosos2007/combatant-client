@@ -42,8 +42,8 @@ public final class UiProps {
     }
 
     /**
-     * Transfer an already deeply detached, immutable JS snapshot without copying it again.
-     * This must only be called with a graph produced by UiScriptSnapshot.capture().
+     * Transfers a deeply detached immutable snapshot without copying it again.
+     * The snapshot/typed-transport boundary must freeze all nested maps and lists before calling.
      */
     public static UiProps fromDetachedSnapshot(Map<String, Object> snapshot) {
         return new UiProps(snapshot, true, true);
