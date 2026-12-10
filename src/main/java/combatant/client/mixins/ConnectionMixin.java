@@ -23,6 +23,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.events.Events;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.network.BlinkManager;
 import combatant.client.util.proxy.ProxyNettyInstaller;
 
@@ -40,11 +41,18 @@ public class ConnectionMixin {
         throw new AssertionError();
     }
 
+    @Unique
+    static boolean shouldInterceptClientPackets(boolean isClientListener, boolean silentBlink) {
+        return isClientListener && !silentBlink && RuntimeGate.canRunClientLogic();
+    }
+
     @Inject(method = "genericsFtw", at = @At("HEAD"), cancellable = true)
     private static <T extends PacketListener> void combatant$onHandlePacket(Packet<T> packet, PacketListener listener, CallbackInfo ci) {
         // This hook runs for both the client connection and the integrated server.
         // Client packet events must never be dispatched for server-side listeners.
-        if (!(listener instanceof ClientPacketListener) || BlinkManager.isSilentlyHandlingPackets()) return;
+        if (!shouldInterceptClientPackets(listener instanceof ClientPacketListener, BlinkManager.isSilentlyHandlingPackets())) {
+            return;
+        }
 
         boolean hasPreListeners = Events.BUS.hasListeners(PacketEvent.Receive.class);
         boolean hasPostListeners = Events.BUS.hasListeners(PacketEvent.ReceivePost.class);
@@ -55,10 +63,12 @@ public class ConnectionMixin {
         // Dispatch pre-events (and any Blink flush/replay they cause) on the game
         // thread *before* applying the packet, so cancellation remains effective.
         Minecraft client = Minecraft.getInstance();
+        if (client == null) return;
         if (!client.isSameThread()) {
-            ci.cancel();
             ClientPacketListener playListener = (ClientPacketListener) listener;
             Connection packetConnection = playListener.getConnection();
+            if (packetConnection == null) return;
+            ci.cancel();
             client.execute(() -> {
                 // Do not process packets from a closed or replaced connection.
                 // getConnection() can still be null during initial world setup;
@@ -94,11 +104,14 @@ public class ConnectionMixin {
 
     @Inject(method = "genericsFtw", at = @At("TAIL"))
     private static <T extends PacketListener> void combatant$onHandlePacketPost(Packet<T> packet, PacketListener listener, CallbackInfo ci) {
-        if (!(listener instanceof ClientPacketListener) || BlinkManager.isSilentlyHandlingPackets()) return;
+        if (!shouldInterceptClientPackets(listener instanceof ClientPacketListener, BlinkManager.isSilentlyHandlingPackets())) {
+            return;
+        }
         // The HEAD injection schedules subscribed packets onto this thread.
         // Do not accidentally emit post-events from Netty when subscriptions
         // change while an unsubscribed packet is being processed there.
-        if (!Minecraft.getInstance().isSameThread()) return;
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || !client.isSameThread()) return;
         if (!Events.BUS.hasListeners(PacketEvent.ReceivePost.class)) return;
         if (packet instanceof ClientboundBundlePacket packs) {
             for (Packet<?> p : packs.subPackets()) {
@@ -113,8 +126,11 @@ public class ConnectionMixin {
 
     @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"), cancellable = true)
     private void combatant$onSendPacketPre(Packet<?> packet, CallbackInfo ci) {
-        if (((Connection) (Object) this).getReceiving() != PacketFlow.CLIENTBOUND
-                || BlinkManager.isSilentlyHandlingPackets()) return;
+        if (!shouldInterceptClientPackets(
+                ((Connection) (Object) this).getReceiving() == PacketFlow.CLIENTBOUND,
+                BlinkManager.isSilentlyHandlingPackets())) {
+            return;
+        }
         if (!Events.BUS.hasListeners(PacketEvent.Send.class)) return;
         PacketEvent.Send event = new PacketEvent.Send(packet);
         Events.BUS.post(event);
@@ -125,8 +141,11 @@ public class ConnectionMixin {
 
     @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("RETURN"))
     private void combatant$onSendPacketPost(Packet<?> packet, CallbackInfo ci) {
-        if (((Connection) (Object) this).getReceiving() != PacketFlow.CLIENTBOUND
-                || BlinkManager.isSilentlyHandlingPackets()) return;
+        if (!shouldInterceptClientPackets(
+                ((Connection) (Object) this).getReceiving() == PacketFlow.CLIENTBOUND,
+                BlinkManager.isSilentlyHandlingPackets())) {
+            return;
+        }
         if (!Events.BUS.hasListeners(PacketEvent.SendPost.class)) return;
         PacketEvent.SendPost event = new PacketEvent.SendPost(packet);
         Events.BUS.post(event);

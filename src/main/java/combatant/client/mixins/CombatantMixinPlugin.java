@@ -7,7 +7,6 @@
 
 package combatant.client.mixins;
 
-import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
@@ -16,6 +15,7 @@ import combatant.client.util.logging.DebugLog;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public final class CombatantMixinPlugin implements IMixinConfigPlugin {
     // Sodium 26.2 uses Mojang RenderPipeline for terrain on both GL and Vulkan backends.
@@ -31,7 +31,6 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
             "combatant.client.mixins.sodium.SodiumDefaultFluidRendererMixin",
             "combatant.client.mixins.sodium.SodiumRenderRegionManagerMixin",
             "combatant.client.mixins.sodium.SodiumRenderSectionSurfaceMixin",
-            "combatant.client.mixins.sodium.SodiumDefaultChunkRendererMixin",
             "combatant.client.mixins.sodium.SodiumQueuedSectionStorageMixin",
             "combatant.client.mixins.sodium.SodiumRenderSectionManagerAccessor",
             "combatant.client.mixins.sodium.SodiumWorldRendererMixin",
@@ -86,13 +85,15 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
             "combatant.client.mixins.sodium.SodiumChunkBuilderMeshingTaskMixin",
             "combatant.client.mixins.sodium.SodiumChunkVertexMixin",
             "combatant.client.mixins.sodium.SodiumDefaultFluidRendererMixin",
-            "combatant.client.mixins.sodium.SodiumDefaultChunkRendererMixin",
             "combatant.client.mixins.sodium.SodiumShaderChunkRendererMixin",
             "combatant.client.mixins.sodium.SodiumVegetationWindRenderMixin"
     );
+    private static final Set<String> OPTIONAL_LITEMATICA_MIXINS = Set.of(
+            "combatant.client.mixins.litematica.GuiConfigsMixin"
+    );
     private static final Set<String> OPTIONAL_XAERO_MINIMAP_MIXINS = Set.of(
             "combatant.client.mixins.xaero.minimap.AbstractWaypointRenderProviderMixin",
-            "combatant.client.mixins.xaero.minimap.WaypointWorldRendererMixin",
+            "combatant.client.mixins.xaero.minimap.MinimapRendererMixin",
             "combatant.client.mixins.xaero.minimap.RadarStateUpdaterMixin",
             "combatant.client.mixins.xaero.minimap.ClientSyncedTrackedPlayerManagerMixin",
             "combatant.client.mixins.xaero.minimap.MinimapClientWorldDataMixin"
@@ -128,9 +129,12 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        return shouldApplyMixin(mixinClassName, FabricLoader.getInstance()::isModLoaded);
+    }
+
+    static boolean shouldApplyMixin(String mixinClassName, Predicate<String> isModLoaded) {
         if (mixinClassName.startsWith("combatant.client.mixins.sodium.DevDeferred")) {
-            FabricLoader loader = FabricLoader.getInstance();
-            return loader.isModLoaded("sodium") && !loader.isModLoaded("iris");
+            return isModLoaded.test("sodium") && !isModLoaded.test("iris");
         }
         if (STUB_SODIUM && OPTIONAL_SODIUM_MIXINS.contains(mixinClassName)) {
             return false;
@@ -141,34 +145,36 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
         if (DISABLED_SODIUM_SHADOW_GRAPH_MIXINS.contains(mixinClassName)) {
             return false;
         }
+        if (OPTIONAL_LITEMATICA_MIXINS.contains(mixinClassName)) {
+            return isModLoaded.test("litematica");
+        }
         if (OPTIONAL_XAERO_MINIMAP_MIXINS.contains(mixinClassName)) {
-            return FabricLoader.getInstance().isModLoaded("xaerominimap");
+            return isModLoaded.test("xaerominimap");
         }
         if (OPTIONAL_XAERO_WORLDMAP_MIXINS.contains(mixinClassName)) {
-            return FabricLoader.getInstance().isModLoaded("xaeroworldmap");
+            return isModLoaded.test("xaeroworldmap");
         }
         if (OPTIONAL_XAERO_LIB_MIXINS.contains(mixinClassName)) {
-            FabricLoader loader = FabricLoader.getInstance();
-            return loader.isModLoaded("xaerolib")
-                    || loader.isModLoaded("xaerominimap")
-                    || loader.isModLoaded("xaeroworldmap");
+            return isModLoaded.test("xaerolib")
+                    || isModLoaded.test("xaerominimap")
+                    || isModLoaded.test("xaeroworldmap");
         }
         if (OPTIONAL_SEEDCRACKER_MIXINS.contains(mixinClassName)) {
-            return FabricLoader.getInstance().isModLoaded("seedcrackerx");
+            return isModLoaded.test("seedcrackerx");
         }
         if (OPTIONAL_MORECULLING_MIXINS.contains(mixinClassName)) {
-            return FabricLoader.getInstance().isModLoaded("moreculling");
+            return isModLoaded.test("moreculling");
         }
         if (OPTIONAL_IRIS_MIXINS.contains(mixinClassName)) {
-            return FabricLoader.getInstance().isModLoaded("iris");
+            return isModLoaded.test("iris");
         }
         if (DISABLED_WITH_IRIS_MIXINS.contains(mixinClassName)) {
-            return FabricLoader.getInstance().isModLoaded("sodium") && !FabricLoader.getInstance().isModLoaded("iris");
+            return isModLoaded.test("sodium") && !isModLoaded.test("iris");
         }
         if (!OPTIONAL_SODIUM_MIXINS.contains(mixinClassName)) {
             return true;
         }
-        boolean sodiumLoaded = FabricLoader.getInstance().isModLoaded("sodium");
+        boolean sodiumLoaded = isModLoaded.test("sodium");
         if (!loggedSodiumDecision) {
             loggedSodiumDecision = true;
             DebugLog.warn("[SodiumCompat] optional mixins %s", sodiumLoaded ? "enabled" : "disabled");
@@ -182,10 +188,7 @@ public final class CombatantMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public List<String> getMixins() {
-        // Source-only hotfix: register the audio lifecycle hook without replacing
-        // the consumer's potentially newer combatant.mixins.json resource.
-        return FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT
-                ? List.of("SoundEngineLifecycleMixin") : List.of();
+        return List.of();
     }
 
     @Override
