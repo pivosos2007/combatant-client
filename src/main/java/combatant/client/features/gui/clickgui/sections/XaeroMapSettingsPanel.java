@@ -1865,7 +1865,7 @@ final class XaeroMapSettingsPanel {
             Set<Identifier> current = getter.get();
             LinkedHashSet<String> out = new LinkedHashSet<>();
             if (current != null) for (Identifier id : current) if (id != null) out.add(id.toString());
-            return out;
+            return Collections.unmodifiableSet(out);
         }
         @Override public void set(Set<String> values) {
             LinkedHashSet<Identifier> parsed = new LinkedHashSet<>();
@@ -1874,6 +1874,7 @@ final class XaeroMapSettingsPanel {
                 if (id != null) parsed.add(id);
             }
             setter.accept(parsed);
+            changed();
         }
         @Override public Object toJson() { return new ArrayList<>(get()); }
         @Override public void fromJson(Object json) {

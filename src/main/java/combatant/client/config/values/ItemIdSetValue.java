@@ -9,12 +9,16 @@ package combatant.client.config.values;
 
 import combatant.client.util.logging.DebugLog;
 
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Stores item IDs in {@code namespace:path} form.
+ * Stores item or registry IDs in normalized {@code namespace:path} form.
+ *
+ * <p>{@link #get()} returns an unmodifiable view; all mutations must go through
+ * {@link #set(Set)}, {@link #add(String)}, {@link #remove(String)}, or {@link #clear()}.
  */
 public class ItemIdSetValue extends ConfigValue<Set<String>> {
 
@@ -45,13 +49,40 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
     }
 
     @Override
+    public Set<String> get() {
+        return Collections.unmodifiableSet(value);
+    }
+
+    @Override
+    protected Set<String> normalizeValue(Set<String> candidate) {
+        return normalizeCopy(candidate);
+    }
+
+    @Override
     public void set(Set<String> v) {
-        super.set(normalizeCopy(v));
+        super.set(v);
         log("set()", value);
     }
 
-    private String normalize(String s) {
-        return normalizeStatic(s);
+    public boolean add(String id) {
+        String norm = normalizeStatic(id);
+        if (norm == null || !value.add(norm)) return false;
+        changed();
+        return true;
+    }
+
+    public boolean remove(String id) {
+        String norm = normalizeStatic(id);
+        if (norm == null || !value.remove(norm)) return false;
+        changed();
+        return true;
+    }
+
+    public boolean clear() {
+        if (value.isEmpty()) return false;
+        value.clear();
+        changed();
+        return true;
     }
 
     @Override
@@ -66,11 +97,12 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
             LinkedHashSet<String> copy = new LinkedHashSet<>();
             for (Object o : list) {
                 if (o instanceof String s) {
-                    String norm = normalize(s);
+                    String norm = normalizeStatic(s);
                     if (norm != null) copy.add(norm);
                 }
             }
             value = copy;
+            changed();
             log("fromJson()", value);
         }
     }

@@ -67,6 +67,25 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
         return new Rule(false, 30, 1, 0, Scope.PVP_GRACE, Trigger.CONSUME_FINISH, UseBlockMode.NONE);
     }
 
+    @Override
+    public Map<String, Rule> get() {
+        return Collections.unmodifiableMap(value);
+    }
+
+    @Override
+    protected Map<String, Rule> normalizeValue(Map<String, Rule> candidate) {
+        LinkedHashMap<String, Rule> normalized = new LinkedHashMap<>();
+        if (candidate != null) {
+            for (var entry : candidate.entrySet()) {
+                String key = normalizeItemId(entry.getKey());
+                if (key != null && entry.getValue() != null) {
+                    normalized.put(key, entry.getValue().normalized());
+                }
+            }
+        }
+        return normalized;
+    }
+
     public Rule ensureRule(String itemId) {
         String normalized = normalizeItemId(itemId);
         if (normalized == null) return null;
@@ -74,19 +93,24 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
         if (existing != null) return existing;
         Rule created = getDefaultRule(normalized).normalized();
         value.put(normalized, created);
+        changed();
         return created;
     }
 
     public void putRule(String itemId, Rule rule) {
         String normalized = normalizeItemId(itemId);
         if (normalized == null || rule == null) return;
-        value.put(normalized, rule.normalized());
+        Rule next = rule.normalized();
+        if (Objects.equals(value.put(normalized, next), next)) return;
+        changed();
     }
 
     public void removeRule(String itemId) {
         String normalized = normalizeItemId(itemId);
         if (normalized == null) return;
-        value.remove(normalized);
+        if (value.remove(normalized) != null) {
+            changed();
+        }
     }
 
     public boolean containsRule(String itemId) {
@@ -95,7 +119,7 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
     }
 
     public Map<String, Rule> getRules() {
-        return value;
+        return Collections.unmodifiableMap(value);
     }
 
     public Set<String> getItemIds() {
