@@ -9,6 +9,8 @@ package combatant.client.features.module;
 
 import combatant.client.addon.ModuleExtensionManager;
 import combatant.client.config.*;
+import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
 import combatant.client.util.combat.protocol.CombatProtocolHeuristicSource;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.*;
@@ -672,8 +674,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         }
     }
 
-    public final void setEnabled(boolean state) {
-        setEnabled(state, ModuleActivationSource.MANUAL);
+    public final MutationResult setEnabled(boolean state) {
+        return setEnabled(state, ModuleActivationSource.MANUAL);
     }
 
     public ModuleActivationSource getActivationSource() {
@@ -754,39 +756,43 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return fallback == null ? "" : fallback;
     }
 
-    public final void toggle() {
-        toggle(ModuleActivationSource.MANUAL);
+    public final MutationResult toggle() {
+        return toggle(ModuleActivationSource.MANUAL);
     }
 
-    public final void toggle(ModuleActivationSource source) {
-        setEnabled(!enabled, source);
+    public final MutationResult toggle(ModuleActivationSource source) {
+        return setEnabled(!enabled, source);
     }
 
-    public final boolean setEnabled(boolean state, ModuleActivationSource source) {
+    public final MutationResult setEnabled(boolean state, ModuleActivationSource source) {
         return transition(state, source, true);
     }
 
-    private boolean transition(boolean state, ModuleActivationSource source, boolean persist) {
+    private MutationResult transition(boolean state, ModuleActivationSource source, boolean persist) {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && !mc.isSameThread()) {
             mc.execute(() -> transition(state, source, persist));
-            return false;
+            return MutationResult.prohibited(Reason.of("module.transition_deferred"));
         }
-        if (state && !ErrorHandler.canRun(this)) return false;
-        if (persist && state && !RuntimeGate.canRunModules() && !(this instanceof RuntimeControlModule)) return false;
+        if (state && !ErrorHandler.canRun(this)) {
+            return MutationResult.prohibited(Reason.of("module.blocked"));
+        }
+        if (persist && state && !RuntimeGate.canRunModules() && !(this instanceof RuntimeControlModule)) {
+            return MutationResult.prohibited(Reason.of("module.runtime_unavailable"));
+        }
         ModuleActivationSource normalized = normalizeActivationSource(state, source);
         if (enabled == state) {
-            if (!persist) return true;
+            if (!persist) return MutationResult.unchanged();
             if (activationSource == normalized
                     && enabledValue.get() == enabled
                     && activationSourceValue.get() == activationSource) {
-                return true;
+                return MutationResult.unchanged();
             }
             activationSource = normalized;
             enabledValue.set(enabled);
             activationSourceValue.set(activationSource);
             saveConfig();
-            return true;
+            return MutationResult.applied();
         }
         ModuleActivationSource previousSource = activationSource;
         enabled = state;
@@ -800,17 +806,19 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
                         enabledValue.set(false);
                         activationSourceValue.set(activationSource);
                     }
-                    return false;
+                    return MutationResult.prohibited(Reason.of("module.enable_vetoed"));
                 }
                 failureCleanupAttempted = false;
             onEnable();
-            if (!ErrorHandler.canRun(this)) return false;
+            if (!ErrorHandler.canRun(this)) {
+                return MutationResult.failed(Reason.of("module.enable_failed"), currentIncidentId());
+            }
             ModuleExtensionManager.afterEnable(this);
         } else {
                 if (!ModuleExtensionManager.beforeDisable(this)) {
                     enabled = true;
                     activationSource = previousSource;
-                    return false;
+                    return MutationResult.prohibited(Reason.of("module.disable_vetoed"));
                 }
                 failureCleanupAttempted = true;
                 onDisable();
@@ -818,16 +826,23 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             }
         } catch (RuntimeException e) {
             FailureIsolation.reportModule(this, state ? "enable" : "disable", e, !state);
-            return false;
+            return MutationResult.failed(Reason.of("module.lifecycle_failed", state ? "enable" : "disable"), currentIncidentId());
         }
-        if (!ErrorHandler.canRun(this)) return false;
+        if (!ErrorHandler.canRun(this)) {
+            return MutationResult.failed(Reason.of("module.transition_failed"), currentIncidentId());
+        }
         ModuleManager.notifyListeners(this, enabled);
         if (persist) {
             enabledValue.set(enabled);
             activationSourceValue.set(activationSource);
             saveConfig();
         }
-        return true;
+        return MutationResult.applied();
+    }
+
+    private String currentIncidentId() {
+        var failure = ErrorHandler.failure(this);
+        return failure == null ? null : String.valueOf(failure.id());
     }
 
     /** Internal lifecycle state, not the public error-gated enabled state. */
@@ -862,7 +877,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return enabled && ErrorHandler.canRun(this);
     }
 
-    final boolean setRuntimeEnabledTransient(boolean state) {
+    final MutationResult setRuntimeEnabledTransient(boolean state) {
         return transition(state, ModuleActivationSource.NONE, false);
     }
 
@@ -872,8 +887,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     public void onFrame(float tickDelta) {
     }
 
-    public void onKey(int key, int action) {
-    }
 
     public void onEnable() {
     }
