@@ -97,7 +97,7 @@ final class UiComponentSubmissionTest {
         assertEquals(0f, gradient.offsetPx());
 
         var stroke = assertInstanceOf(UiBoxOperations.RoundedRectStrokeGradient3.class,
-                UiBoxComponent.roundedRectStrokeGradient(1, 2, 20, 10, 3, 2.5f, 1, start, end, 45));
+                UiBoxComponent.roundedRectStrokeGradient(1, 2, 20, 10, 3, 2.5f, 1f, start, end, 45));
         assertEquals(2.5f, stroke.softness());
         assertEquals(1f, stroke.thickness());
         assertEquals(0f, stroke.offsetPx());
