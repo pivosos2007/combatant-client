@@ -25,8 +25,7 @@ import combatant.client.notification.NotificationChannels;
 import combatant.client.notification.ClientNotificationChannel;
 import combatant.client.notification.NotificationMessage;
 import combatant.client.features.module.modules.combat.anchormacro.AnchorSlotPicker.DetonatorPreference;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
+import combatant.client.input.ActionBinding;
 import combatant.client.util.aiming.features.MovementCorrection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -77,7 +76,8 @@ public abstract class AnchorSequenceModule extends Module {
     private final NumberValue<Integer> cooldown = visibleWhen(num("cooldown", 5, 0, 40), repeat::get);
 
     private AutomationTask task;
-    private String lastKeyCombo = "NONE";
+    private final ActionBinding keyBinding = ActionBinding.of("key", key, BindMode.HOLD, name() + ":key");
+    { keyBinding.setActive(false); }
     private boolean armed = true;
     private int ticks;
     private int nextStartTick;
@@ -86,23 +86,17 @@ public abstract class AnchorSequenceModule extends Module {
     protected abstract Action buildSequence(LocalPlayer player, ClientLevel level, BlockHitResult look,
                                             AnchorSteps steps, int delayTicks);
 
-    protected final String bindingName() {
-        return name() + ":" + key.getName();
-    }
-
     @Override
     public void onEnable() {
         task = null;
         armed = true;
         nextStartTick = 0;
-        lastKeyCombo = "NONE";
-        ensureBind();
+        keyBinding.setActive(true);
     }
 
     @Override
     public void onDisable() {
-        CombatantInput.bindings().unbind(bindingName());
-        lastKeyCombo = "NONE";
+        keyBinding.setActive(false);
         AutomationRuntime.INSTANCE.cancelOwner(this, "disabled");
         task = null;
     }
@@ -111,7 +105,6 @@ public abstract class AnchorSequenceModule extends Module {
     public void onTick() {
         if (!isEnabled()) return;
         ticks++;
-        ensureBind();
 
         LocalPlayer player = mc.player;
         ClientLevel level = mc.level;
@@ -147,18 +140,7 @@ public abstract class AnchorSequenceModule extends Module {
 
     private boolean triggerHeld() {
         if (trigger.get() == Trigger.USE_KEY) return mc.options.keyUse.isDown();
-        if (key.isNone()) return false;
-        return CombatantInput.bindings().isHeld(bindingName(), InputScope.GAME);
-    }
-
-    private void ensureBind() {
-        String combo = key.get();
-        if (combo == null) combo = "NONE";
-        if (combo.equalsIgnoreCase(lastKeyCombo)) return;
-        String id = bindingName();
-        CombatantInput.bindings().unbind(id);
-        if (!key.isNone()) CombatantInput.bindings().bind(id, combo);
-        lastKeyCombo = combo;
+        return !key.isNone() && keyBinding.isHeld();
     }
 
     protected final int chargesTarget() {

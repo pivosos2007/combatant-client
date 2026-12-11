@@ -199,7 +199,7 @@ public final class Offhand extends Module {
             swapper, dangers, items, switcher::isInventoryBusy);
 
     {
-        addAction(ACTION_CONSUME, "V");
+        action(ACTION_CONSUME, "V");
         lease.setBusy(() -> swapper.isPending() || switcher.isInventoryBusy());
     }
 

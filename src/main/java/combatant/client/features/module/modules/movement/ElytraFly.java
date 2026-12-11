@@ -31,7 +31,7 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.values.BindMode;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.events.EventHandler;
@@ -110,7 +110,7 @@ public class ElytraFly extends Module {
             visibleWhen(num("elytrafly_static_glide_vertical", 0.01f, 0.0f, 1.0f), () -> mode.get() == Mode.STATIC && staticGlide.get());
     private final NumberValue<Float> staticHorizontalGlide =
             visibleWhen(num("elytrafly_static_glide_horizontal", 0.0f, 0.0f, 1.0f), () -> mode.get() == Mode.STATIC && staticGlide.get());
-    private final FunctionBindSetting vulcanBoostKey = action("vulcan_boost_key",
+    private final ActionBinding vulcanBoostKey = action("vulcan_boost_key",
             new KeyBindValue("elytrafly_vulcan_boost_key", "NONE"), BindMode.HOLD);
     private final BooleanValue waterDragReduction = visibleWhen(
             bool("elytrafly_water_drag_reduction", false), () -> mode.get() == Mode.VULCAN_297);

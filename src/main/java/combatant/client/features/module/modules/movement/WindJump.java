@@ -86,8 +86,8 @@ public class WindJump extends Module {
     private int lastJumpAge = Integer.MIN_VALUE;
 
     {
-        addAction(ACTION_WINDJUMP, "LEFT_ALT");
-        addAction(ACTION_WINDTHROW, "LEFT_ALT+X");
+        action(ACTION_WINDJUMP, "LEFT_ALT");
+        action(ACTION_WINDTHROW, "LEFT_ALT+X");
     }
 
     @combatant.client.features.gui.hud.actions.HudAction(id = ACTION_WINDJUMP,

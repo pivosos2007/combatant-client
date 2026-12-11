@@ -44,9 +44,7 @@ enum ModulesMenuResolver {
             ModuleSubcategoryDefinition resolvedSubcategory = ModuleSubcategoryRegistry.resolve(module);
             if (subcategory != null
                     && (resolvedSubcategory == null || !resolvedSubcategory.key().equals(subcategory.key()))) continue;
-            String bind = module.getKeyBindSetting() != null && module.getKeyBindSetting().getValue() != null
-                    ? module.getKeyBindSetting().getValue().get()
-                    : "";
+            String bind = module.getBindValue() != null ? module.getBindValue().get() : "";
             out.add(new ModuleComponent.CardEntry(
                     module.name(),
                     module.getDisplayName(),

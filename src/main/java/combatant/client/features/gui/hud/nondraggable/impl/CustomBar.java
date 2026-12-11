@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
+import combatant.client.input.ActionBinding;
+
 import com.mojang.authlib.GameProfile;
 import combatant.client.config.subsystem.MapTriangulationConfig;
 import combatant.client.config.values.*;
@@ -160,6 +162,8 @@ public final class CustomBar extends AbstractHudElement {
             visibleWhen(bool("locator_label_distance", true), () -> locatorModeEnabled() && this.locatorLabels.get());
     private final KeyBindValue locatorBarToggle =
             visibleWhen(bind("locator_bar_toggle", "U", BindMode.PRESS), this::locatorModeEnabled);
+    private final ActionBinding locatorBarBinding =
+            ActionBinding.of("locator_bar_toggle", locatorBarToggle, BindMode.PRESS, "custombar:locator_bar_toggle");
     private final NumberValue<Integer> overlayAlpha =
             new NumberValue<>("overlay_alpha", 255, 30, 255);
 
@@ -1321,13 +1325,8 @@ public final class CustomBar extends AbstractHudElement {
 
 
     @Override
-    protected void onLoaded() {
-        registerBind(locatorBarToggle);
-    }
-
-    @Override
     public void onTick() {
-        if (CombatantInput.bindings().consumePress(bindingName(locatorBarToggle), InputScope.GAME)) {
+        if (locatorBarBinding.isPressed()) {
             BarMode mode = barMode.get();
             if (mode != BarMode.AUTO) {
                 barMode.set(mode == BarMode.LOCATOR ? BarMode.LEVEL : BarMode.LOCATOR);
@@ -1460,17 +1459,7 @@ public final class CustomBar extends AbstractHudElement {
         return mode == LocatorLabelMode.CENTER || mode == LocatorLabelMode.CENTER_TARGETS;
     }
 
-    private String bindingName(KeyBindValue value) {
-        return name() + ":" + value.getName();
-    }
 
-    private void registerBind(KeyBindValue value) {
-        String name = bindingName(value);
-        CombatantInput.bindings().unbind(name);
-        if (!value.isNone()) {
-            CombatantInput.bindings().bind(name, value.get());
-        }
-    }
 
     public enum BarMode implements EnumValue.IdProvider {
         LEVEL("level"),

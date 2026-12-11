@@ -12,7 +12,7 @@ import combatant.client.config.CommonSetting;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.KeyBindValue;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.events.impl.PacketEvent;
@@ -94,7 +94,7 @@ public final class EntityControl extends Module {
     private final NumberValue<Double> boatSpeed = visibleWhen(
             num("entityControlBoatSpeed", "boat_speed", 0.48D, 0.0D, 5.0D),
             () -> mode.get() == Mode.NORMAL && boatSteering.get() != BoatSteering.VANILLA);
-    private final FunctionBindSetting boostKey = action("boost_key",
+    private final ActionBinding boostKey = action("boost_key",
             new KeyBindValue("entityControlBoatBoostKey", "NONE"), BindMode.HOLD);
     private final EnumValue<AnimalWater> animalWater = enumSetting("entityControlAnimalWater", "animal_water",
             AnimalWater.SURFACE, AnimalWater.values());

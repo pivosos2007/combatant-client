@@ -10,7 +10,7 @@ import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
@@ -58,7 +58,7 @@ public final class AutoHitCrystal extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final FunctionBindSetting activationKey = action("activation_key", new KeyBindValue("autoHitCrystalKey", "NONE"), BindMode.HOLD);
+    private final ActionBinding activationKey = action("activation_key", new KeyBindValue("autoHitCrystalKey", "NONE"), BindMode.HOLD);
     private final EnumValue<Mode> mode = enumSetting("autoHitCrystalMode", "mode", Mode.SINGLE, Mode.values());
     private final NumberValue<Integer> obsidianDelay = num("autoHitCrystalObsidianDelay", "obsidian_delay", 0, 0, 10);
     private final NumberValue<Integer> placeDelay = num("autoHitCrystalPlaceDelay", "place_delay", 0, 0, 10);

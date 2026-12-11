@@ -35,7 +35,7 @@ import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.RotationUpdateEvent;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.notification.NotificationChannels;
 import combatant.client.notification.ClientNotificationChannel;
 import combatant.client.notification.NotificationMessage;
@@ -220,7 +220,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             bool("autocrystalRenderInteractVector", true);
     private final RGBAColorValue interactColor =
             visibleWhen(color("autocrystalInteractColor", "#FFFF5555"), interactEnabled::get);
-    private final FunctionBindSetting baseToggle =
+    private final ActionBinding baseToggle =
             action(ACTION_BASE, "NONE", BindMode.PRESS)
                     .hudLabel("AutoCrystalBase")
                     .hudToggle(this::isBaseActive);

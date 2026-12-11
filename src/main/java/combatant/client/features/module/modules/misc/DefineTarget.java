@@ -85,7 +85,7 @@ public class DefineTarget extends Module {
     private long lastBlockToast;
 
     {
-        addAction(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE");
+        action(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE");
         addRelationSettings();
 
         AttackEntityCallback.EVENT.register((player, world, hand, target, hitResult) -> {

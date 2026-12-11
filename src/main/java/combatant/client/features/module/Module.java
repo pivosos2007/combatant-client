@@ -12,7 +12,7 @@ import combatant.client.config.*;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.*;
 import combatant.client.features.gui.diagnostics.FailureText;
-import combatant.client.input.CombatantInput;
+import combatant.client.input.ActionBinding;
 import combatant.client.input.InputScope;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.ErrorHandler;
@@ -43,8 +43,9 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private final BooleanValue moduleListVisibleValue = new BooleanValue(SETTING_SHOW_IN_MODULE_LIST, true);
     private final List<SettingDef> declaredSettingDefs = new ArrayList<>();
     private final Map<ConfigValue<?>, List<SettingDef>> declaredSettingDefsByValue = new IdentityHashMap<>();
+    private final ActionBinding toggleBinding;
     private final KeyBindSetting keyBindSetting;
-    private final Map<String, FunctionBindSetting> actions = new LinkedHashMap<>();
+    private final Map<String, ActionBinding> actions = new LinkedHashMap<>();
     private volatile boolean enabled;
     private boolean failureCleanupAttempted;
     private boolean failureCleanupInProgress;
@@ -64,13 +65,10 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         this.subcategory = info.subcategory();
         this.subcategoryId = info.subcategoryId() == null ? "" : info.subcategoryId().trim();
         this.enabledValue = new BooleanValue("enabled", info.enabledByDefault());
-        this.keyBindSetting = createKeyBindSetting();
+        this.toggleBinding = ActionBinding.of("bind", new KeyBindValue("bind", "NONE"), BindMode.PRESS, this.name);
+        this.keyBindSetting = new KeyBindSetting(this.toggleBinding.value());
 
         settings.add(keyBindSetting);
-    }
-
-    private static KeyBindSetting createKeyBindSetting() {
-        return new KeyBindSetting(new KeyBindValue("bind", "NONE"));
     }
 
     private static List<String> normalizeAliases(String[] aliases) {
@@ -504,55 +502,59 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return keyBindSetting;
     }
 
-    public Collection<FunctionBindSetting> getActionSettings() {
+    public ActionBinding getToggleBinding() {
+        return toggleBinding;
+    }
+
+    public KeyBindValue getBindValue() {
+        return toggleBinding.value();
+    }
+
+    public Collection<ActionBinding> getActions() {
         return Collections.unmodifiableCollection(actions.values());
     }
 
     public void setDefaultBind(String keyName) {
-        keyBindSetting.setKeyByName(keyName);
+        toggleBinding.set(keyName);
     }
 
-    protected final FunctionBindSetting action(String name, String defaultKey, BindMode mode) {
+    protected final ActionBinding action(String name, String defaultKey, BindMode mode) {
         return action(name, new KeyBindValue(name, defaultKey), mode);
     }
 
-    /** Reuses an existing config key while letting FunctionBindSetting own registration. */
-    protected final FunctionBindSetting action(String name, KeyBindValue key, BindMode mode) {
-        FunctionBindSetting setting = new FunctionBindSetting(name, key, mode);
-        actions.put(name, setting);
-        settings.add(setting);
-        return setting;
+    protected final ActionBinding action(String name, KeyBindValue key, BindMode mode) {
+        ActionBinding binding = ActionBinding.of(name, key, mode, this.name + ":" + key.getName());
+        actions.put(name, binding);
+        declare(key, SettingDef.bind(name, key, mode));
+        return binding;
     }
 
-    protected final FunctionBindSetting action(String name, String defaultKey) {
+    protected final ActionBinding action(String name, String defaultKey) {
         return action(name, defaultKey, BindMode.PRESS);
     }
 
-    protected final void addAction(String name, String defaultKey, BindMode mode) {
-        action(name, defaultKey, mode);
-    }
-
-    protected final void addAction(String name, String defaultKey) {
-        action(name, defaultKey);
+    protected final ActionBinding visibleWhen(ActionBinding binding, Supplier<Boolean> condition) {
+        if (binding != null) {
+            visibleWhen(binding.value(), condition);
+        }
+        return binding;
     }
 
     protected final boolean isActionPressedOnce(String name) {
         if (!isEnabled()) return false;
-        FunctionBindSetting setting = actions.get(name);
-        if (setting == null) return false;
-        return CombatantInput.bindings().consumePress(setting.getBindingName(), InputScope.GAME);
+        ActionBinding binding = actions.get(name);
+        return binding != null && binding.isPressed();
     }
 
     protected final boolean isActionHeld(String name) {
         if (!isEnabled()) return false;
-        FunctionBindSetting setting = actions.get(name);
-        if (setting == null) return false;
-        return CombatantInput.bindings().isHeld(setting.getBindingName(), InputScope.GAME);
+        ActionBinding binding = actions.get(name);
+        return binding != null && binding.isHeld();
     }
 
     protected final String getActionKey(String name) {
-        FunctionBindSetting setting = actions.get(name);
-        return setting == null ? "NONE" : setting.get();
+        ActionBinding binding = actions.get(name);
+        return binding == null ? "NONE" : binding.get();
     }
 
     public boolean isShownInModuleList() {

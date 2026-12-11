@@ -13,7 +13,7 @@ import combatant.client.config.values.KeyBindValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.PlayerCollisionRestitutionEvent;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.notification.NotificationChannels;
@@ -59,9 +59,9 @@ public final class LongJump extends Module {
     private final Minecraft mc = Minecraft.getInstance();
     private final OptionGroupValue boosts = group("longjumpBoosts", "boosts", defaultBoosts());
     private final EnumValue<Activation> activation = enumSetting("activation", "activation", Activation.AUTO, Activation.values());
-    private final FunctionBindSetting launchKey = action("launch_key",
+    private final ActionBinding launchKey = action("launch_key",
             new KeyBindValue("longJumpLaunchKey", "NONE"), BindMode.PRESS);
-    { launchKey.visibleWhen(() -> activation.get() == Activation.BIND); }
+    { visibleWhen(launchKey, () -> activation.get() == Activation.BIND); }
     private final Vulcan297LongJumpController controller = new Vulcan297LongJumpController();
     private final AtomicBoolean correctionPending = new AtomicBoolean();
 

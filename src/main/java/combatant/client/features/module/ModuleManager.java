@@ -206,7 +206,7 @@ public enum ModuleManager {
             Module[] snapshot = modulesSnapshot;
             for (Module m : snapshot) {
                 if (m instanceof RuntimeControlModule) continue;
-                if (CombatantInput.bindings().consumePress(m.name(), InputScope.GAME)) {
+                if (m.getToggleBinding().consumePress(InputScope.GAME)) {
                     setSuppressToggleSound(soundSuppressedThisPass);
                     try { m.toggleFromKeybind(); }
                     catch (RuntimeException e) { FailureIsolation.reportModule(m, "keybind", e); }

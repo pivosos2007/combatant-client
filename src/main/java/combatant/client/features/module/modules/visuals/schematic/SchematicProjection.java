@@ -145,8 +145,8 @@ public final class SchematicProjection extends Module implements WorldRenderCont
     private boolean frameThroughWalls;
 
     {
-        addAction(ACTION_LAYER_UP, "PAGE_UP", BindMode.PRESS);
-        addAction(ACTION_LAYER_DOWN, "PAGE_DOWN", BindMode.PRESS);
+        action(ACTION_LAYER_UP, "PAGE_UP", BindMode.PRESS);
+        action(ACTION_LAYER_DOWN, "PAGE_DOWN", BindMode.PRESS);
     }
 
     @Override

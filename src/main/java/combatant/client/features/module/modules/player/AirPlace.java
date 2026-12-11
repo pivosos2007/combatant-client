@@ -59,8 +59,8 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
     private boolean prevUsePressed = false;
 
     {
-        addAction("increase_distance", "KP_ADD", BindMode.PRESS);
-        addAction("decrease_distance", "KP_SUBTRACT", BindMode.PRESS);
+        action("increase_distance", "KP_ADD", BindMode.PRESS);
+        action("decrease_distance", "KP_SUBTRACT", BindMode.PRESS);
     }
 
     private static void addFilledBox(Renderer3D renderer, AABB box, int argb) {

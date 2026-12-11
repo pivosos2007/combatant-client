@@ -105,8 +105,8 @@ public final class NoDelay extends Module {
     private static final String TYPE_SHIELD_COOLDOWN = "Shield Cooldown";
 
     {
-        addAction("toggle_accurate_placement", "NONE");
-        addAction("toggle_fast_breaking", "NONE");
+        action("toggle_accurate_placement", "NONE");
+        action("toggle_fast_breaking", "NONE");
     }
 
     private final OptionGroupValue types = group("noDelayTypes", SETTING_TYPES, defaultTypes());

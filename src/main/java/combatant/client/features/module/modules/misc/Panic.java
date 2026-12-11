@@ -9,7 +9,7 @@ package combatant.client.features.module.modules.misc;
 
 import combatant.client.config.values.BindMode;
 import combatant.client.features.command.CommandOutput;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -26,11 +26,11 @@ import combatant.client.runtime.RuntimeDiagnostics;
         enabledByDefault = true,
         description = "module.panic.description")
 public final class Panic extends Module implements RuntimeControlModule {
-    private final FunctionBindSetting disableRestoreBind =
+    private final ActionBinding disableRestoreBind =
             action("disable_restore", "Z+X+C", BindMode.PRESS);
-    private final FunctionBindSetting jarReplacementBind =
+    private final ActionBinding jarReplacementBind =
             action("prepare_jar_replacement", "LEFT_CTRL+LEFT_SHIFT+J", BindMode.PRESS);
-    private final FunctionBindSetting diagnosticsBind =
+    private final ActionBinding diagnosticsBind =
             action("runtime_diagnostics", "LEFT_CTRL+LEFT_SHIFT+D", BindMode.PRESS);
 
     {
