@@ -75,6 +75,7 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
     private final Map<String, ServiceSpec> services = new TreeMap<>();
     private final Map<String, ChannelSpec> channels = new TreeMap<>();
     private final Map<String, String> moduleIds = new TreeMap<>();
+    private final Map<String, String> commandNames = new TreeMap<>();
 
     private record ServiceSpec(TypeElement type, List<String> requires) { }
     private record ChannelSpec(TypeElement type, String scope) { }
@@ -112,6 +113,7 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
         }
 
         if (hasAnnotation(type, "combatant.client.features.module.ModuleInfo")) validateModuleInfo(type, binaryName);
+        if (hasAnnotation(type, "combatant.client.features.command.CommandInfo")) validateCommandInfo(type, binaryName);
         if (hasAnnotation(type, CLIENT_SERVICE)) collectService(type);
         if (hasAnnotation(type, NOTIFICATION_CHANNEL)) collectChannel(type);
 
@@ -153,6 +155,40 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
         String existing = moduleIds.putIfAbsent(normalized, binaryName);
         if (existing != null && !existing.equals(binaryName)) {
             error(type, "Duplicate @ModuleInfo id '" + normalized + "' already declared by " + existing);
+        }
+    }
+
+    private void validateCommandInfo(TypeElement type, String binaryName) {
+        Map<String, AnnotationValue> values = annotationValues(type, "combatant.client.features.command.CommandInfo");
+        AnnotationValue idValue = values.get("id");
+        String rawId = idValue != null && idValue.getValue() instanceof String s ? s.trim() : "";
+        String id = rawId.startsWith("@") ? rawId.substring(1).trim() : rawId;
+        if (id.isEmpty() || id.chars().anyMatch(Character::isWhitespace)) {
+            error(type, "@CommandInfo.id() must be a non-blank single token");
+            return;
+        }
+        String normalizedId = id.toLowerCase(java.util.Locale.ROOT);
+        String existing = commandNames.putIfAbsent(normalizedId, binaryName);
+        if (existing != null && !existing.equals(binaryName)) {
+            error(type, "Duplicate @CommandInfo id '" + normalizedId + "' already declared by " + existing);
+        }
+        AnnotationValue aliasesValue = values.get("aliases");
+        if (aliasesValue != null && aliasesValue.getValue() instanceof List<?> aliasList) {
+            for (Object item : aliasList) {
+                if (!(item instanceof AnnotationValue av) || !(av.getValue() instanceof String rawAlias)) continue;
+                String alias = rawAlias.trim();
+                if (alias.startsWith("@")) alias = alias.substring(1).trim();
+                if (alias.isEmpty() || alias.chars().anyMatch(Character::isWhitespace)) {
+                    error(type, "@CommandInfo alias must be a non-blank single token: '" + rawAlias + "'");
+                    continue;
+                }
+                String normalizedAlias = alias.toLowerCase(java.util.Locale.ROOT);
+                if (normalizedAlias.equals(normalizedId)) continue;
+                String aliasOwner = commandNames.putIfAbsent(normalizedAlias, binaryName);
+                if (aliasOwner != null && !aliasOwner.equals(binaryName)) {
+                    error(type, "Duplicate @CommandInfo alias '" + normalizedAlias + "' already declared by " + aliasOwner);
+                }
+            }
         }
     }
 

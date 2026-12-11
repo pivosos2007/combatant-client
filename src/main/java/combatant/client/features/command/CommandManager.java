@@ -10,6 +10,7 @@ package combatant.client.features.command;
 import com.mojang.brigadier.context.StringRange;
 import com.mojang.brigadier.suggestion.Suggestion;
 import combatant.client.runtime.discovery.CombatantIndex;
+import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 
@@ -18,11 +19,19 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
+/**
+ * Discovers, indexes, suggests, and dispatches {@link ClientCommand} instances.
+ */
 public enum CommandManager {
     ;
     private static final List<ClientCommand> COMMANDS = new ArrayList<>();
+    private static final List<ClientCommand> COMMANDS_VIEW = Collections.unmodifiableList(COMMANDS);
+    private static final Map<String, ClientCommand> BY_NAME = new LinkedHashMap<>();
     private static boolean initialized;
 
     public static synchronized void init() {
@@ -33,21 +42,25 @@ public enum CommandManager {
 
     public static List<ClientCommand> getCommands() {
         if (!initialized) init();
-        return Collections.unmodifiableList(COMMANDS);
+        return COMMANDS_VIEW;
     }
 
-    public static void register(ClientCommand cmd) {
+    public static synchronized void register(ClientCommand cmd) {
         if (cmd == null) return;
         CommandMetadata metadata = cmd.metadata();
-        if (findRegistered(metadata.id()) != null) {
+        if (BY_NAME.containsKey(metadata.id())) {
             throw new IllegalArgumentException("Duplicate client command: @" + metadata.id());
         }
         for (String alias : metadata.aliases()) {
-            if (findRegistered(alias) != null) {
+            if (BY_NAME.containsKey(alias)) {
                 throw new IllegalArgumentException("Duplicate client command alias: @" + alias);
             }
         }
         COMMANDS.add(cmd);
+        BY_NAME.put(metadata.id(), cmd);
+        for (String alias : metadata.aliases()) {
+            BY_NAME.put(alias, cmd);
+        }
     }
 
     public static boolean handle(String raw) {
@@ -60,21 +73,27 @@ public enum CommandManager {
         if (body.isEmpty()) return false;
         String[] parts = body.split("\\s+");
         if (parts.length == 0) return false;
-        String name = parts[0].toLowerCase();
+        String name = parts[0].toLowerCase(Locale.ROOT);
 
-        ClientCommand cmd = find(name);
+        ClientCommand cmd = findRegistered(name);
         if (cmd == null) {
             CommandOutput.error("Unknown client command: @" + name + ". Use @help.");
             return true;
         }
         if (!cmd.isAvailable()) {
-            return true; // silently ignore when command is disabled
+            return true;
         }
 
-        List<String> args = new ArrayList<>();
-        args.addAll(Arrays.asList(parts).subList(1, parts.length));
-        CommandContext ctx = new CommandContext(Minecraft.getInstance(), raw, name, args);
-        return cmd.execute(ctx);
+        List<String> args = Arrays.asList(parts).subList(1, parts.length);
+        CommandContext ctx = new CommandContext(Minecraft.getInstance(), raw, name, List.copyOf(args));
+        try {
+            return cmd.execute(ctx);
+        } catch (Throwable failure) {
+            FailureBoundary.requireRecoverable(failure);
+            DebugLog.error("Client command failed: @%s", failure, name);
+            CommandOutput.error("Command @" + name + " failed: " + failure.getClass().getSimpleName());
+            return true;
+        }
     }
 
     public static List<Suggestion> suggest(String input, int cursor) {
@@ -90,7 +109,7 @@ public enum CommandManager {
 
         int argIndex = parts.length - 1;
         String token = parts[argIndex];
-        String cmdName = parts[0].toLowerCase();
+        String cmdName = parts[0].toLowerCase(Locale.ROOT);
 
         int tokenStartInBefore = before.lastIndexOf(' ');
         tokenStartInBefore = tokenStartInBefore >= 0 ? tokenStartInBefore + 1 : 0;
@@ -102,12 +121,17 @@ public enum CommandManager {
         if (argIndex == 0) {
             suggestions = suggestCommandNames(token);
         } else {
-            ClientCommand cmd = find(cmdName);
+            ClientCommand cmd = findRegistered(cmdName);
             if (cmd == null || !cmd.isAvailable()) return List.of();
-            List<String> args = new ArrayList<>();
-            args.addAll(Arrays.asList(parts).subList(1, parts.length));
-            CommandContext ctx = new CommandContext(Minecraft.getInstance(), input, cmdName, args);
-            suggestions = cmd.suggest(ctx, argIndex, token);
+            List<String> args = Arrays.asList(parts).subList(1, parts.length);
+            CommandContext ctx = new CommandContext(Minecraft.getInstance(), input, cmdName, List.copyOf(args));
+            try {
+                suggestions = cmd.suggest(ctx, argIndex, token);
+            } catch (Throwable failure) {
+                FailureBoundary.requireRecoverable(failure);
+                DebugLog.error("Client command suggestion failed: @%s", failure, cmdName);
+                return List.of();
+            }
         }
 
         if (suggestions == null || suggestions.isEmpty()) return List.of();
@@ -126,14 +150,11 @@ public enum CommandManager {
 
     private static ClientCommand findRegistered(String name) {
         if (name == null || name.isBlank()) return null;
-        for (ClientCommand cmd : COMMANDS) {
-            CommandMetadata metadata = cmd.metadata();
-            if (metadata.id().equalsIgnoreCase(name)) return cmd;
-            for (String alias : metadata.aliases()) {
-                if (alias.equalsIgnoreCase(name)) return cmd;
-            }
+        String normalized = name.trim().toLowerCase(Locale.ROOT);
+        if (!normalized.isEmpty() && normalized.charAt(0) == '@') {
+            normalized = normalized.substring(1);
         }
-        return null;
+        return BY_NAME.get(normalized);
     }
 
     private static boolean isCommandLike(String text) {
@@ -146,7 +167,7 @@ public enum CommandManager {
     }
 
     private static List<String> suggestCommandNames(String token) {
-        String lower = token == null ? "" : token.toLowerCase();
+        String lower = token == null ? "" : token.toLowerCase(Locale.ROOT);
         List<String> out = new ArrayList<>();
         for (ClientCommand cmd : COMMANDS) {
             if (!cmd.isAvailable()) continue;

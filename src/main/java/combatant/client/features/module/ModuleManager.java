@@ -8,6 +8,7 @@
 package combatant.client.features.module;
 
 import combatant.client.addon.ModuleExtensionManager;
+import combatant.client.events.EventBus;
 import combatant.client.events.Events;
 import combatant.client.features.gui.chat.diagnostics.FailureDiagnostics;
 import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
@@ -97,9 +98,19 @@ public enum ModuleManager {
         byId.put(normalizedId, module);
         byType.put(type, module);
         rebuildSnapshots();
-        Events.BUS.register(module);
+        Events.BUS.register(module, eventPolicy(module));
         combatant.client.util.target.hud.TargetHudStatusRegistry.register(module);
         ModuleListInfoResolver.prepare(module);
+    }
+
+    /** Builds an {@link EventBus.ListenerPolicy} gated by module lifecycle and routed to module failure isolation. */
+    public static EventBus.ListenerPolicy eventPolicy(Module module) {
+        Objects.requireNonNull(module, "module");
+        return new EventBus.ListenerPolicy(
+                module::isLifecycleEnabled,
+                module::isEnabled,
+                (phase, cause) -> FailureIsolation.reportModule(module, phase, cause)
+        );
     }
 
     /** Client-thread lookup of the registered module lifetime, independent of graphics. */

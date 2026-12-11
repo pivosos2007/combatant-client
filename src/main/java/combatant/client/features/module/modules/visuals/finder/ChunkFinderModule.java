@@ -13,6 +13,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
 import combatant.client.events.EventHandler;
 import combatant.client.events.Events;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.render.engine.renderer.Renderer3D;
 
@@ -59,7 +60,7 @@ public abstract class ChunkFinderModule<R extends ChunkMarkers.Hit> extends Shad
     @Override
     public void onEnable() {
         markers.reset();
-        Events.BUS.registerOwned(this, packetListener);
+        Events.BUS.register(packetListener, ModuleManager.eventPolicy(this));
     }
 
     @Override
