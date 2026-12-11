@@ -13,6 +13,8 @@ import combatant.client.runtime.error.FailureIsolation;
 import net.minecraft.client.resources.language.I18n;
 import combatant.client.config.ConfigLang;
 import combatant.client.config.SettingOwner;
+import combatant.client.config.SettingRestrictionSet;
+import combatant.client.config.SettingStatus;
 import combatant.client.config.values.ConfigValue;
 
 import java.util.ArrayList;
@@ -34,6 +36,7 @@ public abstract class Setting {
     private SettingOwner parent;
     private Supplier<Boolean> visibility = () -> true;
     private Supplier<String> unavailableReason = () -> null;
+    private SettingRestrictionSet restrictions;
     private boolean lastVisible = true;
     private float visibilityAnim = 1f;
     private boolean visibilityInitialized;
@@ -356,17 +359,71 @@ public abstract class Setting {
         }
     }
 
+    /** Stable model identity key for failure isolation, independent of transient UI widget instances. */
+    public Object failureKey() {
+        return value != null ? value : this;
+    }
+
+    public Setting attachRestrictions(SettingRestrictionSet restrictionSet) {
+        this.restrictions = restrictionSet;
+        return this;
+    }
+
+    public SettingStatus evaluateStatus() {
+        String ownerName = parent != null ? parent.name() : "settings";
+        if (restrictions != null) {
+            return restrictions.evaluate(failureKey(), ownerName, name);
+        }
+        var failure = ErrorHandler.failure(failureKey());
+        if (failure != null && !ErrorHandler.canRun(failureKey())) {
+            var reason = combatant.client.config.SettingReason.quarantined(failure.id());
+            return new SettingStatus(true, false, List.of(reason), false, List.of(reason), failure.state(), failure.id());
+        }
+        boolean vis = isVisible();
+        String reason = getUnavailableReason();
+        if (!reason.isEmpty()) {
+            var settingReason = combatant.client.config.SettingReason.literal(reason);
+            return new SettingStatus(vis, false, List.of(settingReason), false, List.of(settingReason),
+                    combatant.client.runtime.error.FailureRegistry.State.HEALTHY, null);
+        }
+        return SettingStatus.healthy(vis);
+    }
+
+    /** Executes real validation inside a recovery scope to confirm the setting is operational again. */
+    public boolean validateForRecovery() {
+        if (restrictions != null) {
+            SettingStatus status = restrictions.evaluate(failureKey(), parent != null ? parent.name() : "settings", name);
+            return status.health() == combatant.client.runtime.error.FailureRegistry.State.RECOVERING
+                    || status.isHealthy();
+        }
+        visibility.get();
+        unavailableReason.get();
+        return true;
+    }
+
     public Setting unavailableReason(Supplier<String> supplier) {
         this.unavailableReason = supplier == null ? () -> null : supplier;
         return this;
     }
 
     public boolean isAvailable() {
-        return !ErrorHandler.blocked(this) && getUnavailableReason().isEmpty();
+        if (!ErrorHandler.canRun(failureKey())) return false;
+        if (restrictions != null) {
+            SettingStatus status = evaluateStatus();
+            return !status.isBlockedByFailure() && status.editable() && status.applicable();
+        }
+        return getUnavailableReason().isEmpty();
     }
 
     public String getUnavailableReason() {
-        if (ErrorHandler.blocked(this)) return FailureText.tr("setting.blocked");
+        if (!ErrorHandler.canRun(failureKey())) return FailureText.tr("setting.blocked");
+        if (restrictions != null) {
+            SettingStatus status = evaluateStatus();
+            if (status.isBlockedByFailure()) return FailureText.tr("setting.failed");
+            if (!status.editable() && status.primaryEditRefusal() != null) return status.primaryEditRefusal().resolve();
+            if (!status.applicable() && status.primaryInapplicabilityReason() != null) return status.primaryInapplicabilityReason().resolve();
+            return "";
+        }
         try {
             String reason = unavailableReason.get();
             return reason == null ? "" : reason.trim();
@@ -378,19 +435,19 @@ public abstract class Setting {
 
     /** Isolated setting boundary. Renderer/native failures are propagated. */
     public final void renderSafely(float x,float y,float width,float mouseX,float mouseY) {
-        if (ErrorHandler.blocked(this)) {
-            SettingErrorView.render(this,ErrorHandler.failure(this),x,y,width,mouseX,mouseY);
+        if (ErrorHandler.blocked(failureKey())) {
+            SettingErrorView.render(this,ErrorHandler.failure(failureKey()),x,y,width,mouseX,mouseY);
             return;
         }
         try { render(x,y,width,mouseX,mouseY); }
         catch (RuntimeException e) {
             FailureIsolation.reportSetting(this,"render",e);
-            SettingErrorView.render(this,ErrorHandler.failure(this),x,y,width,mouseX,mouseY);
+            SettingErrorView.render(this,ErrorHandler.failure(failureKey()),x,y,width,mouseX,mouseY);
         }
     }
 
     public final float getHeightSafely() {
-        if (ErrorHandler.blocked(this)) return SettingErrorView.height();
+        if (ErrorHandler.blocked(failureKey())) return SettingErrorView.height();
         float height=FailureIsolation.callSetting(this,"layout",this::getHeight,SettingErrorView.height());
         if (!Float.isFinite(height) || height<0f) {
             FailureIsolation.reportSetting(this,"layout",new IllegalStateException("Invalid setting height: "+height));
@@ -400,17 +457,17 @@ public abstract class Setting {
     }
 
     public final float updateVisibilitySafely() {
-        if (ErrorHandler.blocked(this)) return 1f;
+        if (ErrorHandler.blocked(failureKey())) return 1f;
         return FailureIsolation.callSetting(this,"visibility",this::updateVisibilityAnim,1f);
     }
 
     public final boolean isVisibilityTargetVisibleSafely() {
-        return ErrorHandler.blocked(this) || FailureIsolation.callSetting(this,"visibility",this::isVisibilityTargetVisible,true);
+        return ErrorHandler.blocked(failureKey()) || FailureIsolation.callSetting(this,"visibility",this::isVisibilityTargetVisible,true);
     }
 
     public final void mouseClickedSafely(double mx,double my,int button,float x,float y,float width) {
-        if (ErrorHandler.blocked(this)) {
-            SettingErrorView.click(this,ErrorHandler.failure(this),x,y,width,mx,my,button);
+        if (ErrorHandler.blocked(failureKey())) {
+            SettingErrorView.click(this,ErrorHandler.failure(failureKey()),x,y,width,mx,my,button);
             return;
         }
         FailureIsolation.runSetting(this,"mouse click",()->mouseClicked(mx,my,button));
@@ -496,9 +553,12 @@ public abstract class Setting {
     }
 
     public boolean isVisible() {
-        if (ErrorHandler.blocked(this)) return true;
+        if (!ErrorHandler.canRun(failureKey())) return true;
+        if (restrictions != null && restrictions.hasVisibilityRules()) {
+            return evaluateStatus().visible();
+        }
         try {
-            return visibility.get();
+            return Boolean.TRUE.equals(visibility.get());
         } catch (RuntimeException e) {
             FailureIsolation.reportSetting(this, "visibility", e);
             return true;

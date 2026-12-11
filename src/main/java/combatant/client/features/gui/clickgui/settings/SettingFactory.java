@@ -53,11 +53,7 @@ public enum SettingFactory {
         if (setting != null) {
             setting.setCommonI18nKeys(def.commonI18nKeys());
             setting.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
-            setting.unavailableReason(def.unavailableReason());
-
-            if (def.visibility() != null) {
-                setting.visibleWhen(def.visibility());
-            }
+            setting.attachRestrictions(def.restrictions());
         }
 
         return setting;

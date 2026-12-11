@@ -19,12 +19,13 @@ import java.util.IdentityHashMap;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
  * Client-thread lifecycle coordinator. The module owns its cleanup; this class owns the
  * transaction and prevents a second cleanup or retry after cleanup has failed.
- * No chat, UI or renderer dependency. All module callbacks are explicit ISOLATE boundaries.
+ * Setting incidents are keyed by model identity rather than transient UI widget instances.
  */
 public final class FailureIsolation {
     public enum Cleanup { PENDING, SUCCEEDED, FAILED }
@@ -105,7 +106,8 @@ public final class FailureIsolation {
     public static boolean retryModule(Module module) {
         if (!canRetryModule(module)) return false;
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || !mc.isSameThread() || !RuntimeGate.canRunModules()) return false;
+        if (mc != null && !mc.isSameThread()) return false;
+        if (!RuntimeGate.canRunModules()) return false;
         if (ErrorHandler.beginRecovery(module) == null) return false;
         try (AutoCloseable scope = ErrorHandler.recoveryScope(module)) {
             boolean ready = ModuleManager.callWithToggleSoundSuppressed(module::recoverAfterFailure);
@@ -135,37 +137,119 @@ public final class FailureIsolation {
             throw new IllegalStateException("Could not close recovery transaction", e);
         }
     }
+
+    /**
+     * Reports and quarantines a model-scoped setting or member failure.
+     * The incident key is the model object (value/definition/member), independent of UI widgets.
+     */
+    public static Failure reportSettingModel(Object modelKey, String ownerName, String settingId,
+                                             String phase, Throwable cause) {
+        if (modelKey == null) throw FailureBoundary.propagate(cause);
+        String owner = ownerName == null || ownerName.isBlank() ? "settings" : ownerName;
+        String component = settingId == null || settingId.isBlank() ? modelKey.getClass().getSimpleName() : settingId;
+        Failure failure = ErrorHandler.report(modelKey, Scope.SETTING, owner, component, phase, cause, FailureBoundary.ISOLATE);
+        Failure quarantined = ErrorHandler.quarantine(modelKey);
+        return quarantined != null ? quarantined : failure;
+    }
+
+    public static boolean runSettingModel(Object modelKey, String ownerName, String settingId,
+                                          String phase, Runnable action) {
+        if (!ErrorHandler.canRun(modelKey)) return false;
+        try {
+            action.run();
+            return true;
+        } catch (RuntimeException e) {
+            reportSettingModel(modelKey, ownerName, settingId, phase, e);
+            return false;
+        }
+    }
+
+    public static <T> T callSettingModel(Object modelKey, String ownerName, String settingId,
+                                         String phase, Supplier<T> action, T fallback) {
+        if (!ErrorHandler.canRun(modelKey)) return fallback;
+        try {
+            return action.get();
+        } catch (RuntimeException e) {
+            reportSettingModel(modelKey, ownerName, settingId, phase, e);
+            return fallback;
+        }
+    }
+
+    public static boolean canRetrySettingModel(Object modelKey) {
+        if (modelKey == null) return false;
+        Failure failure = ErrorHandler.failure(modelKey);
+        return failure != null && failure.state() == State.QUARANTINED;
+    }
+
+    /**
+     * Executes a real validation/reinitialization operation inside a recovery scope.
+     * Clears the active incident only if {@code validator} returns {@code true} without throwing
+     * or triggering a fresh failure.
+     */
+    public static boolean retrySettingModel(Object modelKey, BooleanSupplier validator) {
+        if (modelKey == null || validator == null) return false;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && !mc.isSameThread()) return false;
+        if (!canRetrySettingModel(modelKey)) return false;
+        Failure previous = ErrorHandler.failure(modelKey);
+        if (ErrorHandler.beginRecovery(modelKey) == null) return false;
+        try (AutoCloseable scope = ErrorHandler.recoveryScope(modelKey)) {
+            boolean ok = validator.getAsBoolean();
+            Failure current = ErrorHandler.failure(modelKey);
+            if (ok && current != null && current.state() == State.RECOVERING) {
+                return ErrorHandler.recovered(modelKey);
+            }
+            if (current != null && current.state() == State.RECOVERING) {
+                ErrorHandler.recoveryFailed(modelKey);
+            }
+            return false;
+        } catch (RuntimeException e) {
+            FailureBoundary.requireRecoverable(e);
+            String owner = previous == null ? "settings" : previous.owner();
+            String component = previous == null ? modelKey.getClass().getSimpleName() : previous.component();
+            reportSettingModel(modelKey, owner, component, "recovery", e);
+            return false;
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not close setting recovery transaction", e);
+        }
+    }
+
     public static void reportSetting(Setting setting, String phase, Throwable cause) {
         if (setting == null) throw FailureBoundary.propagate(cause);
-        ErrorHandler.report(setting, Scope.SETTING,
-                setting.getParent() instanceof Module module ? module.name() : "settings",
-                setting.getName(), phase, cause, FailureBoundary.ISOLATE);
-        ErrorHandler.quarantine(setting);
+        String owner = setting.getParent() instanceof Module module ? module.name()
+                : setting.getParent() != null ? setting.getParent().name() : "settings";
+        reportSettingModel(setting.failureKey(), owner, setting.getName(), phase, cause);
     }
+
     public static boolean runSetting(Setting setting, String phase, Runnable action) {
-        if (!ErrorHandler.canRun(setting)) return false;
+        if (setting == null || !ErrorHandler.canRun(setting.failureKey())) return false;
         try { action.run(); return true; }
         catch (RuntimeException e) { reportSetting(setting, phase, e); return false; }
     }
+
     public static <T> T callSetting(Setting setting, String phase, Supplier<T> action, T fallback) {
-        if (!ErrorHandler.canRun(setting)) return fallback;
+        if (setting == null || !ErrorHandler.canRun(setting.failureKey())) return fallback;
         try { return action.get(); }
         catch (RuntimeException e) { reportSetting(setting, phase, e); return fallback; }
     }
-    /** Clears the setting quarantine; the next actual evaluation is its validation. */
-    public static boolean retrySetting(Setting setting) {
-        Minecraft mc = Minecraft.getInstance();
-        if (setting == null || mc == null || !mc.isSameThread()) return false;
-        if (ErrorHandler.beginRecovery(setting) == null) return false;
-        return ErrorHandler.recovered(setting);
+
+    public static boolean canRetrySetting(Setting setting) {
+        return setting != null && canRetrySettingModel(setting.failureKey());
     }
+
+    /** Retries a quarantined setting by executing its real validation check within a recovery scope. */
+    public static boolean retrySetting(Setting setting) {
+        if (setting == null) return false;
+        return retrySettingModel(setting.failureKey(), setting::validateForRecovery);
+    }
+
     public static Failure reportComponent(Object key, String name, String phase, Throwable cause) {
         return FailureExecution.reportComponent(key, name, phase, cause, FailureBoundary.ISOLATE);
     }
     public static Failure settingFailure(Module module) {
         if (module == null) return null;
         for (Setting setting : module.getSettings()) {
-            Failure f = ErrorHandler.failure(setting);
+            Failure f = ErrorHandler.failure(setting.failureKey());
             if (f != null) return f;
         }
         return null;
@@ -183,6 +267,9 @@ public final class FailureIsolation {
                 CLEANUP.remove(module);
                 Object cleanupKey = CLEANUP_KEYS.remove(module);
                 if (cleanupKey != null) ErrorHandler.unregister(cleanupKey);
+            }
+            for (Setting setting : module.getSettings()) {
+                ErrorHandler.unregister(setting.failureKey());
             }
         }
         ErrorHandler.unregister(owner);

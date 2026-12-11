@@ -29,8 +29,7 @@ public final class SettingDef {
     private final ConfigValue<?> value;
     private final BindMode bindMode;
     private final TextListSetting.PickerMode pickerMode;
-    private Supplier<Boolean> visibility;
-    private Supplier<String> unavailableReason;
+    private final SettingRestrictionSet restrictions = new SettingRestrictionSet();
     private final List<String> commonI18nKeys = new ArrayList<>();
     private boolean i18nNameEnabled = true;
     private boolean i18nOptionsEnabled = true;
@@ -261,12 +260,39 @@ public final class SettingDef {
         return pickerMode;
     }
 
+    public SettingRestrictionSet restrictions() {
+        return restrictions;
+    }
+
+    public Object failureKey() {
+        return value != null ? value : this;
+    }
+
+    public SettingStatus evaluateStatus(String ownerName) {
+        return restrictions.evaluate(failureKey(), ownerName, id);
+    }
+
+    public MutationResult checkEdit(String ownerName, MutationPolicy policy) {
+        return restrictions.checkEdit(failureKey(), ownerName, id, policy);
+    }
+
     public Supplier<Boolean> visibility() {
-        return visibility;
+        if (!restrictions.hasVisibilityRules()) return null;
+        return () -> evaluateStatus("settings").visible();
     }
 
     public Supplier<String> unavailableReason() {
-        return unavailableReason;
+        if (!restrictions.hasEditRestrictions() && !restrictions.hasApplicabilityRules()) return null;
+        return () -> {
+            SettingStatus status = evaluateStatus("settings");
+            if (!status.editable() && status.primaryEditRefusal() != null) {
+                return status.primaryEditRefusal().resolve();
+            }
+            if (!status.applicable() && status.primaryInapplicabilityReason() != null) {
+                return status.primaryInapplicabilityReason().resolve();
+            }
+            return null;
+        };
     }
 
     public String commonI18nKey() {
@@ -286,7 +312,59 @@ public final class SettingDef {
     }
 
     public SettingDef visibleWhen(Supplier<Boolean> supplier) {
-        this.visibility = supplier;
+        if (supplier != null) {
+            restrictions.addVisibility(() -> Boolean.TRUE.equals(supplier.get()));
+        }
+        return this;
+    }
+
+    public SettingDef editProhibitedWhen(Supplier<Boolean> prohibited, SettingReason reason) {
+        if (prohibited != null) {
+            SettingReason required = java.util.Objects.requireNonNull(reason, "reason");
+            restrictions.addEditProhibition(() -> Boolean.TRUE.equals(prohibited.get()), () -> required);
+        }
+        return this;
+    }
+
+    public SettingDef editProhibitedWhen(Supplier<Boolean> prohibited, Supplier<SettingReason> reason) {
+        if (prohibited != null) {
+            restrictions.addEditProhibition(
+                    () -> Boolean.TRUE.equals(prohibited.get()),
+                    java.util.Objects.requireNonNull(reason, "reason"));
+        }
+        return this;
+    }
+
+    public SettingDef editableWhen(Supplier<Boolean> editable, SettingReason reasonWhenProhibited) {
+        if (editable != null) {
+            SettingReason required = java.util.Objects.requireNonNull(reasonWhenProhibited, "reasonWhenProhibited");
+            restrictions.addEditProhibition(() -> !Boolean.TRUE.equals(editable.get()), () -> required);
+        }
+        return this;
+    }
+
+    public SettingDef inapplicableWhen(Supplier<Boolean> inapplicable, SettingReason reason) {
+        if (inapplicable != null) {
+            SettingReason required = java.util.Objects.requireNonNull(reason, "reason");
+            restrictions.addInapplicability(() -> Boolean.TRUE.equals(inapplicable.get()), () -> required);
+        }
+        return this;
+    }
+
+    public SettingDef inapplicableWhen(Supplier<Boolean> inapplicable, Supplier<SettingReason> reason) {
+        if (inapplicable != null) {
+            restrictions.addInapplicability(
+                    () -> Boolean.TRUE.equals(inapplicable.get()),
+                    java.util.Objects.requireNonNull(reason, "reason"));
+        }
+        return this;
+    }
+
+    public SettingDef applicableWhen(Supplier<Boolean> applicable, SettingReason reasonWhenInapplicable) {
+        if (applicable != null) {
+            SettingReason required = java.util.Objects.requireNonNull(reasonWhenInapplicable, "reasonWhenInapplicable");
+            restrictions.addInapplicability(() -> !Boolean.TRUE.equals(applicable.get()), () -> required);
+        }
         return this;
     }
 
@@ -296,25 +374,14 @@ public final class SettingDef {
 
     public SettingDef unavailableWhen(Supplier<Boolean> supplier, Supplier<String> reason) {
         if (supplier == null) {
-            this.unavailableReason = null;
             return this;
         }
-        this.unavailableReason = () -> {
-            boolean unavailable;
-            try {
-                unavailable = supplier.get();
-            } catch (Exception ignored) {
-                unavailable = false;
-            }
-            if (!unavailable) {
-                return null;
-            }
-            try {
-                return reason == null ? "" : reason.get();
-            } catch (Exception ignored) {
-                return "";
-            }
+        Supplier<SettingReason> resolvedReason = () -> {
+            String raw = reason == null ? null : reason.get();
+            return (raw == null || raw.isBlank()) ? SettingReason.invalidReasonProvider() : SettingReason.literal(raw);
         };
+        restrictions.addEditProhibition(() -> Boolean.TRUE.equals(supplier.get()), resolvedReason);
+        restrictions.addInapplicability(() -> Boolean.TRUE.equals(supplier.get()), resolvedReason);
         return this;
     }
 
@@ -324,10 +391,9 @@ public final class SettingDef {
 
     public SettingDef availableWhen(Supplier<Boolean> supplier, Supplier<String> reasonWhenUnavailable) {
         if (supplier == null) {
-            this.unavailableReason = null;
             return this;
         }
-        return unavailableWhen(() -> !supplier.get(), reasonWhenUnavailable);
+        return unavailableWhen(() -> !Boolean.TRUE.equals(supplier.get()), reasonWhenUnavailable);
     }
 
     public SettingDef common(String key) {
