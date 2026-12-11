@@ -9,23 +9,32 @@ package combatant.client.config.values;
 
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 
+/**
+ * Closed boolean selection. Members are the keys supplied at construction.
+ * Reads expose a read-only view; unknown members are rejected before any write.
+ */
 public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
 
     private final Map<String, Boolean> defaults = new LinkedHashMap<>();
+    // The backing map instance never changes, so one wrapper serves every read without copying.
+    private final Map<String, Boolean> readOnlyView = Collections.unmodifiableMap(value);
     private Map<String, String> legacyKeys = Map.of();
 
     public BooleanMapValue(String name, Map<String, Boolean> defaults) {
         super(name, new LinkedHashMap<>());
-        this.defaults.putAll(defaults);
-        value.putAll(defaults);
+        if (defaults != null) this.defaults.putAll(defaults);
+        value.putAll(this.defaults);
     }
 
     public BooleanMapValue legacyKeys(Map<String, String> keys) {
+        if (keys == null) keys = Map.of();
         if (!defaults.keySet().containsAll(keys.keySet())) {
             throw new IllegalArgumentException("Unknown group option");
         }
@@ -46,23 +55,30 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
         return migrated.isEmpty() ? null : migrated;
     }
 
+    /** Read-only live view in declaration order: it reflects later mutations and rejects every write. */
     public Map<String, Boolean> getAll() {
-        return value;
+        return readOnlyView;
+    }
+
+    public boolean contains(String key) {
+        return key != null && value.containsKey(key);
     }
 
     public boolean get(String key) {
-        return value.getOrDefault(key, false);
+        Boolean stored = key == null ? null : value.get(key);
+        return stored != null && stored;
     }
 
     public MutationResult set(String key, boolean val) {
         MutationResult gate = editGate();
         if (gate != null) return gate;
-        Boolean previous = value.put(key, val);
-        if (!Boolean.valueOf(val).equals(previous)) {
-            changed();
-            return MutationResult.applied();
+        if (key == null || !value.containsKey(key)) {
+            return MutationResult.invalid(Reason.of("value.unknown_member", getName(), String.valueOf(key)));
         }
-        return MutationResult.unchanged();
+        if (Boolean.valueOf(val).equals(value.get(key))) return MutationResult.unchanged();
+        value.put(key, val);
+        changed();
+        return MutationResult.applied();
     }
 
     @Override
@@ -75,17 +91,35 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
         if (!(json instanceof Map<?, ?> map)) return LoadResult.ignored();
         LinkedHashMap<String, Boolean> next = new LinkedHashMap<>(defaults);
         for (var entry : map.entrySet()) {
-            if (entry.getKey() instanceof String key &&
-                    entry.getValue() instanceof Boolean b &&
-                    defaults.containsKey(key)) {
-                next.put(key, b);
+            if (!(entry.getKey() instanceof String key) || !defaults.containsKey(key)) continue;
+            if (!(entry.getValue() instanceof Boolean enabled)) {
+                return LoadResult.invalid(Reason.of("value.invalid_member", getName(), key));
+            }
+            next.put(key, enabled);
+        }
+        return replaceMembers(next);
+    }
+
+    /** Replaces the member table. Subclasses with dynamic membership use this after building a validated map. */
+    protected final LoadResult replaceMembers(Map<String, Boolean> next) {
+        LinkedHashMap<String, Boolean> copy = new LinkedHashMap<>();
+        if (next != null) {
+            for (var entry : next.entrySet()) {
+                if (entry.getKey() == null || entry.getValue() == null) {
+                    return LoadResult.invalid(Reason.of("value.invalid_member", getName(), String.valueOf(entry.getKey())));
+                }
+                copy.put(entry.getKey(), entry.getValue());
             }
         }
-        if (value.equals(next)) return LoadResult.unchanged();
+        if (value.equals(copy)) return LoadResult.unchanged();
         value.clear();
-        value.putAll(next);
+        value.putAll(copy);
         changed();
         return LoadResult.applied();
+    }
+
+    protected final Map<String, Boolean> copyMembers() {
+        return new LinkedHashMap<>(value);
     }
 
     @Override

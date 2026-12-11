@@ -50,10 +50,26 @@ public final class SettingFailure {
         return Reason.of("value.unhealthy", failure.phase(), failure.summary());
     }
 
-    /** Clears a quarantined value; the next evaluation validates it. */
+    /** Re-decodes the stored value. The incident is cleared only when that decode succeeds. */
     public static boolean retry(ConfigValue<?> value) {
-        if (ErrorHandler.beginRecovery(value) == null) return false;
-        return ErrorHandler.recovered(value);
+        if (value == null || ErrorHandler.beginRecovery(value) == null) return false;
+        try (AutoCloseable scope = ErrorHandler.recoveryScope(value)) {
+            LoadResult loaded = value.fromJson(value.toJson());
+            SettingStatus status = value.status();
+            boolean ok = loaded.status() != LoadResult.Status.INVALID
+                    && status.health() == SettingStatus.Health.OPERATIONAL;
+            if (!ok) {
+                Failure current = ErrorHandler.failure(value);
+                if (current != null && current.state() == State.RECOVERING) ErrorHandler.recoveryFailed(value);
+                return false;
+            }
+            return ErrorHandler.recovered(value);
+        } catch (RuntimeException ex) {
+            report(value, "recovery", ex);
+            return false;
+        } catch (Exception ex) {
+            throw new IllegalStateException("Could not close recovery transaction", ex);
+        }
     }
 
     private static String ownerName(ConfigValue<?> value) {

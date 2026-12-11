@@ -451,14 +451,8 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
 
         var activeMode = mc.getWindow().getActiveVideoMode();
         int refreshRate = activeMode == null ? 0 : Math.round(activeMode.getRefreshRate());
-        int targetFps = combatant$immediatePacingTarget(refreshRate);
+        int targetFps = combatant.client.runtime.PacingMath.immediatePacingTarget(refreshRate);
         FramerateLimiter.limitDisplayFPS(targetFps);
-    }
-
-    @Unique
-    static int combatant$immediatePacingTarget(int refreshRate) {
-        int base = refreshRate > 0 ? refreshRate : 120;
-        return Mth.clamp(base * 2, 120, 360);
     }
 
     @Inject(method = "getTickTargetMillis", at = @At("RETURN"), cancellable = true)

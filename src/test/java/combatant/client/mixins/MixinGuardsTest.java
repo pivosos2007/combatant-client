@@ -61,10 +61,10 @@ final class MixinGuardsTest {
 
     @Test
     void minecraftMixinImmediatePacingTargetBoundsAndDefaults() {
-        assertEquals(240, MinecraftMixin.combatant$immediatePacingTarget(0));
-        assertEquals(240, MinecraftMixin.combatant$immediatePacingTarget(-60));
-        assertEquals(120, MinecraftMixin.combatant$immediatePacingTarget(60));
-        assertEquals(288, MinecraftMixin.combatant$immediatePacingTarget(144));
-        assertEquals(360, MinecraftMixin.combatant$immediatePacingTarget(240));
+        assertEquals(240, combatant.client.runtime.PacingMath.immediatePacingTarget(0));
+        assertEquals(240, combatant.client.runtime.PacingMath.immediatePacingTarget(-60));
+        assertEquals(120, combatant.client.runtime.PacingMath.immediatePacingTarget(60));
+        assertEquals(288, combatant.client.runtime.PacingMath.immediatePacingTarget(144));
+        assertEquals(360, combatant.client.runtime.PacingMath.immediatePacingTarget(240));
     }
 }

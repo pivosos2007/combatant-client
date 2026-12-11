@@ -7,6 +7,7 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -131,6 +132,13 @@ final class ConfigValuesTest {
             boolMap.fromJson(Map.of("a", false, "b", false));
             assertEquals(2L, boolMap.revision());
             assertEquals(2, boolEvents.get());
+            assertThrows(UnsupportedOperationException.class, () -> boolMap.getAll().put("a", false));
+            assertTrue(boolMap.set("missing", true).isRejected());
+            assertFalse(boolMap.getAll().containsKey("missing"));
+            assertEquals(2L, boolMap.revision());
+            assertEquals(LoadResult.Status.INVALID, boolMap.fromJson(Map.of("a", "no")).status());
+            assertFalse(boolMap.get("a"));
+            assertEquals(2L, boolMap.revision());
         }
 
         // ItemCooldownRulesValue

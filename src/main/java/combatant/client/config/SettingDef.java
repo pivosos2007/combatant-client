@@ -300,19 +300,18 @@ public final class SettingDef {
             return this;
         }
         this.unavailableReason = () -> {
-            boolean unavailable;
+            final boolean unavailable;
             try {
                 unavailable = supplier.get();
-            } catch (Exception ignored) {
-                unavailable = false;
+            } catch (RuntimeException ex) {
+                return "value.restriction_failed";
             }
-            if (!unavailable) {
-                return null;
-            }
+            if (!unavailable) return null;
             try {
-                return reason == null ? "" : reason.get();
-            } catch (Exception ignored) {
-                return "";
+                String text = reason == null ? null : reason.get();
+                return text == null || text.isBlank() ? "value.restricted" : text;
+            } catch (RuntimeException ex) {
+                return "value.restriction_failed";
             }
         };
         return this;

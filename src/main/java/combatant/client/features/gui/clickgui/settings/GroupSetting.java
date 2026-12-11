@@ -8,6 +8,7 @@
 // TODO: Compose grouped settings with UiAccordion/UiDisclosure and nested SettingsForm. Preserve child visibility, enabled state, i18n and expansion behavior without recursive imperative render/input dispatch.
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.model.MutationResult;
 import combatant.client.config.values.BooleanMapValue;
 
 import java.util.ArrayList;
@@ -45,9 +46,9 @@ public class GroupSetting extends Setting {
     }
 
     boolean toggleOption(String key) {
-        if (!isVisible() || !isOptionVisible(key)) return false;
-        value.set(key, !value.get(key));
-        return true;
+        if (!isVisible() || !isOptionVisible(key) || value == null || !value.contains(key)) return false;
+        MutationResult result = value.set(key, !value.get(key));
+        return result.isApplied();
     }
 
     public GroupSetting visibleOptionsWhen(Predicate<String> predicate) {

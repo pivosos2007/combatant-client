@@ -465,23 +465,25 @@ public final class Itemizer extends DraggableHudElement {
         }
 
         void sync(Set<String> ids) {
-            getAll().keySet().retainAll(ids);
-            for (String id : ids) getAll().putIfAbsent(id, true);
+            LinkedHashMap<String, Boolean> next = new LinkedHashMap<>();
+            for (var entry : copyMembers().entrySet()) {
+                if (ids.contains(entry.getKey())) next.put(entry.getKey(), entry.getValue());
+            }
+            for (String id : ids) next.putIfAbsent(id, true);
+            replaceMembers(next);
         }
 
         @Override public LoadResult fromJson(Object json) {
+            if (!(json instanceof Map<?, ?> map)) return LoadResult.ignored();
             LinkedHashMap<String, Boolean> next = new LinkedHashMap<>();
-            if (json instanceof Map<?, ?> map) {
-                for (var item : map.entrySet()) {
-                    if (item.getKey() instanceof String key && key.length() < 160 && key.indexOf(':') > 0
-                            && item.getValue() instanceof Boolean enabled) next.put(key, enabled);
+            for (var item : map.entrySet()) {
+                if (!(item.getKey() instanceof String key) || key.length() >= 160 || key.indexOf(':') <= 0) continue;
+                if (!(item.getValue() instanceof Boolean enabled)) {
+                    return LoadResult.invalid(combatant.client.config.model.Reason.of("value.invalid_member", getName(), key));
                 }
+                next.put(key, enabled);
             }
-            if (getAll().equals(next)) return LoadResult.unchanged();
-            getAll().clear();
-            getAll().putAll(next);
-            changed();
-            return LoadResult.applied();
+            return replaceMembers(next);
         }
     }
 

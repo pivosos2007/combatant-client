@@ -7,6 +7,7 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.MutationResult;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -50,6 +51,10 @@ class TargetFilterValueTest {
         value.fromJson(Map.of(PLAYERS_ONLY, false, MOBS_ONLY, true));
         assertTrue(value.get(PLAYERS_ONLY));
         assertFalse(value.get(MOBS_ONLY));
+        assertFalse(value.configured(PLAYERS_ONLY));
+        assertTrue(value.configured(MOBS_ONLY));
+        assertEquals(MutationResult.Outcome.PROHIBITED, value.set(MOBS_ONLY, true).outcome());
+        assertTrue(value.configured(MOBS_ONLY));
         assertFalse(sectionVisible(Section.MOBS, value::get, true));
         assertFalse(optionVisible(Section.GENERAL, PLAYERS_ONLY, value::get, true));
         assertFalse(optionVisible(Section.GENERAL, MOBS_ONLY, value::get, true));
