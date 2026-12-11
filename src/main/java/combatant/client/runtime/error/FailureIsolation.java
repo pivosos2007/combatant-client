@@ -8,6 +8,7 @@ package combatant.client.runtime.error;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.sound.ModuleLifecycleSound;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.FailureRegistry.Failure;
@@ -100,7 +101,7 @@ public final class FailureIsolation {
         Failure failure = ErrorHandler.failure(module);
         return failure != null && failure.state() == State.QUARANTINED
                 && cleanupState(module) == Cleanup.SUCCEEDED
-                && ModuleManager.get(module.getClass()) == module;
+                && Modules.get(module.getClass()) == module;
     }
     /** A retry is an explicit transaction; the failure is cleared only after successful activation. */
     public static boolean retryModule(Module module) {

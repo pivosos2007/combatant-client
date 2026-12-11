@@ -149,5 +149,6 @@ public final class ColorListValue extends ItemIdSetValue {
         for (Map.Entry<String, String> e : colors.entrySet()) {
             overrides.put(e.getKey(), newColor(e.getValue()));
         }
+        changed();
     }
 }

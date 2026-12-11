@@ -15,6 +15,7 @@ import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleAutoLoader;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.RuntimeResumeParticipant;
 import combatant.client.runtime.RuntimeShutdownContext;
@@ -424,7 +425,7 @@ public enum AddonManager {
         registration.suspendedDraggableHudElements.clear();
         registration.suspendedStaticHudElements.clear();
         for (String id : registration.modules) {
-            Module module = ModuleManager.get(id);
+            Module module = Modules.get(id);
             if (module != null) {
                 registration.suspendedModules.put(id, module.isEnabled());
                 ModuleManager.setRuntimeEnabledTransient(id, false);

@@ -19,6 +19,7 @@ import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.theme.Themes;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.HashMap;
@@ -163,7 +164,7 @@ public final class ConfigProfileApplier {
         if (ownerId.startsWith("addon:")) {
             return resolveOwner(stripAddonPrefix(ownerId));
         }
-        if (ownerId.startsWith("module:")) return ModuleManager.get(ownerId.substring("module:".length()));
+        if (ownerId.startsWith("module:")) return Modules.get(ownerId.substring("module:".length()));
         if (ownerId.startsWith("hud.draggable:")) {
             return DraggableHudElementRegistry.getById(ownerId.substring("hud.draggable:".length()));
         }
@@ -184,7 +185,6 @@ public final class ConfigProfileApplier {
     private void afterOwnerApplied(ConfigObject owner) {
         if (owner instanceof Module module) {
             module.applyConfiguredEnabledState();
-            module.syncSettingsAfterLoad();
             module.saveConfig();
             return;
         }

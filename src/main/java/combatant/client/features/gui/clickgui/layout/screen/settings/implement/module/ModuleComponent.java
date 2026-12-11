@@ -16,7 +16,7 @@ import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
 import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.render.engine.animation.AnimationUtility;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.RenderWarpStack;
@@ -215,7 +215,7 @@ public final class ModuleComponent {
     }
 
     private CardHit drawCard(CardEntry entry, float x, float y, float w, float h, SettingsGuiPalette palette) {
-        Module faultModule = ModuleManager.get(entry.getId());
+        Module faultModule = Modules.get(entry.getId());
         boolean failed = entry.failed() || SettingErrorView.hasFailure(faultModule);
         boolean quarantined = ErrorHandler.blocked(faultModule);
         float enabledAnim = stateAnimById.compute(entry.getId(), (k, v) -> AnimationUtility.approach(v == null ? 0f : v, entry.enabled() ? 1f : 0f, 0.16f));

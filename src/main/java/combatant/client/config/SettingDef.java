@@ -32,6 +32,7 @@ public final class SettingDef {
     private Predicate<String> optionVisibility;
     private boolean i18nNameEnabled = true;
     private boolean i18nOptionsEnabled = true;
+    private boolean persisted = true;
 
     private SettingDef(Kind kind, String id, ConfigValue<?> value) {
         this(kind, id, value, null, null);
@@ -361,6 +362,16 @@ public final class SettingDef {
 
     public boolean i18nOptionsEnabled() {
         return i18nOptionsEnabled;
+    }
+
+    /** Controls whether the owning ConfigObject persists this setting's ConfigValue. */
+    public SettingDef persisted(boolean persisted) {
+        this.persisted = persisted;
+        return this;
+    }
+
+    public boolean persisted() {
+        return persisted;
     }
 
     public SettingDef visibleWhen(Supplier<Boolean> supplier) {

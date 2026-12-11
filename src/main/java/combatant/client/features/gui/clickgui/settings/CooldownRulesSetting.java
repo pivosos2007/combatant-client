@@ -52,6 +52,12 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
         super(name, bridgeValue(rules), ListPickerMode.ITEMS);
         this.rules = rules;
         syncBridge();
+        if (rules != null) {
+            rules.subscribe(v -> {
+                editors.clear();
+                syncBridge();
+            });
+        }
     }
 
     private static SetValue bridgeValue(ItemCooldownRulesValue rules) {

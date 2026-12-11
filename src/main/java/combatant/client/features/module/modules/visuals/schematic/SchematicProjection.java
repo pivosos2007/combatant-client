@@ -16,7 +16,7 @@ import combatant.client.config.values.RGBAColorValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.modules.player.schematic.ChestIndex;
 import combatant.client.features.module.modules.player.schematic.SchematicBuilder;
@@ -425,7 +425,7 @@ public final class SchematicProjection extends Module implements WorldRenderCont
             markedKey = canon.asLong();
             addSupplyBox(out, level, canon, SUPPLY_MARKED);
         }
-        SchematicBuilder builder = ModuleManager.get(SchematicBuilder.class);
+        SchematicBuilder builder = Modules.get(SchematicBuilder.class);
         if (builder != null) {
             ChestIndex index = builder.chestIndex();
             Set<Item> needed = new HashSet<>();

@@ -29,7 +29,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     private static final String SETTING_SHOW_IN_MODULE_LIST = "show_in_module_list";
     private static final String LEGACY_SETTING_SHOW_IN_ACTIVE_MODULES = "show_in_active_modules";
-    protected final List<Setting> settings = new ArrayList<>();
     private final String name;
     private final String displayName;
     private final List<String> aliases;
@@ -37,6 +36,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private final ModuleCategory category;
     private final ModuleSubcategory subcategory;
     private final String subcategoryId;
+    private final boolean listed;
     private final BooleanValue enabledValue;
     private final EnumValue<ModuleActivationSource> activationSourceValue =
             new EnumValue<>("activation_source", ModuleActivationSource.NONE, ModuleActivationSource.class);
@@ -44,8 +44,9 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private final List<SettingDef> declaredSettingDefs = new ArrayList<>();
     private final Map<ConfigValue<?>, List<SettingDef>> declaredSettingDefsByValue = new IdentityHashMap<>();
     private final ActionBinding toggleBinding;
-    private final KeyBindSetting keyBindSetting;
     private final Map<String, ActionBinding> actions = new LinkedHashMap<>();
+    private List<Setting> settings;
+    private KeyBindSetting keyBindSetting;
     private volatile boolean enabled;
     private List<ConfigValue<?>> cachedConfigValues;
     private boolean failureCleanupAttempted;
@@ -65,11 +66,9 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         this.category = info.category();
         this.subcategory = info.subcategory();
         this.subcategoryId = info.subcategoryId() == null ? "" : info.subcategoryId().trim();
+        this.listed = info.listed();
         this.enabledValue = new BooleanValue("enabled", info.enabledByDefault());
         this.toggleBinding = ActionBinding.of("bind", new KeyBindValue("bind", "NONE"), BindMode.PRESS, this.name);
-        this.keyBindSetting = new KeyBindSetting(this.toggleBinding.value());
-
-        settings.add(keyBindSetting);
     }
 
     private static List<String> normalizeAliases(String[] aliases) {
@@ -146,21 +145,27 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     /**
-     * Must be called after subclass construction completes so that its fields are initialized
-     * before settings are added. ModuleAutoLoader calls this automatically.
+     * Finalizes field-level setting annotations and registers the module.
+     * GUI {@link Setting} widgets are materialized lazily on first UI access.
      */
     public final void postInit() {
         SettingDef.applyFieldAnnotations(this, declaredSettingDefs);
-        settings.addAll(SettingFactory.fromDefs(declaredSettingDefs));
         cachedConfigValues = null;
+        ModuleManager.register(this);
+    }
 
-        // attach parent for settings so they can request saves
-        for (Setting s : settings) {
+    private List<Setting> ensureSettingsInitialized() {
+        if (settings != null) return settings;
+        List<Setting> built = new ArrayList<>(declaredSettingDefs.size() + 1);
+        keyBindSetting = new KeyBindSetting(toggleBinding.value());
+        built.add(keyBindSetting);
+        built.addAll(SettingFactory.fromDefs(declaredSettingDefs));
+        for (Setting s : built) {
             s.setParent(this);
             s.preflightI18n();
         }
-
-        ModuleManager.register(this);
+        settings = built;
+        return built;
     }
 
     protected final BooleanValue bool(String configName, boolean def) {
@@ -370,28 +375,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return value;
     }
 
-    protected final <V extends ConfigValue<?>> V notAppliedWhen(V value, Supplier<Boolean> supplier, String reason) {
-        return unavailableWhen(value, supplier, reason);
-    }
-
-    protected final <V extends ConfigValue<?>> V notAppliedWhen(V value, Supplier<Boolean> supplier, Supplier<String> reason) {
-        return unavailableWhen(value, supplier, reason);
-    }
-
-    protected final <V extends ConfigValue<?>> V appliesWhen(V value, Supplier<Boolean> supplier, String reasonWhenUnavailable) {
-        for (SettingDef def : declaredDefsFor(value)) {
-            def.availableWhen(supplier, reasonWhenUnavailable);
-        }
-        return value;
-    }
-
-    protected final <V extends ConfigValue<?>> V appliesWhen(V value, Supplier<Boolean> supplier, Supplier<String> reasonWhenUnavailable) {
-        for (SettingDef def : declaredDefsFor(value)) {
-            def.availableWhen(supplier, reasonWhenUnavailable);
-        }
-        return value;
-    }
-
     private List<SettingDef> declaredDefsFor(ConfigValue<?> value) {
         List<SettingDef> defs = declaredSettingDefsByValue.get(value);
         return defs != null ? defs : List.of();
@@ -443,15 +426,19 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public final void addExtensionSetting(SettingDef def) {
-        List<Setting> extensionSettings = SettingFactory.fromDefs(Collections.singletonList(def));
-        if (extensionSettings.isEmpty()) return;
-        for (Setting setting : extensionSettings) {
-            setting.setParent(this);
-            setting.preflightI18n();
-            settings.add(setting);
+        if (def == null) return;
+        if (def.value() != null) {
+            declare(def.value(), def);
+        } else {
+            declaredSettingDefs.add(def);
         }
-        if (def != null && def.value() != null) {
-            declaredSettingDefsByValue.computeIfAbsent(def.value(), ignored -> new ArrayList<>(1)).add(def);
+        cachedConfigValues = null;
+        if (settings != null) {
+            for (Setting setting : SettingFactory.fromDefs(Collections.singletonList(def))) {
+                setting.setParent(this);
+                setting.preflightI18n();
+                settings.add(setting);
+            }
         }
     }
 
@@ -483,7 +470,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public List<Setting> getSettings() {
-        return Collections.unmodifiableList(settings);
+        return Collections.unmodifiableList(ensureSettingsInitialized());
     }
 
     public ConfigValue<?> getConfigValue(String configName) {
@@ -497,6 +484,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public KeyBindSetting getKeyBindSetting() {
+        ensureSettingsInitialized();
         return keyBindSetting;
     }
 
@@ -548,11 +536,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         if (!isEnabled()) return false;
         ActionBinding binding = actions.get(name);
         return binding != null && binding.isHeld();
-    }
-
-    protected final String getActionKey(String name) {
-        ActionBinding binding = actions.get(name);
-        return binding == null ? "NONE" : binding.get();
     }
 
     public boolean isShownInModuleList() {
@@ -616,10 +599,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return isEnabled() && activationSource == ModuleActivationSource.KEYBIND;
     }
 
-    public final void setEnabledFromKeybind(boolean state) {
-        setEnabled(state, ModuleActivationSource.KEYBIND);
-    }
-
     public String name() {
         return name;
     }
@@ -662,8 +641,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     /** Whether the ClickGUI Modules tab lists this module; see {@link ModuleInfo#listed()}. */
     public boolean isListedInModulesTab() {
-        ModuleInfo info = getClass().getAnnotation(ModuleInfo.class);
-        return info == null || info.listed();
+        return listed;
     }
 
     public ModuleSubcategory getSubcategory() {
@@ -694,20 +672,22 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         setEnabled(!enabled, ModuleActivationSource.MANUAL);
     }
 
-    public final void toggleFromKeybind() {
-        setEnabled(!enabled, ModuleActivationSource.KEYBIND);
+    public final void setEnabled(boolean state, ModuleActivationSource source) {
+        applyEnabledState(state, source, true, true);
     }
 
-    public final void setEnabled(boolean state, ModuleActivationSource source) {
+    private void applyEnabledState(boolean state, ModuleActivationSource source, boolean persist, boolean checkRuntimeGate) {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && !mc.isSameThread()) {
-            mc.execute(() -> setEnabled(state, source));
+            mc.execute(() -> applyEnabledState(state, source, persist, checkRuntimeGate));
             return;
         }
         if (state && !ErrorHandler.canRun(this)) return;
-        if (state && !RuntimeGate.canRunModules() && !(this instanceof RuntimeControlModule)) return;
-        ModuleActivationSource normalized = normalizeActivationSource(state, source);
+        if (checkRuntimeGate && state && !RuntimeGate.canRunModules() && !(this instanceof RuntimeControlModule)) return;
+
+        ModuleActivationSource normalized = persist ? normalizeActivationSource(state, source) : activationSource;
         if (enabled == state) {
+            if (!persist) return;
             if (activationSource == normalized
                     && enabledValue.get() == enabled
                     && activationSourceValue.get() == activationSource) {
@@ -719,16 +699,21 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             saveConfig();
             return;
         }
+
         ModuleActivationSource previousSource = activationSource;
         enabled = state;
-        activationSource = normalized;
+        if (persist) {
+            activationSource = normalized;
+        }
         try {
             if (state) {
                 if (!ModuleExtensionManager.beforeEnable(this)) {
                     enabled = false;
-                    activationSource = ModuleActivationSource.NONE;
-                    enabledValue.set(false);
-                    activationSourceValue.set(activationSource);
+                    if (persist) {
+                        activationSource = ModuleActivationSource.NONE;
+                        enabledValue.set(false);
+                        activationSourceValue.set(activationSource);
+                    }
                     return;
                 }
                 failureCleanupAttempted = false;
@@ -751,9 +736,11 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         }
         if (!ErrorHandler.canRun(this)) return;
         ModuleManager.notifyListeners(this, enabled);
-        enabledValue.set(enabled);
-        activationSourceValue.set(activationSource);
-        saveConfig();
+        if (persist) {
+            enabledValue.set(enabled);
+            activationSourceValue.set(activationSource);
+            saveConfig();
+        }
     }
 
     /** Internal lifecycle state, not the public error-gated enabled state. */
@@ -791,37 +778,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
 
     final void setRuntimeEnabledTransient(boolean state) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc != null && !mc.isSameThread()) {
-            mc.execute(() -> setRuntimeEnabledTransient(state));
-            return;
-        }
-        if (state && !ErrorHandler.canRun(this)) return;
-        if (enabled == state) return;
-        enabled = state;
-        try {
-            if (state) {
-                if (!ModuleExtensionManager.beforeEnable(this)) {
-                    enabled = false;
-                    return;
-                }
-                failureCleanupAttempted = false;
-                onEnable();
-                if (!ErrorHandler.canRun(this)) return;
-                ModuleExtensionManager.afterEnable(this);
-            } else if (ModuleExtensionManager.beforeDisable(this)) {
-                failureCleanupAttempted = true;
-                onDisable();
-                ModuleExtensionManager.afterDisable(this);
-            } else {
-                enabled = true;
-                return;
-            }
-        } catch (RuntimeException e) {
-            FailureIsolation.reportModule(this, state ? "enable" : "disable", e, !state);
-            return;
-        }
-        if (ErrorHandler.canRun(this)) ModuleManager.notifyListeners(this, enabled);
+        applyEnabledState(state, activationSource, false, false);
     }
 
     public void onTick() {
@@ -851,11 +808,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         map.put(toggleBinding.value().getName(), toggleBinding.value());
 
         for (SettingDef def : declaredSettingDefs) {
+            if (!def.persisted()) continue;
             ConfigValue<?> v = def.value();
-            if (v != null) map.put(v.getName(), v);
-        }
-        for (Setting s : settings) {
-            ConfigValue<?> v = s.getConfigValue();
             if (v != null) map.put(v.getName(), v);
         }
 
@@ -886,22 +840,14 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             moduleListVisibleValue.fromJson(data);
             return;
         }
-        for (Setting s : settings) {
-            if (s.getId().equals(id)) {
-                s.load(data);
-                break;
-            }
+        if ("bind".equals(id)) {
+            toggleBinding.value().fromJson(data);
+            return;
         }
-    }
-
-    /**
-     * Re-applies values to settings to trigger any side effects in Setting.load().
-     */
-    public void syncSettingsAfterLoad() {
-        for (Setting s : settings) {
-            ConfigValue<?> v = s.getConfigValue();
-            if (v != null) {
-                FailureIsolation.runSetting(s, "config load", () -> s.load(v.toJson()));
+        for (SettingDef def : declaredSettingDefs) {
+            if (def.persisted() && id.equals(def.id()) && def.value() != null) {
+                def.value().fromJson(data);
+                return;
             }
         }
     }

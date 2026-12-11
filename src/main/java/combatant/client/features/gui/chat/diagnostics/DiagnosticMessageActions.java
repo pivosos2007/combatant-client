@@ -10,7 +10,7 @@ import combatant.client.features.command.CommandOutput;
 import combatant.client.features.gui.chat.actions.ChatMessageActions;
 import combatant.client.features.gui.chat.actions.MessageActionRegistry;
 import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.runtime.error.FailureRegistry.Failure;
@@ -39,7 +39,7 @@ public final class DiagnosticMessageActions implements MessageActionRegistry.Pro
     }
     private static Module currentModule(Failure failure) {
         if (failure == null || failure.scope() != Scope.MODULE) return null;
-        Module module = ModuleManager.get(failure.component());
+        Module module = Modules.get(failure.component());
         Failure current = ErrorHandler.failure(module);
         return current != null && current.id() == failure.id() ? module : null;
     }

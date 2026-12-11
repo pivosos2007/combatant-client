@@ -22,7 +22,7 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.util.network.FakeLagController;
 
@@ -62,7 +62,7 @@ public final class FakeLag extends Module {
 
     @Override
     public void onEnable() {
-        Blink blink = ModuleManager.get(Blink.class);
+        Blink blink = Modules.get(Blink.class);
         if (blink != null && blink.isEnabled()) {
             blink.setEnabled(false);
         }

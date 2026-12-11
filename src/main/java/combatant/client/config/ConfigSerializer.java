@@ -338,7 +338,6 @@ public enum ConfigSerializer {
                 }
             }
 
-            module.syncSettingsAfterLoad();
             if (usedLegacyAlias) {
                 requestSave(obj);
             }
@@ -460,9 +459,6 @@ public enum ConfigSerializer {
                 }
             }
 
-            if (obj instanceof Module module) {
-                module.syncSettingsAfterLoad();
-            }
             if (missing || usedLegacyAlias) {
                 requestSave(obj);
             }

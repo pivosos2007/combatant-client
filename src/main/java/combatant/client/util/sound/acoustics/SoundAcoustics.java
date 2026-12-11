@@ -7,7 +7,7 @@
 
 package combatant.client.util.sound.acoustics;
 
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.PhysicSound;
 import combatant.client.util.sound.SoundSystem;
 import net.minecraft.client.Minecraft;
@@ -212,7 +212,7 @@ public final class SoundAcoustics {
     }
 
     private static Settings settings() {
-        PhysicSound module = ModuleManager.get(PhysicSound.class);
+        PhysicSound module = Modules.get(PhysicSound.class);
         return module != null && module.isEnabled()
                 ? new Settings(module.underwaterEnabled(), module.occlusionEnabled(), module.caveEchoEnabled())
                 : null;

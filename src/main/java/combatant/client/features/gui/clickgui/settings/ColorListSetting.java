@@ -74,6 +74,12 @@ public final class ColorListSetting extends TextListSetting implements PickerDet
     public ColorListSetting(String name, ColorListValue colors, ListPickerMode pickerMode) {
         super(name, colors, pickerMode);
         this.colors = colors;
+        if (colors != null) {
+            colors.subscribe(v -> {
+                editors.clear();
+                resolved.clear();
+            });
+        }
     }
 
     private static boolean inside(double mx, double my, float x, float y, float w, float h) {

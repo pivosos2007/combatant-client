@@ -117,7 +117,10 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
         value.clear();
         value.putAll(defaults);
 
-        if (!(json instanceof Map<?, ?> map)) return;
+        if (!(json instanceof Map<?, ?> map)) {
+            changed();
+            return;
+        }
 
         for (var entry : map.entrySet()) {
             if (!(entry.getKey() instanceof String rawKey)) continue;
@@ -130,6 +133,7 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
                 value.put(itemId, parsed.normalized());
             }
         }
+        changed();
     }
 
     @Override

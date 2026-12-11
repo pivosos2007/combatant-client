@@ -13,7 +13,7 @@ import combatant.client.features.gui.chat.BetterChatStoreManager;
 import combatant.client.features.gui.clickgui.*;
 import combatant.client.features.gui.hud.draggable.impl.BetterChat;
 import combatant.client.features.gui.preview.VisualPreviewScreen;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputAction;
 import combatant.client.input.InputDevice;
@@ -151,7 +151,7 @@ public class KeyboardMixin {
         }
 
         if (RuntimeGate.canRunClientLogic()
-                && ModuleManager.isEnabled("clickgui")
+                && Modules.enabled("clickgui")
                 && (ClientScreen.current() instanceof ClickGuiScreen
                 || ClientScreen.current() instanceof ClickGuiPickerScreen
                 || ClientScreen.current() instanceof ClickGuiEditorScreen)

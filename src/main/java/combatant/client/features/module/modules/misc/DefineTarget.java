@@ -8,6 +8,7 @@
 package combatant.client.features.module.modules.misc;
 
 import combatant.client.config.ListPickerMode;
+import combatant.client.config.SettingDef;
 
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.Minecraft;
@@ -21,7 +22,6 @@ import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -130,23 +130,9 @@ public class DefineTarget extends Module {
 
     private void addRelationSettings() {
         EntityFilters filters = EntityFilters.get();
-
-        settings.add(new TextListSetting(SETTING_MARKED_ENTITIES, filters.getMarkedEntitiesValue(), ListPickerMode.ENTITIES) {
-            @Override
-            public void applyEditorText(String rawText) {
-                super.applyEditorText(rawText);
-                filters.save();
-            }
-
-            @Override
-            public Object save() {
-                return null;
-            }
-
-            @Override
-            public void load(Object data) {
-            }
-        });
+        setting(SettingDef.textList(SETTING_MARKED_ENTITIES, filters.getMarkedEntitiesValue(), ListPickerMode.ENTITIES)
+                .persisted(false));
+        filters.getMarkedEntitiesValue().subscribe(v -> filters.save());
     }
 
     @Override

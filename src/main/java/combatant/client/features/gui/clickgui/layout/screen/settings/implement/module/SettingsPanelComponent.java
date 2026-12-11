@@ -21,7 +21,7 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.animation.AnimationUtility;
@@ -722,7 +722,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
     }
 
     private void buildRows(float menuScale) {
-        Module owner = ModuleManager.get(targetId);
+        Module owner = Modules.get(targetId);
         if (owner != null) {
             List<Setting> desired = SettingErrorView.withDiagnostics(owner, owner.getSettings());
             if (!settings.equals(desired)) { settings.clear(); settings.addAll(desired); }

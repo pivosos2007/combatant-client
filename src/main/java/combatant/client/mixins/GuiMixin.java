@@ -22,6 +22,7 @@ import combatant.client.features.gui.preview.VisualPreviewRenderer;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
 import combatant.client.features.gui.preview.VisualPreviewScreen;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.misc.ClickGui;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
@@ -75,7 +76,7 @@ public abstract class GuiMixin {
 
     @Inject(method = "setScreen", at = @At("HEAD"))
     private void combatant$closeClickGuiOnScreen(Screen screen, CallbackInfo ci) {
-        if (!ModuleManager.isEnabled("clickgui")) {
+        if (!Modules.enabled("clickgui")) {
             return;
         }
 

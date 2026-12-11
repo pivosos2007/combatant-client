@@ -10,7 +10,7 @@ import combatant.client.features.command.CommandOutput;
 import combatant.client.features.gui.chat.actions.ChatMessageActions;
 import combatant.client.features.gui.chat.actions.MessageActionRegistry;
 import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureEvents;
 import combatant.client.runtime.error.FailureRegistry.Failure;
@@ -96,7 +96,7 @@ public final class FailureDiagnostics {
             description = FailureText.tr("target.setting", FailureText.scope(failure.scope()),
                     failure.owner(), failure.component());
         } else if (failure.scope() == Scope.MODULE) {
-            Module module = ModuleManager.get(failure.component());
+            Module module = Modules.get(failure.component());
             description = module == null ? failure.component() : module.getDisplayName();
         } else {
             description = failure.component();

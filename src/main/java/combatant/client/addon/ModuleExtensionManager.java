@@ -9,7 +9,7 @@ package combatant.client.addon;
 
 import combatant.client.api.v0.module.CombatantModuleExtension;
 import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.util.logging.DebugLog;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -24,7 +24,7 @@ public enum ModuleExtensionManager {
 
     public static boolean register(String addonId, String moduleId, CombatantModuleExtension extension) {
         if (extension == null || moduleId == null || moduleId.isBlank()) return false;
-        Module module = ModuleManager.get(moduleId);
+        Module module = Modules.get(moduleId);
         if (module == null) {
             DebugLog.warn("[Addons] Module extension target missing: addon=%s module=%s", addonId, moduleId);
             return false;
