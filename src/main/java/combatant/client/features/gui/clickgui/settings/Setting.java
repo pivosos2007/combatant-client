@@ -14,6 +14,7 @@ import net.minecraft.client.resources.language.I18n;
 import combatant.client.config.ConfigLang;
 import combatant.client.config.SettingOwner;
 import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.SettingStatus;
 import combatant.client.config.values.ConfigValue;
 
 import java.util.ArrayList;
@@ -368,6 +369,10 @@ public abstract class Setting {
 
     public String getUnavailableReason() {
         if (ErrorHandler.blocked(this)) return FailureText.tr("setting.blocked");
+        if (value != null) {
+            String valueReason = value.unavailableReason();
+            if (valueReason != null) return valueReason.trim();
+        }
         try {
             String reason = unavailableReason.get();
             return reason == null ? "" : reason.trim();
@@ -498,6 +503,9 @@ public abstract class Setting {
         if (value != null) {
             LoadResult loaded = value.fromJson(value.toJson());
             if (loaded.status() == LoadResult.Status.INVALID) return false;
+            SettingStatus status = value.status();
+            return status.health() == SettingStatus.Health.OPERATIONAL
+                    || ErrorHandler.isRecovering(value);
         }
         unavailableReason.get();
         visibility.get();
@@ -513,11 +521,12 @@ public abstract class Setting {
 
     public boolean isVisible() {
         if (ErrorHandler.blocked(this)) return true;
+        if (value != null && !value.isVisible()) return false;
         try {
             return visibility.get();
         } catch (RuntimeException e) {
             FailureIsolation.reportSetting(this, "visibility", e);
-            return true;
+            return false;
         }
     }
 

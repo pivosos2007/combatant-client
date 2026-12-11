@@ -29,8 +29,6 @@ public final class SettingDef {
     private final ConfigValue<?> value;
     private final BindMode bindMode;
     private final TextListSetting.PickerMode pickerMode;
-    private Supplier<Boolean> visibility;
-    private Supplier<String> unavailableReason;
     private final List<String> commonI18nKeys = new ArrayList<>();
     private boolean i18nNameEnabled = true;
     private boolean i18nOptionsEnabled = true;
@@ -269,14 +267,6 @@ public final class SettingDef {
         return pickerMode;
     }
 
-    public Supplier<Boolean> visibility() {
-        return visibility;
-    }
-
-    public Supplier<String> unavailableReason() {
-        return unavailableReason;
-    }
-
     public String commonI18nKey() {
         return commonI18nKeys.isEmpty() ? null : commonI18nKeys.get(0);
     }
@@ -294,7 +284,9 @@ public final class SettingDef {
     }
 
     public SettingDef visibleWhen(Supplier<Boolean> supplier) {
-        this.visibility = supplier;
+        if (value != null) {
+            value.visibleWhen(() -> supplier == null || (Boolean) supplier.get());
+        }
         return this;
     }
 
@@ -303,25 +295,13 @@ public final class SettingDef {
     }
 
     public SettingDef unavailableWhen(Supplier<Boolean> supplier, Supplier<String> reason) {
-        if (supplier == null) {
-            this.unavailableReason = null;
-            return this;
+        if (value != null) {
+            if (supplier == null) {
+                value.availableWhen(() -> true, reason);
+            } else {
+                value.unavailableWhen(() -> (Boolean) supplier.get(), reason);
+            }
         }
-        this.unavailableReason = () -> {
-            final boolean unavailable;
-            try {
-                unavailable = supplier.get();
-            } catch (RuntimeException ex) {
-                return "value.restriction_failed";
-            }
-            if (!unavailable) return null;
-            try {
-                String text = reason == null ? null : reason.get();
-                return text == null || text.isBlank() ? "value.restricted" : text;
-            } catch (RuntimeException ex) {
-                return "value.restriction_failed";
-            }
-        };
         return this;
     }
 
@@ -330,11 +310,14 @@ public final class SettingDef {
     }
 
     public SettingDef availableWhen(Supplier<Boolean> supplier, Supplier<String> reasonWhenUnavailable) {
-        if (supplier == null) {
-            this.unavailableReason = null;
-            return this;
+        if (value != null) {
+            if (supplier == null) {
+                value.availableWhen(() -> true, reasonWhenUnavailable);
+            } else {
+                value.availableWhen(() -> (Boolean) supplier.get(), reasonWhenUnavailable);
+            }
         }
-        return unavailableWhen(() -> !supplier.get(), reasonWhenUnavailable);
+        return this;
     }
 
     public SettingDef common(String key) {

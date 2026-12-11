@@ -53,11 +53,6 @@ public enum SettingFactory {
         if (setting != null) {
             setting.setCommonI18nKeys(def.commonI18nKeys());
             setting.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
-            setting.unavailableReason(def.unavailableReason());
-
-            if (def.visibility() != null) {
-                setting.visibleWhen(def.visibility());
-            }
         }
 
         return setting;
@@ -91,9 +86,7 @@ public enum SettingFactory {
                 });
             group.setCommonI18nKeys(java.util.List.of(section.i18nKey, "target"));
             group.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
-            group.unavailableReason(def.unavailableReason());
-            group.visibleWhen(() -> (def.visibility() == null || def.visibility().get())
-                    && TargetFilters.sectionVisible(section, (TargetFilterFlag flag) -> filters.get(flag), filters.fixedPlayersOnly()));
+            group.visibleWhen(() -> TargetFilters.sectionVisible(section, (TargetFilterFlag flag) -> filters.get(flag), filters.fixedPlayersOnly()));
             groups.add(group);
         }
         return groups;

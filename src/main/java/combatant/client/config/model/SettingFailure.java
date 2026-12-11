@@ -57,7 +57,8 @@ public final class SettingFailure {
             LoadResult loaded = value.fromJson(value.toJson());
             SettingStatus status = value.status();
             boolean ok = loaded.status() != LoadResult.Status.INVALID
-                    && status.health() == SettingStatus.Health.OPERATIONAL;
+                    && (status.health() == SettingStatus.Health.OPERATIONAL
+                        || ErrorHandler.isRecovering(value));
             if (!ok) {
                 Failure current = ErrorHandler.failure(value);
                 if (current != null && current.state() == State.RECOVERING) ErrorHandler.recoveryFailed(value);

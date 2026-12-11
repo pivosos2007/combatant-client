@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
+import java.util.function.Supplier;
 
 /**
  * Base type for configuration values.
@@ -46,6 +47,7 @@ public abstract class ConfigValue<T> {
     private Reason hiddenReason;
     private BooleanSupplier applicability;
     private Reason inapplicableReason;
+    private Supplier<String> inapplicableReasonSupplier;
     private SettingOwner owner;
     private boolean disposed;
 
@@ -184,7 +186,59 @@ public abstract class ConfigValue<T> {
     public final <V extends ConfigValue<T>> V applicableWhen(BooleanSupplier applicable, Reason inapplicableReason) {
         this.applicability = Objects.requireNonNull(applicable, "applicable");
         this.inapplicableReason = inapplicableReason;
+        this.inapplicableReasonSupplier = null;
         return self();
+    }
+
+    /** Availability driven by a dynamic reason supplier; evaluated only while unavailable. */
+    public final <V extends ConfigValue<T>> V unavailableWhen(BooleanSupplier unavailable, Supplier<String> reason) {
+        Objects.requireNonNull(unavailable, "unavailable");
+        this.applicability = () -> !unavailable.getAsBoolean();
+        this.inapplicableReason = null;
+        this.inapplicableReasonSupplier = reason;
+        return self();
+    }
+
+    public final <V extends ConfigValue<T>> V availableWhen(BooleanSupplier available, Supplier<String> reasonWhenUnavailable) {
+        Objects.requireNonNull(available, "available");
+        return unavailableWhen(() -> !available.getAsBoolean(), reasonWhenUnavailable);
+    }
+
+    /** Fail-closed visibility: a throwing condition hides the value. */
+    public final boolean isVisible() {
+        if (visibility == null) return true;
+        Boolean evaluated = evaluate(visibility, "visibility");
+        return evaluated != null && evaluated;
+    }
+
+    /** Fail-closed availability: inapplicable or unhealthy values are unavailable. */
+    public final boolean isAvailable() {
+        return unavailableReason() == null;
+    }
+
+    /** Evaluated unavailable reason text, or null when available. */
+    public final String unavailableReason() {
+        SettingStatus status = status();
+        if (!status.applicable()) {
+            return status.inapplicableReason() == null ? "value.restricted" : status.inapplicableReason().code();
+        }
+        if (status.health() != SettingStatus.Health.OPERATIONAL) {
+            return status.healthReason() == null ? "value.unhealthy" : status.healthReason().code();
+        }
+        return null;
+    }
+
+    private Reason evaluateInapplicableReason() {
+        if (inapplicableReasonSupplier != null) {
+            try {
+                String text = (String) inapplicableReasonSupplier.get();
+                return text == null || text.isBlank() ? Reason.of("value.restricted", name) : Reason.of(text);
+            } catch (RuntimeException ex) {
+                SettingFailure.report(this, "applicability", ex);
+                return Reason.of("value.restriction_failed", name);
+            }
+        }
+        return inapplicableReason != null ? inapplicableReason : Reason.of("value.not_applicable", name);
     }
 
     public final <V extends ConfigValue<T>> V restrict(Restriction restriction) {
@@ -209,7 +263,10 @@ public abstract class ConfigValue<T> {
         Reason hidden = null;
         if (visibility != null) {
             Boolean evaluated = evaluate(visibility, "visibility");
-            if (evaluated != null && !evaluated) {
+            if (evaluated == null) {
+                visible = false;
+                hidden = Reason.of("value.restriction_failed", name);
+            } else if (!evaluated) {
                 visible = false;
                 hidden = hiddenReason != null ? hiddenReason : Reason.of("value.hidden", name);
             }
@@ -218,9 +275,12 @@ public abstract class ConfigValue<T> {
         Reason inapplicable = null;
         if (applicability != null) {
             Boolean evaluated = evaluate(applicability, "applicability");
-            if (evaluated != null && !evaluated) {
+            if (evaluated == null) {
                 applicable = false;
-                inapplicable = inapplicableReason != null ? inapplicableReason : Reason.of("value.not_applicable", name);
+                inapplicable = Reason.of("value.restriction_failed", name);
+            } else if (!evaluated) {
+                applicable = false;
+                inapplicable = evaluateInapplicableReason();
             }
         }
         Reason refusal = editRefusal();
@@ -256,6 +316,7 @@ public abstract class ConfigValue<T> {
         restrictions = null;
         visibility = null;
         applicability = null;
+        inapplicableReasonSupplier = null;
         if (listeners != null) listeners.clear();
     }
 
