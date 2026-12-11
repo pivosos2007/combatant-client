@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.SetValue;

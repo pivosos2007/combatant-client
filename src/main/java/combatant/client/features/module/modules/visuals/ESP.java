@@ -129,7 +129,7 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
     private final RGBColorValue entityColor =
             visibleWhen(colorNoAlpha("espEntityColor", "entity_color", "#78C8FF"), renderEntities::get);
     private final ItemIdSetValue searchEntities =
-            visibleWhen(itemList("espSearchEntities", "search_entities", TextListSetting.PickerMode.ENTITIES), renderEntities::get);
+            visibleWhen(itemList("espSearchEntities", "search_entities", PickerMode.ENTITIES), renderEntities::get);
     private final BooleanValue renderSelf =
             bool("espRenderSelf", "render_self", false);
     @CommonSetting("esp.box_mode") private final ModeValue boxMode =
@@ -155,7 +155,7 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
             visibleWhen(num("espFrameGradientStrength", "frame_gradient_strength", 1.0f, 0.0f, 2.0f), this::usesAnimatedFrameColors);
     private final SetValue shaderChamsEntities =
             visibleWhen(textList("espShaderChamsEntities", "shader_chams_entities",
-                    TextListSetting.PickerMode.ENTITIES, Set.of("minecraft:end_crystal")), this::isShaderBox);
+                    PickerMode.ENTITIES, Set.of("minecraft:end_crystal")), this::isShaderBox);
     private final RGBColorValue shaderChamsEntityColor =
             visibleWhen(colorNoAlpha("espShaderChamsEntityColor", "shader_chams_entity_color", "#B064FF"), this::isShaderBox);
     @CommonSetting("esp.health_bar") private final BooleanValue healthBar =

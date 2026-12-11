@@ -9,6 +9,7 @@ package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.ItemIdSetValue;
+import combatant.client.config.values.PickerMode;
 import combatant.client.util.text.TextSelection;
 
 import java.util.Arrays;
@@ -122,22 +123,6 @@ public class TextListSetting extends Setting implements TextEditorOwner {
     @Override
     public boolean isSingleLine() {
         return false;
-    }
-
-    public enum PickerMode {
-        TEXT,
-        SCREENS,
-        SCREENS_WITHOUT_CLICK_GUI,
-        BLOCKS,
-        ITEMS,
-        POTIONS,
-        EQUIPPABLE_ARMOR,
-        ENCHANTMENTS,
-        ALL,
-        SOUNDS,
-        LIVING_ENTITIES,
-        ENTITIES,
-        PARTICLES
     }
 
     static final class UiState {

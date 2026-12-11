@@ -19,6 +19,8 @@ import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.util.logging.DebugLog;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.*;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -44,6 +46,9 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private final List<SettingDef> declaredSettingDefs = new ArrayList<>();
     private final Map<ConfigValue<?>, SettingDef> declaredSettingDefsByValue = new IdentityHashMap<>();
     private final KeyBindSetting keyBindSetting;
+    private boolean guiSettingsBuilt;
+    private List<ConfigValue<?>> configValuesCache;
+    private final List<ConfigValue<?>> extensionValues = new ArrayList<>();
     private final Map<String, FunctionBindSetting> actions = new LinkedHashMap<>();
     private volatile boolean enabled;
     private boolean failureCleanupAttempted;
@@ -151,8 +156,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
      * before settings are added. ModuleAutoLoader calls this automatically.
      */
     public final void postInit() {
+        scanAnnotatedSettings();
         SettingDef.applyI18nAnnotations(this, declaredSettingDefs);
-        settings.addAll(SettingFactory.fromDefs(declaredSettingDefs));
 
         // attach parent for settings so they can request saves
         for (Setting s : settings) {
@@ -161,6 +166,68 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         }
 
         ModuleManager.register(this);
+    }
+
+    private void ensureGuiSettings() {
+        if (guiSettingsBuilt) return;
+        guiSettingsBuilt = true;
+        List<Setting> built = SettingFactory.fromDefs(declaredSettingDefs);
+        for (Setting s : built) {
+            s.setParent(this);
+            s.preflightI18n();
+            settings.add(s);
+        }
+    }
+
+    private void scanAnnotatedSettings() {
+        List<Class<?>> hierarchy = new ArrayList<>();
+        for (Class<?> c = getClass(); c != null && c != Module.class && c != Object.class; c = c.getSuperclass()) {
+            hierarchy.add(c);
+        }
+        Collections.reverse(hierarchy);
+        for (Class<?> c : hierarchy) {
+            for (Field field : c.getDeclaredFields()) {
+                if (field.isSynthetic() || Modifier.isStatic(field.getModifiers())) continue;
+                SettingId settingId = field.getAnnotation(SettingId.class);
+                BindSetting bind = field.getAnnotation(BindSetting.class);
+                if (settingId == null && bind == null) continue;
+                if (!ConfigValue.class.isAssignableFrom(field.getType())) {
+                    throw new IllegalStateException("@" + (settingId != null ? "SettingId" : "BindSetting") + " field must be a ConfigValue: " + field);
+                }
+                field.setAccessible(true);
+                Object raw;
+                try {
+                    raw = field.get(this);
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException("Cannot read annotated setting field: " + field, e);
+                }
+                if (raw == null) {
+                    throw new IllegalStateException("Annotated setting field is null: " + field);
+                }
+                ConfigValue<?> value = (ConfigValue<?>) raw;
+                if (declaredSettingDefsByValue.containsKey(value)) continue;
+                String id = settingId != null && !settingId.value().isBlank()
+                        ? settingId.value() : settingIdFromConfigName(value.getName());
+                for (SettingDef existing : declaredSettingDefs) {
+                    if (existing.id().equals(id)) {
+                        throw new IllegalStateException("Duplicate setting id '" + id + "' from field: " + field);
+                    }
+                }
+                SettingDef def;
+                if (bind != null) {
+                    if (!(value instanceof KeyBindValue keyBind)) {
+                        throw new IllegalStateException("@BindSetting field must be a KeyBindValue: " + field);
+                    }
+                    def = SettingDef.bind(id, keyBind, bind.mode());
+                } else {
+                    def = SettingDef.infer(id, value);
+                    if (def == null) {
+                        throw new IllegalStateException("No SettingDef kind inferred for field: " + field + " (" + value.getClass().getName() + ")");
+                    }
+                }
+                declare(value, def);
+            }
+        }
     }
 
     protected final BooleanValue bool(String configName, boolean def) {
@@ -277,42 +344,42 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     protected final SetValue textList(String configName) {
-        return textList(configName, settingIdFromConfigName(configName), TextListSetting.PickerMode.ALL);
+        return textList(configName, settingIdFromConfigName(configName), PickerMode.ALL);
     }
 
-    protected final SetValue textList(String configName, TextListSetting.PickerMode pickerMode) {
+    protected final SetValue textList(String configName, PickerMode pickerMode) {
         return textList(configName, settingIdFromConfigName(configName), pickerMode);
     }
 
-    protected final SetValue textList(String configName, String settingId, TextListSetting.PickerMode pickerMode) {
+    protected final SetValue textList(String configName, String settingId, PickerMode pickerMode) {
         SetValue value = new SetValue(configName);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
     }
 
-    protected final SetValue textList(String configName, String settingId, TextListSetting.PickerMode pickerMode, Set<String> defaults) {
+    protected final SetValue textList(String configName, String settingId, PickerMode pickerMode, Set<String> defaults) {
         SetValue value = new SetValue(configName, defaults);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
     }
 
     protected final ItemIdSetValue itemList(String configName) {
-        return itemList(configName, settingIdFromConfigName(configName), TextListSetting.PickerMode.ITEMS);
+        return itemList(configName, settingIdFromConfigName(configName), PickerMode.ITEMS);
     }
     protected final ItemIdSetValue itemList(String configName, java.util.Set<String> defaults) {
-        return itemList(configName, settingIdFromConfigName(configName), TextListSetting.PickerMode.ITEMS, defaults);
+        return itemList(configName, settingIdFromConfigName(configName), PickerMode.ITEMS, defaults);
     }
 
-    protected final ItemIdSetValue itemList(String configName, TextListSetting.PickerMode pickerMode) {
+    protected final ItemIdSetValue itemList(String configName, PickerMode pickerMode) {
         return itemList(configName, settingIdFromConfigName(configName), pickerMode);
     }
 
-    protected final ItemIdSetValue itemList(String configName, String settingId, TextListSetting.PickerMode pickerMode) {
+    protected final ItemIdSetValue itemList(String configName, String settingId, PickerMode pickerMode) {
         ItemIdSetValue value = new ItemIdSetValue(configName);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
     }
-    protected final ItemIdSetValue itemList(String configName, String settingId, TextListSetting.PickerMode pickerMode, java.util.Set<String> defaults) {
+    protected final ItemIdSetValue itemList(String configName, String settingId, PickerMode pickerMode, java.util.Set<String> defaults) {
         ItemIdSetValue value = new ItemIdSetValue(configName, defaults);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
@@ -322,7 +389,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
      * Block/item id list where each entry has its own colour. Entries without an explicit colour use {@code defaultColor}
      * (the module's global colour setting); old plain id lists load with that default.
      */
-    protected final ColorListValue colorList(String configName, String settingId, TextListSetting.PickerMode pickerMode,
+    protected final ColorListValue colorList(String configName, String settingId, PickerMode pickerMode,
                                              java.util.Set<String> defaults, ColorValue defaultColor) {
         ColorListValue value = new ColorListValue(configName, defaults, defaultColor);
         declare(value, SettingDef.colorList(settingId, value, pickerMode));
@@ -442,6 +509,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private void declare(ConfigValue<?> value, SettingDef def) {
         declaredSettingDefs.add(def);
         declaredSettingDefsByValue.put(value, def);
+        configValuesCache = null;
     }
 
     protected final SettingDef setting(SettingDef def) {
@@ -461,6 +529,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         }
         if (def != null && def.value() != null) {
             declaredSettingDefsByValue.put(def.value(), def);
+            extensionValues.add(def.value());
+            configValuesCache = null;
         }
     }
 
@@ -481,6 +551,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public List<Setting> getSettings() {
+        ensureGuiSettings();
         return settings;
     }
 
@@ -845,25 +916,43 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     @Override
     public List<ConfigValue<?>> getConfigValues() {
+        if (configValuesCache != null) return configValuesCache;
         Map<String, ConfigValue<?>> map = new LinkedHashMap<>();
 
         map.put(enabledValue.getName(), enabledValue);
         map.put(activationSourceValue.getName(), activationSourceValue);
         map.put(moduleListVisibleValue.getName(), moduleListVisibleValue);
 
-        for (Setting s : settings) {
-            ConfigValue<?> v = s.getConfigValue();
+        ConfigValue<?> keyBind = keyBindSetting.getConfigValue();
+        if (keyBind != null) {
+            map.put(keyBind.getName(), keyBind);
+        }
+        for (FunctionBindSetting action : actions.values()) {
+            ConfigValue<?> v = action.getConfigValue();
+            if (v != null) {
+                map.put(v.getName(), v);
+            }
+        }
+        for (SettingDef def : declaredSettingDefs) {
+            ConfigValue<?> v = def.value();
+            if (v != null) {
+                map.put(v.getName(), v);
+            }
+        }
+        for (ConfigValue<?> v : extensionValues) {
             if (v != null) {
                 map.put(v.getName(), v);
             }
         }
 
-        return new ArrayList<>(map.values());
+        configValuesCache = Collections.unmodifiableList(new ArrayList<>(map.values()));
+        return configValuesCache;
     }
 
     /** Applies settings stored in the older map-based configuration representation. */
     public void applyLegacySettings(Object json) {
         if (json == null) return;
+        ensureGuiSettings();
 
         if (json instanceof de.marhali.json5.Json5Object obj) {
             for (var e : obj.asMap().entrySet()) {
@@ -892,14 +981,13 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     /**
-     * Re-applies values to settings to trigger any side effects in Setting.load().
+     * Refreshes already-built GUI presenters from values the caller just
+     * loaded directly into the model. No JSON round-trip; presenters built
+     * lazily afterwards initialize from the loaded values.
      */
-    public void syncSettingsAfterLoad() {
+    public void syncSettingsFromValues() {
         for (Setting s : settings) {
-            ConfigValue<?> v = s.getConfigValue();
-            if (v != null) {
-                FailureIsolation.runSetting(s, "config load", () -> s.load(v.toJson()));
-            }
+            FailureIsolation.runSetting(s, "config load", s::refreshFromValue);
         }
     }
 

@@ -180,10 +180,10 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     }
 
     protected final SetValue textList(String configName) {
-        return textList(configName, configName, TextListSetting.PickerMode.ALL);
+        return textList(configName, configName, PickerMode.ALL);
     }
 
-    protected final SetValue textList(String configName, String settingId, TextListSetting.PickerMode pickerMode) {
+    protected final SetValue textList(String configName, String settingId, PickerMode pickerMode) {
         SetValue value = new SetValue(configName);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;

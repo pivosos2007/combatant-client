@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.SetValue;
@@ -51,10 +53,10 @@ public final class AutoAccept extends Module {
     private final Minecraft mc = Minecraft.getInstance();
 
     private final BooleanValue acceptFriends = bool("autoAcceptFriends", "accept_friends", true);
-    private final SetValue whitelist = textList("autoAcceptWhitelist", "whitelist", TextListSetting.PickerMode.TEXT);
+    private final SetValue whitelist = textList("autoAcceptWhitelist", "whitelist", PickerMode.TEXT);
     private final BooleanValue useDefaultPatterns = bool("autoAcceptDefaultPatterns", "default_patterns", true);
     private final SetValue customPatterns =
-            textList("autoAcceptPatterns", "patterns", TextListSetting.PickerMode.TEXT);
+            textList("autoAcceptPatterns", "patterns", PickerMode.TEXT);
     private final NumberValue<Integer> delayTicks = num("autoAcceptDelayTicks", "delay_ticks", 10, 0, 200);
     private final StringValue command = text("autoAcceptCommand", "command", "tpaccept");
     private final BooleanValue appendName = bool("autoAcceptAppendName", "append_name", false);

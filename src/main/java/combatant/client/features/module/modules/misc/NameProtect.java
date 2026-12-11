@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.SetValue;
@@ -39,7 +41,7 @@ import java.util.regex.Pattern;
 public final class NameProtect extends Module {
 
     private final StringValue alias = text("alias", "You");
-    private final SetValue aliases = textList("aliases", "aliases", TextListSetting.PickerMode.TEXT);
+    private final SetValue aliases = textList("aliases", "aliases", PickerMode.TEXT);
     private final BooleanValue hideOthers = bool("hide_others", false);
     private final EnumValue<OthersStyle> othersStyle =
             visibleWhen(enumMode("others_style", OthersStyle.NUMBERED), hideOthers::get);

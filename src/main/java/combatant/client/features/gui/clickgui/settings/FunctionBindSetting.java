@@ -140,6 +140,11 @@ public class FunctionBindSetting extends Setting {
         refreshRegistration();
     }
 
+    @Override
+    public void refreshFromValue() {
+        refreshRegistration();
+    }
+
 
     @Override
     public void render(float x, float y, float w, float mx, float my) {

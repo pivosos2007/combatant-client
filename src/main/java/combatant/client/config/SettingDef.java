@@ -8,8 +8,6 @@
 package combatant.client.config;
 
 import combatant.client.config.values.*;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
-
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -28,7 +26,7 @@ public final class SettingDef {
     private final String id;
     private final ConfigValue<?> value;
     private final BindMode bindMode;
-    private final TextListSetting.PickerMode pickerMode;
+    private final PickerMode pickerMode;
     private final List<String> commonI18nKeys = new ArrayList<>();
     private boolean i18nNameEnabled = true;
     private boolean i18nOptionsEnabled = true;
@@ -44,7 +42,7 @@ public final class SettingDef {
                        String id,
                        ConfigValue<?> value,
                        BindMode bindMode,
-                       TextListSetting.PickerMode pickerMode) {
+                       PickerMode pickerMode) {
         this.kind = kind;
         this.id = id;
         this.value = value;
@@ -114,7 +112,7 @@ public final class SettingDef {
 
     public static SettingDef textList(String id,
                                       SetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      PickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, id, value, null, pickerMode);
     }
 
@@ -123,7 +121,7 @@ public final class SettingDef {
     }
 
     public static SettingDef textList(SetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      PickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, value.getName(), value, null, pickerMode);
     }
 
@@ -133,7 +131,7 @@ public final class SettingDef {
 
     public static SettingDef textList(String id,
                                       ItemIdSetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      PickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, id, value, null, pickerMode);
     }
 
@@ -142,13 +140,13 @@ public final class SettingDef {
     }
 
     public static SettingDef textList(ItemIdSetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      PickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, value.getName(), value, null, pickerMode);
     }
 
     public static SettingDef colorList(String id,
                                        ColorListValue value,
-                                       TextListSetting.PickerMode pickerMode) {
+                                       PickerMode pickerMode) {
         return new SettingDef(Kind.COLOR_LIST, id, value, null, pickerMode);
     }
 
@@ -190,6 +188,24 @@ public final class SettingDef {
 
     public static SettingDef bind(KeyBindValue value) {
         return new SettingDef(Kind.BIND, value.getName(), value, BindMode.PRESS);
+    }
+
+    /** Infers a def from a value's type; used by annotation scanning in Module. */
+    public static SettingDef infer(String id, ConfigValue value) {
+        if (value instanceof BooleanValue v) return bool(id, v);
+        if (value instanceof NumberValue v) return number(id, v);
+        if (value instanceof ModeValue v) return mode(id, v);
+        if (value instanceof EnumValue v) return mode(id, v);
+        if (value instanceof RGBAColorValue v) return color(id, v);
+        if (value instanceof RGBColorValue v) return colorNoAlpha(id, v);
+        if (value instanceof StringValue v) return text(id, v);
+        if (value instanceof ItemCooldownRulesValue v) return cooldownRules(id, v);
+        if (value instanceof ColorListValue v) return colorList(id, v, null);
+        if (value instanceof ItemIdSetValue v) return textList(id, v);
+        if (value instanceof SetValue v) return textList(id, v);
+        if (value instanceof KeyBindValue v) return bind(id, v);
+        if (value instanceof FlagSetValue v) return group(id, v);
+        return null;
     }
 
     public static void applyI18nAnnotations(Object owner, Iterable<SettingDef> defs) {
@@ -263,7 +279,7 @@ public final class SettingDef {
         return bindMode;
     }
 
-    public TextListSetting.PickerMode pickerMode() {
+    public PickerMode pickerMode() {
         return pickerMode;
     }
 

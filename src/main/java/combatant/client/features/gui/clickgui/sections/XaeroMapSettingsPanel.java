@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.sections;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.subsystem.DuplexLocalConfig;
 import combatant.client.config.subsystem.MapHeuristicConfig;
@@ -1011,7 +1013,7 @@ final class XaeroMapSettingsPanel {
                     manager.getCurrentProfile().set(option, next);
                     markProfiledDirty();
                 });
-        TextListSetting setting = new TextListSetting(name, value, TextListSetting.PickerMode.TEXT);
+        TextListSetting setting = new TextListSetting(name, value, PickerMode.TEXT);
         setting.setI18nEnabled(false, false);
         setting.unavailableReason(() -> profiledUnavailableReason(manager, option));
         entries.add(new Entry(setting, category, searchText(option, name) + " dimensions worlds"));

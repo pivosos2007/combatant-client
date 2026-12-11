@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.misc;
+
+import combatant.client.config.values.PickerMode;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -114,7 +116,7 @@ public class DefineTarget extends Module {
     private void addRelationSettings() {
         EntityFilters filters = EntityFilters.get();
 
-        settings.add(new TextListSetting(SETTING_MARKED_ENTITIES, filters.getMarkedEntitiesValue(), TextListSetting.PickerMode.ENTITIES) {
+        settings.add(new TextListSetting(SETTING_MARKED_ENTITIES, filters.getMarkedEntitiesValue(), PickerMode.ENTITIES) {
             @Override
             public void applyEditorText(String rawText) {
                 super.applyEditorText(rawText);

@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+
+import combatant.client.config.values.PickerMode;
 import combatant.client.config.values.BooleanGroupValue;
 import java.util.List;
 
@@ -65,7 +67,7 @@ public class NoRender extends Module {
     private final SetValue particleClasses = textList(
             "norender_particle_classes",
             SETTING_PARTICLE_CLASSES,
-            TextListSetting.PickerMode.PARTICLES
+            PickerMode.PARTICLES
     );
 
     private final BooleanValue viewObstructionFadeLivingEntities =

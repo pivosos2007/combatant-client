@@ -128,12 +128,12 @@ public class DropESP extends Module implements WorldRenderContributions.Billboar
     private final RGBColorValue specialColorValue = colorNoAlpha("dropEspSpecialColor", SETTING_SPECIAL_ITEMS_COLOR, "#FFAA00");
     private final ItemIdSetValue topIgnore = TopEnchantUtil.ignoreValue();
     private final ColorListValue specialItemsValue =
-            colorList("dropEspSpecialItems", SETTING_SPECIAL_ITEM_IDS, TextListSetting.PickerMode.ITEMS,
+            colorList("dropEspSpecialItems", SETTING_SPECIAL_ITEM_IDS, PickerMode.ITEMS,
                     java.util.Set.of(), specialColorValue);
 
     {
         setting(SettingDef.colorNoAlpha(SETTING_ILLEGAL_ENCHANT_COLOR, IllegalItemUtil.illegalColorValue()));
-        setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, TextListSetting.PickerMode.ENCHANTMENTS));
+        setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, PickerMode.ENCHANTMENTS));
     }
 
     private static int compareDropRenderOrder(DropOverlayEntry a, DropOverlayEntry b) {

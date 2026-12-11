@@ -13,6 +13,8 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -82,9 +84,9 @@ public class InventoryMove extends Module {
     // A false section entry disables movement; Map and Schematics default to false.
     private final BooleanGroupValue clickGuiSections = group("clickgui_sections", defaultClickGuiSections());
     private final SetValue allowedScreens =
-            textList("allowed_screens", "allowed_screens", TextListSetting.PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultAllowedScreens());
+            textList("allowed_screens", "allowed_screens", PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultAllowedScreens());
     private final SetValue blockedScreens =
-            textList("blocked_screens", "blocked_screens", TextListSetting.PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultBlockedScreens());
+            textList("blocked_screens", "blocked_screens", PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultBlockedScreens());
     private final NumberValue<Integer> screenSlowdown = num("screen_slowdown", "screen_slowdown", 0, 0, 90);
     private final List<ServerboundContainerClickPacket> heldPackets = new ArrayList<>();
     private GrimPhase grimPhase = GrimPhase.IDLE;

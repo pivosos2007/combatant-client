@@ -184,7 +184,7 @@ public final class ConfigProfileApplier {
     private void afterOwnerApplied(ConfigObject owner) {
         if (owner instanceof Module module) {
             module.applyConfiguredEnabledState();
-            module.syncSettingsAfterLoad();
+            module.syncSettingsFromValues();
             module.saveConfig();
             return;
         }

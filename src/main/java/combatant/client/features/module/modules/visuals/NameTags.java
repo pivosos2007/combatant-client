@@ -308,7 +308,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
                 .visibleWhen(totemPopCounter::get));
         setting(SettingDef.colorNoAlpha(SETTING_ILLEGAL_ENCHANT_COLOR, IllegalItemUtil.illegalColorValue()));
         setting(SettingDef.colorNoAlpha(SETTING_TOP_ENCHANT_COLOR, TopEnchantUtil.topColorValue()));
-        setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, TextListSetting.PickerMode.ENCHANTMENTS));
+        setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, PickerMode.ENCHANTMENTS));
     }
 
     private static int withAlpha(int argb, int alpha) {

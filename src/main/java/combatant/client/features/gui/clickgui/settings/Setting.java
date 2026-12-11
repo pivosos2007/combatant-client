@@ -489,6 +489,16 @@ public abstract class Setting {
     }
 
     /**
+     * Syncs presenter-local state from the already-loaded config value.
+     * Called after external load (config load, profile apply) on values
+     * loaded directly into the model; never round-trips through JSON.
+     * Presenters built lazily after load initialize from the value at
+     * construction, so only already-built presenters need this.
+     */
+    public void refreshFromValue() {
+    }
+
+    /**
      * Underlying config value (used for persistence).
      */
     public ConfigValue<?> getConfigValue() {

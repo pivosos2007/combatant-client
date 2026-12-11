@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.values.PickerMode;
+
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ItemIdSetValue;
@@ -58,7 +60,7 @@ public final class ChestStealer extends Module {
     private final EnumValue<FilterMode> filterMode =
             enumSetting("chestStealerFilterMode", "filter_mode", FilterMode.ALL, FilterMode.values());
     private final ItemIdSetValue filterItems = visibleWhen(
-            itemList("chestStealerFilterItems", "filter_items", TextListSetting.PickerMode.ITEMS),
+            itemList("chestStealerFilterItems", "filter_items", PickerMode.ITEMS),
             () -> filterMode.get() != FilterMode.ALL);
 
     private long tickCounter;

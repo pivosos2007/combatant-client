@@ -78,6 +78,14 @@ public class KeyBindSetting extends Setting {
             CombatantInput.bindings().bind(bindingName(), value.get());
     }
 
+    @Override
+    public void refreshFromValue() {
+        CombatantInput.bindings().unbind(bindingName());
+
+        if (!value.isNone())
+            CombatantInput.bindings().bind(bindingName(), value.get());
+    }
+
     // =============================== UI ================================ //
 
     @Override

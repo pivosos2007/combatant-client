@@ -130,7 +130,7 @@ public class BlockESP extends Module implements combatant.client.features.map.in
             colorList(
                     "blockEspSearchBlocks",
                     "search_blocks",
-                    TextListSetting.PickerMode.BLOCKS,
+                    PickerMode.BLOCKS,
                     Set.of(),
                     visibleColor
             );

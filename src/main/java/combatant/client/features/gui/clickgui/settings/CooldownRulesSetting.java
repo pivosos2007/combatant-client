@@ -47,7 +47,7 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
     private float detailMaxScroll;
 
     public CooldownRulesSetting(String name, ItemCooldownRulesValue rules) {
-        super(name, bridgeValue(rules), TextListSetting.PickerMode.ITEMS);
+        super(name, bridgeValue(rules), PickerMode.ITEMS);
         this.rules = rules;
         syncBridge();
     }
@@ -125,6 +125,12 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
     @Override
     public void load(Object o) {
         rules.fromJson(o);
+        editors.clear();
+        syncBridge();
+    }
+
+    @Override
+    public void refreshFromValue() {
         editors.clear();
         syncBridge();
     }

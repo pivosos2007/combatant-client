@@ -64,56 +64,56 @@ public class PvpCooldowns extends Module {
     private final SetValue chatGivePatterns = visibleWhen(textList(
             "pvpcd_chat_give_patterns",
             "chat_give_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpChatParser.defaultGivePatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue chatReceivePatterns = visibleWhen(textList(
             "pvpcd_chat_receive_patterns",
             "chat_receive_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpChatParser.defaultReceivePatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue chatActivePatterns = visibleWhen(textList(
             "pvpcd_chat_active_patterns",
             "chat_active_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpChatParser.defaultActivePatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue chatExitPatterns = visibleWhen(textList(
             "pvpcd_chat_exit_patterns",
             "chat_exit_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpChatParser.defaultExitPatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue overlayActivePatterns = visibleWhen(textList(
             "pvpcd_overlay_active_patterns",
             "overlay_active_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpOverlayParser.defaultActivePatterns()
     ), () -> sourceEnabled("overlay"));
 
     private final SetValue overlayExitPatterns = visibleWhen(textList(
             "pvpcd_overlay_exit_patterns",
             "overlay_exit_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpOverlayParser.defaultExitPatterns()
     ), () -> sourceEnabled("overlay"));
 
     private final SetValue tabActivePatterns = visibleWhen(textList(
             "pvpcd_tab_active_patterns",
             "tab_active_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpOverlayParser.defaultActivePatterns()
     ), () -> sourceEnabled("tab"));
 
     private final SetValue tabExitPatterns = visibleWhen(textList(
             "pvpcd_tab_exit_patterns",
             "tab_exit_patterns",
-            TextListSetting.PickerMode.TEXT,
+            PickerMode.TEXT,
             PvpOverlayParser.defaultExitPatterns()
     ), () -> sourceEnabled("tab"));
 

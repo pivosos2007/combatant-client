@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.prewarm;
 
+import combatant.client.config.values.PickerMode;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.addon.ClickGuiSectionManager;
 import combatant.client.events.Events;
@@ -34,9 +36,9 @@ import net.minecraft.world.item.ItemStack;
 public enum RenderPrewarmManager {
     ;
 
-    private static final TextListSetting.PickerMode[] ITEM_ATLAS_WARM_MODES = {
-            TextListSetting.PickerMode.ITEMS,
-            TextListSetting.PickerMode.BLOCKS
+    private static final PickerMode[] ITEM_ATLAS_WARM_MODES = {
+            PickerMode.ITEMS,
+            PickerMode.BLOCKS
     };
     private static final int[] ITEM_ATLAS_WARM_LIMITS = {64, 32};
     private static final int ITEM_ATLAS_ITEMS_PER_TICK = Math.max(1,
@@ -245,7 +247,7 @@ public enum RenderPrewarmManager {
         if (atlasPopulationFailed || atlasWarmModeIndex >= ITEM_ATLAS_WARM_MODES.length) return;
 
         if (atlasWarmStacks.isEmpty()) {
-            TextListSetting.PickerMode mode = ITEM_ATLAS_WARM_MODES[atlasWarmModeIndex];
+            PickerMode mode = ITEM_ATLAS_WARM_MODES[atlasWarmModeIndex];
             List<PickerEntryData> entries = PickerCatalogFactory.completedEntries(mode);
             if (entries == null) return;
 
