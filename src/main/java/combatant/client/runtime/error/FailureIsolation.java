@@ -112,7 +112,7 @@ public final class FailureIsolation {
             boolean ready = ModuleManager.callWithToggleSoundSuppressed(module::recoverAfterFailure);
             if (ready && module.isEnabled() && ErrorHandler.failure(module) != null
                     && ErrorHandler.failure(module).state() == State.RECOVERING) {
-                ModuleManager.runWithToggleSoundSuppressed(() -> module.setEnabledManual(true));
+                ModuleManager.runWithToggleSoundSuppressed(() -> module.setEnabled(true));
                 ready = module.isEnabled() && ErrorHandler.failure(module) != null
                         && ErrorHandler.failure(module).state() == State.RECOVERING;
             } else ready = false;

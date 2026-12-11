@@ -25,6 +25,7 @@ import combatant.client.config.values.StringValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleActivationSource;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
@@ -190,7 +191,7 @@ public final class OrePredictor extends Module implements WorldRenderContributio
             Throwable cause = future.handle((ok, error) -> error).join();
             DebugLog.error("OrePredictor could not build the ore simulation", cause);
             NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(OrePredictor.class, NotificationMessage.Severity.ERROR, "OrePredictor: could not load world-gen data, see log"));
-            setEnabledInternal(false);
+            setEnabled(false, ModuleActivationSource.INTERNAL);
             return;
         }
         if (!future.isDone()) return;

@@ -680,21 +680,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return activationSource;
     }
 
-    public final void setActivationSource(ModuleActivationSource source) {
-        activationSource = normalizeActivationSource(enabled, source);
-        activationSourceValue.set(activationSource);
-        try {
-            ConfigSerializer.requestSave(this);
-        } catch (Throwable ignored) {
-        }
-    }
-
     public boolean isEnabledFromKeybind() {
         return isEnabled() && activationSource == ModuleActivationSource.KEYBIND;
-    }
-
-    public final void setEnabledFromKeybind(boolean state) {
-        setEnabled(state, ModuleActivationSource.KEYBIND);
     }
 
     public String name() {
@@ -768,55 +755,62 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public final void toggle() {
-        setEnabled(!enabled, ModuleActivationSource.MANUAL);
+        toggle(ModuleActivationSource.MANUAL);
     }
 
-    public final void toggleFromKeybind() {
-        setEnabled(!enabled, ModuleActivationSource.KEYBIND);
+    public final void toggle(ModuleActivationSource source) {
+        setEnabled(!enabled, source);
     }
 
-    public final void setEnabled(boolean state, ModuleActivationSource source) {
+    public final boolean setEnabled(boolean state, ModuleActivationSource source) {
+        return transition(state, source, true);
+    }
+
+    private boolean transition(boolean state, ModuleActivationSource source, boolean persist) {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && !mc.isSameThread()) {
-            mc.execute(() -> setEnabled(state, source));
-            return;
+            mc.execute(() -> transition(state, source, persist));
+            return false;
         }
-        if (state && !ErrorHandler.canRun(this)) return;
-        if (state && !RuntimeGate.canRunModules() && !(this instanceof RuntimeControlModule)) return;
+        if (state && !ErrorHandler.canRun(this)) return false;
+        if (persist && state && !RuntimeGate.canRunModules() && !(this instanceof RuntimeControlModule)) return false;
         ModuleActivationSource normalized = normalizeActivationSource(state, source);
         if (enabled == state) {
+            if (!persist) return true;
             if (activationSource == normalized
                     && enabledValue.get() == enabled
                     && activationSourceValue.get() == activationSource) {
-                return;
+                return true;
             }
             activationSource = normalized;
             enabledValue.set(enabled);
             activationSourceValue.set(activationSource);
             saveConfig();
-            return;
+            return true;
         }
         ModuleActivationSource previousSource = activationSource;
         enabled = state;
-        activationSource = normalized;
+        if (persist) activationSource = normalized;
         try {
             if (state) {
                 if (!ModuleExtensionManager.beforeEnable(this)) {
                     enabled = false;
-                    activationSource = ModuleActivationSource.NONE;
-                    enabledValue.set(false);
-                    activationSourceValue.set(activationSource);
-                    return;
+                    if (persist) {
+                        activationSource = ModuleActivationSource.NONE;
+                        enabledValue.set(false);
+                        activationSourceValue.set(activationSource);
+                    }
+                    return false;
                 }
                 failureCleanupAttempted = false;
-                onEnable();
-                if (!ErrorHandler.canRun(this)) return;
-                ModuleExtensionManager.afterEnable(this);
-            } else {
+            onEnable();
+            if (!ErrorHandler.canRun(this)) return false;
+            ModuleExtensionManager.afterEnable(this);
+        } else {
                 if (!ModuleExtensionManager.beforeDisable(this)) {
                     enabled = true;
                     activationSource = previousSource;
-                    return;
+                    return false;
                 }
                 failureCleanupAttempted = true;
                 onDisable();
@@ -824,13 +818,16 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             }
         } catch (RuntimeException e) {
             FailureIsolation.reportModule(this, state ? "enable" : "disable", e, !state);
-            return;
+            return false;
         }
-        if (!ErrorHandler.canRun(this)) return;
+        if (!ErrorHandler.canRun(this)) return false;
         ModuleManager.notifyListeners(this, enabled);
-        enabledValue.set(enabled);
-        activationSourceValue.set(activationSource);
-        saveConfig();
+        if (persist) {
+            enabledValue.set(enabled);
+            activationSourceValue.set(activationSource);
+            saveConfig();
+        }
+        return true;
     }
 
     /** Internal lifecycle state, not the public error-gated enabled state. */
@@ -865,50 +862,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return enabled && ErrorHandler.canRun(this);
     }
 
-    public final void setEnabledFromConfig(boolean state) {
-        setEnabled(state, ModuleActivationSource.CONFIG);
-    }
-
-    public final void setEnabledInternal(boolean state) {
-        setEnabled(state, ModuleActivationSource.INTERNAL);
-    }
-
-    public final void setEnabledManual(boolean state) {
-        setEnabled(state, ModuleActivationSource.MANUAL);
-    }
-
-    final void setRuntimeEnabledTransient(boolean state) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc != null && !mc.isSameThread()) {
-            mc.execute(() -> setRuntimeEnabledTransient(state));
-            return;
-        }
-        if (state && !ErrorHandler.canRun(this)) return;
-        if (enabled == state) return;
-        enabled = state;
-        try {
-            if (state) {
-                if (!ModuleExtensionManager.beforeEnable(this)) {
-                    enabled = false;
-                    return;
-                }
-                failureCleanupAttempted = false;
-                onEnable();
-                if (!ErrorHandler.canRun(this)) return;
-                ModuleExtensionManager.afterEnable(this);
-            } else if (ModuleExtensionManager.beforeDisable(this)) {
-                failureCleanupAttempted = true;
-                onDisable();
-                ModuleExtensionManager.afterDisable(this);
-            } else {
-                enabled = true;
-                return;
-            }
-        } catch (RuntimeException e) {
-            FailureIsolation.reportModule(this, state ? "enable" : "disable", e, !state);
-            return;
-        }
-        if (ErrorHandler.canRun(this)) ModuleManager.notifyListeners(this, enabled);
+    final boolean setRuntimeEnabledTransient(boolean state) {
+        return transition(state, ModuleActivationSource.NONE, false);
     }
 
     public void onTick() {

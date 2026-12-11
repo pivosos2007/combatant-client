@@ -208,7 +208,7 @@ public enum ModuleManager {
                 if (m instanceof RuntimeControlModule) continue;
                 if (CombatantInput.bindings().consumePress(m.name(), InputScope.GAME)) {
                     setSuppressToggleSound(soundSuppressedThisPass);
-                    try { m.toggleFromKeybind(); }
+                    try { m.toggle(ModuleActivationSource.KEYBIND); }
                     catch (RuntimeException e) { FailureIsolation.reportModule(m, "keybind", e); }
                     soundSuppressedThisPass = true;
                 }

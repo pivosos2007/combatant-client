@@ -123,9 +123,9 @@ public final class DevErrorProbe extends Module {
             case "enable" -> {
                 trigger.set(false);
                 if (ErrorHandler.blocked(this)) { CommandOutput.warning(FailureText.tr("dev.reset_first")); return; }
-                if (isEnabled()) setEnabledManual(false);
+                if (isEnabled()) setEnabled(false);
                 failNextEnable = true;
-                setEnabledManual(true);
+                setEnabled(true);
             }
             case "cleanup" -> {
                 if (!isEnabled()) { CommandOutput.warning(FailureText.tr("dev.enable_first")); return; }
@@ -161,7 +161,7 @@ public final class DevErrorProbe extends Module {
         FailureIsolation.drain();
         if (ErrorHandler.failure(this) != null) {
             if (isLifecycleEnabled()) quarantineAfterFailure();
-        } else if (isEnabled()) setEnabledManual(false);
+        } else if (isEnabled()) setEnabled(false);
         if (!isLifecycleEnabled()) FailureIsolation.unregister(this);
         for (Setting setting : getSettings()) {
             if (ErrorHandler.failure(setting) != null) FailureIsolation.unregister(setting);
