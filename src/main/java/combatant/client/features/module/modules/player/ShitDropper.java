@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.ListPickerMode;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.resources.language.I18n;
@@ -14,7 +16,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.NumberValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -44,7 +45,7 @@ public class ShitDropper extends Module {
     private static final String SETTING_STACKS_PER_TICK = "stacks_per_tick";
     private static final String SETTING_DELAY_TICKS = "delay_ticks";
     private final ItemIdSetValue trashItemsValue =
-            itemList("shitDropperTrashItems", SETTING_TRASH_ITEM_IDS, TextListSetting.PickerMode.ALL);
+            itemList("shitDropperTrashItems", SETTING_TRASH_ITEM_IDS, ListPickerMode.ALL);
 
     /**
      * How many trash stacks are allowed to exist simultaneously in occupied slots. 0 = drop all.

@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.config.values.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -47,7 +49,7 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
     private float detailMaxScroll;
 
     public CooldownRulesSetting(String name, ItemCooldownRulesValue rules) {
-        super(name, bridgeValue(rules), TextListSetting.PickerMode.ITEMS);
+        super(name, bridgeValue(rules), ListPickerMode.ITEMS);
         this.rules = rules;
         syncBridge();
     }

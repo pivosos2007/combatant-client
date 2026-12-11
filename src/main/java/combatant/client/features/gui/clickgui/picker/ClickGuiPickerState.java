@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.picker;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.util.text.SingleLineTextInput;
 
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -57,7 +59,7 @@ public final class ClickGuiPickerState {
             .comparing(PickerEntryData::label, String.CASE_INSENSITIVE_ORDER)
             .thenComparing(PickerEntryData::id, String.CASE_INSENSITIVE_ORDER);
     private final TextListSetting owner;
-    private final TextListSetting.PickerMode mode;
+    private final ListPickerMode mode;
     private final PickerCatalog catalog;
     private final CompletableFuture<List<PickerEntryData>> catalogFuture;
     private final String title;
@@ -106,9 +108,9 @@ public final class ClickGuiPickerState {
     private float openAnim;
     private boolean catalogLoading;
 
-    public ClickGuiPickerState(TextListSetting owner, String title, TextListSetting.PickerMode mode) {
+    public ClickGuiPickerState(TextListSetting owner, String title, ListPickerMode mode) {
         this.owner = owner;
-        this.mode = mode == null ? TextListSetting.PickerMode.TEXT : mode;
+        this.mode = mode == null ? ListPickerMode.TEXT : mode;
         this.catalog = PickerCatalogFactory.forMode(this.mode);
         this.title = title == null || title.isBlank() ? "Select" : title;
 

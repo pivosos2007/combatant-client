@@ -97,7 +97,7 @@ public final class PlayerModelSelector {
         runtime.actions().register("models:apply", action -> {
             boolean enable = !(module.isEnabled() && module.replacement(target).get());
             module.replacement(target).set(enable);
-            if (enable && !module.isEnabled()) module.setEnabledManual(true);
+            if (enable && !module.isEnabled()) module.setEnabled(true, combatant.client.features.module.ModuleActivationSource.MANUAL);
             ConfigSerializer.requestSave(module);
             return true;
         });
@@ -105,7 +105,7 @@ public final class PlayerModelSelector {
             module.model(target).addOption(choice.id());
             module.model(target).set(choice.id());
             module.replacement(target).set(true);
-            if (!module.isEnabled()) module.setEnabledManual(true);
+            if (!module.isEnabled()) module.setEnabled(true, combatant.client.features.module.ModuleActivationSource.MANUAL);
             ConfigSerializer.requestSave(module);
             return true;
         });

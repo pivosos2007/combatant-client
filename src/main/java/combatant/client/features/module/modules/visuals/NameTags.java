@@ -7,13 +7,14 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.*;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
@@ -375,7 +376,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
                 .visibleWhen(totemPopCounter::get));
         setting(SettingDef.colorNoAlpha(SETTING_ILLEGAL_ENCHANT_COLOR, IllegalItemUtil.illegalColorValue()));
         setting(SettingDef.colorNoAlpha(SETTING_TOP_ENCHANT_COLOR, TopEnchantUtil.topColorValue()));
-        setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, TextListSetting.PickerMode.ENCHANTMENTS));
+        setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, ListPickerMode.ENCHANTMENTS));
     }
 
     private static int withAlpha(int argb, int alpha) {

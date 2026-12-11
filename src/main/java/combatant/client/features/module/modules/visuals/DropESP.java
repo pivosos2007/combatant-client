@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.hud.HudRenderContributions;
@@ -14,7 +16,6 @@ import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.*;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -127,12 +128,12 @@ public class DropESP extends Module implements WorldRenderContributions.Billboar
     private final RGBColorValue specialColorValue = colorNoAlpha("dropEspSpecialColor", SETTING_SPECIAL_ITEMS_COLOR, "#FFAA00");
     private final ItemIdSetValue topIgnore = TopEnchantUtil.ignoreValue();
     private final ColorListValue specialItemsValue =
-            colorList("dropEspSpecialItems", SETTING_SPECIAL_ITEM_IDS, TextListSetting.PickerMode.ITEMS,
+            colorList("dropEspSpecialItems", SETTING_SPECIAL_ITEM_IDS, ListPickerMode.ITEMS,
                     java.util.Set.of(), specialColorValue);
 
     {
         setting(SettingDef.colorNoAlpha(SETTING_ILLEGAL_ENCHANT_COLOR, IllegalItemUtil.illegalColorValue()));
-        setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, TextListSetting.PickerMode.ENCHANTMENTS));
+        setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, ListPickerMode.ENCHANTMENTS));
     }
 
     private static int compareDropRenderOrder(DropOverlayEntry a, DropOverlayEntry b) {

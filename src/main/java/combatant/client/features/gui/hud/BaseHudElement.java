@@ -12,7 +12,6 @@ import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.*;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.render.engine.hud.HudAnchor;
@@ -180,10 +179,10 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     }
 
     protected final SetValue textList(String configName) {
-        return textList(configName, configName, TextListSetting.PickerMode.ALL);
+        return textList(configName, configName, ListPickerMode.ALL);
     }
 
-    protected final SetValue textList(String configName, String settingId, TextListSetting.PickerMode pickerMode) {
+    protected final SetValue textList(String configName, String settingId, ListPickerMode pickerMode) {
         SetValue value = new SetValue(configName);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;

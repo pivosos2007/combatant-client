@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.ToastAddEvent;
 
@@ -29,7 +31,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 
 import java.util.Optional;
 
@@ -113,7 +114,7 @@ public class NoRender extends Module {
     private final SetValue particleClasses = textList(
             "norender_particle_classes",
             SETTING_PARTICLE_CLASSES,
-            TextListSetting.PickerMode.PARTICLES
+            ListPickerMode.PARTICLES
     );
 
     private final BooleanValue viewObstructionFadeLivingEntities =

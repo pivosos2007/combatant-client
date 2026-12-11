@@ -47,6 +47,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private final KeyBindSetting keyBindSetting;
     private final Map<String, ActionBinding> actions = new LinkedHashMap<>();
     private volatile boolean enabled;
+    private List<ConfigValue<?>> cachedConfigValues;
     private boolean failureCleanupAttempted;
     private boolean failureCleanupInProgress;
     private ModuleActivationSource activationSource = ModuleActivationSource.NONE;
@@ -151,6 +152,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     public final void postInit() {
         SettingDef.applyFieldAnnotations(this, declaredSettingDefs);
         settings.addAll(SettingFactory.fromDefs(declaredSettingDefs));
+        cachedConfigValues = null;
 
         // attach parent for settings so they can request saves
         for (Setting s : settings) {
@@ -275,42 +277,42 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     protected final SetValue textList(String configName) {
-        return textList(configName, settingIdFromConfigName(configName), TextListSetting.PickerMode.ALL);
+        return textList(configName, settingIdFromConfigName(configName), ListPickerMode.ALL);
     }
 
-    protected final SetValue textList(String configName, TextListSetting.PickerMode pickerMode) {
+    protected final SetValue textList(String configName, ListPickerMode pickerMode) {
         return textList(configName, settingIdFromConfigName(configName), pickerMode);
     }
 
-    protected final SetValue textList(String configName, String settingId, TextListSetting.PickerMode pickerMode) {
+    protected final SetValue textList(String configName, String settingId, ListPickerMode pickerMode) {
         SetValue value = new SetValue(configName);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
     }
 
-    protected final SetValue textList(String configName, String settingId, TextListSetting.PickerMode pickerMode, Set<String> defaults) {
+    protected final SetValue textList(String configName, String settingId, ListPickerMode pickerMode, Set<String> defaults) {
         SetValue value = new SetValue(configName, defaults);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
     }
 
     protected final ItemIdSetValue itemList(String configName) {
-        return itemList(configName, settingIdFromConfigName(configName), TextListSetting.PickerMode.ITEMS);
+        return itemList(configName, settingIdFromConfigName(configName), ListPickerMode.ITEMS);
     }
     protected final ItemIdSetValue itemList(String configName, java.util.Set<String> defaults) {
-        return itemList(configName, settingIdFromConfigName(configName), TextListSetting.PickerMode.ITEMS, defaults);
+        return itemList(configName, settingIdFromConfigName(configName), ListPickerMode.ITEMS, defaults);
     }
 
-    protected final ItemIdSetValue itemList(String configName, TextListSetting.PickerMode pickerMode) {
+    protected final ItemIdSetValue itemList(String configName, ListPickerMode pickerMode) {
         return itemList(configName, settingIdFromConfigName(configName), pickerMode);
     }
 
-    protected final ItemIdSetValue itemList(String configName, String settingId, TextListSetting.PickerMode pickerMode) {
+    protected final ItemIdSetValue itemList(String configName, String settingId, ListPickerMode pickerMode) {
         ItemIdSetValue value = new ItemIdSetValue(configName);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
     }
-    protected final ItemIdSetValue itemList(String configName, String settingId, TextListSetting.PickerMode pickerMode, java.util.Set<String> defaults) {
+    protected final ItemIdSetValue itemList(String configName, String settingId, ListPickerMode pickerMode, java.util.Set<String> defaults) {
         ItemIdSetValue value = new ItemIdSetValue(configName, defaults);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
@@ -320,7 +322,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
      * Block/item id list where each entry has its own colour. Entries without an explicit colour use {@code defaultColor}
      * (the module's global colour setting); old plain id lists load with that default.
      */
-    protected final ColorListValue colorList(String configName, String settingId, TextListSetting.PickerMode pickerMode,
+    protected final ColorListValue colorList(String configName, String settingId, ListPickerMode pickerMode,
                                              java.util.Set<String> defaults, ColorValue defaultColor) {
         ColorListValue value = new ColorListValue(configName, defaults, defaultColor);
         declare(value, SettingDef.colorList(settingId, value, pickerMode));
@@ -352,10 +354,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             def.visibleWhen(supplier);
         }
         return value;
-    }
-
-    protected final <V extends ConfigValue<?>> V shownWhen(V value, Supplier<Boolean> supplier) {
-        return visibleWhen(value, supplier);
     }
 
     protected final <V extends ConfigValue<?>> V unavailableWhen(V value, Supplier<Boolean> supplier, String reason) {
@@ -485,7 +483,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public List<Setting> getSettings() {
-        return settings;
+        return Collections.unmodifiableList(settings);
     }
 
     public ConfigValue<?> getConfigValue(String configName) {
@@ -790,17 +788,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return enabled && ErrorHandler.canRun(this);
     }
 
-    public final void setEnabledFromConfig(boolean state) {
-        setEnabled(state, ModuleActivationSource.CONFIG);
-    }
 
-    public final void setEnabledInternal(boolean state) {
-        setEnabled(state, ModuleActivationSource.INTERNAL);
-    }
-
-    public final void setEnabledManual(boolean state) {
-        setEnabled(state, ModuleActivationSource.MANUAL);
-    }
 
     final void setRuntimeEnabledTransient(boolean state) {
         Minecraft mc = Minecraft.getInstance();
@@ -853,20 +841,27 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     @Override
     public List<ConfigValue<?>> getConfigValues() {
-        Map<String, ConfigValue<?>> map = new LinkedHashMap<>();
+        List<ConfigValue<?>> cached = cachedConfigValues;
+        if (cached != null) return cached;
 
+        Map<String, ConfigValue<?>> map = new LinkedHashMap<>();
         map.put(enabledValue.getName(), enabledValue);
         map.put(activationSourceValue.getName(), activationSourceValue);
         map.put(moduleListVisibleValue.getName(), moduleListVisibleValue);
+        map.put(toggleBinding.value().getName(), toggleBinding.value());
 
+        for (SettingDef def : declaredSettingDefs) {
+            ConfigValue<?> v = def.value();
+            if (v != null) map.put(v.getName(), v);
+        }
         for (Setting s : settings) {
             ConfigValue<?> v = s.getConfigValue();
-            if (v != null) {
-                map.put(v.getName(), v);
-            }
+            if (v != null) map.put(v.getName(), v);
         }
 
-        return new ArrayList<>(map.values());
+        List<ConfigValue<?>> snapshot = List.copyOf(map.values());
+        cachedConfigValues = snapshot;
+        return snapshot;
     }
 
     /** Applies settings stored in the older map-based configuration representation. */

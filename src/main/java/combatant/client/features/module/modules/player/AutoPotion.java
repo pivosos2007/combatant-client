@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -15,7 +17,6 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -85,7 +86,7 @@ public final class AutoPotion extends Module {
     private final SetValue potions = textList(
             "autoPotionPotions",
             "potions",
-            TextListSetting.PickerMode.POTIONS,
+            ListPickerMode.POTIONS,
             defaultPotions()
     );
     private final KeyBindValue semiKey = visibleWhen(

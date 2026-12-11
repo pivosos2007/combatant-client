@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.picker;
 
+import combatant.client.config.ListPickerMode;
+
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -41,18 +43,18 @@ public enum PickerCatalogFactory {
     private static final Comparator<PickerEntryData> ENTRY_ORDER = Comparator
             .comparing(PickerEntryData::label, String.CASE_INSENSITIVE_ORDER)
             .thenComparing(PickerEntryData::id, String.CASE_INSENSITIVE_ORDER);
-    private static final EnumSet<TextListSetting.PickerMode> ASYNC_MODES = EnumSet.of(
-            TextListSetting.PickerMode.BLOCKS,
-            TextListSetting.PickerMode.ITEMS,
-            TextListSetting.PickerMode.POTIONS,
-            TextListSetting.PickerMode.EQUIPPABLE_ARMOR,
-            TextListSetting.PickerMode.ENCHANTMENTS,
-            TextListSetting.PickerMode.ALL,
-            TextListSetting.PickerMode.SOUNDS,
-            TextListSetting.PickerMode.LIVING_ENTITIES,
-            TextListSetting.PickerMode.ENTITIES
+    private static final EnumSet<ListPickerMode> ASYNC_MODES = EnumSet.of(
+            ListPickerMode.BLOCKS,
+            ListPickerMode.ITEMS,
+            ListPickerMode.POTIONS,
+            ListPickerMode.EQUIPPABLE_ARMOR,
+            ListPickerMode.ENCHANTMENTS,
+            ListPickerMode.ALL,
+            ListPickerMode.SOUNDS,
+            ListPickerMode.LIVING_ENTITIES,
+            ListPickerMode.ENTITIES
     );
-    private static final Map<TextListSetting.PickerMode, CompletableFuture<List<PickerEntryData>>> ASYNC_CACHE =
+    private static final Map<ListPickerMode, CompletableFuture<List<PickerEntryData>>> ASYNC_CACHE =
             new ConcurrentHashMap<>();
     private static final ExecutorService CATALOG_EXECUTOR = Executors.newFixedThreadPool(2, runnable -> {
         Thread thread = new Thread(runnable, "Combatant-PickerCatalog");
@@ -66,7 +68,7 @@ public enum PickerCatalogFactory {
     private static final CompletableFuture<Void> RUNTIME_READY = new CompletableFuture<>();
 
 
-    public static boolean supportsAsync(TextListSetting.PickerMode mode) {
+    public static boolean supportsAsync(ListPickerMode mode) {
         return mode != null && ASYNC_MODES.contains(mode);
     }
 
@@ -82,15 +84,15 @@ public enum PickerCatalogFactory {
 
         if (!markRuntimeReadyIfPossible()) return false;
 
-        requestEntriesAsync(TextListSetting.PickerMode.ITEMS);
-        requestEntriesAsync(TextListSetting.PickerMode.POTIONS);
-        requestEntriesAsync(TextListSetting.PickerMode.BLOCKS);
-        requestEntriesAsync(TextListSetting.PickerMode.ALL);
-        requestEntriesAsync(TextListSetting.PickerMode.EQUIPPABLE_ARMOR);
-        requestEntriesAsync(TextListSetting.PickerMode.ENTITIES);
-        requestEntriesAsync(TextListSetting.PickerMode.LIVING_ENTITIES);
-        requestEntriesAsync(TextListSetting.PickerMode.SOUNDS);
-        requestEntriesAsync(TextListSetting.PickerMode.ENCHANTMENTS);
+        requestEntriesAsync(ListPickerMode.ITEMS);
+        requestEntriesAsync(ListPickerMode.POTIONS);
+        requestEntriesAsync(ListPickerMode.BLOCKS);
+        requestEntriesAsync(ListPickerMode.ALL);
+        requestEntriesAsync(ListPickerMode.EQUIPPABLE_ARMOR);
+        requestEntriesAsync(ListPickerMode.ENTITIES);
+        requestEntriesAsync(ListPickerMode.LIVING_ENTITIES);
+        requestEntriesAsync(ListPickerMode.SOUNDS);
+        requestEntriesAsync(ListPickerMode.ENCHANTMENTS);
         return true;
     }
 
@@ -120,7 +122,7 @@ public enum PickerCatalogFactory {
      * Returns one shared immutable catalog future. No registry traversal is performed by the UI
      * thread when the result is still being built.
      */
-    public static CompletableFuture<List<PickerEntryData>> requestEntriesAsync(TextListSetting.PickerMode mode) {
+    public static CompletableFuture<List<PickerEntryData>> requestEntriesAsync(ListPickerMode mode) {
         if (!supportsAsync(mode)) {
             return CompletableFuture.completedFuture(List.of());
         }
@@ -159,20 +161,20 @@ public enum PickerCatalogFactory {
 
     /** Owner-aware async view for catalogs that preserve configured values missing from discovery. */
     public static CompletableFuture<List<PickerEntryData>> requestEntriesAsync(
-            TextListSetting.PickerMode mode, TextListSetting owner) {
+            ListPickerMode mode, TextListSetting owner) {
         CompletableFuture<List<PickerEntryData>> base = requestEntriesAsync(mode);
-        if (mode == TextListSetting.PickerMode.POTIONS && owner != null) {
+        if (mode == ListPickerMode.POTIONS && owner != null) {
             normalizePotionSelection(owner);
             return base;
         }
-        if (mode != TextListSetting.PickerMode.PARTICLES || owner == null) return base;
+        if (mode != ListPickerMode.PARTICLES || owner == null) return base;
         Set<String> selected = Set.copyOf(owner.getValueSet());
         if (selected.isEmpty()) return base;
         return base.thenApply(entries -> mergeParticleSelections(entries, selected));
     }
 
     /** Returns the completed shared result without blocking, or {@code null} while it is pending. */
-    public static List<PickerEntryData> completedEntries(TextListSetting.PickerMode mode) {
+    public static List<PickerEntryData> completedEntries(ListPickerMode mode) {
         CompletableFuture<List<PickerEntryData>> future = ASYNC_CACHE.get(mode);
         if (future == null || !future.isDone() || future.isCompletedExceptionally()) return null;
         return future.getNow(List.of());
@@ -183,7 +185,7 @@ public enum PickerCatalogFactory {
         ASYNC_CACHE.clear();
     }
 
-    private static List<PickerEntryData> buildAsyncEntries(TextListSetting.PickerMode mode) {
+    private static List<PickerEntryData> buildAsyncEntries(ListPickerMode mode) {
         return switch (mode) {
             case BLOCKS -> blockEntries();
             case ITEMS -> itemEntries();
@@ -199,7 +201,7 @@ public enum PickerCatalogFactory {
         };
     }
 
-    public static PickerCatalog forMode(TextListSetting.PickerMode mode) {
+    public static PickerCatalog forMode(ListPickerMode mode) {
         if (mode == null) return owner -> List.of();
         return switch (mode) {
             case SCREENS -> PickerCatalogFactory::screenEntries;

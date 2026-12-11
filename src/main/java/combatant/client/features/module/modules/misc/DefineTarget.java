@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.ListPickerMode;
+
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -129,7 +131,7 @@ public class DefineTarget extends Module {
     private void addRelationSettings() {
         EntityFilters filters = EntityFilters.get();
 
-        settings.add(new TextListSetting(SETTING_MARKED_ENTITIES, filters.getMarkedEntitiesValue(), TextListSetting.PickerMode.ENTITIES) {
+        settings.add(new TextListSetting(SETTING_MARKED_ENTITIES, filters.getMarkedEntitiesValue(), ListPickerMode.ENTITIES) {
             @Override
             public void applyEditorText(String rawText) {
                 super.applyEditorText(rawText);

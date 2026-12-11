@@ -7,11 +7,12 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.SoundFilterEvent;
 
 import combatant.client.config.values.SetValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -27,7 +28,7 @@ import java.util.Set;
         description = "module.nosound.description")
 public class NoSound extends Module {
     private static final String SETTING_SOUND_IDS = "sound_ids";
-    private final SetValue soundIds = textList("noSoundIds", SETTING_SOUND_IDS, TextListSetting.PickerMode.SOUNDS);
+    private final SetValue soundIds = textList("noSoundIds", SETTING_SOUND_IDS, ListPickerMode.SOUNDS);
 
     {
         soundIds.set(Set.of("minecraft:entity.ender_dragon.growl"));

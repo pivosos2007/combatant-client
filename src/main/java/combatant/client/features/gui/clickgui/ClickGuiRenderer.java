@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.addon.ClickGuiSectionManager;
 import combatant.client.config.ConfigSerializer;
 import combatant.client.events.Events;
@@ -1585,7 +1587,7 @@ public enum ClickGuiRenderer {
         init = false;
     }
 
-    public static void openPicker(TextListSetting owner, String title, TextListSetting.PickerMode mode) {
+    public static void openPicker(TextListSetting owner, String title, ListPickerMode mode) {
         if (owner == null) return;
         clearInlineText();
         ClickGuiSearch.deactivate();

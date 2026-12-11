@@ -8,7 +8,6 @@
 package combatant.client.config;
 
 import combatant.client.config.values.*;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -27,7 +26,7 @@ public final class SettingDef {
     private final String id;
     private final ConfigValue<?> value;
     private final BindMode bindMode;
-    private final TextListSetting.PickerMode pickerMode;
+    private final ListPickerMode pickerMode;
     private final SettingRestrictionSet restrictions = new SettingRestrictionSet();
     private final List<String> commonI18nKeys = new ArrayList<>();
     private Predicate<String> optionVisibility;
@@ -46,7 +45,7 @@ public final class SettingDef {
                        String id,
                        ConfigValue<?> value,
                        BindMode bindMode,
-                       TextListSetting.PickerMode pickerMode) {
+                       ListPickerMode pickerMode) {
         this.kind = kind;
         this.id = id;
         this.value = value;
@@ -108,7 +107,7 @@ public final class SettingDef {
 
     public static SettingDef textList(String id,
                                       SetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      ListPickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, id, value, null, pickerMode);
     }
 
@@ -117,7 +116,7 @@ public final class SettingDef {
     }
 
     public static SettingDef textList(SetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      ListPickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, value.getName(), value, null, pickerMode);
     }
 
@@ -127,7 +126,7 @@ public final class SettingDef {
 
     public static SettingDef textList(String id,
                                       ItemIdSetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      ListPickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, id, value, null, pickerMode);
     }
 
@@ -136,13 +135,13 @@ public final class SettingDef {
     }
 
     public static SettingDef textList(ItemIdSetValue value,
-                                      TextListSetting.PickerMode pickerMode) {
+                                      ListPickerMode pickerMode) {
         return new SettingDef(Kind.TEXT_LIST, value.getName(), value, null, pickerMode);
     }
 
     public static SettingDef colorList(String id,
                                        ColorListValue value,
-                                       TextListSetting.PickerMode pickerMode) {
+                                       ListPickerMode pickerMode) {
         return new SettingDef(Kind.COLOR_LIST, id, value, null, pickerMode);
     }
 
@@ -262,7 +261,7 @@ public final class SettingDef {
         return bindMode;
     }
 
-    public TextListSetting.PickerMode pickerMode() {
+    public ListPickerMode pickerMode() {
         return pickerMode;
     }
 

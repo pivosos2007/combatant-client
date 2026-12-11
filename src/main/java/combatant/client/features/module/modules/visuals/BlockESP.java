@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.ListPickerMode;
+
 
 import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.world.WorldRenderContributions;
@@ -24,7 +26,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.render.engine.RenderState;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
@@ -135,7 +136,7 @@ public class BlockESP extends Module implements combatant.client.features.map.in
             colorList(
                     "blockEspSearchBlocks",
                     "search_blocks",
-                    TextListSetting.PickerMode.BLOCKS,
+                    ListPickerMode.BLOCKS,
                     Set.of(),
                     visibleColor
             );

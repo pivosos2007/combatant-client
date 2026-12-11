@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.config.values.ColorListValue;
 import combatant.client.config.values.ColorValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -69,7 +71,7 @@ public final class ColorListSetting extends TextListSetting implements PickerDet
     private ColorSetting colorSetting;
     private float colorX, colorY, colorW, colorH;
 
-    public ColorListSetting(String name, ColorListValue colors, PickerMode pickerMode) {
+    public ColorListSetting(String name, ColorListValue colors, ListPickerMode pickerMode) {
         super(name, colors, pickerMode);
         this.colors = colors;
     }
@@ -440,7 +442,7 @@ public final class ColorListSetting extends TextListSetting implements PickerDet
             if (item == Items.AIR && hasBlock) item = block.asItem();
             ItemStack stack = item == Items.AIR ? ItemStack.EMPTY : item.getDefaultInstance();
             String name;
-            if (getPickerMode() == PickerMode.BLOCKS && hasBlock) {
+            if (getPickerMode() == ListPickerMode.BLOCKS && hasBlock) {
                 name = block.getName().getString();
             } else if (!stack.isEmpty()) {
                 name = stack.getHoverName().getString();

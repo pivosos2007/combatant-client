@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ColorListValue;
@@ -15,7 +17,6 @@ import combatant.client.config.values.RGBAColorValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.features.command.CommandOutput;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -47,7 +48,7 @@ public final class BlockNotifier extends Module implements WorldRenderContributi
 
     private final Minecraft mc = Minecraft.getInstance();
     private final RGBAColorValue color = color("blockNotifierColor", "color", "#80FF9500");
-    private final ColorListValue blocks = colorList("blockNotifierBlocks", "blocks", TextListSetting.PickerMode.BLOCKS,
+    private final ColorListValue blocks = colorList("blockNotifierBlocks", "blocks", ListPickerMode.BLOCKS,
             Set.of("minecraft:tnt", "minecraft:respawn_anchor"), color);
     private final NumberValue<Integer> range = num("blockNotifierRange", "range", 32, 4, 128);
     private final BooleanValue chat = bool("blockNotifierChat", "chat", true);

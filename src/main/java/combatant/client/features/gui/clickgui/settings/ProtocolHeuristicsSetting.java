@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.config.MutationPolicy;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.OptionGroupValue;
@@ -21,7 +23,7 @@ public final class ProtocolHeuristicsSetting extends TextListSetting {
     private final OptionGroupValue sources;
 
     public ProtocolHeuristicsSetting(String name, OptionGroupValue sources) {
-        super(name, new SetValue(name + "_editor_placeholder"), PickerMode.TEXT);
+        super(name, new SetValue(name + "_editor_placeholder"), ListPickerMode.TEXT);
         this.sources = sources;
     }
 

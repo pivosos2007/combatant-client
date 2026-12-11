@@ -74,6 +74,7 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
     private static final String CHANNEL_TYPE = "combatant.client.notification.NotificationChannelType";
     private final Map<String, ServiceSpec> services = new TreeMap<>();
     private final Map<String, ChannelSpec> channels = new TreeMap<>();
+    private final Map<String, String> moduleIds = new TreeMap<>();
 
     private record ServiceSpec(TypeElement type, List<String> requires) { }
     private record ChannelSpec(TypeElement type, String scope) { }
@@ -110,6 +111,7 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
             if (hasAnnotation(type, annotation.getKey())) add(annotation.getValue(), binaryName);
         }
 
+        if (hasAnnotation(type, "combatant.client.features.module.ModuleInfo")) validateModuleInfo(type, binaryName);
         if (hasAnnotation(type, CLIENT_SERVICE)) collectService(type);
         if (hasAnnotation(type, NOTIFICATION_CHANNEL)) collectChannel(type);
 
@@ -137,6 +139,21 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
         }
         if (hasAssetHook) add("ASSET_HOOK", binaryName);
         if (declaresConfigSingleton(type)) add("CONFIG", binaryName);
+    }
+
+    private void validateModuleInfo(TypeElement type, String binaryName) {
+        Map<String, AnnotationValue> values = annotationValues(type, "combatant.client.features.module.ModuleInfo");
+        AnnotationValue idValue = values.get("id");
+        String id = idValue != null && idValue.getValue() instanceof String s ? s.trim() : "";
+        if (id.isEmpty()) {
+            error(type, "@ModuleInfo.id() must not be blank");
+            return;
+        }
+        String normalized = id.toLowerCase(java.util.Locale.ROOT);
+        String existing = moduleIds.putIfAbsent(normalized, binaryName);
+        if (existing != null && !existing.equals(binaryName)) {
+            error(type, "Duplicate @ModuleInfo id '" + normalized + "' already declared by " + existing);
+        }
     }
 
     private boolean isMainIndex() {

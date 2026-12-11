@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.ListPickerMode;
+
 import java.util.List;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.config.values.BindMode;
@@ -1940,7 +1942,7 @@ enum UnifiedSettingRenderer {
             return;
         }
         if (!UnifiedSettingsSkin.inside(mx, my, ui.lastButtonX, ui.lastButtonY, ui.lastButtonW, ui.lastButtonH)) return;
-        if (setting.getPickerMode() == TextListSetting.PickerMode.TEXT) {
+        if (setting.getPickerMode() == ListPickerMode.TEXT) {
             ClickGuiRenderer.openTextEditor(setting, setting.getDisplayName(), setting.getEditorText(), ui.lastButtonX, ui.lastButtonY, ui.lastButtonW);
         } else {
             ClickGuiRenderer.openPicker(setting, setting.getDisplayName(), setting.getPickerMode());
@@ -2036,7 +2038,7 @@ enum UnifiedSettingRenderer {
     }
 
     private static float modernTextListWidth(TextListSetting setting, float w) {
-        boolean textPicker = setting.getPickerMode() == TextListSetting.PickerMode.TEXT;
+        boolean textPicker = setting.getPickerMode() == ListPickerMode.TEXT;
         int count = setting.getValueSet().size();
         String summary = textPicker ? (count == 1 ? "1 entry" : count + " entries") : "Select";
         TextRenderer font = UnifiedSettingsSkin.fontSemibold();
@@ -2060,7 +2062,7 @@ enum UnifiedSettingRenderer {
         ui.lastW = w;
         boolean stacked = modernTextListStacked(setting, w);
         float rowH = stacked ? UnifiedSettingsSkin.modernMetric(58.3f, 55f) : UnifiedSettingsSkin.rowHeight();
-        boolean textPicker = setting.getPickerMode() == TextListSetting.PickerMode.TEXT;
+        boolean textPicker = setting.getPickerMode() == ListPickerMode.TEXT;
         int count = setting.getValueSet().size();
         String action = textPicker ? (count == 1 ? "1 entry" : count + " entries") : "Select";
         String iconName = textPicker ? "clipboard" : "ellipsis";
@@ -2110,7 +2112,7 @@ enum UnifiedSettingRenderer {
     }
 
     private static boolean isInlineTextList(TextListSetting setting) {
-        return setting.getPickerMode() == TextListSetting.PickerMode.TEXT && setting.isSingleLine();
+        return setting.getPickerMode() == ListPickerMode.TEXT && setting.isSingleLine();
     }
 
     private static float inlineTextListHeight() {
