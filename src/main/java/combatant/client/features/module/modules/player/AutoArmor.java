@@ -278,7 +278,7 @@ public class AutoArmor extends Module {
         }
 
         @Override
-        public String getId() {
+        public String id() {
             return id;
         }
     }

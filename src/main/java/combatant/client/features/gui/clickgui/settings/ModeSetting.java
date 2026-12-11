@@ -7,46 +7,29 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.config.values.EnumValue;
-import combatant.client.config.values.ModeValue;
+import combatant.client.config.MutationPolicy;
+import combatant.client.config.MutationResult;
+import combatant.client.config.SettingReason;
+import combatant.client.config.values.SelectionValue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
-// TODO: Bind enum/mode selection to UiSelect or UiSegmentedControl; preserve option IDs, i18n and disabled/visibility rules without custom popup input.
 public class ModeSetting extends Setting {
 
-    private final ModeValue modeValue;
-    private final EnumValue<?> enumValue;
-    private final Runnable onChange;
+    private final SelectionValue<?> selection;
     private final UiState ui = new UiState();
 
-    public ModeSetting(String name, ModeValue value) {
-        this(name, value, null);
+    public ModeSetting(String name, SelectionValue<?> value) {
+        super(name, Objects.requireNonNull(value, "value").asConfigValue());
+        this.selection = value;
     }
 
-    public ModeSetting(String name, ModeValue value, Runnable onChange) {
-        super(name, value);
-        this.modeValue = value;
-        this.enumValue = null;
-        this.onChange = onChange;
-    }
-
-    public ModeSetting(String name, EnumValue<?> value) {
-        this(name, value, null);
-    }
-
-    public ModeSetting(String name, EnumValue<?> value, Runnable onChange) {
-        super(name, value);
-        this.modeValue = null;
-        this.enumValue = value;
-        this.onChange = onChange;
-    }
-
-    Runnable onChange() {
-        return onChange;
+    SelectionValue<?> selection() {
+        return selection;
     }
 
     UiState ui() {
@@ -54,25 +37,28 @@ public class ModeSetting extends Setting {
     }
 
     List<String> optionIds() {
-        return modeValue != null ? modeValue.getOptions() : enumValue.getOptions();
+        return selection.visibleOptionIds();
     }
 
     @Override
     public String getOptionDisplayName(String optionId) {
-        String label = modeValue != null ? modeValue.optionLabel(optionId) : null;
+        String label = selection.optionLabel(optionId);
         return label != null ? label : super.getOptionDisplayName(optionId);
     }
 
     String selectedId() {
-        return modeValue != null ? modeValue.get() : enumValue.getId();
+        return selection.selectedId();
     }
 
-    void selectId(String id) {
-        if (modeValue != null) {
-            modeValue.fromJson(id);
-        } else {
-            enumValue.setById(id);
+    MutationResult selectId(String id) {
+        if (!isVisible()) {
+            return MutationResult.prohibited(SettingReason.literal("Setting is hidden"));
         }
+        if (!evaluateStatus().editable()) {
+            SettingReason reason = evaluateStatus().primaryEditRefusal();
+            return MutationResult.prohibited(reason != null ? reason : SettingReason.literal("Setting is not editable"));
+        }
+        return selection.selectById(id, MutationPolicy.INTERACTIVE);
     }
 
     @Override
@@ -85,18 +71,12 @@ public class ModeSetting extends Setting {
 
     @Override
     public Object save() {
-        if (modeValue != null) return modeValue.toJson();
-        return enumValue == null ? null : enumValue.toJson();
+        return selection.asConfigValue().toJson();
     }
 
     @Override
     public void load(Object o) {
-        if (modeValue != null) {
-            modeValue.fromJson(o);
-        } else if (enumValue != null) {
-            enumValue.fromJson(o);
-        }
-        if (onChange != null) onChange.run();
+        selection.asConfigValue().fromJson(o);
     }
 
     @Override

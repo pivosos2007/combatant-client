@@ -2168,7 +2168,7 @@ public class AttributeSwap extends Module {
         }
 
         @Override
-        public String getId() {
+        public String id() {
             return id;
         }
 

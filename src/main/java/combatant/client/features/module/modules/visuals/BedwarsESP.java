@@ -443,7 +443,7 @@ public class BedwarsESP extends Module implements combatant.client.features.map.
                     key.toShortString(),
                     visible,
                     source,
-                    modeValue.get().getId()
+                    modeValue.get().id()
             );
         }
     }

@@ -211,7 +211,7 @@ public final class AutoMend extends Module {
         }
 
         @Override
-        public String getId() {
+        public String id() {
             return id;
         }
     }

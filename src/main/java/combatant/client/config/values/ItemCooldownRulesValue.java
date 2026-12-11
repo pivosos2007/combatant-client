@@ -316,10 +316,10 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
             out.put("seconds", seconds);
             out.put("uses", uses);
             out.put("window_seconds", windowSeconds);
-            out.put("scope", scope.getId());
-            out.put("trigger", trigger.getId());
+            out.put("scope", scope.id());
+            out.put("trigger", trigger.id());
             out.put("block_use", blockUse());
-            out.put("block_mode", (blockMode != null ? blockMode : UseBlockMode.NONE).getId());
+            out.put("block_mode", (blockMode != null ? blockMode : UseBlockMode.NONE).id());
             return out;
         }
     }

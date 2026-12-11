@@ -744,7 +744,7 @@ public final class NoDelay extends Module {
         }
 
         @Override
-        public String getId() {
+        public String id() {
             return id;
         }
     }

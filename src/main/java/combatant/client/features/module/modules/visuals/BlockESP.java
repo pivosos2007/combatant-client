@@ -446,7 +446,7 @@ public class BlockESP extends Module implements combatant.client.features.map.in
                     pos.toShortString(),
                     visible,
                     source,
-                    modeValue.get().getId()
+                    modeValue.get().id()
             );
         }
     }

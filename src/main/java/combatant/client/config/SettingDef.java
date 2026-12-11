@@ -70,20 +70,12 @@ public final class SettingDef {
         return new SettingDef(Kind.NUMBER, value.getName(), value);
     }
 
-    public static SettingDef mode(String id, ModeValue value) {
-        return new SettingDef(Kind.MODE, id, value);
+    public static SettingDef mode(String id, SelectionValue<?> value) {
+        return new SettingDef(Kind.MODE, id, value.asConfigValue());
     }
 
-    public static SettingDef mode(String id, EnumValue<?> value) {
-        return new SettingDef(Kind.MODE, id, value);
-    }
-
-    public static SettingDef mode(ModeValue value) {
-        return new SettingDef(Kind.MODE, value.getName(), value);
-    }
-
-    public static SettingDef mode(EnumValue<?> value) {
-        return new SettingDef(Kind.MODE, value.getName(), value);
+    public static SettingDef mode(SelectionValue<?> value) {
+        return new SettingDef(Kind.MODE, value.asConfigValue().getName(), value.asConfigValue());
     }
 
     public static SettingDef color(String id, RGBAColorValue value) {

@@ -3285,7 +3285,10 @@ final class XaeroMapSettingsPanel {
 
         @Override public void set(String label) {
             int index = labels.indexOf(label);
-            if (index >= 0) setter.accept(values.get(index));
+            if (index >= 0) {
+                setter.accept(values.get(index));
+                changed();
+            }
         }
 
         @Override public Object toJson() { return get(); }
