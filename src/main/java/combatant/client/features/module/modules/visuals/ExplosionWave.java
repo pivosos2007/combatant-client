@@ -5,8 +5,8 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.values.BooleanGroupValue;
 
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -40,8 +40,8 @@ public final class ExplosionWave extends Module implements WorldRenderContributi
     private final NumberValue<Float> distortion = num("distortion", 3.0f, 0.0f, 3.0f);
     private final NumberValue<Integer> thickness = num("thickness", 25, 10, 60);
     private final BooleanValue depthTest = bool("depth_test", true);
-    private final BooleanMapValue effects = group("effects", "effects", Map.of("chromatic", true, "flash", true, "shake", true))
-            .legacyKeys(Map.of("chromatic", "chromatic", "flash", "flash", "shake", "shake"));
+    private final BooleanGroupValue effects = group("effects", "effects", List.of(BooleanGroupValue.Member.of("chromatic", true), BooleanGroupValue.Member.of("flash", true), BooleanGroupValue.Member.of("shake", true)))
+            .legacyKeysById(Map.of("chromatic", "chromatic", "flash", "flash", "shake", "shake"));
     private final NumberValue<Float> chromaticStrength = visibleWhen(num("chromatic_strength", 1.5f, 0.0f, 3.0f), () -> effects.get("chromatic"));
     private final NumberValue<Integer> flashStrength = visibleWhen(num("flash_strength", 50, 0, 100), () -> effects.get("flash"));
     private final BooleanValue themeColor = visibleWhen(bool("theme_color", true), () -> effects.get("flash"));

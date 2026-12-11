@@ -120,14 +120,15 @@ final class ConfigValuesTest {
             assertEquals(5, colorEvents.get());
         }
 
-        // BooleanMapValue
-        BooleanMapValue boolMap = new BooleanMapValue("bools", Map.of("a", true, "b", false));
+        // FlagSetValue via BooleanGroupValue
+        BooleanGroupValue boolMap = new BooleanGroupValue("bools", List.of(
+                BooleanGroupValue.Member.of("a", true), BooleanGroupValue.Member.of("b", false)));
         AtomicInteger boolEvents = new AtomicInteger();
         try (var ignored = boolMap.subscribe(rev -> boolEvents.incrementAndGet())) {
             boolMap.set("b", true);
             assertEquals(1L, boolMap.revision());
             boolMap.fromJson("not-a-map");
-            assertTrue(boolMap.get("b"), "Non-Map JSON must leave BooleanMapValue intact");
+            assertTrue(boolMap.get("b"), "Non-Map JSON must leave FlagSetValue intact");
             assertEquals(1L, boolMap.revision());
             boolMap.fromJson(Map.of("a", false, "b", false));
             assertEquals(2L, boolMap.revision());

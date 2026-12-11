@@ -26,7 +26,7 @@ import combatant.client.util.logging.DebugLog;
 import combatant.client.util.combat.protocol.vfp.VfpCompatibility;
 import combatant.client.util.combat.protocol.vfp.VfpCompatibility1_8;
 
-import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * Protocol helpers with optional ViaFabricPlus support.
@@ -81,7 +81,7 @@ public enum ProtocolUtil {
                 "Failed to check if protocol is <= 1.8");
     }
 
-    public static boolean isLegacyAttackProtocol(Map<String, Boolean> heuristicSources) {
+    public static boolean isLegacyAttackProtocol(Predicate<CombatProtocolHeuristicSource> heuristicSources) {
         return CombatProtocolHeuristics.INSTANCE.resolveLegacyOrDefault(
                 heuristicSources,
                 isOlderThanOrEqual1_8()

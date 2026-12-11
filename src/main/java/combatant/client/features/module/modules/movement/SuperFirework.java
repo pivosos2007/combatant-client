@@ -133,5 +133,9 @@ public class SuperFirework extends Module {
         CUSTOM("Custom");
 
         private final String id;
+    @Override
+    public String id() {
+        return id;
+    }
     }
 }

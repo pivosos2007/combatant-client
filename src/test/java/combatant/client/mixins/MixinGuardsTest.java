@@ -10,6 +10,7 @@ package combatant.client.mixins;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.ClientRuntimeState;
 import combatant.client.runtime.ClientRuntimeTestSupport;
+import combatant.client.runtime.RuntimeGate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,31 +33,31 @@ final class MixinGuardsTest {
     void connectionMixinShouldInterceptClientPacketsAcrossRuntimeStates() {
         // BOOTING
         assertEquals(ClientRuntimeState.BOOTING, ClientRuntime.state());
-        assertFalse(ConnectionMixin.shouldInterceptClientPackets(true, false));
+        assertFalse(RuntimeGate.shouldInterceptClientPackets(true, false));
 
         // ACTIVE
         ClientRuntime.markActive("test active");
-        assertTrue(ConnectionMixin.shouldInterceptClientPackets(true, false));
-        assertFalse(ConnectionMixin.shouldInterceptClientPackets(false, false));
-        assertFalse(ConnectionMixin.shouldInterceptClientPackets(true, true));
+        assertTrue(RuntimeGate.shouldInterceptClientPackets(true, false));
+        assertFalse(RuntimeGate.shouldInterceptClientPackets(false, false));
+        assertFalse(RuntimeGate.shouldInterceptClientPackets(true, true));
 
         // SOFT_PANIC
         assertTrue(ClientRuntime.enterSoftPanic("test panic"));
-        assertFalse(ConnectionMixin.shouldInterceptClientPackets(true, false));
+        assertFalse(RuntimeGate.shouldInterceptClientPackets(true, false));
 
         // Back to ACTIVE -> SHUTDOWN_PENDING
         assertTrue(ClientRuntime.exitSoftPanic("resume"));
-        assertTrue(ConnectionMixin.shouldInterceptClientPackets(true, false));
+        assertTrue(RuntimeGate.shouldInterceptClientPackets(true, false));
         ClientRuntime.beginShutdown("test shutdown");
-        assertFalse(ConnectionMixin.shouldInterceptClientPackets(true, false));
+        assertFalse(RuntimeGate.shouldInterceptClientPackets(true, false));
     }
 
     @Test
     void clientPacketListenerActiveClientThreadGuardRequiresAllThreeConditions() {
-        assertTrue(ClientPacketListenerMixin.isActiveClientThread(true, true, true));
-        assertFalse(ClientPacketListenerMixin.isActiveClientThread(false, true, true));
-        assertFalse(ClientPacketListenerMixin.isActiveClientThread(true, false, true));
-        assertFalse(ClientPacketListenerMixin.isActiveClientThread(true, true, false));
+        assertTrue(RuntimeGate.isActiveClientThread(true, true, true));
+        assertFalse(RuntimeGate.isActiveClientThread(false, true, true));
+        assertFalse(RuntimeGate.isActiveClientThread(true, false, true));
+        assertFalse(RuntimeGate.isActiveClientThread(true, true, false));
     }
 
     @Test

@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import combatant.client.config.values.BooleanGroupValue;
+import java.util.List;
 
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.Minecraft;
@@ -15,7 +17,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
@@ -63,24 +64,8 @@ public class DefineTarget extends Module {
             "enemy",
             "staff"
     );
-    private final BooleanMapValue blockCategories = group(
-            "defineTargetBlockCategories",
-            SETTING_BLOCK_DAMAGE_TO,
-            new java.util.LinkedHashMap<>() {{
-                put("friends", true);
-                put("staff", true);
-                put("enemies", false);
-                put("entities", true);
-            }}
-    );
-    private final BooleanMapValue bedwarsBlockCategories = visibleWhen(group(
-            "defineTargetBedwarsBlockCategories",
-            SETTING_BLOCK_DAMAGE_TO_BEDWARS,
-            new java.util.LinkedHashMap<>() {{
-                put("bedwars_self", true);
-                put("bedwars_enemy", false);
-            }}
-    ), bedwarsRelations::get);
+    private final BooleanGroupValue blockCategories = group("defineTargetBlockCategories", SETTING_BLOCK_DAMAGE_TO, List.of(BooleanGroupValue.Member.of("friends", true), BooleanGroupValue.Member.of("staff", true), BooleanGroupValue.Member.of("enemies", false), BooleanGroupValue.Member.of("entities", true)));
+    private final BooleanGroupValue bedwarsBlockCategories = visibleWhen(group("defineTargetBedwarsBlockCategories", SETTING_BLOCK_DAMAGE_TO_BEDWARS, List.of(BooleanGroupValue.Member.of("bedwars_self", true), BooleanGroupValue.Member.of("bedwars_enemy", false))), bedwarsRelations::get);
 
     private long lastBlockToast;
 

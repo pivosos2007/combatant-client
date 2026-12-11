@@ -7,7 +7,6 @@
 
 package combatant.client.config;
 
-import combatant.client.config.common.CommonSettingSchema;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 
@@ -17,6 +16,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+// @CommonSetting lives in this package (combatant.client.config); no import needed.
 
 /**
  * GUI-neutral setting descriptor. UI layer can build actual widgets from these.
@@ -162,19 +162,19 @@ public final class SettingDef {
         return new SettingDef(Kind.COOLDOWN_RULES, value.getName(), value);
     }
 
-    public static SettingDef protocolHeuristics(String id, BooleanMapValue value) {
+    public static SettingDef protocolHeuristics(String id, FlagSetValue<?> value) {
         return new SettingDef(Kind.PROTOCOL_HEURISTICS, id, value);
     }
 
-    public static SettingDef protocolHeuristics(BooleanMapValue value) {
+    public static SettingDef protocolHeuristics(FlagSetValue<?> value) {
         return new SettingDef(Kind.PROTOCOL_HEURISTICS, value.getName(), value);
     }
 
-    public static SettingDef group(String id, BooleanMapValue value) {
+    public static SettingDef group(String id, FlagSetValue<?> value) {
         return new SettingDef(Kind.GROUP, id, value);
     }
 
-    public static SettingDef group(BooleanMapValue value) {
+    public static SettingDef group(FlagSetValue<?> value) {
         return new SettingDef(Kind.GROUP, value.getName(), value);
     }
 
@@ -209,7 +209,8 @@ public final class SettingDef {
         while (type != null && type != Object.class) {
             for (Field field : type.getDeclaredFields()) {
                 DisableSettingI18n annotation = field.getAnnotation(DisableSettingI18n.class);
-                if (annotation == null) continue;
+                CommonSetting commonSetting = field.getAnnotation(CommonSetting.class);
+                if (annotation == null && commonSetting == null) continue;
                 if (!ConfigValue.class.isAssignableFrom(field.getType())) continue;
 
                 boolean accessible = field.canAccess(owner);
@@ -220,7 +221,14 @@ public final class SettingDef {
                     if (field.get(owner) instanceof ConfigValue<?> value) {
                         SettingDef def = defsByValue.get(value);
                         if (def != null) {
-                            def.disableI18n(annotation.name(), annotation.options());
+                            if (annotation != null) {
+                                def.disableI18n(annotation.name(), annotation.options());
+                            }
+                            if (commonSetting != null) {
+                                for (String key : commonSetting.value()) {
+                                    def.common(key);
+                                }
+                            }
                         }
                     }
                 } catch (Throwable ignored) {
@@ -331,15 +339,6 @@ public final class SettingDef {
 
     public SettingDef common(String key) {
         addCommonKey(key);
-        return this;
-    }
-
-    public SettingDef common(CommonSettingSchema schema) {
-        if (schema != null) {
-            for (String key : schema.commonI18nKeys()) {
-                addCommonKey(key);
-            }
-        }
         return this;
     }
 

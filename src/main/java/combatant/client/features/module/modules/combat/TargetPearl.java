@@ -6,10 +6,12 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.values.TargetFilterValue;
+import java.util.List;
 
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.util.player.TeleportImpulseTracker;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
@@ -17,8 +19,7 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.common.impl.TargetFilters;
+import combatant.client.config.values.TargetFilterFlag;
 import combatant.client.util.aiming.RestrictedSingleUseAction;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
@@ -73,8 +74,7 @@ public final class TargetPearl extends Module {
             enumSetting("targetPearlActivation", "activation", Activation.AUTO, Activation.values());
     private final EnumValue<TargetMode> targetMode =
             enumSetting("targetPearlTargetMode", "target_mode", TargetMode.CURRENT, TargetMode.values());
-    private final BooleanMapValue targetFilters = targetFilters(
-            "targetPearlTargets", "targets", CommonSettingSchemas.TARGET_FILTERS.defaults(), true);
+    private final TargetFilterValue targetFilters = targetFilters("targetPearlTargets", "targets", true);
     private final NumberValue<Float> triggerDistance =
             num("targetPearlTriggerDistance", "trigger_distance", 6.0f, 3.0f, 15.0f);
     private final NumberValue<Integer> cooldownTicks =
@@ -82,8 +82,7 @@ public final class TargetPearl extends Module {
     private final NumberValue<Integer> simulationTicks =
             num("targetPearlSimulationTicks", "simulation_ticks", 80, 20, 160);
 
-    private final BooleanMapValue teleportOptions = group("targetPearlTeleportOptions", "teleport_options",
-            Map.of("friction_guidance", false, "require_landing", true));
+    private final BooleanGroupValue teleportOptions = group("targetPearlTeleportOptions", "teleport_options", List.of(BooleanGroupValue.Member.of("friction_guidance", false), BooleanGroupValue.Member.of("require_landing", true)));
 
     public boolean isFrictionGuidanceEnabled() {
         return teleportOptions.get("friction_guidance");
@@ -287,7 +286,7 @@ public final class TargetPearl extends Module {
 
     private boolean isAllowedOwner(Player owner) {
         return TargetingUtil.matchesFilters(mc, owner, targetFilters)
-                && (!targetFilters.get(TargetFilters.VISIBLE_ONLY) || mc.player.hasLineOfSight(owner));
+                && (!targetFilters.get(TargetFilterFlag.VISIBLE_ONLY) || mc.player.hasLineOfSight(owner));
     }
 
     private boolean isActivationReady() {

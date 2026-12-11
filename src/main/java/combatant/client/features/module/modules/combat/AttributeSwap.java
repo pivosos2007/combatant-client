@@ -6,11 +6,13 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.values.FlagSetValue;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.compat.geardiff.GearAttributes;
 
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -32,6 +34,7 @@ import combatant.client.util.click.AttackPressing;
 import combatant.client.util.combat.AttackUtil;
 import combatant.client.util.combat.SmashTrajectory;
 import combatant.client.util.combat.protocol.CombatProtocolHeuristics;
+import combatant.client.util.combat.protocol.CombatProtocolHeuristicSource;
 import combatant.client.util.combat.protocol.ProtocolUtil;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.network.BlinkManager;
@@ -112,18 +115,14 @@ public class AttributeSwap extends Module {
     private static final String ACTION_HEIGHT_MACE = "height_mace";
     private static final String ACTION_BEST_DAMAGE_WEAPON = "best_damage_weapon";
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue actions =
+    private final BooleanGroupValue actions =
             group(
                     "attributeSwapActions",
                     "actions",
                     actionDefaults()
             );
-    private final BooleanMapValue protocolHeuristicSources =
-            group(
-                    "attributeSwapProtocolHeuristics",
-                    "protocol_heuristics",
-                    CombatProtocolHeuristics.defaultSourceToggles()
-            );
+    private final FlagSetValue<CombatProtocolHeuristicSource> protocolHeuristicSources =
+            protocolHeuristics("attributeSwapProtocolHeuristics", "protocol_heuristics");
     private final EnumValue<BestDamageWeaponMode> bestDamageWeaponMode =
             visibleWhen(enumSetting(
                     "attributeSwapBestDamageWeaponMode",
@@ -131,29 +130,12 @@ public class AttributeSwap extends Module {
                     BestDamageWeaponMode.BOTH,
                     BestDamageWeaponMode.values()
             ), this::isBestDamageWeaponEnabled);
-    private final BooleanValue onlyPlayers =
-            boolCommon(
-                    "attributeSwapOnlyPlayers",
-                    "only_players",
-                    CommonSettingSchemas.COMBAT_ONLY_PLAYERS,
-                    true
-            );
-    private final NumberValue<Double> minFallDistance =
-            visibleWhen(numCommon(
-                    "attributeSwapMinFallDistance",
-                    "min_fall_distance",
-                    CommonSettingSchemas.COMBAT_MIN_FALL_DISTANCE,
-                    2.0,
-                    MIN_MEANINGFUL_MACE_FALL_DISTANCE,
-                    20.0
-            ), this::isHeightMaceEnabled);
-    private final BooleanValue restoreItem =
-            boolCommon(
-                    "attributeSwapRestoreItem",
-                    "restore_item",
-                    CommonSettingSchemas.INVENTORY_RESTORE_ITEM,
-                    true
-            );
+    @CommonSetting("combat.only_players") private final BooleanValue onlyPlayers =
+            bool("attributeSwapOnlyPlayers", "only_players", true);
+    @CommonSetting({"combat.min_fall_distance", "min_fall_distance"}) private final NumberValue<Double> minFallDistance =
+            visibleWhen(num("attributeSwapMinFallDistance", "min_fall_distance", 2.0, MIN_MEANINGFUL_MACE_FALL_DISTANCE, 20.0), this::isHeightMaceEnabled);
+    @CommonSetting({"inventory.restore_item", "restore_item"}) private final BooleanValue restoreItem =
+            bool("attributeSwapRestoreItem", "restore_item", true);
     private final BooleanValue autoElytraCycle =
             visibleWhen(bool(
                     "attributeSwapAutoElytraCycle",
@@ -305,12 +287,8 @@ public class AttributeSwap extends Module {
     private int lastAttributeSwapTargetId = -1;
     private int lastAttributeSwapAge = -1;
 
-    private static Map<String, Boolean> actionDefaults() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(ACTION_SHIELD_BREAKER, true);
-        defaults.put(ACTION_HEIGHT_MACE, true);
-        defaults.put(ACTION_BEST_DAMAGE_WEAPON, true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> actionDefaults() {
+        return List.of(BooleanGroupValue.Member.of(ACTION_SHIELD_BREAKER, true), BooleanGroupValue.Member.of(ACTION_HEIGHT_MACE, true), BooleanGroupValue.Member.of(ACTION_BEST_DAMAGE_WEAPON, true));
     }
 
     public static QueueResult queueAttackResult(LivingEntity target, boolean keepSprint) {
@@ -1392,7 +1370,7 @@ public class AttributeSwap extends Module {
     }
 
     private boolean isLegacyAttackProtocol() {
-        return ProtocolUtil.isLegacyAttackProtocol(protocolHeuristicSources.getAll());
+        return ProtocolUtil.isLegacyAttackProtocol(source -> protocolHeuristicSources.get(source));
     }
 
     private boolean shouldUseSmartMace(LocalPlayer player, LivingEntity target, ItemStack maceStack) {
@@ -2181,7 +2159,7 @@ public class AttributeSwap extends Module {
         }
 
         @Override
-        public String getId() {
+        public String id() {
             return id;
         }
 

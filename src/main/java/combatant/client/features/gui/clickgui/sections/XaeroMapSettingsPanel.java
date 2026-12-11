@@ -15,6 +15,7 @@ import combatant.client.config.subsystem.MapTriangulationConfig;
 import combatant.client.config.subsystem.MapUiConfig;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
+import combatant.client.config.values.ProviderSelectionValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.config.values.StringValue;
@@ -937,15 +938,16 @@ final class XaeroMapSettingsPanel {
                 tr("gui.combatant.map.cave.mode.layered", "By layer"),
                 tr("gui.combatant.map.cave.mode.full", "Full depth")
         );
-        ModeSetting setting = new ModeSetting(tr("gui.combatant.map.cave.current_mode", "Underground view"), new ExternalModeValue<>(
+        ModeSetting setting = new ModeSetting(tr("gui.combatant.map.cave.current_mode", "Underground view"), new ProviderSelectionValue<>(
                 "currentCaveMode",
                 () -> {
                     MapDimension dimension = dimensionSupplier.get();
                     return dimension == null ? 0 : Math.floorMod(dimension.getCaveModeType(), 3);
                 },
                 this::setCaveMode,
-                modes,
-                labels
+                () -> modes,
+                value -> String.valueOf(value),
+                value -> labels.get(modes.indexOf(value))
         ));
         setting.setI18nEnabled(false, false);
         entries.add(new Entry(setting, Category.CAVE, "current cave mode off layered full"));
@@ -1248,11 +1250,11 @@ final class XaeroMapSettingsPanel {
         List<MapLinkProviderType> providers = List.of(MapLinkProviderType.values());
         List<String> providerLabels = providers.stream().map(XaeroMapSettingsPanel::mapLinkProviderLabel).toList();
         ModeSetting provider = new ModeSetting(tr("gui.combatant.map.maplink.profile.provider", "Provider"),
-                new ExternalModeValue<>("mapLinkProvider", this::selectedMapLinkProvider,
+                new ProviderSelectionValue<>("mapLinkProvider", this::selectedMapLinkProvider,
                         value -> updateSelectedMapLinkProfile(profile -> copyMapLinkProfile(profile, profile.displayName(),
                                 profile.serverMatcher(), profile.baseUrl(), value, profile.maxUpdateDelayMs(),
                                 profile.defaultY(), profile.dimensionMappings(), profile.requestHeaders())),
-                        providers, providerLabels));
+                        () -> providers, MapLinkProviderType::name, XaeroMapSettingsPanel::mapLinkProviderLabel));
         provider.setI18nEnabled(false, false);
         provider.visibleWhen(this::hasSelectedMapLinkProfile);
         entries.add(new Entry(provider, Category.MAPLINK, "maplink provider bluemap dynmap liveatlas pl3x squaremap players json"));
@@ -1501,7 +1503,7 @@ final class XaeroMapSettingsPanel {
             if (labels.contains(label)) label = label + " (" + value + ')';
             labels.add(label);
         }
-        return new ModeSetting(name, new ExternalModeValue<>(option.getId(), getter, setter, values, labels));
+        return new ModeSetting(name, new ProviderSelectionValue<>(option.getId(), getter, setter, () -> values, value -> String.valueOf(value), value -> labels.get(values.indexOf(value))));
     }
 
     private static String combatantOptionValueLabel(ConfigOption<?> option, Object value, String fallback) {
@@ -3273,54 +3275,6 @@ final class XaeroMapSettingsPanel {
         @Override public Object toJson() { return get(); }
         @Override public LoadResult fromJson(Object json) {
             return json instanceof String value ? applyLoaded(value) : LoadResult.ignored();
-        }
-    }
-    private static final class ExternalModeValue<T> extends ModeValue {
-        private final Supplier<T> getter;
-        private final Consumer<T> setter;
-        private final List<T> values;
-        private final List<String> labels;
-
-        private ExternalModeValue(String name, Supplier<T> getter, Consumer<T> setter,
-                                  List<T> values, List<String> labels) {
-            super(name, currentLabel(getter, values, labels), labels.toArray(String[]::new));
-            this.getter = getter;
-            this.setter = setter;
-            this.values = List.copyOf(values);
-            this.labels = List.copyOf(labels);
-        }
-
-        @Override public String get() {
-            T current = getter.get();
-            for (int i = 0; i < values.size(); i++) {
-                if (Objects.equals(values.get(i), current)) return labels.get(i);
-            }
-            return labels.getFirst();
-        }
-
-        @Override protected String normalizeValue(String candidate) {
-            if (candidate == null || !labels.contains(candidate)) {
-                throw new IllegalArgumentException("Unknown option: " + candidate);
-            }
-            return candidate;
-        }
-
-        @Override protected void writeValue(String label) {
-            int index = labels.indexOf(label);
-            if (index >= 0) setter.accept(values.get(index));
-        }
-
-        @Override public Object toJson() { return get(); }
-        @Override public LoadResult fromJson(Object json) {
-            return json instanceof String label ? applyLoaded(label) : LoadResult.ignored();
-        }
-
-        private static <T> String currentLabel(Supplier<T> getter, List<T> values, List<String> labels) {
-            T current = getter.get();
-            for (int i = 0; i < values.size(); i++) {
-                if (Objects.equals(values.get(i), current)) return labels.get(i);
-            }
-            return labels.getFirst();
         }
     }
 }

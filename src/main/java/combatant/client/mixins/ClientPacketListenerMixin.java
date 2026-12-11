@@ -55,14 +55,9 @@ public abstract class ClientPacketListenerMixin {
     private boolean combatant$removingCrystal;
 
     @Unique
-    static boolean isActiveClientThread(boolean runtimeActive, boolean hasClient, boolean sameThread) {
-        return runtimeActive && hasClient && sameThread;
-    }
-
-    @Unique
     private static Minecraft combatant$activeClientThread() {
         Minecraft mc = Minecraft.getInstance();
-        return isActiveClientThread(RuntimeGate.canRunClientLogic(), mc != null, mc != null && mc.isSameThread())
+        return RuntimeGate.isActiveClientThread(RuntimeGate.canRunClientLogic(), mc != null, mc != null && mc.isSameThread())
                 ? mc : null;
     }
 

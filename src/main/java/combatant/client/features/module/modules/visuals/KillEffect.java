@@ -6,12 +6,13 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.values.BooleanGroupValue;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.SettingDef;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.FlagSetValue;
 import combatant.client.features.module.Modules;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.effects.collapse.ModelCollapse;
@@ -92,7 +93,7 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
             visibleWhen(color("killEffectColor", SETTING_COLOR, "#FFFF9600"),
                     () -> "Orthodox".equals(mode.get()));
     private final BooleanValue mobs = bool("killEffectMobs", SETTING_MOBS, false);
-    private final BooleanMapValue effects = new BooleanMapValue("killEffectKillBlur",
+    private final FlagSetValue<BooleanGroupValue.Member> effects = new FlagSetValue<>("killEffectKillBlur",
             effectDefaults()) {
         @Override public LoadResult fromJson(Object json) {
             return super.fromJson(json instanceof Boolean legacy ? Map.of("blur", legacy, "model_collapse", false) : json);
@@ -112,8 +113,8 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
     private final NumberValue<Integer> scanDuration = visibleWhen(num("scan_duration", 3200, 600, 6400), this::scanEnabled);
     private final NumberValue<Integer> scanRadius = visibleWhen(num("scan_radius", 96, 8, 192), this::scanEnabled);
     private final NumberValue<Float> scanDistortion = visibleWhen(num("scan_distortion", 0.0f, 0.0f, 2.0f), this::scanEnabled);
-    private final BooleanMapValue scanEffects = visibleWhen(group("scan_effects", "scan_effects", Map.of("spikes", true, "saturation", false, "zoom", false, "shake", false))
-            .legacyKeys(Map.of("spikes", "scan_spikes", "saturation", "scan_saturation", "zoom", "scan_zoom", "shake", "scan_shake")), this::scanEnabled);
+    private final BooleanGroupValue scanEffects = visibleWhen(group("scan_effects", "scan_effects", List.of(BooleanGroupValue.Member.of("spikes", true), BooleanGroupValue.Member.of("saturation", false), BooleanGroupValue.Member.of("zoom", false), BooleanGroupValue.Member.of("shake", false)))
+            .legacyKeysById(Map.of("spikes", "scan_spikes", "saturation", "scan_saturation", "zoom", "scan_zoom", "shake", "scan_shake")), this::scanEnabled);
     private final NumberValue<Integer> dissolveCount = visibleWhen(num("dissolve_count", 280, 80, 650), this::dissolveEnabled);
     private final NumberValue<Float> dissolveSize = visibleWhen(num("dissolve_size", 0.115f, 0.045f, 0.22f), this::dissolveEnabled);
     private final NumberValue<Integer> dissolveHold = visibleWhen(num("dissolve_hold", 200, 0, 500), this::dissolveEnabled);
@@ -134,11 +135,8 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
     private long collapseOpaqueFrame = Long.MIN_VALUE;
     private boolean collapseWasEnabled;
 
-    private static Map<String, Boolean> effectDefaults() {
-        Map<String, Boolean> result = new LinkedHashMap<>();
-        result.put("blur", true);
-        result.put("model_collapse", false);
-        return result;
+    private static List<BooleanGroupValue.Member> effectDefaults() {
+        return List.of(BooleanGroupValue.Member.of("blur", true), BooleanGroupValue.Member.of("model_collapse", false));
     }
 
     @Override

@@ -6,9 +6,10 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.render.engine.text.TextRole;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -44,18 +45,14 @@ public final class HpCounter extends Module implements WorldRenderContributions.
             WorldUiPresentationService.Policy.defaults();
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue filters = group("hpCounterFilters", "filters", filterDefaults());
+    private final BooleanGroupValue filters = group("hpCounterFilters", "filters", filterDefaults());
     private final NumberValue<Integer> maxDistance = num("hpCounterMaxDistance", "max_distance", 64, 4, 128);
     private final HpCounterState state = new HpCounterState();
     private ClientLevel level;
     private LocalPlayer observer;
 
-    private static Map<String, Boolean> filterDefaults() {
-        Map<String, Boolean> options = new LinkedHashMap<>();
-        options.put("damage", true);
-        options.put("heal", true);
-        options.put("visible_only", true);
-        return options;
+    private static List<BooleanGroupValue.Member> filterDefaults() {
+        return List.of(BooleanGroupValue.Member.of("damage", true), BooleanGroupValue.Member.of("heal", true), BooleanGroupValue.Member.of("visible_only", true));
     }
 
     @Override

@@ -8,7 +8,10 @@
 package combatant.client.features.module.modules.visuals.finder;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
+import combatant.client.config.CommonSetting;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.NumberValue;
+import combatant.client.config.values.RGBAColorValue;
 
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -28,22 +31,31 @@ public abstract class ChunkFinderModule<R extends ChunkMarkers.Hit> extends Shad
     private final ChunkMarkers<R> markers;
     private final Object packetListener = new PacketListener();
 
+    @CommonSetting("finder.scan_radius") private final NumberValue<Integer> scanRadius;
+    @CommonSetting("finder.marker_y") private final NumberValue<Integer> markerY;
+    @CommonSetting("finder.min_marker_distance") private final NumberValue<Integer> minMarkerDistance;
+    @CommonSetting("finder.tracers") private final BooleanValue tracers;
+    @CommonSetting("finder.beams") private final BooleanValue beams;
+    @CommonSetting("finder.chat_alerts") private final BooleanValue chatAlerts;
+    @CommonSetting("finder.sound_alerts") private final BooleanValue soundAlerts;
+    private final RGBAColorValue fillColor;
+    private final RGBAColorValue lineColor;
+
     protected ChunkFinderModule(int defaultMinMarkerDistance, String defaultFillHex, String defaultLineHex,
                                 int chunksPerTick, long microsPerTick) {
         super(RenderMode.BOX, RenderMode.BOX);
+        this.scanRadius = num("scan_radius", ChunkMarkers.MAX_SCAN_RADIUS, 2, ChunkMarkers.MAX_SCAN_RADIUS);
+        this.markerY = num("marker_y", 63, -64, 320);
+        this.minMarkerDistance = num("min_marker_distance", defaultMinMarkerDistance, 0, 48);
+        this.tracers = bool("tracers", true);
+        // A plate at one height is easy to miss from above or below; a beam is visible anywhere.
+        this.beams = bool("beams", false);
+        this.chatAlerts = bool("chat_alerts", true);
+        this.soundAlerts = bool("sound_alerts", false);
+        this.fillColor = color("fill_color", defaultFillHex);
+        this.lineColor = color("line_color", defaultLineHex);
         ChunkMarkers.Settings settings = new ChunkMarkers.Settings(
-                numCommon("scan_radius", CommonSettingSchemas.FINDER_SCAN_RADIUS,
-                        ChunkMarkers.MAX_SCAN_RADIUS, 2, ChunkMarkers.MAX_SCAN_RADIUS),
-                numCommon("marker_y", CommonSettingSchemas.FINDER_MARKER_Y, 63, -64, 320),
-                numCommon("min_marker_distance", CommonSettingSchemas.FINDER_MIN_MARKER_DISTANCE,
-                        defaultMinMarkerDistance, 0, 48),
-                boolCommon("tracers", CommonSettingSchemas.FINDER_TRACERS, true),
-                // A plate at one height is easy to miss from above or below; a beam is visible anywhere.
-                boolCommon("beams", CommonSettingSchemas.FINDER_BEAMS, false),
-                boolCommon("chat_alerts", CommonSettingSchemas.FINDER_CHAT_ALERTS, true),
-                boolCommon("sound_alerts", CommonSettingSchemas.FINDER_SOUND_ALERTS, false),
-                color("fill_color", defaultFillHex),
-                color("line_color", defaultLineHex));
+                scanRadius, markerY, minMarkerDistance, tracers, beams, chatAlerts, soundAlerts, fillColor, lineColor);
         this.markers = new ChunkMarkers<>(settings, this::getDisplayName, this::analysisSignature,
                 this::analyzeChunk, chunksPerTick, microsPerTick);
     }

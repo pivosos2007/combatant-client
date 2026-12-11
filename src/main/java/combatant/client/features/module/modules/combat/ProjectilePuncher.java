@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.util.aiming.features.processors.RotationProcessor;
 import net.minecraft.client.Minecraft;
@@ -14,8 +16,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -62,97 +62,32 @@ public final class ProjectilePuncher extends Module {
     private static final String PROJECTILE_BREEZE_WIND_CHARGE = "breeze_wind_charge";
     private static final int ROTATION_PRIORITY = 10;
     private final Minecraft mc = Minecraft.getInstance();
-    private final NumberValue<Double> range =
-            numCommon(
-                    "projectilePuncherRange",
-                    "range",
-                    CommonSettingSchemas.COMBAT_RANGE,
-                    3.0,
-                    2.0,
-                    6.0
-            );
-    private final NumberValue<Double> wallRange =
-            numCommon(
-                    "projectilePuncherWallRange",
-                    "wall_range",
-                    CommonSettingSchemas.COMBAT_WALL_RANGE,
-                    0.0,
-                    0.0,
-                    6.0
-            );
-    private final BooleanMapValue projectiles =
-            common(
-                    group(
+    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range =
+            num("projectilePuncherRange", "range", 3.0, 2.0, 6.0);
+    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange =
+            num("projectilePuncherWallRange", "wall_range", 0.0, 0.0, 6.0);
+    @CommonSetting("items.projectiles") private final BooleanGroupValue projectiles =
+            group(
                             "projectilePuncherProjectiles",
                             "projectiles",
                             projectileDefaults()
-                    ),
-                    CommonSettingSchemas.ITEMS_PROJECTILES
-            );
-    private final BooleanValue ignoreOpenInventory =
-            boolCommon(
-                    "projectilePuncherIgnoreOpenInventory",
-                    "ignore_open_inventory",
-                    CommonSettingSchemas.INTERACTION_IGNORE_OPEN_INVENTORY,
-                    true
-            );
-    private final EnumValue<KillAura.RaycastMode> raycast =
-            enumCommon(
-                    "projectilePuncherRaycast",
-                    "raycast",
-                    CommonSettingSchemas.COMBAT_RAYCAST,
-                    KillAura.RaycastMode.STRICT,
-                    KillAura.RaycastMode.values()
-            );
-    private final EnumValue<KillAura.RotationTiming> rotationTiming =
-            enumCommon(
-                    "projectilePuncherRotationTiming",
-                    "rotation_timing",
-                    CommonSettingSchemas.ROTATION_TIMING,
-                    KillAura.RotationTiming.NORMAL,
-                    KillAura.RotationTiming.values()
-            );
-    private final EnumValue<MovementCorrection> movementCorrection =
-            enumCommon(
-                    "projectilePuncherMovementCorrection",
-                    "movement_correction",
-                    CommonSettingSchemas.ROTATION_MOVEMENT_CORRECTION,
-                    MovementCorrection.STRICT,
-                    MovementCorrection.values()
-            );
-    private final EnumValue<KillAura.AngleSmoothMode> rotationMode =
-            enumCommon(
-                    "projectilePuncherRotationMode",
-                    "rotation_mode",
-                    CommonSettingSchemas.ROTATION_MODE,
-                    KillAura.AngleSmoothMode.SMART,
-                    KillAura.AngleSmoothMode.values()
-            );
-    private final NumberValue<Integer> rotationResetTicks =
-            numCommon(
-                    "projectilePuncherRotationResetTicks",
-                    "rotation_reset_ticks",
-                    CommonSettingSchemas.ROTATION_RESET_TICKS,
-                    2,
-                    1,
-                    20
-            );
-    private final NumberValue<Float> rotationResetThreshold =
-            numCommon(
-                    "projectilePuncherRotationResetThreshold",
-                    "rotation_reset_threshold",
-                    CommonSettingSchemas.ROTATION_RESET_THRESHOLD,
-                    2.0f,
-                    0.1f,
-                    15.0f
-            );
-    private final BooleanValue rotationThroughWalls =
-            boolCommon(
-                    "projectilePuncherRotationThroughWalls",
-                    "rotation_through_walls",
-                    CommonSettingSchemas.ROTATION_THROUGH_WALLS,
-                    false
-            );
+                    );
+    @CommonSetting({"interaction.ignore_open_inventory", "ignore_open_inventory"}) private final BooleanValue ignoreOpenInventory =
+            bool("projectilePuncherIgnoreOpenInventory", "ignore_open_inventory", true);
+    @CommonSetting("combat.raycast") private final EnumValue<KillAura.RaycastMode> raycast =
+            enumSetting("projectilePuncherRaycast", "raycast", KillAura.RaycastMode.STRICT, KillAura.RaycastMode.values());
+    @CommonSetting("rotation.rotation_timing") private final EnumValue<KillAura.RotationTiming> rotationTiming =
+            enumSetting("projectilePuncherRotationTiming", "rotation_timing", KillAura.RotationTiming.NORMAL, KillAura.RotationTiming.values());
+    @CommonSetting("rotation.movement_correction") private final EnumValue<MovementCorrection> movementCorrection =
+            enumSetting("projectilePuncherMovementCorrection", "movement_correction", MovementCorrection.STRICT, MovementCorrection.values());
+    @CommonSetting("rotation.rotation_mode") private final EnumValue<KillAura.AngleSmoothMode> rotationMode =
+            enumSetting("projectilePuncherRotationMode", "rotation_mode", KillAura.AngleSmoothMode.SMART, KillAura.AngleSmoothMode.values());
+    @CommonSetting("rotation.rotation_reset_ticks") private final NumberValue<Integer> rotationResetTicks =
+            num("projectilePuncherRotationResetTicks", "rotation_reset_ticks", 2, 1, 20);
+    @CommonSetting("rotation.rotation_reset_threshold") private final NumberValue<Float> rotationResetThreshold =
+            num("projectilePuncherRotationResetThreshold", "rotation_reset_threshold", 2.0f, 0.1f, 15.0f);
+    @CommonSetting("rotation.rotation_through_walls") private final BooleanValue rotationThroughWalls =
+            bool("projectilePuncherRotationThroughWalls", "rotation_through_walls", false);
     private final NumberValue<Integer> predictTicks =
             num(
                     "projectilePuncherPredictTicks",
@@ -161,203 +96,51 @@ public final class ProjectilePuncher extends Module {
                     0,
                     5
             );
-    private final NumberValue<Integer> cpsMin =
-            numCommon(
-                    "projectilePuncherCpsMin",
-                    "cps_min",
-                    CommonSettingSchemas.COMBAT_CPS_MIN,
-                    20,
-                    1,
-                    20
-            );
-    private final NumberValue<Integer> cpsMax =
-            numCommon(
-                    "projectilePuncherCpsMax",
-                    "cps_max",
-                    CommonSettingSchemas.COMBAT_CPS_MAX,
-                    20,
-                    1,
-                    20
-            );
+    @CommonSetting("combat.cps_min") private final NumberValue<Integer> cpsMin =
+            num("projectilePuncherCpsMin", "cps_min", 20, 1, 20);
+    @CommonSetting("combat.cps_max") private final NumberValue<Integer> cpsMax =
+            num("projectilePuncherCpsMax", "cps_max", 20, 1, 20);
     private final ClickScheduler clicker = new ClickScheduler(cpsMin.get(), cpsMax.get());
-    private final NumberValue<Float> linearHorMin =
-            visibleWhen(numCommon(
-                    "projectilePuncherLinearHorizontalMin",
-                    "linear_horizontal_min",
-                    CommonSettingSchemas.ANGLESMOOTH_HORIZONTAL_MIN,
-                    180f,
-                    0f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.LINEAR);
-    private final NumberValue<Float> linearHorMax =
-            visibleWhen(numCommon(
-                    "projectilePuncherLinearHorizontalMax",
-                    "linear_horizontal_max",
-                    CommonSettingSchemas.ANGLESMOOTH_HORIZONTAL_MAX,
-                    180f,
-                    0f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.LINEAR);
-    private final NumberValue<Float> linearVertMin =
-            visibleWhen(numCommon(
-                    "projectilePuncherLinearVerticalMin",
-                    "linear_vertical_min",
-                    CommonSettingSchemas.ANGLESMOOTH_VERTICAL_MIN,
-                    180f,
-                    0f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.LINEAR);
-    private final NumberValue<Float> linearVertMax =
-            visibleWhen(numCommon(
-                    "projectilePuncherLinearVerticalMax",
-                    "linear_vertical_max",
-                    CommonSettingSchemas.ANGLESMOOTH_VERTICAL_MAX,
-                    180f,
-                    0f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.LINEAR);
-    private final NumberValue<Float> sigmoidHorMin =
-            visibleWhen(numCommon(
-                    "projectilePuncherSigmoidHorizontalMin",
-                    "sigmoid_horizontal_min",
-                    CommonSettingSchemas.ANGLESMOOTH_HORIZONTAL_MIN,
-                    180f,
-                    0f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
-    private final NumberValue<Float> sigmoidHorMax =
-            visibleWhen(numCommon(
-                    "projectilePuncherSigmoidHorizontalMax",
-                    "sigmoid_horizontal_max",
-                    CommonSettingSchemas.ANGLESMOOTH_HORIZONTAL_MAX,
-                    180f,
-                    0f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
-    private final NumberValue<Float> sigmoidVertMin =
-            visibleWhen(numCommon(
-                    "projectilePuncherSigmoidVerticalMin",
-                    "sigmoid_vertical_min",
-                    CommonSettingSchemas.ANGLESMOOTH_VERTICAL_MIN,
-                    180f,
-                    0f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
-    private final NumberValue<Float> sigmoidVertMax =
-            visibleWhen(numCommon(
-                    "projectilePuncherSigmoidVerticalMax",
-                    "sigmoid_vertical_max",
-                    CommonSettingSchemas.ANGLESMOOTH_VERTICAL_MAX,
-                    180f,
-                    0f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
-    private final NumberValue<Float> sigmoidSteepness =
-            visibleWhen(numCommon(
-                    "projectilePuncherSigmoidSteepness",
-                    "sigmoid_steepness",
-                    CommonSettingSchemas.ANGLESMOOTH_STEEPNESS,
-                    10f,
-                    0f,
-                    20f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
-    private final NumberValue<Float> sigmoidMidpoint =
-            visibleWhen(numCommon(
-                    "projectilePuncherSigmoidMidpoint",
-                    "sigmoid_midpoint",
-                    CommonSettingSchemas.ANGLESMOOTH_MIDPOINT,
-                    0.3f,
-                    0f,
-                    1f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
-    private final NumberValue<Float> smartYawMin =
-            visibleWhen(numCommon(
-                    "projectilePuncherSmartYawMin",
-                    "smart_yaw_min",
-                    CommonSettingSchemas.ANGLESMOOTH_YAW_MIN,
-                    70f,
-                    1f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
-    private final NumberValue<Float> smartYawMax =
-            visibleWhen(numCommon(
-                    "projectilePuncherSmartYawMax",
-                    "smart_yaw_max",
-                    CommonSettingSchemas.ANGLESMOOTH_YAW_MAX,
-                    95f,
-                    1f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
-    private final NumberValue<Float> smartPitchMin =
-            visibleWhen(numCommon(
-                    "projectilePuncherSmartPitchMin",
-                    "smart_pitch_min",
-                    CommonSettingSchemas.ANGLESMOOTH_PITCH_MIN,
-                    45f,
-                    1f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
-    private final NumberValue<Float> smartPitchMax =
-            visibleWhen(numCommon(
-                    "projectilePuncherSmartPitchMax",
-                    "smart_pitch_max",
-                    CommonSettingSchemas.ANGLESMOOTH_PITCH_MAX,
-                    70f,
-                    1f,
-                    180f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
-    private final NumberValue<Float> smartSnapThreshold =
-            visibleWhen(numCommon(
-                    "projectilePuncherSmartSnapThreshold",
-                    "smart_snap_threshold",
-                    CommonSettingSchemas.ANGLESMOOTH_SNAP_THRESHOLD,
-                    1.2f,
-                    0.05f,
-                    10.0f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
-    private final NumberValue<Float> smartJitterYaw =
-            visibleWhen(numCommon(
-                    "projectilePuncherSmartJitterYaw",
-                    "smart_jitter_yaw",
-                    CommonSettingSchemas.ANGLESMOOTH_JITTER_YAW,
-                    0.8f,
-                    0.0f,
-                    6.0f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
-    private final NumberValue<Float> smartJitterPitch =
-            visibleWhen(numCommon(
-                    "projectilePuncherSmartJitterPitch",
-                    "smart_jitter_pitch",
-                    CommonSettingSchemas.ANGLESMOOTH_JITTER_PITCH,
-                    0.4f,
-                    0.0f,
-                    4.0f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
-    private final BooleanValue smartDecelerateEnabled =
-            visibleWhen(boolCommon(
-                    "projectilePuncherSmartDecelerateEnabled",
-                    "smart_decelerate_enabled",
-                    CommonSettingSchemas.ANGLESMOOTH_DECELERATE_ENABLED,
-                    true
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
-    private final NumberValue<Float> smartDecelerateAngle =
-            visibleWhen(numCommon(
-                    "projectilePuncherSmartDecelerateAngle",
-                    "smart_decelerate_angle",
-                    CommonSettingSchemas.ANGLESMOOTH_DECELERATE_ANGLE,
-                    35.0f,
-                    1.0f,
-                    120.0f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART && smartDecelerateEnabled.get());
-    private final NumberValue<Float> smartDecelerateMinFactor =
-            visibleWhen(numCommon(
-                    "projectilePuncherSmartDecelerateMinFactor",
-                    "smart_decelerate_min_factor",
-                    CommonSettingSchemas.ANGLESMOOTH_DECELERATE_MIN_FACTOR,
-                    0.22f,
-                    0.05f,
-                    1.0f
-            ), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART && smartDecelerateEnabled.get());
+    @CommonSetting("rotation.anglesmooth.horizontal_min") private final NumberValue<Float> linearHorMin =
+            visibleWhen(num("projectilePuncherLinearHorizontalMin", "linear_horizontal_min", 180f, 0f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.LINEAR);
+    @CommonSetting("rotation.anglesmooth.horizontal_max") private final NumberValue<Float> linearHorMax =
+            visibleWhen(num("projectilePuncherLinearHorizontalMax", "linear_horizontal_max", 180f, 0f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.LINEAR);
+    @CommonSetting("rotation.anglesmooth.vertical_min") private final NumberValue<Float> linearVertMin =
+            visibleWhen(num("projectilePuncherLinearVerticalMin", "linear_vertical_min", 180f, 0f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.LINEAR);
+    @CommonSetting("rotation.anglesmooth.vertical_max") private final NumberValue<Float> linearVertMax =
+            visibleWhen(num("projectilePuncherLinearVerticalMax", "linear_vertical_max", 180f, 0f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.LINEAR);
+    @CommonSetting("rotation.anglesmooth.horizontal_min") private final NumberValue<Float> sigmoidHorMin =
+            visibleWhen(num("projectilePuncherSigmoidHorizontalMin", "sigmoid_horizontal_min", 180f, 0f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.horizontal_max") private final NumberValue<Float> sigmoidHorMax =
+            visibleWhen(num("projectilePuncherSigmoidHorizontalMax", "sigmoid_horizontal_max", 180f, 0f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.vertical_min") private final NumberValue<Float> sigmoidVertMin =
+            visibleWhen(num("projectilePuncherSigmoidVerticalMin", "sigmoid_vertical_min", 180f, 0f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.vertical_max") private final NumberValue<Float> sigmoidVertMax =
+            visibleWhen(num("projectilePuncherSigmoidVerticalMax", "sigmoid_vertical_max", 180f, 0f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.steepness") private final NumberValue<Float> sigmoidSteepness =
+            visibleWhen(num("projectilePuncherSigmoidSteepness", "sigmoid_steepness", 10f, 0f, 20f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.midpoint") private final NumberValue<Float> sigmoidMidpoint =
+            visibleWhen(num("projectilePuncherSigmoidMidpoint", "sigmoid_midpoint", 0.3f, 0f, 1f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SIGMOID);
+    @CommonSetting("rotation.anglesmooth.yaw_min") private final NumberValue<Float> smartYawMin =
+            visibleWhen(num("projectilePuncherSmartYawMin", "smart_yaw_min", 70f, 1f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.yaw_max") private final NumberValue<Float> smartYawMax =
+            visibleWhen(num("projectilePuncherSmartYawMax", "smart_yaw_max", 95f, 1f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.pitch_min") private final NumberValue<Float> smartPitchMin =
+            visibleWhen(num("projectilePuncherSmartPitchMin", "smart_pitch_min", 45f, 1f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.pitch_max") private final NumberValue<Float> smartPitchMax =
+            visibleWhen(num("projectilePuncherSmartPitchMax", "smart_pitch_max", 70f, 1f, 180f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.snap_threshold") private final NumberValue<Float> smartSnapThreshold =
+            visibleWhen(num("projectilePuncherSmartSnapThreshold", "smart_snap_threshold", 1.2f, 0.05f, 10.0f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.jitter_yaw") private final NumberValue<Float> smartJitterYaw =
+            visibleWhen(num("projectilePuncherSmartJitterYaw", "smart_jitter_yaw", 0.8f, 0.0f, 6.0f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.jitter_pitch") private final NumberValue<Float> smartJitterPitch =
+            visibleWhen(num("projectilePuncherSmartJitterPitch", "smart_jitter_pitch", 0.4f, 0.0f, 4.0f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.decelerate_enabled") private final BooleanValue smartDecelerateEnabled =
+            visibleWhen(bool("projectilePuncherSmartDecelerateEnabled", "smart_decelerate_enabled", true), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART);
+    @CommonSetting("rotation.anglesmooth.decelerate_angle") private final NumberValue<Float> smartDecelerateAngle =
+            visibleWhen(num("projectilePuncherSmartDecelerateAngle", "smart_decelerate_angle", 35.0f, 1.0f, 120.0f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART && smartDecelerateEnabled.get());
+    @CommonSetting("rotation.anglesmooth.decelerate_min_factor") private final NumberValue<Float> smartDecelerateMinFactor =
+            visibleWhen(num("projectilePuncherSmartDecelerateMinFactor", "smart_decelerate_min_factor", 0.22f, 0.05f, 1.0f), () -> rotationMode.get() == KillAura.AngleSmoothMode.SMART && smartDecelerateEnabled.get());
     private final LinearAngleSmooth linearSmooth = new LinearAngleSmooth(
             linearHorMin, linearHorMax, linearVertMin, linearVertMax
     );
@@ -379,13 +162,8 @@ public final class ProjectilePuncher extends Module {
     private int lastAttackExecutionAge = -1;
     private boolean rotationReleased = true;
 
-    private static Map<String, Boolean> projectileDefaults() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(PROJECTILE_FIREBALL, true);
-        defaults.put(PROJECTILE_SHULKER_BULLET, true);
-        defaults.put(PROJECTILE_WIND_CHARGE, false);
-        defaults.put(PROJECTILE_BREEZE_WIND_CHARGE, false);
-        return defaults;
+    private static List<BooleanGroupValue.Member> projectileDefaults() {
+        return List.of(BooleanGroupValue.Member.of(PROJECTILE_FIREBALL, true), BooleanGroupValue.Member.of(PROJECTILE_SHULKER_BULLET, true), BooleanGroupValue.Member.of(PROJECTILE_WIND_CHARGE, false), BooleanGroupValue.Member.of(PROJECTILE_BREEZE_WIND_CHARGE, false));
     }
 
     private static Vec3 clampToBox(Vec3 point, AABB box) {

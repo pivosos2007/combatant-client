@@ -9,8 +9,7 @@ package combatant.client.features.module;
 
 import combatant.client.addon.ModuleExtensionManager;
 import combatant.client.config.*;
-import combatant.client.config.common.CommonBooleanGroupSchema;
-import combatant.client.config.common.CommonSettingSchema;
+import combatant.client.util.combat.protocol.CombatProtocolHeuristicSource;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.*;
 import combatant.client.features.gui.diagnostics.FailureText;
@@ -330,21 +329,41 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return value;
     }
 
-    protected final BooleanMapValue group(String configName, Map<String, Boolean> defaults) {
-        return group(configName, settingIdFromConfigName(configName), defaults);
+    protected final BooleanGroupValue group(String configName, List<BooleanGroupValue.Member> members) {
+        return group(configName, settingIdFromConfigName(configName), members);
     }
 
-    protected final BooleanMapValue group(String configName, String settingId, Map<String, Boolean> defaults) {
-        BooleanMapValue value = new BooleanMapValue(configName, defaults);
+    protected final BooleanGroupValue group(String configName, String settingId, List<BooleanGroupValue.Member> members) {
+        BooleanGroupValue value = new BooleanGroupValue(configName, members);
         declare(value, SettingDef.group(settingId, value));
         return value;
     }
 
-    protected final BooleanMapValue targetFilters(String configName, String settingId,
-                                                   Map<String, Boolean> defaults, boolean fixedPlayersOnly) {
-        TargetFilterValue value = new TargetFilterValue(configName, defaults, fixedPlayersOnly);
+    protected final <F extends FlagSetValue.Flag> FlagSetValue<F> flagGroup(String configName, List<F> members) {
+        return flagGroup(configName, settingIdFromConfigName(configName), members);
+    }
+
+    protected final <F extends FlagSetValue.Flag> FlagSetValue<F> flagGroup(String configName, String settingId, List<F> members) {
+        FlagSetValue<F> value = new FlagSetValue<F>(configName, members);
+        declare(value, SettingDef.group(settingId, value));
+        return value;
+    }
+
+    protected final TargetFilterValue targetFilters(String configName, String settingId, boolean fixedPlayersOnly) {
+        TargetFilterValue value = new TargetFilterValue(configName, Map.of(), fixedPlayersOnly);
         declare(value, SettingDef.group(settingId, value).common("target"));
         return value;
+    }
+
+    protected final TargetFilterValue targetFilters(String configName, String settingId,
+            Map<TargetFilterFlag, Boolean> overrides, boolean fixedPlayersOnly) {
+        TargetFilterValue value = new TargetFilterValue(configName, overrides, fixedPlayersOnly);
+        declare(value, SettingDef.group(settingId, value).common("target"));
+        return value;
+    }
+
+    protected final TargetFilterValue targetFilters(String configName, boolean fixedPlayersOnly) {
+        return targetFilters(configName, settingIdFromConfigName(configName), fixedPlayersOnly);
     }
 
     protected final KeyBindValue bind(String configName, String def, BindMode mode) {
@@ -357,260 +376,15 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return value;
     }
 
-    protected final BooleanMapValue groupCommon(String configName,
-                                                String commonI18nKey,
-                                                Map<String, Boolean> defaults) {
-        return groupCommon(configName, settingIdFromConfigName(configName), commonI18nKey, defaults);
-    }
-
-    protected final BooleanMapValue groupCommon(String configName,
-                                                String settingId,
-                                                String commonI18nKey,
-                                                Map<String, Boolean> defaults) {
-        return common(group(configName, settingId, defaults), commonI18nKey);
-    }
-
-    protected final ModeValue modeCommon(String configName,
-                                         String commonI18nKey,
-                                         String def,
-                                         String... options) {
-        return modeCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, options);
-    }
-
-    protected final ModeValue modeCommon(String configName,
-                                         String settingId,
-                                         String commonI18nKey,
-                                         String def,
-                                         String... options) {
-        return common(modeSetting(configName, settingId, def, options), commonI18nKey);
-    }
-
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String commonI18nKey,
-                                                                E def) {
-        return enumCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def);
-    }
-
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String settingId,
-                                                                String commonI18nKey,
-                                                                E def) {
-        return common(enumSetting(configName, settingId, def), commonI18nKey);
-    }
-
-    @SafeVarargs
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String commonI18nKey,
-                                                                E def,
-                                                                E... options) {
-        return enumCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, options);
-    }
-
-    @SafeVarargs
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String settingId,
-                                                                String commonI18nKey,
-                                                                E def,
-                                                                E... options) {
-        return common(enumSetting(configName, settingId, def, options), commonI18nKey);
-    }
-
-    protected final NumberValue<Integer> numCommon(String configName,
-                                                   String commonI18nKey,
-                                                   int def,
-                                                   int min,
-                                                   int max) {
-        return numCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, min, max);
-    }
-
-    protected final NumberValue<Integer> numCommon(String configName,
-                                                   String settingId,
-                                                   String commonI18nKey,
-                                                   int def,
-                                                   int min,
-                                                   int max) {
-        return common(num(configName, settingId, def, min, max), commonI18nKey);
-    }
-
-    protected final NumberValue<Float> numCommon(String configName,
-                                                 String commonI18nKey,
-                                                 float def,
-                                                 float min,
-                                                 float max) {
-        return numCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, min, max);
-    }
-
-    protected final NumberValue<Float> numCommon(String configName,
-                                                 String settingId,
-                                                 String commonI18nKey,
-                                                 float def,
-                                                 float min,
-                                                 float max) {
-        return common(num(configName, settingId, def, min, max), commonI18nKey);
-    }
-
-    protected final NumberValue<Double> numCommon(String configName,
-                                                  String commonI18nKey,
-                                                  double def,
-                                                  double min,
-                                                  double max) {
-        return numCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, min, max);
-    }
-
-    protected final NumberValue<Double> numCommon(String configName,
-                                                  String settingId,
-                                                  String commonI18nKey,
-                                                  double def,
-                                                  double min,
-                                                  double max) {
-        return common(num(configName, settingId, def, min, max), commonI18nKey);
-    }
-
-    protected final BooleanValue boolCommon(String configName,
-                                            String commonI18nKey,
-                                            boolean def) {
-        return boolCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def);
-    }
-
-    protected final BooleanValue boolCommon(String configName,
-                                            String settingId,
-                                            String commonI18nKey,
-                                            boolean def) {
-        return common(bool(configName, settingId, def), commonI18nKey);
-    }
-
-    protected final BooleanMapValue groupCommon(String configName,
-                                                CommonBooleanGroupSchema schema) {
-        return groupCommon(configName, settingIdFromConfigName(configName), schema);
-    }
-
-    protected final BooleanMapValue groupCommon(String configName,
-                                                String settingId,
-                                                CommonBooleanGroupSchema schema) {
-        if (schema == null) {
-            return group(configName, settingId, Map.of());
-        }
-        return common(group(configName, settingId, schema.defaults()), schema);
-    }
-
-    protected final BooleanMapValue protocolHeuristics(String configName,
-                                                       String settingId,
-                                                       CommonBooleanGroupSchema schema) {
-        Map<String, Boolean> defaults = schema == null ? Map.of() : schema.defaults();
-        BooleanMapValue value = new BooleanMapValue(configName, defaults);
-        SettingDef def = SettingDef.protocolHeuristics(settingId, value);
-        if (schema != null) def.common(schema);
-        declare(value, def);
+    protected final FlagSetValue<CombatProtocolHeuristicSource> protocolHeuristics(String configName, String settingId) {
+        FlagSetValue<CombatProtocolHeuristicSource> value =
+                new FlagSetValue<CombatProtocolHeuristicSource>(configName, List.of(CombatProtocolHeuristicSource.values()));
+        declare(value, SettingDef.protocolHeuristics(settingId, value));
         return value;
     }
 
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                CommonSettingSchema schema,
-                                                                E def) {
-        return enumCommon(configName, settingIdFromConfigName(configName), schema, def);
-    }
-
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String settingId,
-                                                                CommonSettingSchema schema,
-                                                                E def) {
-        return common(enumSetting(configName, settingId, def), schema);
-    }
-
-    @SafeVarargs
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                CommonSettingSchema schema,
-                                                                E def,
-                                                                E... options) {
-        return enumCommon(configName, settingIdFromConfigName(configName), schema, def, options);
-    }
-
-    @SafeVarargs
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String settingId,
-                                                                CommonSettingSchema schema,
-                                                                E def,
-                                                                E... options) {
-        return common(enumSetting(configName, settingId, def, options), schema);
-    }
-
-    protected final ModeValue modeCommon(String configName,
-                                         CommonSettingSchema schema,
-                                         String def,
-                                         String... options) {
-        return modeCommon(configName, settingIdFromConfigName(configName), schema, def, options);
-    }
-
-    protected final ModeValue modeCommon(String configName,
-                                         String settingId,
-                                         CommonSettingSchema schema,
-                                         String def,
-                                         String... options) {
-        return common(modeSetting(configName, settingId, def, options), schema);
-    }
-
-    protected final NumberValue<Integer> numCommon(String configName,
-                                                   CommonSettingSchema schema,
-                                                   int def,
-                                                   int min,
-                                                   int max) {
-        return numCommon(configName, settingIdFromConfigName(configName), schema, def, min, max);
-    }
-
-    protected final NumberValue<Integer> numCommon(String configName,
-                                                   String settingId,
-                                                   CommonSettingSchema schema,
-                                                   int def,
-                                                   int min,
-                                                   int max) {
-        return common(num(configName, settingId, def, min, max), schema);
-    }
-
-    protected final NumberValue<Float> numCommon(String configName,
-                                                 CommonSettingSchema schema,
-                                                 float def,
-                                                 float min,
-                                                 float max) {
-        return numCommon(configName, settingIdFromConfigName(configName), schema, def, min, max);
-    }
-
-    protected final NumberValue<Float> numCommon(String configName,
-                                                 String settingId,
-                                                 CommonSettingSchema schema,
-                                                 float def,
-                                                 float min,
-                                                 float max) {
-        return common(num(configName, settingId, def, min, max), schema);
-    }
-
-    protected final NumberValue<Double> numCommon(String configName,
-                                                  CommonSettingSchema schema,
-                                                  double def,
-                                                  double min,
-                                                  double max) {
-        return numCommon(configName, settingIdFromConfigName(configName), schema, def, min, max);
-    }
-
-    protected final NumberValue<Double> numCommon(String configName,
-                                                  String settingId,
-                                                  CommonSettingSchema schema,
-                                                  double def,
-                                                  double min,
-                                                  double max) {
-        return common(num(configName, settingId, def, min, max), schema);
-    }
-
-    protected final BooleanValue boolCommon(String configName,
-                                            CommonSettingSchema schema,
-                                            boolean def) {
-        return boolCommon(configName, settingIdFromConfigName(configName), schema, def);
-    }
-
-    protected final BooleanValue boolCommon(String configName,
-                                            String settingId,
-                                            CommonSettingSchema schema,
-                                            boolean def) {
-        return common(bool(configName, settingId, def), schema);
+    protected final FlagSetValue<CombatProtocolHeuristicSource> protocolHeuristics(String configName) {
+        return protocolHeuristics(configName, settingIdFromConfigName(configName));
     }
 
     protected final <V extends ConfigValue<?>> V visibleWhen(V value, Supplier<Boolean> supplier) {
@@ -690,23 +464,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         }
     }
 
-    protected final <V extends ConfigValue<?>> V common(V value, String commonI18nKey) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null && commonI18nKey != null && !commonI18nKey.isBlank()) {
-            def.common(commonI18nKey);
-        }
-        return value;
-    }
-
-    protected final <V extends ConfigValue<?>> V common(V value, CommonSettingSchema schema) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null && schema != null) {
-            def.common(schema);
-        }
-        return value;
-    }
-
-    private String settingIdFromConfigName(String configName) {
+    protected final String settingIdFromConfigName(String configName) {
         if (configName == null || configName.isBlank()) return configName;
 
         String tail = stripOwnerPrefix(configName, name());

@@ -115,8 +115,8 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     private final Random random = new Random();
     private final RigInstance trailRig = createTrailRig();
 
-    private final BooleanMapValue visibility = group("visibility", "visibility", Map.of(SETTING_ONLY_SELF, false, SETTING_HIDE_FIRST_PERSON, true))
-            .legacyKeys(Map.of(SETTING_ONLY_SELF, "trailsOnlySelf", SETTING_HIDE_FIRST_PERSON, "trailsHideFirstPerson"));
+    private final BooleanGroupValue visibility = group("visibility", "visibility", List.of(BooleanGroupValue.Member.of(SETTING_ONLY_SELF, false), BooleanGroupValue.Member.of(SETTING_HIDE_FIRST_PERSON, true)))
+            .legacyKeysById(Map.of(SETTING_ONLY_SELF, "trailsOnlySelf", SETTING_HIDE_FIRST_PERSON, "trailsHideFirstPerson"));
     private final BooleanValue depthTest = bool("trailsDepthTest", SETTING_DEPTH_TEST, true);
     private final BooleanValue glowSprites = bool("trailsGlowSprites", "glow_sprites", true);
     private final ModeValue trailMode =
@@ -169,11 +169,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
             bool("trailsParticlesEnabled", SETTING_PARTICLES_ENABLED, false);
     private final BooleanValue particlesHideFirstPerson =
             visibleWhen(bool("trailsParticlesHideFirstPerson", SETTING_PARTICLES_HIDE_FIRST_PERSON, false), particlesEnabled::get);
-    private final BooleanMapValue particleTriggers = visibleWhen(group("trailsParticleTriggers", SETTING_PARTICLE_TRIGGERS, Map.of(
-            "walk", true,
-            "jump", true,
-            "projectile", true
-    )), particlesEnabled::get);
+    private final BooleanGroupValue particleTriggers = visibleWhen(group("trailsParticleTriggers", SETTING_PARTICLE_TRIGGERS, List.of(BooleanGroupValue.Member.of("walk", true), BooleanGroupValue.Member.of("jump", true), BooleanGroupValue.Member.of("projectile", true))), particlesEnabled::get);
     private final NumberValue<Integer> particleWalkCount =
             visibleWhen(num("trailsParticleWalkCount", SETTING_PARTICLE_WALK_COUNT, 3, 1, 8),
                     () -> particlesEnabled.get() && particleTriggers.get("walk"));

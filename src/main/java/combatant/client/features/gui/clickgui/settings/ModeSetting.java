@@ -7,72 +7,59 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.config.values.EnumValue;
-import combatant.client.config.values.ModeValue;
+import combatant.client.config.model.MutationResult;
+import combatant.client.config.values.ConfigValue;
+import combatant.client.config.values.Selection;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 // TODO: Bind enum/mode selection to UiSelect or UiSegmentedControl; preserve option IDs, i18n and disabled/visibility rules without custom popup input.
 public class ModeSetting extends Setting {
 
-    private final ModeValue modeValue;
-    private final EnumValue<?> enumValue;
-    private final Runnable onChange;
+    private final Selection selection;
     private final UiState ui = new UiState();
 
-    public ModeSetting(String name, ModeValue value) {
-        this(name, value, null);
+    public ModeSetting(String name, Selection selection) {
+        super(name, requireConfigValue(selection));
+        this.selection = selection;
     }
 
-    public ModeSetting(String name, ModeValue value, Runnable onChange) {
-        super(name, value);
-        this.modeValue = value;
-        this.enumValue = null;
-        this.onChange = onChange;
+    private static ConfigValue requireConfigValue(Selection selection) {
+        Objects.requireNonNull(selection, "selection");
+        if (selection instanceof ConfigValue configValue) return configValue;
+        throw new IllegalArgumentException("Selection must be backed by a ConfigValue: " + selection.getClass().getName());
     }
 
-    public ModeSetting(String name, EnumValue<?> value) {
-        this(name, value, null);
-    }
-
-    public ModeSetting(String name, EnumValue<?> value, Runnable onChange) {
-        super(name, value);
-        this.modeValue = null;
-        this.enumValue = value;
-        this.onChange = onChange;
-    }
-
-    Runnable onChange() {
-        return onChange;
+    Selection selection() {
+        return selection;
     }
 
     UiState ui() {
         return ui;
     }
 
-    List<String> optionIds() {
-        return modeValue != null ? modeValue.getOptions() : enumValue.getOptions();
+    java.util.List<String> optionIds() {
+        return selection.options().stream().map(Selection.Option::id).toList();
     }
 
     @Override
     public String getOptionDisplayName(String optionId) {
-        String label = modeValue != null ? modeValue.optionLabel(optionId) : null;
-        return label != null ? label : super.getOptionDisplayName(optionId);
+        for (Selection.Option option : selection.options()) {
+            if (option.id().equals(optionId) && option.label() != null) return option.label();
+        }
+        return super.getOptionDisplayName(optionId);
     }
 
     String selectedId() {
-        return modeValue != null ? modeValue.get() : enumValue.getId();
+        return selection.selectedId();
     }
 
-    void selectId(String id) {
-        if (modeValue != null) {
-            modeValue.fromJson(id);
-        } else {
-            enumValue.setById(id);
-        }
+    MutationResult selectId(String id) {
+        return selection.select(id);
     }
 
     @Override
@@ -85,18 +72,12 @@ public class ModeSetting extends Setting {
 
     @Override
     public Object save() {
-        if (modeValue != null) return modeValue.toJson();
-        return enumValue == null ? null : enumValue.toJson();
+        return ((ConfigValue) selection).toJson();
     }
 
     @Override
     public void load(Object o) {
-        if (modeValue != null) {
-            modeValue.fromJson(o);
-        } else if (enumValue != null) {
-            enumValue.fromJson(o);
-        }
-        if (onChange != null) onChange.run();
+        ((ConfigValue) selection).fromJson(o);
     }
 
     @Override
@@ -115,8 +96,8 @@ public class ModeSetting extends Setting {
     }
 
     static final class UiState {
-        final List<OptionLayout> optionLayouts = new ArrayList<>();
-        final Map<String, Float> hoverAnims = new HashMap<>();
+        final java.util.List<OptionLayout> optionLayouts = new ArrayList<>();
+        final java.util.Map<String, Float> hoverAnims = new HashMap<>();
         float baseX, baseY, baseW;
         float cachedHeight = 64f;
         float selectX, selectY, selectW;
@@ -129,7 +110,7 @@ public class ModeSetting extends Setting {
         boolean selectInit = false;
         float lastLayoutW = Float.NaN;
         int layoutOptionCount = -1;
-        List<String> layoutOptionIds = List.of();
+        java.util.List<String> layoutOptionIds = List.of();
         long layoutFontGeneration = Long.MIN_VALUE;
     }
 

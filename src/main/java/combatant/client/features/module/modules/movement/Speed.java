@@ -6,6 +6,9 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.CommonSetting;
+import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -14,9 +17,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.EnumValue;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.features.module.modules.movement.speed.Vulcan297ImpulseController;
@@ -45,14 +46,13 @@ import java.util.Map;
         category = ModuleCategory.MOVEMENT, subcategory = ModuleSubcategory.RAGE,
         description = "module.speed.description")
 public final class Speed extends Module {
+    @CommonSetting("mode")
 
-    private final EnumValue<Mode> mode = enumCommon("mode", "mode", CommonSettingSchemas.MODE,
-            Mode.VULCAN_297, Mode.values());
+    private final EnumValue<Mode> mode = enumSetting("mode", "mode", Mode.VULCAN_297, Mode.values());
     private boolean lastOnGround = true;
     private int airTicks;
     private final Vulcan297ImpulseController vulcanImpulse = new Vulcan297ImpulseController();
-    private final BooleanMapValue vulcanSources = visibleWhen(group("speedVulcan297Sources", "vulcan297_sources",
-            Map.of("pearl", true, "chorus", true, "command", true, "generic", true)),
+    private final BooleanGroupValue vulcanSources = visibleWhen(group("speedVulcan297Sources", "vulcan297_sources", List.of(BooleanGroupValue.Member.of("pearl", true), BooleanGroupValue.Member.of("chorus", true), BooleanGroupValue.Member.of("command", true), BooleanGroupValue.Member.of("generic", true))),
             () -> mode.get() == Mode.VULCAN_297);
     private long lastTeleportSequence;
     private LocalPlayer trackedPlayer;

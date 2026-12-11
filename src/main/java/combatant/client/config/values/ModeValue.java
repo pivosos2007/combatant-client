@@ -8,6 +8,7 @@
 package combatant.client.config.values;
 
 import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
 
 import java.util.Arrays;
@@ -18,7 +19,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.function.Function;
 
-public class ModeValue extends ConfigValue<String> {
+public class ModeValue extends ConfigValue<String> implements Selection {
 
     private final List<String> options;
     private final Supplier<List<String>> dynamicOptions;
@@ -90,6 +91,43 @@ public class ModeValue extends ConfigValue<String> {
         if (available.isEmpty()) return;
         int i = available.indexOf(value);
         set(available.get((i + 1) % available.size()));
+    }
+
+    @Override
+    public List<Selection.Option> options() {
+        List<String> available = dynamicOptions != null ? dynamicOptions.get() : List.copyOf(options);
+        if (available == null) return List.of();
+        List<Selection.Option> result = new ArrayList<>(available.size());
+        for (String option : available) {
+            if (option == null) continue;
+            result.add(Selection.Option.of(option, optionLabel(option)));
+        }
+        return List.copyOf(result);
+    }
+
+    @Override
+    public String selectedId() {
+        return value;
+    }
+
+    @Override
+    public MutationResult select(String id) {
+        if (id == null) return MutationResult.invalid(Reason.of("value.option_unknown", getName(), "null"));
+        if (dynamicOptions == null) {
+            return options.contains(id)
+                    ? mutate(id)
+                    : MutationResult.invalid(Reason.of("value.option_unknown", getName(), id));
+        }
+        // Dynamic selections may preserve unavailable intent only via load; interactive picks must exist now.
+        boolean available;
+        try {
+            List<String> current = dynamicOptions.get();
+            available = current != null && current.contains(id);
+        } catch (RuntimeException ex) {
+            available = false;
+        }
+        if (!available) return MutationResult.invalid(Reason.of("value.option_unknown", getName(), id));
+        return mutate(id);
     }
 
     @Override

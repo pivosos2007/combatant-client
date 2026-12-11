@@ -6,13 +6,13 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBColorValue;
@@ -170,17 +170,7 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
     private final BooleanValue tntTimerValue = bool("pred_tnt_timer", SETTING_TNT_TIMER, true);
     private final RGBColorValue tntColorValue =
             visibleWhen(colorNoAlpha("pred_tnt_color", SETTING_TNT_COLOR, "#FF5555"), tntTimerValue::get);
-    private final BooleanMapValue kindToggles = group("pred_kind_toggles", SETTING_PROJECTILES, new java.util.LinkedHashMap<>() {{
-        put("arrow", true);
-        put("trident", true);
-        put("fireball", true);
-        put("wind_charge", true);
-        put("firework", true);
-        put("snowball", true);
-        put("egg", true);
-        put("potion_splash", true);
-        put("potion_lingering", true);
-    }});
+    private final BooleanGroupValue kindToggles = group("pred_kind_toggles", SETTING_PROJECTILES, List.of(BooleanGroupValue.Member.of("arrow", true), BooleanGroupValue.Member.of("trident", true), BooleanGroupValue.Member.of("fireball", true), BooleanGroupValue.Member.of("wind_charge", true), BooleanGroupValue.Member.of("firework", true), BooleanGroupValue.Member.of("snowball", true), BooleanGroupValue.Member.of("egg", true), BooleanGroupValue.Member.of("potion_splash", true), BooleanGroupValue.Member.of("potion_lingering", true)));
 
     private ItemStack tntTimerIcon = ItemStack.EMPTY;
     private final List<TimerPlate> timerPlates = new ArrayList<>();

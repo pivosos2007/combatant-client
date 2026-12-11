@@ -14,7 +14,7 @@ import combatant.client.runtime.time.MonotonicClock;
 import net.minecraft.client.Minecraft;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.subsystem.ConfigSubsystem;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudGlobalConfig;
@@ -373,7 +373,7 @@ public enum ConfigSerializer {
                 if (lookup.element() != null) {
                     applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
                     usedLegacyAlias |= lookup.alias();
-                } else if (v instanceof BooleanMapValue group) {
+                } else if (v instanceof FlagSetValue<?> group) {
                     Map<String, Boolean> migrated = group.migrateLegacy(key -> unwrapJsonElement(root.get(key)));
                     if (migrated != null) {
                         applyJsonValue(obj, group, migrated, path);

@@ -6,9 +6,9 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -64,14 +64,11 @@ public final class LootView extends Module implements WorldRenderContributions.C
 
     private enum Density { LOW, MEDIUM, HIGH }
 
-    private final NumberValue<Integer> distance = numCommon("lootViewDistance", "max_distance",
-            CommonSettingSchemas.ESP_MAX_DISTANCE, 32, 8, 64);
+    @CommonSetting({"esp.max_distance", "max_distance"}) private final NumberValue<Integer> distance = num("lootViewDistance", "max_distance", 32, 8, 64);
     private final NumberValue<Float> needleHeight = num("lootViewNeedleHeight", "needle_height", 1f, 0.4f, 1.6f);
-    private final NumberValue<Float> scale = numCommon("lootViewScale", "scale",
-            CommonSettingSchemas.RENDER_SCALE, 1f, 0.5f, 1.5f);
+    @CommonSetting({"render.scale", "scale"}) private final NumberValue<Float> scale = num("lootViewScale", "scale", 1f, 0.5f, 1.5f);
     private final EnumValue<Density> density = enumSetting("lootViewDensity", "density", Density.MEDIUM);
-    private final BooleanValue depthTest = boolCommon("lootViewDepthTest", "depth_test",
-            CommonSettingSchemas.RENDER_DEPTH_TEST, true);
+    @CommonSetting({"render.depth_test", "depth_test"}) private final BooleanValue depthTest = bool("lootViewDepthTest", "depth_test", true);
 
     private final Minecraft mc = Minecraft.getInstance();
     private final LootShapeCache shapeCache = new LootShapeCache();

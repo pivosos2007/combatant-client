@@ -13,7 +13,7 @@ import combatant.client.config.model.Reason;
 
 import java.util.*;
 
-public class EnumValue<E extends Enum<E>> extends ConfigValue<E> {
+public class EnumValue<E extends Enum<E>> extends ConfigValue<E> implements Selection {
 
     private final List<E> options;
     private final List<String> optionIds;
@@ -69,6 +69,23 @@ public class EnumValue<E extends Enum<E>> extends ConfigValue<E> {
     }
 
     @Override
+    public List<Selection.Option> options() {
+        List<Selection.Option> result = new ArrayList<>(optionIds.size());
+        for (String id : optionIds) result.add(Selection.Option.of(id, null));
+        return List.copyOf(result);
+    }
+
+    @Override
+    public String selectedId() {
+        return getId();
+    }
+
+    @Override
+    public MutationResult select(String id) {
+        return setById(id);
+    }
+
+    @Override
     public Object toJson() {
         return getId();
     }
@@ -88,32 +105,14 @@ public class EnumValue<E extends Enum<E>> extends ConfigValue<E> {
 
     private String idOf(E value) {
         if (value instanceof IdProvider idProvider) {
-            return idProvider.getId();
+            return idProvider.id();
         }
         return EnumIds.defaultId(value);
     }
 
     public interface IdProvider {
-        default String getId() {
-            return id();
-        }
-
-        default String id() {
-            try {
-                var method = getClass().getMethod("getId");
-                if (method.getReturnType() == String.class && method.getParameterCount() == 0) {
-                    return (String) method.invoke(this);
-                }
-            } catch (ReflectiveOperationException ignored) {
-                // Fall back to the enum name below.
-            }
-
-            if (this instanceof Enum<?> enumValue) {
-                return EnumIds.defaultId(enumValue);
-            }
-
-            return "";
-        }
+        /** Canonical persisted id. Implementations return their stable id explicitly; no reflective fallback. */
+        String id();
     }
 
     public interface AliasProvider {

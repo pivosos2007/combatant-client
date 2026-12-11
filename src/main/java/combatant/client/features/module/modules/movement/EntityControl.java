@@ -6,8 +6,8 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.CommonSetting;
 
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.KeyBindValue;
@@ -73,8 +73,7 @@ public final class EntityControl extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final EnumValue<Mode> mode = enumCommon("entityControlMode", "mode",
-            CommonSettingSchemas.MODE, Mode.NORMAL, Mode.values());
+    @CommonSetting("mode") private final EnumValue<Mode> mode = enumSetting("entityControlMode", "mode", Mode.NORMAL, Mode.values());
     private final BooleanValue rotate = bool("entityControlRotate", "rotate", true);
     private final BooleanValue airControl = bool("entityControlAirControl", "air_control", true);
     private final NumberValue<Double> jumpHeight = num("entityControlJumpHeight", "jump_height", 0.0D, 0.0D, 2.0D);

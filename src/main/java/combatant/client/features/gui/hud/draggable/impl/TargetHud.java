@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.gui.hud.draggable.impl;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.text.TextRole;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -14,7 +15,6 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import combatant.client.compat.xaero.XaeroMinimapIntegration;
 import combatant.client.config.SettingDef;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudClimateSurface;
@@ -190,17 +190,17 @@ public final class TargetHud extends DraggableHudElement {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final ModeValue surfaceMaterial =
-            common(mode("target_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
+            mode("target_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
     private final HudGlassSettings glassSettings = declareGlassSettings(new HudGlassSettings("target", TARGET_GLASS));
     private final NumberValue<Double> scale =
             num("target_scale", 1.0, 0.5, 2.0);
     private final NumberValue<Integer> holdMs =
             num("target_hold_ms", 1000, 0, 5000);
-    private final BooleanValue totemPopCounter =
-            common(declareSetting(TotemPopCounter.enabledValue(), SettingDef::bool), CommonSettingSchemas.TOTEM_POP_COUNTER.commonI18nKey());
-    private final NumberValue<Integer> totemPopResetSeconds =
-            visibleWhen(common(declareSetting(TotemPopCounter.resetAfterSecondsValue(), SettingDef::number), CommonSettingSchemas.TOTEM_POP_RESET_SECONDS.commonI18nKey()), () -> this.totemPopCounter.get());
+    @CommonSetting("totem_pop.counter") private final BooleanValue totemPopCounter =
+            declareSetting(TotemPopCounter.enabledValue(), SettingDef::bool);
+    @CommonSetting("totem_pop.reset_seconds") private final NumberValue<Integer> totemPopResetSeconds =
+            visibleWhen(declareSetting(TotemPopCounter.resetAfterSecondsValue(), SettingDef::number), () -> this.totemPopCounter.get());
     private final RGBColorValue totemPopTextColor =
             visibleWhen(colorNoAlpha("target_totem_pop_text_color", "RNB#FFFFFF"), () -> this.totemPopCounter.get());
     private final BooleanValue marquee =

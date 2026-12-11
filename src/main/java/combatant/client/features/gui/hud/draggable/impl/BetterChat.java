@@ -6,9 +6,10 @@
  */
 
 package combatant.client.features.gui.hud.draggable.impl;
+import combatant.client.config.values.BooleanGroupValue;
+import java.util.List;
 
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.values.NumberValue;
@@ -70,14 +71,8 @@ public final class BetterChat extends DraggableHudElement {
     private final BooleanValue timestampsEnabled = bool("timestamps_enabled", true);
     private final RGBColorValue timestampColor =
             visibleWhen(colorNoAlpha("timestamp_color", "#C6D2CD"), timestampsEnabled::get);
-    private final BooleanMapValue timestampToggles =
-            visibleWhen(group("timestamp_toggles", Map.of(
-                    "hover_date", true,
-                    "hover_unix", false,
-                    "active_only", false,
-                    "with_seconds", false,
-                    "with_brackets", true
-            )), timestampsEnabled::get);
+    private final BooleanGroupValue timestampToggles =
+            visibleWhen(group("timestamp_toggles", List.of(BooleanGroupValue.Member.of("hover_date", true), BooleanGroupValue.Member.of("hover_unix", false), BooleanGroupValue.Member.of("active_only", false), BooleanGroupValue.Member.of("with_seconds", false), BooleanGroupValue.Member.of("with_brackets", true))), timestampsEnabled::get);
 
     // Internal defaults. These remain enabled but are no longer exposed as noisy HUD settings.
     private final BooleanValue cacheItemHovers =
@@ -175,7 +170,7 @@ public final class BetterChat extends DraggableHudElement {
         return timestampColor.getArgb();
     }
 
-    public BooleanMapValue timestampToggles() {
+    public BooleanGroupValue timestampToggles() {
         return timestampToggles;
     }
 
