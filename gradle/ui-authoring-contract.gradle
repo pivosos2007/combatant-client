@@ -56,10 +56,14 @@ def loadSchema = {
         require(schema[key] instanceof Map, "${key} must be an object")
     }
     Map styles = new LinkedHashMap()
+    Set normalizedStyleKeys = new HashSet()
     schema.styles.each { field ->
         require(field instanceof Map && identifier(field.key), 'invalid style field')
         String key = field.key
         require(!styles.containsKey(key), "duplicate style ${key}")
+        String normalized = key.replace('_', '').toLowerCase(Locale.ROOT)
+        require(!normalized.isEmpty() && normalizedStyleKeys.add(normalized),
+                "style key ${key} collides after runtime normalization or is empty")
         boolean constrained = schema.styleValues.containsKey(key)
         require(constrained ? !field.containsKey('type') : field.type instanceof String && !field.type.isBlank() &&
                 !field.type.contains('\n') && !field.type.contains('\r'), "${key} must have one type source")
@@ -81,6 +85,8 @@ def loadSchema = {
     }
     schema.styleValues.each { key, values ->
         require(styles.containsKey(key) && distinctStrings(values), "invalid style values for ${key}")
+        require(values.every { it == it.trim().toLowerCase(Locale.ROOT) },
+                "style values for ${key} must be normalized lowercase strings")
     }
     schema.styleValueAliases.each { key, aliases ->
         def values = schema.styleValues[key]

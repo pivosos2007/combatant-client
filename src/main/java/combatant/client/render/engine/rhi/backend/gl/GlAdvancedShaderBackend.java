@@ -20,6 +20,8 @@ import combatant.client.mixininterface.IGlBackendInfo;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStats;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.shader.*;
 import combatant.client.render.engine.shader.CombatantShaderSources;
 import net.minecraft.client.Minecraft;
@@ -44,6 +46,9 @@ import java.util.function.ToIntFunction;
 public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     private final RhiStats stats;
     private volatile boolean closed;
+    private int uniformAlignment;
+    private long maxUniformRange;
+    private int maxUniformBindings;
 
     public GlAdvancedShaderBackend(RhiStats stats) {
         this.stats = stats;
@@ -63,11 +68,24 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     }
 
     @Override
+    public ReadOnlyTableLimits readOnlyTableLimits() {
+        requireOpen();
+        int maxTexture = GL11C.glGetInteger(GL11C.GL_MAX_TEXTURE_SIZE);
+        if (!RhiCapabilities.current().shaderStorageBuffers()
+                || GL11C.glGetInteger(GL43C.GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS) <= 0
+                || GL11C.glGetInteger(GL43C.GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS) <= 0) {
+            return new ReadOnlyTableLimits(0, 4, maxTexture);
+        }
+        return new ReadOnlyTableLimits(GL32C.glGetInteger64(GL43C.GL_MAX_SHADER_STORAGE_BLOCK_SIZE),
+                GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT), maxTexture);
+    }
+
+    @Override
     public RhiStorageBuffer createStorageBuffer(StorageBufferDescriptor descriptor) {
         requireOpen();
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
         RhiCapabilities capabilities = RhiCapabilities.current();
-        if (!capabilities.shaderStorageBuffers() || !capabilities.nativeComputeSubmission()) {
+        if (!capabilities.shaderStorageBuffers() || GlBackendAccess.current() == null) {
             throw new UnsupportedOperationException("Native OpenGL SSBO backend is unavailable");
         }
         return new GlStorageBuffer(descriptor, capabilities.nativeDirectStateAccess(), stats);
@@ -203,6 +221,8 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         if (!RhiCapabilities.current().nativeComputeSubmission()) {
             throw new UnsupportedOperationException("Native OpenGL compute backend is unavailable");
         }
+        if (descriptor.resources().count(ShaderResourceKind.UNIFORM_BUFFER) != 0)
+            throw new IllegalArgumentException("Compute dispatch has no uniform-buffer binding contract");
         validateResourceLayout(descriptor.resources(), "OpenGL compute");
 
         String source = CombatantShaderSources.loadNativeStage(
@@ -288,7 +308,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         if (!(command.pipeline() instanceof GlComputePipeline pipeline) || pipeline.closed) {
             throw new IllegalArgumentException("Compute pipeline does not belong to the active OpenGL backend");
         }
-        validateBindings(pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), command.storageVolumes(), command.sampledVolumes());
+        validateBindings(pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), command.storageVolumes(), command.sampledVolumes(), List.of());
 
         validateImageUnitBindings(command.storageImages(), command.storageVolumes());
         validateSampledBindings(command.sampledTextures(), command.sampledVolumes());
@@ -341,6 +361,14 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
 
     @Override
     public void drawPatches(PatchDrawCommand command) {
+        drawPatches(command, false);
+    }
+
+    void drawOrderedMesh(PatchDrawCommand command) {
+        drawPatches(command, true);
+    }
+
+    private void drawPatches(PatchDrawCommand command, boolean ordered) {
         requireOpen();
         if (command == null) throw new IllegalArgumentException("command");
         if (!(command.pipeline() instanceof GlPatchPipeline pipeline) || pipeline.closed) {
@@ -358,6 +386,8 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                     + pipeline.descriptor.colorFormats().size() + " draw=" + colors.size());
         }
         GlTextureView color0 = colors.get(0);
+        NativeDrawScissor scissor = command.scissor() == null ? null
+                : command.scissor().intersectTarget(color0.getWidth(0), color0.getHeight(0));
         for (int i = 0; i < colors.size(); i++) {
             GlTextureView color = colors.get(i);
             if (color.texture().getFormat() != pipeline.descriptor.colorFormats().get(i)) {
@@ -395,7 +425,20 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 throw new IllegalArgumentException("Patch color/depth dimensions differ");
             }
         }
-        validateBindings(pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), List.of(), command.sampledVolumes());
+        PatchDrawCommand.ResolvedTables tables = command.resolveTables(this);
+        List<StorageBinding> storage = tables == null ? command.storageBindings() : tables.storage();
+        List<SampledTextureBinding> sampled = tables == null ? command.sampledTextures() : tables.sampled();
+        validateBindings(pipeline.resources(), storage, sampled, command.storageImages(), List.of(),
+                command.sampledVolumes(), command.uniformBindings());
+        validateUniformRanges(command.uniformBindings());
+        if (ordered) {
+            for (SampledTextureBinding binding : sampled) {
+                if (binding.texture().texture() == color0.texture())
+                    throw new IllegalArgumentException("Native draw samples its color attachment");
+            }
+        }
+        if (scissor != null && scissor.empty()) return;
+        DynamicMeshWrites.flushPending();
         if (command.indirectCommands() != null && !RhiCapabilities.current().drawIndirect()) {
             throw new UnsupportedOperationException("OpenGL indirect drawing is unavailable");
         }
@@ -419,23 +462,22 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 depth);
 
         validateImageUnitBindings(command.storageImages(), List.of());
-        validateSampledBindings(command.sampledTextures(), command.sampledVolumes());
-        SampledTextureState sampledTextureState = captureSampledTextureState(command.sampledTextures());
+        validateSampledBindings(sampled, command.sampledVolumes());
+        SampledTextureState sampledTextureState = captureSampledTextureState(sampled);
         SampledVolumeState sampledVolumeState = captureSampledVolumeState(command.sampledVolumes());
         List<ImageUnitState> imageUnitState = captureImageUnitState(command.storageImages(), List.of());
 
-        boolean scissorWasEnabled = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
-        try {
+        try (GlNativeDrawState drawState = GlNativeDrawState.capture(scissor, ordered);
+             GlUniformState uniformState = captureUniformState(command.uniformBindings())) {
             GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, fbo);
             GlStateManager._viewport(0, 0, color0.getWidth(0), color0.getHeight(0));
-            // Native patch submission bypasses Blaze3D's ordinary render-pass setup. A stale
-            // scissor from any prior pass would otherwise clip tessellated world geometry at the
-            // framebuffer edge. Patch draws in this backend are full-target draws.
-            if (scissorWasEnabled) GlStateManager._disableScissorTest();
+            GlNativeStateTracker.markNativeGraphicsMutation();
+            drawState.apply(scissor, color0.getHeight(0));
             applyRasterState(pipeline.descriptor);
             GlStateManager._glUseProgram(pipeline.program);
-            bindStorage(command.storageBindings());
-            bindSampledTextures(command.sampledTextures());
+            bindStorage(storage);
+            bindUniforms(command.uniformBindings());
+            bindSampledTextures(sampled);
             bindSampledVolumes(command.sampledVolumes());
             bindStorageImages(command.storageImages());
 
@@ -490,8 +532,8 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                         GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, previousIndirect);
                     }
                 } else {
-                    GL32C.glDrawElementsBaseVertex(topology, mesh.indexCount(), glIndexType(mesh.indexType()),
-                            (long) mesh.firstIndex() * mesh.indexType().bytes, mesh.baseVertex());
+                    GL32C.glDrawElementsInstancedBaseVertex(topology, mesh.indexCount(), glIndexType(mesh.indexType()),
+                            (long) mesh.firstIndex() * mesh.indexType().bytes, command.instanceCount(), mesh.baseVertex());
                 }
                 if (multiIndirect) {
                     stats.multiDrawCall(command.indirectDrawCount());
@@ -504,11 +546,10 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, previousArrayBuffer);
             }
         } finally {
-            unbindStorage(command.storageBindings());
+            unbindStorage(storage);
             restoreSampledVolumeState(sampledVolumeState);
             restoreSampledTextureState(sampledTextureState);
             restoreImageUnitState(imageUnitState);
-            if (scissorWasEnabled) GlStateManager._enableScissorTest();
             GlNativeStateTracker.restoreBlaze3dProgram();
         }
     }
@@ -575,8 +616,14 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                                          List<SampledTextureBinding> sampled,
                                          List<StorageImageBinding> images,
                                          List<StorageVolumeBinding> volumes,
-                                         List<SampledVolumeBinding> sampledVolumes) {
-        validateUniqueBindings(buffers, sampled, images, volumes, sampledVolumes);
+                                         List<SampledVolumeBinding> sampledVolumes,
+                                         List<NativeUniformBinding> uniforms) {
+        validateUniqueBindings(buffers, sampled, images, volumes, sampledVolumes, uniforms);
+        for (NativeUniformBinding binding : uniforms) {
+            ShaderResourceSlot slot = layout.slot(binding.binding());
+            if (slot == null || slot.kind() != ShaderResourceKind.UNIFORM_BUFFER)
+                throw new IllegalArgumentException("No UNIFORM_BUFFER slot declared at binding " + binding.binding());
+        }
         for (StorageBinding binding : buffers) {
             ShaderResourceSlot slot = layout.slot(binding.binding());
             if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_BUFFER) {
@@ -617,6 +664,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         for (ShaderResourceSlot slot : layout.slots()) {
             boolean present = switch (slot.kind()) {
                 case STORAGE_BUFFER -> hasBinding(buffers, StorageBinding::binding, slot.binding());
+                case UNIFORM_BUFFER -> hasBinding(uniforms, NativeUniformBinding::binding, slot.binding());
                 case SAMPLED_TEXTURE -> hasBinding(sampled, SampledTextureBinding::binding, slot.binding());
                 case SAMPLED_VOLUME -> hasBinding(sampledVolumes, SampledVolumeBinding::binding, slot.binding());
                 case STORAGE_IMAGE -> hasBinding(images, StorageImageBinding::binding, slot.binding());
@@ -637,8 +685,10 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                                                List<SampledTextureBinding> sampled,
                                                List<StorageImageBinding> images,
                                                List<StorageVolumeBinding> volumes,
-                                               List<SampledVolumeBinding> sampledVolumes) {
+                                               List<SampledVolumeBinding> sampledVolumes,
+                                               List<NativeUniformBinding> uniforms) {
         Set<Integer> seen = new java.util.HashSet<>();
+        for (NativeUniformBinding binding : uniforms) requireUniqueBinding(seen, binding.binding());
         for (StorageBinding binding : buffers) requireUniqueBinding(seen, binding.binding());
         for (SampledTextureBinding binding : sampled) requireUniqueBinding(seen, binding.binding());
         for (StorageImageBinding binding : images) requireUniqueBinding(seen, binding.binding());
@@ -663,6 +713,140 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         if (slot.format() != null && slot.format() != actual) {
             throw new IllegalArgumentException("Binding " + binding + " format " + actual
                     + " does not match declared shader image format " + slot.format());
+        }
+    }
+
+    /** Save state changed by a native pass, including the previous scissor box, not only its enable bit. */
+    private record GlNativeDrawState(MemoryStack stack, java.nio.IntBuffer scissorBox,
+                                     boolean scissorEnabled, boolean ordered,
+                                     boolean stencilEnabled, boolean alphaToCoverage,
+                                     int colorMask, int blendRgb, int blendAlpha,
+                                     boolean indexedBlend) implements AutoCloseable {
+        static GlNativeDrawState capture(NativeDrawScissor scissor, boolean ordered) {
+            MemoryStack stack = MemoryStack.stackPush();
+            try {
+                boolean enabled = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
+                java.nio.IntBuffer box = scissor != null ? stack.mallocInt(4) : null;
+                if (box != null) GL11C.glGetIntegerv(GL11C.GL_SCISSOR_BOX, box);
+                boolean indexed = ordered && GL.getCapabilities().OpenGL40;
+                int mask = 15, rgb = 0, alpha = 0;
+                if (ordered) {
+                    var color = stack.malloc(4);
+                    GL11C.glGetBooleanv(GL11C.GL_COLOR_WRITEMASK, color);
+                    mask = 0;
+                    for (int i = 0; i < 4; i++) if (color.get(i) != 0) mask |= 1 << i;
+                    rgb = indexed ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_RGB, 0)
+                            : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_RGB);
+                    alpha = indexed ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_ALPHA, 0)
+                            : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_ALPHA);
+                }
+                return new GlNativeDrawState(stack, box, enabled, ordered,
+                        ordered && GL11C.glIsEnabled(GL11C.GL_STENCIL_TEST),
+                        ordered && GL11C.glIsEnabled(GL13C.GL_SAMPLE_ALPHA_TO_COVERAGE),
+                        mask, rgb, alpha, indexed);
+            } catch (RuntimeException | Error failure) {
+                stack.close();
+                throw failure;
+            }
+        }
+
+        void apply(NativeDrawScissor scissor, int targetHeight) {
+            if (scissor == null) {
+                GlStateManager._disableScissorTest();
+            } else {
+                GL11C.glScissor(scissor.x(), scissor.glY(targetHeight), scissor.width(), scissor.height());
+                GlStateManager._enableScissorTest();
+            }
+            if (ordered) {
+                GlNativeStateTracker.stencilEnabled(false);
+                GlNativeStateTracker.sampleAlphaToCoverage(false);
+                GlStateManager._colorMask(0, 15);
+                blendEquation(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
+            }
+        }
+
+        private void blendEquation(int rgb, int alpha) {
+            if (indexedBlend) GL40C.glBlendEquationSeparatei(0, rgb, alpha);
+            else GL20C.glBlendEquationSeparate(rgb, alpha);
+        }
+
+        @Override public void close() {
+            try {
+                if (scissorBox != null)
+                    GL11C.glScissor(scissorBox.get(0), scissorBox.get(1), scissorBox.get(2), scissorBox.get(3));
+                if (scissorEnabled) GlStateManager._enableScissorTest();
+                else GlStateManager._disableScissorTest();
+                if (ordered) {
+                    GlStateManager._colorMask(0, colorMask);
+                    blendEquation(blendRgb, blendAlpha);
+                    GlNativeStateTracker.stencilEnabled(stencilEnabled);
+                    GlNativeStateTracker.sampleAlphaToCoverage(alphaToCoverage);
+                }
+            } finally {
+                stack.close();
+            }
+        }
+    }
+
+    private void validateUniformRanges(List<NativeUniformBinding> uniforms) {
+        if (uniforms.isEmpty()) return;
+        if (uniformAlignment == 0) {
+            uniformAlignment = Math.max(1, GL11C.glGetInteger(GL31C.GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT));
+            maxUniformRange = GL11C.glGetInteger(GL31C.GL_MAX_UNIFORM_BLOCK_SIZE);
+            maxUniformBindings = GL11C.glGetInteger(GL31C.GL_MAX_UNIFORM_BUFFER_BINDINGS);
+        }
+        for (NativeUniformBinding binding : uniforms) {
+            binding.validateRange(uniformAlignment, maxUniformRange);
+            if (!(binding.slice().buffer() instanceof GlBuffer) || binding.binding() >= maxUniformBindings)
+                throw new IllegalArgumentException("Invalid OpenGL uniform binding " + binding.binding());
+        }
+    }
+
+    private static void bindUniforms(List<NativeUniformBinding> uniforms) {
+        for (NativeUniformBinding binding : uniforms) {
+            var slice = binding.slice();
+            GL30C.glBindBufferRange(GL31C.GL_UNIFORM_BUFFER, binding.binding(),
+                    ((GlBuffer) slice.buffer()).handle(), slice.offset(), slice.length());
+        }
+    }
+
+    private static GlUniformState captureUniformState(List<NativeUniformBinding> uniforms) {
+        if (uniforms.isEmpty()) return null;
+        MemoryStack stack = MemoryStack.stackPush();
+        try {
+            int generic = GL11C.glGetInteger(GL31C.GL_UNIFORM_BUFFER_BINDING);
+            var ids = stack.mallocInt(uniforms.size());
+            var offsets = stack.mallocLong(uniforms.size());
+            var lengths = stack.mallocLong(uniforms.size());
+            for (int i = 0; i < uniforms.size(); i++) {
+                int slot = uniforms.get(i).binding();
+                ids.put(i, GL30C.glGetIntegeri(GL31C.GL_UNIFORM_BUFFER_BINDING, slot));
+                offsets.put(i, GL32C.glGetInteger64i(GL31C.GL_UNIFORM_BUFFER_START, slot));
+                lengths.put(i, GL32C.glGetInteger64i(GL31C.GL_UNIFORM_BUFFER_SIZE, slot));
+            }
+            return new GlUniformState(stack, uniforms, generic, ids, offsets, lengths);
+        } catch (RuntimeException | Error failure) {
+            stack.close();
+            throw failure;
+        }
+    }
+
+    /** Preserve indexed and generic UBO bindings cached by RenderPearl. */
+    private record GlUniformState(MemoryStack stack, List<NativeUniformBinding> uniforms,
+                                  int generic, java.nio.IntBuffer ids, java.nio.LongBuffer offsets,
+                                  java.nio.LongBuffer lengths) implements AutoCloseable {
+        @Override public void close() {
+            try {
+                for (int i = 0; i < uniforms.size(); i++) {
+                    int slot = uniforms.get(i).binding(), id = ids.get(i);
+                    long length = lengths.get(i);
+                    if (id == 0 || length == 0) GL30C.glBindBufferBase(GL31C.GL_UNIFORM_BUFFER, slot, id);
+                    else GL30C.glBindBufferRange(GL31C.GL_UNIFORM_BUFFER, slot, id, offsets.get(i), length);
+                }
+            } finally {
+                GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, generic);
+                stack.close();
+            }
         }
     }
 

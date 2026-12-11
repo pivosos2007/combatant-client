@@ -93,7 +93,8 @@ public final class UiCompoundEncoder implements UiPrimitiveEncoder<UiCompoundSdf
         // Preserve smooth SDF coverage across the fractional outer edge.
         double outset = (!fill ? strokeWidth * 0.5 : 0.0) + 2.0;
 
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.PRIMITIVE, null, null);
+        DrawBatch batch = context.batches().getOrCreateGeometry(UiBatchDescriptors.PRIMITIVE,
+                x - outset, y - outset, x + w + outset, y + h + outset);
         if (batch == null) {
             return;
         }

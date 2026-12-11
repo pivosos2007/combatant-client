@@ -1,0 +1,143 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+import type { UiInlineStyle, UiModifier } from './ui.js';
+
+/** Explicit sizes in logical UI units and native nonnegative flex weights. Omit unspecified fields. */
+export type UiFrameConstraints = Readonly<Pick<UiInlineStyle,
+  'width' | 'height' | 'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight' |
+  'flexGrow' | 'flexShrink'
+>>;
+
+/**
+ * Logical UI units. Padding is nonnegative; margins may be signed. Within one layer,
+ * sides override axes, which override the all-sides value. Undefined fields are omitted.
+ */
+export type UiSpacingConstraints = Readonly<Pick<UiInlineStyle,
+  'padding' | 'paddingX' | 'paddingY' | 'paddingLeft' | 'paddingTop' | 'paddingRight' | 'paddingBottom' |
+  'margin' | 'marginX' | 'marginY' | 'marginLeft' | 'marginTop' | 'marginRight' | 'marginBottom'
+>>;
+
+/**
+ * Absolute offsets are signed logical UI units relative to the native parent allocation.
+ * Omitted anchors are absent from this profile; independent node/class anchors are not cleared.
+ * Explicit frame dimensions and margins retain their native precedence.
+ */
+export type UiPositionProfile = Readonly<
+  | ({ mode: 'absolute' } & Pick<UiInlineStyle, 'left' | 'top' | 'right' | 'bottom'>)
+  | { mode: 'flow'; left?: never; top?: never; right?: never; bottom?: never }
+>;
+
+/** Native overflow and clip policy. Scroll modes require an existing native scroll node. */
+export type UiViewportMode = 'visible' | 'hidden' | 'scroll-x' | 'scroll-y' | 'scroll';
+
+export type UiFlowProfile = Readonly<{
+  direction: 'row' | 'column';
+  gap?: number;
+  align?: 'start' | 'center' | 'end' | 'stretch';
+  justify?: 'start' | 'center' | 'end' | 'between';
+}>;
+
+export type UiFlowBreakpoint = Readonly<{
+  /** Inclusive lower bound in logical UI units. Thresholds must be positive and strictly increasing. */
+  minWidth: number;
+  minHeight?: never;
+  /** Overrides the preceding profile. Omitted properties carry forward. */
+  flow: Partial<UiFlowProfile>;
+}>;
+
+export type UiHeightFlowBreakpoint = Readonly<{
+  /** Inclusive lower bound in logical UI units. Thresholds must be positive and strictly increasing. */
+  minHeight: number;
+  minWidth?: never;
+  flow: Partial<UiFlowProfile>;
+}>;
+
+export type UiLayoutProfile = Readonly<{
+  frame?: UiFrameConstraints;
+  flow?: UiFlowProfile;
+  spacing?: UiSpacingConstraints;
+  position?: UiPositionProfile;
+  viewport?: UiViewportMode;
+}>;
+
+/** Sparse override of an existing profile. The first flow declaration requires a direction. */
+export type UiLayoutOverride = Readonly<Omit<UiLayoutProfile, 'flow'> & { flow?: Partial<UiFlowProfile> }>;
+
+export type UiLayoutBreakpoint = Readonly<{
+  /** Inclusive lower bound in logical UI units. Thresholds must be positive and strictly increasing. */
+  minWidth: number;
+  minHeight?: never;
+  layout: UiLayoutOverride;
+}>;
+
+export type UiHeightLayoutBreakpoint = Readonly<Omit<UiLayoutBreakpoint, 'minWidth' | 'minHeight'> & { minHeight: number; minWidth?: never }>;
+
+/** Logical-size rectangle: inclusive minimum, exclusive maximum, omitted bound is unbounded on that side. */
+export type UiAdaptiveLayoutRule = Readonly<{
+  layout: UiLayoutOverride;
+} & (
+  | { minWidth: number; maxWidth?: number; minHeight?: number; maxHeight?: number }
+  | { minWidth?: number; maxWidth: number; minHeight?: number; maxHeight?: number }
+  | { minWidth?: number; maxWidth?: number; minHeight: number; maxHeight?: number }
+  | { minWidth?: number; maxWidth?: number; minHeight?: number; maxHeight: number }
+)>;
+
+export declare const layout: Readonly<{
+  /** Root-preserving modifier. Native measure/arrange remains authoritative for actual size. */
+  frame(constraints: UiFrameConstraints): UiModifier;
+  /** Selects native row/column flow on an existing container, without replacing the node. */
+  flow(profile: UiFlowProfile): UiModifier;
+  /** Sparse inset modifier using the shared canonical style precedence. */
+  spacing(constraints: UiSpacingConstraints): UiModifier;
+  /** Sets native positioning on the existing node, without introducing an overlay owner or wrapper. */
+  position(profile: UiPositionProfile): UiModifier;
+  /**
+   * Sets overflow and its corresponding clip flag on an existing native container.
+   * Use visible/hidden on non-scroll containers, and scroll-x/scroll-y/scroll on scroll nodes.
+   * Does not replace the node, reset scroll state, override ancestor clips or establish a portal.
+   */
+  viewport(mode: UiViewportMode): UiModifier;
+  /** Compiles a single sparse layout profile using the same lowering as responsive profiles. */
+  profile(profile: UiLayoutProfile): UiModifier;
+  /**
+   * Compiles the profiles once. Select using a caller-supplied available width, in logical UI units
+   * (for example ctx.width). This does not read measured container geometry or subscribe to it.
+   * Pass axis 'height' with minHeight breakpoints to select on caller-supplied available height.
+   * The returned modifier is reused while the selected interval is unchanged.
+   */
+  responsiveFlow(base: UiFlowProfile, breakpoints: readonly UiFlowBreakpoint[], axis?: 'width'):
+    (availableWidth: number) => UiModifier;
+  responsiveFlow(base: UiFlowProfile, breakpoints: readonly UiHeightFlowBreakpoint[], axis: 'height'):
+    (availableHeight: number) => UiModifier;
+  /**
+   * Compiles cumulative frame, flow, spacing, position and viewport profiles into one modifier per interval. Select with a
+   * caller-supplied available width (default) or height (axis: 'height') in logical units.
+   * A selector uses only the chosen axis; width and height breakpoint fields cannot be mixed.
+   * Apply the result to the original node,
+   * not a node already modified for a different interval. Omitted fields carry forward;
+   * spacing declarations override affected edges of preceding profiles. A supplied position profile
+   * replaces the preceding position profile (including its anchors); omit position to carry it forward.
+   * For responsive anchor replacement, author the anchors only in the responsive profiles rather
+   * than in independent node styles or classes. Viewport policy carries forward until replaced;
+   * each selected policy must be compatible with the original node type. The first profile that
+   * introduces flow must supply its direction. Native layout owns geometry.
+   */
+  responsive(base: UiLayoutProfile, breakpoints: readonly UiLayoutBreakpoint[], axis?: 'width'):
+    (availableWidth: number) => UiModifier;
+  responsive(base: UiLayoutProfile, breakpoints: readonly UiHeightLayoutBreakpoint[], axis: 'height'):
+    (availableHeight: number) => UiModifier;
+  /**
+   * Selects the first matching rectangle in declaration order, or the base if none match.
+   * Each rule independently overrides the base; matching rules never accumulate. Bounds must
+   * be finite nonnegative numbers, and each interval must be nonempty. At least one bound is
+   * required per rule. Both dimensions are caller-supplied logical space, not measured geometry.
+   * Profiles are compiled once and the selected modifier is reused; apply to the original node.
+   */
+  adaptive(base: UiLayoutProfile, rules: readonly UiAdaptiveLayoutRule[]):
+    (availableWidth: number, availableHeight: number) => UiModifier;
+}>;

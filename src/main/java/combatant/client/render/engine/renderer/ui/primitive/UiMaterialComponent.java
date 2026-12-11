@@ -10,25 +10,15 @@ package combatant.client.render.engine.renderer.ui.primitive;
 import combatant.client.render.engine.renderer.ui.primitive.impl.UiMaterialOperations;
 import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
 import combatant.client.render.engine.ui.material.UiCellularStructureSpec;
-import combatant.client.render.engine.ui.material.UiHoneycombMaterialSpec;
-import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
 import combatant.client.render.engine.ui.material.UiMaterialClimateSpec;
+import combatant.client.render.engine.ui.material.UiMaterialSpec;
 import combatant.client.render.engine.ui.material.UiPaint;
-import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
 
 public final class UiMaterialComponent {
     private UiMaterialComponent() {}
 
-    public static UiDrawOperation materialPrimitive(UiPrimitive primitive, UiPaint paint, UiIceMaterialSpec material) {
+    public static UiDrawOperation materialPrimitive(UiPrimitive primitive, UiPaint paint, UiMaterialSpec.Content material) {
         return new UiMaterialOperations.MaterialPrimitive(primitive, paint, material);
-    }
-
-    public static UiDrawOperation materialPrimitive(UiPrimitive primitive, UiPaint paint, UiHoneycombMaterialSpec material) {
-        return new UiMaterialOperations.MaterialPrimitive2(primitive, paint, material);
-    }
-
-    public static UiDrawOperation materialPrimitive(UiPrimitive primitive, UiPaint paint, UiSurfaceMaterialSpec material) {
-        return new UiMaterialOperations.MaterialPrimitive3(primitive, paint, material);
     }
 
     public static UiDrawOperation cellularPrimitive(UiPrimitive primitive, UiPaint tint, UiCellularStructureSpec structure) {

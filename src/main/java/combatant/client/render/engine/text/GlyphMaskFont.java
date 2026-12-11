@@ -10,6 +10,7 @@ import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import combatant.client.render.engine.Texture;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.rhi.resource.GlyphAtlasPage;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import org.lwjgl.system.MemoryUtil;
 
@@ -20,6 +21,7 @@ final class GlyphMaskFont implements GlyphFont {
     private static final int ATLAS_SIZE = 4096;
     private final GlyphMaskRasterizer rasterizer;
     private Texture texture;
+    private GlyphAtlasPage atlasPage;
     private ByteBuffer pixels;
     private GlyphMaskCache cache;
     private boolean closed;
@@ -33,7 +35,7 @@ final class GlyphMaskFont implements GlyphFont {
     }
 
     boolean prepare(String text, double x, double y, double scale, boolean shadow, double shadowOffset) {
-        if (closed || saturated) return false;
+        if (!isReady() || saturated) return false;
         try (var run = rasterizer.shape(text)) {
             if (!rasterizer.canShape(run)) return false;
             double density = FontRasterSelection.activePixelDensity();
@@ -42,20 +44,26 @@ final class GlyphMaskFont implements GlyphFont {
             if (cache == null) {
                 ByteBuffer allocated = MemoryUtil.memCalloc(ATLAS_SIZE * ATLAS_SIZE);
                 Texture created = null;
+                GlyphAtlasPage registered = null;
                 try {
                     created = new Texture(ATLAS_SIZE, ATLAS_SIZE, GpuFormat.R8_UNORM,
                             FilterMode.LINEAR, FilterMode.LINEAR, AddressMode.CLAMP_TO_EDGE);
                     created.upload(allocated);
+                    registered = TextRenderSystem.glyphAtlases().registerPage(created, false);
+                    registered.recordUpload(0, ATLAS_SIZE * ATLAS_SIZE);
+                    cache = new GlyphMaskCache(ATLAS_SIZE, allocated);
+                    pixels = allocated;
+                    texture = created;
+                    atlasPage = registered;
                 } catch (RuntimeException | Error failure) {
-                    if (created != null) created.close();
-                    MemoryUtil.memFree(allocated);
+                    try {
+                        if (registered != null) registered.retire();
+                        else if (created != null) created.close();
+                    } finally {
+                        MemoryUtil.memFree(allocated);
+                    }
                     throw failure;
                 }
-                pixels = allocated;
-                texture = created;
-                cache = new GlyphMaskCache(ATLAS_SIZE, pixels);
-                TextRenderSystem.glyphAtlases().registerPage(texture, false);
-                TextRenderSystem.glyphAtlases().onDirtyRectUpload(0, ATLAS_SIZE * ATLAS_SIZE);
             }
             cache.beginFrame(TextRenderSystem.glyphFrame());
             int previousGlyphs = cache.size();
@@ -69,7 +77,7 @@ final class GlyphMaskFont implements GlyphFont {
             if (dirty != null) {
                 texture.uploadAtlasRegion(pixels, 1, ATLAS_SIZE, 0,
                         dirty.x(), dirty.y(), dirty.width(), dirty.height());
-                TextRenderSystem.glyphAtlases().onDirtyRectUpload(
+                atlasPage.recordUpload(
                         Math.max(0, cache.size() - previousGlyphs), dirty.width() * dirty.height());
             }
             return complete;
@@ -95,11 +103,12 @@ final class GlyphMaskFont implements GlyphFont {
     boolean isSaturated() { return saturated; }
 
     @Override public Texture getTexture() { return texture; }
-    @Override public boolean isReady() { return !closed && (texture == null || texture.isReady()); }
+    @Override public GlyphAtlasPage atlasPage() { return atlasPage; }
+    @Override public boolean isReady() { return !closed && (texture == null || (atlasPage.isLive() && texture.isReady())); }
     @Override public int height() { return 27; }
     @Override public boolean hasGlyph(int codePoint) { return !closed && !saturated && rasterizer.hasGlyph(codePoint); }
     @Override public boolean canShape(String text) {
-        if (closed || saturated) return false;
+        if (!isReady() || saturated) return false;
         try (var run = rasterizer.shape(text)) {
             return rasterizer.canShape(run);
         }
@@ -203,10 +212,7 @@ final class GlyphMaskFont implements GlyphFont {
     @Override public void close() {
         if (closed) return;
         closed = true;
-        if (texture != null) {
-            TextRenderSystem.glyphAtlases().unregisterPage(texture);
-            texture.close();
-        }
+        if (atlasPage != null) atlasPage.retire();
         if (pixels != null) MemoryUtil.memFree(pixels);
         cache = null;
         pixels = null;

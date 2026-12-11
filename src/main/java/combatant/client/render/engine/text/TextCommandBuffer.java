@@ -7,50 +7,93 @@
 
 package combatant.client.render.engine.text;
 
-import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.core.RenderFrameContext;
-import combatant.client.render.engine.rhi.CombatantRhi;
-import combatant.client.render.engine.text.backend.TextBackendRouter;
-import combatant.client.render.engine.text.backend.TextDrawCommand;
-import java.util.ArrayList;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import combatant.client.render.engine.renderer.ui.TextBatch;
+import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
+import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
+import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
+import combatant.client.render.engine.text.backend.TextPlacementMode;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.uniform.MeshBuilder;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import java.util.List;
 
-/** Buffers text commands for the current frame independently of UI. */
+/**
+ * Owns resolved glyph geometry for one ordered UI recording queue.
+ * The queue owns painter order; this buffer owns its text batch storage until replay or discard.
+ */
 public final class TextCommandBuffer {
-    private final List<TextDrawCommand> commands = new ArrayList<>();
-    private final TextCommandStats stats;
+    private final ObjectArrayList<TextBatch> pool = new ObjectArrayList<>(32);
+    private int cursor;
 
-    public TextCommandBuffer(TextCommandStats stats) {
-        this.stats = stats;
-    }
-
-    public void record(TextDrawCommand command) {
-        if (command == null || command.text() == null || command.text().isEmpty()) return;
-        commands.add(command);
-        stats.recorded();
-        if (command.effect() != null && command.effect().enabled()) stats.effect();
-        if (command.clip() != null && command.clip().enabled()) stats.clipped();
-    }
-
-    public int size() {
-        return commands.size();
-    }
-
-    public void flush(TextBackendRouter router) {
-        if (commands.isEmpty()) return;
-        RenderFrameContext context = CombatantRenderSystem.ensureFrameContext();
-        CombatantRhi rhi = CombatantRenderSystem.rhi();
-        for (int i = 0; i < commands.size(); ) {
-            int consumed = Math.max(1, router.drawAdjacent(commands, i, context, rhi));
-            for (int j = 0; j < consumed && i + j < commands.size(); j++) {
-                stats.submitted();
-            }
-            i += consumed;
+    public int prewarm(int count, RenderPipeline pipeline) {
+        int warmed = 0;
+        while (pool.size() < count) {
+            TextBatch batch = new TextBatch();
+            batch.mesh = new MeshBuilder(pipeline);
+            batch.mesh.reserve(512, 768);
+            pool.add(batch);
+            warmed++;
         }
-        commands.clear();
+        return warmed;
     }
 
-    public void clear() {
-        commands.clear();
+    /**
+     * Copies the already shaped vertices/indices before the producer can reuse its mesh.
+     * Adjacent compatible glyph runs may share storage, never across a different ordered entry.
+     */
+    public void append(List<Object> order, String label, GlyphFont font, MeshBuilder source,
+                       RenderPipeline pipeline, TextPlacementMode placement,
+                       UiRect bounds, UiBackdropBlendSpec blend, UiBackdropRequest backdrop,
+                       UiScissorSnapshot scissor, UiClipSnapshot clip) {
+        TextBatch batch = adjacent(order, font, pipeline, placement, bounds, blend, backdrop, scissor, clip);
+        boolean fresh = batch == null;
+        if (fresh) {
+            batch = obtain();
+            if (bounds == null) {
+                batch.begin(label, font, pipeline, placement, scissor, clip);
+            } else {
+                batch.beginLiquidGlass(label, font, pipeline, placement, bounds, blend, backdrop, scissor, clip);
+            }
+        }
+        batch.append(source);
+        if (fresh) {
+            order.add(batch);
+        } else if (bounds != null) {
+            batch.expandGlassBounds(bounds);
+        }
+    }
+
+    static TextBatch adjacent(List<Object> order, GlyphFont font, RenderPipeline pipeline,
+                              TextPlacementMode placement, UiRect bounds,
+                              UiBackdropBlendSpec blend, UiBackdropRequest backdrop,
+                              UiScissorSnapshot scissor, UiClipSnapshot clip) {
+        if (order.isEmpty() || !(order.get(order.size() - 1) instanceof TextBatch last)) return null;
+        boolean compatible = bounds == null
+                ? last.canMerge(font, pipeline, placement, scissor, clip)
+                : last.canMergeLiquidGlass(font, pipeline, placement, blend, backdrop, scissor, clip);
+        return compatible ? last : null;
+    }
+
+    private TextBatch obtain() {
+        if (cursor == pool.size()) pool.add(new TextBatch());
+        return pool.get(cursor++);
+    }
+
+    public int capacity() {
+        return pool.size();
+    }
+
+    /** Called only when the owning ordered queue has been consumed or discarded. */
+    public void reset() {
+        for (int i = 0; i < cursor; i++) pool.get(i).releaseSubmission();
+        cursor = 0;
+    }
+
+    public void close() {
+        reset();
+        for (int i = 0; i < pool.size(); i++) pool.get(i).closeRetainedMeshes();
+        pool.clear();
     }
 }

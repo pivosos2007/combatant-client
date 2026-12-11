@@ -8,7 +8,9 @@ package combatant.client.render.engine.renderer.ui;
 
 import combatant.client.render.engine.command.UiCommandKind;
 import combatant.client.render.engine.renderer.ui.encoder.UiEncoderRegistry;
+import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent;
+import combatant.client.render.engine.renderer.ui.primitive.impl.UiBoxOperations;
 import combatant.client.render.engine.ui.geometry.UiPathCurve;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiShape;
@@ -77,6 +79,32 @@ final class UiComponentSubmissionTest {
         assertSame(original, owner.batcher());
         assertFalse(owner.batcher().isActive());
         assertThrows(IllegalStateException.class, () -> owner.recycle(owner.batcher()));
+    }
+
+    @Test
+    void roundedFactoriesPreserveExplicitSoftness() {
+        int start = 0xff123456;
+        int end = 0xffabcdef;
+        var corners = assertInstanceOf(UiBoxOperations.RoundedRectCornersQuad.class,
+                UiBoxComponent.roundedRectCorners(1, 2, 20, 10, 1, 2, 3, 4, 2.5f, start));
+        assertEquals(2.5f, corners.softness());
+        assertEquals(start, corners.cTopLeft());
+        assertEquals(start, corners.cBottomRight());
+
+        var gradient = assertInstanceOf(UiBoxOperations.RoundedRectGradient3.class,
+                UiBoxComponent.roundedRectGradient(1, 2, 20, 10, 3, 2.5f, start, end, 45));
+        assertEquals(2.5f, gradient.softness());
+        assertEquals(0f, gradient.offsetPx());
+
+        var stroke = assertInstanceOf(UiBoxOperations.RoundedRectStrokeGradient3.class,
+                UiBoxComponent.roundedRectStrokeGradient(1, 2, 20, 10, 3, 2.5f, 1, start, end, 45));
+        assertEquals(2.5f, stroke.softness());
+        assertEquals(1f, stroke.thickness());
+        assertEquals(0f, stroke.offsetPx());
+
+        var defaultGradient = assertInstanceOf(UiBoxOperations.RoundedRectGradient3.class,
+                UiBoxComponent.roundedRectGradient(1, 2, 20, 10, 3, start, end, 45));
+        assertEquals(0f, defaultGradient.softness());
     }
 
     @Test

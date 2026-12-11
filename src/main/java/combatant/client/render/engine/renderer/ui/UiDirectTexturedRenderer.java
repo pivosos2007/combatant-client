@@ -119,6 +119,15 @@ public final class UiDirectTexturedRenderer {
         boolean analyticClip = pipeline == UiTexturePipelines.UI_TEXTURED
                 && resolvedClip.usesAnalyticPipeline();
         if (analyticClip) {
+            if ("u_Texture".equals(samplerName) && !UiMsaaClipLayer.active()) {
+                GpuTextureView underlayView = null;
+                if (layer != null && UiBlurResources.isUiUnderlayRequested(layer)) {
+                    TextureTarget underlay = UiBlurResources.uiUnderlayTarget(minecraft, layer);
+                    if (underlay != null) underlayView = underlay.getColorTextureView();
+                }
+                if (UiNativeClip.draw(rhi, mesh, framebuffer.getColorTextureView(), underlayView,
+                        samplerView, sampler, resolvedClip)) return;
+            }
             pipeline = CombatantRenderPipelines.analyticClipTexturedPipeline(pipeline);
         }
         MeshRenderer draw = MeshRenderer.begin()

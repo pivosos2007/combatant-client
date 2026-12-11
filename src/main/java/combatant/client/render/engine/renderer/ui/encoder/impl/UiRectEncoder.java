@@ -23,7 +23,8 @@ public final class UiRectEncoder {
 
     public static void encode(UiDrawContext context, UiRectComponent rect) {
         context.record(UiCommandKind.SHAPE);
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
+        DrawBatch batch = context.batches().getOrCreateGeometry(UiBatchDescriptors.SHAPE,
+                rect.x(), rect.y(), rect.x() + rect.width(), rect.y() + rect.height());
         if (batch == null) return;
         batch.mesh.alpha = context.effectiveOpacity();
         if (RenderWarpStack.active()) {

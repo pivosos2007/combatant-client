@@ -29,6 +29,8 @@ import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
+import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
+import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dDynamicMeshBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dPersistentMeshBackend;
@@ -51,6 +53,11 @@ import org.joml.Vector4fc;
  * Combatant RHI backend for Mojang's Vulkan renderer.
  */
 public final class CombatantVulkanBackend implements CombatantRhi {
+    // Until the framegraph declares exact cross-transport hazards, preserve the
+    // dependency at native/ordinary boundaries on the same graphics queue.
+    private static final RhiResourceBarrier NATIVE_BOUNDARY = new RhiResourceBarrier(
+            RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.WRITE,
+            RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.READ_WRITE, List.of(), List.of());
     private final RhiStats stats = new RhiStats();
     private final Blaze3dDynamicMeshBackend dynamicMeshes = new Blaze3dDynamicMeshBackend(stats);
     private final Blaze3dPersistentMeshBackend persistentMeshes = new Blaze3dPersistentMeshBackend(stats);
@@ -165,12 +172,12 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
     @Override
     public void framePresented() {
-        dynamicMeshes.framePresented();
+        dynamicMeshes.framePresented(resources);
         resources.onFramePresented();
     }
 
     @Override
-    public void drawMeshes(List<RhiDrawCommand> commands) {
+    public void drawMeshes(List<? extends RhiGraphicsCommand> commands) {
         if (commands == null || commands.isEmpty()) return;
         // Dynamic meshes are written through open mappings; publish them before any draw reads the arenas.
         DynamicMeshWrites.flushPending();
@@ -178,12 +185,29 @@ public final class CombatantVulkanBackend implements CombatantRhi {
             CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
             int cursor = 0;
             while (cursor < commands.size()) {
-                while (cursor < commands.size() && !drawable(commands.get(cursor))) cursor++;
-                if (cursor >= commands.size()) return;
-
+                RhiGraphicsCommand next = commands.get(cursor);
+                if (next == null) { cursor++; continue; }
+                if (next instanceof PatchDrawCommand nativeDraw) {
+                    nativeDraw.requireOrderedDirect();
+                    if (shapeClip.isActive())
+                        throw new IllegalStateException("Native ordered draw inside legacy shape clip");
+                    if (nativeDraw.mesh().indexCount() > 0) {
+                        advancedShaders.barrier(NATIVE_BOUNDARY);
+                        try {
+                            advancedShaders.drawPatches(nativeDraw);
+                        } finally {
+                            advancedShaders.barrier(NATIVE_BOUNDARY);
+                        }
+                    }
+                    cursor++;
+                    continue;
+                }
+                if (!(next instanceof RhiDrawCommand first))
+                    throw new IllegalArgumentException("Unknown graphics command: " + next.getClass().getName());
+                if (!drawable(first)) { cursor++; continue; }
                 int end = cursor + 1;
-                RhiDrawCommand first = commands.get(cursor);
-                while (end < commands.size() && sharesRenderPass(first, commands.get(end))) end++;
+                while (end < commands.size() && commands.get(end) instanceof RhiDrawCommand ordinary
+                        && sharesRenderPass(first, ordinary)) end++;
                 drawPass(encoder, commands, cursor, end);
                 cursor = end;
             }
@@ -192,21 +216,21 @@ public final class CombatantVulkanBackend implements CombatantRhi {
         }
     }
 
-    private static void closeMeshes(List<RhiDrawCommand> commands) {
-        for (RhiDrawCommand command : commands) {
-            if (command != null && command.mesh != null) command.mesh.close();
+    private static void closeMeshes(List<? extends RhiGraphicsCommand> commands) {
+        for (RhiGraphicsCommand command : commands) {
+            if (command != null && command.mesh() != null) command.mesh().close();
         }
     }
 
-    private void drawPass(CommandEncoder encoder, List<RhiDrawCommand> commands, int start, int end) {
-        RhiDrawCommand first = commands.get(start);
+    private void drawPass(CommandEncoder encoder, List<? extends RhiGraphicsCommand> commands, int start, int end) {
+        RhiDrawCommand first = (RhiDrawCommand) commands.get(start);
         stats.renderPass(first.colorAttachments, first.depthAttachment);
         try (RenderPass pass = createPass(encoder, first.label, first.colorAttachments, first.depthAttachment, first.clearDepth)) {
             RenderSystem.bindDefaultUniforms(pass);
             PassBindingCache bindings = new PassBindingCache();
             com.mojang.renderpearl.api.pipeline.RenderPipeline activePipeline = null;
             for (int i = start; i < end; i++) {
-                RhiDrawCommand command = commands.get(i);
+                RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
                 boolean bindPipeline = command.pipeline != activePipeline;
                 drawInPass(pass, command, bindPipeline, bindings);
                 activePipeline = command.pipeline;
@@ -218,6 +242,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                             RhiDrawCommand command,
                             boolean bindPipeline,
                             PassBindingCache bindings) {
+        command.requireLiveTables(advancedShaders);
         command.mesh.validateForDraw(command.label);
         {
             boolean pushMv = command.transform != null;

@@ -18,6 +18,8 @@ import combatant.client.render.engine.ui.material.UiCellularStructureSpec;
 import combatant.client.render.engine.ui.material.UiHoneycombMaterialSpec;
 import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
 import combatant.client.render.engine.ui.material.UiMaterialClimateSpec;
+import combatant.client.render.engine.ui.material.UiMaterialLightingSpec;
+import combatant.client.render.engine.ui.material.UiMaterialSpec;
 import combatant.client.render.engine.ui.material.UiMaterialTextureSpec;
 import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.ui.material.UiPaintKind;
@@ -41,12 +43,17 @@ public final class UiMaterialEncoder {
         return context.effectiveOpacity();
     }
 
-    public void materialPrimitive(UiPrimitive primitive, UiPaint paint, UiIceMaterialSpec material) {
-        if (material != null) materialPrimitive(primitive, paint, material.asSurface());
+    public void materialPrimitive(UiPrimitive primitive, UiPaint paint, UiMaterialSpec.Content material) {
+        if (primitive == null || paint == null || material == null) return;
+        switch (material) {
+            case UiIceMaterialSpec ice -> surfacePrimitive(primitive, paint, ice.asSurface());
+            case UiSurfaceMaterialSpec surface -> surfacePrimitive(primitive, paint, surface);
+            case UiHoneycombMaterialSpec honeycomb -> honeycombPrimitive(primitive, paint, honeycomb);
+        }
     }
 
-    public void materialPrimitive(UiPrimitive primitive, UiPaint paint, UiHoneycombMaterialSpec material) {
-        if (primitive == null || paint == null || material == null || primitive.pointCount() != 4) return;
+    private void honeycombPrimitive(UiPrimitive primitive, UiPaint paint, UiHoneycombMaterialSpec material) {
+        if (primitive.pointCount() != 4) return;
         UiRect bounds = primitive.bounds();
         float epsilon = 0.002f;
         for (int i = 0; i < 4; i++) {
@@ -68,8 +75,8 @@ public final class UiMaterialEncoder {
                 paint.solidColor(), material);
     }
 
-    public void materialPrimitive(UiPrimitive primitive, UiPaint paint, UiSurfaceMaterialSpec material) {
-        if (primitive == null || paint == null || material == null || primitive.pointCount() < 3) return;
+    private void surfacePrimitive(UiPrimitive primitive, UiPaint paint, UiSurfaceMaterialSpec material) {
+        if (primitive.pointCount() < 3) return;
         context.record(UiCommandKind.SHAPE);
         if (UiPolygonLowering.supportsAnalytic(primitive)) {
             renderMaterialPrimitiveSdf(primitive, paint, material);
@@ -150,22 +157,15 @@ public final class UiMaterialEncoder {
         }
 
         boolean auto = context.beginAutoBatch();
-        boolean physicalTexture = material.mode() == UiSurfaceMaterialSpec.Mode.SATIN_TITANIUM
-                || material.mode() == UiSurfaceMaterialSpec.Mode.BRUSHED_METAL
-                || material.mode() == UiSurfaceMaterialSpec.Mode.GRAPHITE
-                || material.mode() == UiSurfaceMaterialSpec.Mode.SOFT_TOUCH
-                || material.mode() == UiSurfaceMaterialSpec.Mode.CERAMIC
-                || material.mode() == UiSurfaceMaterialSpec.Mode.ICE;
-        boolean hasAtlas = physicalTexture && material.microtextureEnabled();
-        boolean sceneLit = physicalTexture && material.lighting().enabled();
+        boolean hasAtlas = material.usesMaterialTexture();
+        boolean sceneLit = material.samplesBackdrop();
         UiRenderDescriptor materialType = material.mode() == UiSurfaceMaterialSpec.Mode.CLIMATE_LAYER
                 ? UiBatchDescriptors.CLIMATE_PRIMITIVE : sceneLit
                 ? (hasAtlas ? UiBatchDescriptors.MATERIAL_SCENE_TEXTURED_PRIMITIVE : UiBatchDescriptors.MATERIAL_SCENE_PRIMITIVE)
                 : (hasAtlas ? UiBatchDescriptors.MATERIAL_TEXTURED_PRIMITIVE : UiBatchDescriptors.MATERIAL_PRIMITIVE);
-        DrawBatch batch = context.batches().getOrCreateMaterial(materialType, material.mode(), material.lighting().source(), bounds);
-        if (batch != null && materialType.requiresMaterialScene()) {
-            batch.materialLightingSource = material.lighting().source();
-        }
+        UiMaterialLightingSpec.Source sceneSource = materialType.requiresMaterialScene()
+                ? material.lighting().source() : UiMaterialLightingSpec.Source.NONE;
+        DrawBatch batch = context.batches().getOrCreateMaterial(materialType, material.mode(), sceneSource, bounds);
         if (batch == null) {
             context.endAutoBatch(auto);
             return;

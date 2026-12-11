@@ -13,7 +13,6 @@ import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiClipStack;
-import combatant.client.render.engine.renderer.ui.clip.UiClipStrategy;
 import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
@@ -37,18 +36,12 @@ public enum ClipFunction {
     ;
     private static final int MAX_SHAPE_DEPTH = 250;
     private static final int MASK_COLOR = 0xFFFFFFFF;
-    private static final boolean DEBUG_CLIP_SCENE_PREFERS_MSAA = Boolean.getBoolean("combatant.render.debug.clipScene")
-            || enabledValue(System.getenv("COMBATANT_UI_CLIP_DEBUG"));
     private static final boolean STENCIL_DEBUG_OVERLAY = Boolean.getBoolean("combatant.render.debug.stencilOverlay");
     private static final UiClipStack STACK = new UiClipStack(MAX_SHAPE_DEPTH);
     private static final double[] POINTS = new double[512];
     private static boolean warnedShapeUnsupported;
     private static boolean warnedShapeDepth;
     private static boolean warnedAnalyticRequired;
-
-    private static boolean enabledValue(String value) {
-        return "1".equals(value) || "true".equalsIgnoreCase(value) || "yes".equalsIgnoreCase(value);
-    }
 
     /** Shape-aware rectangular clip. This no longer aliases {@link ScissorFunction}. */
     public static boolean pushRect(double x, double y, double width, double height) {
@@ -73,7 +66,7 @@ public enum ClipFunction {
             warnAnalyticRequired(shape);
             return false;
         }
-        return push(shape, UiClipStrategy.ANALYTIC);
+        return push(shape);
     }
 
     public static boolean pushRoundedRectAnalyticRequired(double x, double y, double width, double height,
@@ -88,10 +81,6 @@ public enum ClipFunction {
                 x, y, width, height, topLeft, topRight, bottomRight, bottomLeft));
     }
 
-    public static boolean pushRoundedRectMsaaStencil(double x, double y, double width, double height, double radius) {
-        return push(UiShape.roundedRect(x, y, width, height, radius), UiClipStrategy.MSAA_STENCIL);
-    }
-
     public static boolean pushChamferedRect(double x, double y, double width, double height, double chamfer) {
         return push(UiShape.chamferedRect(x, y, width, height, chamfer, chamfer, chamfer, chamfer));
     }
@@ -100,20 +89,12 @@ public enum ClipFunction {
         return push(UiShape.circle(cx, cy, radius));
     }
 
-    public static boolean push(UiShape shape) {
-        return push(shape, DEBUG_CLIP_SCENE_PREFERS_MSAA ? UiClipStrategy.MSAA_STENCIL : null);
-    }
-
-    /** Lets composite widgets arrange unsupported materials around the selected default strategy. */
+    /** Explicit stencil selection is no longer available. */
     public static boolean usesMsaaStencilByDefault() {
-        return DEBUG_CLIP_SCENE_PREFERS_MSAA;
+        return false;
     }
 
-    public static boolean pushMsaaStencil(UiShape shape) {
-        return push(shape, UiClipStrategy.MSAA_STENCIL);
-    }
-
-    private static boolean push(UiShape shape, UiClipStrategy requestedStrategy) {
+    public static boolean push(UiShape shape) {
         if (shape == null) return false;
         UiRect bounds = shape.bounds();
         if (bounds == null || bounds.empty()) return false;
@@ -129,9 +110,7 @@ public enum ClipFunction {
         // shared Kawase chain and therefore never needs a clip-state bypass.
         UiBlurResources.prepareBeforeShapeClipIfRequested();
         UiClipSnapshot parentSnapshot = STACK.current();
-        UiClipStack.Layer layer = requestedStrategy != null
-                ? STACK.push(shape, requestedStrategy)
-                : STACK.push(shape);
+        UiClipStack.Layer layer = STACK.push(shape);
         if (layer == null) return false;
         UiClipSnapshot snapshot = layer.snapshot();
         if (snapshot.usesAnalyticPipeline()) {

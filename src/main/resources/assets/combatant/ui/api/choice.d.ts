@@ -1,0 +1,34 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+import type { UiCollectionKey } from './collection.js';
+import type { UiButtonActions, UiButtonDefinition, UiButtonSignal } from './control.js';
+import type { UiInlineStyle, UiSemanticComponent } from './ui.js';
+import type { UiMotionDeclaration } from './interaction.js';
+
+export type UiChoiceMode = 'single' | 'multiple';
+export type UiChoiceItem = Readonly<UiButtonActions & { id: UiCollectionKey; disabled?: boolean }>;
+export type UiChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> = {
+  items: readonly T[];
+  /** Authoritative selection; omitted items may remain selected. */
+  selected: M extends 'single' ? T['id'] | null : readonly T['id'][];
+  disabled?: boolean;
+  reducedMotion?: boolean;
+  direction?: 'row' | 'column';
+  style?: UiInlineStyle;
+  class?: string;
+};
+export type UiChoiceDefinition<T extends UiChoiceItem> = {
+  motions?: Readonly<Partial<Record<UiButtonSignal<'radio'>, UiMotionDeclaration>>>;
+  present: UiButtonDefinition<'radio', { item: Readonly<T> }>['present'];
+};
+export declare const choice: Readonly<{
+  /** Each item's action requests a change from the external value owner. No JS selection store. */
+  define<M extends UiChoiceMode, T extends UiChoiceItem = UiChoiceItem>(
+    id: string, mode: M, definition: UiChoiceDefinition<T>
+  ): UiSemanticComponent<UiChoiceProps<M, T>, never>;
+}>;

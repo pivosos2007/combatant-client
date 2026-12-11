@@ -83,12 +83,17 @@ void main() {
         combatantClipDistance(combatantLogicalFragCoord()), logicalScale
     );
 #endif
-    if (smoothedAlpha <= 0.001) {
+    // Color channels carry the TL/TR/BR/BL opacity mask, not a tint.
+    vec2 maskUv = clamp((frag - v_Rect.xy) / max(v_Rect.zw, vec2(0.0001)), 0.0, 1.0);
+    float mask = mix(mix(v_Color.r, v_Color.g, maskUv.x),
+                     mix(v_Color.a, v_Color.b, maskUv.x), maskUv.y);
+    float alpha = smoothedAlpha * mask * v_Params.w;
+    if (alpha <= 0.001) {
         discard;
     }
 
     vec2 invScreen = 1.0 / uScreen.xy;
     vec2 uv = gl_FragCoord.xy * invScreen;
     vec4 blurred = blur(uv);
-    fragColor = vec4(blurred.rgb, smoothedAlpha * v_Params.w);
+    fragColor = vec4(blurred.rgb, alpha);
 }

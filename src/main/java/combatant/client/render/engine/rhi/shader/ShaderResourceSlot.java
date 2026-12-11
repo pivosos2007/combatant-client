@@ -22,8 +22,9 @@ public record ShaderResourceSlot(int binding,
                 && kind != ShaderResourceKind.SAMPLED_VOLUME) {
             throw new IllegalArgumentException("Expected format is only valid for storage image/volume or sampled-volume slots");
         }
-        if (kind == ShaderResourceKind.SAMPLED_VOLUME && access != StorageAccess.READ_ONLY) {
-            throw new IllegalArgumentException("SAMPLED_VOLUME slots must be READ_ONLY");
+        if ((kind == ShaderResourceKind.SAMPLED_VOLUME || kind == ShaderResourceKind.UNIFORM_BUFFER)
+                && access != StorageAccess.READ_ONLY) {
+            throw new IllegalArgumentException(kind + " slots must be READ_ONLY");
         }
     }
 

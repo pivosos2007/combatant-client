@@ -27,6 +27,7 @@ public final class DrawBatch {
             combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.NONE;
     public final UiRenderDescriptor type;
     public final MeshBuilder mesh;
+    final UiBatchRasterBounds rasterBounds = new UiBatchRasterBounds();
     public GpuTextureView view;
     public GpuSampler sampler;
     public float msdfPxRange;
@@ -52,6 +53,7 @@ public final class DrawBatch {
 
     public void begin(GpuTextureView view, GpuSampler sampler,
                       UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
+        rasterBounds.clear();
         this.materialMode = null;
         this.glassVisual = UiGlassVisual.DEFAULT;
         this.materialLightingSource = combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.NONE;
@@ -141,10 +143,8 @@ public final class DrawBatch {
                                 UiBackdropRequest backdropRequest,
                                 UiBackdropBlendSpec backdropBlend,
                                 UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
-        // Stacked lenses depend on prior writes to the same target. Merging two
-        // stacked lenses would discard their required ordered snapshot boundary.
-        if (type.usesPreparedGlass() && backdropRequest != null
-                && backdropRequest.sceneSource() == UiBackdropRequest.SceneSource.STACKED_LENSES) {
+        // A shared mesh would move the second effect's read ahead of the first effect's write.
+        if (backdropRequest != null && backdropRequest.requiresOrderedTargetRead()) {
             return false;
         }
         UiBlurQuality normalizedQuality = quality != null ? quality : UiBlurQuality.DEFAULT;

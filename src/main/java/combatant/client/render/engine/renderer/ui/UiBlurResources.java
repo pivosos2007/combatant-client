@@ -20,7 +20,6 @@ import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.impl.UiComputeBlurBackend;
-import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.uniform.MeshBuilder;
@@ -38,6 +37,7 @@ public final class UiBlurResources {
     private static final FrameBlurCacheEntry SURFACE_FRAME_CACHE = new FrameBlurCacheEntry();
     private static final FrameBlurCacheEntry CAPTURED_WORLD_FRAME_CACHE = new FrameBlurCacheEntry();
     private static final FrameBlurCacheEntry UI_UNDERLAY_FRAME_CACHE = new FrameBlurCacheEntry();
+    private static final UiBlurRevisions BLUR_REVISIONS = new UiBlurRevisions();
     private static final UiComputeBlurBackend COMPUTE_BLUR = new UiComputeBlurBackend();
     private static final EnumSet<UiLayer> UI_UNDERLAY_REQUESTED =
             EnumSet.noneOf(UiLayer.class);
@@ -83,6 +83,7 @@ public final class UiBlurResources {
         UiSceneResources.beginFrame();
         glassOverlay = null;
         worldSourceReady = false;
+        BLUR_REVISIONS.advanceAll();
         SURFACE_FRAME_CACHE.clear();
         CAPTURED_WORLD_FRAME_CACHE.clear();
         UI_UNDERLAY_FRAME_CACHE.clear();
@@ -111,6 +112,7 @@ public final class UiBlurResources {
         long frame = currentFrameId();
         UiLayer domain = underlayDomain(layer);
         if (activeUiUnderlayFrame != frame || activeUiUnderlayLayer != domain) {
+            advanceBlurRevision(UiEffectTargets.Domain.UI_UNDERLAY);
             RenderSystem.getDevice().createCommandEncoder().clearColorTexture(
                     target.getColorTexture(), new org.joml.Vector4f(0.0f, 0.0f, 0.0f, 0.0f));
             activeUiUnderlayFrame = frame;
@@ -137,9 +139,7 @@ public final class UiBlurResources {
         int height = minecraft.getWindow().getHeight();
         if (width <= 0 || height <= 0) return null;
         uiUnderlay = CombatantRenderSystem.resources().frameTransient(
-                TransientTargetDescriptor.frame(
-                        "combatant-ui-underlay", width, height, false, "UI.uiUnderlay"
-                )
+                UiEffectTargets.Attachment.UI_UNDERLAY.descriptor(width, height)
         );
         return uiUnderlay;
     }
@@ -160,9 +160,7 @@ public final class UiBlurResources {
         int height = minecraft.getWindow().getHeight();
         if (width <= 0 || height <= 0) return null;
         effects = CombatantRenderSystem.resources().frameTransient(
-                TransientTargetDescriptor.frame(
-                        "combatant-ui-effects", width, height, false, "UI.effects"
-                )
+                UiEffectTargets.Attachment.EFFECTS.descriptor(width, height)
         );
         return effects;
     }
@@ -173,9 +171,7 @@ public final class UiBlurResources {
         int height = minecraft.getWindow().getHeight();
         if (width <= 0 || height <= 0) return null;
         glassSource = CombatantRenderSystem.resources().frameTransient(
-                TransientTargetDescriptor.frame(
-                        "combatant-ui-glass-source", width, height, false, "UI.glassSource"
-                )
+                UiEffectTargets.Attachment.CAPTURED_SCENE.descriptor(width, height)
         );
         return glassSource;
     }
@@ -191,9 +187,7 @@ public final class UiBlurResources {
         int height = minecraft.getWindow().getHeight();
         if (width <= 0 || height <= 0) return null;
         glassOverlay = CombatantRenderSystem.resources().frameTransient(
-                TransientTargetDescriptor.frame(
-                        "combatant-ui-glass-overlay", width, height, false, "UI.glassOverlay"
-                )
+                UiEffectTargets.Attachment.GLASS_OVERLAY.descriptor(width, height)
         );
         return glassOverlay;
     }
@@ -227,9 +221,36 @@ public final class UiBlurResources {
     public static @Nullable GpuTextureView captureCurrentTarget(
             Minecraft minecraft,
             @Nullable GpuTextureView sourceView, boolean invalidatesSurfaceBlur) {
-        GpuTextureView view = UiSceneResources.captureCurrentTarget(minecraft, sourceView);
-        if (view != null && invalidatesSurfaceBlur) SURFACE_FRAME_CACHE.clear();
-        return view;
+        advanceBlurRevision(UiEffectTargets.Domain.CURRENT_TARGET);
+        if (invalidatesSurfaceBlur) invalidateSurfaceBlur();
+        return UiSceneResources.captureCurrentTarget(minecraft, sourceView);
+    }
+
+    static void invalidateSurfaceBlur() {
+        advanceBlurRevision(UiEffectTargets.Domain.SURFACE);
+    }
+
+    /** The stamp changes before a source or its reusable blur storage can be overwritten. */
+    static long blurRevision(@Nullable GpuTextureView sourceView) {
+        return BLUR_REVISIONS.current(sourceDomain(sourceView));
+    }
+
+    static boolean permitsBlurReuse(@Nullable GpuTextureView sourceView) {
+        return sourceView != null && !isUiUnderlaySource(sourceView)
+                && !isCurrentTargetSnapshotSource(sourceView);
+    }
+
+    static long beginBlurWrite(@Nullable GpuTextureView sourceView) {
+        return advanceBlurRevision(sourceDomain(sourceView));
+    }
+
+    private static long advanceBlurRevision(UiEffectTargets.Domain domain) {
+        switch (domain) {
+            case CAPTURED_WORLD -> CAPTURED_WORLD_FRAME_CACHE.clear();
+            case UI_UNDERLAY -> UI_UNDERLAY_FRAME_CACHE.clear();
+            case SURFACE, CURRENT_TARGET -> SURFACE_FRAME_CACHE.clear();
+        }
+        return BLUR_REVISIONS.advance(domain);
     }
 
     private static boolean copyMainColor(RenderTarget source, TextureTarget target) {
@@ -282,6 +303,8 @@ public final class UiBlurResources {
     }
 
     public static void captureWorldSource() {
+        advanceBlurRevision(UiEffectTargets.Domain.CAPTURED_WORLD);
+        worldSourceReady = false;
         if (deferredFrameSerial - worldSourceDemandSerial > WORLD_SOURCE_DEMAND_HOLD_FRAMES) {
             // No reader was recorded this frame or in the previous frames: skip the full-frame copy.
             worldSourceReady = false;
@@ -298,10 +321,11 @@ public final class UiBlurResources {
 
     /** Module-only replays changed the HUD backdrop without changing its texture handle. */
     public static void backdropContributionsSubmitted() {
-        CAPTURED_WORLD_FRAME_CACHE.clear();
+        advanceBlurRevision(UiEffectTargets.Domain.CAPTURED_WORLD);
     }
 
     public static void invalidateWorldSource() {
+        advanceBlurRevision(UiEffectTargets.Domain.CAPTURED_WORLD);
         worldSourceReady = false;
     }
 
@@ -310,37 +334,23 @@ public final class UiBlurResources {
     }
 
     public static TextureTarget ensureKawaseDown(Minecraft minecraft, int level) {
-        return ensureKawaseTarget(minecraft, "surface", level);
+        return ensureKawaseTarget(minecraft, UiEffectTargets.Domain.SURFACE, level);
     }
 
     public static TextureTarget ensureKawaseUp(Minecraft minecraft, int level) {
-        return ensureKawaseTarget(minecraft, "surface", level);
+        return ensureKawaseTarget(minecraft, UiEffectTargets.Domain.SURFACE, level);
     }
 
     static TextureTarget ensureKawaseDown(Minecraft minecraft,
                                           int level,
                                           @Nullable GpuTextureView sourceView) {
-        if (isUiUnderlaySource(sourceView)) {
-            return ensureKawaseTarget(minecraft, "ui-underlay", level);
-        }
-        if (isCurrentTargetSnapshotSource(sourceView)) {
-            return ensureKawaseTarget(minecraft, "current-target", level);
-        }
-        if (!isCapturedWorldSource(sourceView)) return ensureKawaseDown(minecraft, level);
-        return ensureKawaseTarget(minecraft, "captured-world", level);
+        return ensureKawaseTarget(minecraft, sourceDomain(sourceView), level);
     }
 
     static TextureTarget ensureKawaseUp(Minecraft minecraft,
                                         int level,
                                         @Nullable GpuTextureView sourceView) {
-        if (isUiUnderlaySource(sourceView)) {
-            return ensureKawaseTarget(minecraft, "ui-underlay", level);
-        }
-        if (isCurrentTargetSnapshotSource(sourceView)) {
-            return ensureKawaseTarget(minecraft, "current-target", level);
-        }
-        if (!isCapturedWorldSource(sourceView)) return ensureKawaseUp(minecraft, level);
-        return ensureKawaseTarget(minecraft, "captured-world", level);
+        return ensureKawaseTarget(minecraft, sourceDomain(sourceView), level);
     }
 
     public static MeshBuilder ensureCompositeMesh(int width, int height) {
@@ -451,12 +461,12 @@ public final class UiBlurResources {
         // The underlay can receive more ordinary UI draws between two glass effects in the
         // same frame. Until capture generations are explicit in the pass graph, reusing its
         // earlier blur would be stale. PASS_THROUGH never enters this cache.
-        if (isUiUnderlaySource(sourceView) || isCurrentTargetSnapshotSource(sourceView)) return null;
+        if (!permitsBlurReuse(sourceView)) return null;
         RenderPhase cachePhase = cachePhaseForSource(phase, sourceView);
         float cacheUiScale = cacheScaleForSource(sourceView, uiScale);
         FrameBlurCacheEntry cache = cacheForSource(sourceView);
         return cache.matches(
-                frameId,
+                blurRevision(sourceView), frameId,
                 cachePhase,
                 sourceView,
                 sourceSampler,
@@ -482,9 +492,9 @@ public final class UiBlurResources {
             UiBlurQuality blurQuality,
             float offsetPx,
             @Nullable UiBlurRegion region) {
-        if (isUiUnderlaySource(sourceView) || isCurrentTargetSnapshotSource(sourceView)) return;
+        if (!permitsBlurReuse(sourceView)) return;
         cacheForSource(sourceView).set(
-                frameId,
+                blurRevision(sourceView), frameId,
                 cachePhaseForSource(phase, sourceView),
                 sourceView,
                 sourceSampler,
@@ -524,24 +534,13 @@ public final class UiBlurResources {
     }
 
     private static TextureTarget ensureKawaseTarget(Minecraft minecraft,
-                                                    String sourceDomain,
+                                                    UiEffectTargets.Domain sourceDomain,
                                                     int level) {
         if (minecraft == null || level < 0 || level >= UiBlurQuality.ULTRA.iterations) return null;
-        int divisor = 1 << (level + 1);
-        int width = Math.max(1, minecraft.getWindow().getWidth() / divisor);
-        int height = Math.max(1, minecraft.getWindow().getHeight() / divisor);
-        // The up pass reuses down[level] after its last read. Only the final level-zero result
-        // remains live for frame-cache consumers, so a second up[] allocation is unnecessary.
-        String logicalName = "ui-blur-" + sourceDomain + "-level-" + level;
-        return CombatantRenderSystem.resources().frameTransient(
-                TransientTargetDescriptor.frame(
-                        logicalName,
-                        width,
-                        height,
-                        false,
-                        "UiPassCompiler.blur"
-                )
-        );
+        // The up pass reuses down[level] after its last read. Only level zero remains
+        // live for frame-cache consumers.
+        return CombatantRenderSystem.resources().frameTransient(sourceDomain.descriptor(
+                minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(), level));
     }
 
     private static RenderPhase cachePhaseForSource(RenderPhase phase, @Nullable GpuTextureView sourceView) {
@@ -571,11 +570,15 @@ public final class UiBlurResources {
                 && UiSceneResources.isCurrentTargetSnapshot(sourceView);
     }
 
+    private static UiEffectTargets.Domain sourceDomain(@Nullable GpuTextureView sourceView) {
+        if (isUiUnderlaySource(sourceView)) return UiEffectTargets.Domain.UI_UNDERLAY;
+        if (isCurrentTargetSnapshotSource(sourceView)) return UiEffectTargets.Domain.CURRENT_TARGET;
+        if (isCapturedWorldSource(sourceView)) return UiEffectTargets.Domain.CAPTURED_WORLD;
+        return UiEffectTargets.Domain.SURFACE;
+    }
+
     static String blurSourceDomain(@Nullable GpuTextureView sourceView) {
-        if (isUiUnderlaySource(sourceView)) return "ui-underlay";
-        if (isCurrentTargetSnapshotSource(sourceView)) return "current-target";
-        if (isCapturedWorldSource(sourceView)) return "captured-world";
-        return "surface";
+        return sourceDomain(sourceView).key;
     }
 
     static @Nullable UiComputeBlurBackend.Result tryComputeBlur(
@@ -623,6 +626,7 @@ public final class UiBlurResources {
         blurRegionTargetWidth = -1;
         blurRegionTargetHeight = -1;
         UI_UNDERLAY_REQUESTED.clear();
+        BLUR_REVISIONS.advanceAll();
         SURFACE_FRAME_CACHE.clear();
         CAPTURED_WORLD_FRAME_CACHE.clear();
         UI_UNDERLAY_FRAME_CACHE.clear();

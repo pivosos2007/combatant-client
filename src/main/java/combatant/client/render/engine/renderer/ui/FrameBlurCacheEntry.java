@@ -18,6 +18,7 @@ public final class FrameBlurCacheEntry {
     public FrameBlurCacheEntry() {
     }
     long frameId = Long.MIN_VALUE;
+    long blurRevision;
     RenderPhase phase = RenderPhase.NONE;
     @Nullable GpuTextureView sourceView;
     @Nullable GpuSampler sourceSampler;
@@ -30,7 +31,7 @@ public final class FrameBlurCacheEntry {
     int blurOffsetBits;
     @Nullable UiBlurRegion region;
 
-    public boolean matches(long frameId,
+    public boolean matches(long blurRevision, long frameId,
                             RenderPhase phase,
                             @Nullable GpuTextureView sourceView,
                             @Nullable GpuSampler sourceSampler,
@@ -43,6 +44,8 @@ public final class FrameBlurCacheEntry {
         UiBlurQuality quality = blurQuality != null ? blurQuality : UiBlurQuality.DEFAULT;
         return blurredView != null
                 && blurredSampler != null
+                && !blurredView.isClosed() && !blurredView.texture().isClosed()
+                && this.blurRevision == blurRevision
                 && this.frameId == frameId
                 && this.phase == phase
                 && this.sourceView == sourceView
@@ -56,7 +59,7 @@ public final class FrameBlurCacheEntry {
                 && (requestedRegion == null || this.region.contains(requestedRegion));
     }
 
-    public void set(long frameId,
+    public void set(long blurRevision, long frameId,
                      RenderPhase phase,
                      @Nullable GpuTextureView sourceView,
                      @Nullable GpuSampler sourceSampler,
@@ -69,6 +72,7 @@ public final class FrameBlurCacheEntry {
                      float offsetPx,
                      @Nullable UiBlurRegion region) {
         UiBlurQuality quality = blurQuality != null ? blurQuality : UiBlurQuality.DEFAULT;
+        this.blurRevision = blurRevision;
         this.frameId = frameId;
         this.phase = phase != null ? phase : RenderPhase.NONE;
         this.sourceView = sourceView;
@@ -85,6 +89,7 @@ public final class FrameBlurCacheEntry {
 
     public void clear() {
         frameId = Long.MIN_VALUE;
+        blurRevision = 0L;
         phase = RenderPhase.NONE;
         sourceView = null;
         sourceSampler = null;

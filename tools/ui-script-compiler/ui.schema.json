@@ -92,6 +92,8 @@
   ],
   "eventAliases": {
     "onClick": "click",
+    "onSecondaryClick": "secondaryClick",
+    "onAuxiliaryClick": "auxiliaryClick",
     "onChange": "change",
     "onInput": "input",
     "onScroll": "scroll"
@@ -1165,6 +1167,12 @@
   "eventDocs": {
     "click": [
       "Fired by pointer release on the same pressed node."
+    ],
+    "secondaryClick": [
+      "Fired by secondary pointer release on the same pressed node."
+    ],
+    "auxiliaryClick": [
+      "Fired by auxiliary pointer release on the same pressed node."
     ],
     "change": [
       "Value change event for host-backed controls."

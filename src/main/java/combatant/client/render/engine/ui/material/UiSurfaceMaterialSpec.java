@@ -16,9 +16,11 @@ public record UiSurfaceMaterialSpec(Mode mode,
                                     UiIceMaterialSpec ice,
                                     UiMaterialLightingSpec lighting,
                                     boolean microtextureEnabled,
-                                    UiMaterialTextureSpec texture) implements UiMaterialSpec {
+                                    UiMaterialTextureSpec texture) implements UiMaterialSpec.Content {
     @Override public Family family() { return Family.SOLID; }
-    @Override public boolean samplesBackdrop() { return lighting != null && lighting.enabled(); }
+    @Override public boolean samplesBackdrop() { return mode.supportsPhysicalTexture() && lighting.enabled(); }
+
+    public boolean usesMaterialTexture() { return mode.supportsPhysicalTexture() && microtextureEnabled; }
 
     public static final UiSurfaceMaterialSpec ICE = UiIceMaterialSpec.LIGHT.asSurface();
 
@@ -131,6 +133,13 @@ public record UiSurfaceMaterialSpec(Mode mode,
 
         Mode(int shaderId) {
             this.shaderId = shaderId;
+        }
+
+        public boolean supportsPhysicalTexture() {
+            return switch (this) {
+                case SATIN_TITANIUM, BRUSHED_METAL, GRAPHITE, SOFT_TOUCH, CERAMIC, ICE -> true;
+                case PHOSPHOR_LED, CELLULAR_STRUCTURE, CLIMATE_LAYER -> false;
+            };
         }
 
         public int shaderId() {

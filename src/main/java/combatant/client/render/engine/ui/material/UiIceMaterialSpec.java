@@ -9,7 +9,7 @@ package combatant.client.render.engine.ui.material;
 public record UiIceMaterialSpec(float seed, float density, float frost, float cracks,
                                 float blueAbsorption, float displacementPx,
                                 float facetContrast, float clarity,
-                                UiMaterialTextureSpec texture) implements UiMaterialSpec {
+                                UiMaterialTextureSpec texture) implements UiMaterialSpec.Content {
     public static final UiIceMaterialSpec LIGHT = new UiIceMaterialSpec(
             0f, 2.2f, 0.32f, 0.28f, 0.22f, 1.1f, 0.22f, 0.06f);
 

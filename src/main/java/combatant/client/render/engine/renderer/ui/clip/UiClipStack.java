@@ -19,7 +19,7 @@ import java.util.List;
 
 /** Renderer-owned logical shape-clip stack behind the {@code ClipFunction} facade. */
 public final class UiClipStack {
-    public static final int MAX_ANALYTIC_PRIMITIVES = 4;
+    public static final int MAX_ANALYTIC_PRIMITIVES = 8;
     public static final int MSAA_SAMPLES = 2;
     private final Deque<Layer> layers = new ArrayDeque<>();
     private final int maxDepth;
@@ -42,19 +42,12 @@ public final class UiClipStack {
     }
 
     public Layer push(UiShape shape) {
-        return push(shape, strategyFor(shape));
-    }
 
-    public Layer push(UiShape shape, UiClipStrategy requestedStrategy) {
         if (shape == null || !canPush()) return null;
         UiClipSnapshot parent = current();
         int parentReference = parent.stencilReference();
         int reference = parentReference + 1;
-        UiClipStrategy supportedStrategy = strategyFor(shape);
-        UiClipStrategy ownStrategy = requestedStrategy == UiClipStrategy.ANALYTIC
-                && supportedStrategy == UiClipStrategy.ANALYTIC
-                ? UiClipStrategy.ANALYTIC
-                : UiClipStrategy.MSAA_STENCIL;
+        UiClipStrategy ownStrategy = strategyFor(shape);
         UiClipStrategy strategy = parent.active() && parent.strategy() == UiClipStrategy.MSAA_STENCIL
                 ? UiClipStrategy.MSAA_STENCIL
                 : ownStrategy;

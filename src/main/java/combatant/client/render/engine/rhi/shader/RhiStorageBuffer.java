@@ -15,7 +15,10 @@ import java.nio.ByteBuffer;
 public interface RhiStorageBuffer extends AutoCloseable {
     StorageBufferDescriptor descriptor();
 
-    /** Uploads source bytes beginning at the specified destination byte offset. */
+    /**
+     * Uploads source bytes at the destination byte offset. Append-only allocations keep a
+     * stable binding address; their owner must prevent overwriting in-flight ranges.
+     */
     void upload(ByteBuffer source, long destinationOffset);
 
     @Override

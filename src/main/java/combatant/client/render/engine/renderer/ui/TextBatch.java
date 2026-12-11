@@ -11,6 +11,8 @@ import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import java.util.Objects;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.render.engine.text.GlyphFont;
+import combatant.client.render.engine.text.TextRenderSystem;
+import combatant.client.render.engine.rhi.resource.GlyphAtlasPage;
 import combatant.client.render.engine.text.backend.TextPlacementMode;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
@@ -22,6 +24,7 @@ import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 public final class TextBatch {
     public String label;
     public GlyphFont font;
+    private GlyphAtlasPage atlasLease;
     public RenderPipeline pipeline;
     public TextPlacementMode placement;
     public UiClipSnapshot clipSnapshot = UiClipSnapshot.NONE;
@@ -36,6 +39,7 @@ public final class TextBatch {
 
     public void begin(String label, GlyphFont font, RenderPipeline pipeline,
                TextPlacementMode placement, UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
+        releaseAtlas();
         this.label = label != null ? label : "Combatant UI Text Batch";
         this.font = font;
         this.pipeline = pipeline;
@@ -63,12 +67,16 @@ public final class TextBatch {
         }
         if (mesh.isBuilding()) mesh.end();
         mesh.begin();
+        if (font != null && font.atlasPage() != null) {
+            atlasLease = TextRenderSystem.glyphAtlases().retainPage(font.atlasPage());
+        }
     }
 
     public boolean canMerge(GlyphFont font, RenderPipeline pipeline, TextPlacementMode placement,
                             UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
         return !liquidGlass
                 && this.font == font
+                && (font == null || atlasLease == font.atlasPage())
                 && this.pipeline == pipeline
                 && this.placement == (placement != null ? placement : TextPlacementMode.UI)
                 && this.scissorSnapshot.id() == scissorSnapshot.id()
@@ -124,6 +132,7 @@ public final class TextBatch {
                                        UiClipSnapshot clipSnapshot) {
         return liquidGlass
                 && this.font == font
+                && (font == null || atlasLease == font.atlasPage())
                 && this.pipeline == pipeline
                 && this.placement == (placement != null ? placement : TextPlacementMode.UI)
                 && Objects.equals(this.backdropBlend, backdropBlend)
@@ -133,8 +142,10 @@ public final class TextBatch {
     }
 
     private static boolean compatibleBackdrop(UiBackdropRequest current, UiBackdropRequest requested) {
-        if (requested == null) return current == null || current.requiresCapturedScene();
-        if (current == null) return false;
+        if (requested == null) return current == null || (current.requiresCapturedScene()
+                && !current.requiresOrderedTargetRead() && !current.requiresUiUnderlayCapture());
+        if (current == null || current.requiresOrderedTargetRead() || requested.requiresOrderedTargetRead()
+                || current.requiresUiUnderlayCapture() || requested.requiresUiUnderlayCapture()) return false;
         return current.compatibleInputs(requested)
                 && Float.compare(current.sceneMix(), requested.sceneMix()) == 0
                 && Float.compare(current.uiMix(), requested.uiMix()) == 0;
@@ -164,8 +175,30 @@ public final class TextBatch {
         mesh.appendMesh(source);
     }
 
+    /** Drops references only after the ordered owner no longer needs this submission. */
+    public void releaseSubmission() {
+        releaseAtlas();
+        label = null;
+        font = null;
+        pipeline = null;
+        placement = null;
+        clipSnapshot = UiClipSnapshot.NONE;
+        scissorSnapshot = UiScissorSnapshot.NONE;
+        liquidGlass = false;
+        glassBounds = null;
+        backdropBlend = null;
+        backdropRequest = UiBackdropRequest.NONE;
+    }
+
+    private void releaseAtlas() {
+        if (atlasLease == null) return;
+        atlasLease.release();
+        atlasLease = null;
+    }
+
     /** Release both retained layouts on RHI shutdown/reload. */
     public void closeRetainedMeshes() {
+        releaseAtlas();
         if (mesh != null) mesh.close();
         if (spareMesh != null) spareMesh.close();
         mesh = null;

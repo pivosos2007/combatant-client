@@ -17,6 +17,8 @@ import org.joml.Matrix4f;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
+import combatant.client.render.engine.rhi.resource.ReadOnlyTableArena;
+import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +29,7 @@ import java.util.OptionalInt;
  * Describes one mesh submission with its attachments, pipeline, bindings and draw state.
  * A retargeted command shares the original mesh and buffer bindings; it does not acquire ownership of them.
  */
-public final class RhiDrawCommand {
+public final class RhiDrawCommand implements RhiGraphicsCommand {
     public final String label;
     public final RenderPipeline pipeline;
     public final RenderPipelineSpec pipelineSpec;
@@ -44,6 +46,7 @@ public final class RhiDrawCommand {
     public final float lineWidth;
     public final List<RhiUniformBinding> uniforms;
     public final List<RhiSamplerBinding> samplers;
+    private final List<ReadOnlyTableArena.Slice> tableLeases;
     public final boolean uiUnderlayReplay;
 
     private RhiDrawCommand(Builder b, List<RhiColorAttachment> colors) {
@@ -61,8 +64,11 @@ public final class RhiDrawCommand {
         this.lineWidth = b.lineWidth;
         this.uniforms = b.uniforms == null ? List.of() : List.copyOf(b.uniforms);
         this.samplers = b.samplers == null ? List.of() : List.copyOf(b.samplers);
+        this.tableLeases = b.tableLeases == null ? List.of() : List.copyOf(b.tableLeases);
         this.uiUnderlayReplay = b.uiUnderlayReplay;
     }
+
+    @Override public GpuMeshHandle mesh() { return mesh; }
 
     public static Builder builder(String label) {
         return new Builder(label);
@@ -74,6 +80,11 @@ public final class RhiDrawCommand {
             if (name.equals(binding.name())) return true;
         }
         return false;
+    }
+
+    /** Validates borrowed table ranges against the executing RHI generation. */
+    public void requireLiveTables(AdvancedShaderBackend backend) {
+        for (int i = 0; i < tableLeases.size(); i++) tableLeases.get(i).requireBackend(backend);
     }
 
     public boolean clearsAnyColorAttachment() {
@@ -100,6 +111,7 @@ public final class RhiDrawCommand {
                 .uiUnderlayReplay(true);
         for (RhiUniformBinding uniform : uniforms) copy.uniform(uniform.name(), uniform.slice());
         for (RhiSamplerBinding sampler : samplers) copy.sampler(sampler.name(), sampler.view(), sampler.sampler());
+        if (!tableLeases.isEmpty()) copy.tableLeases = tableLeases;
         return copy.build();
     }
 
@@ -107,6 +119,7 @@ public final class RhiDrawCommand {
         private final String label;
         private List<RhiUniformBinding> uniforms;
         private List<RhiSamplerBinding> samplers;
+        private List<ReadOnlyTableArena.Slice> tableLeases;
         private RenderPipeline pipeline;
         private RenderPipelineSpec pipelineSpec;
         private final List<@Nullable GpuTextureView> colorViews = new ArrayList<>(1);
@@ -217,12 +230,25 @@ public final class RhiDrawCommand {
             return this;
         }
 
+        /** Binds a sampled table variant and retains its frame lease through replays. */
+        public Builder tableSampler(String name, ReadOnlyTableArena.Slice slice) {
+            if (name == null || name.isBlank() || slice == null)
+                throw new IllegalArgumentException("Expected a named sampled table");
+            RhiSamplerBinding binding = slice.samplerBinding(name);
+            if (samplers == null) samplers = new ArrayList<>(2);
+            samplers.add(binding);
+            if (tableLeases == null) tableLeases = new ArrayList<>(1);
+            tableLeases.add(slice);
+            return this;
+        }
+
         public RhiDrawCommand build() {
             if (pipeline == null) throw new IllegalStateException("RHI draw command without pipeline");
             if (pipelineSpec == null) pipelineSpec = RenderPipelineRegistry.global().require(pipeline);
             if (transform != null && !pipelineSpec.metadata().transformPolicy().supportsObjectTransform()) {
                 throw new IllegalStateException("Matrix transform is not supported by pipeline metadata: " + pipeline.getLocation());
             }
+            validateTableSamplers();
             validateBindings();
             List<RhiColorAttachment> colors = buildColorAttachments();
             // Catch the exact RenderPearl color-target-count/format failure before a rig
@@ -232,6 +258,17 @@ public final class RhiDrawCommand {
             }
             if (mesh == null) throw new IllegalStateException("RHI draw command without mesh");
             return new RhiDrawCommand(this, colors);
+        }
+
+        private void validateTableSamplers() {
+            if (tableLeases == null || tableLeases.isEmpty()) return;
+            // Do not allow another sampler to replace a borrowed table binding.
+            for (int i = 0; i < samplers.size(); i++) {
+                for (int j = i + 1; j < samplers.size(); j++) {
+                    if (samplers.get(i).name().equals(samplers.get(j).name()))
+                        throw new IllegalArgumentException("Duplicate sampler in table-backed draw: " + samplers.get(i).name());
+                }
+            }
         }
 
         private void validateBindings() {

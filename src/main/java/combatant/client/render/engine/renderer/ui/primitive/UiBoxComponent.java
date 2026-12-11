@@ -76,7 +76,7 @@ public final class UiBoxComponent {
                                    float softness, int argb) {
         return roundedRectCornersQuad(x, y, w, h,
                 radiusTL, radiusTR, radiusBR, radiusBL,
-                0.0f,
+                softness,
                 argb, argb, argb, argb);
     }
 
@@ -103,7 +103,7 @@ public final class UiBoxComponent {
     public static UiDrawOperation roundedRectGradient(double x, double y, double w, double h,
                                     float radius, float softness,
                                     int startArgb, int endArgb, float angleDeg) {
-        return roundedRectGradient(x, y, w, h, radius, 0.0f, startArgb, endArgb, angleDeg, 0.0f);
+        return roundedRectGradient(x, y, w, h, radius, softness, startArgb, endArgb, angleDeg, 0.0f);
     }
 
     public static UiDrawOperation roundedRectGradient(double x, double y, double w, double h,
@@ -145,7 +145,7 @@ public final class UiBoxComponent {
     public static UiDrawOperation roundedRectStrokeGradient(double x, double y, double w, double h,
                                           float radius, float softness, float thickness,
                                           int startArgb, int endArgb, float angleDeg) {
-        return roundedRectStrokeGradient(x, y, w, h, radius, 0.0f, thickness, startArgb, endArgb, angleDeg, 0.0f);
+        return roundedRectStrokeGradient(x, y, w, h, radius, softness, thickness, startArgb, endArgb, angleDeg, 0.0f);
     }
 
     public static UiDrawOperation roundedRectStrokeGradient(double x, double y, double w, double h,

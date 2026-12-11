@@ -8,6 +8,9 @@ package combatant.client.render.engine.renderer.ui.draw;
 
 import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
 import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
+import combatant.client.render.engine.ui.material.UiMaterialCatalog;
+import combatant.client.render.engine.ui.material.UiMaterialLightingSpec;
+import combatant.client.render.engine.ui.material.UiHoneycombMaterialSpec;
 import combatant.client.render.engine.ui.material.UiMaterialSpec;
 import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec;
 import org.junit.jupiter.api.Test;
@@ -32,6 +35,25 @@ final class UiIceMaterialSpecTest {
         assertEquals(ice.seed(), glass.visual().parameters().get(0).floatValue());
         assertEquals(ice.density(), glass.visual().parameters().get(1).floatValue());
         assertEquals(ice.displacementPx(), glass.visual().sampleReachPx());
+    }
+
+    @Test
+    void materialCapabilitiesMatchPipelineFamilies() {
+        UiMaterialSpec.Content content = UiSurfaceMaterialSpec.GRAPHITE.withLighting(UiMaterialLightingSpec.CURRENT);
+        assertTrue(content.samplesBackdrop());
+        assertTrue(UiSurfaceMaterialSpec.GRAPHITE.withMicrotexture(true).usesMaterialTexture());
+        assertFalse(UiSurfaceMaterialSpec.GRAPHITE.usesMaterialTexture());
+        assertFalse(UiSurfaceMaterialSpec.PHOSPHOR_LED.withLighting(UiMaterialLightingSpec.CURRENT).samplesBackdrop());
+        assertFalse(UiSurfaceMaterialSpec.PHOSPHOR_LED.withMicrotexture(true).usesMaterialTexture());
+        assertFalse(UiHoneycombMaterialSpec.HEX_PATH.samplesBackdrop());
+        assertTrue(UiLiquidGlassMaterial.DEFAULT.samplesBackdrop());
+    }
+
+    @Test
+    void glassCatalogReusesImmutableOpticalPresets() {
+        assertSame(UiMaterialCatalog.glass("reactive-smoked"), UiMaterialCatalog.glass("smoked_glass"));
+        assertSame(UiMaterialCatalog.glass("soft-lens"), UiMaterialCatalog.glass("soft_lens"));
+        assertSame(UiMaterialCatalog.glass("etched-glass"), UiMaterialCatalog.glass("etched_glass"));
     }
 
     @Test

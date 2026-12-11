@@ -116,7 +116,8 @@ public final class UiPolygonEncoder implements UiPrimitiveEncoder<UiPrimitive, U
         float rounding = Math.min(primitive.rounding(), (float) Math.min(w, h) * 0.45f);
         double outset = !fill ? strokeWidth * 0.5 : 0.0;
 
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.PRIMITIVE, null, null);
+        DrawBatch batch = context.batches().getOrCreateGeometry(UiBatchDescriptors.PRIMITIVE,
+                x - outset, y - outset, x + w + outset, y + h + outset);
         if (batch == null) {
             return;
         }

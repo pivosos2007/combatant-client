@@ -9,6 +9,10 @@ package combatant.client.render.engine.renderer.ui;
 
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.rhi.CombatantRhi;
+import combatant.client.render.engine.rhi.RhiDrawCommand;
+import combatant.client.render.engine.rhi.RhiGraphicsCommand;
+import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
+import java.util.List;
 
 /** Executes compiled UI passes. */
 public final class UiPassExecutor {
@@ -16,36 +20,57 @@ public final class UiPassExecutor {
 
     public UiBatchPlan execute(UiBatchPlan plan, RenderFrameContext context, CombatantRhi rhi) {
         UiBatchPlan compiled = plan != null ? plan : UiBatchPlan.EMPTY;
-        if (rhi == null || compiled.passes().isEmpty()) {
-            lastPlan = compiled;
-            return compiled;
-        }
-
+        List<UiBatchPlan.Pass> passes = compiled.claimPasses();
         int submittedRhiCommands = 0;
-        for (UiBatchPlan.Pass pass : compiled.passes()) {
-            if (pass != null && !pass.drawCommands().isEmpty()) {
-                submittedRhiCommands = saturatingAdd(submittedRhiCommands, pass.drawCommands().size());
-            }
-        }
-
-        long drawsBefore = rhi.stats().drawCalls();
+        int nextUnsubmitted = 0;
+        long drawsBefore = rhi != null ? rhi.stats().drawCalls() : 0L;
         try {
-            for (UiBatchPlan.Pass pass : compiled.passes()) {
-                if (pass == null) continue;
-                for (combatant.client.render.engine.rhi.resource.TransientTargetDescriptor target
-                        : pass.transientTargets()) {
-                    rhi.resources().frameTransient(target);
+            if (rhi != null) {
+                for (int i = 0; i < passes.size(); i++) {
+                    UiBatchPlan.Pass pass = passes.get(i);
+                    if (pass.targetAcquisition() == UiBatchPlan.TargetAcquisition.EAGER) {
+                        for (var target : pass.transientTargets()) {
+                            rhi.resources().frameTransient(target);
+                        }
+                    }
+                    if (!pass.drawCommands().isEmpty()) {
+                        invalidateCapturedWrites(pass.drawCommands());
+                        submittedRhiCommands = saturatingAdd(submittedRhiCommands, pass.drawCommands().size());
+                        // Both backends own the handles from the moment submission begins.
+                        nextUnsubmitted = i + 1;
+                        rhi.drawMeshes(pass.drawCommands());
+                    }
+                    nextUnsubmitted = i + 1;
+                    pass.executeWork(context, rhi);
                 }
-                if (!pass.drawCommands().isEmpty()) {
-                    rhi.drawMeshes(pass.drawCommands());
-                }
-                pass.executeWork(context, rhi);
             }
         } finally {
-            long backendDraws = Math.max(0L, rhi.stats().drawCalls() - drawsBefore);
-            lastPlan = compiled.withExecutionStats(submittedRhiCommands, saturatingInt(backendDraws));
+            try {
+                for (int i = nextUnsubmitted; i < passes.size(); i++) {
+                    for (var command : passes.get(i).drawCommands()) {
+                        if (command != null && command.mesh() != null) command.mesh().close();
+                    }
+                }
+            } finally {
+                long backendDraws = rhi != null ? Math.max(0L, rhi.stats().drawCalls() - drawsBefore) : 0L;
+                compiled.completeExecution(submittedRhiCommands, saturatingInt(backendDraws));
+                lastPlan = compiled;
+            }
         }
         return lastPlan;
+    }
+
+    private static void invalidateCapturedWrites(List<? extends RhiGraphicsCommand> commands) {
+        for (int i = 0; i < commands.size(); i++) {
+            RhiGraphicsCommand command = commands.get(i);
+            if ((command instanceof RhiDrawCommand ordinary
+                    && UiBlurResources.isCapturedWorldSource(ordinary.colorAttachment))
+                    || (command instanceof PatchDrawCommand nativeDraw
+                    && UiBlurResources.isCapturedWorldSource(nativeDraw.colorAttachment()))) {
+                UiBlurResources.backdropContributionsSubmitted();
+                return;
+            }
+        }
     }
 
     public UiBatchPlan lastPlan() {

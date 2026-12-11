@@ -81,7 +81,8 @@ public final class UiBoxShape implements UiShape {
     }
 
     public boolean supportsAnalyticClip() {
-        if (form != UiBoxForm.RECT || !hasOnlyStraightEdges()) return false;
+        if (!hasOnlyStraightEdges()) return false;
+        if (isSquircle()) return true;
         boolean rounded = false, chamfered = false;
         for (int i = 0; i < 4; i++) {
             UiCornerSpec corner = corner(i);

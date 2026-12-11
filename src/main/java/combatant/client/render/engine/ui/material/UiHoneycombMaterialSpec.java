@@ -13,7 +13,7 @@ public record UiHoneycombMaterialSpec(float cellRadiusPx,
                                       float glow,
                                       float motionSpeed,
                                       float subsurface,
-                                      float gloss) implements UiMaterialSpec {
+                                      float gloss) implements UiMaterialSpec.Content {
     @Override public Family family() { return Family.HONEYCOMB; }
     @Override public boolean samplesBackdrop() { return false; }
 

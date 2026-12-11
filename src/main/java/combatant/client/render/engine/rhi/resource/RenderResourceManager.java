@@ -11,6 +11,7 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import combatant.client.render.engine.msaa.MsaaFramebuffer;
+import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
 import combatant.client.util.logging.DebugLog;
 
 /**
@@ -26,6 +27,8 @@ public final class RenderResourceManager implements AutoCloseable {
     private final FrameGraphPhysicalResourcePool frameGraphResources = new FrameGraphPhysicalResourcePool(retirementQueue);
     private final SamplerCache samplerCache = new SamplerCache();
     private final GlyphAtlasManager glyphAtlasManager = new GlyphAtlasManager();
+    private final ReadOnlyTableArena readOnlyTables = new ReadOnlyTableArena();
+    private final NativeMeshPipelineCache nativeMeshPipelines = new NativeMeshPipelineCache();
     private long frameId;
     private boolean hdrFramebufferSupported = true;
 
@@ -132,6 +135,8 @@ public final class RenderResourceManager implements AutoCloseable {
         msaaFramebufferPool.releaseFrameTransients();
         // Budgeted cleanup: do not turn flipFrame into a blocking resource purge.
         retirementQueue.drain(16);
+        glyphAtlasManager.drainRetirements(16);
+        readOnlyTables.reclaim(16);
         texturePool.drain(8);
     }
 
@@ -159,6 +164,23 @@ public final class RenderResourceManager implements AutoCloseable {
         return glyphAtlasManager;
     }
 
+    public NativeMeshPipelineCache nativeMeshPipelines() {
+        return nativeMeshPipelines;
+    }
+
+    public ReadOnlyTableArena readOnlyTables() {
+        return readOnlyTables;
+    }
+
+    public boolean hasPendingFrameResources() {
+        return glyphAtlasManager.hasPendingRetirements() || readOnlyTables.hasActivePages();
+    }
+
+    public void sealFrameResources(Blaze3dFrameFence fence) {
+        glyphAtlasManager.sealRetirements(fence);
+        readOnlyTables.seal(fence);
+    }
+
     public long frameId() {
         return frameId;
     }
@@ -170,6 +192,7 @@ public final class RenderResourceManager implements AutoCloseable {
     }
 
     public void onReload() {
+        nativeMeshPipelines.retireAll(retirementQueue);
         hdrFramebufferSupported = true; // Device/resource reload may change format availability.
         frameGraphResources.invalidateAll();
         framebufferPool.invalidateSizeDependent();
@@ -213,10 +236,12 @@ public final class RenderResourceManager implements AutoCloseable {
     @Override
     public void close() {
         frameGraphResources.close();
+        nativeMeshPipelines.retireAll(retirementQueue);
         retirementQueue.drainAll();
         framebufferPool.close();
         msaaFramebufferPool.close();
         texturePool.close();
+        readOnlyTables.close();
         glyphAtlasManager.clear();
         leakTracker.clear();
     }

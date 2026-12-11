@@ -10,12 +10,12 @@ package combatant.client.render.engine.rhi.upload;
 import com.mojang.renderpearl.api.commands.GpuFence;
 
 /**
- * Ref-counted frame fence shared by all dynamic mesh arenas retired at the same frame boundary.
+ * Ref-counted frame fence shared by dynamic mesh arenas and retired glyph atlas pages.
  * <p>
  * The important part is that the backend creates one GPU fence per presented frame, not one fence per
  * allocation/batch. Arenas hold references to this wrapper and release them when their memory is reusable.
  */
-final class Blaze3dFrameFence implements AutoCloseable {
+public final class Blaze3dFrameFence implements AutoCloseable {
     private GpuFence fence;
     private int references = 1;
     private boolean completed;
@@ -25,20 +25,20 @@ final class Blaze3dFrameFence implements AutoCloseable {
         this.fence = fence;
     }
 
-    Blaze3dFrameFence retain() {
+    public Blaze3dFrameFence retain() {
         if (fence == null) throw new IllegalStateException("Cannot retain closed frame fence");
         references++;
         return this;
     }
 
-    boolean isCompleted() {
+    public boolean isCompleted() {
         if (completed) return true;
         if (fence == null) return true;
         completed = fence.awaitCompletion(0L);
         return completed;
     }
 
-    void release() {
+    public void release() {
         if (references <= 0) return;
         references--;
         if (references == 0) close();

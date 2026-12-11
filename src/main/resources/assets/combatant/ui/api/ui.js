@@ -24,6 +24,10 @@ for (const [alias, target] of Object.entries(UI_STYLE_ALIASES)) {
   UI_STYLE_KEYS_BY_NORMALIZED.set(normalizeStyleKey(alias), target);
 }
 const UI_EVENT_ALIASES = Object.freeze({ ...(UI_CONTRACT.eventAliases ?? {}) });
+const UI_PROMOTED_STYLE_ENTRIES = Object.entries(UI_PROMOTED_STYLES).map(
+  ([source, style]) => [source, canonicalStyleKey(style) ?? style, style]
+);
+const UI_EVENT_ALIAS_ENTRIES = Object.entries(UI_EVENT_ALIASES);
 const UI_STRUCTURAL_NODE_KEYS = new Set(UI_CONTRACT.structuralNodeKeys ?? []);
 const UI_RESERVED_NODE_KEYS = new Set([
   ...UI_STRUCTURAL_NODE_KEYS,
@@ -48,6 +52,14 @@ export const ui = {
   },
   createElement(type, init = null, ...children) {
     return createElement(type, init, children);
+  },
+  /**
+   * Defines a reusable single-root component. IDs identify component types;
+   * local keys distinguish siblings. Defaults replace undefined, not null.
+   * Modifiers run in declaration order before native reconciliation.
+   */
+  component(id, defaults, render) {
+    return defineComponent(id, defaults, render);
   },
   /** Fragment can be used with ui.h/ui.createElement and may also be returned at module root. */
   Fragment: UI_FRAGMENT,
@@ -87,22 +99,23 @@ export const ui = {
       return normalize("text", { text: String(init) });
     }
     const source = withChildren(init, children);
-    const text = source?.text ?? primitiveText(source?.children);
+    const explicit = source?.text;
+    const lowered = explicit == null ? lowerTextChildren(source?.children, children.length > 0) : undefined;
+    const text = explicit ?? (typeof lowered === "string" ? lowered : undefined);
     if (children.length > 0 && text === undefined) {
       throw new TypeError("ui.text(...children) accepts only string/number text children.");
     }
-    return normalize("text", {
-      ...source,
-      ...(text !== undefined ? { text, children: [] } : {}),
-    });
+    return text !== undefined
+      ? normalize("text", { ...source, text }, [])
+      : normalize("text", { ...source }, lowered);
   },
   image(init = {}) {
     if (typeof init === "string") return normalize("image", { asset: init });
     return normalize("image", init);
   },
   svg(init = {}) {
-    if (typeof init === "string") return normalize("svg", { asset: init, assetType: "svg" });
-    return normalize("svg", { assetType: "svg", ...init });
+    if (typeof init === "string") return normalize("svg", { asset: init });
+    return normalize("svg", init);
   },
   shape(init = {}) { return normalize("shape", init); },
   box(init = {}) { return normalize("shape", { shape: "box", ...init }); },
@@ -185,7 +198,21 @@ export const ui = {
     return parts.filter(Boolean).join(" ");
   },
   style(...parts) {
-    return Object.assign({}, ...parts.filter(part => part && typeof part === "object" && !Array.isArray(part)));
+    const result = {};
+    for (const part of parts) {
+      if (part && typeof part === "object" && !Array.isArray(part)) Object.assign(result, part);
+    }
+    return result;
+  },
+  styleRecipe(definition) {
+    return defineStyleRecipe(definition);
+  },
+  styleModifier(style) {
+    return defineStyleModifier(style);
+  },
+  modify(node, ...modifiers) {
+    assertComponentRoot(node);
+    return applyModifiers(node, modifiers);
   },
   children(...parts) {
     return normalizeChildren(parts);
@@ -469,24 +496,29 @@ export const ui = {
   },
 };
 
-function normalize(type, init) {
+function normalize(type, init, preparedChildren) {
   const canonicalType = assertNodeType(type);
   const source = init && typeof init === "object" && !Array.isArray(init) ? init : {};
   const layoutStyle = {};
 
-  for (const [sourceKey, styleKey] of Object.entries(UI_PROMOTED_STYLES)) {
+  for (const [sourceKey, canonicalKey, promotedKey] of UI_PROMOTED_STYLE_ENTRIES) {
     if (!Object.prototype.hasOwnProperty.call(source, sourceKey)) continue;
     const value = source[sourceKey];
-    if (
-      sourceKey === "align"
-      && canonicalType === "text"
-      && (value === "left" || value === "right" || value === "center" || value === "end")
-    ) {
-      layoutStyle.textAlign = value;
-      continue;
+    let styleKey = canonicalKey;
+    if (sourceKey === "align" && canonicalType === "text" && typeof value === "string") {
+      const alignment = value.toLowerCase();
+      if (alignment === "left" || alignment === "right" || alignment === "center" || alignment === "end") {
+        styleKey = "textAlign";
+      }
     }
-    const canonicalKey = canonicalStyleKey(styleKey) ?? styleKey;
-    layoutStyle[canonicalKey] = normalizeStyleValue(canonicalKey, value);
+    if (UI_VALIDATION && Object.prototype.hasOwnProperty.call(layoutStyle, styleKey)) {
+      throw new TypeError(`UI node '${canonicalType}' defines '${styleKey}' more than once through top-level style props.`);
+    }
+    if (!UI_VALIDATION && styleKey !== promotedKey && styleKey === canonicalKey &&
+        Object.prototype.hasOwnProperty.call(source, styleKey)) continue;
+    const normalized = normalizeStyleValue(styleKey, value);
+    if (UI_VALIDATION) validateStyleValue(styleKey, value, normalized, canonicalType);
+    layoutStyle[styleKey] = normalized;
   }
 
   const explicitStyleSource = isPlainObject(source.style) ? source.style : {};
@@ -509,7 +541,7 @@ function normalize(type, init) {
   if (UI_VALIDATION && source.events !== undefined && source.events !== null && !isPlainObject(source.events)) {
     throw new TypeError(`UI node '${canonicalType}' field 'events' must be an object.`);
   }
-  for (const [sourceKey, eventName] of Object.entries(UI_EVENT_ALIASES)) {
+  for (const [sourceKey, eventName] of UI_EVENT_ALIAS_ENTRIES) {
     if (source[sourceKey] !== undefined && source[sourceKey] !== null) {
       normalizedEvents[eventName] = source[sourceKey];
     }
@@ -525,6 +557,12 @@ function normalize(type, init) {
     Object.assign(props, source.props);
   } else if (UI_VALIDATION && source.props !== undefined && source.props !== null) {
     throw new TypeError(`UI node '${canonicalType}' field 'props' must be an object.`);
+  }
+
+  if (canonicalType === "image" || canonicalType === "svg") {
+    // Resolve the default after the explicit props bag, without rewriting provider names.
+    if (canonicalType === "svg" && props.assetType == null && props.kind == null) props.assetType = "svg";
+    if (UI_VALIDATION) validateAssetProps(props, canonicalType);
   }
 
   const meta = isPlainObject(source.meta) ? source.meta : {};
@@ -543,7 +581,7 @@ function normalize(type, init) {
     props,
     events: normalizedEvents,
     meta,
-    children: normalizeChildren(source.children ?? []),
+    children: preparedChildren ?? normalizeChildren(source.children),
   };
 }
 
@@ -560,7 +598,7 @@ function canonicalNodeType(type) {
 }
 
 function normalizeStyleKey(key) {
-  return String(key ?? "").trim().replace(/[-_\\s]/g, "").toLowerCase();
+  return String(key ?? "").trim().replace(/[-_\s]/g, "").toLowerCase();
 }
 
 function canonicalStyleKey(key) {
@@ -578,16 +616,16 @@ function normalizeStyleValue(key, value) {
   return Array.isArray(accepted) && accepted.includes(canonical) ? canonical : (canonical !== normalized ? canonical : value);
 }
 
-function normalizeInlineStyle(style, nodeType) {
-  if (!isPlainObject(style) || Object.keys(style).length === 0) return {};
+function normalizeInlineStyle(style, nodeType, validate = UI_VALIDATION) {
+  if (!isPlainObject(style)) return {};
   const out = {};
-  const sourceKeys = new Map();
-  const styleValues = UI_CONTRACT.styleValues ?? {};
-
-  for (const [rawKey, rawValue] of Object.entries(style)) {
+  // Capture enumerable values once, before validation, including getter side effects.
+  const entries = Object.entries(style);
+  for (let i = 0; i < entries.length; i++) {
+    const [rawKey, rawValue] = entries[i];
     const key = canonicalStyleKey(rawKey);
     if (!key) {
-      if (!UI_VALIDATION) {
+      if (!validate) {
         out[rawKey] = rawValue;
         continue;
       }
@@ -596,27 +634,65 @@ function normalizeInlineStyle(style, nodeType) {
       throw new TypeError(`Unknown UI style property '${rawKey}' on '${nodeType}'.${suffix}`);
     }
 
-    if (UI_VALIDATION && Object.prototype.hasOwnProperty.call(out, key)) {
+    if (validate && Object.prototype.hasOwnProperty.call(out, key)) {
+      let previous;
+      for (let j = 0; j < i; j++) {
+        if (canonicalStyleKey(entries[j][0]) === key) {
+          previous = entries[j][0];
+          break;
+        }
+      }
       throw new TypeError(
-        `UI style on '${nodeType}' defines '${key}' more than once through '${sourceKeys.get(key)}' and '${rawKey}'. Use only '${key}'.`
+        `UI style on '${nodeType}' defines '${key}' more than once through '${previous}' and '${rawKey}'. Use only '${key}'.`
       );
     }
 
-    const value = normalizeStyleValue(key, rawValue);
-    const accepted = styleValues[key];
-    if (UI_VALIDATION && Array.isArray(accepted) && value !== null && value !== undefined && typeof value === "string") {
-      const normalized = value.trim().toLowerCase();
-      if (!accepted.includes(normalized)) {
-        throw new TypeError(
-          `Invalid UI style value '${rawValue}' for '${key}' on '${nodeType}'. Expected one of: ${accepted.join(", ")}.`
-        );
+    // Native firstNumber/firstText/firstColor prefer the canonical field even
+    // when an alias appears later or the canonical value is null.
+    if (!validate && Object.prototype.hasOwnProperty.call(out, key) &&
+        normalizeStyleKey(rawKey) !== normalizeStyleKey(key)) {
+      let canonicalPresent = false;
+      for (let j = 0; j < i; j++) {
+        if (normalizeStyleKey(entries[j][0]) === normalizeStyleKey(key)) {
+          canonicalPresent = true;
+          break;
+        }
       }
+      if (canonicalPresent) continue;
     }
-
+    const value = normalizeStyleValue(key, rawValue);
+    if (validate) validateStyleValue(key, rawValue, value, nodeType);
     out[key] = value;
-    sourceKeys.set(key, rawKey);
   }
   return out;
+}
+
+function validateStyleValue(key, rawValue, value, nodeType) {
+  const accepted = UI_CONTRACT.styleValues?.[key];
+  if (Array.isArray(accepted) && value != null &&
+      (typeof value !== "string" || !accepted.includes(value.trim().toLowerCase()))) {
+    throw new TypeError(
+      `Invalid UI style value '${String(rawValue)}' for '${key}' on '${nodeType}'. Expected one of: ${accepted.join(", ")}.`
+    );
+  }
+}
+
+const ASSET_STRING_FIELDS = ["assetType", "kind", "asset", "id"];
+const ASSET_SIZE_FIELDS = ["intrinsicWidth", "intrinsicHeight"];
+
+function validateAssetProps(props, nodeType) {
+  for (const key of ASSET_STRING_FIELDS) {
+    const value = props[key];
+    if (value != null && typeof value !== "string") {
+      throw new TypeError(`UI asset '${nodeType}' field '${key}' must be a string.`);
+    }
+  }
+  for (const key of ASSET_SIZE_FIELDS) {
+    const value = props[key];
+    if (value != null && (typeof value !== "number" || value < 0 || !Number.isFinite(Math.fround(value)))) {
+      throw new TypeError(`UI asset '${nodeType}' field '${key}' must be a finite nonnegative float size.`);
+    }
+  }
 }
 
 function validateEvents(events, nodeType) {
@@ -670,50 +746,510 @@ function editDistance(a, b) {
 }
 
 
+const EMPTY_STYLE_LAYER = Object.freeze({});
+const STYLE_MODIFIER_LAYERS = new WeakMap();
+const STYLE_INSETS = [
+  ["padding", "paddingX", "paddingY", "paddingLeft", "paddingTop", "paddingRight", "paddingBottom"],
+  ["margin", "marginX", "marginY", "marginLeft", "marginTop", "marginRight", "marginBottom"],
+];
+const STYLE_SHORTHANDS = new Set(["padding", "paddingX", "paddingY", "margin", "marginX", "marginY", "absolute", "textScale"]);
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
+function styleRecord(value, label) {
+  if (!isPlainObject(value)) throw new TypeError(label + " must be an object.");
+  return value;
+}
+
+function mergeShadow(target, previous, authored, color, blur, innerAlpha) {
+  if (authored === false) {
+    target.boxShadow = false;
+    return;
+  }
+  if (authored != null && authored !== true && !isPlainObject(authored)) {
+    throw new TypeError("boxShadow must be an object or false.");
+  }
+  if (isPlainObject(authored)) {
+    let nestedColor, nestedBlur, nestedInnerAlpha;
+    for (const key of Object.keys(authored)) {
+      const value = authored[key];
+      if (key === "color") nestedColor = value;
+      else if (key === "blur") nestedBlur = value;
+      else if (key === "innerAlpha") nestedInnerAlpha = value;
+    }
+    color = color ?? nestedColor;
+    blur = blur ?? nestedBlur;
+    innerAlpha = innerAlpha ?? nestedInnerAlpha;
+  }
+  if (color == null && blur == null && innerAlpha == null) {
+    if (previous === undefined) delete target.boxShadow;
+    else target.boxShadow = previous;
+    return;
+  }
+  target.boxShadow = shadowFields(previous, color, blur, innerAlpha);
+}
+
+function shadowFields(previous, color, blur, innerAlpha) {
+  color = color ?? previous?.color;
+  blur = blur ?? previous?.blur;
+  innerAlpha = innerAlpha ?? previous?.innerAlpha;
+  const shadow = {};
+  if (color != null) shadow.color = color;
+  if (blur != null) shadow.blur = blur;
+  if (innerAlpha != null) shadow.innerAlpha = innerAlpha;
+  return Object.freeze(shadow);
+}
+
+// Native precedence within a layer; later layers override the affected field.
+function overlayStyleLayer(target, layer) {
+  const previousShadow = target.boxShadow;
+  let fontSize, fontScale, textScale, textOverflow, ellipsis;
+  let boxShadow, shadowColor, shadowBlur, shadowInnerAlpha;
+  for (const key of Object.keys(layer)) {
+    const value = layer[key];
+    switch (key) {
+      case "fontSize": fontSize = value; break;
+      case "fontScale": fontScale = value; break;
+      case "textScale": textScale = value; break;
+      case "textOverflow": textOverflow = value; break;
+      case "ellipsis": ellipsis = value; break;
+      case "boxShadow": boxShadow = value; break;
+      case "shadowColor": shadowColor = value; continue;
+      case "shadowBlur": shadowBlur = value; continue;
+      case "shadowInnerAlpha": shadowInnerAlpha = value; continue;
+    }
+    if (value != null && !STYLE_SHORTHANDS.has(key)) target[key] = value;
+  }
+  for (const [all, x, y, left, top, right, bottom] of STYLE_INSETS) {
+    const horizontal = layer[x] ?? layer[all];
+    const vertical = layer[y] ?? layer[all];
+    const l = layer[left] ?? horizontal, r = layer[right] ?? horizontal;
+    const t = layer[top] ?? vertical, b = layer[bottom] ?? vertical;
+    if (l != null) target[left] = l;
+    if (r != null) target[right] = r;
+    if (t != null) target[top] = t;
+    if (b != null) target[bottom] = b;
+  }
+  if (layer.absolute != null) {
+    if (typeof layer.absolute !== "boolean") throw new TypeError("absolute must be boolean.");
+    target.position = layer.absolute ? "absolute" : "relative";
+  }
+  if (fontSize != null) delete target.fontScale;
+  else if ((fontScale ?? textScale) != null) {
+    delete target.fontSize;
+    target.fontScale = fontScale ?? textScale;
+  }
+  if (textOverflow != null) delete target.ellipsis;
+  else if (ellipsis != null) delete target.textOverflow;
+  if (boxShadow != null || shadowColor != null || shadowBlur != null || shadowInnerAlpha != null) {
+    mergeShadow(target, previousShadow, boxShadow, shadowColor, shadowBlur, shadowInnerAlpha);
+  }
+  return target;
+}
+
+function applyStyleLayer(target, style) {
+  return overlayStyleLayer(target, normalizeInlineStyle(styleRecord(style, "Style layer"), "style layer", true));
+}
+
+// Compiled layers already contain canonical conflict groups.
+function overlayCompiledStyle(target, layer) {
+  if (layer.fontSize !== undefined) delete target.fontScale;
+  else if (layer.fontScale !== undefined) delete target.fontSize;
+  if (layer.textOverflow !== undefined) delete target.ellipsis;
+  else if (layer.ellipsis !== undefined) delete target.textOverflow;
+  const previousShadow = target.boxShadow;
+  Object.assign(target, layer);
+  if (isPlainObject(previousShadow) && isPlainObject(layer.boxShadow)) {
+    const shadow = layer.boxShadow;
+    target.boxShadow = shadowFields(previousShadow, shadow.color, shadow.blur, shadow.innerAlpha);
+  }
+  return target;
+}
+
+function compileStyleLayer(style) {
+  return style === undefined ? EMPTY_STYLE_LAYER : Object.freeze(applyStyleLayer({}, style));
+}
+
+function defineStyleRecipe(definition) {
+  const { base, variants = {}, defaults = {}, compound = [] } = styleRecord(definition, "Style recipe");
+  const baseLayer = compileStyleLayer(base);
+  styleRecord(variants, "Style variants");
+  styleRecord(defaults, "Style defaults");
+  if (!Array.isArray(compound)) throw new TypeError("Compound variants must be an array.");
+  const axes = [];
+  const axisIndices = Object.create(null);
+  for (const name of Object.keys(variants)) {
+    const options = Object.create(null);
+    const entries = styleRecord(variants[name], "Variant " + name);
+    for (const value of Object.keys(entries)) options[value] = compileStyleLayer(entries[value]);
+    axisIndices[name] = axes.length;
+    axes.push({ name, options, fallback: hasOwn(defaults, name) ? defaults[name] : undefined });
+  }
+  function validateSelection(selection, label) {
+    styleRecord(selection, label);
+    for (const name of Object.keys(selection)) {
+      if (!hasOwn(axisIndices, name)) throw new TypeError("Unknown variant axis: " + name);
+    }
+  }
+  function checkValue(axis, value) {
+    if (typeof value !== "string" || !hasOwn(axis.options, value)) {
+      throw new TypeError("Unknown value for variant " + axis.name + ": " + String(value));
+    }
+  }
+  validateSelection(defaults, "Style defaults");
+  for (const axis of axes) if (axis.fallback !== undefined) checkValue(axis, axis.fallback);
+
+  const compounds = [];
+  for (const entry of compound) {
+    const { when, style } = styleRecord(entry, "Compound variant");
+    validateSelection(when, "Compound condition");
+    const names = Object.keys(when);
+    if (names.length === 0) throw new TypeError("Compound condition cannot be empty.");
+    const indices = new Uint32Array(names.length);
+    const values = new Array(names.length);
+    for (let i = 0; i < names.length; i++) {
+      const index = axisIndices[names[i]];
+      const value = when[names[i]];
+      checkValue(axes[index], value);
+      indices[i] = index;
+      values[i] = value;
+    }
+    compounds.push({ indices, values, layer: compileStyleLayer(style) });
+  }
+
+  function applyVariants(out, selection, collected = null) {
+    const selected = compounds.length ? new Array(axes.length) : null;
+    for (let i = 0; i < axes.length; i++) {
+      const axis = axes[i];
+      const authored = hasOwn(selection, axis.name) ? selection[axis.name] : undefined;
+      const value = authored === undefined ? axis.fallback : authored;
+      if (selected) selected[i] = value;
+      if (value === undefined) continue;
+      checkValue(axis, value);
+      const layer = axis.options[value];
+      if (collected) collected.push(layer);
+      overlayCompiledStyle(out, layer);
+    }
+    for (const entry of compounds) {
+      let matches = true;
+      for (let i = 0; i < entry.indices.length; i++) {
+        if (selected[entry.indices[i]] !== entry.values[i]) { matches = false; break; }
+      }
+      if (matches) {
+        if (collected) collected.push(entry.layer);
+        overlayCompiledStyle(out, entry.layer);
+      }
+    }
+    return out;
+  }
+
+  const defaultLayers = [];
+  const defaultLayer = Object.freeze(applyVariants({}, EMPTY_STYLE_LAYER, defaultLayers));
+  // Conflict groups can discard earlier authored fields. Retain the ordered
+  // selected layers when flattening would lose that operation or field order.
+  const orderedDefaults = defaultLayers.some(layer => layer.boxShadow !== undefined ||
+    layer.fontSize !== undefined || layer.fontScale !== undefined ||
+    layer.ellipsis !== undefined || layer.textOverflow !== undefined) ? defaultLayers : null;
+  return function resolveStyle(selection = EMPTY_STYLE_LAYER, layers = EMPTY_STYLE_LAYER) {
+    if (selection !== EMPTY_STYLE_LAYER) validateSelection(selection, "Variant selection");
+    styleRecord(layers, "Style layers");
+    const out = { ...baseLayer };
+    const theme = layers.theme;
+    if (theme !== undefined) applyStyleLayer(out, theme);
+    if (selection === EMPTY_STYLE_LAYER) {
+      if (orderedDefaults) {
+        for (const layer of orderedDefaults) overlayCompiledStyle(out, layer);
+      } else overlayCompiledStyle(out, defaultLayer);
+    } else applyVariants(out, selection);
+    const override = layers.override;
+    if (override !== undefined) applyStyleLayer(out, override);
+    return out;
+  };
+}
+
+function defineStyleModifier(style) {
+  const layer = compileStyleLayer(style);
+  const empty = Object.keys(layer).length === 0;
+  if (empty) return node => node;
+  const modifier = node => {
+    const result = {
+      ...node,
+      style: overlayCompiledStyle(overlayStyleLayer({}, node.style), layer),
+    };
+    if (COMPONENT_ROOTS.has(node)) COMPONENT_ROOTS.add(result);
+    return result;
+  };
+  STYLE_MODIFIER_LAYERS.set(modifier, layer);
+  return modifier;
+}
+
+const COMPONENT_KEY_PREFIX = "@component:";
+const COMPONENTS = new WeakMap();
+// Authoring provenance only; neither set owns mounted state or serializes to the native graph.
+const COMPONENT_ROOTS = new WeakSet();
+const COMPONENT_CONTENT = new WeakSet();
+const EMPTY_COMPONENT_CONTENT = Object.freeze([]);
+const EMPTY_COMPONENT_SLOTS = Object.freeze(Object.create(null));
+COMPONENT_CONTENT.add(EMPTY_COMPONENT_CONTENT);
+
+function componentContent(value) {
+  if (value == null) return EMPTY_COMPONENT_CONTENT;
+  if (COMPONENT_CONTENT.has(value)) {
+    validateComponentSiblingKeys(value);
+    return value;
+  }
+  const children = normalizeChildren(value);
+  if (!children.length) return EMPTY_COMPONENT_CONTENT;
+  Object.freeze(children);
+  COMPONENT_CONTENT.add(children);
+  return children;
+}
+
+function defineComponent(id, defaults, render) {
+  if (typeof id !== "string" || !id.trim() || !isPlainObject(defaults) || typeof render !== "function") {
+    throw new TypeError("ui.component expects a nonblank ID, defaults object and render function.");
+  }
+  const fallback = Object.freeze({ ...defaults });
+  const prefix = COMPONENT_KEY_PREFIX + id.length + ":" + id + ":";
+  const definition = {
+    prefix,
+    emptyKey: prefix + "0::",
+    defaults: fallback,
+    defaultKeys: Object.keys(fallback),
+    render,
+  };
+  const component = function component(init = null) {
+    if (init !== null && !isPlainObject(init)) {
+      throw new TypeError("Component props must be an object.");
+    }
+    return composeComponent(definition, { ...init });
+  };
+  COMPONENTS.set(component, definition);
+  return component;
+}
+
+function composeComponent(definition, props) {
+  for (const name of definition.defaultKeys) {
+    if (props[name] === undefined) props[name] = definition.defaults[name];
+  }
+  const localKey = props.key ?? "";
+  if (typeof localKey !== "string") throw new TypeError("Component key must be a string.");
+  const key = localKey.length === 0
+    ? definition.emptyKey : definition.prefix + localKey.length + ":" + localKey + ":";
+  const children = componentContent(props.children);
+  let slots = EMPTY_COMPONENT_SLOTS;
+  const authoredSlots = props.slots;
+  if (authoredSlots != null) {
+    if (!isPlainObject(authoredSlots)) throw new TypeError("Component slots must be an object.");
+    const names = Object.keys(authoredSlots);
+    if (names.length) {
+      slots = Object.create(null);
+      for (const name of names) slots[name] = componentContent(authoredSlots[name]);
+      Object.freeze(slots);
+    }
+  }
+  let node = definition.render(props, { key, localKey, children, slots });
+  assertComponentRoot(node);
+  validateComponentSiblingKeys(node.children, node);
+  // A native root authored with scope.key is not a nested semantic component.
+  // A returned component can have that same key and still needs its own segment.
+  const nested = (node.key !== key || COMPONENT_ROOTS.has(node)) &&
+    componentKeyOuterEnd(node.key) >= 0;
+  const rootKey = nested ? key + node.key : key;
+  if (node.key !== rootKey) node = { ...node, key: rootKey };
+  if (props.modifiers != null) node = applyModifiers(node, props.modifiers);
+  COMPONENT_ROOTS.add(node);
+  return node;
+}
+
+function applyModifiers(node, modifiers) {
+  if (!Array.isArray(modifiers)) throw new TypeError("Modifiers must be an array.");
+  const rootType = node.type, rootKey = node.key;
+  const componentRoot = COMPONENT_ROOTS.has(node);
+  let ownedStyle = null;
+  for (const modifier of modifiers) {
+    if (typeof modifier !== "function") throw new TypeError("Modifiers must be functions.");
+    const layer = STYLE_MODIFIER_LAYERS.get(modifier);
+    if (layer !== undefined && ownedStyle !== null) {
+      overlayCompiledStyle(ownedStyle, layer);
+    } else {
+      // Only a private result of a built-in style modifier may be updated in place.
+      // Any other modifier can retain or expose its input and ends the run.
+      node = modifier(node);
+      ownedStyle = layer !== undefined && Object.getPrototypeOf(node.style) === Object.prototype
+        ? node.style : null;
+    }
+    assertComponentRoot(node);
+    if (node.type !== rootType || node.key !== rootKey) {
+      throw new TypeError("A modifier must preserve root type and identity.");
+    }
+  }
+  if (modifiers.length) validateComponentSiblingKeys(node.children, node);
+  if (componentRoot) COMPONENT_ROOTS.add(node);
+  return node;
+}
+
+function assertComponentRoot(node) {
+  if (!isPlainObject(node) || !UI_NODE_TYPES.has(node.type) ||
+      typeof node.key !== "string" || !Array.isArray(node.children) ||
+      !isPlainObject(node.style) || !isPlainObject(node.props) ||
+      !isPlainObject(node.events) || !isPlainObject(node.meta)) {
+    throw new TypeError("Semantic components must return one normalized UI node.");
+  }
+}
+
+// Lengths count UTF-16 code units; the type segment must be nonblank.
+const COMPONENT_ID_SPACE = /\s/u;
+
+function componentSegmentEnd(key, start, nonblank) {
+  let length = 0, cursor = start;
+  while (cursor < key.length) {
+    const digit = key.charCodeAt(cursor) - 48;
+    if (digit < 0 || digit > 9) break;
+    if (cursor > start && key.charCodeAt(start) === 48) return -1;
+    length = length * 10 + digit;
+    if (length > key.length) return -1;
+    cursor++;
+  }
+  if (cursor === start || key[cursor] !== ":") return -1;
+  const end = cursor + 1 + length;
+  if (key[end] !== ":") return -1;
+  if (nonblank) {
+    let content = cursor + 1;
+    while (content < end && COMPONENT_ID_SPACE.test(key[content])) content++;
+    if (content === end) return -1;
+  }
+  return end + 1;
+}
+
+// A semantic key is a complete chain, not an arbitrary string with a reserved prefix.
+function componentKeyOuterEnd(key) {
+  let start = 0, outerEnd = -1;
+  while (key.startsWith(COMPONENT_KEY_PREFIX, start)) {
+    const typeEnd = componentSegmentEnd(key, start + COMPONENT_KEY_PREFIX.length, true);
+    if (typeEnd < 0) return -1;
+    const end = componentSegmentEnd(key, typeEnd, false);
+    if (end < 0) return -1;
+    if (outerEnd < 0) outerEnd = end;
+    if (end === key.length) return outerEnd;
+    start = end;
+  }
+  return -1;
+}
+
+function validateComponentSiblingKeys(children, owner = null) {
+  if (owner === null && children.length < 2) return;
+  let firstKey, keys;
+  for (const child of children) {
+    if (owner !== null && (child === owner || !isPlainObject(child))) {
+      throw new TypeError("Semantic component children must be node objects without direct self references.");
+    }
+    const key = child?.key;
+    if (typeof key !== "string" || !key.startsWith(COMPONENT_KEY_PREFIX)) continue;
+    const end = componentKeyOuterEnd(key);
+    if (end < 0) continue;
+    const identity = end === key.length ? key : key.slice(0, end);
+    if (firstKey === undefined) {
+      firstKey = identity;
+      continue;
+    }
+    if (!keys) keys = new Set([firstKey]);
+    if (keys.has(identity)) throw new TypeError("Duplicate semantic component sibling key: " + identity);
+    keys.add(identity);
+  }
+}
+
 function withChildren(init, children) {
   const source = init && typeof init === "object" && !Array.isArray(init) ? init : {};
   if (!children || children.length === 0) return source;
   return { ...source, children };
 }
 
+// Bound authoring-container recursion separately from the native packet depth limit.
+const MAX_CHILD_NESTING = 256;
+
+function appendIterableChildren(out, source, iterable, parent, ancestors) {
+  // Flat lists need no ancestor collection. A nested branch owns its active path.
+  const path = parent === undefined ? undefined : ancestors ?? new Set([parent]);
+  if (path !== undefined) {
+    if (path.size >= MAX_CHILD_NESTING) throw new RangeError("UI children nesting limit exceeded.");
+    path.add(source);
+  }
+  try {
+    for (const nested of iterable) appendChildren(out, nested, source, path);
+  } finally {
+    if (path !== undefined) path.delete(source);
+  }
+}
+
+function appendChildren(out, child, parent, ancestors) {
+  if (child === null || child === undefined || typeof child === "boolean") return;
+  if (typeof child === "string" || typeof child === "number") {
+    out.push(normalize("text", { text: String(child) }));
+    return;
+  }
+  if (child === parent || ancestors?.has(child)) throw new TypeError("Cyclic UI children iterable.");
+  if (Array.isArray(child)) {
+    if (COMPONENT_CONTENT.has(child)) {
+      for (let i = 0; i < child.length; i++) out.push(child[i]);
+    } else {
+      appendIterableChildren(out, child, child, parent, ancestors);
+    }
+    return;
+  }
+  const iterator = child[Symbol.iterator];
+  if (typeof iterator === "function") {
+    // Preserve IteratorClose and read the authored iterator method only once.
+    appendIterableChildren(out, child, { [Symbol.iterator]: () => Reflect.apply(iterator, child, []) }, parent, ancestors);
+    return;
+  }
+  if (typeof child !== "object") throw new TypeError("UI children must be nodes, text, numbers or iterables.");
+  out.push(child);
+}
+
 function normalizeChildren(value) {
   const out = [];
-  const append = (child) => {
-    if (child === null || child === undefined || typeof child === "boolean") return;
-    if (typeof child === "string" || typeof child === "number") {
-      out.push(normalize("text", { text: String(child) }));
-      return;
-    }
-    if (Array.isArray(child)) {
-      for (const nested of child) append(nested);
-      return;
-    }
-    if (typeof child !== "string" && child) {
-      try {
-        const iterator = child[Symbol.iterator];
-        if (typeof iterator === "function") {
-          for (const nested of child) append(nested);
-          return;
-        }
-      } catch (_) {
-      }
-    }
-    out.push(child);
-  };
-  append(value);
+  appendChildren(out, value);
+  validateComponentSiblingKeys(out);
   return out;
 }
 
-function primitiveText(value) {
+// A mixed text element must preserve each primitive child, without restarting its iterator.
+function lowerTextChildren(value, textOnly = false) {
   if (typeof value === "string" || typeof value === "number") return String(value);
   if (!Array.isArray(value)) return undefined;
-  let text = "";
+  if (COMPONENT_CONTENT.has(value)) return value.length ? (textOnly ? undefined : normalizeChildren(value)) : "";
+  let first, second, parts, nodes;
   for (const child of value) {
-    if (child === null || child === undefined || typeof child === "boolean") continue;
-    if (typeof child !== "string" && typeof child !== "number") return undefined;
-    text += String(child);
+    if (nodes !== undefined) {
+      appendChildren(nodes, child, value);
+    } else if (child === null || child === undefined || typeof child === "boolean") {
+      continue;
+    } else if (typeof child === "string" || typeof child === "number") {
+      const text = String(child);
+      if (first === undefined) first = text;
+      else if (textOnly) first += text;
+      else if (second === undefined) second = text;
+      else if (parts === undefined) parts = [first, second, text];
+      else parts.push(text);
+    } else {
+      if (textOnly) return undefined;
+      nodes = [];
+      if (parts !== undefined) {
+        for (const text of parts) appendChildren(nodes, text);
+        parts = undefined;
+      } else if (first !== undefined) {
+        appendChildren(nodes, first);
+        if (second !== undefined) appendChildren(nodes, second);
+      }
+      appendChildren(nodes, child, value);
+    }
   }
-  return text;
+  if (nodes === undefined) {
+    if (parts !== undefined) return parts.join("");
+    return second === undefined ? first ?? "" : first + second;
+  }
+  validateComponentSiblingKeys(nodes);
+  return nodes;
 }
 
 function createElement(type, init, childArgs) {
@@ -724,19 +1260,25 @@ function createElement(type, init, childArgs) {
     return normalizeChildren(children);
   }
   if (typeof type === "function") {
-    return type({ ...props, children: normalizeChildren(children) });
+    const definition = COMPONENTS.get(type);
+    if (definition) {
+      if (children !== undefined) props.children = children;
+      return composeComponent(definition, props);
+    }
+    props.children = normalizeChildren(children);
+    return type(props);
   }
   if (typeof type !== "string" || type.length === 0) {
     throw new TypeError("ui.createElement(type, ...) expects a UI node type string, ui.Fragment, or component function.");
   }
 
   if (type === "text" && props.text === undefined) {
-    const text = primitiveText(children);
-    if (text !== undefined) {
-      props.text = text;
-      props.children = [];
-      return normalize(type, props);
+    const lowered = lowerTextChildren(children);
+    if (typeof lowered === "string") {
+      props.text = lowered;
+      return normalize(type, props, []);
     }
+    if (lowered !== undefined) return normalize(type, props, lowered);
   }
   props.children = children;
   return normalize(type, props);

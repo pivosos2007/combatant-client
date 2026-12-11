@@ -24,6 +24,8 @@ import combatant.client.mixininterface.IVulkanCommandEncoderAccess;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStats;
+import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.shader.*;
 import combatant.client.render.engine.shader.CombatantShaderSources;
 import net.minecraft.client.Minecraft;
@@ -57,6 +59,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     private final Map<DescriptorPoolKey, DescriptorPoolBatch> descriptorPools = new HashMap<>();
     private long descriptorSubmitIndex = Long.MIN_VALUE;
     private volatile boolean closed;
+    private GraphicsLimits graphicsLimits;
 
     VulkanAdvancedShaderBackend(RhiStats stats) {
         this.stats = stats;
@@ -73,6 +76,45 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         }
         if (capabilities.nativeGeometrySubmission()) stages.add(RhiShaderStage.GEOMETRY);
         return stages;
+    }
+
+    private record GraphicsLimits(ReadOnlyTableLimits tables, long uniformAlignment, long maxUniformRange) {}
+
+    private GraphicsLimits graphicsLimits() {
+        requireOpen();
+        if (graphicsLimits != null) return graphicsLimits;
+        IVulkanBackendInfo backend = requireBackend();
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkPhysicalDeviceProperties properties = VkPhysicalDeviceProperties.calloc(stack);
+            vkGetPhysicalDeviceProperties(backend.combatant$physicalDevice().vkPhysicalDevice(), properties);
+            var limits = properties.limits();
+            boolean storageSupported = RhiCapabilities.current().shaderStorageBuffers()
+                    && backend.combatant$vma() != 0L
+                    && limits.maxPerStageDescriptorStorageBuffers() != 0
+                    && limits.maxDescriptorSetStorageBuffers() != 0;
+            int alignment = storageSupported ? Math.toIntExact(Math.max(backend.combatant$minStorageBufferOffsetAlignment(),
+                    limits.nonCoherentAtomSize())) : 4;
+            var tables = new ReadOnlyTableLimits(storageSupported ? backend.combatant$maxStorageBufferRange() : 0L,
+                    Math.max(4, alignment), limits.maxImageDimension2D());
+            graphicsLimits = new GraphicsLimits(tables, Math.max(1L, limits.minUniformBufferOffsetAlignment()),
+                    Integer.toUnsignedLong(limits.maxUniformBufferRange()));
+            return graphicsLimits;
+        }
+    }
+
+    @Override
+    public ReadOnlyTableLimits readOnlyTableLimits() {
+        return graphicsLimits().tables();
+    }
+
+    private void validateUniformRanges(List<NativeUniformBinding> uniforms) {
+        if (uniforms.isEmpty()) return;
+        GraphicsLimits limits = graphicsLimits();
+        for (NativeUniformBinding binding : uniforms) {
+            binding.validateRange(limits.uniformAlignment(), limits.maxUniformRange());
+            if (!(binding.slice().buffer() instanceof VulkanGpuBuffer))
+                throw new IllegalArgumentException("Uniform buffer belongs to another Vulkan backend");
+        }
     }
 
     @Override
@@ -210,6 +252,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         if (!RhiCapabilities.current().nativeComputeSubmission()) {
             throw new UnsupportedOperationException("Native Vulkan compute submission is unavailable");
         }
+        if (descriptor.resources().count(ShaderResourceKind.UNIFORM_BUFFER) != 0)
+            throw new IllegalArgumentException("Compute dispatch has no uniform-buffer binding contract");
         validateResourceLayout(descriptor.resources(), "Vulkan compute");
 
         IVulkanBackendInfo backend = requireBackend();
@@ -425,14 +469,14 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         if (!(command.pipeline() instanceof VulkanComputePipeline pipeline) || pipeline.closed) {
             throw new IllegalArgumentException("Compute pipeline does not belong to the active Vulkan backend");
         }
-        validateBindings(pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), command.storageVolumes(), command.sampledVolumes());
+        validateBindings(pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), command.storageVolumes(), command.sampledVolumes(), List.of());
 
         VulkanCommandEncoder encoder = currentEncoder();
         VkCommandBuffer commandBuffer = commandBuffer(encoder);
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline.pipeline);
         bindResourceDescriptors(encoder, commandBuffer, pipeline.device,
                 pipeline.descriptorSetLayout, pipeline.pipelineLayout, VK_PIPELINE_BIND_POINT_COMPUTE,
-                pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), command.storageVolumes(), command.sampledVolumes(), pipeline.label());
+                pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), command.storageVolumes(), command.sampledVolumes(), List.of(), pipeline.label());
         vkCmdDispatch(commandBuffer, command.groupsX(), command.groupsY(), command.groupsZ());
         stats.computeDispatch(command.groupsX(), command.groupsY(), command.groupsZ(), command.storageBindings().size());
     }
@@ -553,6 +597,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                     + pipeline.descriptor.colorFormats().size() + " draw=" + colors.size());
         }
         VulkanGpuTextureView color0 = colors.get(0);
+        NativeDrawScissor clip = command.scissor() == null ? null
+                : command.scissor().intersectTarget(color0.getWidth(0), color0.getHeight(0));
         VulkanGpuTextureView depth = null;
         if (command.depthAttachment() != null) {
             if (!(command.depthAttachment() instanceof VulkanGpuTextureView vkDepth) || vkDepth.isClosed()) {
@@ -561,7 +607,20 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             depth = vkDepth;
         }
         validatePatchTarget(pipeline.descriptor, colors, depth);
-        validateBindings(pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), List.of(), command.sampledVolumes());
+        PatchDrawCommand.ResolvedTables tables = command.resolveTables(this);
+        List<StorageBinding> storage = tables == null ? command.storageBindings() : tables.storage();
+        List<SampledTextureBinding> sampled = tables == null ? command.sampledTextures() : tables.sampled();
+        validateBindings(pipeline.resources(), storage, sampled, command.storageImages(), List.of(),
+                command.sampledVolumes(), command.uniformBindings());
+        validateUniformRanges(command.uniformBindings());
+        if (depth == null && colors.size() == 1 && command.indirectCommands() == null) {
+            for (SampledTextureBinding binding : sampled) {
+                if (binding.texture().texture() == color0.texture())
+                    throw new IllegalArgumentException("Native draw samples its color attachment");
+            }
+        }
+        if (clip != null && clip.empty()) return;
+        DynamicMeshWrites.flushPending();
 
         GpuMeshHandle mesh = command.mesh();
         mesh.validateForDraw(command.label());
@@ -609,14 +668,19 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                         .minDepth(0.0f).maxDepth(1.0f);
                 vkCmdSetViewport(commandBuffer, 0, viewport);
                 VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
-                scissor.get(0).offset().set(0, 0);
-                scissor.get(0).extent().set(color0.getWidth(0), color0.getHeight(0));
+                if (clip == null) {
+                    scissor.get(0).offset().set(0, 0);
+                    scissor.get(0).extent().set(color0.getWidth(0), color0.getHeight(0));
+                } else {
+                    scissor.get(0).offset().set(clip.x(), clip.y());
+                    scissor.get(0).extent().set(clip.width(), clip.height());
+                }
                 vkCmdSetScissor(commandBuffer, 0, scissor);
 
                 vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.pipeline);
                 bindResourceDescriptors(encoder, commandBuffer, pipeline.device,
                         pipeline.descriptorSetLayout, pipeline.pipelineLayout, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                        pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), List.of(), command.sampledVolumes(), pipeline.label());
+                        pipeline.resources(), storage, sampled, command.storageImages(), List.of(), command.sampledVolumes(), command.uniformBindings(), pipeline.label());
 
                 vkCmdBindVertexBuffers(commandBuffer, 0,
                         stack.longs(vertex.vkBuffer()), stack.longs(0L));
@@ -639,7 +703,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                         }
                     }
                 } else {
-                    vkCmdDrawIndexed(commandBuffer, mesh.indexCount(), 1, mesh.firstIndex(), mesh.baseVertex(), 0);
+                    vkCmdDrawIndexed(commandBuffer, mesh.indexCount(), command.instanceCount(),
+                            mesh.firstIndex(), mesh.baseVertex(), 0);
                 }
                 if (multiIndirect) {
                     stats.multiDrawCall(command.indirectDrawCount());
@@ -780,6 +845,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                                          List<StorageImageBinding> images,
                                          List<StorageVolumeBinding> volumes,
                                          List<SampledVolumeBinding> sampledVolumes,
+                                         List<NativeUniformBinding> uniforms,
                                          String label) {
         if (descriptorSetLayout == 0L) return;
 
@@ -787,7 +853,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             long descriptorSet = allocateDescriptorSet(
                     encoder, device, descriptorSetLayout, layout, stack, label);
 
-            int total = buffers.size() + sampled.size() + images.size() + volumes.size() + sampledVolumes.size();
+            int total = buffers.size() + sampled.size() + images.size() + volumes.size() + sampledVolumes.size() + uniforms.size();
             VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(total, stack);
             int write = 0;
             long storageAlignment = storageBufferOffsetAlignment();
@@ -811,6 +877,18 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                         .dstSet(descriptorSet)
                         .dstBinding(binding.binding())
                         .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                        .descriptorCount(1)
+                        .pBufferInfo(info);
+            }
+            for (NativeUniformBinding binding : uniforms) {
+                var slice = binding.slice();
+                VkDescriptorBufferInfo.Buffer info = VkDescriptorBufferInfo.calloc(1, stack);
+                info.get(0).buffer(((VulkanGpuBuffer) slice.buffer()).vkBuffer())
+                        .offset(slice.offset()).range(slice.length());
+                writes.get(write++).sType$Default()
+                        .dstSet(descriptorSet)
+                        .dstBinding(binding.binding())
+                        .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
                         .descriptorCount(1)
                         .pBufferInfo(info);
             }
@@ -921,6 +999,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
 
         DescriptorPoolKey key = new DescriptorPoolKey(
                 layout.count(ShaderResourceKind.STORAGE_BUFFER),
+                layout.count(ShaderResourceKind.UNIFORM_BUFFER),
                 layout.count(ShaderResourceKind.SAMPLED_TEXTURE) + layout.count(ShaderResourceKind.SAMPLED_VOLUME),
                 layout.count(ShaderResourceKind.STORAGE_IMAGE) + layout.count(ShaderResourceKind.STORAGE_VOLUME)
         );
@@ -946,6 +1025,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                                                                  MemoryStack stack,
                                                                  String label) {
         int typeCount = (key.storageBuffers > 0 ? 1 : 0)
+                + (key.uniformBuffers > 0 ? 1 : 0)
                 + (key.sampledTextures > 0 ? 1 : 0)
                 + (key.storageImages > 0 ? 1 : 0);
         VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(typeCount, stack);
@@ -953,6 +1033,10 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         if (key.storageBuffers > 0) {
             sizes.get(index++).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
                     .descriptorCount(key.storageBuffers * DESCRIPTOR_SETS_PER_POOL);
+        }
+        if (key.uniformBuffers > 0) {
+            sizes.get(index++).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+                    .descriptorCount(key.uniformBuffers * DESCRIPTOR_SETS_PER_POOL);
         }
         if (key.sampledTextures > 0) {
             sizes.get(index++).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
@@ -977,6 +1061,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     private static int descriptorType(ShaderResourceKind kind) {
         return switch (kind) {
             case STORAGE_BUFFER -> VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            case UNIFORM_BUFFER -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             case SAMPLED_TEXTURE, SAMPLED_VOLUME -> VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             case STORAGE_IMAGE, STORAGE_VOLUME -> VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         };
@@ -997,8 +1082,14 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                                          List<SampledTextureBinding> sampled,
                                          List<StorageImageBinding> images,
                                          List<StorageVolumeBinding> volumes,
-                                         List<SampledVolumeBinding> sampledVolumes) {
-        validateUniqueBindings(buffers, sampled, images, volumes, sampledVolumes);
+                                         List<SampledVolumeBinding> sampledVolumes,
+                                         List<NativeUniformBinding> uniforms) {
+        validateUniqueBindings(buffers, sampled, images, volumes, sampledVolumes, uniforms);
+        for (NativeUniformBinding binding : uniforms) {
+            ShaderResourceSlot slot = layout.slot(binding.binding());
+            if (slot == null || slot.kind() != ShaderResourceKind.UNIFORM_BUFFER)
+                throw new IllegalArgumentException("No UNIFORM_BUFFER slot declared at binding " + binding.binding());
+        }
         for (StorageBinding binding : buffers) {
             ShaderResourceSlot slot = layout.slot(binding.binding());
             if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_BUFFER) {
@@ -1039,6 +1130,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         for (ShaderResourceSlot slot : layout.slots()) {
             boolean found = switch (slot.kind()) {
                 case STORAGE_BUFFER -> buffers.stream().anyMatch(b -> b.binding() == slot.binding());
+                case UNIFORM_BUFFER -> uniforms.stream().anyMatch(b -> b.binding() == slot.binding());
                 case SAMPLED_TEXTURE -> sampled.stream().anyMatch(b -> b.binding() == slot.binding());
                 case SAMPLED_VOLUME -> sampledVolumes.stream().anyMatch(b -> b.binding() == slot.binding());
                 case STORAGE_IMAGE -> images.stream().anyMatch(b -> b.binding() == slot.binding());
@@ -1052,8 +1144,10 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                                                List<SampledTextureBinding> sampled,
                                                List<StorageImageBinding> images,
                                                List<StorageVolumeBinding> volumes,
-                                               List<SampledVolumeBinding> sampledVolumes) {
+                                               List<SampledVolumeBinding> sampledVolumes,
+                                               List<NativeUniformBinding> uniforms) {
         Set<Integer> seen = new java.util.HashSet<>();
+        for (NativeUniformBinding binding : uniforms) requireUniqueBinding(seen, binding.binding());
         for (StorageBinding binding : buffers) requireUniqueBinding(seen, binding.binding());
         for (SampledTextureBinding binding : sampled) requireUniqueBinding(seen, binding.binding());
         for (StorageImageBinding binding : images) requireUniqueBinding(seen, binding.binding());
@@ -1267,7 +1361,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         }
     }
 
-    private record DescriptorPoolKey(int storageBuffers, int sampledTextures, int storageImages) {}
+    private record DescriptorPoolKey(int storageBuffers, int uniformBuffers, int sampledTextures, int storageImages) {}
 
     private static final class DescriptorPoolBatch {
         private final long pool;

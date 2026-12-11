@@ -122,7 +122,6 @@ public final class UiRendererSubsystem {
     private final UiSemanticCommandBuffer semanticCommands = new UiSemanticCommandBuffer();
     private final UiPassCompiler compiler = new UiPassCompiler();
     private final UiPassExecutor executor = new UiPassExecutor();
-    private UiBatchPlan lastPlan = UiBatchPlan.EMPTY;
     private boolean executing;
 
     public UiSemanticCommandBuffer semanticCommands() {
@@ -169,7 +168,6 @@ public final class UiRendererSubsystem {
                         executed.rhiDrawCommandCount(),
                         executed.backendDrawCallCount()
                 );
-                lastPlan = executed;
             }
         } finally {
             executing = false;
@@ -177,7 +175,7 @@ public final class UiRendererSubsystem {
     }
 
     public UiBatchPlan lastPlan() {
-        return lastPlan;
+        return executor.lastPlan();
     }
 
     public UiStatsSnapshot statsSnapshot() {

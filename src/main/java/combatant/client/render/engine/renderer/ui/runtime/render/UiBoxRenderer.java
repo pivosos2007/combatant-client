@@ -7,7 +7,6 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
-import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
@@ -130,7 +129,7 @@ final class UiBoxRenderer {
                         background
                 ));
             } else {
-                CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(
+                context.commands().submit(UiRectComponent.fill(
                         bounds.x(),
                         bounds.y(),
                         bounds.width(),

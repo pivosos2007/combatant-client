@@ -135,7 +135,7 @@ public class CustomTextRenderer implements TextRenderer {
     private GlyphFont atlasFont(int index) {
         GlyphFont existing = fonts[index];
         if (existing != null) return existing;
-        if (RenderSystem.isOnRenderThread() && fonts[0] instanceof Font bitmap
+        if (RenderSystem.isOnRenderThread() && fonts[0] instanceof Font bitmap && bitmap.isReady()
                 && (failedRasterSlots & (1 << index)) == 0) {
             try {
                 existing = bitmap.createRaster(FontRasterSelection.atlasHeight(index));
@@ -208,6 +208,7 @@ public class CustomTextRenderer implements TextRenderer {
     }
 
     GlyphSelection selectGlyphFont(double requestedScale, boolean big) {
+        if (!building && RenderSystem.isOnRenderThread() && !fonts[0].isReady()) rebuildFonts();
         this.requestedScale = requestedScale;
         this.fontIndex = resolveFontIndex(requestedScale, big, true);
         this.font = null;

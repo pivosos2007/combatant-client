@@ -245,20 +245,20 @@ public final class UiDeferredScheduler {
             // Enqueue every compatible facade submission before compiling. UiPassCompiler can
             // then join their direct RHI streams and the backend can continue one render pass
             // across UI-runtime/HUD tree boundaries without changing draw order.
-            int plannedEnd = start;
+            UiBlurPlan plan = UiBlurResources.REPLAY_BLUR_PLAN;
+            plan.clear();
+            // The compiler executes after enqueueing the entire group. A global plan
+            // cannot represent several captured-scene generations in that group.
             for (int i = start; i < end; i++) {
-                if (i >= plannedEnd) {
-                    UiBlurResources.REPLAY_BLUR_PLAN.clear();
-                    plannedEnd = i;
-                    while (plannedEnd < end) {
-                        OrderedUiBatcher candidate = ((DeferredOrderedSubmit) DRAINING.get(plannedEnd)).batcher();
-                        if (candidate != null && candidate.hudBackdropContribution) break;
-                        if (candidate != null) candidate.collectCapturedBlurDemand(UiBlurResources.REPLAY_BLUR_PLAN);
-                        plannedEnd++;
-                    }
-                    // A backdrop writer ends the immutable generation; never prewarm across it.
-                    if (plannedEnd == i) plannedEnd++;
+                OrderedUiBatcher candidate = ((DeferredOrderedSubmit) DRAINING.get(i)).batcher();
+                if (candidate == null) continue;
+                if (candidate.hudBackdropContribution) {
+                    plan.clear();
+                    break;
                 }
+                candidate.collectCapturedBlurDemand(plan);
+            }
+            for (int i = start; i < end; i++) {
                 DeferredOrderedSubmit ordered = (DeferredOrderedSubmit) DRAINING.get(i);
                 if (ordered != null && ordered.batcher() != null) {
                     ordered.batcher().flush(true);

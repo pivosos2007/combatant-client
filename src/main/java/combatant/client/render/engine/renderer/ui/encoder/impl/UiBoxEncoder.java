@@ -8,7 +8,6 @@
 package combatant.client.render.engine.renderer.ui.encoder.impl;
 
 import combatant.client.render.engine.command.UiCommandKind;
-import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
@@ -190,47 +189,8 @@ public final class UiBoxEncoder {
     public void roundedRectStrokeCorners(double x, double y, double w, double h,
                                          float radiusTL, float radiusTR, float radiusBR, float radiusBL,
                                          float softness, float thickness, int argb) {
-        context.record(UiCommandKind.SHAPE);
-        boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
-        mesh.ensureQuadCapacity();
-
-        int a = (argb >>> 24) & 0xFF;
-        int r = (argb >>> 16) & 0xFF;
-        int g = (argb >>> 8) & 0xFF;
-        int b = argb & 0xFF;
-        normalizeCornerRadii(w, h, radiusTL, radiusTR, radiusBR, radiusBL, cornerRadiiTmp);
-        float stroke = Math.max(0.0f, thickness);
-
-        UiRect bounds = UiRect.of(x, y, w, h);
-        // The SDF must shade outside the mathematical silhouette too. A tight quad
-        // clips fractional-pixel coverage and produces stair-stepped outside edges.
-        // v_Rect remains the original (unexpanded) bounds for exact SDF geometry.
-        final double fringe = 2.0 + Math.max(0.0, softness);
-        double qx = x - fringe, qy = y - fringe;
-        double qRight = x + w + fringe, qBottom = y + h + fringe;
-        int i1 = UiSdfMeshWriter.appendGeometryVertex(mesh, qx, qy, argb, bounds,
-                UiFastShapeParams.KIND_ROUNDED_CORNERS, softness, stroke, 0f,
-                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3]);
-        int i2 = UiSdfMeshWriter.appendGeometryVertex(mesh, qx, qBottom, argb, bounds,
-                UiFastShapeParams.KIND_ROUNDED_CORNERS, softness, stroke, 0f,
-                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3]);
-        int i3 = UiSdfMeshWriter.appendGeometryVertex(mesh, qRight, qBottom, argb, bounds,
-                UiFastShapeParams.KIND_ROUNDED_CORNERS, softness, stroke, 0f,
-                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3]);
-        int i4 = UiSdfMeshWriter.appendGeometryVertex(mesh, qRight, qy, argb, bounds,
-                UiFastShapeParams.KIND_ROUNDED_CORNERS, softness, stroke, 0f,
-                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3]);
-        mesh.quad(i1, i2, i3, i4);
-
-        context.endAutoBatch(auto);
+        roundedCornersQuad(x, y, w, h, radiusTL, radiusTR, radiusBR, radiusBL,
+                softness, Math.max(0.0f, thickness), false, argb, argb, argb, argb);
     }
 
     public void roundedRectStrokeCorners(double x, double y, double w, double h,
@@ -244,7 +204,7 @@ public final class UiBoxEncoder {
                                    float softness, int argb) {
         roundedRectCornersQuad(x, y, w, h,
                 radiusTL, radiusTR, radiusBR, radiusBL,
-                0.0f,
+                softness,
                 argb, argb, argb, argb);
     }
 
@@ -258,54 +218,24 @@ public final class UiBoxEncoder {
                                        float radiusTL, float radiusTR, float radiusBR, float radiusBL,
                                        float softness,
                                        int cTopLeft, int cTopRight, int cBottomRight, int cBottomLeft) {
+        roundedCornersQuad(x, y, w, h, radiusTL, radiusTR, radiusBR, radiusBL,
+                softness, 0f, true, cTopLeft, cTopRight, cBottomRight, cBottomLeft);
+    }
+
+    private void roundedCornersQuad(double x, double y, double w, double h,
+                                    float radiusTL, float radiusTR, float radiusBR, float radiusBL,
+                                    float softness, float stroke, boolean fill,
+                                    int cTopLeft, int cTopRight, int cBottomRight, int cBottomLeft) {
         context.record(UiCommandKind.SHAPE);
         boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
-        int tlA = (cTopLeft >>> 24) & 0xFF;
-        int tlR = (cTopLeft >>> 16) & 0xFF;
-        int tlG = (cTopLeft >>> 8) & 0xFF;
-        int tlB = cTopLeft & 0xFF;
-        int trA = (cTopRight >>> 24) & 0xFF;
-        int trR = (cTopRight >>> 16) & 0xFF;
-        int trG = (cTopRight >>> 8) & 0xFF;
-        int trB = cTopRight & 0xFF;
-        int brA = (cBottomRight >>> 24) & 0xFF;
-        int brR = (cBottomRight >>> 16) & 0xFF;
-        int brG = (cBottomRight >>> 8) & 0xFF;
-        int brB = cBottomRight & 0xFF;
-        int blA = (cBottomLeft >>> 24) & 0xFF;
-        int blR = (cBottomLeft >>> 16) & 0xFF;
-        int blG = (cBottomLeft >>> 8) & 0xFF;
-        int blB = cBottomLeft & 0xFF;
         normalizeCornerRadii(w, h, radiusTL, radiusTR, radiusBR, radiusBL, cornerRadiiTmp);
 
         UiRect bounds = UiRect.of(x, y, w, h);
-        // The SDF must shade outside the mathematical silhouette too. A tight quad
-        // clips fractional-pixel coverage and produces stair-stepped outside edges.
-        // v_Rect remains the original (unexpanded) bounds for exact SDF geometry.
-        final double fringe = 2.0 + Math.max(0.0, softness);
-        double qx = x - fringe, qy = y - fringe;
-        double qRight = x + w + fringe, qBottom = y + h + fringe;
-        int i1 = UiSdfMeshWriter.appendGeometryVertex(mesh, qx, qy, cTopLeft, bounds,
-                UiFastShapeParams.KIND_ROUNDED_CORNERS, softness, 0f, 1f,
-                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3]);
-        int i2 = UiSdfMeshWriter.appendGeometryVertex(mesh, qx, qBottom, cBottomLeft, bounds,
-                UiFastShapeParams.KIND_ROUNDED_CORNERS, softness, 0f, 1f,
-                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3]);
-        int i3 = UiSdfMeshWriter.appendGeometryVertex(mesh, qRight, qBottom, cBottomRight, bounds,
-                UiFastShapeParams.KIND_ROUNDED_CORNERS, softness, 0f, 1f,
-                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3]);
-        int i4 = UiSdfMeshWriter.appendGeometryVertex(mesh, qRight, qy, cTopRight, bounds,
-                UiFastShapeParams.KIND_ROUNDED_CORNERS, softness, 0f, 1f,
-                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3]);
-        mesh.quad(i1, i2, i3, i4);
+        context.sdfMeshWriter().submitSdfQuad(context, x, y, w, h,
+                cTopLeft, cTopRight, cBottomRight, cBottomLeft,
+                bounds, UiFastShapeParams.KIND_ROUNDED_CORNERS, softness, stroke, fill ? 1f : 0f,
+                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3],
+                true, softness, 0.0);
 
         context.endAutoBatch(auto);
     }
@@ -320,7 +250,7 @@ public final class UiBoxEncoder {
     public void roundedRectGradient(double x, double y, double w, double h,
                                     float radius, float softness,
                                     int startArgb, int endArgb, float angleDeg) {
-        roundedRectGradient(x, y, w, h, radius, 0.0f, startArgb, endArgb, angleDeg, 0.0f);
+        roundedRectGradient(x, y, w, h, radius, softness, startArgb, endArgb, angleDeg, 0.0f);
     }
 
     public void roundedRectGradient(double x, double y, double w, double h,
@@ -332,7 +262,7 @@ public final class UiBoxEncoder {
                                     float radius, float softness,
                                     int startArgb, int endArgb, float angleDeg, float offsetPx) {
         computeLinearGradientColors((float) w, (float) h, startArgb, endArgb, angleDeg, offsetPx, gradientTmp);
-        roundedRectGradientQuad(x, y, w, h, radius, 0.0f, gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3]);
+        roundedRectGradientQuad(x, y, w, h, radius, softness, gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3]);
     }
 
     public void roundedRectGradient(double x, double y, double w, double h,
@@ -376,7 +306,7 @@ public final class UiBoxEncoder {
     public void roundedRectStrokeGradient(double x, double y, double w, double h,
                                           float radius, float softness, float thickness,
                                           int startArgb, int endArgb, float angleDeg) {
-        roundedRectStrokeGradient(x, y, w, h, radius, 0.0f, thickness, startArgb, endArgb, angleDeg, 0.0f);
+        roundedRectStrokeGradient(x, y, w, h, radius, softness, thickness, startArgb, endArgb, angleDeg, 0.0f);
     }
 
     public void roundedRectStrokeGradient(double x, double y, double w, double h,
@@ -389,7 +319,7 @@ public final class UiBoxEncoder {
                                           float radius, float softness, float thickness,
                                           int startArgb, int endArgb, float angleDeg, float offsetPx) {
         computeLinearGradientColors((float) w, (float) h, startArgb, endArgb, angleDeg, offsetPx, gradientTmp);
-        roundedRectStrokeGradientQuad(x, y, w, h, radius, 0.0f, thickness, gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3]);
+        roundedRectStrokeGradientQuad(x, y, w, h, radius, softness, thickness, gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3]);
     }
 
     public void roundedRectStrokeGradient(double x, double y, double w, double h,
@@ -416,48 +346,13 @@ public final class UiBoxEncoder {
                                       int cTopLeft, int cTopRight, int cBottomRight, int cBottomLeft) {
         context.record(UiCommandKind.SHAPE);
         boolean auto = context.beginAutoBatch();
-        boolean warped = RenderWarpStack.active();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
         float clampedRadius = clampRoundedRadius(radius, maskW, maskH);
         UiFastShapeParams params = UiFastShapeParams.rounded(clampedRadius, UiStroke.NONE, true, softness);
         UiRect bounds = UiRect.of(maskX, maskY, maskW, maskH);
-        // An exact-bounds quad clips the outer half of analytically antialiased
-        // edges; its coverage then jumps as the quad crosses pixel centers.
-        // Keep the SDF bounds unchanged and add only rasterization fringe.
-        if (!warped && x == maskX && y == maskY && w == maskW && h == maskH) {
-            double fringe = 2.0 + Math.max(0.0, softness);
-            x -= fringe;
-            y -= fringe;
-            w += fringe * 2.0;
-            h += fringe * 2.0;
-        }
-
-        int i1;
-        int i2;
-        int i3;
-        int i4;
-        if (warped) {
-            context.sdfMeshWriter().appendProjectedSdfQuad(mesh, x, y, w, h,
-                    cTopLeft, cTopRight, cBottomRight, cBottomLeft,
-                    bounds, params.kind(), params.shape(), params.strokeWidth(), params.flags(),
-                    x == maskX && y == maskY && w == maskW && h == maskH, softness);
-            context.endAutoBatch(auto);
-            return;
-        } else {
-            mesh.ensureQuadCapacity();
-            i1 = UiSdfMeshWriter.appendShapeVertex(mesh, x, y, cTopLeft, bounds, params);
-            i2 = UiSdfMeshWriter.appendShapeVertex(mesh, x, y + h, cBottomLeft, bounds, params);
-            i3 = UiSdfMeshWriter.appendShapeVertex(mesh, x + w, y + h, cBottomRight, bounds, params);
-            i4 = UiSdfMeshWriter.appendShapeVertex(mesh, x + w, y, cTopRight, bounds, params);
-        }
-        mesh.quad(i1, i2, i3, i4);
+        context.sdfMeshWriter().submitSdfQuad(context, x, y, w, h,
+                cTopLeft, cTopRight, cBottomRight, cBottomLeft,
+                bounds, params.kind(), params.shape(), params.strokeWidth(), params.flags(),
+                0f, 0f, 0f, 0f, x == maskX && y == maskY && w == maskW && h == maskH, softness, 0.0);
 
         context.endAutoBatch(auto);
     }
@@ -467,45 +362,14 @@ public final class UiBoxEncoder {
                                               int cTopLeft, int cTopRight, int cBottomRight, int cBottomLeft) {
         context.record(UiCommandKind.SHAPE);
         boolean auto = context.beginAutoBatch();
-        boolean warped = RenderWarpStack.active();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
         float clampedRadius = clampRoundedRadius(radius, w, h);
         float stroke = Math.max(0.0f, thickness);
         UiFastShapeParams params = UiFastShapeParams.rounded(clampedRadius, UiStroke.of(stroke), false, softness);
         UiRect bounds = UiRect.of(x, y, w, h);
-        if (!warped) {
-            double fringe = 2.0 + Math.max(0.0, softness);
-            x -= fringe;
-            y -= fringe;
-            w += fringe * 2.0;
-            h += fringe * 2.0;
-        }
-
-        int i1;
-        int i2;
-        int i3;
-        int i4;
-        if (warped) {
-            context.sdfMeshWriter().appendProjectedSdfQuad(mesh, x, y, w, h,
-                    cTopLeft, cTopRight, cBottomRight, cBottomLeft,
-                    bounds, params.kind(), params.shape(), params.strokeWidth(), params.flags(), true, softness);
-            context.endAutoBatch(auto);
-            return;
-        } else {
-            mesh.ensureQuadCapacity();
-            i1 = UiSdfMeshWriter.appendShapeVertex(mesh, x, y, cTopLeft, bounds, params);
-            i2 = UiSdfMeshWriter.appendShapeVertex(mesh, x, y + h, cBottomLeft, bounds, params);
-            i3 = UiSdfMeshWriter.appendShapeVertex(mesh, x + w, y + h, cBottomRight, bounds, params);
-            i4 = UiSdfMeshWriter.appendShapeVertex(mesh, x + w, y, cTopRight, bounds, params);
-        }
-        mesh.quad(i1, i2, i3, i4);
+        context.sdfMeshWriter().submitSdfQuad(context, x, y, w, h,
+                cTopLeft, cTopRight, cBottomRight, cBottomLeft,
+                bounds, params.kind(), params.shape(), params.strokeWidth(), params.flags(),
+                0f, 0f, 0f, 0f, true, softness, 0.0);
 
         context.endAutoBatch(auto);
     }
@@ -874,13 +738,6 @@ public final class UiBoxEncoder {
         if (w <= 0.0 || h <= 0.0 || (!fill && (stroke == null || !stroke.enabled()))) return;
 
         boolean auto = context.beginAutoBatch();
-        boolean warped = RenderWarpStack.active();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-
         int cTL = paint.topLeft();
         int cTR = paint.topRight();
         int cBR = paint.bottomRight();
@@ -895,24 +752,10 @@ public final class UiBoxEncoder {
         }
 
         UiFastShapeParams params = UiFastShapeParams.squircle(box, fill ? UiStroke.NONE : stroke, fill);
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
         double strokeOutset = !fill && stroke != null ? stroke.thickness() * 0.5 : 0.0;
-        double qx = x - strokeOutset;
-        double qy = y - strokeOutset;
-        double qw = w + strokeOutset * 2.0;
-        double qh = h + strokeOutset * 2.0;
-        if (warped) {
-            context.sdfMeshWriter().appendProjectedSdfQuad(mesh, qx, qy, qw, qh, cTL, cTR, cBR, cBL,
-                    bounds, params.kind(), params.shape(), params.strokeWidth(), params.flags(), true, 0f);
-        } else {
-            mesh.ensureQuadCapacity();
-            int i1 = UiSdfMeshWriter.appendShapeVertex(mesh, qx, qy, cTL, bounds, params);
-            int i2 = UiSdfMeshWriter.appendShapeVertex(mesh, qx, qy + qh, cBL, bounds, params);
-            int i3 = UiSdfMeshWriter.appendShapeVertex(mesh, qx + qw, qy + qh, cBR, bounds, params);
-            int i4 = UiSdfMeshWriter.appendShapeVertex(mesh, qx + qw, qy, cTR, bounds, params);
-            mesh.quad(i1, i2, i3, i4);
-        }
+        context.sdfMeshWriter().submitSdfQuad(context, x, y, w, h, cTL, cTR, cBR, cBL,
+                bounds, params.kind(), params.shape(), params.strokeWidth(), params.flags(),
+                0f, 0f, 0f, 0f, true, 0f, strokeOutset);
         context.endAutoBatch(auto);
     }
 }

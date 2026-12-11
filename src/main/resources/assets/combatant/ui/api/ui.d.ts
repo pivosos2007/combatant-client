@@ -49,6 +49,10 @@ export type UiActionRef = string;
 export type UiEvents = {
   /** Fired by pointer release on the same pressed node. */
   click?: UiActionRef;
+  /** Fired by secondary pointer release on the same pressed node. */
+  secondaryClick?: UiActionRef;
+  /** Fired by auxiliary pointer release on the same pressed node. */
+  auxiliaryClick?: UiActionRef;
   /** Value change event for host-backed controls. */
   change?: UiActionRef;
   /** Text/input event for host-backed controls. */
@@ -60,6 +64,8 @@ export type UiEvents = {
 /** Convenience event aliases normalized into events. */
 export type UiEventAliases = {
   onClick?: UiActionRef;
+  onSecondaryClick?: UiActionRef;
+  onAuxiliaryClick?: UiActionRef;
   onChange?: UiActionRef;
   onInput?: UiActionRef;
   onScroll?: UiActionRef;
@@ -941,6 +947,39 @@ export type UiFragment = Readonly<{ __combatantUiFragment: true }>;
 /** Lightweight function component. Components return the same declarative nodes as render(ctx). */
 export type UiComponent<P = Record<string, unknown>> = (props: P & { children?: UiNode[] }) => UiChildInput;
 export type UiElementType<P = Record<string, unknown>> = UiNodeType | UiComponent<P> | UiFragment;
+
+/** Static style variants; axis order and compound declaration order determine precedence. */
+export type UiStyleVariants = Readonly<Record<string, Readonly<Record<string, UiInlineStyle>>>>;
+export type UiStyleSelection<V extends UiStyleVariants> = {
+  readonly [K in keyof V]?: Extract<keyof V[K], string>;
+};
+export type UiStyleRecipeDefinition<V extends UiStyleVariants> = {
+  base?: UiInlineStyle;
+  variants?: V;
+  defaults?: UiStyleSelection<NoInfer<V>>;
+  compound?: readonly { when: UiStyleSelection<NoInfer<V>>; style: UiInlineStyle }[];
+};
+export type UiStyleRecipe<V extends UiStyleVariants> = (
+  selection?: UiStyleSelection<V>,
+  layers?: { theme?: UiInlineStyle; override?: UiInlineStyle }
+) => UiInlineStyle;
+
+/** Returns a normalized node without changing its native type or identity or mutating the input. */
+export type UiModifier = (node: UiNode) => UiNode;
+export type UiSemanticOptions<S extends string = string> = {
+  key?: string;
+  children?: UiChildInput;
+  slots?: [S] extends [never] ? never : Partial<Record<S, UiChildInput>>;
+  modifiers?: readonly UiModifier[];
+};
+export type UiSemanticScope<S extends string = string> = {
+  readonly key: string;
+  readonly localKey: string;
+  readonly children: readonly UiNode[];
+  readonly slots: Readonly<Partial<Record<S, readonly UiNode[]>>>;
+};
+export type UiSemanticComponent<P extends object, S extends string = string> =
+  (props: P & UiSemanticOptions<S>) => UiNode;
 /** Root render output. A fragment/iterable is wrapped by the runtime in a transparent ROOT node. */
 export type UiRenderOutput = UiNode | readonly UiChildInput[] | (Iterable<UiChildInput> & object);
 
@@ -956,6 +995,46 @@ export type PlotInit = Omit<VectorInit, "viewBox" | "yAxis" | "coordinateSystem"
 };
 export type PathInit = Omit<UiPathNode, "type" | "children"> & { children?: UiChildInput };
 export type LineInit = PathInit & { x1?: number; y1?: number; x2?: number; y2?: number };
+
+type UiIntrinsicInput = {
+  interactive?: boolean;
+  disabled?: boolean;
+  pointerEvents?: "auto" | "none";
+};
+/** Canonical native kinds and their existing authoring fields. Custom data belongs in props. */
+export type UiIntrinsicElements = {
+  [K in UiNodeType]: UiIntrinsicInput & (
+    K extends "text" ? Exclude<TextInit, string>
+    : K extends "image" | "svg" ? Exclude<ImageInit, string>
+    : K extends "shape" ? ShapeInit
+    : K extends "vector" ? VectorInit
+    : K extends "path" ? PathInit
+    : K extends "connector" ? Omit<UiConnectorNode, "type" | "children"> & { children?: UiChildInput }
+    : K extends "item" ? NodeInit & { alpha?: number }
+    : NodeInit);
+};
+
+type UiCallable = (props: never) => UiChildInput;
+/** Function components receive normalized child arrays; authoring accepts raw child input. */
+type UiElementProps<P> = P extends object ? {
+  [K in keyof P]: K extends "children"
+    ? [NonNullable<P[K]>] extends [never] ? P[K]
+    : NonNullable<P[K]> extends readonly UiNode[] ? UiChildInput : P[K]
+    : P[K];
+} : Record<never, never>;
+type UiElementChildren<P> = "children" extends keyof P
+  ? UiChildInput[] extends P["children"] ? UiChildInput[] : []
+  : UiChildInput[];
+type UiElementArgsFor<P> = ({} extends P
+  ? [init?: P | null, ...children: UiElementChildren<P>]
+  : [init: P, ...children: UiElementChildren<P>])
+  | ("children" extends keyof P
+    ? UiChildInput[] extends P["children"]
+      ? [init: {} extends Omit<P, "children"> ? Omit<P, "children"> | null : Omit<P, "children">,
+        child: UiChildInput, ...children: UiChildInput[]]
+      : never
+    : never);
+type UiElementArgs<P> = P extends unknown ? UiElementArgsFor<UiElementProps<P>> : never;
 
 /** Host snapshot used by compact HUD stat widgets before Java rendering is replaced. */
 export type CompactHudStatProps = {
@@ -1030,9 +1109,21 @@ export type CompactHudStatProps = {
 export interface UiFactory {
   /** Canonical runtime contract; mirrors ui.contract.json. */
   readonly contract: UiAuthoringContract;
-  /** React-like element construction without a second runtime: everything normalizes to UiNode. */
-  h<P = Record<string, unknown>>(type: UiElementType<P>, init?: P | null, ...children: UiChildInput[]): UiChildInput;
-  createElement<P = Record<string, unknown>>(type: UiElementType<P>, init?: P | null, ...children: UiChildInput[]): UiChildInput;
+  /** Constructs native nodes, normalized fragments or function component results. */
+  h<K extends UiNodeType>(type: K, init?: UiIntrinsicElements[NoInfer<K>] | null, ...children: UiChildInput[]): UiNode;
+  h(type: UiFragment, init?: { children?: UiChildInput } | null, ...children: UiChildInput[]): UiNode[];
+  h<C extends UiCallable>(type: C, ...args: UiElementArgs<Parameters<NoInfer<C>>[0]>): ReturnType<C>;
+  createElement<K extends UiNodeType>(type: K, init?: UiIntrinsicElements[NoInfer<K>] | null, ...children: UiChildInput[]): UiNode;
+  createElement(type: UiFragment, init?: { children?: UiChildInput } | null, ...children: UiChildInput[]): UiNode[];
+  createElement<C extends UiCallable>(type: C, ...args: UiElementArgs<Parameters<NoInfer<C>>[0]>): ReturnType<C>;
+  /**
+   * Defines a single-root authoring component lowered to existing native node kinds.
+   * Declare default-valued inputs optional in P. Default objects are shared values.
+   */
+  component<P extends object, S extends string = string>(
+    id: string, defaults: Partial<P>,
+    render: (props: Readonly<P & UiSemanticOptions<S>>, scope: UiSemanticScope<S>) => UiNode
+  ): UiSemanticComponent<P, S>;
   /** Fragment token for ui.h/ui.createElement. */
   readonly Fragment: UiFragment;
   /** Flattens children and returns a fragment array. */
@@ -1084,6 +1175,12 @@ export interface UiFactory {
   fmt(value: number, digits?: number, fallback?: string): string;
   cls(...parts: Array<string | false | null | undefined>): string;
   style(...parts: Array<UiInlineStyle | false | null | undefined>): UiInlineStyle;
+  /** Static sparse layers: base, explicit theme, selected variants, compounds, override. */
+  styleRecipe<const V extends UiStyleVariants = {}>(definition: UiStyleRecipeDefinition<V>): UiStyleRecipe<V>;
+  /** Compiles a sparse root-style overlay. Does not create a layout/paint wrapper. */
+  styleModifier(style: UiInlineStyle): UiModifier;
+  /** Applies root-preserving modifiers in order to any normalized node. */
+  modify(node: UiNode, ...modifiers: UiModifier[]): UiNode;
   children(...parts: UiChildInput[]): UiNode[];
   absolute(x?: number, y?: number, w?: number, h?: number, extra?: UiInlineStyle): UiInlineStyle;
   /** Absolute inset helper using canonical left/top/right/bottom style names. */
@@ -1131,6 +1228,18 @@ export interface UiFactory {
 }
 
 export declare const ui: UiFactory;
+
+/** JSX types for the compiler's ui.h / ui.Fragment factory, scoped to this module. */
+export declare namespace ui {
+  namespace JSX {
+    /** Use ui.h with a native kind for a statically single-node result. */
+    type Element = UiChildInput;
+    type ElementType = UiNodeType | UiCallable;
+    type IntrinsicElements = UiIntrinsicElements;
+    interface ElementChildrenAttribute { children: unknown }
+    type LibraryManagedAttributes<C, P> = UiElementProps<P>;
+  }
+}
 
 /** Data passed to script render(ctx). */
 export type UiRenderContext = {

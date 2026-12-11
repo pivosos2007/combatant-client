@@ -37,6 +37,8 @@
   ],
   "eventAliases": {
     "onClick": "click",
+    "onSecondaryClick": "secondaryClick",
+    "onAuxiliaryClick": "auxiliaryClick",
     "onChange": "change",
     "onInput": "input",
     "onScroll": "scroll"

@@ -87,6 +87,11 @@ public interface AdvancedShaderBackend extends AutoCloseable {
         return stage != null && stages().contains(stage);
     }
 
+    /** Runtime-sized, shader-read-only graphics tables; no compute feature requirement. */
+    default ReadOnlyTableLimits readOnlyTableLimits() {
+        return ReadOnlyTableLimits.UNSUPPORTED;
+    }
+
     RhiStorageBuffer createStorageBuffer(StorageBufferDescriptor descriptor);
 
     RhiStorageImage createStorageImage(StorageImageDescriptor descriptor);

@@ -7,7 +7,6 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
-import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiPolygonLowering;
 import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
@@ -580,7 +579,7 @@ public final class UiShapeRenderer {
             }
             case "rect", "quad" -> {
                 if ((fill >>> 24) > 0) {
-                    CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, h, fill));
+                    renderer.submit(UiRectComponent.fill(x, y, w, h, fill));
                 }
                 if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
                     renderer.submit(UiBoxComponent.roundedRectStroke(x, y, w, h, 0.0f, 0.0f, strokeWidth, stroke));
@@ -591,7 +590,7 @@ public final class UiShapeRenderer {
                 int start = resolveColor(props.get("startColor"), fill, alpha);
                 int end = resolveColor(props.get("endColor"), fill, alpha);
                 if (hasFillCornerColors(props)) {
-                    CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x, y, w, h,
+                    renderer.submit(UiRectComponent.fill(x, y, w, h,
                             resolveColor(first(props, "topLeftColor", "cTopLeft"), start, alpha),
                             resolveColor(first(props, "topRightColor", "cTopRight"), end, alpha),
                             resolveColor(first(props, "bottomRightColor", "cBottomRight"), end, alpha),

@@ -162,7 +162,8 @@ public final class UiGlowEncoder {
     private void appendShadowQuad(UiRect bounds, UiRect raster, float kind, float shape, float softness,
                                   float amount, int topLeft, int bottomLeft, int bottomRight, int topRight) {
         boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
+        DrawBatch batch = context.batches().getOrCreateGeometry(UiBatchDescriptors.SHAPE,
+                raster.x(), raster.y(), (double) raster.x() + raster.width(), (double) raster.y() + raster.height());
         if (batch == null) {
             context.endAutoBatch(auto);
             return;

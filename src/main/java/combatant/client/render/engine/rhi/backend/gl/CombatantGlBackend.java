@@ -30,6 +30,7 @@ import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
+import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dDynamicMeshBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dPersistentMeshBackend;
@@ -179,12 +180,12 @@ public final class CombatantGlBackend implements CombatantRhi {
 
     @Override
     public void framePresented() {
-        dynamicMeshes.framePresented();
+        dynamicMeshes.framePresented(resources);
         resources.onFramePresented();
     }
 
     @Override
-    public void drawMeshes(List<RhiDrawCommand> commands) {
+    public void drawMeshes(List<? extends RhiGraphicsCommand> commands) {
         if (commands == null || commands.isEmpty()) return;
         // Dynamic meshes are written through open mappings; publish them before any draw reads the arenas.
         DynamicMeshWrites.flushPending();
@@ -195,14 +196,24 @@ public final class CombatantGlBackend implements CombatantRhi {
             CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
             int cursor = 0;
             while (cursor < commands.size()) {
-                while (cursor < commands.size() && !drawable(commands.get(cursor))) cursor++;
-                if (cursor >= commands.size()) return;
-
-                int end = cursor + 1;
-                RhiDrawCommand first = commands.get(cursor);
-                while (end < commands.size() && sharesRenderPass(first, commands.get(end))) {
-                    end++;
+                RhiGraphicsCommand next = commands.get(cursor);
+                if (next == null) { cursor++; continue; }
+                if (next instanceof PatchDrawCommand nativeDraw) {
+                    nativeDraw.requireOrderedDirect();
+                    if (shapeClip.isActive())
+                        throw new IllegalStateException("Native ordered draw inside legacy shape clip");
+                    if (nativeDraw.mesh().indexCount() > 0) {
+                        advancedShaders.drawOrderedMesh(nativeDraw);
+                    }
+                    cursor++;
+                    continue;
                 }
+                if (!(next instanceof RhiDrawCommand first))
+                    throw new IllegalArgumentException("Unknown graphics command: " + next.getClass().getName());
+                if (!drawable(first)) { cursor++; continue; }
+                int end = cursor + 1;
+                while (end < commands.size() && commands.get(end) instanceof RhiDrawCommand ordinary
+                        && sharesRenderPass(first, ordinary)) end++;
                 drawPass(encoder, commands, cursor, end);
                 cursor = end;
             }
@@ -211,14 +222,14 @@ public final class CombatantGlBackend implements CombatantRhi {
         }
     }
 
-    private static void closeMeshes(List<RhiDrawCommand> commands) {
-        for (RhiDrawCommand command : commands) {
-            if (command != null && command.mesh != null) command.mesh.close();
+    private static void closeMeshes(List<? extends RhiGraphicsCommand> commands) {
+        for (RhiGraphicsCommand command : commands) {
+            if (command != null && command.mesh() != null) command.mesh().close();
         }
     }
 
-    private void drawPass(CommandEncoder encoder, List<RhiDrawCommand> commands, int start, int end) {
-        RhiDrawCommand first = commands.get(start);
+    private void drawPass(CommandEncoder encoder, List<? extends RhiGraphicsCommand> commands, int start, int end) {
+        RhiDrawCommand first = (RhiDrawCommand) commands.get(start);
         stats.renderPass(first.colorAttachments, first.depthAttachment);
         try (RenderPass pass = createPass(encoder, first.label, first.colorAttachments, first.depthAttachment, first.clearDepth)) {
             // Pipelines that reuse Minecraft/Iris bind-group layouts expect the current frame's
@@ -233,11 +244,13 @@ public final class CombatantGlBackend implements CombatantRhi {
 
             int cursor = start;
             while (cursor < end) {
-                RhiDrawCommand command = commands.get(cursor);
+                RhiDrawCommand command = (RhiDrawCommand) commands.get(cursor);
+                command.requireLiveTables(advancedShaders);
                 int groupEnd = cursor + 1;
                 if (multiDrawAvailable && multiDrawCandidate(command)) {
                     int hardEnd = Math.min(end, cursor + MAX_MULTI_DRAW_GROUP);
-                    while (groupEnd < hardEnd && canMultiDrawTogether(command, commands.get(groupEnd))) {
+                    while (groupEnd < hardEnd && canMultiDrawTogether(command, (RhiDrawCommand) commands.get(groupEnd))) {
+                        ((RhiDrawCommand) commands.get(groupEnd)).requireLiveTables(advancedShaders);
                         groupEnd++;
                     }
                 }
@@ -260,7 +273,7 @@ public final class CombatantGlBackend implements CombatantRhi {
                     }
                     if (!multiDrawOk) {
                         for (int i = cursor; i < groupEnd; i++) {
-                            drawInPass(pass, commands.get(i), i == cursor, bindings);
+                            drawInPass(pass, (RhiDrawCommand) commands.get(i), i == cursor, bindings);
                         }
                     }
                 } else {
@@ -293,12 +306,13 @@ public final class CombatantGlBackend implements CombatantRhi {
         }
     }
 
-    private void drawMultiInPass(RenderPass pass, List<RhiDrawCommand> commands, int start, int end,
+    private void drawMultiInPass(RenderPass pass, List<? extends RhiGraphicsCommand> commands, int start, int end,
                                  boolean bindPipeline, PassBindingCache bindings) {
-        RhiDrawCommand first = commands.get(start);
+        RhiDrawCommand first = (RhiDrawCommand) commands.get(start);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             for (int i = start; i < end; i++) {
-                commands.get(i).mesh.validateForDraw(commands.get(i).label);
+                RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
+                command.mesh.validateForDraw(command.label);
             }
 
             boolean pushMv = first.transform != null;
@@ -315,7 +329,7 @@ public final class CombatantGlBackend implements CombatantRhi {
                 java.nio.IntBuffer baseVertices = stack.mallocInt(drawCount);
                 int indexBytes = first.mesh.indexType().bytes;
                 for (int i = start; i < end; i++) {
-                    GpuMeshHandle mesh = commands.get(i).mesh;
+                    GpuMeshHandle mesh = commands.get(i).mesh();
                     int out = i - start;
                     firstIndexOffsets.put(out, (long) mesh.firstIndex() * indexBytes);
                     indexCounts.put(out, mesh.indexCount());
@@ -325,7 +339,7 @@ public final class CombatantGlBackend implements CombatantRhi {
                 pass.multiDrawIndexed(firstIndexOffsets, indexCounts, baseVertices, drawCount);
                 stats.pipelineUse(first.pipeline, first.pipelineSpec, emitted.uniforms(), emitted.samplers(), bindPipeline);
                 for (int i = start + 1; i < end; i++) {
-                    RhiDrawCommand command = commands.get(i);
+                    RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
                     stats.pipelineUse(command.pipeline, command.pipelineSpec, 0, 0, false);
                 }
                 stats.multiDrawCall(drawCount);

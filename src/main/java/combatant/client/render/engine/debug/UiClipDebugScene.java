@@ -36,8 +36,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 
 /**
- * Manual hybrid clip acceptance overlay. Ordinary clip calls prefer the 2x MSAA fallback while
- * explicitly required material-visible boundaries remain analytic.
+ * Manual shader-visible clip acceptance overlay.
  * Enable with {@code -Dcombatant.render.debug.clipScene=true} or
  * {@code COMBATANT_UI_CLIP_DEBUG=1}.
  */
@@ -104,13 +103,13 @@ public enum UiClipDebugScene {
         renderer.beginLayer();
         renderer.submit(UiBoxComponent.roundedRect(x, y, panelW, panelH, 14.0f, 0xF20A0D14));
         renderer.submit(UiBoxComponent.roundedRectStroke(x, y, panelW, panelH, 14.0f, 1.0f, 0xAA78A8FF));
-        drawLabel("HYBRID CLIP ACCEPTANCE  |  DEFAULT=2x  |  phase " + (frame % 120L), x + 12.0f, y + 8.0f, 11.0f, 0xFFEAF2FF);
+        drawLabel("ANALYTIC CLIP ACCEPTANCE  |  phase " + (frame % 120L), x + 12.0f, y + 8.0f, 11.0f, 0xFFEAF2FF);
 
         drawRadiusRow(renderer, innerX, innerY, innerW);
         drawShapeMatrix(renderer, mc, innerX, innerY + 58.0f, innerW);
         drawNestedAndMaterialMatrix(renderer, mc, innerX, innerY + 126.0f, innerW);
         drawFractionalText(renderer, innerX, innerY + 230.0f, innerW);
-        drawExplicitScissorAndMsaa(renderer, viewport, mc, innerX, innerY + 286.0f, innerW);
+        drawExplicitScissorAndPolygon(renderer, viewport, mc, innerX, innerY + 286.0f, innerW);
 
         renderer.endLayer();
     }
@@ -167,7 +166,7 @@ public enum UiClipDebugScene {
         boolean inner = ClipFunction.pushCircle(x + cellW * 0.62f, y + h * 0.48f, 38.0f);
         CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - 10.0f, y - 8.0f, cellW + 20.0f, h + 16.0f, 0xFF243A5A));
         CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(x - 8.0f, y + 34.0f, cellW + 18.0f, 24.0f, 0xFFD84E78));
-        drawLabel("NESTED 2x", x + 9.0f, y + 36.0f, 10.0f, 0xFFFFFFFF);
+        drawLabel("NESTED ANALYTIC", x + 9.0f, y + 36.0f, 10.0f, 0xFFFFFFFF);
         if (inner) ClipFunction.pop();
         if (outer) ClipFunction.pop();
 
@@ -198,7 +197,7 @@ public enum UiClipDebugScene {
         if (clipped) ClipFunction.pop();
     }
 
-    private static void drawExplicitScissorAndMsaa(UiDrawContext renderer, ViewportContext viewport,
+    private static void drawExplicitScissorAndPolygon(UiDrawContext renderer, ViewportContext viewport,
                                                     Minecraft mc, float x, float y, float width) {
         float gap = 10.0f;
         float scissorW = width * 0.58f;
@@ -224,10 +223,10 @@ public enum UiClipDebugScene {
                 px, y + 17.0f
         };
         boolean analyticParent = ClipFunction.pushRoundedRectAnalyticRequired(px, y, pw, 32.0f, 9.0f);
-        boolean clipped = ClipFunction.pushMsaaStencil(UiShape.polyline(polygon, 6, true));
+        boolean clipped = ClipFunction.pushAnalyticRequired(UiShape.polyline(polygon, 6, true));
         CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(px - 10.0f, y - 7.0f, pw + 20.0f, 46.0f, 0xFF18304A));
         drawTexture(renderer, mc, px + pw - 42.0f, y - 8.0f, 50.0f, 50.0f);
-        drawLabel("ANALYTIC > 2x", px + 8.0f, y + 9.0f, 8.5f, 0xFFFFFFFF);
+        drawLabel("ANALYTIC POLYGON", px + 8.0f, y + 9.0f, 8.5f, 0xFFFFFFFF);
         if (clipped) ClipFunction.pop();
         if (analyticParent) ClipFunction.pop();
     }

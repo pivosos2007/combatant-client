@@ -9,14 +9,14 @@ package combatant.client.render.engine.renderer.ui;
 
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.rhi.CombatantRhi;
-import combatant.client.render.engine.rhi.RhiDrawCommand;
+import combatant.client.render.engine.rhi.RhiGraphicsCommand;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 
 import java.util.List;
 
 /**
- * Ordered executable UI plan. The normalized command counts are diagnostics; {@link #passes()}
- * is the production work stream consumed by {@link UiPassExecutor}.
+ * Single-use executable UI plan. Execution detaches the work stream before invoking callbacks;
+ * diagnostics retain only counts, never frame-local resources or executable callbacks.
  */
 public final class UiBatchPlan {
     public static final UiBatchPlan EMPTY = new UiBatchPlan(
@@ -28,10 +28,21 @@ public final class UiBatchPlan {
         void execute(RenderFrameContext context, CombatantRhi rhi);
     }
 
+    /** Eager targets are ready before direct submission; on-demand targets are declarations
+     * for callback-owned effects, whose actual resource needs are resolved during execution.
+     */
+    public enum TargetAcquisition {
+        EAGER,
+        ON_DEMAND
+    }
+
+    /** Primary commands precede secondary-target replays; replayStart is their boundary. */
     public record Pass(String label,
                        int orderedBatchCount,
-                       List<RhiDrawCommand> drawCommands,
+                       List<? extends RhiGraphicsCommand> drawCommands,
                        List<TransientTargetDescriptor> transientTargets,
+                       TargetAcquisition targetAcquisition,
+                       int replayStart,
                        Work work) {
         public Pass(String label, int orderedBatchCount, Work work) {
             this(label, orderedBatchCount, List.of(), List.of(), work);
@@ -39,9 +50,25 @@ public final class UiBatchPlan {
 
         public Pass(String label,
                     int orderedBatchCount,
-                    List<RhiDrawCommand> drawCommands,
+                    List<? extends RhiGraphicsCommand> drawCommands,
                     Work work) {
             this(label, orderedBatchCount, drawCommands, List.of(), work);
+        }
+
+        public Pass(String label,
+                    int orderedBatchCount,
+                    List<? extends RhiGraphicsCommand> drawCommands,
+                    List<TransientTargetDescriptor> transientTargets,
+                    Work work) {
+            this(label, orderedBatchCount, drawCommands, transientTargets, TargetAcquisition.EAGER, work);
+        }
+
+        public Pass(String label, int orderedBatchCount,
+                    List<? extends RhiGraphicsCommand> drawCommands,
+                    List<TransientTargetDescriptor> transientTargets,
+                    TargetAcquisition targetAcquisition, Work work) {
+            this(label, orderedBatchCount, drawCommands, transientTargets, targetAcquisition,
+                    drawCommands == null ? 0 : drawCommands.size(), work);
         }
 
         public Pass {
@@ -51,7 +78,18 @@ public final class UiBatchPlan {
             transientTargets = transientTargets == null || transientTargets.isEmpty()
                     ? List.of()
                     : List.copyOf(transientTargets);
+            if (replayStart < 0 || replayStart > drawCommands.size()) {
+                throw new IllegalArgumentException("Invalid replay boundary");
+            }
+            if (targetAcquisition == null) throw new IllegalArgumentException("targetAcquisition");
+            if (targetAcquisition == TargetAcquisition.ON_DEMAND && !drawCommands.isEmpty()) {
+                throw new IllegalArgumentException("On-demand targets require callback-owned execution");
+            }
             if (work == null) throw new IllegalArgumentException("work");
+        }
+
+        boolean canCoalesceDirect() {
+            return targetAcquisition == TargetAcquisition.EAGER && "Ui.RhiDrawSequence".equals(label);
         }
 
         void executeWork(RenderFrameContext context, CombatantRhi rhi) {
@@ -59,7 +97,9 @@ public final class UiBatchPlan {
         }
     }
 
-    private final List<Pass> passes;
+    private List<Pass> passes;
+    private final int compiledPassCount;
+    private boolean consumed;
     private final int commandCount;
     private final int shapeCount;
     private final int pathCount;
@@ -67,8 +107,8 @@ public final class UiBatchPlan {
     private final int itemCount;
     private final int effectCount;
     private final int orderedBatchCount;
-    private final int rhiDrawCommandCount;
-    private final int backendDrawCallCount;
+    private int rhiDrawCommandCount;
+    private int backendDrawCallCount;
 
     public UiBatchPlan(List<Pass> passes,
                        int commandCount,
@@ -81,6 +121,7 @@ public final class UiBatchPlan {
                        int rhiDrawCommandCount,
                        int backendDrawCallCount) {
         this.passes = passes == null || passes.isEmpty() ? List.of() : List.copyOf(passes);
+        this.compiledPassCount = this.passes.size();
         this.commandCount = Math.max(0, commandCount);
         this.shapeCount = Math.max(0, shapeCount);
         this.pathCount = Math.max(0, pathCount);
@@ -92,6 +133,7 @@ public final class UiBatchPlan {
         this.backendDrawCallCount = Math.max(0, backendDrawCallCount);
     }
 
+    /** Pending work only; empty once execution has claimed this plan. */
     public List<Pass> passes() {
         return passes;
     }
@@ -121,7 +163,7 @@ public final class UiBatchPlan {
     }
 
     public int compiledPassCount() {
-        return passes.size();
+        return compiledPassCount;
     }
 
     public int orderedBatchCount() {
@@ -141,18 +183,18 @@ public final class UiBatchPlan {
         return backendDrawCallCount;
     }
 
-    UiBatchPlan withExecutionStats(int rhiDrawCommands, int backendDrawCalls) {
-        return new UiBatchPlan(
-                passes,
-                commandCount,
-                shapeCount,
-                pathCount,
-                textureCount,
-                itemCount,
-                effectCount,
-                orderedBatchCount,
-                rhiDrawCommands,
-                backendDrawCalls
-        );
+    List<Pass> claimPasses() {
+        if (this == EMPTY) return List.of();
+        if (consumed) throw new IllegalStateException("UI plan already consumed");
+        consumed = true;
+        List<Pass> work = passes;
+        passes = List.of();
+        return work;
+    }
+
+    void completeExecution(int rhiDrawCommands, int backendDrawCalls) {
+        if (this == EMPTY) return;
+        rhiDrawCommandCount = Math.max(0, rhiDrawCommands);
+        backendDrawCallCount = Math.max(0, backendDrawCalls);
     }
 }

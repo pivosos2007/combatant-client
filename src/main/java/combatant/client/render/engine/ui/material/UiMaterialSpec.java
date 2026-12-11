@@ -6,12 +6,16 @@
  */
 package combatant.client.render.engine.ui.material;
 
-public sealed interface UiMaterialSpec permits UiSurfaceMaterialSpec, UiLiquidGlassMaterial, UiHoneycombMaterialSpec, UiIceMaterialSpec {
+public sealed interface UiMaterialSpec permits UiMaterialSpec.Content, UiLiquidGlassMaterial {
     Family family();
 
     default boolean samplesBackdrop() {
         return family() == Family.GLASS;
     }
+
+    /** Material painted on geometry. Scene-lit content may also sample the backdrop. */
+    sealed interface Content extends UiMaterialSpec
+            permits UiSurfaceMaterialSpec, UiHoneycombMaterialSpec, UiIceMaterialSpec {}
 
     enum Family { SOLID, GLASS, HONEYCOMB }
 }

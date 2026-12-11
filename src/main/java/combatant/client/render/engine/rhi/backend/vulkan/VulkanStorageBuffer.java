@@ -79,7 +79,7 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
         if (logicalSize <= 0L) throw new IllegalArgumentException("Storage buffer size must be positive");
         long alignment = Math.max(1L, backend.combatant$minStorageBufferOffsetAlignment());
         this.uploadStride = align(logicalSize, alignment);
-        long ringSlots = descriptor.staticUpload() ? 1L : descriptor.gpuOwned() ? SUBMIT_RING_SIZE
+        long ringSlots = descriptor.staticUpload() || descriptor.appendOnly() ? 1L : descriptor.gpuOwned() ? SUBMIT_RING_SIZE
                 : Math.multiplyExact((long) SUBMIT_RING_SIZE, INITIAL_UPLOADS_PER_SUBMIT);
         long physicalSize = Math.multiplyExact(uploadStride, ringSlots);
         this.storage = allocate(physicalSize);
@@ -182,7 +182,7 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
             return;
         }
 
-        if (destinationOffset == 0L || !uploads.hasSnapshot()) {
+        if (!descriptor.appendOnly() && (destinationOffset == 0L || !uploads.hasSnapshot())) {
             beginUploadSnapshot();
         }
         long physicalOffset = Math.addExact(currentUploadBase, destinationOffset);
@@ -218,7 +218,8 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
                         .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                         .buffer(storage.buffer()).offset(0L).size(bytes);
                 vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+                        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+                                | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                         0, null, memory, null);
             }
             staticUploaded = true;

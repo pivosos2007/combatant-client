@@ -376,7 +376,6 @@ public enum CombatantRenderSystem {
         if (!initialized || !frameOpen || submissionEnded) return;
         try {
             ItemBatchRenderer.finishUiItemFrame();
-            TextRenderSystem.flush();
             rhi.endRenderSubmission();
             lifecycle = FrameLifecycle.SUBMITTED;
         } finally {

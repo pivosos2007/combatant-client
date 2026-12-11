@@ -7,9 +7,12 @@
 
 package combatant.client.render.engine.renderer.ui.primitive;
 
+import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.primitive.impl.UiBlurOperations;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
+import combatant.client.render.engine.ui.material.UiPaint;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -19,6 +22,18 @@ public final class UiBlurComponent {
     public static UiDrawOperation blurRect(double x, double y, double w, double h,
                          float radius, float quality, float brightness, float alpha, int ignoredTintRgb) {
         return new UiBlurOperations.BlurRect(x, y, w, h, radius, quality, brightness, alpha, ignoredTintRgb);
+    }
+
+    /**
+     * Composites a region of prepared blur using the paint's alpha only.
+     * The mask is resolved against the unpadded shape bounds. The source must be
+     * CAPTURED_SCENE or CURRENT_TARGET; neither RGB nor paint opacity changes the blur kernel.
+     */
+    public static UiDrawOperation blurMaskedRect(UiRect bounds, float radius,
+                                                 UiBackdropRequest.SceneSource source,
+                                                 UiBlurQuality quality, float offsetPx,
+                                                 float brightness, float alpha, UiPaint mask) {
+        return new UiBlurOperations.MaskedBlurRect(bounds, radius, source, quality, offsetPx, brightness, alpha, mask);
     }
 
     public static UiDrawOperation blurRects(List<UiRect> regions, float quality, float brightness, float alpha) {

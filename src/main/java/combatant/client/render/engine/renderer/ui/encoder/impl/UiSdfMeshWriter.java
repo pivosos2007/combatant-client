@@ -7,6 +7,9 @@
 
 package combatant.client.render.engine.renderer.ui.encoder.impl;
 
+import combatant.client.render.engine.renderer.ui.DrawBatch;
+import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
+import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiFastShapeParams;
 import combatant.client.render.engine.renderer.ui.draw.impl.UiProjectedRaster;
 import combatant.client.render.engine.ui.geometry.UiRect;
@@ -100,16 +103,57 @@ public final class UiSdfMeshWriter {
                                        boolean expandCoverage, float softness) {
         if (width <= 0.0 || height <= 0.0) return;
         UiRect source = UiRect.of(x, y, width, height);
-        UiRect raster = expandCoverage ? UiProjectedRaster.padded(source, softness) : source;
+        UiRect raster = rasterBounds(source, x, y, width, height, expandCoverage, softness, 0.0);
+        writeSdfQuad(mesh, x, y, width, height, source, raster,
+                cTopLeft, cTopRight, cBottomRight, cBottomLeft,
+                sdfBounds, param0, param1, param2, param3, 0f, 0f, 0f, 0f);
+    }
+
+    /** Selects a batch using the same raster support that is passed to the mesh writer. */
+    void submitSdfQuad(UiDrawContext context, double x, double y, double width, double height,
+                       int cTopLeft, int cTopRight, int cBottomRight, int cBottomLeft,
+                       UiRect sdfBounds, float param0, float param1, float param2, float param3,
+                       float p20, float p21, float p22, float p23,
+                       boolean expandCoverage, float softness, double strokeOutset) {
+        if (width <= 0.0 || height <= 0.0) return;
+        UiRect source = UiRect.of(x, y, width, height);
+        UiRect raster = rasterBounds(source, x, y, width, height, expandCoverage, softness, strokeOutset);
+        // Expanded gradients also emit source-rect vertices; include both extents before float conversion.
+        DrawBatch batch = context.batches().getOrCreateGeometry(UiBatchDescriptors.SHAPE,
+                Math.min(x, raster.x()), Math.min(y, raster.y()),
+                Math.max(x + width, (double) raster.x() + raster.width()),
+                Math.max(y + height, (double) raster.y() + raster.height()));
+        if (batch == null) return;
+        batch.mesh.alpha = context.effectiveOpacity();
+        writeSdfQuad(batch.mesh, x, y, width, height, source, raster,
+                cTopLeft, cTopRight, cBottomRight, cBottomLeft,
+                sdfBounds, param0, param1, param2, param3, p20, p21, p22, p23);
+    }
+
+    private static UiRect rasterBounds(UiRect source, double x, double y, double width, double height,
+                                       boolean expandCoverage, float softness, double strokeOutset) {
+        UiRect support = strokeOutset > 0.0
+                ? UiRect.of(x - strokeOutset, y - strokeOutset,
+                        width + 2.0 * strokeOutset, height + 2.0 * strokeOutset)
+                : source;
+        return expandCoverage ? UiProjectedRaster.padded(support, softness) : support;
+    }
+
+    /** Paint corners stay anchored to the source rect; stroke and AA expand only raster support. */
+    private void writeSdfQuad(MeshBuilder mesh, double x, double y, double width, double height,
+                              UiRect source, UiRect raster,
+                              int cTopLeft, int cTopRight, int cBottomRight, int cBottomLeft,
+                              UiRect sdfBounds, float param0, float param1, float param2, float param3,
+                              float p20, float p21, float p22, float p23) {
         double left = raster.x(), top = raster.y();
         double right = (double) raster.x() + raster.width(), bottom = (double) raster.y() + raster.height();
         if (cTopLeft == cTopRight && cTopLeft == cBottomRight && cTopLeft == cBottomLeft
-                || !expandCoverage || raster.equals(source)) {
+                || raster.equals(source)) {
             mesh.ensureQuadCapacity();
-            int a = appendGeometryVertex(mesh, left, top, cTopLeft, sdfBounds, param0, param1, param2, param3);
-            int b = appendGeometryVertex(mesh, left, bottom, cBottomLeft, sdfBounds, param0, param1, param2, param3);
-            int c = appendGeometryVertex(mesh, right, bottom, cBottomRight, sdfBounds, param0, param1, param2, param3);
-            int d = appendGeometryVertex(mesh, right, top, cTopRight, sdfBounds, param0, param1, param2, param3);
+            int a = appendGeometryVertex(mesh, left, top, cTopLeft, sdfBounds, param0, param1, param2, param3, p20, p21, p22, p23);
+            int b = appendGeometryVertex(mesh, left, bottom, cBottomLeft, sdfBounds, param0, param1, param2, param3, p20, p21, p22, p23);
+            int c = appendGeometryVertex(mesh, right, bottom, cBottomRight, sdfBounds, param0, param1, param2, param3, p20, p21, p22, p23);
+            int d = appendGeometryVertex(mesh, right, top, cTopRight, sdfBounds, param0, param1, param2, param3, p20, p21, p22, p23);
             mesh.quad(a, b, c, d);
             return;
         }
@@ -120,7 +164,7 @@ public final class UiSdfMeshWriter {
                 double px = switch (col) { case 0 -> left; case 1 -> x; case 2 -> x + width; default -> right; };
                 int color = row < 2 ? (col < 2 ? cTopLeft : cTopRight) : (col < 2 ? cBottomLeft : cBottomRight);
                 projectedVertices[row * 4 + col] = appendGeometryVertex(mesh, px, py, color, sdfBounds,
-                        param0, param1, param2, param3);
+                        param0, param1, param2, param3, p20, p21, p22, p23);
             }
         }
         for (int row = 0; row < 3; row++) {

@@ -24,6 +24,7 @@ import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import java.util.List;
 import java.util.function.Consumer;
@@ -31,9 +32,11 @@ import net.minecraft.client.Minecraft;
 
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.clamp01;
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.clampChamfer;
+import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.computeLinearGradientColors;
 
 public final class UiBlurEncoder {
     private final UiDrawContext context;
+    private final int[] maskCorners = new int[4];
 
 
     public UiBlurEncoder(UiDrawContext context) {
@@ -46,7 +49,10 @@ public final class UiBlurEncoder {
 
     public void blurRect(double x, double y, double w, double h,
                          float radius, float quality, float brightness, float alpha, int ignoredTintRgb) {
-        blurRect(x, y, w, h, radius, quality, brightness, alpha, ignoredTintRgb, UiBatchDescriptors.BLUR);
+        if (w <= 0.0 || h <= 0.0 || alpha <= 0.001f) return;
+        blurMaskedRect(UiRect.of(x, y, w, h), radius, UiBackdropRequest.SceneSource.CURRENT_TARGET,
+                UiGlassEncoder.legacyBlurQuality(quality), UiGlassEncoder.legacyKawaseOffset(quality),
+                brightness, alpha, null);
     }
 
     public void backdropBlurRect(double x, double y, double w, double h,
@@ -118,10 +124,29 @@ public final class UiBlurEncoder {
                              float quality, float brightness, float alpha, int ignoredTintRgb) {
         if (w <= 0.0 || h <= 0.0 || alpha <= 0.001f) return;
         UiBoxShape box = UiBoxShape.squircle(x, y, w, h, exponent);
-        UiBlurQuality blurQuality = UiGlassEncoder.legacyBlurQuality(quality);
-        float blurOffset = UiGlassEncoder.legacyKawaseOffset(quality);
-        UiBackdropRequest backdrop = UiBackdropRequest.currentTargetBlur(
-                box.bounds(), blurQuality, blurOffset);
+        blurMaskedRect(box.bounds(), -1000.0f - box.squircleExponent(),
+                UiBackdropRequest.SceneSource.CURRENT_TARGET,
+                UiGlassEncoder.legacyBlurQuality(quality), UiGlassEncoder.legacyKawaseOffset(quality),
+                brightness, alpha, null);
+    }
+
+    public void blurMaskedRect(UiRect bounds, float radius, UiBackdropRequest.SceneSource sceneSource,
+                               UiBlurQuality quality, float offsetPx, float brightness, float alpha, UiPaint mask) {
+        if (sceneSource != UiBackdropRequest.SceneSource.CAPTURED_SCENE
+                && sceneSource != UiBackdropRequest.SceneSource.CURRENT_TARGET) {
+            throw new IllegalArgumentException("Blur mask requires a captured scene or current target source");
+        }
+        if (bounds == null || bounds.width() <= 0f || bounds.height() <= 0f) return;
+        float finalAlpha = clamp01((float) (alpha * drawOpacity()));
+        if (!(finalAlpha > 0.001f)) return;
+        int packedMask = packOpacityMask(mask, bounds.width(), bounds.height(), maskCorners);
+        if (packedMask == 0) return;
+        UiRect raster = UiProjectedRaster.padded(bounds, 0f);
+        UiRect capture = UiProjectedRaster.projected(raster);
+        UiBackdropRequest backdrop = sceneSource == UiBackdropRequest.SceneSource.CAPTURED_SCENE
+                ? UiBackdropRequest.capturedSceneBlur(capture, quality, offsetPx)
+                : UiBackdropRequest.currentTargetBlur(capture, quality, offsetPx);
+        UiBackdropRequest.BlurParameters profile = backdrop.sceneBlur();
         context.record(UiCommandKind.EFFECT_REGION);
         BlurSource source = getBlurSource();
         if (source == null) return;
@@ -129,28 +154,36 @@ public final class UiBlurEncoder {
         boolean auto = context.beginAutoBatch();
         try {
             DrawBatch batch = context.batches().getOrCreateBlur(UiBatchDescriptors.BLUR, source.view, source.sampler,
-                    blurQuality, blurOffset, backdrop);
+                    profile.quality(), profile.offsetPx(), backdrop);
             if (batch == null) return;
             MeshBuilder mesh = batch.mesh;
             mesh.alpha = 1.0;
-            float finalAlpha = (float) (alpha * drawOpacity());
-            float encodedShape = -1000.0f - box.squircleExponent();
-            mesh.ensureQuadCapacity();
-            int i1 = mesh.vec2(x, y).local2(x, y).color(255, 255, 255, 255).vec4(x, y, w, h).vec4(encodedShape, quality, brightness, finalAlpha).next();
-            int i2 = mesh.vec2(x, y + h).local2(x, y + h).color(255, 255, 255, 255).vec4(x, y, w, h).vec4(encodedShape, quality, brightness, finalAlpha).next();
-            int i3 = mesh.vec2(x + w, y + h).local2(x + w, y + h).color(255, 255, 255, 255).vec4(x, y, w, h).vec4(encodedShape, quality, brightness, finalAlpha).next();
-            int i4 = mesh.vec2(x + w, y).local2(x + w, y).color(255, 255, 255, 255).vec4(x, y, w, h).vec4(encodedShape, quality, brightness, finalAlpha).next();
-            mesh.quad(i1, i2, i3, i4);
+            appendBlurQuad(mesh, bounds, raster, radius, profile.quality().id, brightness, finalAlpha, packedMask);
         } finally {
             context.endAutoBatch(auto);
         }
     }
 
-    private void blurRect(double x, double y, double w, double h,
-                          float radius, float quality, float brightness, float alpha, int ignoredTintRgb,
-                          UiRenderDescriptor batchType) {
-        if (w <= 0.0 || h <= 0.0 || alpha <= 0.001f) return;
-        submitBlurRects(List.of(UiRect.of(x, y, w, h)), radius, quality, brightness, alpha, batchType);
+    /** RGBA stores the mask's TL/TR/BR/BL alpha values, constant over the quad. */
+    static int packOpacityMask(UiPaint mask, float width, float height, int[] corners) {
+        if (mask == null) return -1;
+        switch (mask.kind()) {
+            case SOLID -> {
+                int a = mask.solidColor() >>> 24;
+                return a * 0x01010101;
+            }
+            case LINEAR_GRADIENT -> computeLinearGradientColors(width, height,
+                    mask.topLeft(), mask.topRight(), mask.angleDeg(), mask.offsetPx(), corners);
+            case CORNER_GRADIENT -> {
+                corners[0] = mask.topLeft();
+                corners[1] = mask.topRight();
+                corners[2] = mask.bottomRight();
+                corners[3] = mask.bottomLeft();
+            }
+            default -> throw new IllegalArgumentException("Blur opacity mask requires solid or gradient paint");
+        }
+        return ((corners[0] >>> 24) << 24) | ((corners[1] >>> 24) << 16)
+                | ((corners[2] >>> 24) << 8) | (corners[3] >>> 24);
     }
 
     public void blurRects(List<UiRect> regions, float quality, float brightness, float alpha) {
@@ -188,23 +221,29 @@ public final class UiBlurEncoder {
                 UiRect raster = rasters[i];
                 if (raster == null) continue;
                 UiRect region = regions.get(i);
-                double left = raster.x(), top = raster.y();
-                double right = (double) raster.x() + raster.width(), bottom = (double) raster.y() + raster.height();
-                mesh.ensureQuadCapacity();
-                int a = blurVertex(mesh, left, top, region, radius, quality, brightness, finalAlpha);
-                int b = blurVertex(mesh, left, bottom, region, radius, quality, brightness, finalAlpha);
-                int c = blurVertex(mesh, right, bottom, region, radius, quality, brightness, finalAlpha);
-                int d = blurVertex(mesh, right, top, region, radius, quality, brightness, finalAlpha);
-                mesh.quad(a, b, c, d);
+                appendBlurQuad(mesh, region, raster, radius, quality, brightness, finalAlpha, -1);
             }
         } finally {
             context.endAutoBatch(auto);
         }
     }
 
+    private static void appendBlurQuad(MeshBuilder mesh, UiRect bounds, UiRect raster, float radius,
+                                       float quality, float brightness, float alpha, int mask) {
+        double left = raster.x(), top = raster.y();
+        double right = (double) raster.x() + raster.width(), bottom = (double) raster.y() + raster.height();
+        mesh.ensureQuadCapacity();
+        int a = blurVertex(mesh, left, top, bounds, radius, quality, brightness, alpha, mask);
+        int b = blurVertex(mesh, left, bottom, bounds, radius, quality, brightness, alpha, mask);
+        int c = blurVertex(mesh, right, bottom, bounds, radius, quality, brightness, alpha, mask);
+        int d = blurVertex(mesh, right, top, bounds, radius, quality, brightness, alpha, mask);
+        mesh.quad(a, b, c, d);
+    }
+
     private static int blurVertex(MeshBuilder mesh, double x, double y, UiRect bounds,
-                                  float radius, float quality, float brightness, float alpha) {
-        return mesh.vec2(x, y).local2(x, y).color(255, 255, 255, 255)
+                                  float radius, float quality, float brightness, float alpha, int mask) {
+        return mesh.vec2(x, y).local2(x, y)
+                .color(mask >>> 24, (mask >>> 16) & 255, (mask >>> 8) & 255, mask & 255)
                 .vec4(bounds.x(), bounds.y(), bounds.width(), bounds.height())
                 .vec4(radius, quality, brightness, alpha).next();
     }

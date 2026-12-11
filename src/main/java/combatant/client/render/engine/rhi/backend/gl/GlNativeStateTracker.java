@@ -21,6 +21,7 @@ import com.mojang.renderpearl.backend.opengl.GlStateManager;
  */
 public final class GlNativeStateTracker {
     private static int generation = 1;
+    private static long nativeGraphicsRevision;
     /**
      * Program id last bound by Mojang's GlCommandEncoder. Native Combatant compute/patch
      * submissions must restore this exact program instead of binding program 0, otherwise
@@ -51,6 +52,14 @@ public final class GlNativeStateTracker {
 
     private GlNativeStateTracker() {
     }
+
+    /** Native raster state may differ even when the next RenderPearl pipeline identity is unchanged. */
+    public static void markNativeGraphicsMutation() {
+        nativeGraphicsRevision++;
+        invalidateAll();
+    }
+
+    public static long nativeGraphicsRevision() { return nativeGraphicsRevision; }
 
     public static int generation() {
         return generation;
