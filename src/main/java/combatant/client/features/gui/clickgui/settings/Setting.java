@@ -364,11 +364,11 @@ public abstract class Setting {
     }
 
     public boolean isAvailable() {
-        return !ErrorHandler.blocked(this) && getUnavailableReason().isEmpty();
+        return !FailureIsolation.settingBlocked(this) && getUnavailableReason().isEmpty();
     }
 
     public String getUnavailableReason() {
-        if (ErrorHandler.blocked(this)) return FailureText.tr("setting.blocked");
+        if (FailureIsolation.settingBlocked(this)) return FailureText.tr("setting.blocked");
         if (value != null) {
             String valueReason = value.unavailableReason();
             if (valueReason != null) return valueReason.trim();
@@ -384,19 +384,19 @@ public abstract class Setting {
 
     /** Isolated setting boundary. Renderer/native failures are propagated. */
     public final void renderSafely(float x,float y,float width,float mouseX,float mouseY) {
-        if (ErrorHandler.blocked(this)) {
-            SettingErrorView.render(this,ErrorHandler.failure(this),x,y,width,mouseX,mouseY);
+        if (FailureIsolation.settingBlocked(this)) {
+            SettingErrorView.render(this,FailureIsolation.settingFailure(this),x,y,width,mouseX,mouseY);
             return;
         }
         try { render(x,y,width,mouseX,mouseY); }
         catch (RuntimeException e) {
             FailureIsolation.reportSetting(this,"render",e);
-            SettingErrorView.render(this,ErrorHandler.failure(this),x,y,width,mouseX,mouseY);
+            SettingErrorView.render(this,FailureIsolation.settingFailure(this),x,y,width,mouseX,mouseY);
         }
     }
 
     public final float getHeightSafely() {
-        if (ErrorHandler.blocked(this)) return SettingErrorView.height();
+        if (FailureIsolation.settingBlocked(this)) return SettingErrorView.height();
         float height=FailureIsolation.callSetting(this,"layout",this::getHeight,SettingErrorView.height());
         if (!Float.isFinite(height) || height<0f) {
             FailureIsolation.reportSetting(this,"layout",new IllegalStateException("Invalid setting height: "+height));
@@ -406,17 +406,17 @@ public abstract class Setting {
     }
 
     public final float updateVisibilitySafely() {
-        if (ErrorHandler.blocked(this)) return 1f;
+        if (FailureIsolation.settingBlocked(this)) return 1f;
         return FailureIsolation.callSetting(this,"visibility",this::updateVisibilityAnim,1f);
     }
 
     public final boolean isVisibilityTargetVisibleSafely() {
-        return ErrorHandler.blocked(this) || FailureIsolation.callSetting(this,"visibility",this::isVisibilityTargetVisible,true);
+        return FailureIsolation.settingBlocked(this) || FailureIsolation.callSetting(this,"visibility",this::isVisibilityTargetVisible,true);
     }
 
     public final void mouseClickedSafely(double mx,double my,int button,float x,float y,float width) {
-        if (ErrorHandler.blocked(this)) {
-            SettingErrorView.click(this,ErrorHandler.failure(this),x,y,width,mx,my,button);
+        if (FailureIsolation.settingBlocked(this)) {
+            SettingErrorView.click(this,FailureIsolation.settingFailure(this),x,y,width,mx,my,button);
             return;
         }
         FailureIsolation.runSetting(this,"mouse click",()->mouseClicked(mx,my,button));
@@ -530,7 +530,7 @@ public abstract class Setting {
     }
 
     public boolean isVisible() {
-        if (ErrorHandler.blocked(this)) return true;
+        if (FailureIsolation.settingBlocked(this)) return true;
         if (value != null && !value.isVisible()) return false;
         try {
             return visibility.get();

@@ -549,7 +549,7 @@ public final class MainSettingsComponent {
         if (section == null) return false;
         if (ErrorHandler.failure(section.failureOwner()) != null) return true;
         for (Setting setting : section.settings()) {
-            if (setting != null && ErrorHandler.failure(setting) != null) return true;
+            if (setting != null && FailureIsolation.settingFailure(setting) != null) return true;
         }
         return false;
     }

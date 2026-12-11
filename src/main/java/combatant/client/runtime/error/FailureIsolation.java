@@ -5,6 +5,7 @@
  */
 package combatant.client.runtime.error;
 
+import combatant.client.config.model.SettingFailure;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
@@ -135,20 +136,37 @@ public final class FailureIsolation {
             throw new IllegalStateException("Could not close recovery transaction", e);
         }
     }
+    /** Incident key for a setting: its config value when bound, else the widget. Value keying survives GUI recreation. */
+    public static Object settingKey(Setting setting) {
+        if (setting == null) return null;
+        return setting.getConfigValue() != null ? setting.getConfigValue() : setting;
+    }
+    public static boolean settingBlocked(Setting setting) {
+        return ErrorHandler.blocked(settingKey(setting));
+    }
+    public static Failure settingFailure(Setting setting) {
+        return ErrorHandler.failure(settingKey(setting));
+    }
     public static void reportSetting(Setting setting, String phase, Throwable cause) {
         if (setting == null) throw FailureBoundary.propagate(cause);
+        Object value = setting.getConfigValue();
+        if (value != null) {
+            SettingFailure.report(setting.getConfigValue(), phase, cause);
+            ErrorHandler.quarantine(value);
+            return;
+        }
         ErrorHandler.report(setting, Scope.SETTING,
                 setting.getParent() instanceof Module module ? module.name() : "settings",
                 setting.getName(), phase, cause, FailureBoundary.ISOLATE);
         ErrorHandler.quarantine(setting);
     }
     public static boolean runSetting(Setting setting, String phase, Runnable action) {
-        if (!ErrorHandler.canRun(setting)) return false;
+        if (!ErrorHandler.canRun(settingKey(setting))) return false;
         try { action.run(); return true; }
         catch (RuntimeException e) { reportSetting(setting, phase, e); return false; }
     }
     public static <T> T callSetting(Setting setting, String phase, Supplier<T> action, T fallback) {
-        if (!ErrorHandler.canRun(setting)) return fallback;
+        if (!ErrorHandler.canRun(settingKey(setting))) return fallback;
         try { return action.get(); }
         catch (RuntimeException e) { reportSetting(setting, phase, e); return fallback; }
     }
@@ -156,16 +174,17 @@ public final class FailureIsolation {
     public static boolean retrySetting(Setting setting) {
         Minecraft mc = Minecraft.getInstance();
         if (setting == null || mc == null || !mc.isSameThread()) return false;
-        Failure failure = ErrorHandler.failure(setting);
+        Object key = settingKey(setting);
+        Failure failure = ErrorHandler.failure(key);
         if (failure == null || failure.state() != State.QUARANTINED) return false;
-        if (ErrorHandler.beginRecovery(setting) == null) return false;
-        try (AutoCloseable scope = ErrorHandler.recoveryScope(setting)) {
+        if (ErrorHandler.beginRecovery(key) == null) return false;
+        try (AutoCloseable scope = ErrorHandler.recoveryScope(key)) {
             if (!setting.revalidate()) {
-                Failure current = ErrorHandler.failure(setting);
-                if (current != null && current.state() == State.RECOVERING) ErrorHandler.recoveryFailed(setting);
+                Failure current = ErrorHandler.failure(key);
+                if (current != null && current.state() == State.RECOVERING) ErrorHandler.recoveryFailed(key);
                 return false;
             }
-            return ErrorHandler.recovered(setting);
+            return ErrorHandler.recovered(key);
         } catch (RuntimeException e) {
             reportSetting(setting, "recovery", e);
             return false;
@@ -179,7 +198,7 @@ public final class FailureIsolation {
     public static Failure settingFailure(Module module) {
         if (module == null) return null;
         for (Setting setting : module.getSettings()) {
-            Failure f = ErrorHandler.failure(setting);
+            Failure f = settingFailure(setting);
             if (f != null) return f;
         }
         return null;
