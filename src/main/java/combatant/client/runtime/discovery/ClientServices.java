@@ -29,13 +29,17 @@ public final class ClientServices {
         public Entry { requires = List.copyOf(requires); }
     }
 
-    public static void start() {
+    public static synchronized void start() {
+        start(GeneratedClientIndex.services());
+    }
+
+    static synchronized void start(List<Entry<?>> entries) {
         if (root != null) return;
         OwnerScope candidate = new OwnerScope(ClientServices.class, OwnerScope.Lifetime.CLIENT,
                 () -> ClientRuntime.state() == ClientRuntimeState.ACTIVE || ClientRuntime.state() == ClientRuntimeState.BOOTING);
         try {
             Map<Class<? extends ClientServiceProvider>, Entry<?>> factories = new LinkedHashMap<>();
-            for (Entry<?> entry : GeneratedClientIndex.services()) {
+            for (Entry<?> entry : entries) {
                 if (factories.putIfAbsent(entry.type(), entry) != null)
                     throw new IllegalStateException("Duplicate service: " + entry.type().getName());
             }
@@ -44,15 +48,27 @@ public final class ClientServices {
             for (var type : factories.keySet()) start(type, factories, started, visiting, candidate);
             root = candidate;
         } catch (Throwable ex) {
-            try { candidate.close(); } catch (RuntimeException cleanup) { ex.addSuppressed(cleanup); }
+            try { candidate.close(); } catch (Throwable cleanup) {
+                if (cleanup != ex) ex.addSuppressed(cleanup);
+            }
             throw FailureBoundary.propagate(ex);
         }
     }
 
-    public static void stop() {
+    static synchronized boolean isRunning() {
+        return root != null && !root.isClosed();
+    }
+
+    public static synchronized void stop() {
         OwnerScope old = root;
-        root = null;
-        if (old != null) old.close();
+        if (old == null) return;
+        try {
+            old.close();
+        } finally {
+            if (old.isClosed() && root == old) {
+                root = null;
+            }
+        }
     }
 
     private static void start(Class<? extends ClientServiceProvider> type,

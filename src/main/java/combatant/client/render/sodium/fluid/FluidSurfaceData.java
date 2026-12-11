@@ -82,11 +82,11 @@ public record FluidSurfaceData(
         int[] color = new int[4], light = new int[4];
         float[] ao = new float[4];
         for (int i = 0; i < 4; i++) {
-            x[i] = quad.getX(i);
-            y[i] = quad.getY(i);
-            z[i] = quad.getZ(i);
-            u[i] = quad.getTexU(i);
-            v[i] = quad.getTexV(i);
+            x[i] = quad.sodium$getX(i);
+            y[i] = quad.sodium$getY(i);
+            z[i] = quad.sodium$getZ(i);
+            u[i] = quad.sodium$getTexU(i);
+            v[i] = quad.sodium$getTexV(i);
             if (vertices != null && i < vertices.length && vertices[i] != null) {
                 color[i] = vertices[i].color;
                 ao[i] = vertices[i].ao;

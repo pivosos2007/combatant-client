@@ -23,6 +23,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import net.minecraft.util.HttpUtil;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import combatant.client.features.security.BackdoorProtection;
@@ -30,10 +31,14 @@ import combatant.client.features.security.BackdoorProtection;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.ProtocolException;
 import java.net.Proxy;
+import java.net.URISyntaxException;
 import java.net.URL;
+import java.net.URLConnection;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Map;
 
 @Mixin(HttpUtil.class)
@@ -53,6 +58,8 @@ public abstract class NetworkUtilsMixin {
             @Local LocalRef<HttpURLConnection> httpURLConnection
     ) throws IOException {
         HttpURLConnection current = connection;
+        int connectTimeout = current.getConnectTimeout();
+        int readTimeout = current.getReadTimeout();
         BackdoorProtection.assertRemoteUrlAllowed(current.getURL());
         current.setInstanceFollowRedirects(false);
 
@@ -60,15 +67,31 @@ public abstract class NetworkUtilsMixin {
         int status = current.getResponseCode();
         while (isRedirect(status, current.getHeaderField("Location"))) {
             if (++redirects > 20) {
+                current.disconnect();
                 throw new ProtocolException("Too many redirects while downloading resource pack");
             }
 
-            URL next = resolveRedirect(current);
-            BackdoorProtection.assertRemoteUrlAllowed(next);
+            URL next;
+            try {
+                next = resolveAndValidateRedirect(current.getURL(), current.getHeaderField("Location"));
+                BackdoorProtection.assertRemoteUrlAllowed(next);
+            } catch (IOException | RuntimeException ex) {
+                current.disconnect();
+                throw ex;
+            }
 
-            current = (HttpURLConnection) next.openConnection(proxy);
+            current.disconnect();
+            URLConnection opened = proxy != null ? next.openConnection(proxy) : next.openConnection();
+            if (!(opened instanceof HttpURLConnection nextConn)) {
+                throw new ProtocolException("Redirect did not open an HTTP connection: " + next.getProtocol());
+            }
+            current = nextConn;
+            current.setConnectTimeout(connectTimeout);
+            current.setReadTimeout(readTimeout);
             current.setInstanceFollowRedirects(false);
-            headers.forEach(current::setRequestProperty);
+            if (headers != null) {
+                headers.forEach(current::setRequestProperty);
+            }
             status = current.getResponseCode();
         }
 
@@ -81,15 +104,30 @@ public abstract class NetworkUtilsMixin {
         return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
     }
 
-    private static URL resolveRedirect(HttpURLConnection connection) throws IOException {
-        String location = connection.getHeaderField("Location");
+    @Unique
+    static URL resolveAndValidateRedirect(URL base, String location) throws IOException {
+        if (base == null) {
+            throw new ProtocolException("Missing base URL for redirect");
+        }
         if (location == null || location.isBlank()) {
             throw new ProtocolException("Redirect response without Location header");
         }
+        URL resolved;
         try {
-            return new URL(location);
-        } catch (Exception ignored) {
-            return new URL(connection.getURL(), location);
+            resolved = base.toURI().resolve(location.trim()).toURL();
+        } catch (URISyntaxException | IllegalArgumentException | MalformedURLException ex) {
+            ProtocolException protocolException = new ProtocolException("Invalid redirect URL: " + location);
+            protocolException.initCause(ex);
+            throw protocolException;
         }
+        String protocol = resolved.getProtocol();
+        if (protocol == null) {
+            throw new ProtocolException("Redirect URL missing protocol");
+        }
+        String lowerProtocol = protocol.toLowerCase(Locale.ROOT);
+        if (!"http".equals(lowerProtocol) && !"https".equals(lowerProtocol)) {
+            throw new ProtocolException("Unsupported redirect protocol: " + protocol);
+        }
+        return resolved;
     }
 }

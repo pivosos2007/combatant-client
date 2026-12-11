@@ -9,6 +9,7 @@ package combatant.client.mixins;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ActiveTextCollector;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -26,7 +27,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import combatant.client.features.command.CommandManager;
@@ -47,6 +47,7 @@ public class ChatScreenMixin {
 
     @Inject(method = "init", at = @At("TAIL"))
     private void combatant$vanillaInputInit(CallbackInfo ci) {
+        if (input == null) return;
         if (combatant$vanillaInputOpened < 0L) combatant$vanillaInputOpened = Util.getMillis();
         combatant$vanillaInputBaseY = input.getY();
         combatant$vanillaInputOffset = 0;
@@ -58,10 +59,12 @@ public class ChatScreenMixin {
         BetterMinecraft module = Modules.get(BetterMinecraft.class);
         boolean animate = RuntimeGate.canRunHud() && !BetterChat.isActive()
                 && module != null && module.isChatAnimationEnabled();
-        var player = Minecraft.getInstance().player;
-        int offset = animate && player != null && !player.isSleeping() && input.getValue().isEmpty()
+        Minecraft mc = Minecraft.getInstance();
+        var player = mc == null ? null : mc.player;
+        boolean emptyInput = input != null && input.getValue().isEmpty();
+        int offset = animate && player != null && !player.isSleeping() && emptyInput
                 ? VanillaChatMotion.inputOffset(Util.getMillis() - combatant$vanillaInputOpened) : 0;
-        if (offset != combatant$vanillaInputOffset) {
+        if (input != null && offset != combatant$vanillaInputOffset) {
             input.setY(combatant$vanillaInputBaseY + offset);
             combatant$vanillaInputOffset = offset;
         }
@@ -97,7 +100,7 @@ public class ChatScreenMixin {
         }
     }
 
-    @Redirect(
+    @WrapOperation(
             method = "mouseClicked(Lnet/minecraft/client/input/MouseButtonEvent;Z)Z",
             at = @At(
                     value = "INVOKE",
@@ -108,11 +111,12 @@ public class ChatScreenMixin {
                                                                     ActiveTextCollector textConsumer,
                                                                     int windowHeight,
                                                                     int currentTick,
-                                                                    DisplayMode displayMode) {
+                                                                    DisplayMode displayMode,
+                                                                    Operation<Void> original) {
         if (combatant$betterChat$shouldHideVanillaChat()) {
             return;
         }
-        chatHud.captureClickableText(textConsumer, windowHeight, currentTick, displayMode);
+        original.call(chatHud, textConsumer, windowHeight, currentTick, displayMode);
     }
 
     @Inject(method = "mouseScrolled(DDDD)Z", at = @At("HEAD"), cancellable = true)

@@ -12,6 +12,8 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.events.impl.*;
 import combatant.client.util.screen.ClientScreen;
@@ -47,8 +49,6 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -103,8 +103,8 @@ public final class Velocity extends Module {
     private static final String VULCAN_EXEMPT_SWEET_BERRIES = "sweet_berries";
     private static final String VULCAN_EXEMPT_NETHERITE_ARMOR = "netherite_armor";
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode =
-            enumCommon("velocityMode", "velocity_mode", CommonSettingSchemas.VELOCITY_MODE, Mode.MODIFY, Mode.values());
+    @CommonSetting({"velocity_mode", "mode"}) private final EnumValue<Mode> mode =
+            enumSetting("velocityMode", "velocity_mode", Mode.MODIFY, Mode.values());
     private final NumberValue<Integer> delay = visibleWhen(num("velocityDelay", "delay", 0, 0, 40), this::supportsIncomingVelocity);
     private final NumberValue<Integer> pauseOnFlag = num("velocityPauseOnFlag", "pause_on_flag", 0, 0, 20);
     private final NumberValue<Float> modifyHorizontal = visibleWhen(num("velocityModifyHorizontal", "modify_horizontal", 0.0f, -1.0f, 1.0f), () -> mode.get() == Mode.MODIFY);
@@ -143,7 +143,7 @@ public final class Velocity extends Module {
     private final BooleanValue intaveRandomize = visibleWhen(bool("velocityIntaveRandomize", "intave_randomize", false), () -> mode.get() == Mode.INTAVE);
     private final NumberValue<Integer> intaveRandomDelayTicks = visibleWhen(num("velocityIntaveRandomDelayTicks", "intave_random_delay_ticks", 5, 0, 10), () -> mode.get() == Mode.INTAVE);
     private final NumberValue<Float> vulcan297ExemptRatio = visibleWhen(num("velocityVulcan297ExemptRatio", "vulcan297_exempt_ratio", 0.0f, 0.0f, 1.0f), this::isVulcan297Mode);
-    private final BooleanMapValue vulcan297Exempts = visibleWhen(group("velocityVulcan297Exempts", "vulcan297_exempts", vulcan297ExemptDefaults()), this::isVulcan297Mode);
+    private final BooleanGroupValue vulcan297Exempts = visibleWhen(group("velocityVulcan297Exempts", "vulcan297_exempts", vulcan297ExemptDefaults()), this::isVulcan297Mode);
     private final Queue<DelayedPacket> delayedPackets = new ArrayDeque<>();
     private Connection delayedConnection;
     private int pause;
@@ -176,25 +176,8 @@ public final class Velocity extends Module {
     private int vulcan297WindBurstPendingTicks;
     private int vulcan297WindBurstProtectTicks;
 
-    private static Map<String, Boolean> vulcan297ExemptDefaults() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(VULCAN_EXEMPT_LIQUID, true);
-        defaults.put(VULCAN_EXEMPT_FROZEN, true);
-        defaults.put(VULCAN_EXEMPT_FALL_DAMAGE, true);
-        defaults.put(VULCAN_EXEMPT_WEB, true);
-        defaults.put(VULCAN_EXEMPT_VOID, true);
-        defaults.put(VULCAN_EXEMPT_SLOW_FALLING, true);
-        defaults.put(VULCAN_EXEMPT_TRAPDOOR, true);
-        defaults.put(VULCAN_EXEMPT_SOUL_SAND, true);
-        defaults.put(VULCAN_EXEMPT_SLIME, true);
-        defaults.put(VULCAN_EXEMPT_FLIGHT, true);
-        defaults.put(VULCAN_EXEMPT_VEHICLE, true);
-        defaults.put(VULCAN_EXEMPT_ELYTRA, true);
-        defaults.put(VULCAN_EXEMPT_FENCE, true);
-        defaults.put(VULCAN_EXEMPT_WALL, true);
-        defaults.put(VULCAN_EXEMPT_SWEET_BERRIES, true);
-        defaults.put(VULCAN_EXEMPT_NETHERITE_ARMOR, true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> vulcan297ExemptDefaults() {
+        return List.of(BooleanGroupValue.Member.of(VULCAN_EXEMPT_LIQUID, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FROZEN, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FALL_DAMAGE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_WEB, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_VOID, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_TRAPDOOR, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SOUL_SAND, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SLIME, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FLIGHT, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_VEHICLE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_ELYTRA, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FENCE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_WALL, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SWEET_BERRIES, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_NETHERITE_ARMOR, true));
     }
 
     @Override
@@ -1075,6 +1058,10 @@ public final class Velocity extends Module {
         VULCAN_297("vulcan_297");
 
         private final String id;
+    @Override
+    public String id() {
+        return id;
+    }
     }
 
     private enum Filter {

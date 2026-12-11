@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.CommonSetting;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -24,7 +25,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -92,8 +92,8 @@ public class NoFall extends Module {
         NORMAL_MLG_ITEMS = Set.copyOf(items);
     }
 
-    private final EnumValue<Mode> mode =
-            enumCommon("mode", "mode", CommonSettingSchemas.MODE, Mode.GROUD_SPOOF, Mode.values());
+    @CommonSetting("mode") private final EnumValue<Mode> mode =
+            enumSetting("mode", "mode", Mode.GROUD_SPOOF, Mode.values());
     private final NumberValue<Float> packetJumpFallDistance =
             visibleWhen(num("packet_jump_fall_distance", 3.0f, 0.0f, 20.0f), () -> mode.get() == Mode.PACKET_JUMP);
     private final EnumValue<PacketJumpTiming> packetJumpTiming =
@@ -111,18 +111,14 @@ public class NoFall extends Module {
     private final EnumValue<MlgRotationMode> mlgRotationMode =
             visibleWhen(enumSetting("mlg_rotation_mode", "mlg_rotation_mode", MlgRotationMode.ROTATIONS,
                     MlgRotationMode.values()), this::isMlgMode);
-    private final EnumValue<MovementCorrection> mlgMovementCorrection =
-            visibleWhen(enumCommon("mlg_movement_correction", "movement_correction",
-                    CommonSettingSchemas.PLACEMENT_MOVEMENT_CORRECTION,
-                    MovementCorrection.SILENT, MovementCorrection.values()),
+    @CommonSetting({"placement.movement_correction", "rotation.movement_correction", "movement_correction"}) private final EnumValue<MovementCorrection> mlgMovementCorrection =
+            visibleWhen(enumSetting("mlg_movement_correction", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values()),
                     () -> isMlgMode() && mlgRotationMode.get() == MlgRotationMode.ROTATIONS);
-    private final NumberValue<Integer> mlgRotationResetTicks =
-            visibleWhen(numCommon("mlg_rotation_reset_ticks", "rotation_reset_ticks",
-                    CommonSettingSchemas.ROTATION_RESET_TICKS, 1, 1, 20),
+    @CommonSetting("rotation.rotation_reset_ticks") private final NumberValue<Integer> mlgRotationResetTicks =
+            visibleWhen(num("mlg_rotation_reset_ticks", "rotation_reset_ticks", 1, 1, 20),
                     () -> isMlgMode() && mlgRotationMode.get() == MlgRotationMode.ROTATIONS);
-    private final NumberValue<Float> mlgRotationResetThreshold =
-            visibleWhen(numCommon("mlg_rotation_reset_threshold", "rotation_reset_threshold",
-                    CommonSettingSchemas.ROTATION_RESET_THRESHOLD, 2.0f, .1f, 15.0f),
+    @CommonSetting("rotation.rotation_reset_threshold") private final NumberValue<Float> mlgRotationResetThreshold =
+            visibleWhen(num("mlg_rotation_reset_threshold", "rotation_reset_threshold", 2.0f, .1f, 15.0f),
                     () -> isMlgMode() && mlgRotationMode.get() == MlgRotationMode.ROTATIONS);
     private final List<PlacedWater> lastWaterPlacements = new ArrayList<>();
     private boolean packetJumpFalling;

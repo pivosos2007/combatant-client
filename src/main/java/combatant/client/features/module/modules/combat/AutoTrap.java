@@ -6,11 +6,11 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.values.TargetFilterValue;
+import combatant.client.config.values.TargetFilterFlag;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.common.impl.TargetFilters;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -41,6 +41,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 
@@ -65,12 +66,10 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
     );
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final NumberValue<Double> range = numCommon(
-            "autoTrapRange", "range", CommonSettingSchemas.COMBAT_RANGE, 4.5D, 1.0D, 6.0D);
-    private final NumberValue<Double> wallRange = numCommon(
-            "autoTrapWallRange", "wall_range", CommonSettingSchemas.COMBAT_WALL_RANGE, 3.0D, 0.0D, 6.0D);
+    @CommonSetting({"combat.range", "target_range", "range"}) private final NumberValue<Double> range = num("autoTrapRange", "range", 4.5D, 1.0D, 6.0D);
+    @CommonSetting("combat.wall_range") private final NumberValue<Double> wallRange = num("autoTrapWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
     private final NumberValue<Double> enemyRange = num("autoTrapEnemyRange", "enemy_range", 5.0D, 2.0D, 10.0D);
-    private final BooleanMapValue targetFilters =
+    private final TargetFilterValue targetFilters =
             targetFilters("autoTrapTargets", "targets", targetDefaults(), true);
     private final EnumValue<TrapMode> mode = enumSetting("autoTrapMode", "mode", TrapMode.FULL, TrapMode.values());
     private final NumberValue<Double> predictTicks = num("autoTrapPredictTicks", "predict_ticks", 0.5D, 0.0D, 3.0D);
@@ -84,8 +83,7 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
     private final BooleanValue render = bool("autoTrapRender", "render", true);
     private final RGBAColorValue fillColor = color("autoTrapFillColor", "fill_color", "#285A9C44");
     private final RGBAColorValue lineColor = color("autoTrapLineColor", "line_color", "#55AAFFFF");
-    private final NumberValue<Float> lineWidth = numCommon(
-            "autoTrapLineWidth", "line_width", CommonSettingSchemas.LINE_WIDTH, 2.0F, 1.0F, 6.0F);
+    @CommonSetting("line_width") private final NumberValue<Float> lineWidth = num("autoTrapLineWidth", "line_width", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
             this, 10,
@@ -186,15 +184,8 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
                 && BLOCKS.contains(blockItem.getBlock());
     }
 
-    private static LinkedHashMap<String, Boolean> targetDefaults() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(TargetFilters.IGNORE_FRIENDS, true);
-        defaults.put(TargetFilters.IGNORE_STAFF, true);
-        defaults.put(TargetFilters.IGNORE_ENEMIES, false);
-        defaults.put(TargetFilters.IGNORE_NAKED, false);
-        defaults.put(TargetFilters.IGNORE_MARKED, true);
-        defaults.put(TargetFilters.VISIBLE_ONLY, false);
-        return defaults;
+    private static Map<TargetFilterFlag, Boolean> targetDefaults() {
+        return Map.ofEntries(Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_ENEMIES, false), Map.entry(TargetFilterFlag.IGNORE_NAKED, false), Map.entry(TargetFilterFlag.IGNORE_MARKED, true), Map.entry(TargetFilterFlag.VISIBLE_ONLY, false));
     }
 
     @Override

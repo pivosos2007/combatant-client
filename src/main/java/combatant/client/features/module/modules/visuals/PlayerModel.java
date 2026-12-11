@@ -5,6 +5,7 @@
  */
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.*;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -132,10 +133,10 @@ public final class PlayerModel extends Module {
 
     private ModeValue modelSetting(String id) {
         ModeValue value = new ModeValue(id, "none", "none") {
-            @Override public void fromJson(Object json) {
+            @Override public LoadResult fromJson(Object json) {
                 // Preserve a saved selection when a resource pack temporarily removes its model.
                 if (json instanceof String id && id.matches("[a-z0-9_./:-]{1,512}")) addOption(id);
-                super.fromJson(json);
+                return super.fromJson(json);
             }
         };
         setting(combatant.client.config.SettingDef.mode(id, value).disableI18n(false, true));
@@ -145,7 +146,7 @@ public final class PlayerModel extends Module {
     private ModeValue textureResolutionSetting() {
         ModeValue value = new ModeValue("texture_resolution", "100%",
                 "100%", "75%", "50%", "25%", "12.5%") {
-            @Override public void fromJson(Object json) {
+            @Override public LoadResult fromJson(Object json) {
                 if (json instanceof String old) {
                     json = switch (old) {
                         case "Original" -> "100%";
@@ -155,7 +156,7 @@ public final class PlayerModel extends Module {
                         default -> old;
                     };
                 }
-                super.fromJson(json);
+                return super.fromJson(json);
             }
         };
         setting(combatant.client.config.SettingDef.mode("texture_resolution", value));

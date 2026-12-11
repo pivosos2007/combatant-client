@@ -85,7 +85,7 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
                     8,
                     160
             ), renderEnabled::get);
-    private final BooleanMapValue ignoreGroups =
+    private final BooleanGroupValue ignoreGroups =
             visibleWhen(group(
                     "hitboxIgnoreGroups",
                     "ignore_categories",
@@ -110,13 +110,8 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
         addAction(ACTION_SUPPRESS_HITBOX, "MOUSE3", BindMode.HOLD);
     }
 
-    private static Map<String, Boolean> ignoreCategoryDefaults() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put("friends", false);
-        defaults.put("staff", false);
-        defaults.put("enemies", false);
-        defaults.put("entities", false);
-        return defaults;
+    private static List<BooleanGroupValue.Member> ignoreCategoryDefaults() {
+        return List.of(BooleanGroupValue.Member.of("friends", false), BooleanGroupValue.Member.of("staff", false), BooleanGroupValue.Member.of("enemies", false), BooleanGroupValue.Member.of("entities", false));
     }
 
     @Override

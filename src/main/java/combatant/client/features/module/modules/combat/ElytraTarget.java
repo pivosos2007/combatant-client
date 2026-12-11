@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.events.impl.*;
 import combatant.client.features.module.*;
@@ -23,7 +24,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -95,27 +95,12 @@ public final class ElytraTarget extends Module {
     // This is automatic behaviour, not a duplicate configurable firework speed.
     private static final double UNMANAGED_REBOOST_SPEED = 0.42;
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanValue swapBack =
-            boolCommon(
-                    "elytratargetSwapBack",
-                    "swap_back",
-                    CommonSettingSchemas.INVENTORY_RESTORE_ITEM,
-                    true
-            );
-    private final BooleanValue silentSwap =
-            visibleWhen(boolCommon(
-                    "elytratargetSilentSwap",
-                    "silent_swap",
-                    CommonSettingSchemas.ELYTRA_FIREWORK_SILENT_SWAP,
-                    true
-            ), swapBack::get);
-    private final BooleanValue prepareRotations =
-            boolCommon(
-                    "elytratargetPrepareRotations",
-                    "prepare_rotations",
-                    CommonSettingSchemas.ELYTRA_PREPARE_ROTATIONS,
-                    true
-            );
+    @CommonSetting({"inventory.restore_item", "restore_item"}) private final BooleanValue swapBack =
+            bool("elytratargetSwapBack", "swap_back", true);
+    @CommonSetting({"elytra.firework_silent_swap", "silent_swap", "firework_silent_swap"}) private final BooleanValue silentSwap =
+            visibleWhen(bool("elytratargetSilentSwap", "silent_swap", true), swapBack::get);
+    @CommonSetting({"elytra.prepare_rotations", "prepare_rotations"}) private final BooleanValue prepareRotations =
+            bool("elytratargetPrepareRotations", "prepare_rotations", true);
     private final ModeValue pursuitMode =
             modeSetting(
                     "elytratargetPursuitMode",

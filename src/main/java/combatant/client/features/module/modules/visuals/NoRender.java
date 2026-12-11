@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.values.BooleanGroupValue;
+import java.util.List;
 
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.ToastAddEvent;
@@ -20,7 +22,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.SetValue;
@@ -57,59 +58,10 @@ public class NoRender extends Module {
     private static final double VIEW_OBSTRUCTION_BOX_EXPAND_Y = 0.28;
     private static final float VIEW_OBSTRUCTION_MIN_ALPHA_WEAK = 0.72f;
     private static final float VIEW_OBSTRUCTION_MIN_ALPHA_STRONG = 0.22f;
-    private final BooleanMapValue toggles = group(
-            "norender_toggles",
-            SETTING_TOGGLES,
-            new java.util.LinkedHashMap<>() {{
-                put("totem_overlay", false);
-                put("eat_particles", false);
-                put("hit_particles", false);
-                put("sweep_particles", false);
-                put("fire_overlay", true);
-                put("camera_shake", true);
-                put("view_bob", true);
-                put("bad_effects", false);
-                put("block_overlay", false);
-                put(KEY_SCREEN_DARKENING, false);
-                put(KEY_TOAST_HINTS, false);
-                put(KEY_VIEW_OBSTRUCTION_FADE, false);
-            }}
-    );
-    private final BooleanMapValue worldToggles = group(
-            "norender_world_toggles",
-            SETTING_WORLD_TOGGLES,
-            new java.util.LinkedHashMap<>() {{
-                put("sky", false);
-                put("sun", false);
-                put("moon", false);
-                put("stars", false);
-                put("weather", false);
-            }}
-    );
-    private final BooleanMapValue entityToggles = group(
-            "norender_entity_toggles",
-            SETTING_ENTITY_TOGGLES,
-            new java.util.LinkedHashMap<>() {{
-                put("item_frames", false);
-                put("armor_stands", false);
-                put("paintings", false);
-                put("moving_pistons", false);
-                put("beacon_beams", false);
-                put("enchanting_table_book", false);
-                put("item_frame_name_tags", false);
-                put("player_name_tags", false);
-            }}
-    );
-    private final BooleanMapValue particleToggles = group(
-            "norender_particle_toggles",
-            SETTING_PARTICLE_TOGGLES,
-            new java.util.LinkedHashMap<>() {{
-                put("all_particles", false);
-                put("rain_splash_particles", false);
-                put("block_break_particles", false);
-                put("block_breaking_particles", false);
-            }}
-    );
+    private final BooleanGroupValue toggles = group("norender_toggles", SETTING_TOGGLES, List.of(BooleanGroupValue.Member.of("totem_overlay", false), BooleanGroupValue.Member.of("eat_particles", false), BooleanGroupValue.Member.of("hit_particles", false), BooleanGroupValue.Member.of("sweep_particles", false), BooleanGroupValue.Member.of("fire_overlay", true), BooleanGroupValue.Member.of("camera_shake", true), BooleanGroupValue.Member.of("view_bob", true), BooleanGroupValue.Member.of("bad_effects", false), BooleanGroupValue.Member.of("block_overlay", false), BooleanGroupValue.Member.of(KEY_SCREEN_DARKENING, false), BooleanGroupValue.Member.of(KEY_TOAST_HINTS, false), BooleanGroupValue.Member.of(KEY_VIEW_OBSTRUCTION_FADE, false)));
+    private final BooleanGroupValue worldToggles = group("norender_world_toggles", SETTING_WORLD_TOGGLES, List.of(BooleanGroupValue.Member.of("sky", false), BooleanGroupValue.Member.of("sun", false), BooleanGroupValue.Member.of("moon", false), BooleanGroupValue.Member.of("stars", false), BooleanGroupValue.Member.of("weather", false)));
+    private final BooleanGroupValue entityToggles = group("norender_entity_toggles", SETTING_ENTITY_TOGGLES, List.of(BooleanGroupValue.Member.of("item_frames", false), BooleanGroupValue.Member.of("armor_stands", false), BooleanGroupValue.Member.of("paintings", false), BooleanGroupValue.Member.of("moving_pistons", false), BooleanGroupValue.Member.of("beacon_beams", false), BooleanGroupValue.Member.of("enchanting_table_book", false), BooleanGroupValue.Member.of("item_frame_name_tags", false), BooleanGroupValue.Member.of("player_name_tags", false)));
+    private final BooleanGroupValue particleToggles = group("norender_particle_toggles", SETTING_PARTICLE_TOGGLES, List.of(BooleanGroupValue.Member.of("all_particles", false), BooleanGroupValue.Member.of("rain_splash_particles", false), BooleanGroupValue.Member.of("block_break_particles", false), BooleanGroupValue.Member.of("block_breaking_particles", false)));
     private final SetValue particleClasses = textList(
             "norender_particle_classes",
             SETTING_PARTICLE_CLASSES,

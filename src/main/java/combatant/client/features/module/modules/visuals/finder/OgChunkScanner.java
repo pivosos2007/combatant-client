@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.visuals.finder;
+import combatant.client.config.values.BooleanGroupValue;
+import java.util.List;
 
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -20,7 +22,6 @@ import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import combatant.client.config.values.BooleanMapValue;
 
 import combatant.client.util.finder.ChunkBlocks;
 
@@ -57,30 +58,20 @@ public final class OgChunkScanner {
     private static final int CHEST_MIN = 10;
     private static final int HONEY_FULL = 5;
 
-    private final BooleanMapValue signals;
+    private final BooleanGroupValue signals;
 
-    public OgChunkScanner(BooleanMapValue signals) {
+    public OgChunkScanner(BooleanGroupValue signals) {
         this.signals = signals;
     }
 
-    public static Map<String, Boolean> defaultSignals() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(REPEATERS, true);
-        defaults.put(LIGHTS, true);
-        defaults.put(ROTATED_DEEPSLATE, true);
-        defaults.put(COBBLED_DEEPSLATE, true);
-        defaults.put(HIVES, true);
-        defaults.put(CHESTS, true);
-        defaults.put(SEAGRASS, true);
-        defaults.put(FLOWERS, false);
-        defaults.put(VINES, true);
-        return defaults;
+    public static List<BooleanGroupValue.Member> defaultSignals() {
+        return List.of(BooleanGroupValue.Member.of(REPEATERS, true), BooleanGroupValue.Member.of(LIGHTS, true), BooleanGroupValue.Member.of(ROTATED_DEEPSLATE, true), BooleanGroupValue.Member.of(COBBLED_DEEPSLATE, true), BooleanGroupValue.Member.of(HIVES, true), BooleanGroupValue.Member.of(CHESTS, true), BooleanGroupValue.Member.of(SEAGRASS, true), BooleanGroupValue.Member.of(FLOWERS, false), BooleanGroupValue.Member.of(VINES, true));
     }
 
     public String signature() {
         StringBuilder signature = new StringBuilder();
-        for (String key : defaultSignals().keySet()) {
-            signature.append(signals.get(key) ? '1' : '0');
+        for (BooleanGroupValue.Member member : defaultSignals()) {
+            signature.append(signals.get(member.settingId()) ? '1' : '0');
         }
         return signature.toString();
     }

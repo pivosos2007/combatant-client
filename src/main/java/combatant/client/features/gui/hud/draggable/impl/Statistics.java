@@ -6,11 +6,11 @@
  */
 
 package combatant.client.features.gui.hud.draggable.impl;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRole;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -85,13 +85,13 @@ public final class Statistics extends DraggableHudElement {
         defaultLayout(20.0f, 150.0f);
     }
 
-    private final ModeValue surfaceMaterial =
-            common(mode("statistics_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
+            mode("statistics_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
     private final NumberValue<Double> scaleValue =
             num("statistics_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
     private final ModeValue layoutMode =
             mode("statistics_layout", "Unified Divider", new String[]{HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER});
-    private final BooleanMapValue information =
+    private final BooleanGroupValue information =
             group("statistics_information", defaultInformationModes());
     private final BooleanValue showSpeedGraph =
             bool("statistics_show_speed_graph", true);
@@ -434,22 +434,8 @@ public final class Statistics extends DraggableHudElement {
         );
     }
 
-    private static Map<String, Boolean> defaultInformationModes() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(INFO_GAMES, true);
-        defaults.put(INFO_KD, true);
-        defaults.put(INFO_KILLS, true);
-        defaults.put(INFO_DEATHS, false);
-        defaults.put(INFO_PLAY_TIME, true);
-        defaults.put(INFO_AVERAGE_SPEED, false);
-        defaults.put(INFO_BEDWARS_IRON, false);
-        defaults.put(INFO_BEDWARS_GOLD, false);
-        defaults.put(INFO_BEDWARS_DIAMONDS, false);
-        defaults.put(INFO_BEDWARS_EMERALDS, false);
-        defaults.put(INFO_BLOCKESP_TOTAL, true);
-        defaults.put(INFO_BLOCKESP_VISIBLE, false);
-        defaults.put(INFO_BLOCKESP_BREAKDOWN, false);
-        return defaults;
+    private static List<BooleanGroupValue.Member> defaultInformationModes() {
+        return List.of(BooleanGroupValue.Member.of(INFO_GAMES, true), BooleanGroupValue.Member.of(INFO_KD, true), BooleanGroupValue.Member.of(INFO_KILLS, true), BooleanGroupValue.Member.of(INFO_DEATHS, false), BooleanGroupValue.Member.of(INFO_PLAY_TIME, true), BooleanGroupValue.Member.of(INFO_AVERAGE_SPEED, false), BooleanGroupValue.Member.of(INFO_BEDWARS_IRON, false), BooleanGroupValue.Member.of(INFO_BEDWARS_GOLD, false), BooleanGroupValue.Member.of(INFO_BEDWARS_DIAMONDS, false), BooleanGroupValue.Member.of(INFO_BEDWARS_EMERALDS, false), BooleanGroupValue.Member.of(INFO_BLOCKESP_TOTAL, true), BooleanGroupValue.Member.of(INFO_BLOCKESP_VISIBLE, false), BooleanGroupValue.Member.of(INFO_BLOCKESP_BREAKDOWN, false));
     }
 
     private List<LinkedHashMap<String, Object>> collectInformationRows(SessionStatisticsTracker.Snapshot snapshot,

@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -23,7 +25,6 @@ import combatant.client.automation.ActionResource;
 import combatant.client.automation.ActionResult;
 import combatant.client.automation.FailureReason;
 import combatant.client.automation.actions.MoveAction;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -71,7 +72,7 @@ public final class HoleSnap extends Module {
     private final NumberValue<Integer> range = num("holeSnapRange", "range", 6, 1, 12);
     private final NumberValue<Integer> maxDrop = num("holeSnapMaxDrop", "max_drop", 3, 0, 8);
     private final NumberValue<Integer> maxRise = num("holeSnapMaxRise", "max_rise", 1, 0, 2);
-    private final BooleanMapValue types = group("holeSnapTypes", "types", defaultTypes());
+    private final BooleanGroupValue types = group("holeSnapTypes", "types", defaultTypes());
     private final BooleanValue sprint = bool("holeSnapSprint", "sprint", true);
     private final BooleanValue jumpObstacles = bool("holeSnapJumpObstacles", "jump_obstacles", true);
     private final NumberValue<Integer> timeoutTicks = num("holeSnapTimeoutTicks", "timeout_ticks", 120, 20, 400);
@@ -181,10 +182,7 @@ public final class HoleSnap extends Module {
         setEnabled(false);
     }
 
-    private static Map<String, Boolean> defaultTypes() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(TYPE_BEDROCK, true);
-        defaults.put(TYPE_BLAST_PROOF, true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> defaultTypes() {
+        return List.of(BooleanGroupValue.Member.of(TYPE_BEDROCK, true), BooleanGroupValue.Member.of(TYPE_BLAST_PROOF, true));
     }
 }

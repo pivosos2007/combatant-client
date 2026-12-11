@@ -701,6 +701,10 @@ public class WindJump extends Module {
         LEGIT("LEGIT");
 
         private final String id;
+    @Override
+    public String id() {
+        return id;
+    }
     }
 
     private record UseSource(InteractionHand hand, int sourceScreenSlot, int targetScreenSlot, int hotbarSlot) {

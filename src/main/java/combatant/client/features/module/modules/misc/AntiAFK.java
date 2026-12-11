@@ -6,11 +6,12 @@
  */
 
 package combatant.client.features.module.modules.misc;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -57,7 +58,7 @@ public final class AntiAFK extends Module {
             num("antiAfkIntervalSeconds", "interval_seconds", 30, 5, 300);
     private final NumberValue<Integer> jitterPercent =
             num("antiAfkJitterPercent", "jitter_percent", 25, 0, 80);
-    private final BooleanMapValue actions = group("antiAfkActions", "actions", defaultActions());
+    private final BooleanGroupValue actions = group("antiAfkActions", "actions", defaultActions());
     private final NumberValue<Float> lookDegrees = visibleWhen(
             num("antiAfkLookDegrees", "look_degrees", 10.0f, 1.0f, 60.0f),
             () -> actions.get(ACTION_LOOK));
@@ -166,13 +167,7 @@ public final class AntiAFK extends Module {
         sneakLeft = 0;
     }
 
-    private static Map<String, Boolean> defaultActions() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(ACTION_JUMP, true);
-        defaults.put(ACTION_SWING, true);
-        defaults.put(ACTION_LOOK, true);
-        defaults.put(ACTION_STRAFE, false);
-        defaults.put(ACTION_SNEAK, false);
-        return defaults;
+    private static List<BooleanGroupValue.Member> defaultActions() {
+        return List.of(BooleanGroupValue.Member.of(ACTION_JUMP, true), BooleanGroupValue.Member.of(ACTION_SWING, true), BooleanGroupValue.Member.of(ACTION_LOOK, true), BooleanGroupValue.Member.of(ACTION_STRAFE, false), BooleanGroupValue.Member.of(ACTION_SNEAK, false));
     }
 }

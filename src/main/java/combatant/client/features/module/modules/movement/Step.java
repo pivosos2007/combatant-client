@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -19,7 +21,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -109,7 +110,7 @@ public final class Step extends Module {
             visibleWhen(num("stepTimerSpeed", "timer_speed", 0.6f, 0.1f, 1.0f), () -> mode.get() == Mode.INSTANT && useTimer.get());
     private final NumberValue<Integer> timerTicks =
             visibleWhen(num("stepTimerTicks", "timer_ticks", 2, 1, 10), () -> mode.get() == Mode.INSTANT && useTimer.get());
-    private final BooleanMapValue vulcan297FlightExempts =
+    private final BooleanGroupValue vulcan297FlightExempts =
             visibleWhen(group("stepVulcan297FlightExempts", "vulcan297_flight_exempts", vulcan297FlightExemptDefaults()), () -> mode.get() == Mode.VULCAN_297);
     private int ticksWait;
     private int vulcanStepCounter;
@@ -120,34 +121,8 @@ public final class Step extends Module {
     private double vulcan297FlightFRisk;
     private double vulcan297JumpARisk;
 
-    private static Map<String, Boolean> vulcan297FlightExemptDefaults() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(STEP_FLIGHT_EXEMPT_LIQUID, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_WALL, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_CONDUIT, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_FARMLAND, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_SLOW_FALLING, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_LEVITATION, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_RIPTIDE, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_WEB, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_WATERLOGGED, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_SHULKER_BOX, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_SPECTATOR, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_SLEEPING, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_SLIME, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_POWDER_SNOW, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_SEAGRASS, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_SCAFFOLDING, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_CLIMBABLE, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_SWIMMING, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_HONEY, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_SEA_PICKLE, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_BUBBLE_COLUMN, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_VEHICLE, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_KELP, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_GLIDING, true);
-        defaults.put(STEP_FLIGHT_EXEMPT_CHUNK, true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> vulcan297FlightExemptDefaults() {
+        return List.of(BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_LIQUID, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_WALL, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_CONDUIT, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_FARMLAND, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_LEVITATION, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_RIPTIDE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_WEB, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_WATERLOGGED, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SHULKER_BOX, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SPECTATOR, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SLEEPING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SLIME, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_POWDER_SNOW, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SEAGRASS, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SCAFFOLDING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_CLIMBABLE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SWIMMING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_HONEY, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_SEA_PICKLE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_BUBBLE_COLUMN, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_VEHICLE, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_KELP, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_GLIDING, true), BooleanGroupValue.Member.of(STEP_FLIGHT_EXEMPT_CHUNK, true));
     }
 
     @Override

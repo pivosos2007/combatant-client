@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.values.BooleanGroupValue;
+import java.util.List;
 
 import combatant.client.events.impl.InteractionBlockEvent;
 
@@ -15,7 +17,6 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -40,17 +41,7 @@ public class Freecam extends Module {
     private static final String SETTING_HORIZONTAL_SPEED = "horizontal_speed";
     private static final String SETTING_VERTICAL_SPEED = "vertical_speed";
     private static final String SETTING_TOGGLE_INPUT = "toggle_input";
-    private final BooleanMapValue toggles = group(
-            "freecamToggles",
-            SETTING_TOGGLES,
-            Map.of(
-                    "Freeze player", true,
-                    "Allow interact", false,
-                    "Render hand", false,
-                    "Disable on damage", true,
-                    "Use FullBright", false
-            )
-    );
+    private final BooleanGroupValue toggles = group("freecamToggles", SETTING_TOGGLES, List.of(BooleanGroupValue.Member.of("Freeze player", true), BooleanGroupValue.Member.of("Allow interact", false), BooleanGroupValue.Member.of("Render hand", false), BooleanGroupValue.Member.of("Disable on damage", true), BooleanGroupValue.Member.of("Use FullBright", false)));
     private final NumberValue<Double> horizontalSpeed =
             num("horizontalSpeed", SETTING_HORIZONTAL_SPEED, 0.8, 0.1, 5.0);
     private final NumberValue<Double> verticalSpeed =

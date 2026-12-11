@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-package combatant.client.config.common.impl;
+package combatant.client.config.values;
 
 import combatant.client.config.values.TargetFilterValue;
 import combatant.client.features.relations.CategoryType;
@@ -14,7 +14,8 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 
-import static combatant.client.config.common.impl.TargetFilters.*;
+import static combatant.client.config.values.TargetFilters.*;
+import static combatant.client.config.values.TargetFilterFlag.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TargetFiltersTest {
@@ -32,8 +33,8 @@ class TargetFiltersTest {
 
     @Test
     void everyPlayerSelectionCombinesAsUnionAndSupersedesHiddenExclusions() {
-        List<String> only = List.of(ONLY_FRIENDS, ONLY_STAFF, ONLY_ENEMIES, ONLY_TEAMMATES, ONLY_OTHER_PLAYERS);
-        List<String> ignore = List.of(IGNORE_FRIENDS, IGNORE_STAFF, IGNORE_ENEMIES, IGNORE_TEAMMATES, IGNORE_OTHER_PLAYERS);
+        List<TargetFilterFlag> only = List.of(ONLY_FRIENDS, ONLY_STAFF, ONLY_ENEMIES, ONLY_TEAMMATES, ONLY_OTHER_PLAYERS);
+        List<TargetFilterFlag> ignore = List.of(IGNORE_FRIENDS, IGNORE_STAFF, IGNORE_ENEMIES, IGNORE_TEAMMATES, IGNORE_OTHER_PLAYERS);
         List<CategoryType> categories = List.of(CategoryType.FRIEND, CategoryType.STAFF, CategoryType.ENEMY,
                 CategoryType.BEDWARS_SELF, CategoryType.DEFAULT);
         for (int selection = 0; selection < 32; selection++) {
@@ -57,8 +58,8 @@ class TargetFiltersTest {
 
     @Test
     void mobSelectionsCombineAndMarkedExclusionsRemainIndependent() {
-        List<String> only = List.of(ONLY_HOSTILE, ONLY_NEUTRAL, ONLY_FRIENDLY);
-        List<String> ignore = List.of(IGNORE_HOSTILE, IGNORE_NEUTRAL, IGNORE_FRIENDLY);
+        List<TargetFilterFlag> only = List.of(ONLY_HOSTILE, ONLY_NEUTRAL, ONLY_FRIENDLY);
+        List<TargetFilterFlag> ignore = List.of(IGNORE_HOSTILE, IGNORE_NEUTRAL, IGNORE_FRIENDLY);
         for (int selection = 0; selection < 8; selection++) {
             for (int exclusions = 0; exclusions < 8; exclusions++) {
                 TargetFilterValue filters = filters();
@@ -158,7 +159,7 @@ class TargetFiltersTest {
 
     @Test
     void everyMobFilterCombinationLeavesPlayerDecisionsUnchanged() {
-        List<String> mobKeys = Section.MOBS.keys;
+        List<TargetFilterFlag> mobKeys = Section.MOBS.flags();
         TargetFilterValue filters = filters();
         for (boolean playerFiltersEnabled : List.of(false, true)) {
             filters.set(PLAYERS_ENABLED, playerFiltersEnabled);
@@ -184,11 +185,11 @@ class TargetFiltersTest {
     void eachEntityBranchNeverReadsTheOtherGroupsOptions() {
         TargetFilterValue filters = filters();
         assertTrue(accepts(key -> {
-            assertFalse(Section.MOBS.keys.contains(key), "Player branch read mob option: " + key);
+            assertFalse(Section.MOBS.flags().contains(key), "Player branch read mob option: " + key);
             return filters.get(key);
         }, true, CategoryType.DEFAULT, false, null, false, false));
         assertTrue(accepts(key -> {
-            assertFalse(Section.PLAYERS.keys.contains(key), "Mob branch read player option: " + key);
+            assertFalse(Section.PLAYERS.flags().contains(key), "Mob branch read player option: " + key);
             return filters.get(key);
         }, false, CategoryType.DEFAULT, false, Disposition.HOSTILE, false, false));
     }

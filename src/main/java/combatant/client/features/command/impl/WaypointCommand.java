@@ -84,9 +84,9 @@ public final class WaypointCommand implements ClientCommand {
                 return;
             }
             try {
-                x = coordinate(ctx.arg(2), x);
-                y = coordinate(ctx.arg(3), y);
-                z = coordinate(ctx.arg(4), z);
+                x = parseCoordinate(ctx.arg(2), x);
+                y = parseCoordinate(ctx.arg(3), y);
+                z = parseCoordinate(ctx.arg(4), z);
             } catch (NumberFormatException e) {
                 CommandOutput.error("Coordinates must be numbers or ~.");
                 return;
@@ -103,9 +103,22 @@ public final class WaypointCommand implements ClientCommand {
         }
     }
 
-    private static double coordinate(String raw, double current) {
-        if (raw.equals("~")) return current;
-        if (raw.startsWith("~")) return current + Double.parseDouble(raw.substring(1));
-        return Double.parseDouble(raw);
+    static double parseCoordinate(String raw, double current) {
+        if (raw == null || raw.isBlank()) {
+            throw new NumberFormatException("Blank coordinate");
+        }
+        String trimmed = raw.trim();
+        double parsed;
+        if (trimmed.equals("~")) {
+            parsed = current;
+        } else if (trimmed.startsWith("~")) {
+            parsed = current + Double.parseDouble(trimmed.substring(1));
+        } else {
+            parsed = Double.parseDouble(trimmed);
+        }
+        if (!Double.isFinite(parsed)) {
+            throw new NumberFormatException("Non-finite coordinate: " + raw);
+        }
+        return parsed;
     }
 }

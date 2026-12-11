@@ -13,6 +13,7 @@ import combatant.client.runtime.error.FailureIsolation;
 import net.minecraft.client.resources.language.I18n;
 import combatant.client.config.ConfigLang;
 import combatant.client.config.SettingOwner;
+import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.ConfigValue;
 
 import java.util.ArrayList;
@@ -487,6 +488,21 @@ public abstract class Setting {
      */
     public ConfigValue<?> getConfigValue() {
         return value;
+    }
+
+    /**
+     * Re-decodes the current value and re-evaluates availability, visibility and layout.
+     * Called only from a recovery transaction. Does not consult quarantine state.
+     */
+    public final boolean revalidate() {
+        if (value != null) {
+            LoadResult loaded = value.fromJson(value.toJson());
+            if (loaded.status() == LoadResult.Status.INVALID) return false;
+        }
+        unavailableReason.get();
+        visibility.get();
+        float height = getHeight();
+        return Float.isFinite(height) && height >= 0f;
     }
 
     //      Visibility

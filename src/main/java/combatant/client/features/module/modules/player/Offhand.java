@@ -6,9 +6,10 @@
  */
 
 package combatant.client.features.module.modules.player;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.CommonSetting;
+import java.util.List;
 
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -67,38 +68,20 @@ public final class Offhand extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final NumberValue<Float> healthThreshold =
-            numCommon("autototem_threshold", "health_threshold", CommonSettingSchemas.PLAYER_HEALTH_THRESHOLD, 10.0f, 1.0f, 40.0f);
-    private final NumberValue<Float> elytraHealth =
-            numCommon("autototem_elytra_health", "elytra_health", CommonSettingSchemas.PLAYER_ELYTRA_HEALTH, 8.5f, 1.0f, 40.0f);
-    private final NumberValue<Float> crystalDistance =
-            numCommon("autototem_crystal_distance", "crystal_distance", CommonSettingSchemas.COMBAT_CRYSTAL_DISTANCE, 4.0f, 1.0f, 6.0f);
-    private final BooleanValue fallCheck =
-            boolCommon("autototem_fall_check", "fall_check", CommonSettingSchemas.PLAYER_FALL_CHECK, true);
-    private final BooleanValue saveTaliks =
-            boolCommon("autototem_save_taliks", "save_taliks", CommonSettingSchemas.ITEMS_SAVE_UNENCHANTED, true);
+    @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"}) private final NumberValue<Float> healthThreshold =
+            num("autototem_threshold", "health_threshold", 10.0f, 1.0f, 40.0f);
+    @CommonSetting("player.elytra_health") private final NumberValue<Float> elytraHealth =
+            num("autototem_elytra_health", "elytra_health", 8.5f, 1.0f, 40.0f);
+    @CommonSetting("combat.crystal_distance") private final NumberValue<Float> crystalDistance =
+            num("autototem_crystal_distance", "crystal_distance", 4.0f, 1.0f, 6.0f);
+    @CommonSetting("player.fall_check") private final BooleanValue fallCheck =
+            bool("autototem_fall_check", "fall_check", true);
+    @CommonSetting("items.save_unenchanted") private final BooleanValue saveTaliks =
+            bool("autototem_save_taliks", "save_taliks", true);
 
-    private final BooleanMapValue threats = group(
-            "offhand_threats",
-            "threats",
-            new LinkedHashMap<>() {{
-                put(THREAT_BROKEN_ARMOR, true);
-                put(THREAT_MACE, true);
-                put(THREAT_PROJECTILES, true);
-            }}
-    );
+    private final BooleanGroupValue threats = group("offhand_threats", "threats", List.of(BooleanGroupValue.Member.of(THREAT_BROKEN_ARMOR, true), BooleanGroupValue.Member.of(THREAT_MACE, true), BooleanGroupValue.Member.of(THREAT_PROJECTILES, true)));
 
-    private final BooleanMapValue fallbacks = group(
-            "offhand_fallbacks",
-            "fallbacks",
-            new LinkedHashMap<>() {{
-                put(FALLBACK_SHIELD, true);
-                put(FALLBACK_CRYSTAL, false);
-                put(FALLBACK_ENCHANTED, false);
-                put(FALLBACK_GAPPLE, false);
-                put(FALLBACK_FOOD, false);
-            }}
-    );
+    private final BooleanGroupValue fallbacks = group("offhand_fallbacks", "fallbacks", List.of(BooleanGroupValue.Member.of(FALLBACK_SHIELD, true), BooleanGroupValue.Member.of(FALLBACK_CRYSTAL, false), BooleanGroupValue.Member.of(FALLBACK_ENCHANTED, false), BooleanGroupValue.Member.of(FALLBACK_GAPPLE, false), BooleanGroupValue.Member.of(FALLBACK_FOOD, false)));
 
     // Higher number wins; equal priorities use stable safety-oriented order.
     private final NumberValue<Integer> shieldFallbackPriority = visibleWhen(
@@ -126,15 +109,7 @@ public final class Offhand extends Module {
             num("offhand_crystal_safe_health", "crystal_safe_health", 16.0f, 4.0f, 36.0f),
             () -> passiveSwaps.get() && crystalWhenSafe.get());
 
-    private final BooleanMapValue itemProfiles = group("offhand_item_profiles", "item_profiles",
-            new LinkedHashMap<>() {{
-                put(PROFILE_TOTEM, true);
-                put(PROFILE_SHIELD, true);
-                put(PROFILE_CRYSTAL, true);
-                put(PROFILE_GAPPLE, true);
-                put(PROFILE_ENCHANTED, true);
-                put(PROFILE_FOOD, true);
-            }});
+    private final BooleanGroupValue itemProfiles = group("offhand_item_profiles", "item_profiles", List.of(BooleanGroupValue.Member.of(PROFILE_TOTEM, true), BooleanGroupValue.Member.of(PROFILE_SHIELD, true), BooleanGroupValue.Member.of(PROFILE_CRYSTAL, true), BooleanGroupValue.Member.of(PROFILE_GAPPLE, true), BooleanGroupValue.Member.of(PROFILE_ENCHANTED, true), BooleanGroupValue.Member.of(PROFILE_FOOD, true)));
     private final EnumValue<SafeOffhand> safeOffhand = visibleWhen(enumSetting(
             "offhand_safe_preference", "safe_preference", SafeOffhand.KEEP, SafeOffhand.values()),
             passiveSwaps::get);

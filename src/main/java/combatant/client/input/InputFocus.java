@@ -22,6 +22,14 @@ public final class InputFocus {
         if (textOwner == owner) textOwner = null;
     }
 
+    public boolean hasTextOwner() {
+        return textOwner != null;
+    }
+
+    public boolean isTextOwnedBy(Object owner) {
+        return owner != null && textOwner == owner;
+    }
+
     public void clear() {
         screenOwner = null;
         textOwner = null;

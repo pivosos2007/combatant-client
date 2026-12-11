@@ -44,4 +44,30 @@ class ConfigServerBindingsTest {
         bindings.reload();
         assertEquals(Map.of("example.org", "replacement"), bindings.bindingsFor(ConfigProfileType.MODULES));
     }
+
+    @Test
+    void setReplaceToggleAndUnbindRejectInvalidInputsWithoutCorruptingExistingBindings() throws Exception {
+        var file = directory.resolve("server-bindings.properties");
+        var bindings = new ConfigServerBindings(file);
+        bindings.set(ConfigProfileType.MODULES, "valid-id", "example.org");
+
+        assertThrows(NullPointerException.class, () -> bindings.set(null, "p", "example.org"));
+        assertThrows(IllegalArgumentException.class, () -> bindings.set(ConfigProfileType.MODULES, null, "example.org"));
+        assertThrows(IllegalArgumentException.class, () -> bindings.set(ConfigProfileType.MODULES, "  ", "example.org"));
+
+        assertThrows(NullPointerException.class, () -> bindings.replace(null, "p", "example.org", "other.org"));
+        assertThrows(IllegalArgumentException.class, () -> bindings.replace(ConfigProfileType.MODULES, null, "example.org", "other.org"));
+        assertThrows(IllegalArgumentException.class, () -> bindings.replace(ConfigProfileType.MODULES, " ", "example.org", "other.org"));
+
+        assertThrows(NullPointerException.class, () -> bindings.toggle(null, "p", "example.org"));
+        assertThrows(IllegalArgumentException.class, () -> bindings.toggle(ConfigProfileType.MODULES, null, "example.org"));
+        assertThrows(IllegalArgumentException.class, () -> bindings.toggle(ConfigProfileType.MODULES, "", "example.org"));
+
+        assertThrows(NullPointerException.class, () -> bindings.unbind(null, "example.org"));
+
+        bindings.set(ConfigProfileType.MODULES, "second-valid", "second.org");
+        bindings.reload();
+        assertEquals(Map.of("example.org", "valid-id", "second.org", "second-valid"),
+                bindings.bindingsFor(ConfigProfileType.MODULES));
+    }
 }

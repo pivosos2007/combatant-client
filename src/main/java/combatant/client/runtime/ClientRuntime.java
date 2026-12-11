@@ -18,6 +18,13 @@ import java.util.function.IntSupplier;
 
 public enum ClientRuntime {
     ;
+    private static final Object TRANSITION_LOCK = new Object();
+    private static final Object PARTICIPANT_LOCK = new Object();
+    private static final Runnable DEFAULT_SERVICE_STARTER =
+            combatant.client.runtime.discovery.ClientServices::start;
+    private static final Runnable DEFAULT_SERVICE_STOPPER =
+            combatant.client.runtime.discovery.ClientServices::stop;
+
     private static final AtomicReference<ClientRuntimeState> STATE =
             new AtomicReference<>(ClientRuntimeState.BOOTING);
     private static final CopyOnWriteArrayList<RuntimeShutdownParticipant> PARTICIPANTS =
@@ -34,91 +41,97 @@ public enum ClientRuntime {
     private static volatile IntSupplier callbackCounter = () -> 0;
     private static volatile IntSupplier moduleCounter = () -> 0;
     private static volatile IntSupplier addonCounter = () -> 0;
+    private static volatile Runnable serviceStarter = DEFAULT_SERVICE_STARTER;
+    private static volatile Runnable serviceStopper = DEFAULT_SERVICE_STOPPER;
 
     public static ClientRuntimeState state() {
         return STATE.get();
     }
 
     public static void markActive(String reason) {
-        while (true) {
+        synchronized (TRANSITION_LOCK) {
             ClientRuntimeState current = STATE.get();
             if (current == ClientRuntimeState.JAR_REPLACEMENT_PANIC
                     || current == ClientRuntimeState.DEAD
-                    || current == ClientRuntimeState.SHUTDOWN_PENDING) {
+                    || current == ClientRuntimeState.SHUTDOWN_PENDING
+                    || current == ClientRuntimeState.ACTIVE) {
                 return;
             }
-            if (STATE.compareAndSet(current, ClientRuntimeState.ACTIVE)) {
-                DebugLog.info("Runtime state %s -> ACTIVE (%s)", current, safeReason(reason));
-                return;
-            }
+            STATE.set(ClientRuntimeState.ACTIVE);
+            DebugLog.info("Runtime state %s -> ACTIVE (%s)", current, safeReason(reason));
         }
     }
 
     public static boolean enterSoftPanic(String reason) {
-        if (!STATE.compareAndSet(ClientRuntimeState.ACTIVE, ClientRuntimeState.SOFT_PANIC)) {
-            return false;
+        synchronized (TRANSITION_LOCK) {
+            if (STATE.get() != ClientRuntimeState.ACTIVE) {
+                return false;
+            }
+            STATE.set(ClientRuntimeState.SOFT_PANIC);
+            stopIndexedServices();
+            lastCleanupReport = runParticipants(ClientRuntimeState.SOFT_PANIC, safeReason(reason));
+            DebugLog.warn("Soft panic entered: %s", lastCleanupReport.summaryLine());
+            return true;
         }
-        stopIndexedServices();
-        lastCleanupReport = runParticipants(ClientRuntimeState.SOFT_PANIC, safeReason(reason));
-        DebugLog.warn("Soft panic entered: %s", lastCleanupReport.summaryLine());
-        return true;
     }
 
     public static boolean exitSoftPanic(String reason) {
-        if (!STATE.compareAndSet(ClientRuntimeState.SOFT_PANIC, ClientRuntimeState.ACTIVE)) {
-            return false;
+        synchronized (TRANSITION_LOCK) {
+            if (STATE.get() != ClientRuntimeState.SOFT_PANIC) {
+                return false;
+            }
+            serviceStarter.run();
+            STATE.set(ClientRuntimeState.ACTIVE);
+            runResumeParticipants(safeReason(reason));
+            DebugLog.info("Soft panic exited (%s)", safeReason(reason));
+            return true;
         }
-        try {
-            combatant.client.runtime.discovery.ClientServices.start();
-        } catch (RuntimeException ex) {
-            STATE.set(ClientRuntimeState.SOFT_PANIC);
-            throw ex;
-        }
-        runResumeParticipants(safeReason(reason));
-        DebugLog.info("Soft panic exited (%s)", safeReason(reason));
-        return true;
     }
 
     public static boolean toggleSoftPanic(String reason) {
-        ClientRuntimeState current = STATE.get();
-        if (current == ClientRuntimeState.ACTIVE) {
-            return enterSoftPanic(reason);
+        synchronized (TRANSITION_LOCK) {
+            ClientRuntimeState current = STATE.get();
+            if (current == ClientRuntimeState.ACTIVE) {
+                return enterSoftPanic(reason);
+            }
+            if (current == ClientRuntimeState.SOFT_PANIC) {
+                return exitSoftPanic(reason);
+            }
+            return false;
         }
-        if (current == ClientRuntimeState.SOFT_PANIC) {
-            return exitSoftPanic(reason);
-        }
-        return false;
     }
 
     public static boolean resumeSoftPanic(String reason) {
-        if (STATE.get() != ClientRuntimeState.SOFT_PANIC) return false;
-        return exitSoftPanic(reason);
+        synchronized (TRANSITION_LOCK) {
+            if (STATE.get() != ClientRuntimeState.SOFT_PANIC) return false;
+            return exitSoftPanic(reason);
+        }
     }
 
     public static boolean prepareJarReplacement(String reason) {
-        ClientRuntimeState current = STATE.get();
-        if (current == ClientRuntimeState.JAR_REPLACEMENT_PANIC || current == ClientRuntimeState.DEAD) {
-            restartRequired = true;
-            return false;
-        }
-        if (current == ClientRuntimeState.SHUTDOWN_PENDING) {
-            return false;
-        }
-        if (!jarReplacementCoordinator.canPrepareReplacement()) {
-            return false;
-        }
-        if (!STATE.compareAndSet(current, ClientRuntimeState.JAR_REPLACEMENT_PANIC)) {
-            return prepareJarReplacement(reason);
-        }
+        synchronized (TRANSITION_LOCK) {
+            ClientRuntimeState current = STATE.get();
+            if (current == ClientRuntimeState.JAR_REPLACEMENT_PANIC || current == ClientRuntimeState.DEAD) {
+                restartRequired = true;
+                return false;
+            }
+            if (current == ClientRuntimeState.SHUTDOWN_PENDING) {
+                return false;
+            }
+            if (!jarReplacementCoordinator.canPrepareReplacement()) {
+                return false;
+            }
 
-        restartRequired = true;
-        String safeReason = safeReason(reason);
-        jarReplacementCoordinator.prepareReplacement(safeReason);
-        stopIndexedServices();
-        lastCleanupReport = runParticipants(ClientRuntimeState.JAR_REPLACEMENT_PANIC, safeReason);
-        DebugLog.warn("JAR replacement panic entered: %s", lastCleanupReport.summaryLine());
-        DebugLog.warn("Client is fully disabled for safe JAR replacement. Restart Minecraft to use the new JAR.");
-        return true;
+            STATE.set(ClientRuntimeState.JAR_REPLACEMENT_PANIC);
+            restartRequired = true;
+            String safeReason = safeReason(reason);
+            jarReplacementCoordinator.prepareReplacement(safeReason);
+            stopIndexedServices();
+            lastCleanupReport = runParticipants(ClientRuntimeState.JAR_REPLACEMENT_PANIC, safeReason);
+            DebugLog.warn("JAR replacement panic entered: %s", lastCleanupReport.summaryLine());
+            DebugLog.warn("Client is fully disabled for safe JAR replacement. Restart Minecraft to use the new JAR.");
+            return true;
+        }
     }
 
     public static void requestRestart(String reason) {
@@ -127,39 +140,50 @@ public enum ClientRuntime {
     }
 
     public static void beginShutdown(String reason) {
-        while (true) {
+        synchronized (TRANSITION_LOCK) {
             ClientRuntimeState current = STATE.get();
             if (current == ClientRuntimeState.SHUTDOWN_PENDING || current == ClientRuntimeState.DEAD) {
                 return;
             }
-            if (STATE.compareAndSet(current, ClientRuntimeState.SHUTDOWN_PENDING)) {
-                stopIndexedServices();
-                DebugLog.info("Runtime state %s -> SHUTDOWN_PENDING (%s)", current, safeReason(reason));
-                return;
-            }
+            STATE.set(ClientRuntimeState.SHUTDOWN_PENDING);
+            stopIndexedServices();
+            DebugLog.info("Runtime state %s -> SHUTDOWN_PENDING (%s)", current, safeReason(reason));
         }
     }
 
     public static void markDead(String reason) {
-        STATE.set(ClientRuntimeState.DEAD);
-        restartRequired = true;
-        DebugLog.warn("Runtime marked DEAD (%s)", safeReason(reason));
+        synchronized (TRANSITION_LOCK) {
+            restartRequired = true;
+            if (STATE.get() != ClientRuntimeState.DEAD) {
+                STATE.set(ClientRuntimeState.DEAD);
+            }
+            stopIndexedServices();
+            DebugLog.warn("Runtime marked DEAD (%s)", safeReason(reason));
+        }
     }
 
     public static void registerParticipant(RuntimeShutdownParticipant participant) {
         if (participant == null) return;
-        for (RuntimeShutdownParticipant existing : PARTICIPANTS) {
-            if (existing.id().equals(participant.id())) return;
+        String id = participant.id();
+        if (id == null || id.isBlank()) return;
+        synchronized (PARTICIPANT_LOCK) {
+            for (RuntimeShutdownParticipant existing : PARTICIPANTS) {
+                if (id.equals(existing.id())) return;
+            }
+            PARTICIPANTS.add(participant);
         }
-        PARTICIPANTS.add(participant);
     }
 
     public static void registerResumeParticipant(RuntimeResumeParticipant participant) {
         if (participant == null) return;
-        for (RuntimeResumeParticipant existing : RESUME_PARTICIPANTS) {
-            if (existing.id().equals(participant.id())) return;
+        String id = participant.id();
+        if (id == null || id.isBlank()) return;
+        synchronized (PARTICIPANT_LOCK) {
+            for (RuntimeResumeParticipant existing : RESUME_PARTICIPANTS) {
+                if (id.equals(existing.id())) return;
+            }
+            RESUME_PARTICIPANTS.add(participant);
         }
-        RESUME_PARTICIPANTS.add(participant);
     }
 
     public static RuntimeDiagnostics diagnostics() {
@@ -214,8 +238,35 @@ public enum ClientRuntime {
         addonCounter = counter != null ? counter : () -> 0;
     }
 
+    static void setServiceHooksForTest(Runnable starter, Runnable stopper) {
+        synchronized (TRANSITION_LOCK) {
+            serviceStarter = starter != null ? starter : DEFAULT_SERVICE_STARTER;
+            serviceStopper = stopper != null ? stopper : DEFAULT_SERVICE_STOPPER;
+        }
+    }
+
+    static void resetForTest() {
+        synchronized (TRANSITION_LOCK) {
+            synchronized (PARTICIPANT_LOCK) {
+                PARTICIPANTS.clear();
+                RESUME_PARTICIPANTS.clear();
+            }
+            STATE.set(ClientRuntimeState.BOOTING);
+            loaderBridge = new StandardFabricLoaderBridge();
+            sourcePolicy = new RuntimeGateSourcePolicy();
+            jarReplacementCoordinator = new PanicOnlyJarReplacementCoordinator();
+            lastCleanupReport = null;
+            restartRequired = false;
+            callbackCounter = () -> 0;
+            moduleCounter = () -> 0;
+            addonCounter = () -> 0;
+            serviceStarter = DEFAULT_SERVICE_STARTER;
+            serviceStopper = DEFAULT_SERVICE_STOPPER;
+        }
+    }
+
     private static void stopIndexedServices() {
-        try { combatant.client.runtime.discovery.ClientServices.stop(); }
+        try { serviceStopper.run(); }
         catch (RuntimeException ex) { DebugLog.error("Indexed service cleanup failed", ex); }
     }
 

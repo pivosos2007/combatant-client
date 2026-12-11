@@ -21,6 +21,7 @@ import combatant.client.events.impl.TotemActivationEvent;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.NoRotate;
 import combatant.client.features.module.modules.visuals.WorldTweaks;
+import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.logging.ServerDumpUtil;
 import combatant.client.util.player.NetworkStatsUtil;
@@ -51,12 +52,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ClientPacketListenerMixin {
 
     @Unique
-    private static boolean combatant$removingCrystal;
+    private boolean combatant$removingCrystal;
+
+    @Unique
+    private static Minecraft combatant$activeClientThread() {
+        Minecraft mc = Minecraft.getInstance();
+        return RuntimeGate.isActiveClientThread(RuntimeGate.canRunClientLogic(), mc != null, mc != null && mc.isSameThread())
+                ? mc : null;
+    }
 
     @Inject(method = "handleAddEntity", at = @At("TAIL"))
     private void combatant$autoCrystalSpawn(ClientboundAddEntityPacket packet, CallbackInfo ci) {
-        if (packet.getType() != EntityTypes.END_CRYSTAL) return;
-        ClientLevel level = Minecraft.getInstance().level;
+        Minecraft mc = combatant$activeClientThread();
+        if (mc == null || packet == null || packet.getType() != EntityTypes.END_CRYSTAL) return;
+        ClientLevel level = mc.level;
         var autoCrystal = Modules.get(combatant.client.features.module.modules.combat.AutoCrystal.class);
         if (level == null || autoCrystal == null) return;
         if (level.getEntity(packet.getId()) instanceof EndCrystal crystal) {
@@ -75,8 +84,9 @@ public abstract class ClientPacketListenerMixin {
     @Inject(method = "handleRemoveEntities", at = @At("HEAD"))
     private void combatant$autoCrystalRemoveHead(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (!minecraft.isSameThread()) return;
+        if (minecraft == null || !minecraft.isSameThread()) return;
         combatant$removingCrystal = false;
+        if (!RuntimeGate.canRunClientLogic() || packet == null) return;
         ClientLevel level = minecraft.level;
         if (level == null) return;
         for (int id : packet.entityIds()) {
@@ -91,6 +101,7 @@ public abstract class ClientPacketListenerMixin {
     private void combatant$autoCrystalRemoveTail(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
         if (!combatant$removingCrystal) return;
         combatant$removingCrystal = false;
+        if (combatant$activeClientThread() == null) return;
         var autoCrystal = Modules.get(combatant.client.features.module.modules.combat.AutoCrystal.class);
         if (autoCrystal == null) return;
         try {
@@ -113,8 +124,10 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = {"handleMovePlayer", "handleRotatePlayer"}, at = @At("HEAD"))
     private void combatant$captureRotationBeforeServerCorrection(CallbackInfo ci) {
-        NoRotate noRotate = Modules.get(NoRotate.class);
-        Player player = Minecraft.getInstance().player;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || !mc.isSameThread()) return;
+        NoRotate noRotate = RuntimeGate.canRunClientLogic() ? Modules.get(NoRotate.class) : null;
+        Player player = mc.player;
         if (noRotate == null || !noRotate.isEnabled() || player == null) {
             combatant$restoreServerRotation = false;
             return;
@@ -129,8 +142,11 @@ public abstract class ClientPacketListenerMixin {
     @Inject(method = {"handleMovePlayer", "handleRotatePlayer"}, at = @At("TAIL"))
     private void combatant$restoreRotationAfterServerCorrection(CallbackInfo ci) {
         if (!combatant$restoreServerRotation) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || !mc.isSameThread()) return;
         combatant$restoreServerRotation = false;
-        Player player = Minecraft.getInstance().player;
+        if (!RuntimeGate.canRunClientLogic()) return;
+        Player player = mc.player;
         if (player == null) return;
         player.setYRot(combatant$restoreYRot);
         player.setXRot(combatant$restoreXRot);
@@ -149,11 +165,13 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handlePlayerAbilities", at = @At("HEAD"), cancellable = true)
     private void combatant$flightAbilities(ClientboundPlayerAbilitiesPacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null) return;
         if (Events.BUS.post(new ClientPlayerAbilitiesEvent(packet)).isCancelled()) ci.cancel();
     }
 
     @Inject(method = "handleTabListCustomisation", at = @At("TAIL"))
     private void combatant$captureTab(ClientboundTabListPacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null) return;
         String header = packet.header() == null ? "" : packet.header().getString();
         String footer = packet.footer() == null ? "" : packet.footer().getString();
         ServerDumpUtil.dumpTabText("HEADER", packet.header());
@@ -165,6 +183,7 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleSystemChat", at = @At("HEAD"))
     private void onChat(ClientboundSystemChatPacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null || packet.content() == null) return;
         String msg = packet.content().getString();
 
         if (msg != null && !msg.isBlank() && Events.BUS.hasListeners(PvpChatEvent.class)) {
@@ -175,7 +194,8 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handlePlayerChat", at = @At("HEAD"))
     private void combatant$pvpChatMessage(ClientboundPlayerChatPacket packet, CallbackInfo ci) {
-        String msg = packet == null ? null : packet.body().content();
+        if (combatant$activeClientThread() == null || packet == null || packet.body() == null) return;
+        String msg = packet.body().content();
         if (msg == null || msg.isBlank()) return;
         if (Events.BUS.hasListeners(PvpChatEvent.class)) {
             Events.BUS.post(new PvpChatEvent(msg, PvpChatEvent.Source.CHAT_MESSAGE));
@@ -184,31 +204,37 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleRemoveEntities", at = @At("TAIL"))
     private void combatant$onEntitiesDestroy(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null) return;
         Events.BUS.post(new ClientEntitiesRemovedEvent(packet));
     }
 
     @Inject(method = "handleAddEntity", at = @At("TAIL"))
     private void combatant$onEntitySpawn(ClientboundAddEntityPacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null) return;
         Events.BUS.post(new ClientEntityAddedEvent(packet));
     }
 
     @Inject(method = "handlePlayerInfoUpdate", at = @At("TAIL"))
     private void combatant$onPlayerList(ClientboundPlayerInfoUpdatePacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null) return;
         Events.BUS.post(new ClientPlayerInfoUpdatedEvent(packet));
     }
 
     @Inject(method = "handlePlayerInfoRemove", at = @At("TAIL"))
     private void combatant$onPlayerRemove(ClientboundPlayerInfoRemovePacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null) return;
         Events.BUS.post(new ClientPlayerInfoRemovedEvent(packet));
     }
 
     @Inject(method = "handleSetTime", at = @At("HEAD"))
     private void combatant$captureServerTime(ClientboundSetTimePacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null) return;
         WorldTweaks.setServerTimeOfDay(packet.gameTime());
     }
 
     @Inject(method = "handleTabListCustomisation", at = @At("TAIL"))
     private void combatant$onTab(ClientboundTabListPacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null) return;
         parse(packet.header());
     }
 
@@ -240,7 +266,7 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleSoundEvent", at = @At("HEAD"), cancellable = true)
     private void combatant$filterSound(ClientboundSoundPacket packet, CallbackInfo ci) {
-        if (packet == null || packet.getSound() == null) return;
+        if (combatant$activeClientThread() == null || packet == null || packet.getSound() == null) return;
         if (!Events.BUS.hasListeners(SoundFilterEvent.class)) return;
         if (Events.BUS.post(new SoundFilterEvent(packet.getSound().value().location())).isCancelled()) {
             ci.cancel();
@@ -249,7 +275,7 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleSoundEntityEvent", at = @At("HEAD"), cancellable = true)
     private void combatant$filterSoundFromEntity(ClientboundSoundEntityPacket packet, CallbackInfo ci) {
-        if (packet == null || packet.getSound() == null) return;
+        if (combatant$activeClientThread() == null || packet == null || packet.getSound() == null) return;
         if (!Events.BUS.hasListeners(SoundFilterEvent.class)) return;
         if (Events.BUS.post(new SoundFilterEvent(packet.getSound().value().location())).isCancelled()) {
             ci.cancel();
@@ -258,19 +284,22 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleParticleEvent", at = @At("HEAD"))
     private void combatant$heuristicParticle(ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null || packet.particle() == null) return;
         var p = packet.particle();
-        // Log raw particles once per hook for diagnostics
-        DebugLog.info("Particle packet type=%s pos=%.2f %.2f %.2f count=%d",
-                p.getType().toString(),
-                packet.x(), packet.y(), packet.z(),
-                packet.count());
+        if (DebugLog.isEnabled()) {
+            // Log raw particles once per hook for diagnostics
+            DebugLog.info("Particle packet type=%s pos=%.2f %.2f %.2f count=%d",
+                    p.getType().toString(),
+                    packet.x(), packet.y(), packet.z(),
+                    packet.count());
+        }
         StatusEffectHeuristics.handle(p, packet.x(), packet.y(), packet.z());
     }
 
 
     @Inject(method = "handleSoundEvent", at = @At("HEAD"))
     private void combatant$onPlaySound(ClientboundSoundPacket packet, CallbackInfo ci) {
-        if (packet == null || packet.getSound() == null) return;
+        if (combatant$activeClientThread() == null || packet == null || packet.getSound() == null) return;
         if (!Events.BUS.hasListeners(SoundObservedEvent.class)) return;
         Events.BUS.post(new SoundObservedEvent(packet.getSound().value().location(),
                 new Vec3(packet.getX(), packet.getY(), packet.getZ())));
@@ -278,9 +307,9 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleSoundEntityEvent", at = @At("HEAD"))
     private void combatant$onPlaySoundFromEntity(ClientboundSoundEntityPacket packet, CallbackInfo ci) {
-        if (packet == null || packet.getSound() == null) return;
+        Minecraft mc = combatant$activeClientThread();
+        if (mc == null || packet == null || packet.getSound() == null) return;
         if (!Events.BUS.hasListeners(SoundObservedEvent.class)) return;
-        Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
         Entity entity = mc.level.getEntity(packet.getId());
         if (entity == null) return;
@@ -289,6 +318,7 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleUpdateMobEffect", at = @At("HEAD"))
     private void combatant$logStatusEffect(ClientboundUpdateMobEffectPacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null || packet.getEffect() == null) return;
         DebugLog.server("Packet: add/refresh effect eid=%d effect=%s amp=%d dur=%d particles=%s icon=%s ambient=%s keepFading=%s",
                 packet.getEntityId(),
                 packet.getEffect().unwrapKey().map(k -> k.identifier().toString()).orElse("unknown"),
@@ -303,6 +333,7 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleRemoveMobEffect", at = @At("HEAD"))
     private void combatant$logRemove(ClientboundRemoveMobEffectPacket packet, CallbackInfo ci) {
+        if (combatant$activeClientThread() == null || packet == null || packet.effect() == null) return;
         DebugLog.server("Packet: remove effect eid=%d (%s) effect=%s",
                 packet.entityId(),
                 resolveName(packet.entityId()),
@@ -322,27 +353,28 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleEntityEvent", at = @At("HEAD"))
     private void combatant$onTotemStatus(ClientboundEntityEventPacket packet, CallbackInfo ci) {
-        if (packet.getEventId() == 35) { // Event byte 35 denotes totem activation.
-            ClientPacketListener handler = (ClientPacketListener) (Object) this;
-            Minecraft client = Minecraft.getInstance();
-            // The handler runs once on the network thread and again after it is rescheduled to the main thread,
-            // so an unguarded HEAD hook would count every pop twice.
-            if (!client.isSameThread()) return;
+        if (packet == null || packet.getEventId() != 35) return; // Event byte 35 denotes totem activation.
+        Minecraft client = combatant$activeClientThread();
+        // The handler runs once on the network thread and again after it is rescheduled to the main thread,
+        // so an unguarded HEAD hook would count every pop twice.
+        if (client == null) return;
 
-            Entity entity = packet.getEntity(handler.getLevel());
-            if (entity == null) return;
-            if (entity instanceof Player player) {
-                TotemPopCounter.recordPop(player);
-            }
-            if (entity.equals(client.player)) {
-                Events.BUS.post(new TotemActivationEvent(client.player, true));
-                return;
-            }
-            if (entity instanceof Player player) {
-                Events.BUS.post(new TotemActivationEvent(player, false));
-                if (CooldownsState.shouldTrackOpponents()) {
-                    OpponentCooldownManager.recordUse(player.getUUID(), Items.TOTEM_OF_UNDYING);
-                }
+        ClientPacketListener handler = (ClientPacketListener) (Object) this;
+        ClientLevel level = handler.getLevel();
+        if (level == null) return;
+        Entity entity = packet.getEntity(level);
+        if (entity == null) return;
+        if (entity instanceof Player player) {
+            TotemPopCounter.recordPop(player);
+        }
+        if (entity.equals(client.player)) {
+            Events.BUS.post(new TotemActivationEvent(client.player, true));
+            return;
+        }
+        if (entity instanceof Player player) {
+            Events.BUS.post(new TotemActivationEvent(player, false));
+            if (CooldownsState.shouldTrackOpponents()) {
+                OpponentCooldownManager.recordUse(player.getUUID(), Items.TOTEM_OF_UNDYING);
             }
         }
     }

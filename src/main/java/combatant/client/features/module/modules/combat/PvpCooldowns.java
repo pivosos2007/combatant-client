@@ -55,7 +55,7 @@ public class PvpCooldowns extends Module {
     );
     private final BooleanValue blockDisconnect = bool("pvpcd_block_disconnect", "block_disconnect", true);
 
-    private final BooleanMapValue stateSources = group(
+    private final BooleanGroupValue stateSources = group(
             "pvpcd_state_sources",
             "state_sources",
             defaultStateSources()
@@ -135,13 +135,8 @@ public class PvpCooldowns extends Module {
         setting(SettingDef.cooldownRules("cooldown_rules", itemRules).visibleWhen(localRulesEnabled::get));
     }
 
-    private static Map<String, Boolean> defaultStateSources() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put("chat", true);
-        defaults.put("game_message", true);
-        defaults.put("overlay", true);
-        defaults.put("tab", true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> defaultStateSources() {
+        return List.of(BooleanGroupValue.Member.of("chat", true), BooleanGroupValue.Member.of("game_message", true), BooleanGroupValue.Member.of("overlay", true), BooleanGroupValue.Member.of("tab", true));
     }
 
     private static Map<String, ItemCooldownRulesValue.Rule> defaultItemRules() {

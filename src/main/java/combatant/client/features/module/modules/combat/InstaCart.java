@@ -5,12 +5,14 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.values.TargetFilterValue;
+import combatant.client.config.values.TargetFilterFlag;
+import java.util.Map;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
@@ -101,7 +103,7 @@ public final class InstaCart extends Module implements WorldRenderContributions.
     private static final double SPEED_MARGIN = 0.25;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue modes = group("instaCartModes", "modes", modeDefaults());
+    private final BooleanGroupValue modes = group("instaCartModes", "modes", modeDefaults());
     private final NumberValue<Double> maxDistance = visibleWhen(
             num("instaCartMaxDistance", "max_distance", 4.5, 2.0, 6.0), this::isBow);
     private final NumberValue<Integer> startDelay = visibleWhen(
@@ -121,11 +123,10 @@ public final class InstaCart extends Module implements WorldRenderContributions.
             enumSetting("instaCartAuraTrigger", "aura_trigger", AuraTrigger.TOTEM_POP), this::isAura);
     private final NumberValue<Double> targetRange = visibleWhen(
             num("instaCartTargetRange", "target_range", 6.0, 2.0, 10.0), this::isAura);
-    private final NumberValue<Float> fov = visibleWhen(
-            numCommon("instaCartFov", "fov", CommonSettingSchemas.COMBAT_FOV, 180f, 30f, 180f), this::isAura);
-    private final EnumValue<TargetingUtil.TargetPriority> priority = visibleWhen(enumCommon(
-            "instaCartPriority", "priority", CommonSettingSchemas.COMBAT_PRIORITY, TargetingUtil.TargetPriority.DISTANCE), this::isAura);
-    private final BooleanMapValue targets = visibleWhen(
+    @CommonSetting({"combat.fov", "target_fov", "fov"}) private final NumberValue<Float> fov = visibleWhen(
+            num("instaCartFov", "fov", 180f, 30f, 180f), this::isAura);
+    @CommonSetting("combat.priority") private final EnumValue<TargetingUtil.TargetPriority> priority = visibleWhen(enumSetting("instaCartPriority", "priority", TargetingUtil.TargetPriority.DISTANCE), this::isAura);
+    private final TargetFilterValue targets = visibleWhen(
             targetFilters("instaCartTargets", "targets", targetDefaults(), false), this::isAura);
     private final BooleanValue selfProtection = bool("instaCartSelfProtection", "self_protection", true);
     private final NumberValue<Float> maxSelfDamage = visibleWhen(
@@ -146,21 +147,12 @@ public final class InstaCart extends Module implements WorldRenderContributions.
             num("instaCartRotationSpeed", "rotation_speed", 90f, 5f, 180f), () -> rotationMode.get() == AimMode.LINEAR);
     private final LinearAngleSmooth linear = new LinearAngleSmooth(rotationSpeed, rotationSpeed, rotationSpeed, rotationSpeed);
 
-    private static LinkedHashMap<String, Boolean> modeDefaults() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put("bow", true);
-        defaults.put("crossbow", true);
-        defaults.put("cart_aura", false);
-        return defaults;
+    private static List<BooleanGroupValue.Member> modeDefaults() {
+        return List.of(BooleanGroupValue.Member.of("bow", true), BooleanGroupValue.Member.of("crossbow", true), BooleanGroupValue.Member.of("cart_aura", false));
     }
 
-    private static LinkedHashMap<String, Boolean> targetDefaults() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(TargetFilters.PLAYERS_ONLY, true);
-        defaults.put(TargetFilters.IGNORE_FRIENDS, true);
-        defaults.put(TargetFilters.IGNORE_STAFF, true);
-        defaults.put(TargetFilters.IGNORE_MARKED, true);
-        return defaults;
+    private static Map<TargetFilterFlag, Boolean> targetDefaults() {
+        return Map.ofEntries(Map.entry(TargetFilterFlag.PLAYERS_ONLY, true), Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_MARKED, true));
     }
 
     private enum Mode { BOW, CROSSBOW, CART_AURA }

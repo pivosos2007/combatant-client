@@ -12,12 +12,16 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import java.util.List;
+import java.util.Map;
+import combatant.client.config.CommonSetting;
 
 /*
  * Inspired by LiquidBounce (https://github.com/CCBlueX/LiquidBounce).
  */
 
 import combatant.client.config.values.*;
+import combatant.client.util.combat.protocol.CombatProtocolHeuristicSource;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import net.minecraft.client.Minecraft;
@@ -30,8 +34,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.common.impl.TargetFilters;
+import combatant.client.config.values.TargetFilterFlag;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventSync;
 import combatant.client.events.impl.ManualAttackEvent;
@@ -73,32 +76,12 @@ public class AutoAttack extends Module {
                     "hold",
                     "auto"
             );
-    private final EnumValue<ObjectiveType> objective =
-            enumCommon(
-                    "autoattack_objective",
-                    "objective",
-                    CommonSettingSchemas.COMBAT_OBJECTIVE,
-                    ObjectiveType.ANY,
-                    ObjectiveType.values()
-            );
-    private final NumberValue<Integer> cpsMin =
-            visibleWhen(numCommon(
-                    "autoattack_cps_min",
-                    "cps_min",
-                    CommonSettingSchemas.COMBAT_CPS_MIN,
-                    8,
-                    1,
-                    MAX_CPS
-            ), () -> objective.get() != ObjectiveType.BLOCK && !isAutoMode() && isLegacyAttackProtocol());
-    private final NumberValue<Integer> cpsMax =
-            visibleWhen(numCommon(
-                    "autoattack_cps_max",
-                    "cps_max",
-                    CommonSettingSchemas.COMBAT_CPS_MAX,
-                    12,
-                    1,
-                    MAX_CPS
-            ), () -> objective.get() != ObjectiveType.BLOCK && !isAutoMode() && isLegacyAttackProtocol());
+    @CommonSetting("combat.objective") private final EnumValue<ObjectiveType> objective =
+            enumSetting("autoattack_objective", "objective", ObjectiveType.ANY, ObjectiveType.values());
+    @CommonSetting("combat.cps_min") private final NumberValue<Integer> cpsMin =
+            visibleWhen(num("autoattack_cps_min", "cps_min", 8, 1, MAX_CPS), () -> objective.get() != ObjectiveType.BLOCK && !isAutoMode() && isLegacyAttackProtocol());
+    @CommonSetting("combat.cps_max") private final NumberValue<Integer> cpsMax =
+            visibleWhen(num("autoattack_cps_max", "cps_max", 12, 1, MAX_CPS), () -> objective.get() != ObjectiveType.BLOCK && !isAutoMode() && isLegacyAttackProtocol());
     private final ClickScheduler clicker = new ClickScheduler(cpsMin.get(), cpsMax.get());
     private final BooleanValue delayOnBroken =
             visibleWhen(bool(
@@ -106,22 +89,10 @@ public class AutoAttack extends Module {
                     "delay_on_broken",
                     true
             ), () -> objective.get() != ObjectiveType.BLOCK);
-    private final EnumValue<WeaponType> weapon =
-            visibleWhen(enumCommon(
-                    "autoattack_weapon",
-                    "weapon",
-                    CommonSettingSchemas.COMBAT_WEAPON,
-                    WeaponType.ANY,
-                    WeaponType.values()
-            ), () -> objective.get() != ObjectiveType.BLOCK);
-    private final EnumValue<UseMode> onItemUse =
-            visibleWhen(enumCommon(
-                    "autoattack_on_item_use",
-                    "on_item_use",
-                    CommonSettingSchemas.COMBAT_ON_ITEM_USE,
-                    UseMode.WAIT,
-                    UseMode.values()
-            ), () -> objective.get() != ObjectiveType.BLOCK);
+    @CommonSetting("combat.weapon") private final EnumValue<WeaponType> weapon =
+            visibleWhen(enumSetting("autoattack_weapon", "weapon", WeaponType.ANY, WeaponType.values()), () -> objective.get() != ObjectiveType.BLOCK);
+    @CommonSetting("combat.on_item_use") private final EnumValue<UseMode> onItemUse =
+            visibleWhen(enumSetting("autoattack_on_item_use", "on_item_use", UseMode.WAIT, UseMode.values()), () -> objective.get() != ObjectiveType.BLOCK);
     private final NumberValue<Integer> delayPostStopUse =
             visibleWhen(num(
                     "autoattack_delay_post_stop_use",
@@ -130,10 +101,10 @@ public class AutoAttack extends Module {
                     0,
                     20
             ), () -> objective.get() != ObjectiveType.BLOCK && onItemUse.get() != UseMode.IGNORE);
-    private final BooleanMapValue targetToggles =
+    private final TargetFilterValue targetToggles =
             visibleWhen(targetFilters("autoattack_toggles", "targets", targetFilterDefaults(), false),
             () -> objective.get() == ObjectiveType.ENEMY);
-    private final BooleanMapValue humanizeToggles =
+    private final BooleanGroupValue humanizeToggles =
             visibleWhen(group(
                     "autoattack_humanize_toggles",
                     "humanize_toggles",
@@ -200,42 +171,21 @@ public class AutoAttack extends Module {
             TOGGLE_HUMANIZE_SWING,
             TOGGLE_HUMANIZE_PAUSE
     );
-    private final EnumValue<ProtocolMode> protocolMode =
-            visibleWhen(enumCommon(
-                    "autoattack_protocol_mode",
-                    "protocol_mode",
-                    CommonSettingSchemas.COMBAT_PROTOCOL,
-                    ProtocolMode.AUTO,
-                    ProtocolMode.values()
-            ), () -> objective.get() != ObjectiveType.BLOCK);
-    private final BooleanMapValue protocolHeuristicSources =
-            visibleWhen(protocolHeuristics(
-                    "autoattack_protocol_heuristics",
-                    "protocol_heuristics",
-                    CommonSettingSchemas.COMBAT_PROTOCOL_HEURISTICS
-            ), () -> objective.get() != ObjectiveType.BLOCK && protocolMode.get() == ProtocolMode.AUTO);
+    @CommonSetting("combat.protocol") private final EnumValue<ProtocolMode> protocolMode =
+            visibleWhen(enumSetting("autoattack_protocol_mode", "protocol_mode", ProtocolMode.AUTO, ProtocolMode.values()), () -> objective.get() != ObjectiveType.BLOCK);
+    @CommonSetting("combat.protocol_heuristics") private final FlagSetValue<CombatProtocolHeuristicSource> protocolHeuristicSources =
+            visibleWhen(protocolHeuristics("autoattack_protocol_heuristics", "protocol_heuristics"), () -> objective.get() != ObjectiveType.BLOCK && protocolMode.get() == ProtocolMode.AUTO);
     private long lastFinishBreak = 0L;
     private int postUseDelayTicks = 0;
     private boolean wasUsingItem = false;
     private int lastSyncHandledAge = -1;
 
-    private static LinkedHashMap<String, Boolean> targetFilterDefaults() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(TargetFilters.PLAYERS_ONLY, false);
-        defaults.put(TargetFilters.IGNORE_FRIENDS, true);
-        defaults.put(TargetFilters.IGNORE_STAFF, true);
-        defaults.put(TargetFilters.IGNORE_ENEMIES, false);
-        defaults.put(TargetFilters.IGNORE_MARKED, true);
-        defaults.put(TargetFilters.VISIBLE_ONLY, false);
-        return defaults;
+    private static Map<TargetFilterFlag, Boolean> targetFilterDefaults() {
+        return Map.ofEntries(Map.entry(TargetFilterFlag.PLAYERS_ONLY, false), Map.entry(TargetFilterFlag.IGNORE_FRIENDS, true), Map.entry(TargetFilterFlag.IGNORE_STAFF, true), Map.entry(TargetFilterFlag.IGNORE_ENEMIES, false), Map.entry(TargetFilterFlag.IGNORE_MARKED, true), Map.entry(TargetFilterFlag.VISIBLE_ONLY, false));
     }
 
-    private static LinkedHashMap<String, Boolean> humanizeDefaults() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(TOGGLE_HUMANIZE_MISS, false);
-        defaults.put(TOGGLE_HUMANIZE_SWING, false);
-        defaults.put(TOGGLE_HUMANIZE_PAUSE, false);
-        return defaults;
+    private static List<BooleanGroupValue.Member> humanizeDefaults() {
+        return List.of(BooleanGroupValue.Member.of(TOGGLE_HUMANIZE_MISS, false), BooleanGroupValue.Member.of(TOGGLE_HUMANIZE_SWING, false), BooleanGroupValue.Member.of(TOGGLE_HUMANIZE_PAUSE, false));
     }
 
     @Override
@@ -435,7 +385,7 @@ public class AutoAttack extends Module {
     private boolean isValidTarget(Entity entity) {
         return entity instanceof LivingEntity living
                 && TargetingUtil.matchesFilters(mc, living, targetToggles)
-                && (!targetToggles.get(TargetFilters.VISIBLE_ONLY) || mc.player.hasLineOfSight(living));
+                && (!targetToggles.get(TargetFilterFlag.VISIBLE_ONLY) || mc.player.hasLineOfSight(living));
     }
 
     private boolean isWeaponSelected(LocalPlayer player) {
@@ -503,7 +453,7 @@ public class AutoAttack extends Module {
 
     private boolean isLegacyAttackProtocol() {
         return switch (protocolMode.get()) {
-            case AUTO -> ProtocolUtil.isLegacyAttackProtocol(protocolHeuristicSources.getAll());
+            case AUTO -> ProtocolUtil.isLegacyAttackProtocol(source -> protocolHeuristicSources.get(source));
             case FORCE_1_8 -> true;
             case FORCE_1_9 -> false;
         };
@@ -541,5 +491,9 @@ public class AutoAttack extends Module {
         FORCE_1_9("1.9");
 
         private final String id;
+    @Override
+    public String id() {
+        return id;
+    }
     }
 }

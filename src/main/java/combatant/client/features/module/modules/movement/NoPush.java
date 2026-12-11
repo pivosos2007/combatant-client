@@ -6,11 +6,12 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.values.BooleanGroupValue;
+import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.world.entity.projectile.FishingHook;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventPushOutOfBlocks;
 import combatant.client.events.impl.PacketEvent;
@@ -29,17 +30,7 @@ import java.util.LinkedHashMap;
 public class NoPush extends Module {
 
     private static final String SETTING_TOGGLES = "toggles";
-    private final BooleanMapValue toggles = group(
-            "nopush_toggles",
-            SETTING_TOGGLES,
-            new LinkedHashMap<>() {{
-                put("players", true); 
-                put("blocks", true);
-                put("liquids", true);
-                put("fishing_hook", true);  
-                put("pearl_phase", true); 
-            }}
-    );
+    private final BooleanGroupValue toggles = group("nopush_toggles", SETTING_TOGGLES, List.of(BooleanGroupValue.Member.of("players", true), BooleanGroupValue.Member.of("blocks", true), BooleanGroupValue.Member.of("liquids", true), BooleanGroupValue.Member.of("fishing_hook", true), BooleanGroupValue.Member.of("pearl_phase", true)));
 
     public boolean off(String key) {
         return isEnabled() && toggles.get(key);

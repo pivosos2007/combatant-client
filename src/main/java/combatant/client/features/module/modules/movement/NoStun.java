@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
 import combatant.client.events.impl.SlimeStepEvent;
 
@@ -24,7 +26,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.Vec2;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -86,9 +87,9 @@ public class NoStun extends Module {
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode =
             enumSetting("noStunMode", SETTING_MODE, Mode.NORMAL, Mode.values());
-    private final BooleanMapValue functions =
+    private final BooleanGroupValue functions =
             group("noStunFunctions", SETTING_FUNCTIONS, defaultFunctions());
-    private final BooleanMapValue envBlocks =
+    private final BooleanGroupValue envBlocks =
             visibleWhen(group("noStunEnvBlocks", SETTING_ENV_BLOCKS, defaultEnvBlocks()), () -> functions.get(FN_ENV_BLOCKS));
     private final NumberValue<Double> vulcan297WebRatio =
             visibleWhen(num("noStunVulcan297WebRatio", SETTING_VULCAN_WEB_RATIO, 0.35, 0.0, 1.0),
@@ -96,7 +97,7 @@ public class NoStun extends Module {
     private final NumberValue<Double> vulcan297SoulSandRatio =
             visibleWhen(num("noStunVulcan297SoulSandRatio", SETTING_VULCAN_SOUL_RATIO, 0.35, 0.0, 1.0),
                     () -> functions.get(FN_ENV_BLOCKS) && envBlocks.get(ENV_SOUL) && isVulcan297());
-    private final BooleanMapValue debuffs =
+    private final BooleanGroupValue debuffs =
             visibleWhen(group("noStunDebuffs", SETTING_DEBUFFS, defaultDebuffs()), () -> functions.get(FN_DEBUFFS));
     private final NumberValue<Double> eatSpeed =
             visibleWhen(num("noStunEatSpeed", SETTING_EAT_SPEED, 0.0, 0.0, 1.0), () -> functions.get(FN_USE_SPEED));
@@ -148,30 +149,16 @@ public class NoStun extends Module {
         return ENV_BERRY;
     }
 
-    private static Map<String, Boolean> defaultFunctions() {
-        Map<String, Boolean> m = new LinkedHashMap<>();
-        m.put(FN_USE_SPEED, true);
-        m.put(FN_ENV_BLOCKS, true);
-        m.put(FN_NO_HURT_STUN, true);
-        m.put(FN_DEBUFFS, true);
-        return m;
+    private static List<BooleanGroupValue.Member> defaultFunctions() {
+        return List.of(BooleanGroupValue.Member.of(FN_USE_SPEED, true), BooleanGroupValue.Member.of(FN_ENV_BLOCKS, true), BooleanGroupValue.Member.of(FN_NO_HURT_STUN, true), BooleanGroupValue.Member.of(FN_DEBUFFS, true));
     }
 
-    private static Map<String, Boolean> defaultEnvBlocks() {
-        Map<String, Boolean> m = new LinkedHashMap<>();
-        m.put(ENV_WEB, true);
-        m.put(ENV_HONEY, true);
-        m.put(ENV_SLIME, true);
-        m.put(ENV_BERRY, true);
-        m.put(ENV_SOUL, true);
-        return m;
+    private static List<BooleanGroupValue.Member> defaultEnvBlocks() {
+        return List.of(BooleanGroupValue.Member.of(ENV_WEB, true), BooleanGroupValue.Member.of(ENV_HONEY, true), BooleanGroupValue.Member.of(ENV_SLIME, true), BooleanGroupValue.Member.of(ENV_BERRY, true), BooleanGroupValue.Member.of(ENV_SOUL, true));
     }
 
-    private static Map<String, Boolean> defaultDebuffs() {
-        Map<String, Boolean> m = new LinkedHashMap<>();
-        m.put(DEBUFF_SLOWNESS, true);
-        m.put(DEBUFF_BLINDNESS, true);
-        return m;
+    private static List<BooleanGroupValue.Member> defaultDebuffs() {
+        return List.of(BooleanGroupValue.Member.of(DEBUFF_SLOWNESS, true), BooleanGroupValue.Member.of(DEBUFF_BLINDNESS, true));
     }
 
     @EventHandler

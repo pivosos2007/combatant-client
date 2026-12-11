@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 package combatant.client.features.module.modules.visuals;
+import java.util.List;
 
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;

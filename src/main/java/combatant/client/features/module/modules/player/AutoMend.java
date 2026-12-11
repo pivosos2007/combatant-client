@@ -6,8 +6,9 @@
  */
 
 package combatant.client.features.module.modules.player;
+import combatant.client.config.values.BooleanGroupValue;
+import java.util.List;
 
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -59,7 +60,7 @@ public final class AutoMend extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanMapValue targets = group("autoMendTargets", "targets", defaultTargets());
+    private final BooleanGroupValue targets = group("autoMendTargets", "targets", defaultTargets());
     private final NumberValue<Float> repairBelow =
             num("autoMendRepairBelow", "repair_below", 85.0F, 5.0F, 99.0F);
     private final EnumValue<Mode> mode =
@@ -192,12 +193,8 @@ public final class AutoMend extends Module {
         if (releaseRotation) RotationManager.INSTANCE.release(this);
     }
 
-    private static Map<String, Boolean> defaultTargets() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(TARGET_ARMOR, true);
-        defaults.put(TARGET_MAIN_HAND, true);
-        defaults.put(TARGET_OFF_HAND, true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> defaultTargets() {
+        return List.of(BooleanGroupValue.Member.of(TARGET_ARMOR, true), BooleanGroupValue.Member.of(TARGET_MAIN_HAND, true), BooleanGroupValue.Member.of(TARGET_OFF_HAND, true));
     }
 
     public enum Mode implements EnumValue.IdProvider {
@@ -211,7 +208,7 @@ public final class AutoMend extends Module {
         }
 
         @Override
-        public String getId() {
+        public String id() {
             return id;
         }
     }

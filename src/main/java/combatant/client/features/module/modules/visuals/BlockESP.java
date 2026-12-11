@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.*;
@@ -22,7 +23,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.render.engine.RenderState;
 import combatant.client.events.EventHandler;
@@ -58,14 +58,8 @@ public class BlockESP extends Module implements combatant.client.features.map.in
     private final BlockDeobfuscationScanner deobfuscationScanner = new BlockDeobfuscationScanner();
     private final WorldSectionBlockScanner sectionScanner = new WorldSectionBlockScanner();
 
-    private final EnumValue<BlockScanMode> modeValue =
-            enumCommon(
-                    "blockEspMode",
-                    "mode",
-                    CommonSettingSchemas.ESP_SCAN_MODE,
-                    BlockScanMode.LOS,
-                    BlockScanMode.values()
-            );
+    @CommonSetting("esp.scan_mode") private final EnumValue<BlockScanMode> modeValue =
+            enumSetting("blockEspMode", "mode", BlockScanMode.LOS, BlockScanMode.values());
 
     private final BooleanValue deobfuscationValue =
             bool(
@@ -74,33 +68,14 @@ public class BlockESP extends Module implements combatant.client.features.map.in
                     false
             );
 
-    private final BooleanValue limitDistanceValue =
-            boolCommon(
-                    "blockEspLimitDistance",
-                    "limit_distance",
-                    CommonSettingSchemas.ESP_LIMIT_DISTANCE,
-                    true
-            );
+    @CommonSetting("esp.limit_distance") private final BooleanValue limitDistanceValue =
+            bool("blockEspLimitDistance", "limit_distance", true);
 
-    private final NumberValue<Integer> maxDistanceValue =
-            visibleWhen(numCommon(
-                    "blockEspMaxDistance",
-                    "max_distance",
-                    CommonSettingSchemas.ESP_MAX_DISTANCE,
-                    64,
-                    1,
-                    256
-            ), limitDistanceValue::get);
+    @CommonSetting({"esp.max_distance", "max_distance"}) private final NumberValue<Integer> maxDistanceValue =
+            visibleWhen(num("blockEspMaxDistance", "max_distance", 64, 1, 256), limitDistanceValue::get);
 
-    private final NumberValue<Integer> maxTargetsValue =
-            numCommon(
-                    "blockEspMaxTargets",
-                    "max_targets",
-                    CommonSettingSchemas.ESP_MAX_TARGETS,
-                    128,
-                    1,
-                    4096
-            );
+    @CommonSetting({"esp.max_targets", "max_targets"}) private final NumberValue<Integer> maxTargetsValue =
+            num("blockEspMaxTargets", "max_targets", 128, 1, 4096);
 
     private final NumberValue<Integer> deobfuscationRadiusValue =
             visibleWhen(num(
@@ -162,32 +137,14 @@ public class BlockESP extends Module implements combatant.client.features.map.in
 
     private final BlockScanContext scanContext = new BlockScanContext(mc, searchBlocksValue);
 
-    private final BooleanValue useTracersValue =
-            boolCommon(
-                    "blockEspUseTracers",
-                    "use_tracers",
-                    CommonSettingSchemas.ESP_USE_TRACERS,
-                    false
-            );
+    @CommonSetting("esp.use_tracers") private final BooleanValue useTracersValue =
+            bool("blockEspUseTracers", "use_tracers", false);
 
-    private final EnumValue<BlockOutlineShapeMode> outlineShapeMode =
-            enumCommon(
-                    "blockEspOutlineShape",
-                    "outline_shape",
-                    CommonSettingSchemas.ESP_OUTLINE_SHAPE,
-                    BlockOutlineShapeMode.FULL_BLOCK,
-                    BlockOutlineShapeMode.values()
-            );
+    @CommonSetting({"esp.outline_shape", "outline_shape"}) private final EnumValue<BlockOutlineShapeMode> outlineShapeMode =
+            enumSetting("blockEspOutlineShape", "outline_shape", BlockOutlineShapeMode.FULL_BLOCK, BlockOutlineShapeMode.values());
 
-    private final NumberValue<Float> lineWidth =
-            numCommon(
-                    "blockEspLineWidth",
-                    "line_width",
-                    CommonSettingSchemas.ESP_LINE_WIDTH,
-                    1.5f,
-                    0.5f,
-                    4.0f
-            );
+    @CommonSetting({"esp.line_width", "line_width"}) private final NumberValue<Float> lineWidth =
+            num("blockEspLineWidth", "line_width", 1.5f, 0.5f, 4.0f);
 
     // The seed source is opt-in, independent from observed block states and anti-xray scans.
     // Controls are declared through Module's SettingDef API: the Spectrum 2 settings UI
@@ -481,7 +438,7 @@ public class BlockESP extends Module implements combatant.client.features.map.in
                     pos.toShortString(),
                     visible,
                     source,
-                    modeValue.get().getId()
+                    modeValue.get().id()
             );
         }
     }

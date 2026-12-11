@@ -10,6 +10,7 @@ package combatant.client.runtime.discovery;
 import combatant.client.util.logging.DebugLog;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +29,16 @@ public enum CombatantIndex {
     ;
 
     private static final String[] INDEX_NAMES = {"main", "dev"};
+    private static final Map<String, Kind> KINDS_BY_NAME = buildKindsByName();
     private static volatile Map<Kind, List<String>> entries;
+
+    private static Map<String, Kind> buildKindsByName() {
+        Map<String, Kind> map = new HashMap<>();
+        for (Kind kind : Kind.values()) {
+            map.put(kind.name(), kind);
+        }
+        return Map.copyOf(map);
+    }
 
     public static List<String> entries(Kind kind) {
         return load().getOrDefault(kind, List.of());
@@ -79,25 +90,45 @@ public enum CombatantIndex {
     private static void readResources(ClassLoader loader,
                                       String resourceName,
                                       EnumMap<Kind, Set<String>> collected) {
+        Enumeration<URL> resources;
         try {
-            Enumeration<URL> resources = loader.getResources(resourceName);
-            while (resources.hasMoreElements()) {
-                URL resource = resources.nextElement();
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                        resource.openStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        if (line.isBlank() || line.startsWith("#")) continue;
-                        int split = line.indexOf('\t');
-                        if (split <= 0 || split == line.length() - 1) continue;
-                        Kind kind = Kind.valueOf(line.substring(0, split));
-                        collected.computeIfAbsent(kind, ignored -> new LinkedHashSet<>())
-                                .add(line.substring(split + 1));
-                    }
-                }
+            resources = loader.getResources(resourceName);
+        } catch (IOException | RuntimeException error) {
+            DebugLog.error("Failed to locate generated component index %s", error, resourceName);
+            return;
+        }
+
+        while (resources.hasMoreElements()) {
+            URL resource = resources.nextElement();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    resource.openStream(), StandardCharsets.UTF_8))) {
+                parseIndex(reader, collected, resource.toString());
+            } catch (IOException | RuntimeException error) {
+                DebugLog.error("Failed to read generated component index %s (%s)", error, resourceName, resource);
             }
-        } catch (Throwable error) {
-            DebugLog.error("Failed to read generated component index %s", error, resourceName);
+        }
+    }
+
+    static void parseIndex(BufferedReader reader,
+                           EnumMap<Kind, Set<String>> collected,
+                           String source) throws IOException {
+        String line;
+        int lineNumber = 0;
+        while ((line = reader.readLine()) != null) {
+            lineNumber++;
+            String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+            int split = line.indexOf('\t');
+            if (split <= 0 || split == line.length() - 1) continue;
+            String kindToken = line.substring(0, split).trim();
+            Kind kind = KINDS_BY_NAME.get(kindToken);
+            if (kind == null) {
+                DebugLog.warn("Ignoring unknown component index kind '%s' in %s:%d", kindToken, source, lineNumber);
+                continue;
+            }
+            String value = line.substring(split + 1).trim();
+            if (value.isEmpty()) continue;
+            collected.computeIfAbsent(kind, ignored -> new LinkedHashSet<>()).add(value);
         }
     }
 

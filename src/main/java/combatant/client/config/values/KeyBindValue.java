@@ -7,6 +7,8 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+
 public class KeyBindValue extends ConfigValue<String> {
 
     public KeyBindValue(String name, String def) {
@@ -19,9 +21,8 @@ public class KeyBindValue extends ConfigValue<String> {
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (json instanceof String s)
-            set(s);
+    public LoadResult fromJson(Object json) {
+        return json instanceof String s ? applyLoaded(s) : LoadResult.ignored();
     }
 
     @Override protected String normalizeValue(String candidate) {

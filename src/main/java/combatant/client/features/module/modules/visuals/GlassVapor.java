@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -40,10 +40,10 @@ import java.util.UUID;
 @ModuleInfo(id = "glassvapor", displayName = "GlassVapor", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.glassvapor.description")
 public final class GlassVapor extends Module implements WorldRenderContributions.PostEffects {
-    private final BooleanMapValue targets = group("targets", "targets", Map.of("self", true, "others", true))
-            .legacyKeys(Map.of("self", "self", "others", "others"));
-    private final BooleanMapValue relations = visibleWhen(group("relations", "relations", Map.of("friends", true, "enemies", true, "neutral", true, "staff", true))
-            .legacyKeys(Map.of("friends", "friends", "enemies", "enemies", "neutral", "neutral", "staff", "staff")), () -> targets.get("others"));
+    private final BooleanGroupValue targets = group("targets", "targets", List.of(BooleanGroupValue.Member.of("self", true), BooleanGroupValue.Member.of("others", true)))
+            .legacyKeysById(Map.of("self", "self", "others", "others"));
+    private final BooleanGroupValue relations = visibleWhen(group("relations", "relations", List.of(BooleanGroupValue.Member.of("friends", true), BooleanGroupValue.Member.of("enemies", true), BooleanGroupValue.Member.of("neutral", true), BooleanGroupValue.Member.of("staff", true)))
+            .legacyKeysById(Map.of("friends", "friends", "enemies", "enemies", "neutral", "neutral", "staff", "staff")), () -> targets.get("others"));
     private final BooleanValue hideFirstPerson = visibleWhen(bool("hide_first_person", false), () -> targets.get("self"));
     private final NumberValue<Integer> distance = num("distance", 48, 8, 96);
     private final NumberValue<Integer> players = num("players", 8, 1, 8);

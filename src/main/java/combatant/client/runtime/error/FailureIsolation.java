@@ -152,12 +152,26 @@ public final class FailureIsolation {
         try { return action.get(); }
         catch (RuntimeException e) { reportSetting(setting, phase, e); return fallback; }
     }
-    /** Clears the setting quarantine; the next actual evaluation is its validation. */
+    /** Re-runs the setting's validation. The incident stays until that operation succeeds. */
     public static boolean retrySetting(Setting setting) {
         Minecraft mc = Minecraft.getInstance();
         if (setting == null || mc == null || !mc.isSameThread()) return false;
+        Failure failure = ErrorHandler.failure(setting);
+        if (failure == null || failure.state() != State.QUARANTINED) return false;
         if (ErrorHandler.beginRecovery(setting) == null) return false;
-        return ErrorHandler.recovered(setting);
+        try (AutoCloseable scope = ErrorHandler.recoveryScope(setting)) {
+            if (!setting.revalidate()) {
+                Failure current = ErrorHandler.failure(setting);
+                if (current != null && current.state() == State.RECOVERING) ErrorHandler.recoveryFailed(setting);
+                return false;
+            }
+            return ErrorHandler.recovered(setting);
+        } catch (RuntimeException e) {
+            reportSetting(setting, "recovery", e);
+            return false;
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not close recovery transaction", e);
+        }
     }
     public static Failure reportComponent(Object key, String name, String phase, Throwable cause) {
         return FailureExecution.reportComponent(key, name, phase, cause, FailureBoundary.ISOLATE);

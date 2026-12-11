@@ -10,7 +10,7 @@ package combatant.client.config.profile;
 
 import combatant.client.features.theme.Theme;
 import combatant.client.config.ConfigObject;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.addon.AddonManager;
 import combatant.client.features.gui.hud.BaseHudElement;
@@ -133,7 +133,7 @@ public final class ConfigProfileApplier {
             if (value != null && value.getName() != null && !value.isSensitive()) byName.put(value.getName(), value);
         }
         for (ConfigValue<?> value : byName.values()) {
-            if (value instanceof BooleanMapValue group && !entry.values().containsKey(group.getName())) {
+            if (value instanceof FlagSetValue<?> group && !entry.values().containsKey(group.getName())) {
                 Map<String, Boolean> migrated = group.migrateLegacy(entry.values()::get);
                 if (migrated != null) group.fromJson(migrated);
             }
@@ -155,7 +155,7 @@ public final class ConfigProfileApplier {
     }
 
     private static boolean legacyGroupKey(Map<String, ConfigValue<?>> values, String key) {
-        return values.values().stream().anyMatch(value -> value instanceof BooleanMapValue group && group.hasLegacyKey(key));
+        return values.values().stream().anyMatch(value -> value instanceof FlagSetValue<?> group && group.hasLegacyKey(key));
     }
 
     private ConfigObject resolveOwner(String ownerId) {

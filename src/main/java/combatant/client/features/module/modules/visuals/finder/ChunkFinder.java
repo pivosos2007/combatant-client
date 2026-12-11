@@ -6,13 +6,13 @@
  */
 
 package combatant.client.features.module.modules.visuals.finder;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -50,22 +50,22 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
         description = "module.chunkfinder.description")
 @HudPlacement(HudAnchor.BEFORE_MISC_OVERLAYS)
 public final class ChunkFinder extends ShaderBoxModule implements WorldRenderContributions.Contributor, HudRenderContributions.Contributor, HudRenderContributions.Foreground {
+    @CommonSetting("finder.scan_radius")
 
 
-    private final NumberValue<Integer> scanRadius = numCommon("scan_radius", CommonSettingSchemas.FINDER_SCAN_RADIUS,
-            ChunkMarkers.MAX_SCAN_RADIUS, 2, ChunkMarkers.MAX_SCAN_RADIUS);
-    private final NumberValue<Integer> markerY = numCommon("marker_y", CommonSettingSchemas.FINDER_MARKER_Y, 63, -64, 320);
-    private final BooleanValue tracers = boolCommon("tracers", CommonSettingSchemas.FINDER_TRACERS, true);
-    // A plate at one height is easy to miss from above or below; a beam is visible anywhere.
-    private final BooleanValue beams = boolCommon("beams", CommonSettingSchemas.FINDER_BEAMS, false);
-    private final BooleanValue chatAlerts = boolCommon("chat_alerts", CommonSettingSchemas.FINDER_CHAT_ALERTS, true);
-    private final BooleanValue soundAlerts = boolCommon("sound_alerts", CommonSettingSchemas.FINDER_SOUND_ALERTS, false);
+    private final NumberValue<Integer> scanRadius = num("scan_radius", ChunkMarkers.MAX_SCAN_RADIUS, 2, ChunkMarkers.MAX_SCAN_RADIUS);
+    @CommonSetting("finder.marker_y") private final NumberValue<Integer> markerY = num("marker_y", 63, -64, 320);
+    @CommonSetting("finder.tracers") private final BooleanValue tracers = bool("tracers", true);
+    @CommonSetting("finder.beams") // A plate at one height is easy to miss from above or below; a beam is visible anywhere.
+    private final BooleanValue beams = bool("beams", false);
+    @CommonSetting("finder.chat_alerts") private final BooleanValue chatAlerts = bool("chat_alerts", true);
+    @CommonSetting("finder.sound_alerts") private final BooleanValue soundAlerts = bool("sound_alerts", false);
 
 
     private final BooleanValue susEnabled = bool("sus_enabled", true);
     private final NumberValue<Integer> susSensitivity =
             visibleWhen(num("sus_sensitivity", 5, 1, 10), susEnabled::get);
-    private final BooleanMapValue susSignals =
+    private final BooleanGroupValue susSignals =
             visibleWhen(group("sus_signals", SusChunkScanner.defaultSignals()), susEnabled::get);
     private final NumberValue<Integer> susMinMarkerDistance =
             visibleWhen(num("sus_min_marker_distance", 4, 0, 48), susEnabled::get);
@@ -76,7 +76,7 @@ public final class ChunkFinder extends ShaderBoxModule implements WorldRenderCon
 
 
     private final BooleanValue ogEnabled = bool("og_enabled", true);
-    private final BooleanMapValue ogSignals =
+    private final BooleanGroupValue ogSignals =
             visibleWhen(group("og_signals", OgChunkScanner.defaultSignals()), ogEnabled::get);
     private final NumberValue<Integer> ogMinMarkerDistance =
             visibleWhen(num("og_min_marker_distance", 24, 0, 48), ogEnabled::get);

@@ -17,10 +17,11 @@ import net.minecraft.util.Util;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.CommonSetting;
+import java.util.List;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -53,11 +54,10 @@ public final class KTLeave extends Module {
     private static final String CONDITION_NEARBY_PLAYER = "nearby_player";
     private static final String CONDITION_TOTEM_POPS = "totem_pops";
 
-    private final BooleanMapValue conditions = group("ktLeaveConditions", "conditions", defaultConditions());
-    private final NumberValue<Integer> hpThreshold = visibleWhen(numCommon(
+    private final BooleanGroupValue conditions = group("ktLeaveConditions", "conditions", defaultConditions());
+    @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"}) private final NumberValue<Integer> hpThreshold = visibleWhen(num(
             "ktLeaveHpThreshold",
             "hp_threshold",
-            CommonSettingSchemas.PLAYER_HEALTH_THRESHOLD,
             6,
             1,
             20
@@ -349,15 +349,14 @@ public final class KTLeave extends Module {
         packetFallbackAtMs = 0L;
     }
 
-    private static java.util.Map<String, Boolean> defaultConditions() {
-        java.util.LinkedHashMap<String, Boolean> defaults = new java.util.LinkedHashMap<>();
-        defaults.put(CONDITION_LOW_HEALTH, true);
-        defaults.put(CONDITION_NO_TOTEMS, false);
-        defaults.put(CONDITION_NEARBY_CRYSTAL, false);
-        defaults.put(CONDITION_STAFF, false);
-        defaults.put(CONDITION_NEARBY_PLAYER, false);
-        defaults.put(CONDITION_TOTEM_POPS, false);
-        return defaults;
+    private static List<BooleanGroupValue.Member> defaultConditions() {
+        return List.of(
+                BooleanGroupValue.Member.of(CONDITION_LOW_HEALTH, true),
+                BooleanGroupValue.Member.of(CONDITION_NO_TOTEMS, false),
+                BooleanGroupValue.Member.of(CONDITION_NEARBY_CRYSTAL, false),
+                BooleanGroupValue.Member.of(CONDITION_STAFF, false),
+                BooleanGroupValue.Member.of(CONDITION_NEARBY_PLAYER, false),
+                BooleanGroupValue.Member.of(CONDITION_TOTEM_POPS, false));
     }
 
     private record TriggerState(

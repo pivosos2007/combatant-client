@@ -8,7 +8,7 @@
 package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.SettingDef;
-import combatant.client.config.common.impl.TargetFilters;
+import combatant.client.config.values.TargetFilterFlag;
 import combatant.client.config.values.*;
 
 // TODO: Adapt existing SettingDef and ConfigValue metadata into reusable settings form components through registered type mappings. Preserve target filter grouping and custom setting support without duplicating configuration values.
@@ -42,9 +42,9 @@ public enum SettingFactory {
                     ? new ColorListSetting(def.getId(), v, def.pickerMode()) : null;
             case COOLDOWN_RULES -> def.value() instanceof ItemCooldownRulesValue v
                     ? new CooldownRulesSetting(def.getId(), v) : null;
-            case PROTOCOL_HEURISTICS -> def.value() instanceof BooleanMapValue v
+            case PROTOCOL_HEURISTICS -> def.value() instanceof FlagSetValue<?> v
                     ? new ProtocolHeuristicsSetting(def.getId(), v) : null;
-            case GROUP -> def.value() instanceof BooleanMapValue v
+            case GROUP -> def.value() instanceof FlagSetValue<?> v
                     ? new GroupSetting(def.getId(), v) : null;
             case BIND -> def.value() instanceof KeyBindValue v
                     ? new FunctionBindSetting(def.getId(), v, def.bindMode() != null ? def.bindMode() : BindMode.PRESS)
@@ -80,16 +80,20 @@ public enum SettingFactory {
 
     private static java.util.List<Setting> targetFilterGroups(SettingDef def, TargetFilterValue filters) {
         java.util.List<Setting> groups = new java.util.ArrayList<>();
-        for (TargetFilters.Section section : TargetFilters.Section.values()) {
-            String id = section == TargetFilters.Section.GENERAL ? def.getId()
+        for (TargetFilterFlag.Section section : TargetFilterFlag.Section.values()) {
+            String id = section == TargetFilterFlag.Section.GENERAL ? def.getId()
                     : def.getId() + "_" + section.name().toLowerCase(java.util.Locale.ROOT);
             GroupSetting group = new GroupSetting(id, filters).visibleOptionsWhen(
-                    key -> TargetFilters.optionVisible(section, key, filters::get, filters.fixedPlayersOnly()));
+                    key -> {
+                    TargetFilterFlag flag = TargetFilterFlag.bySettingId(key);
+                    return flag != null && TargetFilters.optionVisible(section, flag,
+                            (TargetFilterFlag f) -> filters.get(f), filters.fixedPlayersOnly());
+                });
             group.setCommonI18nKeys(java.util.List.of(section.i18nKey, "target"));
             group.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
             group.unavailableReason(def.unavailableReason());
             group.visibleWhen(() -> (def.visibility() == null || def.visibility().get())
-                    && TargetFilters.sectionVisible(section, filters::get, filters.fixedPlayersOnly()));
+                    && TargetFilters.sectionVisible(section, (TargetFilterFlag flag) -> filters.get(flag), filters.fixedPlayersOnly()));
             groups.add(group);
         }
         return groups;

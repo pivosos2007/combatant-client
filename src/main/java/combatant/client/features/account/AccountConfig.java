@@ -11,6 +11,7 @@ import net.minecraft.resources.Identifier;
 import combatant.client.config.ConfigNameProvider;
 import combatant.client.config.ConfigSerializer;
 import combatant.client.config.JsonConfigObject;
+import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.StringValue;
 import combatant.client.util.session.MicrosoftSessionResult;
@@ -441,33 +442,38 @@ public final class AccountConfig implements JsonConfigObject, ConfigNameProvider
         }
 
         @Override
-        public void fromJson(Object json) {
+        public LoadResult fromJson(Object json) {
+            if (!(json instanceof Iterable<?> iterable)) return LoadResult.ignored();
+
             List<AccountEntry> loaded = new ArrayList<>();
-            if (json instanceof Iterable<?> iterable) {
-                int fallbackIndex = 0;
-                for (Object item : iterable) {
-                    if (!(item instanceof Map<?, ?> row)) {
-                        continue;
-                    }
-
-                    String name = stringValue(row.get("name"));
-                    if (name.isBlank()) {
-                        continue;
-                    }
-
-                    String date = stringValue(row.get("date"));
-                    Identifier skin = parseIdentifier(stringValue(row.get("skin")));
-                    boolean pinned = boolValue(row.get("pinned"));
-                    int originalIndex = intValue(row.get("originalIndex"), fallbackIndex);
-                    AccountAuthType authType = AccountAuthType.byId(stringValue(row.get("authType")));
-                    UUID onlineUuid = parseUuid(stringValue(row.get("onlineUuid")));
-                    loaded.add(new AccountEntry(name, date, skin, pinned, originalIndex, authType, onlineUuid, ""));
-                    fallbackIndex++;
+            int fallbackIndex = 0;
+            for (Object item : iterable) {
+                if (!(item instanceof Map<?, ?> row)) {
+                    continue;
                 }
+
+                String name = stringValue(row.get("name"));
+                if (name.isBlank()) {
+                    continue;
+                }
+
+                String date = stringValue(row.get("date"));
+                Identifier skin = parseIdentifier(stringValue(row.get("skin")));
+                boolean pinned = boolValue(row.get("pinned"));
+                int originalIndex = intValue(row.get("originalIndex"), fallbackIndex);
+                AccountAuthType authType = AccountAuthType.byId(stringValue(row.get("authType")));
+                UUID onlineUuid = parseUuid(stringValue(row.get("onlineUuid")));
+                loaded.add(new AccountEntry(name, date, skin, pinned, originalIndex, authType, onlineUuid, ""));
+                fallbackIndex++;
             }
 
             loaded.sort(Comparator.comparingInt(AccountEntry::getOriginalIndex));
-            value = loaded;
+            if (!value.equals(loaded)) {
+                value = loaded;
+                changed();
+                return LoadResult.applied();
+            }
+            return LoadResult.unchanged();
         }
     }
 }

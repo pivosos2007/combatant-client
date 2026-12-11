@@ -5,6 +5,8 @@
  */
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
 import combatant.client.features.maplink.model.MapLinkProfile;
 import combatant.client.features.maplink.model.MapLinkProviderType;
 
@@ -21,8 +23,8 @@ public final class MapLinkProfilesValue extends ConfigValue<List<MapLinkProfile>
     }
 
     @Override
-    public void set(List<MapLinkProfile> profiles) {
-        super.set(profiles == null ? List.of() : List.copyOf(profiles));
+    public MutationResult set(List<MapLinkProfile> profiles) {
+        return super.set(profiles == null ? List.of() : List.copyOf(profiles));
     }
 
     @Override
@@ -46,8 +48,8 @@ public final class MapLinkProfilesValue extends ConfigValue<List<MapLinkProfile>
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (!(json instanceof List<?> rows)) return;
+    public LoadResult fromJson(Object json) {
+        if (!(json instanceof List<?> rows)) return LoadResult.ignored();
         List<MapLinkProfile> profiles = new ArrayList<>();
         int fallbackIndex = 0;
         for (Object rowObject : rows) {
@@ -65,7 +67,7 @@ public final class MapLinkProfilesValue extends ConfigValue<List<MapLinkProfile>
             profiles.add(new MapLinkProfile(id, displayName, serverMatcher, baseUrl, providerType,
                     maxUpdateDelayMs, defaultY, mappings, headers));
         }
-        set(profiles);
+        return applyLoaded(List.copyOf(profiles));
     }
 
     private static String string(Object value, String fallback) {

@@ -6,11 +6,11 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -154,8 +154,8 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
             num("crosshairOrbizAngularCycles", "orbiz_angular_cycles", 1.0, 0.25, 4.0),
             this::isOrbiz
     );
-    private final EnumValue<AnimatedRenderColors.Mode> orbizColorMode = visibleWhen(
-            common(enumSetting(
+    @CommonSetting("render.color_mode") private final EnumValue<AnimatedRenderColors.Mode> orbizColorMode = visibleWhen(
+            enumSetting(
                     "crosshairOrbizColorMode",
                     "orbiz_color_mode",
                     AnimatedRenderColors.Mode.RAINBOW,
@@ -167,22 +167,19 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
                     AnimatedRenderColors.Mode.DOUBLE_COLOR,
                     AnimatedRenderColors.Mode.ANALOGOUS,
                     AnimatedRenderColors.Mode.THEME
-            ), CommonSettingSchemas.RENDER_COLOR_MODE.commonI18nKey()),
+            ),
             this::isOrbiz
     );
-    private final NumberValue<Integer> orbizColorSpeed = visibleWhen(
-            common(num("crosshairOrbizColorSpeed", "orbiz_color_speed", 18, 2, 54),
-                    CommonSettingSchemas.RENDER_COLOR_SPEED.commonI18nKey()),
+    @CommonSetting("render.color_speed") private final NumberValue<Integer> orbizColorSpeed = visibleWhen(
+            num("crosshairOrbizColorSpeed", "orbiz_color_speed", 18, 2, 54),
             () -> isOrbiz() && AnimatedRenderColors.animated(orbizColorMode.get())
     );
-    private final RGBAColorValue orbizColor = visibleWhen(
-            common(color("crosshairOrbizColor", "orbiz_color", "#EEFFFFFF"),
-                    CommonSettingSchemas.RENDER_PRIMARY_COLOR.commonI18nKey()),
+    @CommonSetting("render.primary_color") private final RGBAColorValue orbizColor = visibleWhen(
+            color("crosshairOrbizColor", "orbiz_color", "#EEFFFFFF"),
             this::isOrbiz
     );
-    private final RGBAColorValue orbizColor2 = visibleWhen(
-            common(color("crosshairOrbizColor2", "orbiz_color2", "#EE55FFFF"),
-                    CommonSettingSchemas.RENDER_SECONDARY_COLOR.commonI18nKey()),
+    @CommonSetting("render.secondary_color") private final RGBAColorValue orbizColor2 = visibleWhen(
+            color("crosshairOrbizColor2", "orbiz_color2", "#EE55FFFF"),
             () -> isOrbiz() && AnimatedRenderColors.usesSecondary(orbizColorMode.get())
     );
     private final BooleanValue orbizCenterAnchor = visibleWhen(

@@ -7,18 +7,20 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.MutationResult;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
-import static combatant.client.config.common.impl.TargetFilters.*;
+import static combatant.client.config.values.TargetFilters.*;
+import static combatant.client.config.values.TargetFilterFlag.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TargetFilterValueTest {
     @Test
     void oldProfilesRetainExclusionsAndGainEnabledSections() {
         TargetFilterValue value = new TargetFilterValue("killaura_toggles", Map.of(PLAYERS_ONLY, false), false);
-        value.fromJson(Map.of(IGNORE_FRIENDS, false, IGNORE_STAFF, true, IGNORE_MARKED, true));
+        value.fromJson(Map.of("ignore_friends", false, "ignore_staff", true, "ignore_entities", true));
         assertEquals("killaura_toggles", value.getName());
         assertFalse(value.get(PLAYERS_ONLY));
         assertFalse(value.get(IGNORE_FRIENDS));
@@ -47,9 +49,13 @@ class TargetFilterValueTest {
     @Test
     void playerOnlyModulesCannotBeSwitchedToMobsByImportedProfiles() {
         TargetFilterValue value = new TargetFilterValue("autoWebTargets", Map.of(), true);
-        value.fromJson(Map.of(PLAYERS_ONLY, false, MOBS_ONLY, true));
+        value.fromJson(Map.of("players_only", false, "mobs_only", true));
         assertTrue(value.get(PLAYERS_ONLY));
         assertFalse(value.get(MOBS_ONLY));
+        assertFalse(value.configured(PLAYERS_ONLY));
+        assertTrue(value.configured(MOBS_ONLY));
+        assertEquals(MutationResult.Outcome.PROHIBITED, value.set(MOBS_ONLY, true).outcome());
+        assertTrue(value.configured(MOBS_ONLY));
         assertFalse(sectionVisible(Section.MOBS, value::get, true));
         assertFalse(optionVisible(Section.GENERAL, PLAYERS_ONLY, value::get, true));
         assertFalse(optionVisible(Section.GENERAL, MOBS_ONLY, value::get, true));

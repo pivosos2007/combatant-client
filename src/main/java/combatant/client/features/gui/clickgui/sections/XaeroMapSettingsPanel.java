@@ -7,6 +7,7 @@
 
 package combatant.client.features.gui.clickgui.sections;
 
+import combatant.client.config.model.LoadResult;
 import combatant.client.config.subsystem.DuplexLocalConfig;
 import combatant.client.config.subsystem.MapHeuristicConfig;
 import combatant.client.config.subsystem.MapLinkConfig;
@@ -14,6 +15,7 @@ import combatant.client.config.subsystem.MapTriangulationConfig;
 import combatant.client.config.subsystem.MapUiConfig;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
+import combatant.client.config.values.ProviderSelectionValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.config.values.StringValue;
@@ -936,15 +938,16 @@ final class XaeroMapSettingsPanel {
                 tr("gui.combatant.map.cave.mode.layered", "By layer"),
                 tr("gui.combatant.map.cave.mode.full", "Full depth")
         );
-        ModeSetting setting = new ModeSetting(tr("gui.combatant.map.cave.current_mode", "Underground view"), new ExternalModeValue<>(
+        ModeSetting setting = new ModeSetting(tr("gui.combatant.map.cave.current_mode", "Underground view"), new ProviderSelectionValue<>(
                 "currentCaveMode",
                 () -> {
                     MapDimension dimension = dimensionSupplier.get();
                     return dimension == null ? 0 : Math.floorMod(dimension.getCaveModeType(), 3);
                 },
                 this::setCaveMode,
-                modes,
-                labels
+                () -> modes,
+                value -> String.valueOf(value),
+                value -> labels.get(modes.indexOf(value))
         ));
         setting.setI18nEnabled(false, false);
         entries.add(new Entry(setting, Category.CAVE, "current cave mode off layered full"));
@@ -1247,11 +1250,11 @@ final class XaeroMapSettingsPanel {
         List<MapLinkProviderType> providers = List.of(MapLinkProviderType.values());
         List<String> providerLabels = providers.stream().map(XaeroMapSettingsPanel::mapLinkProviderLabel).toList();
         ModeSetting provider = new ModeSetting(tr("gui.combatant.map.maplink.profile.provider", "Provider"),
-                new ExternalModeValue<>("mapLinkProvider", this::selectedMapLinkProvider,
+                new ProviderSelectionValue<>("mapLinkProvider", this::selectedMapLinkProvider,
                         value -> updateSelectedMapLinkProfile(profile -> copyMapLinkProfile(profile, profile.displayName(),
                                 profile.serverMatcher(), profile.baseUrl(), value, profile.maxUpdateDelayMs(),
                                 profile.defaultY(), profile.dimensionMappings(), profile.requestHeaders())),
-                        providers, providerLabels));
+                        () -> providers, MapLinkProviderType::name, XaeroMapSettingsPanel::mapLinkProviderLabel));
         provider.setI18nEnabled(false, false);
         provider.visibleWhen(this::hasSelectedMapLinkProfile);
         entries.add(new Entry(provider, Category.MAPLINK, "maplink provider bluemap dynmap liveatlas pl3x squaremap players json"));
@@ -1500,7 +1503,7 @@ final class XaeroMapSettingsPanel {
             if (labels.contains(label)) label = label + " (" + value + ')';
             labels.add(label);
         }
-        return new ModeSetting(name, new ExternalModeValue<>(option.getId(), getter, setter, values, labels));
+        return new ModeSetting(name, new ProviderSelectionValue<>(option.getId(), getter, setter, () -> values, value -> String.valueOf(value), value -> labels.get(values.indexOf(value))));
     }
 
     private static String combatantOptionValueLabel(ConfigOption<?> option, Object value, String fallback) {
@@ -1865,20 +1868,20 @@ final class XaeroMapSettingsPanel {
             if (current != null) for (Identifier id : current) if (id != null) out.add(id.toString());
             return out;
         }
-        @Override public void set(Set<String> values) {
+        @Override protected void writeValue(Set<String> next) {
             LinkedHashSet<Identifier> parsed = new LinkedHashSet<>();
-            if (values != null) for (String raw : values) {
+            if (next != null) for (String raw : next) {
                 Identifier id = raw == null ? null : Identifier.tryParse(raw.trim());
                 if (id != null) parsed.add(id);
             }
             setter.accept(parsed);
         }
         @Override public Object toJson() { return new ArrayList<>(get()); }
-        @Override public void fromJson(Object json) {
-            if (!(json instanceof List<?> list)) return;
+        @Override public LoadResult fromJson(Object json) {
+            if (!(json instanceof List<?> list)) return LoadResult.ignored();
             LinkedHashSet<String> values = new LinkedHashSet<>();
             for (Object value : list) if (value instanceof String text) values.add(text);
-            set(values);
+            return applyLoaded(values);
         }
     }
 
@@ -1891,9 +1894,11 @@ final class XaeroMapSettingsPanel {
             this.setter = setter;
         }
         @Override public Integer get() { return getter.get(); }
-        @Override public void set(Integer value) { setter.accept(value == null ? 320 : value); }
+        @Override protected void writeValue(Integer next) { setter.accept(next == null ? 320 : next); }
         @Override public Object toJson() { return get(); }
-        @Override public void fromJson(Object json) { if (json instanceof Number n) set(n.intValue()); }
+        @Override public LoadResult fromJson(Object json) {
+            return json instanceof Number n ? applyLoaded(n.intValue()) : LoadResult.ignored();
+        }
         @Override public String toDisplay() {
             return get() >= 320 ? tr("gui.combatant.map.common.auto", "Auto") : Integer.toString(get());
         }
@@ -3195,10 +3200,12 @@ final class XaeroMapSettingsPanel {
             this.setter = setter;
         }
         @Override public Long get() { return getter.get(); }
-        @Override public void set(Long value) { setter.accept(Math.max(getMin(), Math.min(getMax(), value == null ? getMin() : value))); }
+        @Override protected void writeValue(Long next) { setter.accept(Math.max(getMin(), Math.min(getMax(), next == null ? getMin() : next))); }
         @Override public String toDisplay() { Long value = get(); return value == null ? "" : Long.toString(value); }
         @Override public Object toJson() { return get(); }
-        @Override public void fromJson(Object json) { if (json instanceof Number n) set(n.longValue()); }
+        @Override public LoadResult fromJson(Object json) {
+            return json instanceof Number n ? applyLoaded(n.longValue()) : LoadResult.ignored();
+        }
     }
 
     private static final class ExternalIntegerRangeValue extends NumberValue<Integer> {
@@ -3210,27 +3217,33 @@ final class XaeroMapSettingsPanel {
             this.setter = setter;
         }
         @Override public Integer get() { return getter.get(); }
-        @Override public void set(Integer value) { setter.accept(Math.max(getMin(), Math.min(getMax(), value == null ? getMin() : value))); }
+        @Override protected void writeValue(Integer next) { setter.accept(Math.max(getMin(), Math.min(getMax(), next == null ? getMin() : next))); }
         @Override public String toDisplay() { Integer value = get(); return value == null ? "" : Integer.toString(value); }
         @Override public Object toJson() { return get(); }
-        @Override public void fromJson(Object json) { if (json instanceof Number n) set(n.intValue()); }
+        @Override public LoadResult fromJson(Object json) {
+            return json instanceof Number n ? applyLoaded(n.intValue()) : LoadResult.ignored();
+        }
     }
 
     private static final class ExternalBooleanValue extends BooleanValue {
         private final Supplier<Boolean> getter; private final Consumer<Boolean> setter;
         private ExternalBooleanValue(String name, Supplier<Boolean> getter, Consumer<Boolean> setter) { super(name, getter.get()); this.getter = getter; this.setter = setter; }
         @Override public Boolean get() { return getter.get(); }
-        @Override public void set(Boolean value) { setter.accept(value); }
+        @Override protected void writeValue(Boolean next) { setter.accept(next); }
         @Override public Object toJson() { return get(); }
-        @Override public void fromJson(Object json) { if (json instanceof Boolean value) set(value); }
+        @Override public LoadResult fromJson(Object json) {
+            return json instanceof Boolean value ? applyLoaded(value) : LoadResult.ignored();
+        }
     }
     private static final class ExternalIntegerValue extends NumberValue<Integer> {
         private final Supplier<Integer> getter; private final Consumer<Integer> setter; private final List<Integer> values; private final ConfigOption<Integer> option;
         private ExternalIntegerValue(String name, Supplier<Integer> getter, Consumer<Integer> setter, List<Integer> values, ConfigOption<Integer> option) { super(name, getter.get(), values.getFirst(), values.getLast()); this.getter = getter; this.setter = setter; this.values = values; this.option = option; }
         @Override public Integer get() { return getter.get(); }
-        @Override public void set(Integer value) { setter.accept(nearest(value)); }
+        @Override protected void writeValue(Integer next) { setter.accept(nearest(next)); }
         @Override public Object toJson() { return get(); }
-        @Override public void fromJson(Object json) { if (json instanceof Number value) set(value.intValue()); }
+        @Override public LoadResult fromJson(Object json) {
+            return json instanceof Number value ? applyLoaded(value.intValue()) : LoadResult.ignored();
+        }
         @Override public String toDisplay() { var current = get(); var display = option.getDisplayGetter().apply(option, current); return display == null ? (current == null ? "" : Integer.toString(current)) : LegacyTextUtil.stripLegacy(display.getString()); }
         private int nearest(int value) { int result = values.getFirst(); int distance = Math.abs(result - value); for (int candidate : values) { int d = Math.abs(candidate - value); if (d < distance) { result = candidate; distance = d; } } return result; }
     }
@@ -3238,9 +3251,11 @@ final class XaeroMapSettingsPanel {
         private final Supplier<Double> getter; private final Consumer<Double> setter; private final List<Double> values; private final ConfigOption<Double> option;
         private ExternalDoubleValue(String name, Supplier<Double> getter, Consumer<Double> setter, List<Double> values, ConfigOption<Double> option) { super(name, getter.get(), values.getFirst(), values.getLast()); this.getter = getter; this.setter = setter; this.values = values; this.option = option; }
         @Override public Double get() { return getter.get(); }
-        @Override public void set(Double value) { setter.accept(nearest(value)); }
+        @Override protected void writeValue(Double next) { setter.accept(nearest(next)); }
         @Override public Object toJson() { return get(); }
-        @Override public void fromJson(Object json) { if (json instanceof Number value) set(value.doubleValue()); }
+        @Override public LoadResult fromJson(Object json) {
+            return json instanceof Number value ? applyLoaded(value.doubleValue()) : LoadResult.ignored();
+        }
         @Override public String toDisplay() { var current = get(); var display = option.getDisplayGetter().apply(option, current); return display == null ? formatExternalDouble(current) : LegacyTextUtil.stripLegacy(display.getString()); }
         private double nearest(double value) { double result = values.getFirst(); double distance = Math.abs(result - value); for (double candidate : values) { double d = Math.abs(candidate - value); if (d < distance) { result = candidate; distance = d; } } return result; }
     }
@@ -3256,47 +3271,10 @@ final class XaeroMapSettingsPanel {
         private final Supplier<String> getter; private final Consumer<String> setter;
         private ExternalStringValue(String name, Supplier<String> getter, Consumer<String> setter) { super(name, getter.get()); this.getter = getter; this.setter = setter; }
         @Override public String get() { return getter.get(); }
-        @Override public void set(String value) { setter.accept(value); }
+        @Override protected void writeValue(String next) { setter.accept(next); }
         @Override public Object toJson() { return get(); }
-        @Override public void fromJson(Object json) { if (json instanceof String value) set(value); }
-    }
-    private static final class ExternalModeValue<T> extends ModeValue {
-        private final Supplier<T> getter;
-        private final Consumer<T> setter;
-        private final List<T> values;
-        private final List<String> labels;
-
-        private ExternalModeValue(String name, Supplier<T> getter, Consumer<T> setter,
-                                  List<T> values, List<String> labels) {
-            super(name, currentLabel(getter, values, labels), labels.toArray(String[]::new));
-            this.getter = getter;
-            this.setter = setter;
-            this.values = List.copyOf(values);
-            this.labels = List.copyOf(labels);
-        }
-
-        @Override public String get() {
-            T current = getter.get();
-            for (int i = 0; i < values.size(); i++) {
-                if (Objects.equals(values.get(i), current)) return labels.get(i);
-            }
-            return labels.getFirst();
-        }
-
-        @Override public void set(String label) {
-            int index = labels.indexOf(label);
-            if (index >= 0) setter.accept(values.get(index));
-        }
-
-        @Override public Object toJson() { return get(); }
-        @Override public void fromJson(Object json) { if (json instanceof String label) set(label); }
-
-        private static <T> String currentLabel(Supplier<T> getter, List<T> values, List<String> labels) {
-            T current = getter.get();
-            for (int i = 0; i < values.size(); i++) {
-                if (Objects.equals(values.get(i), current)) return labels.get(i);
-            }
-            return labels.getFirst();
+        @Override public LoadResult fromJson(Object json) {
+            return json instanceof String value ? applyLoaded(value) : LoadResult.ignored();
         }
     }
 }

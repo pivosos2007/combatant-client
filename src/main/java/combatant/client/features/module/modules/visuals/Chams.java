@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import combatant.client.config.CommonSetting;
+import java.util.List;
 
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -15,7 +17,6 @@ import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
 import combatant.client.features.gui.preview.WorldRequiredVisualPreview;
@@ -141,30 +142,25 @@ public class Chams extends Module implements PostProcessManager.Owner {
 
     private final RGBAColorValue fillColor =
             color("handChamsFillColor", SETTING_FILL, "#66FFFFFF");
-    private final EnumValue<AnimatedRenderColors.Mode> fillColorMode = visibleWhen(
-            common(enumSetting("handChamsFillColorMode", SETTING_FILL_COLOR_MODE,
+    @CommonSetting("render.color_mode") private final EnumValue<AnimatedRenderColors.Mode> fillColorMode = visibleWhen(
+            enumSetting("handChamsFillColorMode", SETTING_FILL_COLOR_MODE,
                     AnimatedRenderColors.Mode.STATIC,
                     AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW,
                     AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY,
                     AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR,
-                    AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME),
-                    CommonSettingSchemas.RENDER_COLOR_MODE.commonI18nKey()), this::hasColorFill);
-    private final NumberValue<Integer> fillColorSpeed = visibleWhen(
-            common(num("handChamsFillColorSpeed", SETTING_FILL_COLOR_SPEED, 18, 2, 54),
-                    CommonSettingSchemas.RENDER_COLOR_SPEED.commonI18nKey()),
+                    AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME), this::hasColorFill);
+    @CommonSetting("render.color_speed") private final NumberValue<Integer> fillColorSpeed = visibleWhen(
+            num("handChamsFillColorSpeed", SETTING_FILL_COLOR_SPEED, 18, 2, 54),
             () -> hasColorFill() && AnimatedRenderColors.animated(fillColorMode.get()));
-    private final RGBAColorValue fillColor2 = visibleWhen(
-            common(color("handChamsFillColor2", SETTING_FILL_COLOR_2, "#669CF4FF"),
-                    CommonSettingSchemas.RENDER_SECONDARY_COLOR.commonI18nKey()),
+    @CommonSetting("render.secondary_color") private final RGBAColorValue fillColor2 = visibleWhen(
+            color("handChamsFillColor2", SETTING_FILL_COLOR_2, "#669CF4FF"),
             () -> hasColorFill() && AnimatedRenderColors.usesSecondary(fillColorMode.get()));
-    private final NumberValue<Float> fillGradientAngle = visibleWhen(
-            common(num("handChamsFillGradientAngle", SETTING_FILL_GRADIENT_ANGLE, 90.0f, 0.0f, 360.0f),
-                    CommonSettingSchemas.VISUAL_GRADIENT_ANGLE.commonI18nKey()),
+    @CommonSetting("gradient_angle") private final NumberValue<Float> fillGradientAngle = visibleWhen(
+            num("handChamsFillGradientAngle", SETTING_FILL_GRADIENT_ANGLE, 90.0f, 0.0f, 360.0f),
             () -> hasColorFill() && fillColorMode.get() != AnimatedRenderColors.Mode.STATIC
                     && fillColorMode.get() != AnimatedRenderColors.Mode.THEME);
-    private final NumberValue<Float> fillGradientSpan = visibleWhen(
-            common(num("handChamsFillGradientSpan", SETTING_FILL_GRADIENT_SPAN, 1.0f, 0.25f, 4.0f),
-                    CommonSettingSchemas.VISUAL_GRADIENT_SPAN.commonI18nKey()),
+    @CommonSetting("gradient_span") private final NumberValue<Float> fillGradientSpan = visibleWhen(
+            num("handChamsFillGradientSpan", SETTING_FILL_GRADIENT_SPAN, 1.0f, 0.25f, 4.0f),
             () -> hasColorFill() && fillColorMode.get() != AnimatedRenderColors.Mode.STATIC
                     && fillColorMode.get() != AnimatedRenderColors.Mode.THEME);
 
@@ -225,15 +221,13 @@ public class Chams extends Module implements PostProcessManager.Owner {
     private final NumberValue<Float> metallicPrism =
             visibleWhen(num("handChamsMetallicPrism", SETTING_METALLIC_PRISM, 0.18f, 0.0f, 1.0f), this::isMetallicMode);
     private final ModeValue outlineColorSource = visibleWhen(modeSetting("handChamsOutlineColorSource", "outline_color_source", "Theme", "Theme", "Palette"), this::hasOutlineEffect);
-    private final BooleanMapValue outlineEffects = visibleWhen(group("handChamsOutlineEffects", "outline_effects",
-            Map.of("glass", true, "glow", true, "additive", false)), this::isGlowOutlineMode);
+    private final BooleanGroupValue outlineEffects = visibleWhen(group("handChamsOutlineEffects", "outline_effects", List.of(BooleanGroupValue.Member.of("glass", true), BooleanGroupValue.Member.of("glow", true), BooleanGroupValue.Member.of("additive", false))), this::isGlowOutlineMode);
     private final ModeValue outlineMode = visibleWhen(modeSetting("handChamsOutlineMode", "outline_mode", "Glow", "Glow", "Outline", "Both"), this::hasOutlineEffect);
     private final NumberValue<Float> outlineRadius = visibleWhen(num("handChamsOutlineRadius", "outline_radius", 6.0f, 1.0f, 12.0f), this::hasOutlineGlow);
     private final NumberValue<Float> outlineStrength = visibleWhen(num("handChamsOutlineStrength", "outline_strength", 1.8f, 0.1f, 3.0f), this::hasOutlineGlow);
     private final NumberValue<Float> outlineWidth = visibleWhen(num("handChamsOutlineWidth", "outline_width", 0.3f, 0.1f, 0.5f),
             () -> hasOutlineEffect() && !"Glow".equals(outlineMode.get()));
-    private final BooleanMapValue flameEffects = visibleWhen(group("handChamsFlameEffects", "flame_effects",
-            Map.of("glass", true, "flame", true, "items_only", false)), this::isFlameMode);
+    private final BooleanGroupValue flameEffects = visibleWhen(group("handChamsFlameEffects", "flame_effects", List.of(BooleanGroupValue.Member.of("glass", true), BooleanGroupValue.Member.of("flame", true), BooleanGroupValue.Member.of("items_only", false))), this::isFlameMode);
     private final ModeValue flameColorSource = visibleWhen(modeSetting("handChamsFlameColorSource", "flame_color_source", "Rarity", "Rarity", "Palette"), this::hasFlameEffect);
     private final NumberValue<Float> flameStrength = visibleWhen(num("handChamsFlameStrength", "flame_strength", 0.85f, 0.0f, 2.0f), this::hasFlameEffect);
     private final NumberValue<Float> flameRise = visibleWhen(num("handChamsFlameRise", "flame_rise", 0.0f, 0.0f, 2.0f), this::hasFlameEffect);
@@ -270,8 +264,8 @@ public class Chams extends Module implements PostProcessManager.Owner {
 
     private final BooleanValue ghosting =
             bool("handChamsGhosting", SETTING_GHOSTING, false);
-    private final EnumValue<AnimatedRenderColors.Mode> ghostingColorMode = visibleWhen(
-            common(enumSetting(
+    @CommonSetting("render.color_mode") private final EnumValue<AnimatedRenderColors.Mode> ghostingColorMode = visibleWhen(
+            enumSetting(
                     "handChamsGhostingColorMode",
                     "ghosting_color_mode",
                     AnimatedRenderColors.Mode.STATIC,
@@ -283,32 +277,27 @@ public class Chams extends Module implements PostProcessManager.Owner {
                     AnimatedRenderColors.Mode.DOUBLE_COLOR,
                     AnimatedRenderColors.Mode.ANALOGOUS,
                     AnimatedRenderColors.Mode.THEME
-            ), CommonSettingSchemas.RENDER_COLOR_MODE.commonI18nKey()),
+            ),
             this::isGhostingVisible
     );
-    private final NumberValue<Integer> ghostingColorSpeed = visibleWhen(
-            common(num("handChamsGhostingColorSpeed", "ghosting_color_speed", 18, 2, 54),
-                    CommonSettingSchemas.RENDER_COLOR_SPEED.commonI18nKey()),
+    @CommonSetting("render.color_speed") private final NumberValue<Integer> ghostingColorSpeed = visibleWhen(
+            num("handChamsGhostingColorSpeed", "ghosting_color_speed", 18, 2, 54),
             () -> isGhostingVisible() && AnimatedRenderColors.animated(ghostingColorMode.get())
     );
-    private final RGBAColorValue ghostingColor = visibleWhen(
-            common(color("handChamsGhostingColor", "ghosting_color", "#B05CFFE6"),
-                    CommonSettingSchemas.RENDER_PRIMARY_COLOR.commonI18nKey()),
+    @CommonSetting("render.primary_color") private final RGBAColorValue ghostingColor = visibleWhen(
+            color("handChamsGhostingColor", "ghosting_color", "#B05CFFE6"),
             this::isGhostingVisible
     );
-    private final RGBAColorValue ghostingColor2 = visibleWhen(
-            common(color("handChamsGhostingColor2", "ghosting_color_2", "#A04D8CFF"),
-                    CommonSettingSchemas.RENDER_SECONDARY_COLOR.commonI18nKey()),
+    @CommonSetting("render.secondary_color") private final RGBAColorValue ghostingColor2 = visibleWhen(
+            color("handChamsGhostingColor2", "ghosting_color_2", "#A04D8CFF"),
             () -> isGhostingVisible() && AnimatedRenderColors.usesSecondary(ghostingColorMode.get())
     );
-    private final NumberValue<Float> ghostingGradientAngle = visibleWhen(
-            common(num("handChamsGhostingGradientAngle", SETTING_GHOSTING_GRADIENT_ANGLE, 90.0f, 0.0f, 360.0f),
-                    CommonSettingSchemas.VISUAL_GRADIENT_ANGLE.commonI18nKey()),
+    @CommonSetting("gradient_angle") private final NumberValue<Float> ghostingGradientAngle = visibleWhen(
+            num("handChamsGhostingGradientAngle", SETTING_GHOSTING_GRADIENT_ANGLE, 90.0f, 0.0f, 360.0f),
             () -> isGhostingVisible() && ghostingColorMode.get() != AnimatedRenderColors.Mode.STATIC
                     && ghostingColorMode.get() != AnimatedRenderColors.Mode.THEME);
-    private final NumberValue<Float> ghostingGradientSpan = visibleWhen(
-            common(num("handChamsGhostingGradientSpan", SETTING_GHOSTING_GRADIENT_SPAN, 1.0f, 0.25f, 4.0f),
-                    CommonSettingSchemas.VISUAL_GRADIENT_SPAN.commonI18nKey()),
+    @CommonSetting("gradient_span") private final NumberValue<Float> ghostingGradientSpan = visibleWhen(
+            num("handChamsGhostingGradientSpan", SETTING_GHOSTING_GRADIENT_SPAN, 1.0f, 0.25f, 4.0f),
             () -> isGhostingVisible() && ghostingColorMode.get() != AnimatedRenderColors.Mode.STATIC
                     && ghostingColorMode.get() != AnimatedRenderColors.Mode.THEME);
     private final NumberValue<Float> ghostingStrength = visibleWhen(

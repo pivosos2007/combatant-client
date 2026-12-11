@@ -67,11 +67,7 @@ public final class ConfigProfileBinaryCodec {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
             Header header = readHeader(in);
             ConfigProfileMeta meta = header.meta();
-            try {
-                in.skipNBytes(header.payloadLength() + 4L); // payload + CRC
-            } catch (EOFException truncated) {
-                return meta;
-            }
+            in.skipNBytes(header.payloadLength() + 4L); // payload + CRC
             String savedBy = readOptionalTrailer(in);
             return savedBy.isEmpty() ? meta : meta.withCombatantVersion(savedBy);
         }
@@ -91,6 +87,9 @@ public final class ConfigProfileBinaryCodec {
     public ConfigProfileSnapshot read(byte[] bytes) throws IOException {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
             Header header = readHeader(in);
+            if (header.payloadLength() > in.available()) {
+                throw new EOFException("Truncated profile payload");
+            }
             byte[] payload = new byte[header.payloadLength()];
             in.readFully(payload);
             int expectedCrc = in.readInt();
@@ -116,8 +115,17 @@ public final class ConfigProfileBinaryCodec {
         if (magic != MAGIC) throw new IOException("Invalid profile magic");
         int version = in.readUnsignedByte();
         if (version != VERSION) throw new IOException("Unsupported profile version: " + version);
-        ConfigProfileType type = ConfigProfileType.fromWireId(in.readUnsignedByte());
+        int wireId = in.readUnsignedByte();
+        ConfigProfileType type;
+        try {
+            type = ConfigProfileType.fromWireId(wireId);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Unknown profile type id: " + wireId, e);
+        }
         int flags = in.readUnsignedShort();
+        if ((flags & ~FLAG_COMPRESSED) != 0) {
+            throw new IOException("Unsupported profile flags: " + flags);
+        }
         long createdAt = in.readLong();
         long updatedAt = in.readLong();
         String author = ConfigProfileValueCodec.readString(in);
@@ -149,7 +157,7 @@ public final class ConfigProfileBinaryCodec {
         if (entryCount < 0 || entryCount > MAX_ENTRIES) {
             throw new IOException("Invalid entry count: " + entryCount);
         }
-        List<ConfigProfileEntry> entries = new ArrayList<>(entryCount);
+        List<ConfigProfileEntry> entries = new ArrayList<>(Math.min(entryCount, 64));
         for (int i = 0; i < entryCount; i++) {
             String ownerId = ConfigProfileValueCodec.readString(in);
             String displayName = ConfigProfileValueCodec.readString(in);
@@ -157,7 +165,7 @@ public final class ConfigProfileBinaryCodec {
             if (valueCount < 0 || valueCount > MAX_VALUES_PER_ENTRY) {
                 throw new IOException("Invalid value count: " + valueCount);
             }
-            java.util.Map<String, Object> values = new java.util.LinkedHashMap<>(valueCount);
+            java.util.Map<String, Object> values = new java.util.LinkedHashMap<>(Math.min(valueCount, 64));
             for (int j = 0; j < valueCount; j++) {
                 values.put(ConfigProfileValueCodec.readString(in), ConfigProfileValueCodec.readValue(in));
             }

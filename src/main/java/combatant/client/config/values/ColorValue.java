@@ -7,10 +7,12 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.MutationResult;
+
 public interface ColorValue {
     String get();
 
-    void set(String value);
+    MutationResult set(String value);
 
     int getArgb();
 

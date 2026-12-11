@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.events.impl.*;
 import net.minecraft.client.Minecraft;
@@ -29,7 +30,6 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.values.BindMode;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
@@ -89,7 +89,7 @@ public class ElytraFly extends Module {
     private static final int CONTROL_FIREWORK_COOLDOWN = 5;
     public final BooleanValue noCrash = bool("elytrafly_no_crash", false);
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumCommon("elytrafly_mode", CommonSettingSchemas.MODE, Mode.FIREWORK, Mode.values());
+    @CommonSetting("mode") private final EnumValue<Mode> mode = enumMode("elytrafly_mode", Mode.FIREWORK, Mode.values());
     private final BooleanValue instantStart = bool("elytrafly_instant_start", false);
     private final BooleanValue instantStop = bool("elytrafly_instant_stop", false);
     private final BooleanValue speedEnabled =

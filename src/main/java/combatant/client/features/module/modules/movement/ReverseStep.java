@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.movement;
+import java.util.List;
+import combatant.client.config.values.BooleanGroupValue;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -19,7 +21,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -122,7 +123,7 @@ public final class ReverseStep extends Module {
             visibleWhen(num("reverseStepVulcan297ExemptMotion", "vulcan297_exempt_motion", 1.0f, 0.08f, 2.0f), () -> mode.get() == Mode.VULCAN_297);
     private final NumberValue<Float> vulcan297StepCMargin =
             visibleWhen(num("reverseStepVulcan297StepCMargin", "vulcan297_stepc_margin", 0.004f, 0.0f, 0.05f), () -> mode.get() == Mode.VULCAN_297);
-    private final BooleanMapValue vulcan297StepCExempts =
+    private final BooleanGroupValue vulcan297StepCExempts =
             visibleWhen(group("reverseStepVulcan297StepCExempts", "vulcan297_stepc_exempts", vulcan297StepCExemptDefaults()), () -> mode.get() == Mode.VULCAN_297);
     private boolean initiatedJump;
     private int vulcan297FallTicks;
@@ -132,29 +133,8 @@ public final class ReverseStep extends Module {
     private int vulcan297AirTicks;
     private double vulcan297FlightFRisk;
 
-    private static Map<String, Boolean> vulcan297StepCExemptDefaults() {
-        Map<String, Boolean> defaults = new LinkedHashMap<>();
-        defaults.put(STEP_C_EXEMPT_CREATIVE, true);
-        defaults.put(STEP_C_EXEMPT_FLIGHT, true);
-        defaults.put(STEP_C_EXEMPT_GLIDING, true);
-        defaults.put(STEP_C_EXEMPT_EXPLOSION, true);
-        defaults.put(STEP_C_EXEMPT_LIQUID, true);
-        defaults.put(STEP_C_EXEMPT_VEHICLE, true);
-        defaults.put(STEP_C_EXEMPT_RIPTIDE, true);
-        defaults.put(STEP_C_EXEMPT_SLEEPING, true);
-        defaults.put(STEP_C_EXEMPT_VELOCITY, true);
-        defaults.put(STEP_C_EXEMPT_SLIME, true);
-        defaults.put(STEP_C_EXEMPT_ENDER_PEARL, true);
-        defaults.put(STEP_C_EXEMPT_ANVIL, true);
-        defaults.put(STEP_C_EXEMPT_END_ROD, true);
-        defaults.put(STEP_C_EXEMPT_CHAIN, true);
-        defaults.put(STEP_C_EXEMPT_DRIPSTONE, true);
-        defaults.put(STEP_C_EXEMPT_JUMP_BOOST, true);
-        defaults.put(STEP_C_EXEMPT_CLIMBABLE, true);
-        defaults.put(STEP_C_EXEMPT_SCAFFOLDING, true);
-        defaults.put(STEP_C_EXEMPT_POWDER_SNOW, true);
-        defaults.put(STEP_C_EXEMPT_SNOW, true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> vulcan297StepCExemptDefaults() {
+        return List.of(BooleanGroupValue.Member.of(STEP_C_EXEMPT_CREATIVE, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_FLIGHT, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_GLIDING, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_EXPLOSION, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_LIQUID, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_VEHICLE, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_RIPTIDE, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_SLEEPING, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_VELOCITY, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_SLIME, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_ENDER_PEARL, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_ANVIL, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_END_ROD, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_CHAIN, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_DRIPSTONE, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_JUMP_BOOST, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_CLIMBABLE, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_SCAFFOLDING, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_POWDER_SNOW, true), BooleanGroupValue.Member.of(STEP_C_EXEMPT_SNOW, true));
     }
 
     @Override

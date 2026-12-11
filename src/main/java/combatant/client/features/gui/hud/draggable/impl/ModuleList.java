@@ -6,10 +6,10 @@
  */
 
 package combatant.client.features.gui.hud.draggable.impl;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.ConfigValueAliasProvider;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -66,8 +66,8 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
     private static final float BASE_SOFTNESS = 0.55f;
     private final Minecraft mc = Minecraft.getInstance();
     private final HudGlobalConfig hud = HudGlobalConfig.get();
-    private final ModeValue surfaceMaterial =
-            common(mode("module_list_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
+            mode("module_list_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
     private final NumberValue<Double> scaleValue =
             num("module_list_scale", 3.67, 0.5, 5.0);
     private final EnumValue<ColorMode> colorMode =
@@ -86,12 +86,12 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
             visibleWhen(colorNoAlpha("module_list_text", "RNB#E87171"), this::isCustomMode);
     private final RGBColorValue textBottomColor =
             visibleWhen(colorNoAlpha("module_list_text_secondary", "#93118C"), this::isCustomMode);
-    private final EnumValue<InfoColorMode> infoColorMode =
-            common(enumSetting("module_list_info_color_mode", InfoColorMode.AUTO, InfoColorMode.AUTO, InfoColorMode.CUSTOM), CommonSettingSchemas.MODULE_LIST_INFO_COLOR_MODE.commonI18nKey());
-    private final RGBColorValue infoTopColor =
-            visibleWhen(common(colorNoAlpha("module_list_info_primary", "#E1E8F0"), CommonSettingSchemas.MODULE_LIST_INFO_PRIMARY.commonI18nKey()), this::isCustomInfoColors);
-    private final RGBColorValue infoBottomColor =
-            visibleWhen(common(colorNoAlpha("module_list_info_secondary", "#B3C0D0"), CommonSettingSchemas.MODULE_LIST_INFO_SECONDARY.commonI18nKey()), this::isCustomInfoColors);
+    @CommonSetting("module_list_info_color_mode") private final EnumValue<InfoColorMode> infoColorMode =
+            enumSetting("module_list_info_color_mode", InfoColorMode.AUTO, InfoColorMode.AUTO, InfoColorMode.CUSTOM);
+    @CommonSetting("module_list_info_primary") private final RGBColorValue infoTopColor =
+            visibleWhen(colorNoAlpha("module_list_info_primary", "#E1E8F0"), this::isCustomInfoColors);
+    @CommonSetting("module_list_info_secondary") private final RGBColorValue infoBottomColor =
+            visibleWhen(colorNoAlpha("module_list_info_secondary", "#B3C0D0"), this::isCustomInfoColors);
     private final EnumValue<AnimatedRenderColors.Mode> textGradientMode =
             enumSetting("module_list_text_gradient_mode", AnimatedRenderColors.Mode.THEME, AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW, AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY, AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR, AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME);
     private final NumberValue<Integer> textGradientSpeed =

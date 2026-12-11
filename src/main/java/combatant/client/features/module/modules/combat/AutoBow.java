@@ -6,13 +6,13 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.values.TargetFilterValue;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.common.impl.TargetFilters;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.TargetFilterFlag;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -96,42 +96,16 @@ public class AutoBow extends Module implements HudRenderContributions.Contributo
     private final Minecraft mc = Minecraft.getInstance();
 
     private final NumberValue<Double> range = num("autobowRange", 48.0, 4.0, 160.0);
-    private final EnumValue<TargetingUtil.TargetPriority> priority =
-            enumCommon(
-                    "autobowPriority",
-                    "priority",
-                    CommonSettingSchemas.COMBAT_PRIORITY,
-                    TargetingUtil.TargetPriority.DISTANCE,
-                    TargetingUtil.TargetPriority.values()
-            );
+    @CommonSetting("combat.priority") private final EnumValue<TargetingUtil.TargetPriority> priority =
+            enumSetting("autobowPriority", "priority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
     private final EnumValue<AutomationMode> mode =
             enumMode("autobowMode", AutomationMode.FULL_AUTO, AutomationMode.values());
-    private final EnumValue<MovementCorrection> movementCorrection =
-            enumCommon(
-                    "autobowMovementCorrection",
-                    "movement_correction",
-                    CommonSettingSchemas.ROTATION_MOVEMENT_CORRECTION,
-                    MovementCorrection.SILENT,
-                    MovementCorrection.values()
-            );
-    private final NumberValue<Integer> rotationResetTicks =
-            numCommon(
-                    "autobowRotationResetTicks",
-                    "rotation_reset_ticks",
-                    CommonSettingSchemas.ROTATION_RESET_TICKS,
-                    1,
-                    1,
-                    20
-            );
-    private final NumberValue<Float> rotationResetThreshold =
-            numCommon(
-                    "autobowRotationResetThreshold",
-                    "rotation_reset_threshold",
-                    CommonSettingSchemas.ROTATION_RESET_THRESHOLD,
-                    2.0f,
-                    0.1f,
-                    15.0f
-            );
+    @CommonSetting("rotation.movement_correction") private final EnumValue<MovementCorrection> movementCorrection =
+            enumSetting("autobowMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values());
+    @CommonSetting("rotation.rotation_reset_ticks") private final NumberValue<Integer> rotationResetTicks =
+            num("autobowRotationResetTicks", "rotation_reset_ticks", 1, 1, 20);
+    @CommonSetting("rotation.rotation_reset_threshold") private final NumberValue<Float> rotationResetThreshold =
+            num("autobowRotationResetThreshold", "rotation_reset_threshold", 2.0f, 0.1f, 15.0f);
     private final NumberValue<Double> hudRadius = num("autobowHudRadius", 64.0, 12.0, 240.0);
     private final NumberValue<Double> hudThickness = num("autobowHudThickness", 2.5, 1.0, 8.0);
     private final NumberValue<Float> aimThreshold = num("autobowAimThreshold", 1.5f, 0.25f, 6.0f);
@@ -140,8 +114,8 @@ public class AutoBow extends Module implements HudRenderContributions.Contributo
     private final NumberValue<Integer> chargedRandom = num("autobowChargedRandom", 0, 0, 10);
     private final NumberValue<Double> delayBetweenShots =
             num("autobowDelayBetweenShots", 0.0, 0.0, 5.0);
-    private final BooleanMapValue toggles =
-            targetFilters("autobow_toggles", "toggles", CommonSettingSchemas.TARGET_FILTERS.defaults(), false);
+    private final TargetFilterValue toggles =
+            targetFilters("autobow_toggles", "toggles", false);
 
     private Snapshot lastSnapshot = Snapshot.hidden();
     private long lastShotAtMs;
@@ -471,7 +445,7 @@ public class AutoBow extends Module implements HudRenderContributions.Contributo
         if (target == null || !target.isAlive() || target.isRemoved() || point == null) return null;
 
         boolean directlyVisible = hasDirectSightToTarget(player, target);
-        if (toggles.get(TargetFilters.VISIBLE_ONLY) && !directlyVisible) {
+        if (toggles.get(TargetFilterFlag.VISIBLE_ONLY) && !directlyVisible) {
             DebugLog.infoOnChange("autobow.reject." + target.getId(), "not-visible",
                     "[AutoBow] reject target={} reason=visible_only", target.getId());
             return null;

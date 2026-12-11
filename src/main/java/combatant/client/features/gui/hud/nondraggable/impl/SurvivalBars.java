@@ -6,9 +6,9 @@
  */
 
 package combatant.client.features.gui.hud.nondraggable.impl;
+import combatant.client.config.values.BooleanGroupValue;
+import combatant.client.config.CommonSetting;
 
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.compat.appleskin.AppleSkinIntegration;
 import combatant.client.features.gui.hud.HudRenderUtil;
@@ -72,28 +72,28 @@ public final class SurvivalBars extends AbstractHudElement {
     private static final int ENCHANTED = 0xFFD6A3FF, THORNS = 0xFFFFAA73;
     private static final float FILL_SPEED = 12f;
     private static final float FOLD_SPEED = 5f;
-    private final BooleanMapValue sections =
+    private final BooleanGroupValue sections =
             group("sections", sectionDefaults());
     private final NumberValue<Integer> opacity =
             num("opacity", 255, 30, 255);
-    private final ModeValue panelStyle =
-            common(mode("panel_style", HudRenderUtil.PANEL_STYLE_GRADIENT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT}), "setting.common.panel_style");
-    private final NumberValue<Integer> themeGradientStrength =
-            visibleWhen(common(num("theme_gradient_strength", 72, 0, 100), "setting.common.theme_gradient_strength"), () -> HudRenderUtil.PANEL_STYLE_GRADIENT.equals(this.panelStyle.get()));
-    private final NumberValue<Integer> bgAlpha =
-            common(num("bg_alpha", 133, 0, 255), "setting.common.bg_alpha");
-    private final ModeValue bgEffect =
-            common(mode("bg_effect", "None", new String[]{"None", "Blur"}), "setting.common.bg_effect");
-    private final NumberValue<Integer> blurAlpha =
-            visibleWhen(common(num("blur_alpha", 255, 0, 255), "setting.common.blur_alpha"), () -> "Blur".equals(this.bgEffect.get()));
-    private final BooleanValue strokeEnabled =
-            common(bool("stroke_enabled", false), "setting.common.stroke_enabled");
-    private final BooleanValue strokeGradient =
-            visibleWhen(common(bool("stroke_gradient", true), "setting.common.stroke_gradient"), () -> this.strokeEnabled.get());
-    private final NumberValue<Integer> strokeAlpha =
-            visibleWhen(common(num("stroke_alpha", 160, 0, 255), "setting.common.stroke_alpha"), () -> this.strokeEnabled.get());
-    private final ModeValue surfaceMaterial =
-            common(mode("surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    @CommonSetting("setting.common.panel_style") private final ModeValue panelStyle =
+            mode("panel_style", HudRenderUtil.PANEL_STYLE_GRADIENT, new String[]{HudRenderUtil.PANEL_STYLE_DEFAULT, HudRenderUtil.PANEL_STYLE_ACCENT, HudRenderUtil.PANEL_STYLE_GRADIENT});
+    @CommonSetting("setting.common.theme_gradient_strength") private final NumberValue<Integer> themeGradientStrength =
+            visibleWhen(num("theme_gradient_strength", 72, 0, 100), () -> HudRenderUtil.PANEL_STYLE_GRADIENT.equals(this.panelStyle.get()));
+    @CommonSetting("setting.common.bg_alpha") private final NumberValue<Integer> bgAlpha =
+            num("bg_alpha", 133, 0, 255);
+    @CommonSetting("setting.common.bg_effect") private final ModeValue bgEffect =
+            mode("bg_effect", "None", new String[]{"None", "Blur"});
+    @CommonSetting("setting.common.blur_alpha") private final NumberValue<Integer> blurAlpha =
+            visibleWhen(num("blur_alpha", 255, 0, 255), () -> "Blur".equals(this.bgEffect.get()));
+    @CommonSetting("setting.common.stroke_enabled") private final BooleanValue strokeEnabled =
+            bool("stroke_enabled", false);
+    @CommonSetting("setting.common.stroke_gradient") private final BooleanValue strokeGradient =
+            visibleWhen(bool("stroke_gradient", true), () -> this.strokeEnabled.get());
+    @CommonSetting("setting.common.stroke_alpha") private final NumberValue<Integer> strokeAlpha =
+            visibleWhen(num("stroke_alpha", 160, 0, 255), () -> this.strokeEnabled.get());
+    @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
+            mode("surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
     private final NumberValue<Float> radius =
             num("corner_radius", 4f, 0f, 4.5f);
     private final NumberValue<Float> textScale =
@@ -105,10 +105,10 @@ public final class SurvivalBars extends AbstractHudElement {
     private final NumberValue<Integer> equipmentHoldMs =
             visibleWhen(num("equipment_hold_ms", 2500, 500, 8000), () -> this.sections.get("armor") && this.sections.get("equipment"));
 
-    private static LinkedHashMap<String, Boolean> sectionDefaults() {
-        LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();
-        for (String key : List.of("health", "armor", "equipment")) defaults.put(key, true);
-        return defaults;
+    private static List<BooleanGroupValue.Member> sectionDefaults() {
+        return List.of(BooleanGroupValue.Member.of("health", true),
+                BooleanGroupValue.Member.of("armor", true),
+                BooleanGroupValue.Member.of("equipment", true));
     }
 
     private WeakReference<LocalPlayer> owner = new WeakReference<>(null);

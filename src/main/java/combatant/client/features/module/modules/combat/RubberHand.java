@@ -6,13 +6,14 @@
  */
 
 package combatant.client.features.module.modules.combat;
+import combatant.client.config.values.BooleanGroupValue;
+import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.EntityHitResult;
-import combatant.client.config.values.BooleanMapValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventSync;
 import combatant.client.features.module.Module;
@@ -37,14 +38,7 @@ public class RubberHand extends Module {
     private static final String ACTION_ATTACK_WHILE_EATING = "attack_while_eating";
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue actions = group(
-            "rubberhand_actions",
-            SETTING_ACTIONS,
-            new LinkedHashMap<>() {{
-                put(ACTION_ATTACK_WHILE_SHIELD, true);
-                put(ACTION_ATTACK_WHILE_EATING, false);
-            }}
-    );
+    private final BooleanGroupValue actions = group("rubberhand_actions", SETTING_ACTIONS, List.of(BooleanGroupValue.Member.of(ACTION_ATTACK_WHILE_SHIELD, true), BooleanGroupValue.Member.of(ACTION_ATTACK_WHILE_EATING, false)));
     private boolean didAttackThisHold = false;
 
     public boolean canAttackWhileShield() {

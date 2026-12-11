@@ -1,0 +1,272 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+package combatant.client.config.values;
+
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+
+/**
+ * Closed boolean flag set whose members are typed enum constants instead of
+ * string keys. The persisted form stays a {@code settingId -> configured}
+ * map in enum declaration order; unknown ids on load are ignored and missing
+ * ids fall back to the member default. {@link #get(Flag)} is the effective
+ * value; subclasses may override {@link #effective(Flag, boolean)} and veto
+ * member edits through {@link #checkMemberEdit(Flag, boolean)}.
+ */
+public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<String, Boolean>> {
+
+    /** One flag member: stable persisted id plus its configured default. */
+    public interface Flag {
+        String settingId();
+
+        boolean defaultEnabled();
+    }
+
+    private List<F> members;
+    private final Map<F, Boolean> initialOverrides;
+    private final Map<String, F> byId = new LinkedHashMap<>();
+    // The backing map instance never changes, so one wrapper serves every read without copying.
+    private final Map<String, Boolean> readOnlyView;
+    private Map<F, String> legacyKeys = Map.of();
+
+    public FlagSetValue(String name, List<F> members) {
+        this(name, members, null);
+    }
+
+    public FlagSetValue(String name, List<F> members, Map<F, Boolean> initialOverrides) {
+        super(name, initialMap(members, initialOverrides));
+        Objects.requireNonNull(members, "members");
+        this.members = List.copyOf(members);
+        this.initialOverrides = initialOverrides == null ? Map.of() : Map.copyOf(initialOverrides);
+        for (F member : this.members) byId.put(member.settingId(), member);
+        this.readOnlyView = Collections.unmodifiableMap(value);
+    }
+
+    private static <F extends Flag> LinkedHashMap<String, Boolean> initialMap(List<F> members,
+                                                                                           Map<F, Boolean> overrides) {
+        Objects.requireNonNull(members, "members");
+        LinkedHashMap<String, Boolean> initial = new LinkedHashMap<>();
+        for (F member : members) {
+            Boolean override = overrides != null && overrides.containsKey(member) ? overrides.get(member) : null;
+            initial.put(member.settingId(), override != null ? override : member.defaultEnabled());
+        }
+        return initial;
+    }
+
+    /** Member by persisted id, or null when unknown. Presenter/codec boundary only; normal access uses typed members. */
+    public F memberById(String settingId) {
+        return settingId == null ? null : byId.get(settingId);
+    }
+
+    /** Members in declaration (and persisted) order. */
+    public List<F> members() {
+        return members;
+    }
+
+    /** Stored intent for a member, before any subclass effective-value rule. */
+    public boolean configured(F member) {
+        return member != null && Boolean.TRUE.equals(value.get(member.settingId()));
+    }
+
+    /** Id-based read for caller-declared record members, which have no typed constants at usage sites. */
+    public boolean configured(String settingId) {
+        return configured(memberById(settingId));
+    }
+
+    /** Id-based effective read; see {@link #configured(String)}. */
+    public boolean get(String settingId) {
+        return get(memberById(settingId));
+    }
+
+    /** Id-based membership read; see {@link #configured(String)}. */
+    public boolean contains(String settingId) {
+        return get(settingId);
+    }
+
+    /** Id-based edit; see {@link #configured(String)}. */
+    public MutationResult set(String settingId, boolean desired) {
+        return set(memberById(settingId), desired);
+    }
+
+    /** Id-based toggle; see {@link #configured(String)}. */
+    public MutationResult toggle(String settingId) {
+        return toggle(memberById(settingId));
+    }
+
+    /** Effective value: the configured value unless a subclass rule overrides it. */
+    public boolean get(F member) {
+        return member != null && effective(member, configured(member));
+    }
+
+    /** Legacy membership read: true when the member is effectively enabled. */
+    public boolean contains(F member) {
+        return get(member);
+    }
+
+    protected boolean effective(F member, boolean configured) {
+        return configured;
+    }
+
+    /** Veto hook for member edits; return null to allow. Runs after the edit gate. */
+    protected MutationResult checkMemberEdit(F member, boolean desired) {
+        return null;
+    }
+
+    /** Presenter-facing disable reason for a member, or null when editable. */
+    public Reason memberDisabledReason(F member) {
+        return null;
+    }
+
+    public MutationResult set(F member, boolean desired) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
+        if (member == null || !value.containsKey(member.settingId())) {
+            return MutationResult.invalid(Reason.of("value.unknown_member", getName(),
+                    member == null ? "null" : member.settingId()));
+        }
+        MutationResult refusal = checkMemberEdit(member, desired);
+        if (refusal != null) return refusal;
+        if (get(member) == desired) return MutationResult.unchanged();
+        value.put(member.settingId(), desired);
+        changed();
+        return MutationResult.applied();
+    }
+
+    public MutationResult toggle(F member) {
+        return set(member, !get(member));
+    }
+
+    /** Read-only live view by setting id, in declaration order. */
+    public Map<String, Boolean> getAll() {
+        return readOnlyView;
+    }
+
+    /** Point-in-time copy by setting id for bridge APIs that still consume maps. */
+    public Map<String, Boolean> snapshotById() {
+        return new LinkedHashMap<>(value);
+    }
+
+    /**
+     * Replaces the member set and stored values for dynamic groups whose
+     * members are discovered at runtime. The backing map instance is kept,
+     * so the live read-only view from {@link #getAll()} stays valid.
+     * Returns true when members or values actually changed.
+     */
+    protected final boolean replaceMembers(List<F> newMembers, Map<String, Boolean> next) {
+        Objects.requireNonNull(newMembers, "members");
+        Objects.requireNonNull(next, getName());
+        List<F> copied = List.copyOf(newMembers);
+        LinkedHashMap<String, Boolean> normalized = new LinkedHashMap<>();
+        for (F member : copied) {
+            Boolean stored = next.get(member.settingId());
+            normalized.put(member.settingId(), stored != null ? stored : member.defaultEnabled());
+        }
+        if (members.equals(copied) && value.equals(normalized)) return false;
+        members = copied;
+        byId.clear();
+        for (F member : members) byId.put(member.settingId(), member);
+        legacyKeys = Map.of();
+        value.clear();
+        value.putAll(normalized);
+        changed();
+        return true;
+    }
+
+    public FlagSetValue<F> legacyKeys(Map<F, String> keys) {
+        if (keys == null) keys = Map.of();
+        if (!members.containsAll(keys.keySet())) {
+            throw new IllegalArgumentException("Unknown group option");
+        }
+        legacyKeys = Map.copyOf(keys);
+        return this;
+    }
+
+    /** Id-based legacy keys, resolved through {@link #memberById(String)}. */
+    public FlagSetValue<F> legacyKeysById(Map<String, String> keys) {
+        if (keys == null) keys = Map.of();
+        Map<F, String> byMember = new LinkedHashMap<>();
+        for (var entry : keys.entrySet()) {
+            F member = memberById(entry.getKey());
+            if (member == null) throw new IllegalArgumentException("Unknown group option");
+            byMember.put(member, entry.getValue());
+        }
+        return legacyKeys(byMember);
+    }
+
+    public boolean hasLegacyKey(F member) {
+        return member != null && legacyKeys.containsKey(member);
+    }
+
+    /** Id-based legacy-key read; see {@link #configured(String)}. */
+    public boolean hasLegacyKey(String settingId) {
+        return settingId != null && hasLegacyKey(memberById(settingId));
+    }
+
+    /** Returns null when no legacy boolean exists. The current grouped key takes precedence at the caller. */
+    public Map<String, Boolean> migrateLegacy(Function<String, Object> lookup) {
+        Objects.requireNonNull(lookup, "lookup");
+        Map<String, Boolean> migrated = new LinkedHashMap<>();
+        legacyKeys.forEach((member, key) -> {
+            if (lookup.apply(key) instanceof Boolean enabled) migrated.put(member.settingId(), enabled);
+        });
+        return migrated.isEmpty() ? null : migrated;
+    }
+
+    @Override
+    protected Map<String, Boolean> normalizeValue(Map<String, Boolean> candidate) {
+        Objects.requireNonNull(candidate, getName());
+        LinkedHashMap<String, Boolean> next = new LinkedHashMap<>();
+        for (F member : members) {
+            String id = member.settingId();
+            Boolean stored = candidate.get(id);
+            if (stored == null && candidate.containsKey(id)) {
+                throw new IllegalArgumentException("value.invalid_member");
+            }
+            next.put(id, stored != null ? stored : member.defaultEnabled());
+        }
+        return next;
+    }
+
+    @Override
+    protected void writeValue(Map<String, Boolean> next) {
+        value.clear();
+        value.putAll(next);
+    }
+
+    @Override
+    public Object toJson() {
+        return new LinkedHashMap<>(value);
+    }
+
+    @Override
+    public LoadResult fromJson(Object json) {
+        if (!(json instanceof Map<?, ?> map)) return LoadResult.ignored();
+        LinkedHashMap<String, Boolean> next = initialMap(members, initialOverrides);
+        for (var entry : map.entrySet()) {
+            if (!(entry.getKey() instanceof String key) || !byId.containsKey(key)) continue;
+            if (!(entry.getValue() instanceof Boolean enabled)) {
+                return LoadResult.invalid(Reason.of("value.invalid_member", getName(), key));
+            }
+            next.put(key, enabled);
+        }
+        return applyLoaded(next);
+    }
+
+    @Override
+    public String toDisplay() {
+        return value.toString();
+    }
+}

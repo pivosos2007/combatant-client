@@ -8,8 +8,9 @@
 package combatant.client.util.target;
 
 import combatant.client.config.values.EnumValue;
-import combatant.client.config.values.BooleanMapValue;
-import combatant.client.config.common.impl.TargetFilters;
+import combatant.client.config.values.TargetFilterFlag;
+import combatant.client.config.values.TargetFilterValue;
+import combatant.client.config.values.TargetFilters;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -104,7 +105,7 @@ public enum TargetingUtil {
         return out;
     }
 
-    public static boolean matchesFilters(Minecraft mc, LivingEntity living, BooleanMapValue filters) {
+    public static boolean matchesFilters(Minecraft mc, LivingEntity living, TargetFilterValue filters) {
         if (mc == null || mc.player == null || filters == null || living == mc.player
                 || !isValidCombatTarget(living) || AntiBot.shouldIgnore(living)) return false;
         var id = BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
@@ -215,12 +216,12 @@ public enum TargetingUtil {
     public record TargetingSettings(
             double range,
             float fov,
-            BooleanMapValue filters,
+            TargetFilterValue filters,
             boolean visibleOnly,
             TargetPriority priority
     ) {
-        public TargetingSettings(double range, float fov, BooleanMapValue filters, TargetPriority priority) {
-            this(range, fov, filters, filters.get(TargetFilters.VISIBLE_ONLY), priority);
+        public TargetingSettings(double range, float fov, TargetFilterValue filters, TargetPriority priority) {
+            this(range, fov, filters, filters.get(TargetFilterFlag.VISIBLE_ONLY), priority);
         }
 
         public TargetingSettings(double range, float fov, boolean playersOnly, boolean ignoreFriends,
@@ -230,16 +231,10 @@ public enum TargetingUtil {
                     ignoreNaked, ignoreEntities), visibleOnly, priority);
         }
 
-        private static BooleanMapValue legacyFilters(boolean playersOnly, boolean ignoreFriends,
+        private static TargetFilterValue legacyFilters(boolean playersOnly, boolean ignoreFriends,
                                                     boolean ignoreStaff, boolean ignoreEnemies,
                                                     boolean ignoreNaked, boolean ignoreEntities) {
-            BooleanMapValue filters = new BooleanMapValue("targets", new TargetFilters().defaults());
-            filters.set(TargetFilters.PLAYERS_ONLY, playersOnly);
-            filters.set(TargetFilters.IGNORE_FRIENDS, ignoreFriends);
-            filters.set(TargetFilters.IGNORE_STAFF, ignoreStaff);
-            filters.set(TargetFilters.IGNORE_ENEMIES, ignoreEnemies);
-            filters.set(TargetFilters.IGNORE_NAKED, ignoreNaked);
-            filters.set(TargetFilters.IGNORE_MARKED, ignoreEntities);
+            TargetFilterValue filters = new TargetFilterValue("targets", java.util.Map.of(TargetFilterFlag.PLAYERS_ONLY, playersOnly, TargetFilterFlag.IGNORE_FRIENDS, ignoreFriends, TargetFilterFlag.IGNORE_STAFF, ignoreStaff, TargetFilterFlag.IGNORE_ENEMIES, ignoreEnemies, TargetFilterFlag.IGNORE_NAKED, ignoreNaked, TargetFilterFlag.IGNORE_MARKED, ignoreEntities), false);
             return filters;
         }
     }

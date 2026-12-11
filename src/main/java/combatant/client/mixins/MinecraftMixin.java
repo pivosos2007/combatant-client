@@ -59,6 +59,9 @@ import combatant.client.features.module.modules.visuals.ViewModel;
 import combatant.client.features.relations.StaffTracker;
 import combatant.client.render.helpers.TickDelta;
 import combatant.client.render.helpers.PlayerHeadRenderer;
+import combatant.client.runtime.RuntimeGate;
+import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.util.logging.DebugLog;
 import combatant.client.util.player.PlayerSkinResolver;
 import combatant.client.util.combat.AntiBotTracker;
 import combatant.client.util.session.SessionChanger;
@@ -105,16 +108,20 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
     @ModifyExpressionValue(method = "startUseItem", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/player/LocalPlayer;isHandsBusy()Z"))
     private boolean combatant$entityControlAllowBoatItems(boolean handsBusy) {
-        if (!handsBusy) return false;
+        if (!handsBusy || !RuntimeGate.canRunClientLogic()) return handsBusy;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) return true;
         EntityControl control = Modules.get(EntityControl.class);
-        return control == null || !control.allowBoatItemUse(Minecraft.getInstance().player);
+        return control == null || !control.allowBoatItemUse(mc.player);
     }
 
     @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void combatant$placementInput(CallbackInfo ci) {
-        Minecraft mc = Minecraft.getInstance();
         int clicks = combatant$useClickCount;
         combatant$useClickCount = 0;
+        if (!RuntimeGate.canRunClientLogic()) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) return;
         if (Events.BUS.hasListeners(BlockPlacementInputEvent.class)) {
             BlockPlacementInputEvent event = Events.BUS.post(new BlockPlacementInputEvent(
                     clicks, mc.options.keyUse.isDown(), mc.hitResult,
@@ -134,6 +141,9 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
             target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;useItemOn(Lnet/minecraft/client/player/LocalPlayer;Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/phys/BlockHitResult;)Lnet/minecraft/world/InteractionResult;"))
     private InteractionResult combatant$routeBlockInput(MultiPlayerGameMode gameMode, LocalPlayer player,
             InteractionHand hand, BlockHitResult hit, Operation<InteractionResult> original) {
+        if (!RuntimeGate.canRunClientLogic()) {
+            return original.call(gameMode, player, hand, hit);
+        }
         BlockInteractionPipeline pipeline = BlockInteractionPipeline.INSTANCE;
         Object owner = pipeline.inputOwner();
         return owner == null ? original.call(gameMode, player, hand, hit)
@@ -143,7 +153,13 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
     @WrapOperation(method = "handleKeybinds",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/KeyMapping;consumeClick()Z"))
     private boolean combatant$protectOffhandKey(KeyMapping key, Operation<Boolean> original) {
+        if (!RuntimeGate.canRunClientLogic()) {
+            return original.call(key);
+        }
         Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.options == null) {
+            return original.call(key);
+        }
         if (key == mc.options.keyUse) {
             int count = ((KeyMappingAccessor) key).combatant$getClickCount();
             boolean consumed = original.call(key);
@@ -194,7 +210,9 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
 
     @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
     private void onHandleBlockBreaking(boolean breaking, CallbackInfo ci) {
+        if (!RuntimeGate.canRunClientLogic()) return;
         Minecraft client = Minecraft.getInstance();
+        if (client == null) return;
         LocalPlayer player = client.player;
         if (player == null) return;
 
@@ -230,6 +248,7 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void onDoAttack(CallbackInfoReturnable<Boolean> cir) {
+        if (!RuntimeGate.canRunClientLogic()) return;
         LiquidInteract liquidInteract = Modules.get(LiquidInteract.class);
         if (liquidInteract != null) liquidInteract.restoreVanillaAttackTarget();
         if (!Events.BUS.hasListeners(ManualAttackEvent.class)) return;
@@ -246,7 +265,9 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
         }
         try {
             BetterChatStoreManager.flushAll();
-        } catch (Throwable ignored) {
+        } catch (RuntimeException e) {
+            FailureBoundary.requireRecoverable(e);
+            DebugLog.error("Failed to flush chat stores on disconnect", e);
         }
     }
 
@@ -257,8 +278,9 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
 
     @Inject(method = "pick", at = @At("HEAD"), cancellable = true)
     private void onUpdateCrosshairTarget(float tickDelta, CallbackInfo ci) {
+        if (!RuntimeGate.canRunClientLogic()) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null) return;
+        if (mc == null || mc.player == null || mc.level == null) return;
 
         var fc = Modules.get(Freecam.class);
 
@@ -335,8 +357,9 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
 
     @Inject(method = "pick", at = @At("RETURN"))
     private void combatant$dispatchCrosshairTargetEvent(float tickDelta, CallbackInfo ci) {
+        if (!RuntimeGate.canRunClientLogic()) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null) return;
+        if (mc == null || mc.player == null || mc.level == null) return;
 
         CrosshairTargetUpdateEvent event = new CrosshairTargetUpdateEvent(
                 tickDelta,
@@ -393,6 +416,7 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
             )
     )
     private void combatant$frameModulesAfterRenderTick(boolean tick, CallbackInfo ci) {
+        if (!RuntimeGate.canRunClientLogic()) return;
         ModuleManager.frameAll(TickDelta.frameDeltaTicks());
     }
 
@@ -406,8 +430,10 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
             )
     )
     private void combatant$paceImmediateNoVsync(boolean tick, CallbackInfo ci) {
+        if (!RuntimeGate.canRunClientLogic()) return;
         Minecraft mc = (Minecraft) (Object) this;
-        if (mc == null || mc.options == null || mc.getWindow() == null || windowSurface == null) {
+        if (mc == null || mc.options == null || mc.getWindow() == null || windowSurface == null
+                || mc.gameRenderer == null || mc.gameRenderer.gameRenderState() == null) {
             return;
         }
         if (Boolean.TRUE.equals(mc.options.enableVsync().get())) {
@@ -423,19 +449,15 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
             return;
         }
 
-        int refreshRate = Math.round(mc.getWindow().getActiveVideoMode().getRefreshRate());
-        int targetFps = combatant$immediatePacingTarget(refreshRate);
+        var activeMode = mc.getWindow().getActiveVideoMode();
+        int refreshRate = activeMode == null ? 0 : Math.round(activeMode.getRefreshRate());
+        int targetFps = combatant.client.runtime.PacingMath.immediatePacingTarget(refreshRate);
         FramerateLimiter.limitDisplayFPS(targetFps);
-    }
-
-    @Unique
-    private static int combatant$immediatePacingTarget(int refreshRate) {
-        int base = refreshRate > 0 ? refreshRate : 120;
-        return Mth.clamp(base * 2, 120, 360);
     }
 
     @Inject(method = "getTickTargetMillis", at = @At("RETURN"), cancellable = true)
     private void combatant$applyTimer(float millis, CallbackInfoReturnable<Float> cir) {
+        if (!RuntimeGate.canRunClientLogic()) return;
         float mult = Timer.getTickTimer();
         if (mult <= 0.0001f) return;
         if (Math.abs(mult - 1.0f) < 0.0001f) return;
@@ -455,10 +477,16 @@ public class MinecraftMixin implements MinecraftGameConfigHolder {
         java.util.concurrent.CompletableFuture<Void> future = cir.getReturnValue();
         if (future == null) return;
 
-        future.thenRun(() -> Minecraft.getInstance().execute(() -> {
-            ViewModel viewModel = Modules.get(ViewModel.class);
-            if (viewModel != null) viewModel.onHmiResourceReload();
-        }));
+        future.thenRun(() -> {
+            if (!RuntimeGate.canRunClientLogic()) return;
+            Minecraft mc = Minecraft.getInstance();
+            if (mc == null) return;
+            mc.execute(() -> {
+                if (!RuntimeGate.canRunClientLogic()) return;
+                ViewModel viewModel = Modules.get(ViewModel.class);
+                if (viewModel != null) viewModel.onHmiResourceReload();
+            });
+        });
     }
 
 }

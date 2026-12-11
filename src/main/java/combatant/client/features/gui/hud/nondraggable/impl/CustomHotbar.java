@@ -6,8 +6,8 @@
  */
 
 package combatant.client.features.gui.hud.nondraggable.impl;
+import combatant.client.config.CommonSetting;
 
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.AbstractHudElement;
@@ -77,10 +77,10 @@ public final class CustomHotbar extends AbstractHudElement {
     private final BooleanValue roundedCooldown =
             bool("rounded_cooldown", true);
     private final HudGlassSettings glassSettings = declareGlassSettings(new HudGlassSettings("hotbar", HOTBAR_GLASS));
-    private final ModeValue surfaceMaterial =
-            common(mode("surface_material", "Default", HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
-    private final BooleanValue environmentalEffects =
-            common(bool("environmental_effects", true), "setting.common.environmental_effects");
+    @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
+            mode("surface_material", "Default", HudMaterialChoice.OPTIONS);
+    @CommonSetting("setting.common.environmental_effects") private final BooleanValue environmentalEffects =
+            bool("environmental_effects", true);
     private final BooleanValue customSelectColor =
             bool("custom_select_color", false);
     private final RGBColorValue selectColor =

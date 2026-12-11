@@ -6,10 +6,10 @@
  */
 
 package combatant.client.features.gui.hud.draggable.impl;
+import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRole;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
@@ -76,8 +76,8 @@ public final class Potions extends DraggableHudElement {
             Identifier.fromNamespaceAndPath("minecraft", "textures/mob_effect/night_vision.png")
     };
 
-    private final ModeValue surfaceMaterial =
-            common(mode("potions_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+    @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
+            mode("potions_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
     private final NumberValue<Double> scaleValue =
             num("potions_scale", 1.05, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
     private final ModeValue layoutMode =

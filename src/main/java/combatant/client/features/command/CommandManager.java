@@ -10,20 +10,26 @@ package combatant.client.features.command;
 import com.mojang.brigadier.context.StringRange;
 import com.mojang.brigadier.suggestion.Suggestion;
 import combatant.client.runtime.discovery.CombatantIndex;
+import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public enum CommandManager {
     ;
-    private static final List<ClientCommand> COMMANDS = new ArrayList<>();
-    private static boolean initialized;
+    private static final List<ClientCommand> COMMANDS = new CopyOnWriteArrayList<>();
+    private static volatile boolean initialized;
+
+    record Token(String value, int start, int end, boolean quoted) {
+    }
 
     public static synchronized void init() {
         if (initialized) return;
@@ -36,7 +42,7 @@ public enum CommandManager {
         return Collections.unmodifiableList(COMMANDS);
     }
 
-    public static void register(ClientCommand cmd) {
+    public static synchronized void register(ClientCommand cmd) {
         if (cmd == null) return;
         CommandMetadata metadata = cmd.metadata();
         if (findRegistered(metadata.id()) != null) {
@@ -50,31 +56,42 @@ public enum CommandManager {
         COMMANDS.add(cmd);
     }
 
+    static synchronized boolean unregisterForTest(ClientCommand cmd) {
+        return cmd != null && COMMANDS.remove(cmd);
+    }
+
     public static boolean handle(String raw) {
         if (raw == null) return false;
-        String trimmed = raw.trim();
-        if (!isCommandLike(trimmed)) return false;
+        int start = firstNonWhitespace(raw);
+        if (start < 0 || raw.charAt(start) != '@') return false;
         if (!initialized) init();
 
-        String body = trimmed.substring(1).trim();
-        if (body.isEmpty()) return false;
-        String[] parts = body.split("\\s+");
-        if (parts.length == 0) return false;
-        String name = parts[0].toLowerCase();
+        List<Token> tokens = tokenize(raw, start + 1, raw.length());
+        if (tokens.isEmpty()) return false;
+        String name = tokens.getFirst().value().toLowerCase(Locale.ROOT);
 
         ClientCommand cmd = find(name);
         if (cmd == null) {
             CommandOutput.error("Unknown client command: @" + name + ". Use @help.");
             return true;
         }
-        if (!cmd.isAvailable()) {
-            return true; // silently ignore when command is disabled
-        }
+        try {
+            if (!cmd.isAvailable()) {
+                return true; // silently ignore when command is disabled
+            }
 
-        List<String> args = new ArrayList<>();
-        args.addAll(Arrays.asList(parts).subList(1, parts.length));
-        CommandContext ctx = new CommandContext(Minecraft.getInstance(), raw, name, args);
-        return cmd.execute(ctx);
+            List<String> args = new ArrayList<>(Math.max(0, tokens.size() - 1));
+            for (int i = 1; i < tokens.size(); i++) {
+                args.add(tokens.get(i).value());
+            }
+            CommandContext ctx = new CommandContext(Minecraft.getInstance(), raw, name, args);
+            return cmd.execute(ctx);
+        } catch (RuntimeException ex) {
+            FailureBoundary.requireRecoverable(ex);
+            DebugLog.error("Client command @%s failed", ex, name);
+            CommandOutput.error("Command @" + name + " failed: " + ex.getMessage());
+            return true;
+        }
     }
 
     public static List<Suggestion> suggest(String input, int cursor) {
@@ -84,30 +101,44 @@ public enum CommandManager {
         if (!initialized) init();
 
         int cursorClamped = Math.max(start + 1, Math.min(cursor, input.length()));
-        String before = input.substring(start + 1, cursorClamped);
-        String[] parts = before.split("\\s+", -1);
-        if (parts.length == 0) return List.of();
+        List<Token> tokens = tokenize(input, start + 1, cursorClamped);
+        boolean trailingWhitespace = tokens.isEmpty() || tokens.getLast().end() < cursorClamped;
 
-        int argIndex = parts.length - 1;
-        String token = parts[argIndex];
-        String cmdName = parts[0].toLowerCase();
-
-        int tokenStartInBefore = before.lastIndexOf(' ');
-        tokenStartInBefore = tokenStartInBefore >= 0 ? tokenStartInBefore + 1 : 0;
-        int tokenStartInInput = start + 1 + tokenStartInBefore;
-        int tokenEndInInput = tokenStartInInput + token.length();
-        StringRange range = StringRange.between(tokenStartInInput, tokenEndInInput);
+        int argIndex = trailingWhitespace ? tokens.size() : tokens.size() - 1;
+        String token;
+        StringRange range;
+        if (trailingWhitespace) {
+            token = "";
+            range = StringRange.between(cursorClamped, cursorClamped);
+        } else {
+            Token last = tokens.getLast();
+            token = last.value();
+            range = StringRange.between(last.start(), cursorClamped);
+        }
 
         List<String> suggestions;
         if (argIndex == 0) {
             suggestions = suggestCommandNames(token);
         } else {
+            String cmdName = tokens.getFirst().value().toLowerCase(Locale.ROOT);
             ClientCommand cmd = find(cmdName);
-            if (cmd == null || !cmd.isAvailable()) return List.of();
-            List<String> args = new ArrayList<>();
-            args.addAll(Arrays.asList(parts).subList(1, parts.length));
-            CommandContext ctx = new CommandContext(Minecraft.getInstance(), input, cmdName, args);
-            suggestions = cmd.suggest(ctx, argIndex, token);
+            if (cmd == null) return List.of();
+            try {
+                if (!cmd.isAvailable()) return List.of();
+                List<String> args = new ArrayList<>();
+                for (int i = 1; i < tokens.size(); i++) {
+                    args.add(tokens.get(i).value());
+                }
+                if (trailingWhitespace) {
+                    args.add("");
+                }
+                CommandContext ctx = new CommandContext(Minecraft.getInstance(), input, cmdName, args);
+                suggestions = cmd.suggest(ctx, argIndex, token);
+            } catch (RuntimeException ex) {
+                FailureBoundary.requireRecoverable(ex);
+                DebugLog.error("Command suggestions failed for @%s", ex, cmdName);
+                return List.of();
+            }
         }
 
         if (suggestions == null || suggestions.isEmpty()) return List.of();
@@ -117,6 +148,52 @@ public enum CommandManager {
             out.add(new Suggestion(range, s));
         }
         return out;
+    }
+
+    static List<Token> tokenize(String input, int from, int to) {
+        if (input == null || from >= to) return List.of();
+        int end = Math.min(to, input.length());
+        int i = Math.max(0, from);
+        List<Token> tokens = new ArrayList<>();
+        while (i < end) {
+            while (i < end && Character.isWhitespace(input.charAt(i))) {
+                i++;
+            }
+            if (i >= end) break;
+            int tokenStart = i;
+            StringBuilder sb = new StringBuilder();
+            boolean quoted = false;
+            if (input.charAt(i) == '"') {
+                quoted = true;
+                i++;
+                while (i < end) {
+                    char c = input.charAt(i);
+                    if (c == '\\' && i + 1 < end) {
+                        char next = input.charAt(i + 1);
+                        if (next == '"' || next == '\\') {
+                            sb.append(next);
+                            i += 2;
+                            continue;
+                        }
+                    }
+                    if (c == '"') {
+                        i++;
+                        break;
+                    }
+                    sb.append(c);
+                    i++;
+                }
+            } else {
+                while (i < end) {
+                    char c = input.charAt(i);
+                    if (Character.isWhitespace(c)) break;
+                    sb.append(c);
+                    i++;
+                }
+            }
+            tokens.add(new Token(sb.toString(), tokenStart, i, quoted));
+        }
+        return tokens;
     }
 
     public static ClientCommand find(String name) {
@@ -146,21 +223,31 @@ public enum CommandManager {
     }
 
     private static List<String> suggestCommandNames(String token) {
-        String lower = token == null ? "" : token.toLowerCase();
-        List<String> out = new ArrayList<>();
+        String lower = token == null ? "" : token.toLowerCase(Locale.ROOT);
+        LinkedHashSet<String> matches = new LinkedHashSet<>();
         for (ClientCommand cmd : COMMANDS) {
-            if (!cmd.isAvailable()) continue;
+            boolean available;
+            try {
+                available = cmd.isAvailable();
+            } catch (RuntimeException ex) {
+                FailureBoundary.requireRecoverable(ex);
+                DebugLog.error("Command availability check failed for %s", ex, cmd.metadata().id());
+                continue;
+            }
+            if (!available) continue;
             CommandMetadata metadata = cmd.metadata();
-            if (lower.isEmpty() || metadata.id().startsWith(lower)) {
-                out.add(metadata.id());
+            if (lower.isEmpty() || metadata.id().toLowerCase(Locale.ROOT).startsWith(lower)) {
+                matches.add(metadata.id());
             }
             for (String alias : metadata.aliases()) {
                 if (alias == null || alias.isBlank()) continue;
-                if (lower.isEmpty() || alias.startsWith(lower)) {
-                    out.add(alias);
+                if (lower.isEmpty() || alias.toLowerCase(Locale.ROOT).startsWith(lower)) {
+                    matches.add(alias);
                 }
             }
         }
+        List<String> out = new ArrayList<>(matches);
+        out.sort(String.CASE_INSENSITIVE_ORDER);
         return out;
     }
 

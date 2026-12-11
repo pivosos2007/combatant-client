@@ -7,6 +7,10 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
+
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -15,7 +19,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.function.Function;
 
-public class ModeValue extends ConfigValue<String> {
+public class ModeValue extends ConfigValue<String> implements Selection {
 
     private final List<String> options;
     private final Supplier<List<String>> dynamicOptions;
@@ -90,15 +94,66 @@ public class ModeValue extends ConfigValue<String> {
     }
 
     @Override
+    public List<Selection.Option> options() {
+        List<String> available = dynamicOptions != null ? dynamicOptions.get() : List.copyOf(options);
+        if (available == null) return List.of();
+        List<Selection.Option> result = new ArrayList<>(available.size());
+        for (String option : available) {
+            if (option == null) continue;
+            result.add(Selection.Option.of(option, optionLabel(option)));
+        }
+        return List.copyOf(result);
+    }
+
+    @Override
+    public String selectedId() {
+        return value;
+    }
+
+    @Override
+    public MutationResult select(String id) {
+        if (id == null) return MutationResult.invalid(Reason.of("value.option_unknown", getName(), "null"));
+        if (dynamicOptions == null) {
+            return options.contains(id)
+                    ? mutate(id)
+                    : MutationResult.invalid(Reason.of("value.option_unknown", getName(), id));
+        }
+        // Dynamic selections may preserve unavailable intent only via load; interactive picks must exist now.
+        boolean available;
+        try {
+            List<String> current = dynamicOptions.get();
+            available = current != null && current.contains(id);
+        } catch (RuntimeException ex) {
+            available = false;
+        }
+        if (!available) return MutationResult.invalid(Reason.of("value.option_unknown", getName(), id));
+        return mutate(id);
+    }
+
+    @Override
     public Object toJson() {
         return value;
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (json instanceof String s && (dynamicOptions != null ? validDynamic(s) : options.contains(s))) {
-            set(s);
+    public LoadResult fromJson(Object json) {
+        if (!(json instanceof String s)) return LoadResult.ignored();
+        if (dynamicOptions == null) {
+            return options.contains(s)
+                    ? applyLoaded(s)
+                    : LoadResult.invalid(Reason.of("value.option_unknown", getName(), s));
         }
+        if (!validDynamic(s)) return LoadResult.invalid(Reason.of("value.option_unknown", getName(), s));
+        LoadResult applied = applyLoaded(s);
+        final List<String> available;
+        try {
+            available = dynamicOptions.get();
+        } catch (RuntimeException ex) {
+            return applied;
+        }
+        return available != null && available.contains(s)
+                ? applied
+                : LoadResult.preservedIntent(Reason.of("value.option_unavailable", getName(), s));
     }
 
     @Override protected String normalizeValue(String candidate) {

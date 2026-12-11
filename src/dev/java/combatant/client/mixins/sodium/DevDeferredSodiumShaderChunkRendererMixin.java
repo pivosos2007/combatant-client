@@ -13,12 +13,13 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Map;
 
-/** Sodium 0.9.2 RenderPearl pipeline layout extension; Iris/shaderpack paths are not involved. */
+/** Sodium 0.9.4 RenderPearl pipeline layout extension; Iris/shaderpack paths are not involved. */
 @Pseudo
 @Mixin(targets = "net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer", remap = false)
 public abstract class DevDeferredSodiumShaderChunkRendererMixin {
@@ -30,6 +31,7 @@ public abstract class DevDeferredSodiumShaderChunkRendererMixin {
     @Inject(method = "compileProgram", at = @At("HEAD"), remap = false)
     private void combatant$refreshGbufferLayout(TerrainRenderPass pass,
                                                   net.minecraft.client.renderer.oit.OitStage oitStage,
+                                                  @Coerce Object params,
                                                   CallbackInfoReturnable<RenderPipeline> cir) {
         var world = DevDeferredRuntime.world();
         long generation = world.geometryPipelineGeneration();

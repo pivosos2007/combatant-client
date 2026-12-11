@@ -7,6 +7,10 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
+
 import java.util.*;
 
 /**
@@ -74,19 +78,36 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
         if (existing != null) return existing;
         Rule created = getDefaultRule(normalized).normalized();
         value.put(normalized, created);
+        changed();
         return created;
     }
 
-    public void putRule(String itemId, Rule rule) {
+    public MutationResult putRule(String itemId, Rule rule) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         String normalized = normalizeItemId(itemId);
-        if (normalized == null || rule == null) return;
-        value.put(normalized, rule.normalized());
+        if (normalized == null || rule == null) {
+            return MutationResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(itemId)));
+        }
+        Rule normalizedRule = rule.normalized();
+        Rule previous = value.put(normalized, normalizedRule);
+        if (!Objects.equals(previous, normalizedRule)) {
+            changed();
+            return MutationResult.applied();
+        }
+        return MutationResult.unchanged();
     }
 
-    public void removeRule(String itemId) {
+    public MutationResult removeRule(String itemId) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         String normalized = normalizeItemId(itemId);
-        if (normalized == null) return;
-        value.remove(normalized);
+        if (normalized == null) return MutationResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(itemId)));
+        if (value.remove(normalized) != null) {
+            changed();
+            return MutationResult.applied();
+        }
+        return MutationResult.unchanged();
     }
 
     public boolean containsRule(String itemId) {
@@ -113,23 +134,26 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
     }
 
     @Override
-    public void fromJson(Object json) {
-        value.clear();
-        value.putAll(defaults);
+    public LoadResult fromJson(Object json) {
+        if (!(json instanceof Map<?, ?> map)) return LoadResult.ignored();
 
-        if (!(json instanceof Map<?, ?> map)) return;
-
+        LinkedHashMap<String, Rule> next = new LinkedHashMap<>(defaults);
         for (var entry : map.entrySet()) {
             if (!(entry.getKey() instanceof String rawKey)) continue;
             String itemId = normalizeItemId(rawKey);
             if (itemId == null) continue;
 
-            Rule base = value.getOrDefault(itemId, Rule.DEFAULT);
+            Rule base = next.getOrDefault(itemId, Rule.DEFAULT);
             Rule parsed = Rule.fromJson(entry.getValue(), base);
             if (parsed != null) {
-                value.put(itemId, parsed.normalized());
+                next.put(itemId, parsed.normalized());
             }
         }
+        if (value.equals(next)) return LoadResult.unchanged();
+        value.clear();
+        value.putAll(next);
+        changed();
+        return LoadResult.applied();
     }
 
     @Override
@@ -316,10 +340,10 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
             out.put("seconds", seconds);
             out.put("uses", uses);
             out.put("window_seconds", windowSeconds);
-            out.put("scope", scope.getId());
-            out.put("trigger", trigger.getId());
+            out.put("scope", scope.id());
+            out.put("trigger", trigger.id());
             out.put("block_use", blockUse());
-            out.put("block_mode", (blockMode != null ? blockMode : UseBlockMode.NONE).getId());
+            out.put("block_mode", (blockMode != null ? blockMode : UseBlockMode.NONE).id());
             return out;
         }
     }

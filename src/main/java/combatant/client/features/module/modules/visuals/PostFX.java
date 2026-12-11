@@ -6,6 +6,7 @@
  */
 
 package combatant.client.features.module.modules.visuals;
+import java.util.List;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.values.ModeValue;
