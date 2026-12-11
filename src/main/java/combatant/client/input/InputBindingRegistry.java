@@ -68,6 +68,30 @@ public final class InputBindingRegistry {
         DebugLog.info("[InputBindings] Unregistered %s", id);
     }
 
+    public synchronized boolean replaceOwned(Object owner, String id, InputChord chord) {
+        if (owner == null || id == null || id.isBlank()) return false;
+        Binding existing = bindings.get(id);
+        if (existing != null && existing.owner != null && existing.owner != owner) return false;
+        unbind(id);
+        if (chord == null || chord.isEmpty()) return true;
+        Binding binding = bindings.computeIfAbsent(id, ignored -> new Binding());
+        binding.owner = owner;
+        if (!binding.chords.add(chord)) return true;
+        for (InputKey key : chord.keys()) {
+            byPhysicalKey.computeIfAbsent(PhysicalId.of(key), ignored -> new LinkedHashSet<>()).add(binding);
+        }
+        binding.held = binding.isHeld(state);
+        DebugLog.info("[InputBindings] Registered %s = %s", id, InputKeyCatalog.serializeChord(chord.keys()));
+        return true;
+    }
+
+    public synchronized void unbindOwned(Object owner, String id) {
+        if (owner == null || id == null) return;
+        Binding binding = bindings.get(id);
+        if (binding == null || binding.owner != owner) return;
+        unbind(id);
+    }
+
     public synchronized boolean consumePress(String id, InputScope scope) {
         if (id == null || scope == null) return false;
         Binding binding = bindings.get(id);
@@ -169,6 +193,7 @@ public final class InputBindingRegistry {
 
     private static final class Binding {
         private final Set<InputChord> chords = new LinkedHashSet<>();
+        private Object owner;
         private boolean held;
         private int pendingGame;
         private int pendingGlobal;

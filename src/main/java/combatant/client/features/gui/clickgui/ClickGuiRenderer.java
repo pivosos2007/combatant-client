@@ -1272,8 +1272,6 @@ public enum ClickGuiRenderer {
     private static void submitKeySelection(String combo) {
         if (keyBindOwner instanceof KeyBindSetting ks) {
             ks.onKeySelected(combo);
-        } else if (keyBindOwner instanceof FunctionBindSetting fs) {
-            fs.onKeySelected(combo);
         }
     }
 

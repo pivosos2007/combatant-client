@@ -8,11 +8,15 @@
 package combatant.client.config.values;
 
 import combatant.client.config.model.LoadResult;
+import combatant.client.input.InputChord;
+import combatant.client.input.InputKeyCatalog;
+
+import java.util.Locale;
 
 public class KeyBindValue extends ConfigValue<String> {
 
     public KeyBindValue(String name, String def) {
-        super(name, def == null ? "NONE" : def);
+        super(name, validOrNone(def));
     }
 
     @Override
@@ -26,10 +30,31 @@ public class KeyBindValue extends ConfigValue<String> {
     }
 
     @Override protected String normalizeValue(String candidate) {
-        return super.normalizeValue(candidate).toUpperCase(java.util.Locale.ROOT);
+        return canonical(candidate);
     }
 
     public boolean isNone() {
         return "NONE".equalsIgnoreCase(value);
+    }
+
+    public InputChord chord() {
+        return isNone() ? new InputChord(java.util.List.of()) : InputKeyCatalog.parseChord(value);
+    }
+
+    static String validOrNone(String def) {
+        try {
+            return canonical(def);
+        } catch (IllegalArgumentException e) {
+            return "NONE";
+        }
+    }
+
+    static String canonical(String candidate) {
+        String v = candidate == null ? "" : candidate.trim();
+        if (v.isEmpty() || v.equalsIgnoreCase("NONE")) return "NONE";
+        if (!InputKeyCatalog.isValidChord(v)) {
+            throw new IllegalArgumentException("Invalid key chord: " + v.toUpperCase(Locale.ROOT));
+        }
+        return InputKeyCatalog.serializeChord(InputKeyCatalog.parseChord(v).keys());
     }
 }

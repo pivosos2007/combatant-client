@@ -38,7 +38,6 @@ final class JavaSettingsImplementation implements SettingsImplementation {
             else if (setting instanceof GroupSetting control) UnifiedSettingRenderer.render(control, x, y, w, mx, my);
             else if (setting instanceof ModeSetting control) UnifiedSettingRenderer.render(control, x, y, w, mx, my);
             else if (setting instanceof KeyBindSetting control) UnifiedSettingRenderer.render(control, x, y, w, mx, my);
-            else if (setting instanceof FunctionBindSetting control) UnifiedSettingRenderer.render(control, x, y, w, mx, my);
         }
     }
 
@@ -53,7 +52,6 @@ final class JavaSettingsImplementation implements SettingsImplementation {
             else if (setting instanceof GroupSetting control) return UnifiedSettingRenderer.getHeight(control);
             else if (setting instanceof ModeSetting control) return UnifiedSettingRenderer.getHeight(control);
             else if (setting instanceof KeyBindSetting control) return UnifiedSettingRenderer.getHeight(control);
-            else if (setting instanceof FunctionBindSetting control) return UnifiedSettingRenderer.getHeight(control);
             return 0f;
         }
     }
@@ -69,7 +67,6 @@ final class JavaSettingsImplementation implements SettingsImplementation {
             else if (setting instanceof GroupSetting control) UnifiedSettingRenderer.mouseClicked(control, x, y, button);
             else if (setting instanceof ModeSetting control) UnifiedSettingRenderer.mouseClicked(control, x, y, button);
             else if (setting instanceof KeyBindSetting control) UnifiedSettingRenderer.mouseClicked(control, x, y, button);
-            else if (setting instanceof FunctionBindSetting control) UnifiedSettingRenderer.mouseClicked(control, x, y, button);
         }
     }
 

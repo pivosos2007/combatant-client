@@ -46,10 +46,11 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private final List<SettingDef> declaredSettingDefs = new ArrayList<>();
     private final Map<ConfigValue<?>, SettingDef> declaredSettingDefsByValue = new IdentityHashMap<>();
     private final KeyBindSetting keyBindSetting;
+    protected final ActionBind toggleBind;
     private boolean guiSettingsBuilt;
     private List<ConfigValue<?>> configValuesCache;
     private final List<ConfigValue<?>> extensionValues = new ArrayList<>();
-    private final Map<String, FunctionBindSetting> actions = new LinkedHashMap<>();
+    private final Map<String, ActionBind> actions = new LinkedHashMap<>();
     private volatile boolean enabled;
     private boolean failureCleanupAttempted;
     private boolean failureCleanupInProgress;
@@ -69,13 +70,11 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         this.subcategory = info.subcategory();
         this.subcategoryId = info.subcategoryId() == null ? "" : info.subcategoryId().trim();
         this.enabledValue = new BooleanValue("enabled", info.enabledByDefault());
-        this.keyBindSetting = createKeyBindSetting();
+        this.toggleBind = new ActionBind(new KeyBindValue("bind", "NONE"), BindMode.PRESS);
+        this.toggleBind.attach(CombatantInput.bindings(), this.name);
+        this.keyBindSetting = new KeyBindSetting("bind", toggleBind, null, true);
 
         settings.add(keyBindSetting);
-    }
-
-    private static KeyBindSetting createKeyBindSetting() {
-        return new KeyBindSetting(new KeyBindValue("bind", "NONE"));
     }
 
     private static List<String> normalizeAliases(String[] aliases) {
@@ -204,7 +203,16 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
                 if (raw == null) {
                     throw new IllegalStateException("Annotated setting field is null: " + field);
                 }
-                ConfigValue<?> value = (ConfigValue<?>) raw;
+                ConfigValue<?> value;
+                if (raw instanceof ActionBind actionBind) {
+                    if (bind == null) {
+                        throw new IllegalStateException("@BindSetting required for ActionBind field: " + field);
+                    }
+                    actionBind.attach(CombatantInput.bindings(), name() + ":" + actionBind.value().getName());
+                    value = actionBind.value();
+                } else {
+                    value = (ConfigValue<?>) raw;
+                }
                 if (declaredSettingDefsByValue.containsKey(value)) continue;
                 String id = settingId != null && !settingId.value().isBlank()
                         ? settingId.value() : settingIdFromConfigName(value.getName());
@@ -218,7 +226,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
                     if (!(value instanceof KeyBindValue keyBind)) {
                         throw new IllegalStateException("@BindSetting field must be a KeyBindValue: " + field);
                     }
-                    def = SettingDef.bind(id, keyBind, bind.mode());
+                    BindMode mode = raw instanceof ActionBind ab ? ab.mode() : bind.mode();
+                    def = SettingDef.bind(id, keyBind, mode);
                 } else {
                     def = SettingDef.infer(id, value);
                     if (def == null) {
@@ -433,14 +442,16 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return targetFilters(configName, settingIdFromConfigName(configName), fixedPlayersOnly);
     }
 
-    protected final KeyBindValue bind(String configName, String def, BindMode mode) {
+    protected final ActionBind bind(String configName, String def, BindMode mode) {
         return bind(configName, settingIdFromConfigName(configName), def, mode);
     }
 
-    protected final KeyBindValue bind(String configName, String settingId, String def, BindMode mode) {
+    protected final ActionBind bind(String configName, String settingId, String def, BindMode mode) {
         KeyBindValue value = new KeyBindValue(configName, def);
+        ActionBind bind = new ActionBind(value, mode, this::isEnabled);
+        bind.attach(CombatantInput.bindings(), name() + ":" + configName);
         declare(value, SettingDef.bind(settingId, value, mode));
-        return value;
+        return bind;
     }
 
     protected final FlagSetValue<CombatProtocolHeuristicSource> protocolHeuristics(String configName, String settingId) {
@@ -569,55 +580,56 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return keyBindSetting;
     }
 
-    public Collection<FunctionBindSetting> getActionSettings() {
+    public Collection<ActionBind> getActionBinds() {
         return Collections.unmodifiableCollection(actions.values());
     }
 
-    public void setDefaultBind(String keyName) {
-        keyBindSetting.setKeyByName(keyName);
+    public ActionBind toggleBind() {
+        return toggleBind;
     }
 
-    protected final FunctionBindSetting action(String name, String defaultKey, BindMode mode) {
+    protected final ActionBind action(String name, String defaultKey, BindMode mode) {
         return action(name, new KeyBindValue(name, defaultKey), mode);
     }
 
-    /** Reuses an existing config key while letting FunctionBindSetting own registration. */
-    protected final FunctionBindSetting action(String name, KeyBindValue key, BindMode mode) {
-        FunctionBindSetting setting = new FunctionBindSetting(name, key, mode);
-        actions.put(name, setting);
-        settings.add(setting);
-        return setting;
+    /** Reuses an existing config key; the returned bind owns registry sync. */
+    protected final ActionBind action(String name, KeyBindValue key, BindMode mode) {
+        ActionBind bind = new ActionBind(key, mode, this::isEnabled);
+        bind.attach(CombatantInput.bindings(), name() + ":" + key.getName());
+        actions.put(name, bind);
+        settings.add(new KeyBindSetting(name, bind));
+        return bind;
     }
 
-    protected final FunctionBindSetting action(String name, String defaultKey) {
+    protected final ActionBind action(String name, String defaultKey) {
         return action(name, defaultKey, BindMode.PRESS);
     }
 
-    protected final void addAction(String name, String defaultKey, BindMode mode) {
-        action(name, defaultKey, mode);
+    protected final ActionBind addAction(String name, String defaultKey, BindMode mode) {
+        return action(name, defaultKey, mode);
     }
 
-    protected final void addAction(String name, String defaultKey) {
-        action(name, defaultKey);
+    protected final ActionBind addAction(String name, String defaultKey) {
+        return action(name, defaultKey);
     }
 
     protected final boolean isActionPressedOnce(String name) {
-        if (!isEnabled()) return false;
-        FunctionBindSetting setting = actions.get(name);
-        if (setting == null) return false;
-        return CombatantInput.bindings().consumePress(setting.getBindingName(), InputScope.GAME);
+        ActionBind bind = actions.get(name);
+        return bind != null && bind.isPressedOnce();
     }
 
     protected final boolean isActionHeld(String name) {
-        if (!isEnabled()) return false;
-        FunctionBindSetting setting = actions.get(name);
-        if (setting == null) return false;
-        return CombatantInput.bindings().isHeld(setting.getBindingName(), InputScope.GAME);
+        ActionBind bind = actions.get(name);
+        return bind != null && bind.isHeld();
     }
 
     protected final String getActionKey(String name) {
-        FunctionBindSetting setting = actions.get(name);
-        return setting == null ? "NONE" : setting.get();
+        ActionBind bind = actions.get(name);
+        return bind == null ? "NONE" : bind.get();
+    }
+
+    public void setDefaultBind(String keyName) {
+        toggleBind.set(keyName);
     }
 
     public boolean isShownInModuleList() {
@@ -927,8 +939,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         if (keyBind != null) {
             map.put(keyBind.getName(), keyBind);
         }
-        for (FunctionBindSetting action : actions.values()) {
-            ConfigValue<?> v = action.getConfigValue();
+        for (ActionBind action : actions.values()) {
+            ConfigValue<?> v = action.value();
             if (v != null) {
                 map.put(v.getName(), v);
             }

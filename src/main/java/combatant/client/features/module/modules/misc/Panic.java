@@ -9,7 +9,7 @@ package combatant.client.features.module.modules.misc;
 
 import combatant.client.config.values.BindMode;
 import combatant.client.features.command.CommandOutput;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.config.values.ActionBind;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -26,11 +26,11 @@ import combatant.client.runtime.RuntimeDiagnostics;
         enabledByDefault = true,
         description = "module.panic.description")
 public final class Panic extends Module implements RuntimeControlModule {
-    private final FunctionBindSetting disableRestoreBind =
+    private final ActionBind disableRestoreBind =
             action("disable_restore", "Z+X+C", BindMode.PRESS);
-    private final FunctionBindSetting jarReplacementBind =
+    private final ActionBind jarReplacementBind =
             action("prepare_jar_replacement", "LEFT_CTRL+LEFT_SHIFT+J", BindMode.PRESS);
-    private final FunctionBindSetting diagnosticsBind =
+    private final ActionBind diagnosticsBind =
             action("runtime_diagnostics", "LEFT_CTRL+LEFT_SHIFT+D", BindMode.PRESS);
 
     {
@@ -39,13 +39,13 @@ public final class Panic extends Module implements RuntimeControlModule {
 
     @Override
     public void onRuntimeControlTick() {
-        if (disableRestoreBind.isPressed()) {
+        if (disableRestoreBind.isPressedOnce()) {
             toggleSoftPanic("panic module disable/restore bind");
         }
-        if (diagnosticsBind.isPressed()) {
+        if (diagnosticsBind.isPressedOnce()) {
             sendDiagnostics();
         }
-        if (jarReplacementBind.isPressed()) {
+        if (jarReplacementBind.isPressedOnce()) {
             prepareJarReplacement("panic module jar replacement bind");
         }
     }

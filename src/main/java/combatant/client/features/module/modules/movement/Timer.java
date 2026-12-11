@@ -66,9 +66,8 @@ public class Timer extends Module {
             visibleWhen(num("speed", 2.0, 0.1, 10.0), () -> mode.get() != Mode.SHIFT);
     private final NumberValue<Integer> shiftTicks =
             visibleWhen(num("shift_ticks", 10, 1, 40), () -> mode.get() == Mode.SHIFT);
-    private final KeyBindValue boostKey =
-            visibleWhen(bind("boost_key", "NONE", BindMode.HOLD),
-                    () -> mode.get() == Mode.GRIM || mode.get() == Mode.VULCAN);
+    private final ActionBind boostKey = bind("boost_key", "NONE", BindMode.HOLD)
+            .visibleWhen(() -> mode.get() == Mode.GRIM || mode.get() == Mode.VULCAN);
     private final EnumValue<OnFlag> onFlag =
             enumMode("on_flag", OnFlag.RESET, OnFlag.values());
     private long cancelTime;

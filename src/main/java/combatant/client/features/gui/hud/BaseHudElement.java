@@ -10,6 +10,7 @@ package combatant.client.features.gui.hud;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.*;
+import combatant.client.input.CombatantInput;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
@@ -189,14 +190,16 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         return value;
     }
 
-    protected final KeyBindValue bind(String configName, String def, BindMode mode) {
+    protected final ActionBind bind(String configName, String def, BindMode mode) {
         return bind(configName, configName, def, mode);
     }
 
-    protected final KeyBindValue bind(String configName, String settingId, String def, BindMode mode) {
+    protected final ActionBind bind(String configName, String settingId, String def, BindMode mode) {
         KeyBindValue value = new KeyBindValue(configName, def);
         declare(value, SettingDef.bind(settingId, value, mode));
-        return value;
+        ActionBind bind = new ActionBind(value, mode);
+        bind.attach(CombatantInput.bindings(), id + ":" + configName);
+        return bind;
     }
 
     protected final BooleanGroupValue group(String configName, List<BooleanGroupValue.Member> members) {

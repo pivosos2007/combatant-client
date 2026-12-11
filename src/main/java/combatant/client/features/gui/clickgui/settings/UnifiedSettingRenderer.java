@@ -2240,11 +2240,12 @@ enum UnifiedSettingRenderer {
         KeyBindSetting.UiState ui = setting.ui();
         String pending = ClickGuiRenderer.getPendingBindDisplay();
         String display = ui.waiting ? (pending == null ? "..." : pending) : setting.getValue().get();
+        String modeText = setting.mode() == null ? null : (setting.mode() == BindMode.HOLD ? "Hold" : "Press");
         if (modern()) {
-            renderModernBindBase(setting, display, null, ui.waiting, x, y, w, mx, my, ui);
+            renderModernBindBase(setting, display, modeText, ui.waiting, x, y, w, mx, my, ui);
             return;
         }
-        renderBindBase(setting, display, null, ui.waiting, x, y, w, mx, my, ui);
+        renderBindBase(setting, display, modeText, ui.waiting, x, y, w, mx, my, ui);
     }
 
     // Key binds
@@ -2259,34 +2260,8 @@ enum UnifiedSettingRenderer {
 
     static float getHeight(KeyBindSetting setting) {
         if (modern()) return UnifiedSettingsSkin.rowHeight();
-        return bindHeight(setting.ui().lastW, setting.getDisplayName(), setting.getValue().get(), null);
-    }
-
-    static void render(FunctionBindSetting setting, float x, float y, float w, float mx, float my) {
-        UnifiedSettingsSkin.syncTheme();
-        FunctionBindSetting.UiState ui = setting.ui();
-        String pending = ClickGuiRenderer.getPendingBindDisplay();
-        String display = ui.waiting ? (pending == null ? "..." : pending) : setting.get();
-        String modeText = setting.mode() == BindMode.HOLD ? "Hold" : "Press";
-        if (modern()) {
-            renderModernBindBase(setting, display, modeText, ui.waiting, x, y, w, mx, my, ui);
-            return;
-        }
-        renderBindBase(setting, display, modeText, ui.waiting, x, y, w, mx, my, ui);
-    }
-
-    static void mouseClicked(FunctionBindSetting setting, double mx, double my, int button) {
-        if (button != combatant.client.input.InputKeys.MOUSE_LEFT) return;
-        FunctionBindSetting.UiState ui = setting.ui();
-        if (!UnifiedSettingsSkin.inside(mx, my, ui.lastBx, ui.lastBy, ui.lastBw, ui.lastBh)) return;
-        ui.waiting = true;
-        ClickGuiRenderer.beginKeyBind(setting);
-    }
-
-    static float getHeight(FunctionBindSetting setting) {
-        if (modern()) return UnifiedSettingsSkin.rowHeight();
-        String modeText = setting.mode() == BindMode.HOLD ? "Hold" : "Press";
-        return bindHeight(setting.ui().lastW, setting.getDisplayName(), setting.get(), modeText);
+        String modeText = setting.mode() == null ? null : (setting.mode() == BindMode.HOLD ? "Hold" : "Press");
+        return bindHeight(setting.ui().lastW, setting.getDisplayName(), setting.getValue().get(), modeText);
     }
 
     private static void renderModernBindBase(Setting setting, String display, String modeText, boolean waiting,
@@ -2337,9 +2312,6 @@ enum UnifiedSettingRenderer {
         }
 
         if (uiObj instanceof KeyBindSetting.UiState ui) {
-            ui.lastX = x; ui.lastY = y; ui.lastW = w; ui.lastH = rowH;
-            ui.lastBx = bx; ui.lastBy = by; ui.lastBw = boxW; ui.lastBh = boxH;
-        } else if (uiObj instanceof FunctionBindSetting.UiState ui) {
             ui.lastX = x; ui.lastY = y; ui.lastW = w; ui.lastH = rowH;
             ui.lastBx = bx; ui.lastBy = by; ui.lastBw = boxW; ui.lastBh = boxH;
         }
@@ -2462,15 +2434,6 @@ enum UnifiedSettingRenderer {
             ui.lastBy = chipY;
             ui.lastBw = chipW;
             ui.lastBh = chipH;
-        } else if (uiObj instanceof FunctionBindSetting.UiState ui) {
-            ui.lastX = x;
-            ui.lastY = y;
-            ui.lastW = w;
-            ui.lastH = rowH;
-            ui.lastBx = chipX;
-            ui.lastBy = chipY;
-            ui.lastBw = chipW;
-            ui.lastBh = chipH;
         }
     }
 
@@ -2480,20 +2443,12 @@ enum UnifiedSettingRenderer {
             ui.hoverAnim = AnimationUtility.approach(ui.hoverAnim, hover ? 1f : 0f, dt, 12f);
             return ui.hoverAnim;
         }
-        if (uiObj instanceof FunctionBindSetting.UiState ui) {
-            ui.hoverAnim = AnimationUtility.approach(ui.hoverAnim, hover ? 1f : 0f, dt, 12f);
-            return ui.hoverAnim;
-        }
         return hover ? 1f : 0f;
     }
 
     private static float bindWaitAnim(Object uiObj, boolean waiting) {
         float dt = AnimationUtility.deltaTime();
         if (uiObj instanceof KeyBindSetting.UiState ui) {
-            ui.waitAnim = AnimationUtility.approach(ui.waitAnim, waiting ? 1f : 0f, dt, 14f);
-            return ui.waitAnim;
-        }
-        if (uiObj instanceof FunctionBindSetting.UiState ui) {
             ui.waitAnim = AnimationUtility.approach(ui.waitAnim, waiting ? 1f : 0f, dt, 14f);
             return ui.waitAnim;
         }

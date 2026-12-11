@@ -6,7 +6,7 @@
  */
 package combatant.client.features.gui.hud.actions;
 
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.config.values.ActionBind;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
 import net.minecraft.client.player.LocalPlayer;
@@ -68,9 +68,9 @@ public final class HudActionRegistry {
         LinkedHashSet<String> ids = new LinkedHashSet<>();
         for (Module module : ModuleManager.getModules()) {
             Map<String, AnnotatedAction> registered = describedActions(module);
-            for (FunctionBindSetting bind : module.getActionSettings()) {
-                if (registered.containsKey(bind.getActionId())) {
-                    ids.add(module.name() + ":" + bind.getActionId());
+            for (ActionBind bind : module.getActionBinds()) {
+                if (registered.containsKey(bind.actionId())) {
+                    ids.add(module.name() + ":" + bind.actionId());
                 }
             }
         }
@@ -81,8 +81,8 @@ public final class HudActionRegistry {
         ArrayList<Snapshot> results = new ArrayList<>();
         for (Module module : ModuleManager.getModules()) {
             Map<String, AnnotatedAction> registered = describedActions(module);
-            for (FunctionBindSetting bind : module.getActionSettings()) {
-                AnnotatedAction action = registered.get(bind.getActionId());
+            for (ActionBind bind : module.getActionBinds()) {
+                AnnotatedAction action = registered.get(bind.actionId());
                 if (action == null) continue;
                 State state = state(module, action);
                 if (state == null) continue;

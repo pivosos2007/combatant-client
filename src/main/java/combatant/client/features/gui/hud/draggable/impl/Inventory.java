@@ -82,7 +82,7 @@ public final class Inventory extends DraggableHudElement {
 
     @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
             mode("inventory_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
-    private final KeyBindValue toggleBind =
+    private final ActionBind toggleBind =
             bind("toggle_bind", "I", BindMode.PRESS);
     private final NumberValue<Double> scaleValue =
             num("inventory_scale", 1.2, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);

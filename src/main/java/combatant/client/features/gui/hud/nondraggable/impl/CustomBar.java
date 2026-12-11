@@ -158,8 +158,8 @@ public final class CustomBar extends AbstractHudElement {
             visibleWhen(num("locator_label_max_nearby", 3, 1, 8), () -> locatorModeEnabled() && this.locatorLabels.get() && locatorLabelModeUsesCenter());
     private final BooleanValue locatorLabelDistance =
             visibleWhen(bool("locator_label_distance", true), () -> locatorModeEnabled() && this.locatorLabels.get());
-    private final KeyBindValue locatorBarToggle =
-            visibleWhen(bind("locator_bar_toggle", "U", BindMode.PRESS), this::locatorModeEnabled);
+    private final ActionBind locatorBarToggle =
+            bind("locator_bar_toggle", "U", BindMode.PRESS).visibleWhen(this::locatorModeEnabled);
     private final NumberValue<Integer> overlayAlpha =
             new NumberValue<>("overlay_alpha", 255, 30, 255);
 
@@ -1321,11 +1321,6 @@ public final class CustomBar extends AbstractHudElement {
 
 
     @Override
-    protected void onLoaded() {
-        registerBind(locatorBarToggle);
-    }
-
-    @Override
     public void onTick() {
         if (CombatantInput.bindings().consumePress(bindingName(locatorBarToggle), InputScope.GAME)) {
             BarMode mode = barMode.get();
@@ -1460,16 +1455,7 @@ public final class CustomBar extends AbstractHudElement {
         return mode == LocatorLabelMode.CENTER || mode == LocatorLabelMode.CENTER_TARGETS;
     }
 
-    private String bindingName(KeyBindValue value) {
-        return name() + ":" + value.getName();
-    }
-
-    private void registerBind(KeyBindValue value) {
-        String name = bindingName(value);
-        CombatantInput.bindings().unbind(name);
-        if (!value.isNone()) {
-            CombatantInput.bindings().bind(name, value.get());
-        }
+    private String bindingName(ActionBind value) {        return name() + ":" + value.getName();
     }
 
     public enum BarMode implements EnumValue.IdProvider {

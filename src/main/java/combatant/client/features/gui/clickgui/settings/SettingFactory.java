@@ -47,7 +47,7 @@ public enum SettingFactory {
             case GROUP -> def.value() instanceof FlagSetValue<?> v
                     ? new GroupSetting(def.getId(), v) : null;
             case BIND -> def.value() instanceof KeyBindValue v
-                    ? new FunctionBindSetting(def.getId(), v, def.bindMode() != null ? def.bindMode() : BindMode.PRESS)
+                    ? new KeyBindSetting(def.getId(), v, def.bindMode() != null ? def.bindMode() : BindMode.PRESS)
                     : null;
         };
         if (setting != null) {

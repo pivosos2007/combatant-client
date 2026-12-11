@@ -97,7 +97,7 @@ public final class Scoreboard extends DraggableHudElement {
 
     @CommonSetting("hud_surface_material") private final ModeValue surfaceMaterial =
             mode("scoreboard_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
-    private final KeyBindValue toggleBind =
+    private final ActionBind toggleBind =
             bind("toggle_bind", "Э", BindMode.PRESS);
     private final NumberValue<Double> scale =
             num("scoreboard_scale", 1.93, 0.5, 5.0);

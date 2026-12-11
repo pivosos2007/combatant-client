@@ -23,7 +23,7 @@ import combatant.client.events.impl.KeybindIsPressedEvent;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.RotationUpdateEvent;
 import combatant.client.events.impl.TotemActivationEvent;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.config.values.ActionBind;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -108,7 +108,7 @@ public final class InstaCart extends Module implements WorldRenderContributions.
             num("instaCartMaxDistance", "max_distance", 4.5, 2.0, 6.0), this::isBow);
     private final NumberValue<Integer> startDelay = visibleWhen(
             num("instaCartStartDelay", "start_delay", 25, 0, 300), this::isBow);
-    private final FunctionBindSetting activeBind = action(
+    private final ActionBind activeBind = action(
             "active_bind", new KeyBindValue("instaCartActiveBind", "NONE"), BindMode.PRESS);
     private final NumberValue<Integer> delay = num("instaCartDelay", "delay", 25, 0, 300);
     private final BooleanValue swapBack = bool("instaCartSwapBack", "swap_back", true);

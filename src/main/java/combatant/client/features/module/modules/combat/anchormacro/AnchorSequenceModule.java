@@ -15,6 +15,7 @@ import combatant.client.automation.AutomationTask;
 import combatant.client.automation.actions.InteractBlockAction;
 import combatant.client.automation.placement.PlacementConstraints;
 import combatant.client.automation.placement.PlacementRotationMode;
+import combatant.client.config.values.ActionBind;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -60,8 +61,8 @@ public abstract class AnchorSequenceModule extends Module {
     protected final Minecraft mc = Minecraft.getInstance();
 
     private final EnumValue<Trigger> trigger = enumMode("trigger", Trigger.KEY, Trigger.values());
-    private final KeyBindValue key = visibleWhen(bind("key", "NONE", BindMode.HOLD),
-            () -> trigger.get() == Trigger.KEY);
+    private final ActionBind key = bind("key", "NONE", BindMode.HOLD)
+            .visibleWhen(() -> trigger.get() == Trigger.KEY);
     private final NumberValue<Double> range = num("range", 4.5D, 1.0D, 6.0D);
     private final NumberValue<Double> wallRange = num("wall_range", 0.0D, 0.0D, 6.0D);
     private final EnumValue<MovementCorrection> movementCorrection = enumMode(
