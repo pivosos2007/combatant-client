@@ -11,8 +11,15 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiEnvironment;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiPropLayoutDependency;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiStyleLayoutDependency;
 
+import combatant.client.util.logging.DebugLog;
+
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -24,41 +31,233 @@ public final class UiReconciler {
     private final UiNodeMatcher matcher = new UiNodeMatcher();
     private UiDiffStats lastStats = new UiDiffStats();
 
+    private Transaction active;
+
     public UiNode reconcile(UiNode current, UiNodeSpec spec) {
-        UiReconcileContext context = new UiReconcileContext(null);
-        UiNode result = reconcile(current, spec, context);
-        lastStats = context.stats();
-        return result;
+        return reconcile(current, spec, new UiReconcileContext(null));
     }
 
-    /** Reuses compatible nodes; unmounts the old subtree when {@code spec} is absent or incompatible. */
+    /** Lifecycle notifications are delivered after commit. Callback failures are reported, not rolled back. */
     public UiNode reconcile(UiNode current, UiNodeSpec spec, UiReconcileContext context) {
+        try (Transaction transaction = begin(current, spec, context)) {
+            UiNode result = transaction.root();
+            transaction.commit();
+            return result;
+        }
+    }
+
+    public Transaction begin(UiNode current, UiNodeSpec spec) {
+        return begin(current, spec, new UiReconcileContext(null));
+    }
+
+    /**
+     * Opens an owner-thread transaction. Until commit or close, touched nodes are provisional
+     * and must not be rendered, dispatched to input or mutated by other consumers.
+     */
+    public Transaction begin(UiNode current, UiNodeSpec spec, UiReconcileContext context) {
+        if (active != null) throw new IllegalStateException("UI reconciliation is already active");
+        Transaction transaction = new Transaction(context);
+        active = transaction;
+        try {
+            transaction.root = reconcileNode(current, spec, transaction);
+            return transaction;
+        } catch (RuntimeException | Error failure) {
+            transaction.close();
+            throw failure;
+        }
+    }
+
+    private enum EventKind { MOUNT, UPDATE, UNMOUNT }
+    private record LifecycleEvent(EventKind kind, UiNode node) { }
+    private record ComponentChange(UiNode node, int retained, boolean newRoot) { }
+
+    public final class Transaction implements AutoCloseable {
+        private final UiReconcileContext context;
+        private final UiDiffStats stats = new UiDiffStats();
+        private final ArrayList<UiNode.ReconcileState> journal = new ArrayList<>();
+        private final ArrayList<LifecycleEvent> events;
+        private ArrayList<UiNode> retiredRoots;
+        private ArrayList<ComponentChange> retiredComponents;
+        private ArrayList<ComponentChange> provisionalComponents;
+        private ArrayList<UiNode> layoutDirtyNodes;
+        private UiNode root;
+        private boolean finished;
+
+        private Transaction(UiReconcileContext context) {
+            this.context = java.util.Objects.requireNonNull(context);
+            events = context.hasLifecycle() ? new ArrayList<>() : null;
+        }
+
+        public UiNode root() { return root; }
+        public boolean topologyChanged() { return stats.topologyChanged(); }
+        public boolean layoutChanged() { return stats.layoutChanged(); }
+        public boolean renderProgramChanged() { return stats.renderProgramChanged(); }
+
+        private void event(EventKind kind, UiNode node) {
+            if (events != null) events.add(new LifecycleEvent(kind, node));
+        }
+
+        private void retire(UiNode node) { retire(node, 0); }
+
+        private void retire(UiNode node, int retained) {
+            if (node.parent() != null) {
+                if (retiredRoots == null) retiredRoots = new ArrayList<>();
+                retiredRoots.add(node);
+            }
+            unmountSubtree(node, retained, this);
+        }
+
+        private void retireComponents(UiNode node, int retained) {
+            if (node.componentIdentities().isEmpty()) return;
+            if (retiredComponents == null) retiredComponents = new ArrayList<>();
+            retiredComponents.add(new ComponentChange(node, retained, false));
+        }
+
+        private void mountComponents(UiNode node, int retained, boolean newRoot) {
+            if (node.componentIdentities().isEmpty()) return;
+            if (provisionalComponents == null) provisionalComponents = new ArrayList<>();
+            provisionalComponents.add(new ComponentChange(node, retained, newRoot));
+        }
+
+        private int publishComponents(UiEnvironment documentEnvironment) {
+            // Every retired capability must be inactive before any resource cleanup runs.
+            if (retiredComponents != null) {
+                for (ComponentChange change : retiredComponents) change.node().invalidateComponentIdentities(change.retained());
+            }
+            if (provisionalComponents != null) {
+                for (ComponentChange change : provisionalComponents) change.node().publishComponentIdentities(change.retained());
+                provisionalComponents.clear();
+            }
+            int environmentEffects = root != null && topologyChanged()
+                    ? root.refreshEnvironmentTree(documentEnvironment, true) : 0;
+            if (retiredComponents != null) {
+                for (ComponentChange change : retiredComponents) change.node().disposeComponentIdentities(change.retained());
+                retiredComponents.clear();
+            }
+            return environmentEffects;
+        }
+
+        private void invalidateLayoutOnCommit(UiNode node) {
+            if (layoutDirtyNodes == null) layoutDirtyNodes = new ArrayList<>();
+            layoutDirtyNodes.add(node);
+        }
+
+        public void commit() { commit(UiEnvironment.EMPTY); }
+
+        /** Publishes inherited environment after mount, before retirement or lifecycle callbacks. */
+        public int commit(UiEnvironment documentEnvironment) {
+            java.util.Objects.requireNonNull(documentEnvironment);
+            if (finished) throw new IllegalStateException("UI reconciliation transaction is closed");
+            finished = true;
+            context.publishStats(stats);
+            lastStats = stats;
+            journal.clear();
+            if (layoutDirtyNodes != null) {
+                for (UiNode node : layoutDirtyNodes) node.invalidateLayout();
+                layoutDirtyNodes.clear();
+            }
+            if (retiredRoots != null) {
+                for (UiNode node : retiredRoots) node.setParent(null);
+                retiredRoots.clear();
+            }
+            try {
+                int environmentEffects = publishComponents(documentEnvironment);
+                if (events != null) {
+                    for (LifecycleEvent event : events) {
+                        try {
+                            switch (event.kind()) {
+                                case MOUNT -> context.lifecycle().onMount(event.node());
+                                case UPDATE -> context.lifecycle().onUpdate(event.node());
+                                case UNMOUNT -> context.lifecycle().onUnmount(event.node());
+                            }
+                        } catch (RuntimeException failure) {
+                            DebugLog.error("UI lifecycle callback failed: " + event.kind(), failure);
+                        }
+                    }
+                }
+                return environmentEffects;
+            } finally {
+                if (events != null) events.clear();
+                active = null;
+            }
+        }
+
+        @Override public void close() {
+            if (finished) return;
+            for (int i = journal.size() - 1; i >= 0; i--) journal.get(i).restore();
+            journal.clear();
+            if (retiredRoots != null) retiredRoots.clear();
+            if (retiredComponents != null) retiredComponents.clear();
+            if (provisionalComponents != null) {
+                for (ComponentChange change : provisionalComponents) {
+                    if (!change.newRoot()) continue;
+                    change.node().invalidateComponentIdentities(change.retained());
+                    change.node().disposeComponentIdentities(change.retained());
+                }
+                provisionalComponents.clear();
+            }
+            if (layoutDirtyNodes != null) layoutDirtyNodes.clear();
+            if (events != null) events.clear();
+            finished = true;
+            active = null;
+        }
+    }
+
+    private UiNode reconcileNode(UiNode current, UiNodeSpec spec, Transaction transaction) {
         if (spec == null) {
-            if (current != null) unmountSubtree(current, context);
+            if (current != null) transaction.retire(current);
             return null;
         }
         if (current != null && current.hasAppliedSnapshot(spec)) {
-            context.stats().noteSkippedSubtree();
+            transaction.stats.noteSkippedSubtree();
             return current;
         }
 
         UiNode node;
         if (matcher.canReuse(current, spec)) {
             node = current;
-            node.updateFromSpec(spec);
-            context.stats().noteReused();
-            context.lifecycle().onUpdate(node);
-        } else {
-            if (current != null) {
-                context.stats().noteReplaced();
-                unmountSubtree(current, context);
+            if (!node.componentIdentities().isEmpty() && !node.componentIdentities().get(0).isMounted()) {
+                transaction.mountComponents(node, 0, false);
             }
-            node = UiNode.create(spec);
-            context.stats().noteMounted();
-            context.lifecycle().onMount(node);
+            transaction.journal.add(node.captureReconcileState());
+            var previousStyle = node.style();
+            var previousProps = node.props();
+            boolean detached = node.hasDetachedAppliedSnapshot() && spec.isDetachedSnapshot();
+            node.updateFromSpecProvisional(spec);
+            // Legacy mutable authored values cannot be a reliable comparison baseline.
+            if (!detached || UiStyleLayoutDependency.requiresLayout(node.type(), previousStyle, node.style())
+                    || UiPropLayoutDependency.requiresLayoutForReplacement(node.type(), previousProps, node.props())) {
+                transaction.stats.noteLayoutInputsChanged();
+                transaction.invalidateLayoutOnCommit(node);
+            }
+            // UiRenderProgram bakes clip/marquee into its ENTER and LEAVE flags.
+            if ((previousStyle.clip() || previousStyle.marquee()) != (node.style().clip() || node.style().marquee())) {
+                transaction.stats.noteRenderFlagsChanged();
+            }
+            transaction.stats.noteReused();
+            transaction.event(EventKind.UPDATE, node);
+        } else {
+            node = UiNode.create(spec, current);
+            int retained = current == null ? 0 : UiComponentIdentity.sharedPrefix(
+                    current.componentIdentities(), node.componentIdentities());
+            if (current != null) {
+                transaction.stats.noteReplaced();
+                transaction.retire(current, retained);
+            }
+            transaction.mountComponents(node, retained, true);
+            transaction.stats.noteMounted();
+            transaction.event(EventKind.MOUNT, node);
         }
 
-        node.replaceChildren(reconcileChildren(node, node == current ? current : null, spec, context));
+        var nextChildren = reconcileChildren(node == current ? current : null, spec, transaction);
+        if (!node.children().equals(nextChildren)) {
+            // A pure keyed reorder is structural even when every child was retained.
+            if (node == current) {
+                transaction.stats.noteChangedChildList();
+                transaction.invalidateLayoutOnCommit(node);
+            }
+            node.replaceChildrenProvisional(nextChildren);
+        }
         node.markAppliedSnapshot(spec);
         return node;
     }
@@ -67,41 +266,45 @@ public final class UiReconciler {
         return lastStats;
     }
 
-    private List<UiNode> reconcileChildren(UiNode parent,
-                                           UiNode previousParent,
+    private List<UiNode> reconcileChildren(UiNode previousParent,
                                            UiNodeSpec parentSpec,
-                                           UiReconcileContext context) {
+                                           Transaction transaction) {
         List<UiNode> previousChildren = previousParent != null ? previousParent.children() : List.of();
         Object2ObjectOpenHashMap<String, UiNode> keyed = new Object2ObjectOpenHashMap<>(previousChildren.size());
         for (UiNode child : previousChildren) {
             if (!child.key().isBlank()) {
-                keyed.put(child.key(), child);
+                keyed.put(child.siblingKey(), child);
             }
         }
 
         List<UiNodeSpec> childSpecs = parentSpec.children();
+        ObjectOpenHashSet<String> semanticKeys = null;
         ObjectOpenHashSet<UiNode> used = new ObjectOpenHashSet<>(childSpecs.size());
         ObjectArrayList<UiNode> next = new ObjectArrayList<>(childSpecs.size());
         for (int i = 0; i < childSpecs.size(); i++) {
             UiNodeSpec childSpec = childSpecs.get(i);
             UiNode candidate = null;
             if (!childSpec.key().isBlank()) {
-                candidate = keyed.get(childSpec.key());
-            } else if (i < previousChildren.size()) {
+                String siblingKey = UiComponentIdentity.siblingKey(childSpec.key());
+                if (UiComponentIdentity.isSemanticKey(childSpec.key())) {
+                    if (semanticKeys == null) semanticKeys = new ObjectOpenHashSet<>();
+                    if (!semanticKeys.add(siblingKey)) {
+                        throw new IllegalArgumentException("Duplicate semantic UI component key: " + siblingKey + " under " + parentSpec.key());
+                    }
+                }
+                candidate = keyed.get(siblingKey);
+            } else if (i < previousChildren.size() && previousChildren.get(i).key().isBlank()) {
                 candidate = previousChildren.get(i);
             }
 
             if (candidate != null && !used.add(candidate)) candidate = null;
-            UiNode child = reconcile(candidate, childSpec, context);
-            if (child != null) {
-                child.setParent(parent);
-                next.add(child);
-            }
+            UiNode child = reconcileNode(candidate, childSpec, transaction);
+            if (child != null) next.add(child);
         }
 
         for (UiNode oldChild : previousChildren) {
             if (!used.contains(oldChild)) {
-                unmountSubtree(oldChild, context);
+                transaction.retire(oldChild);
             }
         }
         keyed.clear();
@@ -110,12 +313,13 @@ public final class UiReconciler {
         return next;
     }
 
-    private void unmountSubtree(UiNode node, UiReconcileContext context) {
+    private void unmountSubtree(UiNode node, int retained, Transaction transaction) {
         if (node == null) return;
         for (UiNode child : node.children()) {
-            unmountSubtree(child, context);
+            unmountSubtree(child, 0, transaction);
         }
-        context.stats().noteUnmounted();
-        context.lifecycle().onUnmount(node);
+        transaction.retireComponents(node, retained);
+        transaction.stats.noteUnmounted();
+        transaction.event(EventKind.UNMOUNT, node);
     }
 }

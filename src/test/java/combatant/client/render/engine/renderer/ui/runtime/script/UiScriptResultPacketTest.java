@@ -1143,6 +1143,8 @@ class UiScriptResultPacketTest {
             assertEquals(0, state.loweredNodes());
             assertEquals(0, state.stagedValueBytes());
             assertEquals(0, state.stagedSubtreeBytes());
+            assertEquals(0, state.copiedValuePayloadBytes());
+            assertEquals(0, state.copiedSubtreePayloadBytes());
             assertEquals(0, state.graphJournaledNodes());
             assertEquals(valueBytes, state.slotBytes());
             assertEquals(subtreeBytes, state.subtreeBytes());
@@ -1346,6 +1348,10 @@ class UiScriptResultPacketTest {
         assertEquals(2, state.visitedNodes());
         assertEquals(3, state.carriedNodes());
         assertEquals(2, state.loweredNodes());
+        assertEquals(70, state.copiedValuePayloadBytes());
+        assertEquals(144, state.copiedSubtreePayloadBytes());
+        assertTrue(state.copiedValuePayloadBytes() < state.stagedValueBytes() - 14 * 28);
+        assertTrue(state.copiedSubtreePayloadBytes() < state.stagedSubtreeBytes());
         assertEquals(5, state.handleCount());
         assertEquals(5, state.firstRetainedChild(1));
         assertEquals(2, state.nextRetainedSibling(5));
@@ -1380,6 +1386,8 @@ class UiScriptResultPacketTest {
         assertEquals("new-root", recovered.props().get("text"));
         assertEquals(1, state.visitedNodes());
         assertEquals(4, state.carriedNodes());
+        assertEquals(0, state.copiedValuePayloadBytes());
+        assertEquals(26, state.copiedSubtreePayloadBytes());
         assertEquals(2, state.firstRetainedChild(1));
     }
 
@@ -1428,6 +1436,47 @@ class UiScriptResultPacketTest {
         assertEquals(0, state.carriedNodes());
         assertEquals(1, state.visitedNodes());
         assertEquals(0, state.nextRetainedSibling(1));
+    }
+
+    @Test
+    void sharedPagesCopyOnCapacityPressureAndKeepOutputsAfterClose() {
+        var reader = new UiScriptResultPacket();
+        var state = templates();
+        for (long revision = 11; revision <= 12; revision++) {
+            var b = ByteBuffer.allocateDirect(512 * 1024).order(ByteOrder.LITTLE_ENDIAN);
+            b.put(packet(1, revision == 11 ? 0 : 11, revision).limit(HEADER_BYTES).position(0));
+            b.put((byte) ARRAY).putInt(72);
+            for (int handle = 1; handle <= 72; handle++) {
+                if (revision == 11 && handle == 1) definition(b, 1, handle, 1, 2, 6);
+                else instantiate(b, 1, handle);
+                largeNodeFields(b, handle);
+            }
+            finish(b); read(reader, b, state, revision, false);
+        }
+        var originalPacket = packet(1, 12, 13);
+        originalPacket.put((byte) ARRAY).putInt(72);
+        childRun(originalPacket, 1, 72); finish(originalPacket);
+        var original = read(reader, originalPacket, state, 13, false).root();
+        for (long revision = 14; revision <= 24; revision++) {
+            boolean reverse = revision % 2 == 0;
+            var b = packet(1, state.revision(), revision);
+            b.put((byte) ARRAY).putInt(72);
+            childRun(b, reverse ? 72 : 1, reverse ? -72 : 72); finish(b);
+            var result = read(reader, b, state, revision, false).root();
+            assertEquals(72, state.carriedNodes());
+            assertEquals(0, state.visitedNodes());
+            assertTrue(state.copiedValuePayloadBytes() > 0);
+            assertTrue(state.copiedValuePayloadBytes() < state.slotBytes() - 72 * 3 * 28);
+            assertTrue(state.copiedSubtreePayloadBytes() > 0);
+            assertTrue(state.copiedSubtreePayloadBytes() < state.subtreeBytes());
+            for (int i = 0; i < 72; i++) {
+                assertSame(original.children().get(reverse ? 71 - i : i), result.children().get(i));
+            }
+        }
+        state.close();
+        assertEquals("key-1", original.children().getFirst().key());
+        assertEquals(3500, ((List<?>) original.children().getFirst().props().get("data")).size());
+        state.close();
     }
 
     private static void largeNodeFields(ByteBuffer b, int handle) {

@@ -9,10 +9,13 @@ package combatant.client.render.engine.renderer.ui.runtime.input;
 
 import combatant.client.render.engine.renderer.ui.runtime.action.UiActionContext;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiActionRegistry;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiPerfCounters;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderTransform;
+
+import java.util.Objects;
 
 /**
  * Routes pointer, scroll and keyboard input through the retained UI tree.
@@ -27,6 +30,10 @@ public final class UiInputDispatcher {
     private final UiActionRegistry actions;
     private final UiPerfCounters counters;
     private UiRenderTransform coordinateTransform = UiRenderTransform.IDENTITY;
+    private UiNode committedRoot;
+    private boolean treeBound;
+    private boolean updatingTree;
+    private UiComponentIdentity focusedComponent;
 
     public UiInputDispatcher(UiActionRegistry actions) {
         this(actions, null);
@@ -45,12 +52,130 @@ public final class UiInputDispatcher {
         return state;
     }
 
+    /** Suspends input and action dispatch while the retained tree is provisional. */
+    public void beginTreeUpdate() {
+        if (updatingTree) throw new IllegalStateException("UI input tree update already active");
+        updatingTree = true;
+        actions.setDispatchSuspended(true);
+    }
+
+    /** Ends the suspension after publication or rollback, without cancelling surviving gestures. */
+    public void endTreeUpdate() {
+        updatingTree = false;
+        actions.setDispatchSuspended(false);
+    }
+
+    /** Owner-thread publication boundary. Rejected reconciliation must not call this method. */
+    public void commitTree(UiNode root) {
+        UiNode focused = state.focusedNode();
+        UiNode restore = null;
+        boolean keyboardVisible = focused != null && focused.state().focusVisible();
+        // Only a focused semantic root may transfer focus. A surviving outer wrapper
+        // must not redirect focus to a newly mounted inner control.
+        if (root != null && focused != null && !focused.isInputEligible(root)
+                && focusedComponent != null && focusedComponent.acceptsInput()) {
+            restore = findFocusedComponent(root, focusedComponent);
+            if (restore == focused || (restore != null && !pointerEligible(restore, root))) restore = null;
+        }
+        committedRoot = root;
+        treeBound = true;
+        actions.bindRoot(root);
+        pruneInactive(root);
+        if (restore != null) applyFocus(restore, keyboardVisible);
+    }
+
+    private static UiComponentIdentity innermostComponent(UiNode node) {
+        if (node == null) return null;
+        var identities = node.componentIdentities();
+        return identities.isEmpty() ? null : identities.get(identities.size() - 1);
+    }
+
+    private static UiNode findFocusedComponent(UiNode node, UiComponentIdentity target) {
+        if (innermostComponent(node) == target) return node;
+        var children = node.children();
+        for (int i = 0; i < children.size(); i++) {
+            UiNode found = findFocusedComponent(children.get(i), target);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /** Releases transient input references invalidated by live state changes. */
+    public void pruneInactive() {
+        if (treeBound && !updatingTree) pruneInactive(committedRoot);
+    }
+
+    private boolean acceptsRoot(UiNode root) {
+        return !updatingTree && (!treeBound || committedRoot == root);
+    }
+
+    private static String actionFor(UiNode node, int button) {
+        if (node == null) return null;
+        return node.events().get(switch (button) {
+            case 1 -> "secondaryClick";
+            case 2 -> "auxiliaryClick";
+            default -> "click";
+        });
+    }
+
+    private static boolean pointerEligible(UiNode node, UiNode root) {
+        return node.isInputEligible(root) && !Boolean.FALSE.equals(node.props().get("interactive"))
+                && !(node.props().get("pointerEvents") instanceof String value && "none".equalsIgnoreCase(value));
+    }
+
+    private void pruneInactive(UiNode root) {
+        UiNode hovered = state.hoveredNode();
+        if (hovered != null && !pointerEligible(hovered, root)) {
+            hovered.state().setHovered(false);
+            state.setHoveredNode(null);
+        }
+        UiNode pressed = state.pressedNode();
+        if (pressed != null && (!pointerEligible(pressed, root) || state.pressedButton() < 0
+                || !Objects.equals(state.pressedAction(), actionFor(pressed, state.pressedButton()))
+                || state.pressedRegistration() != null && !actions.isCurrent(state.pressedRegistration()))) {
+            state.setPressedNode(null);
+        }
+        UiNode focused = state.focusedNode();
+        if (focused != null && !focused.isInputEligible(root)) applyFocus(null, false);
+        UiNode owner = state.scrollOwner();
+        if (owner != null && (!owner.isInputEligible(root)
+                || state.scrollbarPressed() && !Boolean.TRUE.equals(owner.props().get("scrollbar")))) {
+            state.setScrollOwner(null);
+        }
+        UiNode scrollbar = state.scrollbarHoverNode();
+        if (scrollbar != null && (!scrollbar.isInputEligible(root)
+                || !Boolean.TRUE.equals(scrollbar.props().get("scrollbar")))) {
+            scrollbar.state().setScrollbarHovered(false);
+            state.setScrollbarHoverNode(null);
+        }
+    }
+
     /** Programmatic focus for popup dismissal and keyboard-driven controls. */
     public void focus(UiNode node) {
-        if (node != null && node.state().disabled()) node = null;
+        if (updatingTree) return;
+        if (node != null) {
+            UiNode root = committedRoot;
+            if (!treeBound) {
+                root = node;
+                while (root.parent() != null) root = root.parent();
+            }
+            if (!node.isInputEligible(root)) node = null;
+        }
+        applyFocus(node, true);
+    }
+
+    private void applyFocus(UiNode node, boolean keyboardVisible) {
         focusManager.focus(node);
         state.setFocusedNode(node);
-        if (node != null) node.state().setFocusVisible(true);
+        focusedComponent = innermostComponent(node);
+        if (node != null) node.state().setFocusVisible(keyboardVisible);
+    }
+
+    /** Cancels the pending click and releases scrollbar capture; existing scroll offsets are retained. */
+    public void cancelPointer() {
+        if (updatingTree) return;
+        state.setPressedNode(null);
+        if (state.scrollbarPressed()) state.setScrollOwner(null);
     }
 
     /** Maps render-space pointer coordinates back into the retained tree's logical units. */
@@ -68,20 +193,22 @@ public final class UiInputDispatcher {
 
     /** Interprets {@code x} and {@code y} in render-space coordinates before hit testing. */
     public UiHitResult updateHover(UiNode root, float x, float y) {
+        if (!acceptsRoot(root)) return UiHitResult.MISS;
+        pruneInactive(root);
         return updateHoverLogical(root, logicalX(x), logicalY(y));
     }
 
     private UiHitResult updateHoverLogical(UiNode root, float x, float y) {
-        if (state.focusedNode() != null && state.focusedNode().state().disabled()) focus(null);
         updateScrollbarDrag(x, y);
         updateScrollbarHover(root, x, y);
 
         long start = System.nanoTime();
         UiHitResult cursorHit = hitTester.cursorHitTest(root, x, y);
-        boolean overDisabled = cursorHit.node() != null && cursorHit.node().state().disabled();
+        boolean overDisabled = cursorHit.node() != null && !cursorHit.node().isInputEligible(root);
         // Do not hover/focus the underlying scroll container when the actual
         // topmost surface is a disabled control.
         UiHitResult hit = overDisabled ? UiHitResult.MISS : hitTester.hitTest(root, x, y);
+        if (hit.node() != null && !pointerEligible(hit.node(), root)) hit = UiHitResult.MISS;
         if (counters != null) {
             counters.setHitTestNanos(System.nanoTime() - start);
         }
@@ -102,14 +229,17 @@ public final class UiInputDispatcher {
     }
 
     public boolean pointerDown(UiNode root, UiPointerEvent event) {
+        if (!acceptsRoot(root)) return false;
+        pruneInactive(root);
+        if (state.pressedNode() != null || state.scrollbarPressed()) return false;
         UiPointerEvent logicalEvent = new UiPointerEvent(logicalX(event.x()), logicalY(event.y()), event.button());
         UiNode scrollbar = UiScrollSupport.scrollbarAt(root, logicalEvent.x(), logicalEvent.y());
-        if (scrollbar != null && logicalEvent.button() == 0) {
+        if (scrollbar != null && scrollbar.isInputEligible(root) && logicalEvent.button() == 0) {
             UiScrollbarMetrics metrics = UiScrollbarMetrics.resolve(scrollbar);
             if (metrics != null) {
                 long now = System.nanoTime();
                 scrollbar.state().markScrollInteraction(now);
-                state.setScrollOwner(scrollbar);
+                state.beginScrollbarPress(scrollbar);
                 if (metrics.containsThumb(logicalEvent.x(), logicalEvent.y())) {
                     scrollbar.state().setScrollbarDragging(true);
                     scrollbar.state().setScrollbarDragGrab(logicalEvent.y() - metrics.thumbY());
@@ -126,14 +256,12 @@ public final class UiInputDispatcher {
         // Disabled controls consume the pointer without forwarding it to a
         // clickable ancestor or an element beneath them.
         UiHitResult cursorHit = hitTester.cursorHitTest(root, logicalEvent.x(), logicalEvent.y());
-        if (cursorHit.node() != null && cursorHit.node().state().disabled()) {
-            UiNode previous = state.pressedNode();
-            if (previous != null) previous.state().setActive(false);
-            state.setPressedNode(null);
+        if (cursorHit.node() != null && !cursorHit.node().isInputEligible(root)) {
             return true;
         }
-        state.setPressedNode(hit.node());
         if (hit.node() != null) {
+            String action = actionFor(hit.node(), logicalEvent.button());
+            state.beginPress(hit.node(), logicalEvent.button(), action, actions.capture(action));
             hit.node().state().setActive(true);
             if (logicalEvent.button() == 0 && hit.node().props().bool("materialRipple", false)) {
                 // Pointer positions are already normalized by CombatantInput.
@@ -149,9 +277,13 @@ public final class UiInputDispatcher {
     }
 
     public boolean pointerUp(UiNode root, UiPointerEvent event) {
+        if (!acceptsRoot(root)) return false;
+        pruneInactive(root);
+        if (state.scrollbarPressed() && event.button() != 0) return false;
+        if (state.pressedNode() != null && state.pressedButton() != event.button()) return false;
         UiPointerEvent logicalEvent = new UiPointerEvent(logicalX(event.x()), logicalY(event.y()), event.button());
         UiNode scrollOwner = state.scrollOwner();
-        if (scrollOwner != null && scrollOwner.state().scrollbarDragging() && logicalEvent.button() == 0) {
+        if (scrollOwner != null && state.scrollbarPressed()) {
             scrollOwner.state().setScrollbarDragging(false);
             scrollOwner.state().markScrollInteraction(System.nanoTime());
             state.setScrollOwner(null);
@@ -161,27 +293,17 @@ public final class UiInputDispatcher {
 
         UiHitResult hit = updateHoverLogical(root, logicalEvent.x(), logicalEvent.y());
         UiHitResult cursorHit = hitTester.cursorHitTest(root, logicalEvent.x(), logicalEvent.y());
-        if (cursorHit.node() != null && cursorHit.node().state().disabled()) {
-            UiNode previous = state.pressedNode();
-            if (previous != null) previous.state().setActive(false);
+        if (cursorHit.node() != null && !cursorHit.node().isInputEligible(root)) {
             state.setPressedNode(null);
             return true;
         }
         UiNode pressed = state.pressedNode();
-        if (pressed != null) {
-            pressed.state().setActive(false);
-            if (logicalEvent.button() == 0) pressed.state().endRipple(System.nanoTime());
-        }
+        String action = state.pressedAction();
+        var registration = state.pressedRegistration();
         state.setPressedNode(null);
         if (pressed != null && pressed == hit.node()) {
-            String eventName = switch (logicalEvent.button()) {
-                case 1 -> "secondaryClick";
-                case 2 -> "auxiliaryClick";
-                default -> "click";
-            };
-            String action = pressed.events().get(eventName);
             if (action != null && !action.isBlank()) {
-                return actions.dispatch(action, new UiActionContext(pressed, null, logicalEvent));
+                return actions.dispatchCaptured(registration, new UiActionContext(pressed, null, logicalEvent));
             }
             return true;
         }
@@ -189,6 +311,9 @@ public final class UiInputDispatcher {
     }
 
     public boolean scroll(UiNode root, UiScrollEvent event) {
+        if (!acceptsRoot(root)) return false;
+        pruneInactive(root);
+        if (state.scrollbarPressed()) return true;
         float x = logicalX(event.x());
         float y = logicalY(event.y());
         UiHitResult hit = updateHoverLogical(root, x, y);
@@ -197,7 +322,9 @@ public final class UiInputDispatcher {
         // scrolling. Keep wheel scrolling functional when hovering them.
         UiNode node = cursorHit.node() != null && cursorHit.node().state().disabled()
                 ? cursorHit.node() : hit.node();
-        while (node != null && node.type() != UiNodeType.SCROLL) node = node.parent();
+        while (node != null && (node.type() != UiNodeType.SCROLL || !node.isInputEligible(root))) {
+            node = node.parent();
+        }
         if (node == null) return false;
 
         float step = Math.max(0.0f, node.props().number("wheelStep", 1.0f));
@@ -213,6 +340,7 @@ public final class UiInputDispatcher {
 
     private void updateScrollbarHover(UiNode root, float x, float y) {
         UiNode next = UiScrollSupport.scrollbarAt(root, x, y);
+        if (next != null && !next.isInputEligible(root)) next = null;
         UiNode previous = state.scrollbarHoverNode();
         if (previous != next) {
             if (previous != null) previous.state().setScrollbarHovered(false);
@@ -228,7 +356,10 @@ public final class UiInputDispatcher {
         UiNode owner = state.scrollOwner();
         if (owner == null || !owner.state().scrollbarDragging()) return;
         UiScrollbarMetrics metrics = UiScrollbarMetrics.resolve(owner);
-        if (metrics == null) return;
+        if (metrics == null) {
+            state.setScrollOwner(null);
+            return;
+        }
         float thumbY = y - owner.state().scrollbarDragGrab();
         float target = metrics.scrollForThumbY(thumbY);
         owner.state().setTargetScroll(owner.state().targetScrollX(), target);

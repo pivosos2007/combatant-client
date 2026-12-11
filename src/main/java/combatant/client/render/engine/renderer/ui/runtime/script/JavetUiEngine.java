@@ -40,12 +40,12 @@ final class JavetUiEngine implements UiScriptEngine {
               throw new Error("Incompatible UI dependency tracker");
             }
             const templates = newResultTemplates();
-            return { render: packet => {
+            return { render: (packet, memory) => {
                        const result = render(decodeContext(packet));
-                       return encodeResult(result, false, expectedGeneration, expectedInstance, packetRevision, acknowledgedResultRevision, templates);
-                     }, tracked: packet => {
+                       return encodeResult(result, false, expectedGeneration, expectedInstance, packetRevision, acknowledgedResultRevision, templates, memory);
+                     }, tracked: (packet, memory) => {
                        const result = track(render, decodeContext(packet));
-                       return encodeResult(result, true, expectedGeneration, expectedInstance, packetRevision, acknowledgedResultRevision, templates);
+                       return encodeResult(result, true, expectedGeneration, expectedInstance, packetRevision, acknowledgedResultRevision, templates, memory);
                      } };
             }; })()
             """;
@@ -77,6 +77,10 @@ final class JavetUiEngine implements UiScriptEngine {
     long isolateCreations() { checkOwner(); return isolateCreations; }
     int instanceCount() { checkOwner(); return instances.size(); }
     int referenceCount() { checkOwner(); return session == null ? 0 : session.runtime().getReferenceCount(); }
+    UiScriptV8BackingMemory.Snapshot backingMemorySnapshot() {
+        checkOwner();
+        return session == null ? null : session.backingMemorySnapshot();
+    }
 
     @Override public void close() {
         checkOwner();
@@ -110,7 +114,7 @@ final class JavetUiEngine implements UiScriptEngine {
                 throw new IllegalStateException("Resource generation changed during UI linking: " + module.id());
             }
             graph.seal();
-            Prepared result = new Prepared(module, sources.generation(), graph, sharedCore, render, tracked, new UiScriptResultPacket.Templates());
+            Prepared result = new Prepared(module, sources.generation(), graph, sharedCore, render, tracked, new UiScriptResultPacket.Templates(), new UiScriptPacket.InputBase());
             sharedCore.references++;
             published = true;
             return result;
@@ -214,19 +218,68 @@ final class JavetUiEngine implements UiScriptEngine {
         private final long instanceId = ++nextInstanceId;
         private long requestRevision;
         private Prepared prepared;
+        private PendingOwner pendingOwner;
+        private long acknowledgedOwnerRevision;
         private boolean released;
 
         @Override public UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context) {
-            return evaluate(module, context, false);
+            return evaluate(module, context, false, false);
         }
 
         @Override public UiScriptRenderResult renderTracked(UiScriptModule module, UiScriptRenderContext context) {
-            return evaluate(module, context, true);
+            return evaluate(module, context, true, false);
         }
 
-        private UiScriptRenderResult evaluate(UiScriptModule module, UiScriptRenderContext context, boolean tracked) {
+        @Override public UiScriptRenderResult renderForOwner(UiScriptModule module, UiScriptRenderContext context, boolean tracked) {
+            return evaluate(module, context, tracked, true);
+        }
+
+        @Override public long acknowledgedOwnerRevision() {
+            checkOwner();
+            return acknowledgedOwnerRevision;
+        }
+
+        @Override public boolean completeOwnerRender(UiScriptRenderResult result, boolean applied) {
+            checkOwner();
+            PendingOwner pending = pendingOwner;
+            if (pending == null) return false;
+            if (pending.result != result) throw new IllegalStateException("UI owner result identity mismatch");
+            pendingOwner = null;
+            try {
+                if (applied) {
+                    if (pending.candidate) publish(pending.active);
+                    acknowledgedOwnerRevision = result.publication().revision();
+                } else if (pending.candidate) {
+                    pending.active.close();
+                } else {
+                    // The decoder has already committed. Reject its base and force the next
+                    // packet to reset both codec dictionaries; detached owner data remains valid.
+                    pending.active.templates.clear();
+                    pending.active.inputBase.clear();
+                }
+                return applied;
+            } finally {
+                pruneCores();
+            }
+        }
+
+        private void publish(Prepared candidate) {
+            Prepared previous = prepared;
+            prepared = candidate;
+            warmCore = candidate.core;
+            if (previous != null) previous.close();
+        }
+
+        private void discardPendingOnClose() {
+            PendingOwner pending = pendingOwner;
+            pendingOwner = null;
+            if (pending != null && pending.candidate) pending.active.close();
+        }
+
+        private UiScriptRenderResult evaluate(UiScriptModule module, UiScriptRenderContext context, boolean tracked, boolean deferOwner) {
             checkOwner();
             if (released || closed) throw new IllegalStateException("UI instance is closed");
+            if (pendingOwner != null) throw new IllegalStateException("UI result is awaiting owner decision");
             if (module == null) return UiScriptRenderResult.failed(new UiScriptRuntimeError(null, "load", "Script module is null", null));
             String phase = "prepare";
             long linkedGeneration = -1L;
@@ -243,19 +296,34 @@ final class JavetUiEngine implements UiScriptEngine {
                     linkedGeneration = active.sourceGeneration;
                     phase = "encode";
                     requestRevision = Math.incrementExact(requestRevision);
-                    requestPacket.prepare(context, linkedGeneration, instanceId, active.templates.revision(), requestRevision);
+                    if (deferOwner && active.templates.revision() != 0
+                            && active.templates.revision() != acknowledgedOwnerRevision) {
+                        active.templates.clear();
+                    }
+                    long baseRevision = active.templates.revision();
+                    // A failed attempt can advance the JS decoder before returning a result.
+                    // Discard the Java base before entering V8; only a successfully decoded result reestablishes it.
+                    try {
+                        requestPacket.prepareForLane(context, linkedGeneration, instanceId, baseRevision, requestRevision, active.inputBase);
+                    } finally {
+                        active.inputBase.clear();
+                    }
                     phase = "render";
                     active.core.activate();
                     UiScriptRenderResult result = (tracked ? active.tracked : active.render)
                             .invokeNative(requestPacket, resultPacket, active.templates, tracked);
-                    if (candidate != null) {
+                    if (result.success()) requestPacket.confirmInput(active.inputBase);
+                    if (deferOwner) {
                         phase = "publish";
-                        // Linking alone does not establish a working generation: the first result must also decode.
-                        Prepared previous = prepared;
-                        prepared = candidate;
-                        warmCore = candidate.core;
+                        result = result.withPublication(new UiScriptRenderResult.Publication(
+                                linkedGeneration, instanceId, baseRevision, requestRevision));
+                        pendingOwner = new PendingOwner(active, candidate != null, result);
                         candidate = null;
-                        if (previous != null) previous.close();
+                    } else if (candidate != null) {
+                        phase = "publish";
+                        Prepared ready = candidate;
+                        candidate = null;
+                        publish(ready);
                     }
                     return result;
                 } finally {
@@ -282,6 +350,7 @@ final class JavetUiEngine implements UiScriptEngine {
             checkOwner();
             if (released) return;
             released = true;
+            discardPendingOnClose();
             if (prepared != null) prepared.close();
             prepared = null;
             instances.remove(this);
@@ -289,10 +358,14 @@ final class JavetUiEngine implements UiScriptEngine {
         }
     }
 
+    private record PendingOwner(Prepared active, boolean candidate, UiScriptRenderResult result) { }
+
     private record Prepared(UiScriptModule module, long sourceGeneration, JavetUiModuleGraph graph, Core core,
                             JavetScriptSession.Function render, JavetScriptSession.Function tracked,
-                            UiScriptResultPacket.Templates templates) implements AutoCloseable {
+                            UiScriptResultPacket.Templates templates,
+                            UiScriptPacket.InputBase inputBase) implements AutoCloseable {
         @Override public void close() {
+            inputBase.clear();
             templates.clear();
             tracked.close();
             render.close();
@@ -303,6 +376,7 @@ final class JavetUiEngine implements UiScriptEngine {
 
     private void closeRuntime() {
         for (InstanceImpl instance : instances) {
+            instance.discardPendingOnClose();
             if (instance.prepared != null) instance.prepared.close();
             instance.prepared = null;
         }

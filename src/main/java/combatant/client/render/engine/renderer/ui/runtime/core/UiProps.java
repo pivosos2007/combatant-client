@@ -191,6 +191,10 @@ public final class UiProps {
         return index;
     }
 
+    boolean slotAffectsLayout(UiNodeType type, int index) {
+        return UiPropLayoutDependency.affectsLayout(type, runtimeSlots.keys[index]);
+    }
+
     boolean slotAffectsDisabled(int index) {
         String key = runtimeSlots.keys[index];
         return "disabled".equals(key) || "stateValues".equals(key);

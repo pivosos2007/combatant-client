@@ -27,6 +27,7 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiStyleCache;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyleResolver;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiInlineStyle;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.runtime.error.FailureBoundary;
 
 import java.util.Map;
 import java.util.List;
@@ -52,9 +53,8 @@ public final class UiRuntime {
     private final UiStyleCache styleCache;
     private final UiStyleResolver styleResolver;
     private final UiRuntimeDiagnostics diagnostics = new UiRuntimeDiagnostics();
-    private final Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> nodesByKey = new Object2ObjectOpenHashMap<>();
+    private Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> nodesByKey = new Object2ObjectOpenHashMap<>();
     private UiErrorPolicy errorPolicy = UiErrorPolicy.KEEP_LAST_SUCCESSFUL;
-    private UiNode lastSuccessfulRoot;
     private UiNodeSpec lastAuthoredSnapshot, lastResolvedSnapshot;
     private long resolvedStyleRevision = -1, resolvedFontGeneration = Long.MIN_VALUE;
     private UiDocument document;
@@ -68,7 +68,66 @@ public final class UiRuntime {
     private boolean hasLayout;
     private boolean propPatchRequiresLayout;
     private long treeRevision;
+    private long layoutRevision;
+    private long renderProgramRevision;
     private long legacyPropRevision;
+    private final Thread ownerThread = Thread.currentThread();
+    private boolean updatingTree;
+    private boolean releaseRequested;
+    private boolean released;
+    private UiEnvironment documentEnvironment = UiEnvironment.EMPTY;
+    private long environmentPaintRevision;
+    private boolean environmentLayoutDirty;
+
+    /** Document-level overrides. Host changes are owner-thread transactions, never per-frame polling. */
+    public void setEnvironment(UiEnvironment overrides) {
+        requireEnvironmentMutation();
+        java.util.Objects.requireNonNull(overrides);
+        if (documentEnvironment.equals(overrides)) return;
+        documentEnvironment = overrides;
+        if (root != null) applyEnvironmentEffects(root.refreshEnvironmentTree(overrides, false), false);
+    }
+
+    /** Replaces a mounted component's overrides, including an explicit reset via EMPTY. */
+    public void setComponentEnvironment(UiComponentIdentity component, UiEnvironment overrides) {
+        requireEnvironmentMutation();
+        java.util.Objects.requireNonNull(component);
+        java.util.Objects.requireNonNull(overrides);
+        UiNode target = findComponentRoot(root, component);
+        if (target == null || !component.isMounted()) throw new IllegalArgumentException("Component is not mounted in this document");
+        if (!component.setEnvironmentOverrides(overrides)) return;
+        UiEnvironment parent = target.parent() == null ? documentEnvironment : target.parent().effectiveEnvironment();
+        applyEnvironmentEffects(target.refreshEnvironmentTree(parent, false), false);
+    }
+
+    /** Changes only when an observed paint-affecting environment key changes. */
+    public long environmentPaintRevision() { return environmentPaintRevision; }
+
+    private void requireEnvironmentMutation() {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree) throw new IllegalStateException("UI environment is not mutable");
+    }
+
+    private static UiNode findComponentRoot(UiNode node, UiComponentIdentity component) {
+        if (node == null) return null;
+        for (int i = 0; i < node.componentIdentities().size(); i++) {
+            if (node.componentIdentities().get(i) == component) return node;
+        }
+        for (int i = 0; i < node.children().size(); i++) {
+            UiNode found = findComponentRoot(node.children().get(i), component);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private void applyEnvironmentEffects(int effects, boolean layoutAlreadyInvalidated) {
+        if ((effects & UiEnvironment.LAYOUT) != 0) {
+            if (!layoutAlreadyInvalidated) layoutRevision++;
+            environmentLayoutDirty = true;
+        }
+        if ((effects & UiEnvironment.PAINT) != 0) environmentPaintRevision++;
+    }
+
 
     public UiRuntime() {
         this.textRenderer = new UiTextRenderer();
@@ -95,11 +154,17 @@ public final class UiRuntime {
      * Replaces the current document and applies its root spec.
      */
     public void setDocument(UiDocument document) {
-        this.document = document;
         setTree(document != null ? document.root() : null);
+        String error = diagnostics.counters().lastError();
+        if (!released && (error == null || error.isBlank())) this.document = document;
     }
 
     public void setTree(UiNodeSpec spec) {
+        requireOwnerThread();
+        if (released || releaseRequested) throw new IllegalStateException("UI document is released");
+        if (updatingTree) throw new IllegalStateException("UI tree update is already active");
+        inputDispatcher.beginTreeUpdate();
+        updatingTree = true;
         try {
             long styleRevision = styleCache.revision(), fontGeneration = Fonts.generation();
             boolean sameEnvironment = resolvedStyleRevision == styleRevision && resolvedFontGeneration == fontGeneration;
@@ -110,29 +175,48 @@ public final class UiRuntime {
             diagnostics.counters().setStyleNanos(System.nanoTime() - styleStart);
             long reconcileStart = System.nanoTime();
             boolean unchanged = root != null && root.hasAppliedSnapshot(resolved);
-            this.root = reconciler.reconcile(root, resolved);
-            if (!unchanged) {
-                rebuildKeyIndex();
-                treeRevision++;
-                renderer.compile(root);
+            try (var transaction = reconciler.begin(root, resolved)) {
+                UiNode next = transaction.root();
+                Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> nextIndex = null;
+                int nodeCount = 0;
+                if (transaction.topologyChanged()) {
+                    nextIndex = new Object2ObjectOpenHashMap<>();
+                    indexNode(next, nextIndex);
+                    nodeCount = countNodes(next);
+                }
+                // The old tape references live nodes and remains valid for paint/layout-only changes.
+                // compile publishes its tape only after construction succeeds.
+                if (transaction.renderProgramChanged()) {
+                    renderer.compile(next);
+                    renderProgramRevision++;
+                }
+                if (nextIndex != null) {
+                    nodesByKey = nextIndex;
+                    diagnostics.counters().setNodeCount(nodeCount);
+                }
+                if (transaction.layoutChanged()) layoutRevision++;
+                // Dynamic prop slots still rebind after authored changes, even with stable topology.
+                if (!unchanged) treeRevision++;
+                root = next;
+                applyEnvironmentEffects(transaction.commit(documentEnvironment), transaction.layoutChanged());
             }
+            if (!releaseRequested) inputDispatcher.commitTree(root);
             diagnostics.counters().setReconcileNanos(System.nanoTime() - reconcileStart);
-            this.lastSuccessfulRoot = root;
-            if (!unchanged) diagnostics.counters().setNodeCount(countNodes(root));
             diagnostics.counters().setLastError("");
             lastAuthoredSnapshot = spec != null && spec.isDetachedSnapshot() ? spec : null;
             lastResolvedSnapshot = lastAuthoredSnapshot != null ? resolved : null;
             resolvedStyleRevision = styleRevision; resolvedFontGeneration = fontGeneration;
         } catch (RuntimeException e) {
-            diagnostics.counters().setLastError(e.getMessage());
-            // Authoring errors must surface at the first bad tree in development. The release
-            // fallback remains KEEP_LAST_SUCCESSFUL so a broken optional UI cannot take down play.
+            FailureBoundary.requireRecoverable(e);
+            String message = e.getMessage();
+            diagnostics.counters().setLastError(message == null || message.isBlank() ? e.toString() : message);
             if (UiRuntimeValidation.enabled() || errorPolicy == UiErrorPolicy.THROW) throw e;
-            if (errorPolicy == UiErrorPolicy.KEEP_LAST_SUCCESSFUL) {
-                this.root = lastSuccessfulRoot;
-                rebuildKeyIndex();
-                treeRevision++;
-                renderer.compile(root);
+        } finally {
+            updatingTree = false;
+            try {
+                if (releaseRequested) releaseDocument();
+            } finally {
+                inputDispatcher.endTreeUpdate();
             }
         }
     }
@@ -186,6 +270,63 @@ public final class UiRuntime {
         return inputDispatcher;
     }
 
+    /** Retires input and action ownership without destroying the retained tree. */
+    public void releaseInput() {
+        inputDispatcher.commitTree(null);
+        actionRegistry.clear();
+    }
+
+    private void requireOwnerThread() {
+        if (Thread.currentThread() != ownerThread) throw new IllegalStateException("UI document owner thread required");
+    }
+
+    /** Terminal owner-thread teardown; a request during reconciliation drains at the transaction boundary.
+     * Component disposal does not depend on style resolution, layout or render-program compilation.
+     */
+    public void releaseDocument() {
+        requireOwnerThread();
+        if (released) return;
+        if (updatingTree) {
+            releaseRequested = true;
+            releaseInput();
+            return;
+        }
+        try (var transaction = reconciler.begin(root, null)) {
+            released = true;
+            releaseRequested = false;
+            root = null;
+            document = null;
+            nodesByKey.clear();
+            lastAuthoredSnapshot = lastResolvedSnapshot = null;
+            documentEnvironment = UiEnvironment.EMPTY;
+            environmentLayoutDirty = false;
+            hasLayout = false;
+            lastLayoutTextRenderer = null;
+            propPatchRequiresLayout = false;
+            treeRevision++;
+            layoutRevision++;
+            diagnostics.counters().setNodeCount(0);
+            try {
+                releaseInput();
+            } finally {
+                transaction.commit();
+            }
+        } finally {
+            if (released) {
+                try {
+                    actionRegistry.clear();
+                } finally {
+                    try {
+                        assetRegistry.clear();
+                    } finally {
+                        renderer.compile(null);
+                        renderProgramRevision++;
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * Diagnostics counters and tree dumping.
      */
@@ -198,8 +339,10 @@ public final class UiRuntime {
     }
 
     public void layout(TextRenderer fallbackTextRenderer, float x, float y, float width, float height) {
+        if (released || releaseRequested) return;
         long start = System.nanoTime();
         layoutEngine.layout(root, fallbackTextRenderer, x, y, width, height);
+        environmentLayoutDirty = false;
         lastLayoutTextRenderer = fallbackTextRenderer;
         lastLayoutFontGeneration = Fonts.generation();
         lastLayoutX = x;
@@ -227,7 +370,10 @@ public final class UiRuntime {
         int patched = patchPropsByKeyIndexed(patches);
         // A map-based patch may overwrite a cached typed slot. Invalidate
         // optimistic value equality so the next typed write restores it.
-        if (patched != 0) legacyPropRevision++;
+        if (patched != 0) {
+            legacyPropRevision++;
+            inputDispatcher.pruneInactive();
+        }
         diagnostics.counters().addPatchNanos(System.nanoTime() - start);
         diagnostics.counters().setPropPatchCount(patched);
         return patched;
@@ -242,6 +388,7 @@ public final class UiRuntime {
         }
         long start = System.nanoTime();
         patches.applyProps(this);
+        if (patches.propChanges() != 0) inputDispatcher.pruneInactive();
         propPatchRequiresLayout = patches.requiresLayout();
         diagnostics.counters().addPatchNanos(System.nanoTime() - start);
         diagnostics.counters().setPropPatchCount(patches.propChanges());
@@ -262,6 +409,8 @@ public final class UiRuntime {
 
     /** Monotonically increasing revision of the retained UI tree after reconciliation. */
     public long treeRevision() { return treeRevision; }
+    public long layoutRevision() { return layoutRevision; }
+    public long renderProgramRevision() { return renderProgramRevision; }
     long legacyPropRevision() { return legacyPropRevision; }
 
     List<UiNode> nodesForDynamicPatch(String key, String kind) {
@@ -345,24 +494,19 @@ public final class UiRuntime {
         }
     }
 
-    private void rebuildKeyIndex() {
-        nodesByKey.clear();
-        indexNode(root);
-    }
-
-    private void indexNode(UiNode node) {
+    private static void indexNode(UiNode node, Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> index) {
         if (node == null) return;
         String key = node.key();
         if (key != null && !key.isBlank()) {
-            ObjectArrayList<UiNode> list = nodesByKey.get(key);
+            ObjectArrayList<UiNode> list = index.get(key);
             if (list == null) {
                 list = new ObjectArrayList<>(1);
-                nodesByKey.put(key, list);
+                index.put(key, list);
             }
             list.add(node);
         }
         for (UiNode child : node.children()) {
-            indexNode(child);
+            indexNode(child, index);
         }
     }
 
@@ -377,18 +521,21 @@ public final class UiRuntime {
      * This callback must not reconcile the tree or trigger another layout pass.
      */
     public void render(UiRenderContext context, Runnable afterScrollLayout) {
+        if (released || releaseRequested) return;
         long start = System.nanoTime();
         if (hasLayout) {
             long fontGeneration = Fonts.generation();
             boolean scrollChanged = UiScrollRuntime.tick(root, System.nanoTime());
-            if (scrollChanged || fontGeneration != lastLayoutFontGeneration) {
+            if (scrollChanged || environmentLayoutDirty || fontGeneration != lastLayoutFontGeneration) {
                 if (context != null && context.textRenderer() != null) lastLayoutTextRenderer = context.textRenderer();
                 layoutEngine.layout(root, lastLayoutTextRenderer, lastLayoutX, lastLayoutY, lastLayoutWidth, lastLayoutHeight);
                 lastLayoutFontGeneration = fontGeneration;
+                environmentLayoutDirty = false;
             }
         }
         inputDispatcher.setCoordinateTransform(context != null ? context.transform() : null);
         if (afterScrollLayout != null) afterScrollLayout.run();
+        inputDispatcher.pruneInactive();
         renderer.render(root, context);
         diagnostics.counters().setRenderNanos(System.nanoTime() - start);
     }

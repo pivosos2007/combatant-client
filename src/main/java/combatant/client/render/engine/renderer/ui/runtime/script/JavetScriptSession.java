@@ -39,8 +39,12 @@ public final class JavetScriptSession implements AutoCloseable {
     private final ArrayList<V8Module> modules = new ArrayList<>();
     private boolean closed;
     private boolean terminated;
+    private Thread codecOwner;
+    private boolean nativeCloseConfirmed;
     static final int MAX_NATIVE_INPUT_BYTES = 16 * 1024 * 1024;
     private V8ValueArrayBuffer nativeInput;
+    private V8ValueArrayBuffer nativeMemoryControl;
+    private final UiScriptV8BackingMemory backingMemory = new UiScriptV8BackingMemory();
     private int nativeInputCapacity;
     private InputState inputState = InputState.FREE;
 
@@ -57,13 +61,7 @@ public final class JavetScriptSession implements AutoCloseable {
         // Never query an overridable JS byteLength getter on the retained buffer.
         if (nativeInput != null && nativeInputCapacity >= size) return;
         int capacity = Math.max(4096, Integer.highestOneBit(size - 1) << 1);
-        V8ValueArrayBuffer replacement = runtime.createV8ValueArrayBuffer(capacity);
-        if (replacement == null) throw new IllegalStateException("Cannot allocate V8 native input");
-        ByteBuffer view = replacement.getByteBuffer();
-        if (view == null || !view.isDirect() || view.isReadOnly() || view.limit() != capacity) {
-            replacement.close();
-            throw new IllegalStateException("V8 native input has no writable direct view");
-        }
+        V8ValueArrayBuffer replacement = allocateCodecBuffer(capacity, true);
         if (nativeInput != null) {
             try { nativeInput.close(); }
             catch (JavetException failure) {
@@ -74,7 +72,35 @@ public final class JavetScriptSession implements AutoCloseable {
         }
         nativeInput = replacement;
         nativeInputCapacity = capacity;
+        backingMemory.inputCapacity(capacity);
     }
+
+    private V8ValueArrayBuffer allocateCodecBuffer(int capacity, boolean input) throws JavetException {
+        backingMemory.reserveHost(capacity);
+        V8ValueArrayBuffer replacement;
+        try {
+            replacement = runtime.createV8ValueArrayBuffer(capacity);
+            if (replacement == null) throw new IllegalStateException("Cannot allocate V8 codec buffer");
+        } catch (JavetException | RuntimeException | Error failure) {
+            // Native creation was attempted; retain the charge until isolate destruction.
+            backingMemory.hostAllocated(capacity, input, false);
+            throw failure;
+        }
+        backingMemory.hostAllocated(capacity, input, true);
+        try {
+            ByteBuffer view = replacement.getByteBuffer();
+            if (view == null || !view.isDirect() || view.isReadOnly() || view.limit() != capacity) {
+                throw new IllegalStateException("V8 codec buffer has no writable direct view");
+            }
+            return replacement;
+        } catch (RuntimeException | Error failure) {
+            terminated = true;
+            try { replacement.close(); } catch (JavetException cleanup) { failure.addSuppressed(cleanup); }
+            throw failure;
+        }
+    }
+
+    UiScriptV8BackingMemory.Snapshot backingMemorySnapshot() { return backingMemory.snapshot(); }
 
     private Object convertResult(V8Value result) throws JavetException {
         if (result instanceof com.caoccao.javet.values.reference.V8ValuePromise promise) {
@@ -100,7 +126,7 @@ public final class JavetScriptSession implements AutoCloseable {
     }
 
     public boolean isUsable() {
-        return !closed && !terminated && !runtime.isClosed();
+        return !closed && !terminated && !backingMemory.poisoned() && !runtime.isClosed();
     }
 
     private void requireUsable() {
@@ -242,16 +268,22 @@ public final class JavetScriptSession implements AutoCloseable {
             }
         }
 
-        /** Both native buffers are private to the codec. The result view never leaves this guard. */
+        /** Request, allocation control and result views are private to the codec and bound to this guard. */
         UiScriptRenderResult invokeNative(UiScriptPacket input, UiScriptResultPacket output,
                                           UiScriptResultPacket.Templates templates, boolean tracked)
                 throws JavetException {
             requireUsable();
             if (released || inputState != InputState.FREE) throw new IllegalStateException("Native script input is busy or released");
+            if (codecOwner == null) codecOwner = Thread.currentThread();
+            else if (codecOwner != Thread.currentThread()) throw new IllegalStateException("UI codec accessed outside its lane");
             inputState = InputState.WRITING;
             try (var guard = runtime.getGuard()) {
                 int size = input.size();
                 ensureNativeInput(size);
+                if (nativeMemoryControl == null) {
+                    nativeMemoryControl = allocateCodecBuffer(UiScriptV8BackingMemory.CONTROL_BYTES, false);
+                }
+                ByteBuffer control = nativeMemoryControl.getByteBuffer();
                 ByteBuffer bytes = nativeInput.getByteBuffer();
                 if (bytes == null || !bytes.isDirect() || bytes.isReadOnly() || bytes.limit() != nativeInputCapacity || bytes.limit() < size) {
                     throw new IllegalStateException("V8 native input has no writable direct view");
@@ -259,7 +291,9 @@ public final class JavetScriptSession implements AutoCloseable {
                 input.write(bytes);
                 inputState = InputState.PUBLISHED;
                 inputState = InputState.READING;
-                try (V8Value result = handle.callExtended(global, true, nativeInput)) {
+                backingMemory.begin(control);
+                try (V8Value result = handle.callExtended(global, true, nativeInput, nativeMemoryControl)) {
+                    backingMemory.finish(control);
                     if (result instanceof com.caoccao.javet.values.reference.V8ValuePromise promise) {
                         promise.markAsHandled();
                         throw new IllegalStateException("Asynchronous script results are not supported");
@@ -267,7 +301,17 @@ public final class JavetScriptSession implements AutoCloseable {
                     if (!(result instanceof V8ValueArrayBuffer buffer)) {
                         throw new UiScriptResultPacket.DecodeFailure("Missing native UI result buffer");
                     }
-                    return output.read(buffer.getByteBuffer(), input.generation(), input.instance(), input.baseRevision(), input.revision(), templates, tracked);
+                    ByteBuffer resultBytes = buffer.getByteBuffer();
+                    if (resultBytes != null) backingMemory.verifyResultCapacity(resultBytes.limit());
+                    return output.read(resultBytes, input.generation(), input.instance(), input.baseRevision(), input.revision(), templates, tracked);
+                } catch (JavetException | RuntimeException | Error failure) {
+                    if (failure instanceof JavetTerminatedException) terminated = true;
+                    try { backingMemory.finish(control); }
+                    catch (RuntimeException | Error settlementFailure) {
+                        settlementFailure.addSuppressed(failure);
+                        throw settlementFailure;
+                    }
+                    throw failure;
                 }
             } catch (JavetTerminatedException failure) {
                 terminated = true;
@@ -290,9 +334,21 @@ public final class JavetScriptSession implements AutoCloseable {
 
     @Override
     public void close() {
-        if (closed) return;
+        if (codecOwner != null && codecOwner != Thread.currentThread()) {
+            throw new IllegalStateException("UI codec closed outside its lane");
+        }
+        if (closed) {
+            finishIsolateClose();
+            return;
+        }
+        if (inputState != InputState.FREE) throw new IllegalStateException("UI codec invocation is active");
         closed = true;
         try {
+            if (nativeMemoryControl != null) {
+                try { nativeMemoryControl.close(); }
+                catch (Exception failure) { DebugLog.warn("[Javet] Failed to release codec control: %s", failure); }
+                finally { nativeMemoryControl = null; }
+            }
             if (nativeInput != null) {
                 try { nativeInput.close(); }
                 catch (Exception failure) { DebugLog.warn("[Javet] Failed to release native script input: %s", failure); }
@@ -318,8 +374,15 @@ public final class JavetScriptSession implements AutoCloseable {
                 }
             } finally {
                 modules.clear();
-                JavetRuntimeBootstrap.closeSession(owner, this, runtime);
+                finishIsolateClose();
             }
+        }
+    }
+
+    private void finishIsolateClose() {
+        if (!nativeCloseConfirmed && JavetRuntimeBootstrap.closeSession(owner, this, runtime)) {
+            nativeCloseConfirmed = true;
+            backingMemory.isolateClosed();
         }
     }
 }

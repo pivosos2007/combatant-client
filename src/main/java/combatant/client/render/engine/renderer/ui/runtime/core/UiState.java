@@ -15,6 +15,12 @@ import combatant.client.render.engine.renderer.ui.runtime.animation.UiMotionSign
 import java.util.Map;
 // TODO: Support retained component-local state and binding subscriptions. Centralize hover, focus, selection, editing and animation ownership without storing domain configuration values as independent writable copies.
 public final class UiState {
+    private final UiNode layoutOwner;
+
+    public UiState() { this(null); }
+
+    UiState(UiNode layoutOwner) { this.layoutOwner = layoutOwner; }
+
     private final Map<String, UiAnimationState> animations = new Object2ObjectOpenHashMap<>();
     private final Map<String, UiMotionSignal> motionSignals = new Object2ObjectOpenHashMap<>();
     private final UiMaterialInteractionState materialInteraction = new UiMaterialInteractionState();
@@ -153,15 +159,16 @@ public final class UiState {
 
     /** Immediate scroll assignment used by layout/runtime correction paths. */
     public void setScroll(float scrollX, float scrollY) {
-        this.scrollX = scrollX;
-        this.scrollY = scrollY;
+        setCurrentScroll(scrollX, scrollY);
         this.targetScrollX = scrollX;
         this.targetScrollY = scrollY;
     }
 
     public void setCurrentScroll(float scrollX, float scrollY) {
+        if (Float.compare(this.scrollX, scrollX) == 0 && Float.compare(this.scrollY, scrollY) == 0) return;
         this.scrollX = scrollX;
         this.scrollY = scrollY;
+        if (layoutOwner != null) layoutOwner.invalidateAssignment();
     }
 
     public void setTargetScroll(float scrollX, float scrollY) {
@@ -187,6 +194,19 @@ public final class UiState {
     public void setContentSize(float contentWidth, float contentHeight) {
         this.contentWidth = Math.max(0.0f, contentWidth);
         this.contentHeight = Math.max(0.0f, contentHeight);
+    }
+
+    int reconcileFlags() {
+        return (hovered ? 1 : 0) | (active ? 2 : 0) | (focused ? 4 : 0)
+                | (focusVisible ? 8 : 0) | (disabled ? 16 : 0);
+    }
+
+    void restoreReconcileFlags(int flags) {
+        hovered = (flags & 1) != 0;
+        active = (flags & 2) != 0;
+        focused = (flags & 4) != 0;
+        focusVisible = (flags & 8) != 0;
+        disabled = (flags & 16) != 0;
     }
 
     public int flags() {

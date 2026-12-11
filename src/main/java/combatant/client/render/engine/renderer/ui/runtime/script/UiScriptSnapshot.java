@@ -23,10 +23,15 @@ final class UiScriptSnapshot {
     }
 
     static Map<String, Object> capture(Map<String, ?> props) {
+        if (props instanceof UiScriptDataStore.Snapshot snapshot) return snapshot;
         if (props == null || props.isEmpty()) return Map.of();
         @SuppressWarnings("unchecked")
         Map<String, Object> result = (Map<String, Object>) copy(props, new Capture(), 0);
         return result;
+    }
+
+    static Object captureField(Object value) {
+        return copy(value, new Capture(), 1);
     }
 
     private static final class Capture {
@@ -45,7 +50,11 @@ final class UiScriptSnapshot {
         // only plain, immutable JS-visible metadata on the caller (render) thread.
         // The real ItemStack is supplied to ui.item through the existing live
         // render-thread prop patches, preserving components, models and glint.
-        if (value instanceof ItemStack stack) return itemStackSnapshot(stack);
+        if (value instanceof ItemStack stack) {
+            Map<String, Object> metadata = itemStackSnapshot(stack);
+            countLeafChildren(metadata.size(), capture, depth);
+            return metadata;
+        }
         if (value == null || value instanceof String || value instanceof Boolean
                 || value instanceof Character || value instanceof Enum<?>
                 || value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long
@@ -59,6 +68,15 @@ final class UiScriptSnapshot {
         if (value instanceof java.util.concurrent.atomic.LongAdder n) return n.sum();
         if (value instanceof java.util.concurrent.atomic.LongAccumulator n) return n.get();
         if (value instanceof Number number) return number.doubleValue();
+        if (value instanceof UiScriptValueVector.ListView view && view.isPackedArray()) {
+            countLeafChildren(view.size(), capture, depth);
+            return view;
+        }
+        if (value.getClass().isArray() && value.getClass().getComponentType().isPrimitive()) {
+            int length = Array.getLength(value);
+            countLeafChildren(length, capture, depth);
+            return UiScriptValueVector.copyPrimitiveArray(value, length);
+        }
         if (capture.visiting.put(value, Boolean.TRUE) != null) {
             throw new IllegalArgumentException("Cyclic JS props cannot be snapshotted.");
         }
@@ -80,11 +98,11 @@ final class UiScriptSnapshot {
                 for (Object item : source) out.add(copy(item, capture, depth + 1));
                 return Collections.unmodifiableList(out);
             }
-            if (value.getClass().isArray()) {
-                int length = Array.getLength(value);
+            if (value instanceof Object[] array) {
+                int length = array.length;
                 if (length > UiScriptPacket.MAX_VALUES - capture.values) throw new IllegalArgumentException("UI snapshot array too large");
                 List<Object> out = new ArrayList<>(length);
-                for (int i = 0; i < length; i++) out.add(copy(Array.get(value, i), capture, depth + 1));
+                for (Object element : array) out.add(copy(element, capture, depth + 1));
                 return Collections.unmodifiableList(out);
             }
             // Never expose a mutable Minecraft or UI object to an off-thread engine.
@@ -92,6 +110,14 @@ final class UiScriptSnapshot {
         } finally {
             capture.visiting.remove(value);
         }
+    }
+
+    private static void countLeafChildren(int length, Capture capture, int depth) {
+        if (length > UiScriptPacket.MAX_VALUES - capture.values
+                || length != 0 && depth >= UiScriptPacket.MAX_DEPTH) {
+            throw new IllegalArgumentException("UI snapshot child value limit exceeded");
+        }
+        capture.values += length;
     }
 
     private static Map<String, Object> itemStackSnapshot(ItemStack stack) {

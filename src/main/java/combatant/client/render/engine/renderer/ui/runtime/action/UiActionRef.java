@@ -15,7 +15,6 @@ public record UiActionRef(String namespace, String name, String argument) {
         }
         String text = raw.trim();
         String namespace = "";
-        String name = text;
         String argument = "";
 
         int colon = text.indexOf(':');
@@ -23,6 +22,7 @@ public record UiActionRef(String namespace, String name, String argument) {
             argument = text.substring(colon + 1);
             text = text.substring(0, colon);
         }
+        String name = text;
         int dot = text.indexOf('.');
         if (dot >= 0) {
             namespace = text.substring(0, dot);

@@ -74,15 +74,24 @@ public final class JavetRuntimeBootstrap {
                 || (!AndroidRuntime.isAndroid() && DistributionCapabilities.isJavetAvailable());
     }
 
-    static void closeSession(AutoCloseable owner, JavetScriptSession session, V8Runtime runtime) {
-        synchronized (JavetRuntimeBootstrap.class) {
-            if (RUNTIMES.get(session) == owner) RUNTIMES.remove(session);
-        }
+    static synchronized boolean closeSession(AutoCloseable owner, JavetScriptSession session, V8Runtime runtime) {
+        // Javet 6.0.3 invalidates the Java handle even if the native host refuses close.
+        // All project-owned host creation/close operations share this monitor.
+        if (runtime.isClosed()) return false;
+        V8Host host = V8Host.getV8Instance();
+        int before = host.getV8RuntimeCount();
         try {
             runtime.close();
         } catch (Throwable failure) {
             DebugLog.errorOnce("javet-runtime-close", "[Javet] Failed to close isolate", failure);
+            return false;
         }
+        if (!runtime.isClosed() || host.getV8RuntimeCount() != before - 1) {
+            DebugLog.warn("[Javet] Native isolate closure could not be confirmed; retaining ownership and admission charge");
+            return false;
+        }
+        if (RUNTIMES.get(session) == owner) RUNTIMES.remove(session);
+        return true;
     }
 
     /** Final process-exit cleanup. This is one-way. */
@@ -123,7 +132,6 @@ public final class JavetRuntimeBootstrap {
         List<JavetScriptSession> remaining;
         synchronized (JavetRuntimeBootstrap.class) {
             remaining = new ArrayList<>(RUNTIMES.keySet());
-            RUNTIMES.clear();
         }
         for (JavetScriptSession runtime : remaining) {
             try {

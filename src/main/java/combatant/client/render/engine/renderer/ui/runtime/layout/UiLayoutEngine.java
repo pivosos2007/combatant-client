@@ -10,13 +10,21 @@ package combatant.client.render.engine.renderer.ui.runtime.layout;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiPropLayoutDependency;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiAlign;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiDisplay;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiFlexDirection;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiJustify;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiGridTemplate;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiGridTrack;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiOverflow;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiSizingPolicy;
+import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
+
+import java.util.ArrayList;
 
 /**
  * Measures and positions retained UI nodes in logical coordinates using their resolved styles.
@@ -24,6 +32,22 @@ import combatant.client.render.engine.text.TextRenderer;
 // TODO: Extend the existing engine with intrinsic component measurement, constrained sizing, reusable layout strategies and custom containers. Support grid, lazy collections and component-defined layouts without introducing a second layout engine.
 public final class UiLayoutEngine {
     private final UiTextRenderer textRenderer;
+    private final UiFlexAllocation flex = new UiFlexAllocation();
+    private final UiGridAllocation grid = new UiGridAllocation();
+    private long previousRootId, previousFontGeneration = Long.MIN_VALUE;
+    private TextRenderer previousTextRenderer;
+    private boolean fullPass;
+    private static final int DEFINITE_X = 1, DEFINITE_Y = 2;
+    private int previousRootDefiniteAxes;
+    private ArrayList<UiNode> unstableInputs;
+    private int measuredNodes, assignedNodes, skippedMeasures, skippedAssignments, allocationMeasurements;
+
+    public int measuredNodes() { return measuredNodes; }
+    /** Actual additional container measurements, included in {@link #measuredNodes()}. */
+    public int allocationMeasurements() { return allocationMeasurements; }
+    public int assignedNodes() { return assignedNodes; }
+    public int skippedMeasures() { return skippedMeasures; }
+    public int skippedAssignments() { return skippedAssignments; }
 
     public UiLayoutEngine(UiTextRenderer textRenderer) {
         this.textRenderer = textRenderer;
@@ -33,14 +57,14 @@ public final class UiLayoutEngine {
         return node.props().number(key, fallback);
     }
 
-    private static float childWidth(UiNode child, float available, UiAlign align) {
+    private static float childWidth(UiNode child, float available, UiAlign align, float measured, float parent, int axes) {
         float inner = Math.max(0.0f, available - child.style().marginX());
-        return align == UiAlign.STRETCH ? inner : Math.min(inner, child.measuredWidth());
+        return child.style().resolveWidth(align == UiAlign.STRETCH && child.style().widthPolicy() != UiSizingPolicy.FIT ? inner : Math.min(inner, measured), parent, definite(axes, true));
     }
 
-    private static float childHeight(UiNode child, float available, UiAlign align) {
+    private static float childHeight(UiNode child, float available, UiAlign align, float measured, float parent, int axes) {
         float inner = Math.max(0.0f, available - child.style().marginY());
-        return align == UiAlign.STRETCH ? inner : Math.min(inner, child.measuredHeight());
+        return child.style().resolveHeight(align == UiAlign.STRETCH && child.style().heightPolicy() != UiSizingPolicy.FIT ? inner : Math.min(inner, measured), parent, definite(axes, false));
     }
 
     private static float alignedStart(float start, float available, float size, UiAlign align) {
@@ -61,8 +85,7 @@ public final class UiLayoutEngine {
         };
     }
 
-    private static float justifyOffset(UiJustify justify, float free, float grow) {
-        if (grow > 0.0f) return 0.0f;
+    private static float justifyOffset(UiJustify justify, float free) {
         return switch (justify) {
             case CENTER -> free * 0.5f;
             case END -> free;
@@ -93,6 +116,7 @@ public final class UiLayoutEngine {
         if (!container) return null;
 
         UiStyle style = node.style();
+        if (style.grid() != null && node.type() != UiNodeType.VECTOR) return Flow.GRID;
         UiDisplay display = style.display();
         UiFlexDirection direction = style.flexDirection();
         if (display == UiDisplay.BLOCK) return Flow.COLUMN;
@@ -107,106 +131,408 @@ public final class UiLayoutEngine {
         };
     }
 
+    public void layout(UiNode root, TextRenderer fallbackTextRenderer, float x, float y,
+                       UiLayoutProposal proposal) {
+        layout(root, fallbackTextRenderer, x, y, proposal.width(), proposal.height());
+    }
+
+    /** Finite axes fill the root allocation; unbounded axes use its measured intrinsic size. */
     public void layout(UiNode root,
                        TextRenderer fallbackTextRenderer,
                        float x,
                        float y,
                        float width,
                        float height) {
-        if (root == null) return;
-        measure(root, fallbackTextRenderer);
-        float resolvedW = root.style().width() != null ? root.style().resolveWidth(root.measuredWidth()) : width;
-        float resolvedH = root.style().height() != null ? root.style().resolveHeight(root.measuredHeight()) : height;
-        assign(root, fallbackTextRenderer, x, y, resolvedW, resolvedH);
-    }
-
-    private void measure(UiNode node, TextRenderer fallbackTextRenderer) {
-        UiStyle style = node.style();
-        Flow flow = containerFlow(node);
-        if (flow != null) {
-            measureContainer(node, fallbackTextRenderer, style, flow);
+        measuredNodes = assignedNodes = skippedMeasures = skippedAssignments = allocationMeasurements = 0;
+        if (root == null) {
+            previousRootId = 0;
+            previousTextRenderer = null;
             return;
         }
-
-        float contentW;
-        float contentH;
-        switch (node.type()) {
-            case TEXT -> {
-                String text = node.props().string("text", "");
-                contentW = textRenderer.measureWidth(fallbackTextRenderer, text, style);
-                contentH = textRenderer.measureHeight(fallbackTextRenderer, text, style);
+        width = UiLayoutProposal.requireAxis(width);
+        height = UiLayoutProposal.requireAxis(height);
+        if (!Float.isFinite(x) || !Float.isFinite(y)) throw new IllegalArgumentException("Non-finite layout origin");
+        long fontGeneration = Fonts.generation();
+        // Mutable Java specs do not establish the retained snapshot invalidation contract.
+        fullPass = !root.hasDetachedAppliedSnapshot() || previousRootId != root.runtimeId()
+                || previousFontGeneration != fontGeneration || previousTextRenderer != fallbackTextRenderer;
+        int proposalAxes = (Float.isFinite(width) ? DEFINITE_X : 0) | (Float.isFinite(height) ? DEFINITE_Y : 0);
+        UiStyle rootStyle = root.style();
+        int authoredAxes = explicitAxes(rootStyle, proposalAxes);
+        int fitAxes = fitAxes(rootStyle);
+        int rootAxes = (proposalAxes & ~fitAxes) | authoredAxes;
+        float proposalW = width, proposalH = height;
+        boolean ratioRoot = rootStyle.aspectRatio() > 0.0f && rootAxes != 0 && authoredAxes != (DEFINITE_X | DEFINITE_Y);
+        if (ratioRoot) {
+            float w = rootStyle.resolveWidth(width, width, definite(proposalAxes, true));
+            float h = rootStyle.resolveHeight(height, height, definite(proposalAxes, false));
+            int drive = authoredAxes != 0 ? authoredAxes : rootAxes;
+            if (drive == DEFINITE_X) h = Math.min(h, ratioCross(w, rootStyle.aspectRatio(), true));
+            else if (drive == DEFINITE_Y) w = Math.min(w, ratioCross(h, rootStyle.aspectRatio(), false));
+            else {
+                w = Math.min(w, ratioCross(h, rootStyle.aspectRatio(), false));
+                h = ratioCross(w, rootStyle.aspectRatio(), true);
             }
-            case IMAGE, SVG, SHAPE, CONNECTOR, PATH, ITEM, SPACER, DIVIDER, INPUT, INPUT_TEXT, CHECKBOX, SLIDER -> {
-                contentW = intrinsic(node, "intrinsicWidth", style.width() != null ? style.width() : 16.0f);
-                contentH = intrinsic(node, "intrinsicHeight", style.height() != null ? style.height() : 16.0f);
-            }
-            default -> {
-                contentW = 0.0f;
-                contentH = 0.0f;
-            }
+            proposalW = rootStyle.resolveWidth(w, width, definite(proposalAxes, true));
+            proposalH = rootStyle.resolveHeight(h, height, definite(proposalAxes, false));
+            rootAxes = DEFINITE_X | DEFINITE_Y;
         }
-        finishMeasure(node, style, contentW, contentH);
+        if (previousRootDefiniteAxes != rootAxes) root.invalidateLayout();
+        previousRootId = 0; // A failed pass must not establish a reusable geometry baseline.
+        try {
+            measure(root, fallbackTextRenderer, proposalW, proposalH, false, rootAxes, width, height, proposalAxes);
+            float resolvedW = rootStyle.resolveWidth(Float.isFinite(proposalW) && (ratioRoot || !definite(fitAxes, true)) ? proposalW : root.measuredWidth(), width, definite(proposalAxes, true));
+            float resolvedH = rootStyle.resolveHeight(Float.isFinite(proposalH) && (ratioRoot || !definite(fitAxes, false)) ? proposalH : root.measuredHeight(), height, definite(proposalAxes, false));
+            assign(root, fallbackTextRenderer, x, y, resolvedW, resolvedH, rootAxes);
+            previousRootDefiniteAxes = rootAxes;
+            previousRootId = root.runtimeId();
+            previousFontGeneration = fontGeneration;
+            previousTextRenderer = fallbackTextRenderer;
+        } finally {
+            // Preserve explicit layout semantics for mutable runtime measurement values.
+            if (unstableInputs != null) {
+                for (UiNode node : unstableInputs) node.invalidateLayout();
+                unstableInputs = null;
+            }
+            fullPass = false;
+        }
     }
 
-    private void measureContainer(UiNode node,
-                                  TextRenderer fallbackTextRenderer,
-                                  UiStyle style,
-                                  Flow flow) {
+    private static long pack(float width, float height) {
+        if (!Float.isFinite(width) || !Float.isFinite(height)) {
+            throw new IllegalArgumentException("Non-finite measured size");
+        }
+        return ((long) Float.floatToRawIntBits(width) << 32) | (Float.floatToRawIntBits(height) & 0xFFFFFFFFL);
+    }
+
+    private static long size(float width, float height) {
+        // Both components are finite nonnegative floats, so -1 is an unused sentinel.
+        if (!Float.isFinite(width) || !Float.isFinite(height)) throw new IllegalArgumentException("Non-finite measured size");
+        return pack(Math.max(0.0f, width), Math.max(0.0f, height));
+    }
+
+    private static float width(long size) { return Float.intBitsToFloat((int) (size >>> 32)); }
+    private static float height(long size) { return Float.intBitsToFloat((int) size); }
+
+    private long measure(UiNode node, TextRenderer fallbackTextRenderer, float proposedW, float proposedH,
+                         boolean allocated, int proposedDefiniteAxes, float parentW, float parentH, int parentAxes) {
+        UiStyle style = node.style();
+        int authored = explicitAxes(style, parentAxes);
+        int axes = proposedDefiniteAxes | authored;
+        boolean parentX = definite(parentAxes, true), parentY = definite(parentAxes, false);
+        float limitW = UiLayoutProposal.requireAxis(style.resolveWidth(proposedW, parentW, parentX));
+        float limitH = UiLayoutProposal.requireAxis(style.resolveHeight(proposedH, parentH, parentY));
+        float minW = Math.max(0.0f, style.resolveWidth(0.0f, parentW, parentX));
+        float minH = Math.max(0.0f, style.resolveHeight(0.0f, parentH, parentY));
+        if (style.aspectRatio() > 0.0f) {
+            if (authored == DEFINITE_X) {
+                limitH = minH = Math.max(minH, Math.min(limitH, ratioCross(limitW, style.aspectRatio(), true)));
+                axes |= DEFINITE_Y;
+            } else if (authored == DEFINITE_Y) {
+                limitW = minW = Math.max(minW, Math.min(limitW, ratioCross(limitH, style.aspectRatio(), false)));
+                axes |= DEFINITE_X;
+            }
+        }
+        long minimums = size(minW, minH);
+        if ((allocated || !fullPass) && node.hasMeasurementFor(limitW, limitH, minimums, axes)) {
+            if (!allocated) skippedMeasures++;
+            return size(node.measuredWidth(), node.measuredHeight());
+        }
+        Flow flow = containerFlow(node);
+        if (allocated && node.hasIntrinsicMeasurement()) {
+            if (flow == null) {
+                // Current leaf metrics depend on intrinsic props and style, not the parent proposal.
+                // Width-dependent text shaping must replace this projection when the renderer accepts a width.
+                return resolvedSize(style, node.measuredContentWidth(), node.measuredContentHeight(), limitW, limitH, minW, minH);
+            }
+            long cached = node.allocationMeasurement(limitW, limitH, minimums, axes);
+            if (cached != -1L) return cached;
+        } else if (allocated) {
+            // A non-container parent can contain authored children; establish their initial basis if needed.
+            allocated = false;
+        }
+        measuredNodes++;
+        if (allocated) allocationMeasurements++;
+        if (!allocated && !node.props().isDetachedSnapshot() && !UiPropLayoutDependency.cacheableInputs(node.type(), node.props())) {
+            if (unstableInputs == null) unstableInputs = new ArrayList<>();
+            unstableInputs.add(node);
+        }
+        float innerW = Math.max(0.0f, limitW - style.paddingX());
+        float innerH = Math.max(0.0f, limitH - style.paddingY());
+        float contentW;
+        float contentH;
+        if (flow != null) {
+            long content = measureChildren(node, fallbackTextRenderer, flow, innerW, innerH, allocated, axes);
+            contentW = width(content);
+            contentH = height(content);
+        } else {
+            // Even non-container authored children participate in the existing stack arrangement.
+            if (!node.children().isEmpty()) {
+                measureChildren(node, fallbackTextRenderer, Flow.STACK, innerW, innerH, allocated, axes);
+            }
+            switch (node.type()) {
+                case TEXT -> {
+                    String text = node.props().string("text", "");
+                    var layout = textRenderer.layout(fallbackTextRenderer, text, style);
+                    contentW = layout.width();
+                    contentH = layout.height();
+                }
+                case IMAGE, SVG, SHAPE, CONNECTOR, PATH, ITEM, SPACER, DIVIDER, INPUT, INPUT_TEXT, CHECKBOX, SLIDER -> {
+                    contentW = intrinsic(node, "intrinsicWidth", style.width() != null ? style.width() : 16.0f);
+                    contentH = intrinsic(node, "intrinsicHeight", style.height() != null ? style.height() : 16.0f);
+                }
+                default -> {
+                    contentW = 0.0f;
+                    contentH = 0.0f;
+                }
+            }
+        }
+        long measured = resolvedSize(style, contentW, contentH, limitW, limitH, minW, minH);
+        if (allocated) {
+            node.cacheAllocationMeasurement(limitW, limitH, minimums, axes, measured);
+        } else {
+            node.state().setContentSize(contentW, contentH);
+            node.setMeasuredSize(width(measured), height(measured));
+            node.finishMeasurement(limitW, limitH, minimums, axes, contentW, contentH);
+        }
+        return measured;
+    }
+
+    private long measureChild(UiNode child, TextRenderer fallbackTextRenderer, Flow flow,
+                              float innerW, float innerH, boolean scrollX, boolean scrollY, boolean allocated, int axes) {
+        UiStyle style = child.style();
+        boolean absolute = style.absolute();
+        // Flex bases remain intrinsic along the main axis. Scroll axes are independent of the viewport.
+        float childW = !absolute && (scrollX || flow == Flow.ROW)
+                ? UiLayoutProposal.UNBOUNDED : Math.max(0.0f, innerW - style.marginX());
+        float childH = !absolute && (scrollY || flow == Flow.COLUMN)
+                ? UiLayoutProposal.UNBOUNDED : Math.max(0.0f, innerH - style.marginY());
+        if (absolute) {
+            childW = insetLimit(childW, style.offsetX(), style.offsetRight());
+            childH = insetLimit(childH, style.offsetY(), style.offsetBottom());
+        }
+        return measure(child, fallbackTextRenderer, childW, childH, allocated, 0, innerW, innerH, axes);
+    }
+
+    private long measureChildren(UiNode node, TextRenderer fallbackTextRenderer, Flow flow,
+                                 float innerW, float innerH, boolean allocated, int axes) {
+        if (flow == Flow.GRID) return gridLayout(node, fallbackTextRenderer, 0, 0, innerW, innerH, allocated, axes, false);
+        boolean scrollX = scrollsX(node), scrollY = scrollsY(node);
         float contentW = 0.0f;
         float contentH = 0.0f;
         int flowChildren = 0;
-
+        boolean ratioChildren = false;
         for (UiNode child : node.children()) {
-            measure(child, fallbackTextRenderer);
-            UiStyle childStyle = child.style();
-            if (childStyle.absolute()) {
-                // Browser-style absolute positioning is out of normal flow. An absolute child
-                // may paint outside an intrinsic container, but it must not silently resize it.
-                continue;
+            UiStyle style = child.style();
+            long measured = measureChild(child, fallbackTextRenderer, flow, innerW, innerH, scrollX, scrollY, allocated, axes);
+            if (style.absolute()) continue;
+            float w = width(measured), h = height(measured);
+            if (node.type() != UiNodeType.VECTOR) {
+                if (flow == Flow.ROW) {
+                    w = mainBasis(style, true, innerW, axes, w);
+                    if (derivesCross(style, true, axes)) {
+                        ratioChildren = true;
+                        h = ratioLinearCross(style, true, w, innerH, scrollY, axes);
+                    }
+                }
+                if (flow == Flow.COLUMN) {
+                    h = mainBasis(style, false, innerH, axes, h);
+                    if (derivesCross(style, false, axes)) {
+                        ratioChildren = true;
+                        w = ratioLinearCross(style, false, h, innerW, scrollX, axes);
+                    }
+                }
             }
-
+            w += style.marginX();
+            h += style.marginY();
             switch (flow) {
-                case ROW -> {
-                    contentW += child.measuredWidth() + childStyle.marginX();
-                    contentH = Math.max(contentH, child.measuredHeight() + childStyle.marginY());
-                }
-                case COLUMN -> {
-                    contentW = Math.max(contentW, child.measuredWidth() + childStyle.marginX());
-                    contentH += child.measuredHeight() + childStyle.marginY();
-                }
-                case STACK -> {
-                    contentW = Math.max(contentW, child.measuredWidth() + childStyle.marginX());
-                    contentH = Math.max(contentH, child.measuredHeight() + childStyle.marginY());
-                }
+                case ROW -> { contentW += w; contentH = Math.max(contentH, h); }
+                case COLUMN -> { contentW = Math.max(contentW, w); contentH += h; }
+                case STACK -> { contentW = Math.max(contentW, w); contentH = Math.max(contentH, h); }
             }
             flowChildren++;
         }
-
         if (flowChildren > 1) {
-            if (flow == Flow.ROW) contentW += style.gap() * (flowChildren - 1);
-            if (flow == Flow.COLUMN) contentH += style.gap() * (flowChildren - 1);
+            if (flow == Flow.ROW) contentW += node.style().gap() * (flowChildren - 1);
+            if (flow == Flow.COLUMN) contentH += node.style().gap() * (flowChildren - 1);
         }
-        finishMeasure(node, style, contentW, contentH);
+        if (ratioChildren && flow != Flow.STACK) {
+            boolean row = flow == Flow.ROW;
+            // A definite main axis permits a bounded flex solve before auto cross measurement.
+            // Never feed the resulting cross size back into main-axis allocation.
+            if (definite(axes, row) && !definite(axes, !row) && Float.isFinite(row ? innerW : innerH)) {
+                float cross = measureRatioCross(node, fallbackTextRenderer, flow, innerW, innerH,
+                        scrollX, scrollY, axes, flowChildren);
+                if (row) contentH = cross;
+                else contentW = cross;
+            }
+        }
+        return pack(contentW, contentH);
     }
 
-    private static void finishMeasure(UiNode node, UiStyle style, float contentW, float contentH) {
-        node.state().setContentSize(contentW, contentH);
-        node.setMeasuredSize(
-                style.resolveWidth(contentW + style.paddingX()),
-                style.resolveHeight(contentH + style.paddingY())
-        );
+    private float measureRatioCross(UiNode node, TextRenderer fallback, Flow flow, float innerW, float innerH,
+                                    boolean scrollX, boolean scrollY, int axes, int count) {
+        boolean row = flow == Flow.ROW;
+        float viewportMain = row ? innerW : innerH;
+        int mark = flex.open(count);
+        try {
+            double occupied = 0.0;
+            int slot = mark;
+            for (UiNode child : node.children()) {
+                UiStyle style = child.style();
+                if (style.absolute()) continue;
+                long measured = measureChild(child, fallback, flow, innerW, innerH, scrollX, scrollY, true, axes);
+                float basis = mainBasis(style, row, viewportMain, axes, row ? width(measured) : height(measured));
+                flex.prepare(slot++, basis, row ? height(measured) : width(measured));
+                occupied += (double) basis + (row ? style.marginX() : style.marginY());
+            }
+            occupied += (double) node.style().gap() * Math.max(0, count - 1);
+            float main = (float) Math.max(0.0, occupied);
+            double delta = ((row ? scrollX : scrollY) ? Math.max(viewportMain, main) : viewportMain) - occupied;
+            slot = mark;
+            for (UiNode child : node.children()) {
+                if (!child.style().absolute()) prepareFlexSlot(slot++, child.style(), row, innerW, innerH, axes, delta >= 0.0);
+            }
+            flex.solve(mark, count, delta);
+            float cross = 0.0f;
+            slot = mark;
+            for (UiNode child : node.children()) {
+                UiStyle style = child.style();
+                if (style.absolute()) continue;
+                float extent = derivesCross(style, row, axes)
+                        ? ratioLinearCross(style, row, flex.size(slot), row ? innerH : innerW, row ? scrollY : scrollX, axes)
+                        : flex.crossSize(slot);
+                cross = Math.max(cross, extent + (row ? style.marginY() : style.marginX()));
+                slot++;
+            }
+            return cross;
+        } finally {
+            flex.close(mark);
+        }
     }
 
+    private static int fitAxes(UiStyle style) {
+        return (style.widthPolicy() == UiSizingPolicy.FIT ? DEFINITE_X : 0)
+                | (style.heightPolicy() == UiSizingPolicy.FIT ? DEFINITE_Y : 0);
+    }
+
+    private static int explicitAxes(UiStyle style, int parentAxes) {
+        return (style.hasDefiniteWidth(definite(parentAxes, true)) ? DEFINITE_X : 0)
+                | (style.hasDefiniteHeight(definite(parentAxes, false)) ? DEFINITE_Y : 0);
+    }
+
+    private static boolean definite(int axes, boolean row) {
+        return (axes & (row ? DEFINITE_X : DEFINITE_Y)) != 0;
+    }
+
+    private static float mainBasis(UiStyle style, boolean row, float parentMain, int axes, float intrinsic) {
+        // Existing explicit dimensions are fixed. Basis changes only auto main-axis sizes.
+        if (definite(explicitAxes(style, axes), row) || !style.flexBasis().isDefinite(definite(axes, row))) {
+            return intrinsic;
+        }
+        float value = style.flexBasis().resolve(parentMain, definite(axes, row), intrinsic);
+        return Math.max(0.0f, row ? style.resolveWidth(value, parentMain, definite(axes, true))
+                : style.resolveHeight(value, parentMain, definite(axes, false)));
+    }
+
+    private static int linearChildAxes(UiStyle style, boolean row, int axes, boolean definiteAllocation,
+                                       boolean stretchCross) {
+        int mainAxis = row ? DEFINITE_X : DEFINITE_Y;
+        int crossAxis = row ? DEFINITE_Y : DEFINITE_X;
+        int result = explicitAxes(style, axes) | (definiteAllocation ? axes & mainAxis : 0);
+        if (style.flexBasis().isDefinite(definite(axes, row))) result |= mainAxis;
+        if (stretchCross) result |= axes & crossAxis & ~fitAxes(style);
+        return result;
+    }
+
+    private static float insetLimit(float limit, Float start, Float end) {
+        if (start == null || end == null || !Float.isFinite(limit)) return limit;
+        return Math.max(0.0f, limit - start - end);
+    }
+
+    private static boolean scrollsX(UiNode node) {
+        UiOverflow overflow = node.style().overflow();
+        return overflow == UiOverflow.SCROLL_X || overflow == UiOverflow.SCROLL
+                || (node.type() == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_Y);
+    }
+
+    private static boolean scrollsY(UiNode node) {
+        UiOverflow overflow = node.style().overflow();
+        return overflow == UiOverflow.SCROLL_Y || overflow == UiOverflow.SCROLL
+                || (node.type() == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_X);
+    }
+
+    private static float ratioCross(float main, float ratio, boolean row) {
+        if (main == Float.POSITIVE_INFINITY) return main;
+        double cross = row ? (double) main / ratio : (double) main * ratio;
+        return (float) Math.min(Float.MAX_VALUE, Math.max(0.0, cross));
+    }
+
+    private static boolean derivesCross(UiStyle style, boolean row, int axes) {
+        return style.aspectRatio() > 0.0f && !definite(explicitAxes(style, axes), !row);
+    }
+
+    private static float ratioLinearCross(UiStyle style, boolean row, float main,
+                                          float viewportCross, boolean scrollCross, int axes) {
+        float wanted = ratioCross(main, style.aspectRatio(), row);
+        float available = scrollCross ? Float.POSITIVE_INFINITY : Math.max(0.0f, viewportCross
+                - (row ? style.marginY() : style.marginX()));
+        float cross = Math.min(wanted, available);
+        return Math.max(0.0f, row ? style.resolveHeight(cross, viewportCross, definite(axes, false))
+                : style.resolveWidth(cross, viewportCross, definite(axes, true)));
+    }
+
+    /** Independent explicit dimensions and paired absolute anchors take precedence over a preferred ratio. */
+    private static long ratioBox(UiStyle style, float w, float h, float parentW, float parentH, int axes, int drive,
+                                 float availableW, float availableH) {
+        float ratio = style.aspectRatio();
+        if (ratio == 0.0f || drive == (DEFINITE_X | DEFINITE_Y)) return size(w, h);
+        if (drive == DEFINITE_X) h = Math.min(availableH, ratioCross(w, ratio, true));
+        else if (drive == DEFINITE_Y) w = Math.min(availableW, ratioCross(h, ratio, false));
+        else {
+            w = Math.min(w, ratioCross(h, ratio, false));
+            h = ratioCross(w, ratio, true);
+        }
+        return size(style.resolveWidth(w, parentW, definite(axes, true)),
+                style.resolveHeight(h, parentH, definite(axes, false)));
+    }
+
+    private static int ratioAxes(UiStyle style, int axes) {
+        return style.aspectRatio() > 0.0f && axes != 0 ? DEFINITE_X | DEFINITE_Y : axes;
+    }
+
+    private static long resolvedSize(UiStyle style, float contentW, float contentH, float limitW, float limitH, float minW, float minH) {
+        if (!Float.isFinite(contentW) || !Float.isFinite(contentH)) {
+            throw new IllegalArgumentException("Non-finite intrinsic size");
+        }
+        float w = contentW + style.paddingX(), h = contentH + style.paddingY();
+        if (style.aspectRatio() > 0.0f) {
+            float ratio = style.aspectRatio();
+            float desiredW = Math.max(Math.max(w, minW), ratioCross(Math.max(h, minH), ratio, false));
+            w = Math.min(desiredW, Math.min(limitW, ratioCross(limitH, ratio, false)));
+            h = ratioCross(w, ratio, true);
+        }
+        return size(Math.max(minW, Math.min(limitW, w)), Math.max(minH, Math.min(limitH, h)));
+    }
+
+    /** Width and height have already been resolved against the assigned child's style. */
     private void assign(UiNode node,
                         TextRenderer fallbackTextRenderer,
                         float x,
                         float y,
-                        float width,
-                        float height) {
+                        float w,
+                        float h, int proposedDefiniteAxes) {
         UiStyle style = node.style();
-        float w = style.resolveWidth(width);
-        float h = style.resolveHeight(height);
-        node.setBounds(new UiBounds(x, y, w, h));
+        int axes = proposedDefiniteAxes;
+        UiBounds previous = node.bounds();
+        boolean sameBounds = Float.compare(previous.x(), x) == 0 && Float.compare(previous.y(), y) == 0
+                && Float.compare(previous.width(), w) == 0 && Float.compare(previous.height(), h) == 0;
+        if (!fullPass && !node.assignmentDirty() && sameBounds && node.hasAssignedDefiniteAxes(axes)) {
+            skippedAssignments++;
+            return;
+        }
+        assignedNodes++;
+        if (!sameBounds) node.applyLayoutBounds(new UiBounds(x, y, w, h));
 
         float contentX = x + style.paddingLeft();
         float contentY = y + style.paddingTop();
@@ -217,21 +543,23 @@ public final class UiLayoutEngine {
             contentY -= node.state().scrollY();
         }
 
-        if (node.type() == UiNodeType.VECTOR) {
-            assignVector(node, fallbackTextRenderer, contentX, contentY, contentW, contentH);
-            return;
-        }
-
         Flow flow = containerFlow(node);
-        if (flow == null) {
-            assignStack(node, fallbackTextRenderer, contentX, contentY, contentW, contentH);
+        if (node.type() == UiNodeType.VECTOR) {
+            long content = measureChildren(node, fallbackTextRenderer, flow, contentW, contentH, true, axes);
+            node.state().setContentSize(width(content), height(content));
+            assignVector(node, fallbackTextRenderer, contentX, contentY, contentW, contentH, axes);
+            node.finishAssignment(axes);
             return;
         }
-        switch (flow) {
-            case ROW -> assignRow(node, fallbackTextRenderer, contentX, contentY, contentW, contentH);
-            case COLUMN -> assignColumn(node, fallbackTextRenderer, contentX, contentY, contentW, contentH);
-            case STACK -> assignStack(node, fallbackTextRenderer, contentX, contentY, contentW, contentH);
+        if (flow == Flow.GRID) {
+            long extent = gridLayout(node, fallbackTextRenderer, contentX, contentY, contentW, contentH, true, axes, true);
+            node.state().setContentSize(width(extent), height(extent));
+        } else if (flow == Flow.ROW || flow == Flow.COLUMN) {
+            assignLinear(node, fallbackTextRenderer, contentX, contentY, contentW, contentH, flow, axes);
+        } else {
+            assignStack(node, fallbackTextRenderer, contentX, contentY, contentW, contentH, flow != null, axes);
         }
+        node.finishAssignment(axes);
     }
 
     /** Vector children share the full viewport by default; authored coordinates come from viewBox props. */
@@ -240,130 +568,310 @@ public final class UiLayoutEngine {
                               float x,
                               float y,
                               float width,
-                              float height) {
+                              float height, int axes) {
         for (UiNode child : node.children()) {
             UiStyle childStyle = child.style();
             if (childStyle.absolute()) {
-                assignAbsolute(child, fallbackTextRenderer, x, y, width, height);
+                assignAbsolute(child, fallbackTextRenderer, x, y, width, height,
+                        measureChild(child, fallbackTextRenderer, Flow.STACK, width, height, false, false, true, axes), axes);
             } else {
-                assign(child, fallbackTextRenderer, x, y, width, height);
+                int fit = fitAxes(childStyle);
+                long measured = fit != 0 ? measureChild(child, fallbackTextRenderer, Flow.STACK, width, height,
+                        false, false, true, axes) : 0L;
+                float w = childStyle.resolveWidth(definite(fit, true) ? width(measured) : width, width, definite(axes, true));
+                float h = childStyle.resolveHeight(definite(fit, false) ? height(measured) : height, height, definite(axes, false));
+                int authored = explicitAxes(childStyle, axes);
+                int childAxes = (axes & ~fit) | authored;
+                if (childStyle.aspectRatio() > 0.0f) {
+                    int drive = fit != 0 ? childAxes : authored;
+                    long resolved = ratioBox(childStyle, w, h, width, height, axes, drive, width, height);
+                    w = width(resolved);
+                    h = height(resolved);
+                    childAxes |= ratioAxes(childStyle, drive);
+                }
+                assign(child, fallbackTextRenderer, x, y, w, h, childAxes);
             }
         }
     }
 
-    private void assignRow(UiNode node,
-                           TextRenderer fallbackTextRenderer,
-                           float x,
-                           float y,
-                           float width,
-                           float height) {
+    private long gridLayout(UiNode node, TextRenderer fallback, float x, float y,
+                            float viewportW, float viewportH, boolean allocated, int axes, boolean arrange) {
+        UiStyle style = node.style();
+        UiGridTemplate template = style.grid();
+        int columns = template.columns().size();
+        int count = 0;
+        for (UiNode child : node.children()) if (!child.style().absolute()) count++;
+        int rows = template.rowCount(count);
+        int mark = grid.open(columns + rows);
+        int rowStart = mark + columns;
+        float gap = style.gap();
+        boolean definiteW = definite(axes, true) && Float.isFinite(viewportW);
+        boolean definiteH = definite(axes, false) && Float.isFinite(viewportH);
+        boolean scrollX = scrollsX(node), scrollY = scrollsY(node);
+        try {
+            int index = 0;
+            for (UiNode child : node.children()) {
+                if (child.style().absolute()) {
+                    if (!allocated && !child.hasDetachedAppliedSnapshot())
+                        measureChild(child, fallback, Flow.STACK, viewportW, viewportH, false, false, false, axes);
+                    continue;
+                }
+                int column = index % columns, row = index++ / columns;
+                UiGridTrack ct = template.columns().get(column), rt = template.row(row);
+                if (!needsGridContribution(ct, definiteW, scrollX)) continue;
+                float w = Float.POSITIVE_INFINITY;
+                float h = rt.fixed() ? rt.min() : Float.POSITIVE_INFINITY;
+                int cellAxes = rt.fixed() ? DEFINITE_Y : 0;
+                long measured = measureGridChild(child, fallback, w, h, allocated, cellAxes, UiAlign.START);
+                grid.contribute(mark + column, width(measured) + child.style().marginX());
+            }
+            for (int c = 0; c < columns; c++) {
+                grid.prepare(mark + c, template.columns().get(c), definiteW, scrollX);
+            }
+            float extentW = grid.solve(mark, columns, viewportW, gap, definiteW);
+            index = 0;
+            for (UiNode child : node.children()) {
+                UiStyle cs = child.style();
+                if (cs.absolute()) continue;
+                int column = index % columns, row = index++ / columns;
+                UiGridTrack ct = template.columns().get(column), rt = template.row(row);
+                boolean columnMeasured = needsGridContribution(ct, definiteW, scrollX);
+                boolean rowNeedsContent = needsGridContribution(rt, definiteH, scrollY);
+                // Mutable Java inputs must establish a fresh intrinsic baseline. Detached
+                // children in fully predetermined tracks can defer measurement to assignment.
+                if (!rowNeedsContent && (allocated || columnMeasured || child.hasDetachedAppliedSnapshot())) continue;
+                float w = grid.size(mark + column), h = rt.fixed() ? rt.min() : Float.POSITIVE_INFINITY;
+                int cellAxes = (definiteW || ct.fixed() ? DEFINITE_X : 0) | (rt.fixed() ? DEFINITE_Y : 0);
+                long measured = measureGridChild(child, fallback, w, h, allocated || columnMeasured, cellAxes, style.align());
+                if (!rowNeedsContent) continue;
+                float childH = height(measured);
+                if (cs.aspectRatio() > 0.0f && !cs.hasDefiniteHeight(definite(cellAxes, false))) {
+                    float childW = childWidth(child, w, style.align(), width(measured), w, cellAxes);
+                    if (cs.hasDefiniteWidth(definite(cellAxes, true))
+                            || (style.align() == UiAlign.STRETCH && definite(cellAxes, true) && cs.widthPolicy() != UiSizingPolicy.FIT)) {
+                        childH = cs.resolveHeight(Math.min(Math.max(0.0f, h - cs.marginY()),
+                                ratioCross(childW, cs.aspectRatio(), true)), h, definite(cellAxes, false));
+                    }
+                }
+                grid.contribute(rowStart + row, childH + cs.marginY());
+            }
+            for (int row = 0; row < rows; row++) grid.prepare(rowStart + row, template.row(row), definiteH, scrollY);
+            float extentH = grid.solve(rowStart, rows, viewportH, gap, definiteH);
+            if (!arrange) return size(extentW, extentH);
+            // Track coordinates are shared by every item. The grid's justify aligns the
+            // track group horizontally; item align controls both cell axes.
+            float free = Math.max(0.0f, viewportW - extentW);
+            float offset = justifyOffset(style.justify(), free);
+            float extraGap = style.justify() == UiJustify.BETWEEN && columns > 1 ? free / (columns - 1) : 0.0f;
+            float actualW = extentW, actualH = extentH;
+            index = 0;
+            for (UiNode child : node.children()) {
+                UiStyle cs = child.style();
+                if (cs.absolute()) {
+                    assignAbsolute(child, fallback, x, y, viewportW, viewportH,
+                            measureChild(child, fallback, Flow.STACK, viewportW, viewportH, false, false, true, axes), axes);
+                    continue;
+                }
+                int column = index % columns, row = index++ / columns;
+                float w = grid.size(mark + column), h = grid.size(rowStart + row);
+                int cellAxes = (definiteW || template.columns().get(column).fixed() ? DEFINITE_X : 0)
+                        | (definiteH || template.row(row).fixed() ? DEFINITE_Y : 0);
+                long measured = measureGridChild(child, fallback, w, h, true, cellAxes, style.align());
+                float cw = childWidth(child, w, style.align(), width(measured), w, cellAxes);
+                float ch = childHeight(child, h, style.align(), height(measured), h, cellAxes);
+                int authored = explicitAxes(cs, cellAxes);
+                int stretch = style.align() == UiAlign.STRETCH ? cellAxes & ~fitAxes(cs) : 0;
+                int drive = authored != 0 ? authored : stretch == (DEFINITE_X | DEFINITE_Y) ? 0 : stretch;
+                if (cs.aspectRatio() > 0.0f) {
+                    long resolved = ratioBox(cs, cw, ch, w, h, cellAxes, drive,
+                            Math.max(0.0f, w - cs.marginX()), Math.max(0.0f, h - cs.marginY()));
+                    cw = width(resolved); ch = height(resolved);
+                }
+                float cx = offset + grid.start(mark + column) + column * extraGap;
+                float cy = grid.start(rowStart + row);
+                float left = alignedStart(cx + cs.marginLeft(), w - cs.marginX(), cw, style.align());
+                float top = alignedStart(cy + cs.marginTop(), h - cs.marginY(), ch, style.align());
+                assign(child, fallback, x + left, y + top, cw, ch, ratioAxes(cs, authored | stretch));
+                actualW = Math.max(actualW, left + cw + cs.marginRight());
+                actualH = Math.max(actualH, top + ch + cs.marginBottom());
+            }
+            return size(actualW, actualH);
+        } finally {
+            grid.close(mark);
+        }
+    }
+
+    private static boolean needsGridContribution(UiGridTrack track, boolean definite, boolean scroll) {
+        return !track.fixed() && (track.fraction() == 0.0f || !definite || scroll);
+    }
+
+    private long measureGridChild(UiNode child, TextRenderer fallback, float w, float h,
+                                  boolean allocated, int cellAxes, UiAlign align) {
+        UiStyle style = child.style();
+        int stretch = align == UiAlign.STRETCH ? cellAxes & ~fitAxes(style) : 0;
+        return measure(child, fallback, Math.max(0.0f, w - style.marginX()),
+                Math.max(0.0f, h - style.marginY()), allocated, stretch, w, h, cellAxes);
+    }
+
+    private void prepareFlexSlot(int slot, UiStyle style, boolean row, float viewportW, float viewportH,
+                                 int axes, boolean growing) {
+        float basis = flex.size(slot);
+        float edge = growing ? Float.MAX_VALUE : 0.0f;
+        float bound = row ? style.resolveWidth(edge, viewportW, definite(axes, true))
+                : style.resolveHeight(edge, viewportH, definite(axes, false));
+        double capacity = growing ? (double) bound - basis : (double) basis - Math.max(0.0f, bound);
+        double weight = growing ? style.grow() : (double) style.shrink() * basis;
+        flex.set(slot, basis, weight, Math.max(0.0, capacity));
+    }
+
+    private void assignLinear(UiNode node, TextRenderer fallbackTextRenderer,
+                              float x, float y, float viewportW, float viewportH, Flow flow, int axes) {
+        boolean row = flow == Flow.ROW;
+        boolean scrollX = scrollsX(node), scrollY = scrollsY(node);
         int flowCount = 0;
-        float fixed = 0.0f;
-        float grow = 0.0f;
-        float shrinkWeight = 0.0f;
-        for (UiNode child : node.children()) {
-            UiStyle childStyle = child.style();
-            if (childStyle.absolute()) continue;
-            fixed += child.measuredWidth() + childStyle.marginX();
-            grow += childStyle.grow();
-            shrinkWeight += childStyle.shrink() * Math.max(1.0f, child.measuredWidth());
-            flowCount++;
-        }
-        float baseGap = flowCount > 1 ? node.style().gap() : 0.0f;
-        float totalGap = baseGap * Math.max(0, flowCount - 1);
-        float occupied = fixed + totalGap;
-        float free = Math.max(0.0f, width - occupied);
-        float deficit = Math.max(0.0f, occupied - width);
-        float cursor = x + justifyOffset(node.style().justify(), free, grow);
-        float gap = node.style().justify() == UiJustify.BETWEEN && flowCount > 1 && grow <= 0.0f
-                ? baseGap + free / (flowCount - 1)
-                : baseGap;
-        for (UiNode child : node.children()) {
-            UiStyle childStyle = child.style();
-            if (childStyle.absolute()) {
-                assignAbsolute(child, fallbackTextRenderer, x, y, width, height);
-                continue;
+        for (UiNode child : node.children()) if (!child.style().absolute()) flowCount++;
+        int mark = flex.open(flowCount);
+        try {
+            // Re-propose the allocated viewport to descendants before distributing their bases.
+            // Keep the intrinsic measurement intact for any later parent allocation.
+            double occupied = 0.0;
+            float naturalCross = 0.0f;
+            boolean ratioChildren = false;
+            int slot = mark;
+            for (UiNode child : node.children()) {
+                UiStyle style = child.style();
+                if (style.absolute()) continue;
+                long measured = measureChild(child, fallbackTextRenderer, flow, viewportW, viewportH,
+                        scrollX, scrollY, true, axes);
+                float main = mainBasis(style, row, row ? viewportW : viewportH, axes,
+                        row ? width(measured) : height(measured));
+                float cross = row ? height(measured) : width(measured);
+                if (derivesCross(style, row, axes)) {
+                    ratioChildren = true;
+                    cross = ratioLinearCross(style, row, main, row ? viewportH : viewportW, row ? scrollY : scrollX, axes);
+                }
+                flex.prepare(slot++, main, cross);
+                occupied += (double) main + (row ? style.marginX() : style.marginY());
+                naturalCross = Math.max(naturalCross, cross + (row ? style.marginY() : style.marginX()));
             }
-            float childW = child.measuredWidth();
-            if (deficit > 0.0f && shrinkWeight > 0.0f && childStyle.shrink() > 0.0f) {
-                float weight = childStyle.shrink() * Math.max(1.0f, child.measuredWidth());
-                childW = childStyle.resolveWidth(Math.max(0.0f, childW - deficit * (weight / shrinkWeight)));
-            } else if (grow > 0.0f && childStyle.grow() > 0.0f) {
-                childW += free * (childStyle.grow() / grow);
+            float baseGap = flowCount > 1 ? node.style().gap() : 0.0f;
+            occupied += (double) baseGap * Math.max(0, flowCount - 1);
+            float naturalMain = (float) Math.max(0.0, occupied);
+            if (!Float.isFinite(naturalMain) || !Float.isFinite(naturalCross)) {
+                throw new IllegalArgumentException("Non-finite flow extent for UI node " + node.key());
             }
-            float childH = childHeight(child, height, node.style().align());
-            float childX = cursor + childStyle.marginLeft();
-            float childY = alignedStart(y + childStyle.marginTop(), height - childStyle.marginY(), childH, node.style().align());
-            assign(child, fallbackTextRenderer, childX, childY, childW, childH);
-            cursor += childW + childStyle.marginX() + gap;
+            float naturalW = row ? naturalMain : naturalCross;
+            float naturalH = row ? naturalCross : naturalMain;
+            node.state().setContentSize(naturalW, naturalH);
+            float width = scrollX ? Math.max(viewportW, naturalW) : viewportW;
+            float height = scrollY ? Math.max(viewportH, naturalH) : viewportH;
+            double delta = (row ? width : height) - occupied;
+            slot = mark;
+            boolean growing = delta >= 0.0;
+            for (UiNode child : node.children()) {
+                UiStyle style = child.style();
+                if (style.absolute()) continue;
+                prepareFlexSlot(slot++, style, row, viewportW, viewportH, axes, growing);
+            }
+            float free = flex.solve(mark, flowCount, delta);
+            if (ratioChildren) {
+                naturalCross = 0.0f;
+                slot = mark;
+                for (UiNode child : node.children()) {
+                    UiStyle style = child.style();
+                    if (style.absolute()) continue;
+                    float cross = derivesCross(style, row, axes)
+                            ? ratioLinearCross(style, row, flex.size(slot), row ? viewportH : viewportW, row ? scrollY : scrollX, axes)
+                            : flex.crossSize(slot);
+                    naturalCross = Math.max(naturalCross, cross + (row ? style.marginY() : style.marginX()));
+                    slot++;
+                }
+                if (!Float.isFinite(naturalCross)) throw new IllegalArgumentException("Non-finite ratio cross extent");
+                if (row) {
+                    naturalH = naturalCross;
+                    height = scrollY ? Math.max(viewportH, naturalH) : viewportH;
+                } else {
+                    naturalW = naturalCross;
+                    width = scrollX ? Math.max(viewportW, naturalW) : viewportW;
+                }
+                node.state().setContentSize(naturalW, naturalH);
+            }
+            UiJustify justify = node.style().justify();
+            float cursor = (row ? x : y) + justifyOffset(justify, free);
+            float gap = justify == UiJustify.BETWEEN && flowCount > 1
+                    ? baseGap + free / (flowCount - 1) : baseGap;
+            UiAlign align = node.style().align();
+            slot = mark;
+            for (UiNode child : node.children()) {
+                UiStyle style = child.style();
+                if (style.absolute()) {
+                    assignAbsolute(child, fallbackTextRenderer, x, y, viewportW, viewportH,
+                            measureChild(child, fallbackTextRenderer, flow, viewportW, viewportH, scrollX, scrollY, true, axes), axes);
+                    continue;
+                }
+                float main = flex.size(slot);
+                float crossBasis = flex.crossSize(slot++);
+                boolean stretchCross = align == UiAlign.STRETCH && (row ? height == viewportH : width == viewportW);
+                boolean definiteAllocation = row ? width == viewportW : height == viewportH;
+                boolean ratioCross = derivesCross(style, row, axes);
+                int childAxes = linearChildAxes(style, row, axes, definiteAllocation, stretchCross && !ratioCross);
+                if (ratioCross && definite(childAxes, row)) childAxes = ratioAxes(style, childAxes);
+                if (row) {
+                    float cross = ratioCross
+                            ? ratioLinearCross(style, true, main, viewportH, scrollY, axes)
+                            : childHeight(child, height, align, crossBasis, viewportH, axes);
+                    assign(child, fallbackTextRenderer, cursor + style.marginLeft(),
+                            alignedStart(y + style.marginTop(), height - style.marginY(), cross, align), main, cross, childAxes);
+                    cursor += main + style.marginX() + gap;
+                } else {
+                    float cross = ratioCross
+                            ? ratioLinearCross(style, false, main, viewportW, scrollX, axes)
+                            : childWidth(child, width, align, crossBasis, viewportW, axes);
+                    assign(child, fallbackTextRenderer,
+                            alignedStart(x + style.marginLeft(), width - style.marginX(), cross, align),
+                            cursor + style.marginTop(), cross, main, childAxes);
+                    cursor += main + style.marginY() + gap;
+                }
+            }
+        } finally {
+            flex.close(mark);
         }
     }
 
-    private void assignColumn(UiNode node,
-                              TextRenderer fallbackTextRenderer,
-                              float x,
-                              float y,
-                              float width,
-                              float height) {
-        int flowCount = 0;
-        float fixed = 0.0f;
-        float grow = 0.0f;
-        float shrinkWeight = 0.0f;
-        for (UiNode child : node.children()) {
-            UiStyle childStyle = child.style();
-            if (childStyle.absolute()) continue;
-            fixed += child.measuredHeight() + childStyle.marginY();
-            grow += childStyle.grow();
-            shrinkWeight += childStyle.shrink() * Math.max(1.0f, child.measuredHeight());
-            flowCount++;
+    private void assignStack(UiNode node, TextRenderer fallbackTextRenderer, float x, float y,
+                             float viewportW, float viewportH, boolean container, int axes) {
+        if (node.children().isEmpty()) {
+            if (container) node.state().setContentSize(0.0f, 0.0f);
+            return;
         }
-        float baseGap = flowCount > 1 ? node.style().gap() : 0.0f;
-        float totalGap = baseGap * Math.max(0, flowCount - 1);
-        float occupied = fixed + totalGap;
-        float free = Math.max(0.0f, height - occupied);
-        float deficit = Math.max(0.0f, occupied - height);
-        float cursor = y + justifyOffset(node.style().justify(), free, grow);
-        float gap = node.style().justify() == UiJustify.BETWEEN && flowCount > 1 && grow <= 0.0f
-                ? baseGap + free / (flowCount - 1)
-                : baseGap;
+        boolean scrollX = scrollsX(node), scrollY = scrollsY(node);
+        long natural = measureChildren(node, fallbackTextRenderer, Flow.STACK, viewportW, viewportH, true, axes);
+        if (container) node.state().setContentSize(width(natural), height(natural));
+        float width = scrollX ? Math.max(viewportW, width(natural)) : viewportW;
+        float height = scrollY ? Math.max(viewportH, height(natural)) : viewportH;
         for (UiNode child : node.children()) {
-            UiStyle childStyle = child.style();
-            if (childStyle.absolute()) {
-                assignAbsolute(child, fallbackTextRenderer, x, y, width, height);
+            UiStyle style = child.style();
+            long measured = measureChild(child, fallbackTextRenderer, Flow.STACK, viewportW, viewportH,
+                    scrollX, scrollY, true, axes);
+            if (style.absolute()) {
+                assignAbsolute(child, fallbackTextRenderer, x, y, viewportW, viewportH, measured, axes);
                 continue;
             }
-            float childW = childWidth(child, width, node.style().align());
-            float childH = child.measuredHeight();
-            if (deficit > 0.0f && shrinkWeight > 0.0f && childStyle.shrink() > 0.0f) {
-                float weight = childStyle.shrink() * Math.max(1.0f, child.measuredHeight());
-                childH = childStyle.resolveHeight(Math.max(0.0f, childH - deficit * (weight / shrinkWeight)));
-            } else if (grow > 0.0f && childStyle.grow() > 0.0f) {
-                childH += free * (childStyle.grow() / grow);
+            float childW = childWidth(child, width, node.style().align(), width(measured), viewportW, axes);
+            float childH = style.resolveHeight(Math.min(Math.max(0.0f, height - style.marginY()), height(measured)), viewportH, definite(axes, false));
+            int authored = explicitAxes(style, axes);
+            int stretch = node.style().align() == UiAlign.STRETCH && width == viewportW ? axes & DEFINITE_X & ~fitAxes(style) : 0;
+            int drive = authored != 0 ? authored : stretch;
+            if (style.aspectRatio() > 0.0f) {
+                long resolved = ratioBox(style, childW, childH, viewportW, viewportH, axes, drive,
+                        Math.max(0.0f, width - style.marginX()), Math.max(0.0f, height - style.marginY()));
+                childW = width(resolved);
+                childH = height(resolved);
             }
-            float childX = alignedStart(x + childStyle.marginLeft(), width - childStyle.marginX(), childW, node.style().align());
-            float childY = cursor + childStyle.marginTop();
-            assign(child, fallbackTextRenderer, childX, childY, childW, childH);
-            cursor += childH + childStyle.marginY() + gap;
-        }
-    }
-
-    private void assignStack(UiNode node,
-                             TextRenderer fallbackTextRenderer,
-                             float x,
-                             float y,
-                             float width,
-                             float height) {
-        for (UiNode child : node.children()) {
-            UiStyle childStyle = child.style();
-            if (childStyle.absolute()) {
-                assignAbsolute(child, fallbackTextRenderer, x, y, width, height);
-                continue;
-            }
-            float childW = childWidth(child, width, node.style().align());
-            float childH = Math.min(Math.max(0.0f, height - childStyle.marginY()), child.measuredHeight());
-            float childX = alignedStart(x + childStyle.marginLeft(), width - childStyle.marginX(), childW, node.style().align());
-            float childY = stackedY(node.style().justify(), y + childStyle.marginTop(), height - childStyle.marginY(), childH);
-            assign(child, fallbackTextRenderer, childX, childY, childW, childH);
+            float childX = alignedStart(x + style.marginLeft(), width - style.marginX(), childW, node.style().align());
+            float childY = stackedY(node.style().justify(), y + style.marginTop(), height - style.marginY(), childH);
+            int childAxes = ratioAxes(style, authored | stretch);
+            assign(child, fallbackTextRenderer, childX, childY, childW, childH, childAxes);
         }
     }
 
@@ -372,7 +880,7 @@ public final class UiLayoutEngine {
                                 float x,
                                 float y,
                                 float width,
-                                float height) {
+                                float height, long measured, int axes) {
         UiStyle style = child.style();
         Float left = style.offsetX();
         Float top = style.offsetY();
@@ -387,23 +895,32 @@ public final class UiLayoutEngine {
                 + (bottom != null ? bottom : 0.0f);
 
         float childW;
-        if (style.width() != null) {
-            childW = style.resolveWidth(child.measuredWidth());
+        if (style.hasDefiniteWidth(definite(axes, true))) {
+            childW = style.resolveWidth(width(measured), width, definite(axes, true));
         } else if (left != null && right != null) {
-            childW = style.resolveWidth(Math.max(0.0f, width - horizontalInsets));
+            childW = style.resolveWidth(Math.max(0.0f, width - horizontalInsets), width, definite(axes, true));
         } else {
-            childW = style.resolveWidth(Math.min(Math.max(0.0f, width - style.marginX()), child.measuredWidth()));
+            childW = style.resolveWidth(Math.min(Math.max(0.0f, width - style.marginX()), width(measured)), width, definite(axes, true));
         }
 
         float childH;
-        if (style.height() != null) {
-            childH = style.resolveHeight(child.measuredHeight());
+        if (style.hasDefiniteHeight(definite(axes, false))) {
+            childH = style.resolveHeight(height(measured), height, definite(axes, false));
         } else if (top != null && bottom != null) {
-            childH = style.resolveHeight(Math.max(0.0f, height - verticalInsets));
+            childH = style.resolveHeight(Math.max(0.0f, height - verticalInsets), height, definite(axes, false));
         } else {
-            childH = style.resolveHeight(Math.min(Math.max(0.0f, height - style.marginY()), child.measuredHeight()));
+            childH = style.resolveHeight(Math.min(Math.max(0.0f, height - style.marginY()), height(measured)), height, definite(axes, false));
         }
 
+        int childAxes = explicitAxes(style, axes);
+        if (left != null && right != null) childAxes |= axes & DEFINITE_X;
+        if (top != null && bottom != null) childAxes |= axes & DEFINITE_Y;
+        if (style.aspectRatio() > 0.0f) {
+            long resolved = ratioBox(style, childW, childH, width, height, axes, childAxes,
+                    Math.max(0.0f, width - horizontalInsets), Math.max(0.0f, height - verticalInsets));
+            childW = width(resolved);
+            childH = height(resolved);
+        }
         float childX = left != null
                 ? x + style.marginLeft() + left
                 : right != null
@@ -415,12 +932,13 @@ public final class UiLayoutEngine {
                 ? y + height - style.marginBottom() - bottom - childH
                 : y + style.marginTop();
 
-        assign(child, fallbackTextRenderer, childX, childY, childW, childH);
+        assign(child, fallbackTextRenderer, childX, childY, childW, childH, ratioAxes(style, childAxes));
     }
 
     private enum Flow {
         ROW,
         COLUMN,
-        STACK
+        STACK,
+        GRID
     }
 }

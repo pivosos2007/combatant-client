@@ -49,17 +49,19 @@ final class UiV8StartupSnapshot {
 
     private static void initialize() {
         try {
-            JavetRuntimeBootstrap.installNativeLoader();
-            V8RuntimeOptions options = new V8RuntimeOptions();
-            options.setCreateSnapshotEnabled(true);
-            try (V8Runtime runtime = V8Host.getV8Instance().createV8Runtime(options)) {
-                JavetUiEngine.installCore(runtime);
-                byte[] created = runtime.createSnapshot();
-                if (created == null || created.length == 0) {
-                    disable("V8 returned an empty UI startup snapshot", null);
-                    return;
+            synchronized (JavetRuntimeBootstrap.class) {
+                JavetRuntimeBootstrap.installNativeLoader();
+                V8RuntimeOptions options = new V8RuntimeOptions();
+                options.setCreateSnapshotEnabled(true);
+                try (V8Runtime runtime = V8Host.getV8Instance().createV8Runtime(options)) {
+                    JavetUiEngine.installCore(runtime);
+                    byte[] created = runtime.createSnapshot();
+                    if (created == null || created.length == 0) {
+                        disable("V8 returned an empty UI startup snapshot", null);
+                        return;
+                    }
+                    snapshot = created;
                 }
-                snapshot = created;
             }
         } catch (Exception | LinkageError error) {
             disable("Cannot initialize V8 UI startup snapshot", error);

@@ -11,7 +11,18 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
 import java.util.List;
 
 public record UiScriptRenderResult(UiNodeSpec root, UiScriptRuntimeError error,
-                                   List<UiScriptDependencies.Dependency> dependencies) {
+                                   List<UiScriptDependencies.Dependency> dependencies,
+                                   Publication publication) {
+    public record Publication(long generation, long instance, long baseRevision, long revision) { }
+
+    public UiScriptRenderResult(UiNodeSpec root, UiScriptRuntimeError error,
+                                List<UiScriptDependencies.Dependency> dependencies) {
+        this(root, error, dependencies, null);
+    }
+
+    UiScriptRenderResult withPublication(Publication publication) {
+        return new UiScriptRenderResult(root, error, dependencies, publication);
+    }
     public UiScriptRenderResult(UiNodeSpec root, UiScriptRuntimeError error) {
         this(root, error, null);
     }

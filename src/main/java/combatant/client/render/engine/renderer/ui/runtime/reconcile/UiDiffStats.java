@@ -14,6 +14,19 @@ public final class UiDiffStats {
     private int replaced;
     private int unmounted;
     private int skippedSubtrees;
+    private int changedChildLists;
+    private boolean layoutInputsChanged;
+    private boolean renderFlagsChanged;
+
+    /** Topology changes invalidate the key index, render tape and layout. */
+    public boolean topologyChanged() { return mounted != 0 || unmounted != 0 || changedChildLists != 0; }
+    public boolean layoutChanged() { return topologyChanged() || layoutInputsChanged; }
+    public boolean renderProgramChanged() { return topologyChanged() || renderFlagsChanged; }
+    public int changedChildLists() { return changedChildLists; }
+
+    void noteChangedChildList() { changedChildLists++; }
+    void noteLayoutInputsChanged() { layoutInputsChanged = true; }
+    void noteRenderFlagsChanged() { renderFlagsChanged = true; }
 
     /** Number of immutable branch roots skipped, without visiting their descendants. */
     public int skippedSubtrees() { return skippedSubtrees; }
@@ -57,5 +70,7 @@ public final class UiDiffStats {
         replaced = 0;
         unmounted = 0;
         skippedSubtrees = 0;
+        changedChildLists = 0;
+        layoutInputsChanged = renderFlagsChanged = false;
     }
 }

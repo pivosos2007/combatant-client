@@ -62,6 +62,57 @@ class UiScriptModuleGraphTest {
     }
 
     @Test
+    void ownerDeliveryAcknowledgesOnlyAppliedResultsAndKeepsPreviousGeneration() throws Exception {
+        var module = counter(COUNTER);
+        var replacement = counter("export function render() { return {type:'text', text:'replacement'}; }");
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance();
+             var other = engine.openInstance()) {
+            var first = instance.renderForOwner(module, CONTEXT, false);
+            assertEquals("1", text(first));
+            assertEquals(0, first.publication().baseRevision());
+            assertEquals(0, instance.acknowledgedOwnerRevision());
+            assertThrows(IllegalStateException.class, () -> instance.renderTracked(module, CONTEXT));
+            var independent = other.renderForOwner(module, CONTEXT, true);
+            assertEquals("1", text(independent));
+            assertNotEquals(first.publication().instance(), independent.publication().instance());
+            assertThrows(IllegalStateException.class, () -> instance.completeOwnerRender(independent, true));
+            assertTrue(other.completeOwnerRender(independent, true));
+            assertTrue(instance.completeOwnerRender(first, true));
+            assertEquals(first.publication().revision(), instance.acknowledgedOwnerRevision());
+
+            var rejected = instance.renderForOwner(module, CONTEXT, true);
+            assertEquals("2", text(rejected));
+            assertEquals(first.publication().revision(), rejected.publication().baseRevision());
+            assertFalse(instance.completeOwnerRender(rejected, false));
+            assertEquals(first.publication().revision(), instance.acknowledgedOwnerRevision());
+
+            var recovered = instance.renderForOwner(module, CONTEXT, false);
+            assertEquals("3", text(recovered));
+            assertEquals(0, recovered.publication().baseRevision());
+            assertTrue(instance.completeOwnerRender(recovered, true));
+            assertEquals(recovered.publication().revision(), instance.acknowledgedOwnerRevision());
+
+            var candidate = instance.renderForOwner(replacement, CONTEXT, true);
+            assertEquals("replacement", text(candidate));
+            assertEquals(0, candidate.publication().baseRevision());
+            assertFalse(instance.completeOwnerRender(candidate, false));
+            assertEquals(recovered.publication().revision(), instance.acknowledgedOwnerRevision());
+
+            var old = instance.renderForOwner(module, CONTEXT, true);
+            assertEquals("4", text(old));
+            assertEquals(recovered.publication().revision(), old.publication().baseRevision());
+            assertTrue(instance.completeOwnerRender(old, true));
+
+            var closing = instance.renderForOwner(replacement, CONTEXT, false);
+            assertEquals("replacement", text(closing));
+            instance.close();
+            assertFalse(instance.completeOwnerRender(closing, true));
+            assertEquals("replacement", text(closing));
+            assertEquals("1", text(first));
+        }
+    }
+
+    @Test
     void compilerArtifactsAreContentAddressedAndRejectWrongOrDamagedPayloads() throws Exception {
         String context = UiScriptCompilerProgram.contextKey("api", "tracker");
         String id = "combatant:test/entry.ts";

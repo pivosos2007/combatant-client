@@ -16,7 +16,7 @@ public final class UiScrollSupport {
     }
 
     public static UiNode scrollbarAt(UiNode root, float x, float y) {
-        if (root == null || !root.state().visible()) return null;
+        if (root == null || !root.state().visible() || root.state().disabled()) return null;
         for (int i = root.children().size() - 1; i >= 0; i--) {
             UiNode child = scrollbarAt(root.children().get(i), x, y);
             if (child != null) return child;

@@ -33,10 +33,12 @@ public final class UiInlineStyle {
     private static final Set<String> KNOWN_KEYS = UiAuthoringContract.normalizedStyleKeys();
 
     private final Map<String, Object> values;
+    private final UiFlexBasis flexBasis;
 
     public UiInlineStyle(Map<String, ?> source) {
         if (source == null || source.isEmpty()) {
             this.values = Map.of();
+            this.flexBasis = null;
             return;
         }
         LinkedHashMap<String, Object> normalized = new LinkedHashMap<>(source.size());
@@ -53,6 +55,7 @@ public final class UiInlineStyle {
         }
         this.values = normalized.isEmpty() ? Map.of() : Collections.unmodifiableMap(normalized);
         validateKnownKeys();
+        this.flexBasis = UiFlexBasis.parseInline(values.get("flexbasis"));
     }
 
     public boolean isEmpty() {
@@ -89,6 +92,7 @@ public final class UiInlineStyle {
         if (grow != null) builder.grow(grow);
         Float shrink = firstNumber("flexshrink", "shrink");
         if (shrink != null) builder.shrink(shrink);
+        if (flexBasis != null) builder.flexBasis(flexBasis);
 
         String display = text("display");
         if (display != null) {

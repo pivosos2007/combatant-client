@@ -15,6 +15,15 @@ public interface UiScriptEngine extends AutoCloseable {
     interface Instance extends AutoCloseable {
         UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context);
         UiScriptRenderResult renderTracked(UiScriptModule module, UiScriptRenderContext context);
+        /** Leaves one decoded result pending until the lane receives the owner's decision. */
+        UiScriptRenderResult renderForOwner(UiScriptModule module, UiScriptRenderContext context, boolean tracked);
+
+        /** Resolves the exact pending result; true only for an applied, live publication. */
+        boolean completeOwnerRender(UiScriptRenderResult result, boolean applied);
+
+        /** Last successful deferred owner acknowledgement, not the current codec base. */
+        long acknowledgedOwnerRevision();
+
         @Override void close();
     }
 

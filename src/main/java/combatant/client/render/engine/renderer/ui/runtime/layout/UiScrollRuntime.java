@@ -8,6 +8,7 @@
 package combatant.client.render.engine.renderer.ui.runtime.layout;
 
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiEnvironment;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiState;
 
@@ -35,11 +36,12 @@ public final class UiScrollRuntime {
 
         long last = state.lastScrollTickNanos();
         state.setLastScrollTickNanos(nowNanos);
-        if (last == 0L) return false;
+        boolean reducedMotion = node.environment(UiEnvironment.REDUCED_MOTION);
+        if (last == 0L && !reducedMotion) return false;
 
         float currentX = clamp(state.scrollX(), 0.0f, maxX);
         float currentY = clamp(state.scrollY(), 0.0f, maxY);
-        boolean smooth = node.props().bool("smoothScroll", true);
+        boolean smooth = !reducedMotion && node.props().bool("smoothScroll", true);
         float nextX;
         float nextY;
         if (!smooth) {

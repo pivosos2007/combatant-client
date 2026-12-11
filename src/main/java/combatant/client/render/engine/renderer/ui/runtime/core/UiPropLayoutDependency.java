@@ -26,23 +26,49 @@ public final class UiPropLayoutDependency {
         if (type == UiNodeType.TEXT) {
             return changed("text", before, patch);
         }
-        boolean intrinsic = switch (type) {
-            case IMAGE, SVG, SHAPE, CONNECTOR, PATH, ITEM, SPACER, DIVIDER,
-                 INPUT, INPUT_TEXT, CHECKBOX, SLIDER -> true;
-            default -> false;
-        };
-        return intrinsic && (changed("intrinsicWidth", before, patch)
+        return intrinsic(type) && (changed("intrinsicWidth", before, patch)
                 || changed("intrinsicHeight", before, patch));
     }
 
     public static boolean affectsLayout(UiNodeType type, String property) {
         if (type == UiNodeType.TEXT) return "text".equals(property);
-        boolean intrinsic = switch (type) {
+        return intrinsic(type) && ("intrinsicWidth".equals(property) || "intrinsicHeight".equals(property));
+    }
+
+    /** Compares complete effective props, including removals and runtime overrides. */
+    public static boolean requiresLayoutForReplacement(UiNodeType type, UiProps before, UiProps after) {
+        if (type == UiNodeType.TEXT) {
+            return !sameLayoutValue(before.get("text"), after.get("text"));
+        }
+        return intrinsic(type) && (!sameLayoutValue(before.get("intrinsicWidth"), after.get("intrinsicWidth"))
+                || !sameLayoutValue(before.get("intrinsicHeight"), after.get("intrinsicHeight")));
+    }
+
+    /** Mutable Number implementations can change their measured value without a property write. */
+    public static boolean cacheableInputs(UiNodeType type, UiProps props) {
+        if (type == UiNodeType.TEXT) {
+            Object text = props.get("text");
+            return sameLayoutValue(text, text);
+        }
+        if (!intrinsic(type)) return true;
+        Object width = props.get("intrinsicWidth");
+        Object height = props.get("intrinsicHeight");
+        return sameLayoutValue(width, width) && sameLayoutValue(height, height);
+    }
+
+    private static boolean intrinsic(UiNodeType type) {
+        return switch (type) {
             case IMAGE, SVG, SHAPE, CONNECTOR, PATH, ITEM, SPACER, DIVIDER,
                  INPUT, INPUT_TEXT, CHECKBOX, SLIDER -> true;
             default -> false;
         };
-        return intrinsic && ("intrinsicWidth".equals(property) || "intrinsicHeight".equals(property));
+    }
+
+    private static boolean sameLayoutValue(Object before, Object after) {
+        // Never skip measurement based on identity of an arbitrary mutable Number.
+        return (before == null || before instanceof String || before instanceof Integer
+                || before instanceof Float || before instanceof Double || before instanceof Long
+                || before instanceof Short || before instanceof Byte) && Objects.equals(before, after);
     }
 
     private static boolean changed(String key, UiProps before, Map<String, ?> patch) {

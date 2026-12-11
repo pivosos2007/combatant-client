@@ -16,9 +16,12 @@ import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidat
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.util.Util;
+import combatant.client.runtime.OwnerScope;
+import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.runtime.task.TaskScope;
 
 import java.lang.reflect.Array;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -44,6 +47,8 @@ public final class CachedUiScriptRuntime {
     private final LinkedHashMap<String, State> states = new LinkedHashMap<>();
     private final Reporter reporter;
     private final int workerLane;
+    private final OwnerScope ownerScope;
+    private volatile Thread documentThread;
     private volatile long generation;
     private long frame;
     private long lastFrameMs;
@@ -58,8 +63,23 @@ public final class CachedUiScriptRuntime {
 
     /** Interactive templates use a lane that cannot queue behind continuously updating HUD scripts. */
     public CachedUiScriptRuntime(Reporter reporter, boolean interactive) {
+        this(reporter, interactive, null);
+    }
+
+    /** The document owner must close on the UI owner thread; closing it retires all cached states. */
+    public CachedUiScriptRuntime(Reporter reporter, boolean interactive, OwnerScope ownerScope) {
+        if (ownerScope != null) ownerScope.requireOpen();
+        this.ownerScope = ownerScope;
         this.reporter = reporter != null ? reporter : Reporter.NOOP;
         workerLane = interactive ? UiScriptWorkerPool.interactiveLane() : UiScriptWorkerPool.selectLane();
+        if (ownerScope != null) ownerScope.own(this::reset);
+    }
+
+    private boolean ownerActive() {
+        if (ownerScope == null) return true;
+        if (!ownerScope.isActive()) return false;
+        ownerScope.requireOpen();
+        return true;
     }
 
     private static String runtimeLabel(UiScriptModuleHandle handle, String key) {
@@ -213,11 +233,14 @@ public final class CachedUiScriptRuntime {
                           RuntimePatchFactory patchFactory,
                           BoundsPatchFactory boundsPatchFactory) {
         FRAME_STATS.bakeCalls++;
-        if (handle == null || module == null || textRenderer == null || propsFactory == null) return null;
+        if (!ownerActive() || handle == null || module == null || textRenderer == null || propsFactory == null) return null;
         if (handle.isRuntimeBlocked()) {
             FRAME_STATS.blockedCalls++;
             State previous = states.get(key != null && !key.isEmpty() ? key : "default");
-            if (previous == null || !previous.treeReady) return null;
+            if (previous == null) return null;
+            previous.suspendBlocked();
+            acceptCompleted(previous, handle, module, key);
+            if (!previous.treeReady) return null;
             ensureLayout(previous, handle, key, textRenderer, layoutX, layoutY, layoutW, layoutH);
             return previous.runtime;
         }
@@ -279,12 +302,57 @@ public final class CachedUiScriptRuntime {
                                  PropsFactory propsFactory,
                                  RuntimePatchFactory patchFactory,
                                  BoundsPatchFactory boundsPatchFactory) {
+        return bakeTrackedInternal(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, propsFactory, null, patchFactory, boundsPatchFactory);
+    }
+
+    /** Binds a document to a typed source generation. The runtime must have a document owner.
+     * A retired or temporarily unavailable source retains the last successful tree until a
+     * live view is supplied; the source view and subscription never cross the worker boundary.
+     */
+    public UiRuntime bakeTrackedSource(UiScriptModuleHandle handle,
+                                       UiScriptModule module,
+                                       String key,
+                                       float scriptWidth,
+                                       float scriptHeight,
+                                       TextRenderer textRenderer,
+                                       float layoutX,
+                                       float layoutY,
+                                       float layoutW,
+                                       float layoutH,
+                                       UiScriptSources.ReadView source,
+                                       RuntimePatchFactory patchFactory,
+                                       BoundsPatchFactory boundsPatchFactory) {
+        if (ownerScope == null) throw new IllegalStateException("Typed UI source requires an owner-scoped runtime");
+        if (source == null) throw new IllegalArgumentException("Typed UI source view required");
+        return bakeTrackedInternal(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, null, source, patchFactory, boundsPatchFactory);
+    }
+
+    private UiRuntime bakeTrackedInternal(UiScriptModuleHandle handle,
+                                          UiScriptModule module,
+                                          String key,
+                                          float scriptWidth,
+                                          float scriptHeight,
+                                          TextRenderer textRenderer,
+                                          float layoutX,
+                                          float layoutY,
+                                          float layoutW,
+                                          float layoutH,
+                                          PropsFactory propsFactory,
+                                          UiScriptSources.ReadView source,
+                                          RuntimePatchFactory patchFactory,
+                                          BoundsPatchFactory boundsPatchFactory) {
         FRAME_STATS.bakeCalls++;
-        if (handle == null || module == null || textRenderer == null || propsFactory == null) return null;
+        if (!ownerActive() || handle == null || module == null || textRenderer == null
+                || source == null && propsFactory == null) return null;
         State state = state(key);
+        state.bindSource(source);
         resetPatchCounters(state);
         if (handle.isRuntimeBlocked()) {
             FRAME_STATS.blockedCalls++;
+            state.suspendBlocked();
+            acceptCompleted(state, handle, module, key);
             if (!state.treeReady) return null;
             ensureLayout(state, handle, key, textRenderer, layoutX, layoutY, layoutW, layoutH);
             return state.runtime;
@@ -308,11 +376,23 @@ public final class CachedUiScriptRuntime {
                                    float scriptWidth,
                                    float scriptHeight,
                                    PropsFactory propsFactory) {
+        state.blocked = false;
+        UiScriptDataStore.Snapshot sourceSnapshot = state.source == null ? null : state.source.snapshot();
+        if (state.source != null) {
+            if (sourceSnapshot == null) {
+                state.suspendSource();
+                acceptCompleted(state, handle, module, key);
+                return;
+            }
+            state.sourceAvailable = true;
+        }
         acceptCompleted(state, handle, module, key);
+        if (state.disposed) return;
+        if (state.memoryRetryDeferred(module, System.nanoTime())) return;
         try {
-            // Build current values on the owning thread. Copy them only if a
-            // dependency has changed; most frames do not enter the worker.
-            Map<String, ?> live = propsFactory.create();
+            // The typed source already owns an immutable snapshot. Ordinary factories
+            // still run on the UI owner and are detached only on dispatch.
+            Map<String, ?> live = sourceSnapshot != null ? sourceSnapshot : propsFactory.create();
             if (live == null) live = Map.of();
             long now = Util.getMillis();
             double delta = lastFrameMs > 0 ? Math.max(0.0, (now - lastFrameMs) / 1000.0) : 0.0;
@@ -322,8 +402,11 @@ public final class CachedUiScriptRuntime {
             UiScriptDependencies.Inputs baseline = state.trackedCommittedContext == null ? null
                     : UiScriptDependencies.Inputs.from(state.trackedCommittedContext);
             FRAME_STATS.trackedComparisons++;
+            boolean cleanSource = sourceSnapshot != null && state.sourceSubscription != null
+                    && !state.sourceSubscription.isDirty() && state.trackedDependencies != null;
             boolean sameTree = state.treeReady && state.treeModule == module
-                    && UiScriptDependencies.equivalent(state.trackedDependencies, baseline, current);
+                    && UiScriptDependencies.equivalent(cleanSource ? state.sourceReadSet.context
+                            : state.trackedDependencies, baseline, current);
             if (sameTree) {
                 FRAME_STATS.trackedSkips++;
                 // A stale speculative request must not overwrite this tree if
@@ -336,19 +419,27 @@ public final class CachedUiScriptRuntime {
                     state.trackedRequestedContext = null;
                     state.mailbox.set(null);
                 }
+                if (sourceSnapshot != null && !cleanSource) {
+                    // Exact equivalence permits acknowledging a newer revision without evaluation.
+                    acknowledgeSource(state, sourceSnapshot, state.trackedDependencies);
+                }
                 return;
             }
 
             boolean pending = state.requestedGeneration == generation
+                    && state.requestedTracked
                     && state.requestedModule == module && state.trackedRequestedContext != null
                     && state.requestedSignature != state.treeSignature
                     && !(state.failedModule == module && state.failedSignature == state.requestedSignature);
             if (pending) {
                 // Before the very first tracked result we cannot know which
                 // inputs matter. Do not churn the mailbox while it is running.
-                if (!state.treeReady || state.trackedCommittedContext == null) return;
-                if (UiScriptDependencies.equivalent(state.trackedDependencies,
-                        UiScriptDependencies.Inputs.from(state.trackedRequestedContext), current)) return;
+                if (!state.treeReady || state.trackedCommittedContext == null
+                        || UiScriptDependencies.equivalent(state.trackedDependencies,
+                            UiScriptDependencies.Inputs.from(state.trackedRequestedContext), current)) {
+                    if (state.mailbox.get() != null) schedule(state);
+                    return;
+                }
             }
             if (state.failedModule == module && state.trackedFailedContext != null
                     && UiScriptDependencies.samePayload(
@@ -360,8 +451,9 @@ public final class CachedUiScriptRuntime {
             long serial = ++state.nextTrackedSerial;
             UiScriptRenderContext ctx = new UiScriptRenderContext(current.frame(), current.time(),
                     current.delta(), scriptWidth, scriptHeight, UiProps.fromDetachedSnapshot(captured));
-            RenderRequest request = new RenderRequest(generation, module, serial, ctx, System.nanoTime(), true);
+            RenderRequest request = new RenderRequest(generation, state.bindingEpoch, module, serial, ctx, System.nanoTime(), true);
             state.trackedRequestedContext = ctx;
+            state.requestedTracked = true;
             state.requestedSignature = serial;
             state.requestedModule = module;
             state.requestedGeneration = generation;
@@ -478,11 +570,14 @@ public final class CachedUiScriptRuntime {
                                                RuntimePatchFactory patchFactory,
                                                BoundsPatchFactory boundsPatchFactory,
                                                DynamicPatchFactory dynamicPatchFactory) {
-        if (handle == null || module == null || textRenderer == null || templatePropsFactory == null) return null;
+        if (!ownerActive() || handle == null || module == null || textRenderer == null || templatePropsFactory == null) return null;
         if (handle.isRuntimeBlocked()) {
             FRAME_STATS.blockedCalls++;
             State previous = states.get(key != null && !key.isEmpty() ? key : "default");
-            if (previous == null || !previous.treeReady) return null;
+            if (previous == null) return null;
+            previous.suspendBlocked();
+            acceptCompleted(previous, handle, module, key);
+            if (!previous.treeReady) return null;
             ensureLayout(previous, handle, key, textRenderer, layoutX, layoutY, layoutW, layoutH);
             return previous.runtime;
         }
@@ -524,67 +619,116 @@ public final class CachedUiScriptRuntime {
      * The previous successful runtime remains renderable while a new result is pending.
      */
     private TreeUpdate acceptCompleted(State state, UiScriptModuleHandle handle, UiScriptModule module, String key) {
+        if (state.ownerDecision.get() != null) schedule(state);
         Completed completed = state.completed.getAndSet(null);
-        if (completed != null && completed.generation == generation
-                && completed.signature == state.requestedSignature
-                && completed.module == state.requestedModule
-                && completed.module == module) {
-            FRAME_STATS.queueWaitNanos += completed.queueWaitNanos;
-            FRAME_STATS.asyncRunNanos += completed.runNanos;
-            FRAME_STATS.asyncResults++;
-            UiScriptRenderResult result = completed.result;
-            if (!result.success()) {
-                FRAME_STATS.failedRenders++;
-                reportTreeError(state, handle, result.error());
-                if (UiRuntimeValidation.enabled()) {
-                    UiScriptRuntimeError error = result.error();
-                    String phase = error != null && !error.phase().isBlank() ? error.phase() : "render";
-                    String message = error != null && !error.message().isBlank() ? error.message() : "unknown script error";
-                    Throwable cause = error != null ? error.cause() : null;
-                    throw new IllegalStateException(
-                            "UI script " + phase + " failed for " + runtimeLabel(handle, key) + ": " + message,
-                            cause
-                    );
-                }
-                // Don't retry a broken module every frame; keep the last successful tree.
-                state.failedSignature = completed.signature;
-                state.failedModule = completed.module;
-                if (completed.tracked) state.trackedFailedContext = completed.context;
-            } else {
-                try {
-                    state.runtime.setTree(result.root());
-                    String reconcileError = state.runtime.diagnostics().counters().lastError();
-                    if (reconcileError != null && !reconcileError.isBlank()) {
-                        throw new IllegalStateException(reconcileError);
-                    }
-                    state.treeSignature = completed.signature;
-                    state.treeModule = completed.module;
-                    state.treeReady = true;
-                    state.layoutReady = false;
-                    FRAME_STATS.jsRenders++;
-                    if (completed.tracked) {
-                        state.trackedCommittedContext = completed.context;
-                        state.trackedDependencies = result.dependencies();
-                        state.trackedFailedContext = null;
-                    } else {
-                        state.trackedCommittedContext = null;
-                        state.trackedDependencies = null;
-                    }
-                    state.failedModule = null;
-                    state.failedSignature = Long.MIN_VALUE;
-                    return TreeUpdate.REBUILT;
-                } catch (RuntimeException error) {
+        boolean applied = false;
+        try {
+            if (completed != null && completed.generation == generation
+                    && completed.bindingEpoch == state.bindingEpoch
+                    && completed.tracked == state.requestedTracked
+                    && (completed.signature == state.requestedSignature
+                        || completed.result.success() && completed.tracked && state.trackedRequestedContext != null)
+                    && completed.module == state.requestedModule
+                    && completed.module == module) {
+                FRAME_STATS.queueWaitNanos += completed.queueWaitNanos;
+                FRAME_STATS.asyncRunNanos += completed.runNanos;
+                FRAME_STATS.asyncResults++;
+                UiScriptRenderResult result = completed.result;
+                if (!result.success()) {
                     FRAME_STATS.failedRenders++;
-                    reportTreeError(state, handle, new UiScriptRuntimeError(
-                            module.getId(), "reconcile", error.getMessage(), error));
-                    if (UiRuntimeValidation.enabled()) throw error;
+                    if (result.error() != null && result.error().cause() instanceof UiScriptMemoryAdmission.Denied) {
+                        state.noteMemoryDenial(module, System.nanoTime());
+                        if (state.memoryDenials == 1) {
+                            DebugLog.errorOnce("ui-memory-admission:" + runtimeLabel(handle, key),
+                                    "[UI Scripts] Memory admission deferred %s: %s",
+                                    runtimeLabel(handle, key), result.error().message(), result.error().cause());
+                        }
+                        return TreeUpdate.UNCHANGED;
+                    }
+                    state.clearMemoryRetry();
+                    reportTreeError(state, handle, result.error());
+                    if (UiRuntimeValidation.enabled()) {
+                        UiScriptRuntimeError error = result.error();
+                        String phase = error != null && !error.phase().isBlank() ? error.phase() : "render";
+                        String message = error != null && !error.message().isBlank() ? error.message() : "unknown script error";
+                        Throwable cause = error != null ? error.cause() : null;
+                        throw new IllegalStateException(
+                                "UI script " + phase + " failed for " + runtimeLabel(handle, key) + ": " + message,
+                                cause
+                        );
+                    }
+                    // Don't retry a broken module every frame; keep the last successful tree.
                     state.failedSignature = completed.signature;
                     state.failedModule = completed.module;
                     if (completed.tracked) state.trackedFailedContext = completed.context;
+                } else {
+                    state.clearMemoryRetry();
+                    try {
+                        state.runtime.setTree(result.root());
+                        if (state.disposed) return TreeUpdate.FAILED;
+                        String reconcileError = state.runtime.diagnostics().counters().lastError();
+                        if (reconcileError != null && !reconcileError.isBlank()) {
+                            throw new IllegalStateException(reconcileError);
+                        }
+                        state.treeSignature = completed.signature;
+                        state.treeModule = completed.module;
+                        state.treeReady = true;
+                        FRAME_STATS.jsRenders++;
+                        if (completed.tracked) {
+                            state.trackedCommittedContext = completed.context;
+                            state.trackedDependencies = result.dependencies();
+                            state.trackedFailedContext = null;
+                        } else {
+                            state.trackedCommittedContext = null;
+                            state.trackedDependencies = null;
+                        }
+                        state.failedModule = null;
+                        state.failedSignature = Long.MIN_VALUE;
+                        state.appliedPublication = result.publication();
+                        applied = true;
+                        if (state.source != null && completed.context.props().values() instanceof UiScriptDataStore.Snapshot observed) {
+                            acknowledgeSource(state, observed, result.dependencies());
+                        }
+                        return TreeUpdate.REBUILT;
+                    } catch (RuntimeException error) {
+                        FailureBoundary.requireRecoverable(error);
+                        if (state.disposed) return TreeUpdate.FAILED;
+                        FRAME_STATS.failedRenders++;
+                        reportTreeError(state, handle, new UiScriptRuntimeError(
+                                module.getId(), "reconcile", error.getMessage(), error));
+                        if (UiRuntimeValidation.enabled()) throw error;
+                        state.failedSignature = completed.signature;
+                        state.failedModule = completed.module;
+                        if (completed.tracked) state.trackedFailedContext = completed.context;
+                    }
                 }
             }
+            return TreeUpdate.UNCHANGED;
+        } finally {
+            if (completed != null && completed.result.publication() != null && !state.disposed) {
+                state.ownerDecision.set(new OwnerDecision(completed.result, applied));
+                schedule(state);
+            }
         }
-        return TreeUpdate.UNCHANGED;
+    }
+
+    private void acknowledgeSource(State state, UiScriptDataStore.Snapshot observed,
+                                   java.util.List<UiScriptDependencies.Dependency> dependencies) {
+        try {
+            var readSet = UiScriptDependencies.fieldReadSet(observed.schema(), dependencies);
+            if (state.sourceSubscription == null) {
+                state.sourceSubscription = state.source.subscribeRuntime(ownerScope, observed, readSet.fields);
+            } else {
+                state.sourceSubscription.replace(observed, readSet.fields);
+            }
+            state.sourceReadSet = readSet;
+        } catch (RuntimeException failure) {
+            // The retained tree may already be committed. Lose only the subscription shortcut,
+            // not the publication acknowledgement or the exact dependency comparison.
+            state.releaseSourceSubscription();
+            DebugLog.errorOnce("ui-source-subscription:" + state.source.getClass().getName(),
+                    "[UI Scripts] Source subscription failed: %s", failure.getMessage(), failure);
+        }
     }
 
     private TreeUpdate ensureTree(State state,
@@ -595,10 +739,16 @@ public final class CachedUiScriptRuntime {
                                   float scriptWidth,
                                   float scriptHeight,
                                   PropsFactory propsFactory) {
+        state.blocked = false;
+        state.bindSource(null);
         TreeUpdate accepted = acceptCompleted(state, handle, module, key);
+        if (state.disposed) return TreeUpdate.FAILED;
         if (accepted == TreeUpdate.REBUILT) return accepted;
         if (state.treeReady && state.treeSignature == treeSignature && state.treeModule == module) {
             return TreeUpdate.UNCHANGED;
+        }
+        if (state.memoryRetryDeferred(module, System.nanoTime())) {
+            return state.treeReady ? TreeUpdate.PENDING : TreeUpdate.FAILED;
         }
         if (!state.requestMatches(generation, module, treeSignature)
                 && !(state.failedSignature == treeSignature && state.failedModule == module)) {
@@ -611,10 +761,11 @@ public final class CachedUiScriptRuntime {
                 double delta = lastFrameMs > 0L ? Math.max(0.0, (now - lastFrameMs) / 1000.0) : 0.0;
                 lastFrameMs = now;
                 RenderRequest request = new RenderRequest(
-                        generation, module, treeSignature,
+                        generation, state.bindingEpoch, module, treeSignature,
                         new UiScriptRenderContext(frame++, now / 1000.0, delta,
                                 scriptWidth, scriptHeight, UiProps.fromDetachedSnapshot(props)), System.nanoTime(), false);
                 state.requestedSignature = treeSignature;
+                state.requestedTracked = false;
                 state.requestedModule = module;
                 state.requestedGeneration = generation;
                 if (state.mailbox.getAndSet(request) != null) FRAME_STATS.asyncCoalesced++;
@@ -651,36 +802,68 @@ public final class CachedUiScriptRuntime {
     }
 
     private void schedule(State state) {
-        if (state.disposed) return;
+        if (state.disposed || state.awaitingOwner && state.ownerDecision.get() == null) return;
         if (!state.scheduled.compareAndSet(false, true)) return;
-        if (!UiScriptWorkerPool.submit(workerLane, state.tasks, task -> evaluate(state, task))) {
+        boolean accepted = state.ownerDecision.get() != null
+                ? UiScriptWorkerPool.submitOwnerDecision(workerLane, state.tasks, task -> evaluate(state, task))
+                : UiScriptWorkerPool.submit(workerLane, state.tasks, task -> evaluate(state, task));
+        if (!accepted) {
             ASYNC_REJECTED.incrementAndGet();
             state.scheduled.set(false);
-            // Keep the latest mailbox request; later frames attempt dispatch again.
+            // The decision is non-replaceable. Retry on lane drain even if the document stops pumping.
+            if (!state.disposed && state.ownerDecision.get() != null) {
+                UiScriptWorkerPool.requestOwnerDecisionRetry(workerLane);
+            }
         }
     }
 
     private void evaluate(State state, TaskScope.Task task) {
         try {
+            OwnerDecision decision = state.ownerDecision.getAndSet(null);
+            if (decision != null) {
+                resolveOwnerDecision(state, decision.result, decision.applied);
+                // Yield the lane after ACK; a new visual evaluation takes its own FIFO turn.
+                return;
+            }
+            if (state.awaitingOwner) return;
             RenderRequest request = state.mailbox.getAndSet(null);
-            if (request == null || state.disposed || request.generation != generation) return;
+            if (request == null || state.disposed || request.generation != generation
+                    || request.bindingEpoch != state.bindingEpoch) return;
             long start = System.nanoTime();
             long queueWaitNanos = Math.max(0L, start - request.enqueuedNanos);
             try {
                 if (state.workerInstance == null) {
-                    state.workerInstance = UiScriptWorkerPool.openInstance(workerLane, () -> !state.disposed);
+                    state.workerInstance = UiScriptWorkerPool.openInstance(workerLane, () -> !state.disposed,
+                            () -> {
+                                if (state.ownerDecision.get() != null) schedule(state);
+                            });
                 }
-                UiScriptRenderResult result = request.tracked
-                        ? state.workerInstance.renderTracked(request.module, request.context)
-                        : state.workerInstance.render(request.module, request.context);
-                if (request.generation == generation) {
-                    task.tryCommit(() -> state.completed.set(new Completed(request.generation, request.module,
-                            request.signature, result, request.context, request.tracked,
-                            queueWaitNanos, System.nanoTime() - start)));
+                UiScriptRenderResult result = state.workerInstance.renderForOwner(request.module, request.context, request.tracked);
+                boolean pending = result.publication() != null;
+                boolean delivered = false;
+                if (pending) {
+                    state.decodedPublication = result.publication();
+                    state.awaitingOwner = true;
+                }
+                try {
+                    if (request.generation == generation && request.bindingEpoch == state.bindingEpoch) {
+                        Completed completion = new Completed(request.generation, request.bindingEpoch, request.module,
+                                request.signature, result, request.context, request.tracked,
+                                queueWaitNanos, System.nanoTime() - start);
+                        delivered = task.tryCommit(() -> state.completed.set(completion));
+                        // Binding invalidation may race with publication. Reclaim only a result
+                        // the UI owner has not taken; a taken result receives its own decision.
+                        if (delivered && request.bindingEpoch != state.bindingEpoch
+                                && state.completed.compareAndSet(completion, null)) delivered = false;
+                    }
+                } finally {
+                    if (pending && !delivered) {
+                        resolveOwnerDecision(state, result, false);
+                    }
                 }
             } catch (Throwable error) {
-                if (request.generation == generation) {
-                    task.tryCommit(() -> state.completed.set(new Completed(request.generation, request.module, request.signature,
+                if (request.generation == generation && request.bindingEpoch == state.bindingEpoch) {
+                    task.tryCommit(() -> state.completed.set(new Completed(request.generation, request.bindingEpoch, request.module, request.signature,
                             UiScriptRenderResult.failed(new UiScriptRuntimeError(
                                     request.module.getId(), "render", error.getMessage(), error)),
                             request.context, request.tracked, queueWaitNanos, System.nanoTime() - start)));
@@ -688,7 +871,29 @@ public final class CachedUiScriptRuntime {
             }
         } finally {
             state.scheduled.set(false);
-            if (state.mailbox.get() != null) schedule(state);
+            if (state.ownerDecision.get() != null || !state.awaitingOwner && state.mailbox.get() != null) schedule(state);
+        }
+    }
+
+    /** Resolves a publication on its lane. A failed ACK retires only that instance. */
+    private void resolveOwnerDecision(State state, UiScriptRenderResult result, boolean applied) {
+        try {
+            boolean acknowledged = state.workerInstance.completeOwnerRender(result, applied);
+            if (applied) {
+                if (!acknowledged) throw new IllegalStateException("Applied UI publication was not acknowledged");
+                state.acknowledgedPublication = result.publication();
+            }
+        } catch (RuntimeException | Error failure) {
+            // The codec may have committed before the failure. Do not retry an uncertain
+            // ACK or reuse its instance; the last detached Java tree remains valid.
+            UiScriptEngine.Instance retired = state.workerInstance;
+            state.workerInstance = null;
+            if (retired != null) UiScriptWorkerPool.retireInstance(workerLane, retired);
+            DebugLog.errorOnce("ui-owner-decision:" + failure.getClass().getName(),
+                    "[UI Scripts] Owner decision failed; retired the script instance: %s", failure.getMessage(), failure);
+            if (failure instanceof Error fatal) throw fatal;
+        } finally {
+            state.awaitingOwner = false;
         }
     }
 
@@ -736,6 +941,7 @@ public final class CachedUiScriptRuntime {
                                      float layoutH) {
         long fontGeneration = Fonts.generation();
         if (state.layoutReady
+                && state.layoutTreeRevision == state.runtime.layoutRevision()
                 && state.layoutFontGeneration == fontGeneration
                 && state.layoutTextRenderer == textRenderer
                 && Float.floatToIntBits(state.layoutX) == Float.floatToIntBits(layoutX)
@@ -749,6 +955,7 @@ public final class CachedUiScriptRuntime {
         state.runtime.layout(textRenderer, layoutX, layoutY, layoutW, layoutH);
         state.layoutTextRenderer = textRenderer;
         state.layoutFontGeneration = fontGeneration;
+        state.layoutTreeRevision = state.runtime.layoutRevision();
         state.layoutX = layoutX;
         state.layoutY = layoutY;
         state.layoutW = layoutW;
@@ -757,19 +964,50 @@ public final class CachedUiScriptRuntime {
     }
 
     public void reset() {
+        requireDocumentThread();
         generation++; // invalidates in-flight results and queued work without waiting
-        for (State state : states.values()) {
-            state.disposed = true;
-            state.tasks.close();
-            state.mailbox.set(null);
-            state.completed.set(null);
-        }
+        var retired = new ArrayList<>(states.values());
         states.clear();
         lastFrameMs = 0L;
-        UiScriptWorkerPool.invalidate(workerLane);
+        for (State state : retired) {
+            state.disposed = true;
+            state.treeReady = false;
+        }
+        RuntimeException failure = null;
+        try {
+            for (State state : retired) {
+                try {
+                    try {
+                        state.tasks.close();
+                        state.mailbox.set(null);
+                        state.completed.set(null);
+                        state.ownerDecision.set(null);
+                        state.releaseSourceSubscription();
+                        state.source = null;
+                    } finally {
+                        state.runtime.releaseDocument();
+                    }
+                } catch (RuntimeException error) {
+                    FailureBoundary.requireRecoverable(error);
+                    if (failure == null) failure = error;
+                    else if (failure != error) failure.addSuppressed(error);
+                }
+            }
+        } finally {
+            UiScriptWorkerPool.invalidate(workerLane);
+        }
+        if (failure != null) throw failure;
+    }
+
+    private void requireDocumentThread() {
+        if (documentThread != null && documentThread != Thread.currentThread()) {
+            throw new IllegalStateException("UI document owner thread required");
+        }
     }
 
     private State state(String key) {
+        requireDocumentThread();
+        if (documentThread == null) documentThread = Thread.currentThread();
         String resolved = key != null && !key.isEmpty() ? key : "default";
         State existing = states.get(resolved);
         if (existing != null) return existing;
@@ -902,18 +1140,33 @@ public final class CachedUiScriptRuntime {
         FAILED
     }
 
-    private record RenderRequest(long generation, UiScriptModule module,
+    private record RenderRequest(long generation, long bindingEpoch, UiScriptModule module,
                                  long signature, UiScriptRenderContext context,
                                  long enqueuedNanos, boolean tracked) {
     }
 
-    private record Completed(long generation, UiScriptModule module,
+    private record Completed(long generation, long bindingEpoch, UiScriptModule module,
                              long signature, UiScriptRenderResult result, UiScriptRenderContext context,
                              boolean tracked, long queueWaitNanos, long runNanos) {
     }
 
+    private record OwnerDecision(UiScriptRenderResult result, boolean applied) { }
+
+    record OwnerProgress(UiScriptRenderResult.Publication decoded, UiScriptRenderResult.Publication applied,
+                         UiScriptRenderResult.Publication acknowledged) { }
+
+    OwnerProgress ownerProgress(String key) {
+        State state = states.get(key != null && !key.isEmpty() ? key : "default");
+        return state == null ? null : new OwnerProgress(state.decodedPublication, state.appliedPublication,
+                state.acknowledgedPublication);
+    }
+
     private static final class State {
         private volatile boolean disposed;
+        private volatile boolean awaitingOwner;
+        private final AtomicReference<OwnerDecision> ownerDecision = new AtomicReference<>();
+        private volatile UiScriptRenderResult.Publication decodedPublication, acknowledgedPublication;
+        private UiScriptRenderResult.Publication appliedPublication;
         // A running evaluation may enqueue its single successor before leaving TaskScope.execute().
         private final TaskScope tasks = new TaskScope(2, () -> !disposed);
         private UiScriptEngine.Instance workerInstance;
@@ -923,14 +1176,19 @@ public final class CachedUiScriptRuntime {
         private final AtomicReference<Completed> completed = new AtomicReference<>();
         private final AtomicBoolean scheduled = new AtomicBoolean();
         private UiScriptModule requestedModule;
+        private boolean requestedTracked;
         private UiScriptModule treeModule;
         private UiScriptModule failedModule;
+        private UiScriptModule memoryDeferredModule;
+        private int memoryDenials;
+        private long memoryDeniedAt, memoryReleaseEpoch;
         private long requestedSignature = Long.MIN_VALUE;
         private long requestedGeneration = Long.MIN_VALUE;
         private long failedSignature = Long.MIN_VALUE;
         private long treeSignature = Long.MIN_VALUE;
         private TextRenderer layoutTextRenderer;
         private long layoutFontGeneration = Long.MIN_VALUE;
+        private long layoutTreeRevision = Long.MIN_VALUE;
         private float layoutX;
         private float layoutY;
         private float layoutW;
@@ -942,9 +1200,82 @@ public final class CachedUiScriptRuntime {
         private UiScriptRenderContext trackedFailedContext;
         private java.util.List<UiScriptDependencies.Dependency> trackedDependencies;
         private boolean layoutReady;
+        private UiScriptSources.ReadView source;
+        private UiScriptSources.Subscription sourceSubscription;
+        private UiScriptDependencies.FieldReadSet sourceReadSet;
+        private boolean sourceAvailable;
+        private boolean blocked;
+        private volatile long bindingEpoch;
+
+        private void bindSource(UiScriptSources.ReadView next) {
+            if (source == next) return;
+            invalidateBinding();
+            source = next;
+        }
+
+        private void suspendSource() {
+            if (sourceAvailable) invalidateBinding();
+        }
+
+        private void suspendBlocked() {
+            if (blocked) return;
+            blocked = true;
+            invalidateBinding();
+        }
+
+        private void invalidateBinding() {
+            bindingEpoch++;
+            sourceAvailable = false;
+            releaseSourceSubscription();
+            mailbox.set(null);
+            requestedModule = null;
+            trackedRequestedContext = null;
+            trackedCommittedContext = null;
+            trackedFailedContext = null;
+            trackedDependencies = null;
+            failedModule = null;
+            failedSignature = Long.MIN_VALUE;
+            treeModule = null;
+            clearMemoryRetry();
+        }
+
+        private void releaseSourceSubscription() {
+            if (sourceSubscription != null) sourceSubscription.close();
+            sourceSubscription = null;
+            sourceReadSet = null;
+        }
+
+        private void noteMemoryDenial(UiScriptModule module, long now) {
+            if (memoryDeferredModule != module) clearMemoryRetry();
+            memoryDeferredModule = module;
+            memoryDenials = Math.min(6, memoryDenials + 1);
+            memoryDeniedAt = now;
+            memoryReleaseEpoch = UiScriptMemoryAdmission.SHARED.releaseEpoch();
+            // The failed request was consumed; an unchanged signature may be submitted again.
+            requestedModule = null;
+            trackedRequestedContext = null;
+            failedModule = null;
+            failedSignature = Long.MIN_VALUE;
+            trackedFailedContext = null;
+        }
+
+        private boolean memoryRetryDeferred(UiScriptModule module, long now) {
+            if (memoryDeferredModule != module) {
+                clearMemoryRetry();
+                return false;
+            }
+            return memoryDenials != 0 && UiScriptMemoryAdmission.retryDeferred(now, memoryDeniedAt, memoryDenials,
+                    memoryReleaseEpoch != UiScriptMemoryAdmission.SHARED.releaseEpoch());
+        }
+
+        private void clearMemoryRetry() {
+            memoryDeferredModule = null;
+            memoryDenials = 0;
+            memoryDeniedAt = memoryReleaseEpoch = 0;
+        }
 
         private boolean requestMatches(long generation, UiScriptModule module, long signature) {
-            return requestedGeneration == generation && requestedModule == module
+            return !requestedTracked && requestedGeneration == generation && requestedModule == module
                     && requestedSignature == signature;
         }
     }

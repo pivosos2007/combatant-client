@@ -34,6 +34,11 @@ public final class UiStyle {
     private final float gap;
     private final float grow;
     private final float shrink;
+    private final UiFlexBasis flexBasis;
+    private final UiRelativeSizing relativeSizing;
+    private final float aspectRatio;
+    private final byte sizingPolicies;
+    private final UiGridTemplate grid;
     private final UiDisplay display;
     private final UiFlexDirection flexDirection;
     private final boolean absolute;
@@ -96,6 +101,11 @@ public final class UiStyle {
         this.gap = builder.gap;
         this.grow = builder.grow;
         this.shrink = builder.shrink;
+        this.flexBasis = builder.flexBasis;
+        this.relativeSizing = builder.relativeSizing;
+        this.aspectRatio = builder.aspectRatio;
+        this.sizingPolicies = builder.sizingPolicies;
+        this.grid = builder.grid;
         this.display = builder.display;
         this.flexDirection = builder.flexDirection;
         this.absolute = builder.absolute;
@@ -240,6 +250,19 @@ public final class UiStyle {
     public float shrink() {
         return shrink;
     }
+
+    public UiFlexBasis flexBasis() { return flexBasis; }
+
+    public UiRelativeSizing relativeSizing() { return relativeSizing; }
+
+    /** Preferred border-box width divided by height; zero disables the constraint. */
+    public float aspectRatio() { return aspectRatio; }
+
+    public UiSizingPolicy widthPolicy() { return UiSizingPolicy.decode(sizingPolicies & 3); }
+    public UiSizingPolicy heightPolicy() { return UiSizingPolicy.decode((sizingPolicies >>> 2) & 3); }
+
+    /** A non-null template selects grid flow for ordinary containers. */
+    public UiGridTemplate grid() { return grid; }
 
     public UiDisplay display() {
         return display;
@@ -439,6 +462,49 @@ public final class UiStyle {
         return clamp(height != null ? height : fallback, minHeight, maxHeight);
     }
 
+    public boolean hasDefiniteWidth(boolean parentDefinite) {
+        return width != null || (parentDefinite && (!Float.isNaN(relativeSizing.width()) || widthPolicy() == UiSizingPolicy.FILL));
+    }
+
+    public boolean hasDefiniteHeight(boolean parentDefinite) {
+        return height != null || (parentDefinite && (!Float.isNaN(relativeSizing.height()) || heightPolicy() == UiSizingPolicy.FILL));
+    }
+
+    /** Resolve against the parent's inner viewport, not a margin-adjusted proposal or flex allocation. */
+    public float resolveWidth(float fallback, float parentWidth, boolean parentDefinite) {
+        if (parentDefinite && widthPolicy() == UiSizingPolicy.FILL) {
+            fallback = fill(parentWidth, marginX(), absolute ? offsetX : null, absolute ? offsetRight : null);
+        }
+        if (relativeSizing == UiRelativeSizing.NONE || !parentDefinite) return resolveWidth(fallback);
+        return resolveAxis(fallback, width, minWidth, maxWidth, relativeSizing.width(),
+                relativeSizing.minWidth(), relativeSizing.maxWidth(), parentWidth);
+    }
+
+    public float resolveHeight(float fallback, float parentHeight, boolean parentDefinite) {
+        if (parentDefinite && heightPolicy() == UiSizingPolicy.FILL) {
+            fallback = fill(parentHeight, marginY(), absolute ? offsetY : null, absolute ? offsetBottom : null);
+        }
+        if (relativeSizing == UiRelativeSizing.NONE || !parentDefinite) return resolveHeight(fallback);
+        return resolveAxis(fallback, height, minHeight, maxHeight, relativeSizing.height(),
+                relativeSizing.minHeight(), relativeSizing.maxHeight(), parentHeight);
+    }
+
+    private static float fill(float reference, float margin, Float start, Float end) {
+        double value = (double) reference - margin - (start != null ? start : 0.0f) - (end != null ? end : 0.0f);
+        if (!Float.isFinite(reference) || reference < 0.0f || !Double.isFinite(value) || value > Float.MAX_VALUE) {
+            throw new IllegalArgumentException("Invalid fill size");
+        }
+        return (float) Math.max(0.0, value);
+    }
+
+    private static float resolveAxis(float fallback, Float fixed, Float min, Float max,
+                                     float fraction, float minFraction, float maxFraction, float reference) {
+        float value = fixed != null ? fixed : UiRelativeSizing.resolve(fraction, reference, true, fallback);
+        float lower = min != null ? min : UiRelativeSizing.resolve(minFraction, reference, true, Float.NEGATIVE_INFINITY);
+        float upper = max != null ? max : UiRelativeSizing.resolve(maxFraction, reference, true, Float.POSITIVE_INFINITY);
+        return Math.min(Math.max(value, lower), upper);
+    }
+
     public static final class Builder {
         private Float width;
         private Float height;
@@ -457,6 +523,11 @@ public final class UiStyle {
         private float gap;
         private float grow;
         private float shrink;
+        private UiFlexBasis flexBasis = UiFlexBasis.AUTO;
+        private UiRelativeSizing relativeSizing = UiRelativeSizing.NONE;
+        private float aspectRatio;
+        private byte sizingPolicies;
+        private UiGridTemplate grid;
         private UiDisplay display;
         private UiFlexDirection flexDirection;
         private boolean absolute;
@@ -522,6 +593,11 @@ public final class UiStyle {
             this.gap = base.gap;
             this.grow = base.grow;
             this.shrink = base.shrink;
+            this.flexBasis = base.flexBasis;
+            this.relativeSizing = base.relativeSizing;
+            this.aspectRatio = base.aspectRatio;
+            this.sizingPolicies = base.sizingPolicies;
+            this.grid = base.grid;
             this.display = base.display;
             this.flexDirection = base.flexDirection;
             this.absolute = base.absolute;
@@ -569,11 +645,13 @@ public final class UiStyle {
 
         public Builder width(float width) {
             this.width = width;
+            sizingPolicies &= ~3;
             return this;
         }
 
         public Builder height(float height) {
             this.height = height;
+            sizingPolicies &= ~(3 << 2);
             return this;
         }
 
@@ -681,6 +759,58 @@ public final class UiStyle {
 
         public Builder shrink(float shrink) {
             this.shrink = Math.max(0.0f, shrink);
+            return this;
+        }
+
+        /** Replaces relative fields; specified fractions supersede earlier logical fields. */
+        public Builder relativeSizing(UiRelativeSizing sizing) {
+            this.relativeSizing = java.util.Objects.requireNonNull(sizing);
+            if (!Float.isNaN(sizing.width())) { width = null; sizingPolicies &= ~3; }
+            if (!Float.isNaN(sizing.height())) { height = null; sizingPolicies &= ~(3 << 2); }
+            if (!Float.isNaN(sizing.minWidth())) minWidth = null;
+            if (!Float.isNaN(sizing.minHeight())) minHeight = null;
+            if (!Float.isNaN(sizing.maxWidth())) maxWidth = null;
+            if (!Float.isNaN(sizing.maxHeight())) maxHeight = null;
+            return this;
+        }
+
+        /** Replaces the authored width; bounds and the other axis are retained. */
+        public Builder widthPolicy(UiSizingPolicy policy) {
+            int code = java.util.Objects.requireNonNull(policy).code();
+            width = null;
+            if (!Float.isNaN(relativeSizing.width())) {
+                relativeSizing = new UiRelativeSizing(UiRelativeSizing.UNSET, relativeSizing.height(),
+                        relativeSizing.minWidth(), relativeSizing.minHeight(), relativeSizing.maxWidth(), relativeSizing.maxHeight());
+            }
+            sizingPolicies = (byte) ((sizingPolicies & ~3) | code);
+            return this;
+        }
+
+        /** Replaces the authored height; bounds and the other axis are retained. */
+        public Builder heightPolicy(UiSizingPolicy policy) {
+            int code = java.util.Objects.requireNonNull(policy).code();
+            height = null;
+            if (!Float.isNaN(relativeSizing.height())) {
+                relativeSizing = new UiRelativeSizing(relativeSizing.width(), UiRelativeSizing.UNSET,
+                        relativeSizing.minWidth(), relativeSizing.minHeight(), relativeSizing.maxWidth(), relativeSizing.maxHeight());
+            }
+            sizingPolicies = (byte) ((sizingPolicies & ~(3 << 2)) | (code << 2));
+            return this;
+        }
+
+        public Builder aspectRatio(float ratio) {
+            if (!Float.isFinite(ratio) || ratio < 0.0f) throw new IllegalArgumentException("Invalid aspect ratio");
+            this.aspectRatio = ratio == 0.0f ? 0.0f : ratio;
+            return this;
+        }
+
+        public Builder flexBasis(UiFlexBasis basis) {
+            this.flexBasis = java.util.Objects.requireNonNull(basis);
+            return this;
+        }
+
+        public Builder grid(UiGridTemplate template) {
+            this.grid = template;
             return this;
         }
 
