@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import java.util.LinkedHashMap;
 import combatant.client.events.EventHandler;
@@ -39,7 +39,7 @@ public final class NoEntityTrace extends Module {
     private final Minecraft mc = Minecraft.getInstance();
 
     private final BooleanValue always = bool("noEntityTraceAlways", "always", false);
-    private final BooleanMapValue itemTypes = group("noEntityTraceTypes", "item_types", defaultItemTypes());
+    private final OptionGroupValue itemTypes = group("noEntityTraceTypes", "item_types", defaultItemTypes());
 
     private static LinkedHashMap<String, Boolean> defaultItemTypes() {
         LinkedHashMap<String, Boolean> defaults = new LinkedHashMap<>();

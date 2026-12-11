@@ -16,7 +16,7 @@ package combatant.client.features.module.modules.player;
 
 import combatant.client.config.CommonSetting;
 import combatant.client.config.common.impl.FakeLagFlushOn;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -56,7 +56,7 @@ public final class FakeLag extends Module {
     private final EnumValue<FakeLagController.Mode> mode = enumSetting("fakeLagMode", "mode", FakeLagController.Mode.DYNAMIC);
 
     @CommonSetting("fakelag.flush_on")
-    private final BooleanMapValue flushOn = group("fakeLagFlushOn", "flush_on", FakeLagFlushOn.defaults());
+    private final OptionGroupValue flushOn = group("fakeLagFlushOn", "flush_on", FakeLagFlushOn.defaults());
 
     private FakeLagController.Config appliedConfig;
 

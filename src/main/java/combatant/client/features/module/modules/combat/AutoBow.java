@@ -13,7 +13,7 @@ import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.common.impl.TargetFilters;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -119,8 +119,8 @@ public class AutoBow extends Module implements HudRenderContributions.Contributo
     private final NumberValue<Integer> chargedRandom = num("autobowChargedRandom", 0, 0, 10);
     private final NumberValue<Double> delayBetweenShots =
             num("autobowDelayBetweenShots", 0.0, 0.0, 5.0);
-    private final BooleanMapValue toggles =
-            targetFilters("autobow_toggles", "toggles", TargetFilters.defaultFlags(), false);
+    private final OptionGroupValue toggles =
+            declareGroup(TargetFilters.value("autobow_toggles", TargetFilters.defaultFlags(), false), v -> TargetFilters.sections("toggles", v, false));
 
     private Snapshot lastSnapshot = Snapshot.hidden();
     private long lastShotAtMs;

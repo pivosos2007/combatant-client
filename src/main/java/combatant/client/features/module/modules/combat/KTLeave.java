@@ -20,7 +20,7 @@ import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -54,7 +54,7 @@ public final class KTLeave extends Module {
     private static final String CONDITION_NEARBY_PLAYER = "nearby_player";
     private static final String CONDITION_TOTEM_POPS = "totem_pops";
 
-    private final BooleanMapValue conditions = group("ktLeaveConditions", "conditions", defaultConditions());
+    private final OptionGroupValue conditions = group("ktLeaveConditions", "conditions", defaultConditions());
     @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"})
     private final NumberValue<Integer> hpThreshold = visibleWhen(num("ktLeaveHpThreshold", "hp_threshold", 6, 1, 20), () -> conditions.get(CONDITION_LOW_HEALTH));
     private final BooleanValue includeAbsorption = visibleWhen(

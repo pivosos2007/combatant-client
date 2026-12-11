@@ -8,7 +8,7 @@
 package combatant.client.util.target;
 
 import combatant.client.config.values.EnumValue;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.common.impl.TargetFilters;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -104,7 +104,7 @@ public enum TargetingUtil {
         return out;
     }
 
-    public static boolean matchesFilters(Minecraft mc, LivingEntity living, BooleanMapValue filters) {
+    public static boolean matchesFilters(Minecraft mc, LivingEntity living, OptionGroupValue filters) {
         if (mc == null || mc.player == null || filters == null || living == mc.player
                 || !isValidCombatTarget(living) || AntiBot.shouldIgnore(living)) return false;
         var id = BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
@@ -215,11 +215,11 @@ public enum TargetingUtil {
     public record TargetingSettings(
             double range,
             float fov,
-            BooleanMapValue filters,
+            OptionGroupValue filters,
             boolean visibleOnly,
             TargetPriority priority
     ) {
-        public TargetingSettings(double range, float fov, BooleanMapValue filters, TargetPriority priority) {
+        public TargetingSettings(double range, float fov, OptionGroupValue filters, TargetPriority priority) {
             this(range, fov, filters, filters.get(TargetFilters.VISIBLE_ONLY), priority);
         }
 
@@ -230,10 +230,10 @@ public enum TargetingUtil {
                     ignoreNaked, ignoreEntities), visibleOnly, priority);
         }
 
-        private static BooleanMapValue legacyFilters(boolean playersOnly, boolean ignoreFriends,
+        private static OptionGroupValue legacyFilters(boolean playersOnly, boolean ignoreFriends,
                                                     boolean ignoreStaff, boolean ignoreEnemies,
                                                     boolean ignoreNaked, boolean ignoreEntities) {
-            BooleanMapValue filters = new BooleanMapValue("targets", TargetFilters.defaultFlags());
+            OptionGroupValue filters = new OptionGroupValue("targets", TargetFilters.defaultFlags());
             filters.set(TargetFilters.PLAYERS_ONLY, playersOnly);
             filters.set(TargetFilters.IGNORE_FRIENDS, ignoreFriends);
             filters.set(TargetFilters.IGNORE_STAFF, ignoreStaff);

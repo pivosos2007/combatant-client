@@ -12,7 +12,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.EntityHitResult;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventSync;
 import combatant.client.features.module.Module;
@@ -37,7 +37,7 @@ public class RubberHand extends Module {
     private static final String ACTION_ATTACK_WHILE_EATING = "attack_while_eating";
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue actions = group(
+    private final OptionGroupValue actions = group(
             "rubberhand_actions",
             SETTING_ACTIONS,
             new LinkedHashMap<>() {{

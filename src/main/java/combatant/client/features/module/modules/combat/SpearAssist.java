@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.combat;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
@@ -46,7 +46,7 @@ public class SpearAssist extends Module {
     private final Minecraft mc = Minecraft.getInstance();
 
     // Keep the original group/config key so existing auto-recharge settings remain intact.
-    private final BooleanMapValue toggles = group(
+    private final OptionGroupValue toggles = group(
             "spearassist_toggles", "toggles", Map.of("auto_recharge", false));
     private final EnumValue<DualAttackMode> dualAttack = enumSetting(
             "spearassist_dual_attack", "dual_attack", DualAttackMode.OFF, DualAttackMode.values());

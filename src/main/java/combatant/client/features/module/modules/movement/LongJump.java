@@ -7,7 +7,7 @@
 package combatant.client.features.module.modules.movement;
 
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.events.EventHandler;
@@ -57,7 +57,7 @@ public final class LongJump extends Module {
     private static final String BOOST_WATER = "water";
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue boosts = group("longjumpBoosts", "boosts", defaultBoosts());
+    private final OptionGroupValue boosts = group("longjumpBoosts", "boosts", defaultBoosts());
     private final EnumValue<Activation> activation = enumSetting("activation", "activation", Activation.AUTO, Activation.values());
     private final FunctionBindSetting launchKey = action("launch_key",
             new KeyBindValue("longJumpLaunchKey", "NONE"), BindMode.PRESS);

@@ -22,7 +22,7 @@ import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.LevelEvent;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -62,7 +62,7 @@ public final class ActivityFinder extends Module implements WorldRenderContribut
 
     private final NumberValue<Integer> maxY = num("max_y", 16, -64, 320);
     private final NumberValue<Integer> ignoreNearSelf = num("ignore_near_self", 8, 0, 32);
-    private final BooleanMapValue sources = group("sources", defaultSources());
+    private final OptionGroupValue sources = group("sources", defaultSources());
     @CommonSetting("finder.remember_seconds")
     private final NumberValue<Integer> rememberSeconds = num("remember_seconds", 120, 10, 1800);
     @CommonSetting("finder.alert_cooldown")

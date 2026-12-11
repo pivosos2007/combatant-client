@@ -15,7 +15,7 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -40,7 +40,7 @@ public class Freecam extends Module {
     private static final String SETTING_HORIZONTAL_SPEED = "horizontal_speed";
     private static final String SETTING_VERTICAL_SPEED = "vertical_speed";
     private static final String SETTING_TOGGLE_INPUT = "toggle_input";
-    private final BooleanMapValue toggles = group(
+    private final OptionGroupValue toggles = group(
             "freecamToggles",
             SETTING_TOGGLES,
             Map.of(

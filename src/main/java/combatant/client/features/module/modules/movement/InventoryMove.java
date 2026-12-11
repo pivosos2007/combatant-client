@@ -25,7 +25,7 @@ import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.world.entity.player.Input;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.XCarry;
@@ -78,9 +78,9 @@ public class InventoryMove extends Module {
     private final BooleanValue cancelServerClose =
             visibleWhen(bool("cancel_server_close", true), () -> mode.get() == Mode.GRIM);
     private final BooleanValue textFieldDisablesMovement = bool("text_fields_disable", true);
-    private final BooleanMapValue movementToggles = group("movement_toggles", defaultMovementToggles());
+    private final OptionGroupValue movementToggles = group("movement_toggles", defaultMovementToggles());
     // A false section entry disables movement; Map and Schematics default to false.
-    private final BooleanMapValue clickGuiSections = group("clickgui_sections", defaultClickGuiSections());
+    private final OptionGroupValue clickGuiSections = group("clickgui_sections", defaultClickGuiSections());
     private final SetValue allowedScreens =
             textList("allowed_screens", "allowed_screens", TextListSetting.PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultAllowedScreens());
     private final SetValue blockedScreens =

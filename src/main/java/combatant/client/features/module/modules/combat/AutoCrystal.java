@@ -139,8 +139,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     private final NumberValue<Float> breakWallRange =
             num("autocrystalBreakWallRange", "break_wall_range", 5.0f, 0.0f, 6.0f);
 
-    private final BooleanMapValue targetToggles =
-            targetFilters("autocrystalTargets", "targets", TargetFilters.defaultFlags(), false);
+    private final OptionGroupValue targetToggles =
+            declareGroup(TargetFilters.value("autocrystalTargets", TargetFilters.defaultFlags(), false), v -> TargetFilters.sections("targets", v, false));
     @CommonSetting("combat.priority")
     private final EnumValue<TargetingUtil.TargetPriority> priority =
             enumSetting("autocrystalPriority", "priority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());

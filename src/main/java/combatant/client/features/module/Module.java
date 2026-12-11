@@ -19,6 +19,7 @@ import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.util.logging.DebugLog;
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
@@ -41,7 +42,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             new EnumValue<>("activation_source", ModuleActivationSource.NONE, ModuleActivationSource.class);
     private final BooleanValue moduleListVisibleValue = new BooleanValue(SETTING_SHOW_IN_MODULE_LIST, true);
     private final List<SettingDef> declaredSettingDefs = new ArrayList<>();
-    private final Map<ConfigValue<?>, SettingDef> declaredSettingDefsByValue = new IdentityHashMap<>();
+    private final Map<ConfigValue<?>, List<SettingDef>> declaredSettingDefsByValue = new IdentityHashMap<>();
     private final KeyBindSetting keyBindSetting;
     private final Map<String, FunctionBindSetting> actions = new LinkedHashMap<>();
     private volatile boolean enabled;
@@ -328,20 +329,13 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return value;
     }
 
-    protected final BooleanMapValue group(String configName, Map<String, Boolean> defaults) {
+    protected final OptionGroupValue group(String configName, Map<String, Boolean> defaults) {
         return group(configName, settingIdFromConfigName(configName), defaults);
     }
 
-    protected final BooleanMapValue group(String configName, String settingId, Map<String, Boolean> defaults) {
-        BooleanMapValue value = new BooleanMapValue(configName, defaults);
+    protected final OptionGroupValue group(String configName, String settingId, Map<String, Boolean> defaults) {
+        OptionGroupValue value = new OptionGroupValue(configName, defaults);
         declare(value, SettingDef.group(settingId, value));
-        return value;
-    }
-
-    protected final BooleanMapValue targetFilters(String configName, String settingId,
-                                                   Map<String, Boolean> defaults, boolean fixedPlayersOnly) {
-        TargetFilterValue value = new TargetFilterValue(configName, defaults, fixedPlayersOnly);
-        declare(value, SettingDef.group(settingId, value).common("target"));
         return value;
     }
 
@@ -355,17 +349,8 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return value;
     }
 
-    protected final BooleanMapValue protocolHeuristics(String configName,
-                                                       String settingId,
-                                                       Map<String, Boolean> defaults) {
-        BooleanMapValue value = new BooleanMapValue(configName, defaults == null ? Map.of() : defaults);
-        declare(value, SettingDef.protocolHeuristics(settingId, value));
-        return value;
-    }
-
     protected final <V extends ConfigValue<?>> V visibleWhen(V value, Supplier<Boolean> supplier) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null) {
+        for (SettingDef def : declaredDefsFor(value)) {
             def.visibleWhen(supplier);
         }
         return value;
@@ -376,16 +361,14 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     protected final <V extends ConfigValue<?>> V unavailableWhen(V value, Supplier<Boolean> supplier, String reason) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null) {
+        for (SettingDef def : declaredDefsFor(value)) {
             def.unavailableWhen(supplier, reason);
         }
         return value;
     }
 
     protected final <V extends ConfigValue<?>> V unavailableWhen(V value, Supplier<Boolean> supplier, Supplier<String> reason) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null) {
+        for (SettingDef def : declaredDefsFor(value)) {
             def.unavailableWhen(supplier, reason);
         }
         return value;
@@ -400,24 +383,60 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     protected final <V extends ConfigValue<?>> V appliesWhen(V value, Supplier<Boolean> supplier, String reasonWhenUnavailable) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null) {
+        for (SettingDef def : declaredDefsFor(value)) {
             def.availableWhen(supplier, reasonWhenUnavailable);
         }
         return value;
     }
 
     protected final <V extends ConfigValue<?>> V appliesWhen(V value, Supplier<Boolean> supplier, Supplier<String> reasonWhenUnavailable) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null) {
+        for (SettingDef def : declaredDefsFor(value)) {
             def.availableWhen(supplier, reasonWhenUnavailable);
         }
         return value;
     }
 
+    private List<SettingDef> declaredDefsFor(ConfigValue<?> value) {
+        List<SettingDef> defs = declaredSettingDefsByValue.get(value);
+        return defs != null ? defs : List.of();
+    }
+
     private void declare(ConfigValue<?> value, SettingDef def) {
         declaredSettingDefs.add(def);
-        declaredSettingDefsByValue.put(value, def);
+        declaredSettingDefsByValue.computeIfAbsent(value, ignored -> new ArrayList<>(1)).add(def);
+    }
+
+    protected final <V extends ConfigValue<?>> V declare(V value, Function<V, SettingDef> factory) {
+        SettingDef def = factory.apply(value);
+        if (def != null) {
+            declare(value, def);
+        }
+        return value;
+    }
+
+    protected final <V extends ConfigValue<?>> V declareGroup(V value, Function<V, SettingGroup> groupFactory) {
+        SettingGroup group = groupFactory.apply(value);
+        if (group != null) {
+            for (SettingDef def : group.definitions()) {
+                declare(def.value() != null ? def.value() : value, def);
+            }
+        }
+        return value;
+    }
+
+    protected final SettingGroup declare(SettingGroup group) {
+        if (group != null) {
+            for (SettingDef def : group.definitions()) {
+                if (def != null && def.value() != null) {
+                    declare(def.value(), def);
+                }
+            }
+        }
+        return group;
+    }
+
+    public final List<SettingDef> getDeclaredSettingDefs() {
+        return Collections.unmodifiableList(declaredSettingDefs);
     }
 
     protected final SettingDef setting(SettingDef def) {
@@ -436,14 +455,15 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             settings.add(setting);
         }
         if (def != null && def.value() != null) {
-            declaredSettingDefsByValue.put(def.value(), def);
+            declaredSettingDefsByValue.computeIfAbsent(def.value(), ignored -> new ArrayList<>(1)).add(def);
         }
     }
 
     protected final <V extends ConfigValue<?>> V common(V value, String commonI18nKey) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null && commonI18nKey != null && !commonI18nKey.isBlank()) {
-            def.common(commonI18nKey);
+        if (commonI18nKey != null && !commonI18nKey.isBlank()) {
+            for (SettingDef def : declaredDefsFor(value)) {
+                def.common(commonI18nKey);
+            }
         }
         return value;
     }

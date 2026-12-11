@@ -10,7 +10,7 @@ package combatant.client.features.module.modules.visuals;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.features.module.Modules;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.render.effects.collapse.ModelCollapse;
@@ -91,13 +91,10 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
             visibleWhen(color("killEffectColor", SETTING_COLOR, "#FFFF9600"),
                     () -> "Orthodox".equals(mode.get()));
     private final BooleanValue mobs = bool("killEffectMobs", SETTING_MOBS, false);
-    private final BooleanMapValue effects = new BooleanMapValue("killEffectKillBlur",
-            effectDefaults()) {
-        @Override public void fromJson(Object json) {
-            super.fromJson(json instanceof Boolean legacy ? Map.of("blur", legacy, "model_collapse", false) : json);
-        }
-    };
-    { setting(SettingDef.group("effects", effects)); }
+    private final OptionGroupValue effects = declare(
+            new OptionGroupValue("killEffectKillBlur", effectDefaults())
+                    .withLegacyJsonMapper(json -> json instanceof Boolean legacy ? Map.of("blur", legacy, "model_collapse", false) : json),
+            v -> SettingDef.group("effects", v));
     private final ModeValue collapseDirection = visibleWhen(modeSetting("killEffectCollapseDirection", "collapse_direction",
             "BottomUp", "BottomUp", "TopDown"), this::collapseEnabled);
     private final NumberValue<Integer> collapseWave = visibleWhen(num("killEffectCollapseWave", "collapse_wave", 350, 100, 1000), this::collapseEnabled);
@@ -111,7 +108,7 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
     private final NumberValue<Integer> scanDuration = visibleWhen(num("scan_duration", 3200, 600, 6400), this::scanEnabled);
     private final NumberValue<Integer> scanRadius = visibleWhen(num("scan_radius", 96, 8, 192), this::scanEnabled);
     private final NumberValue<Float> scanDistortion = visibleWhen(num("scan_distortion", 0.0f, 0.0f, 2.0f), this::scanEnabled);
-    private final BooleanMapValue scanEffects = visibleWhen(group("scan_effects", "scan_effects", Map.of("spikes", true, "saturation", false, "zoom", false, "shake", false))
+    private final OptionGroupValue scanEffects = visibleWhen(group("scan_effects", "scan_effects", Map.of("spikes", true, "saturation", false, "zoom", false, "shake", false))
             .legacyKeys(Map.of("spikes", "scan_spikes", "saturation", "scan_saturation", "zoom", "scan_zoom", "shake", "scan_shake")), this::scanEnabled);
     private final NumberValue<Integer> dissolveCount = visibleWhen(num("dissolve_count", 280, 80, 650), this::dissolveEnabled);
     private final NumberValue<Float> dissolveSize = visibleWhen(num("dissolve_size", 0.115f, 0.045f, 0.22f), this::dissolveEnabled);

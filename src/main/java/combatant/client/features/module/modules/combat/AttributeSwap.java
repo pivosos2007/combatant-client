@@ -11,7 +11,7 @@ package combatant.client.features.module.modules.combat;
 import combatant.client.config.CommonSetting;
 import combatant.client.compat.geardiff.GearAttributes;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -113,13 +113,13 @@ public class AttributeSwap extends Module {
     private static final String ACTION_HEIGHT_MACE = "height_mace";
     private static final String ACTION_BEST_DAMAGE_WEAPON = "best_damage_weapon";
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue actions =
+    private final OptionGroupValue actions =
             group(
                     "attributeSwapActions",
                     "actions",
                     actionDefaults()
             );
-    private final BooleanMapValue protocolHeuristicSources =
+    private final OptionGroupValue protocolHeuristicSources =
             group(
                     "attributeSwapProtocolHeuristics",
                     "protocol_heuristics",
@@ -1379,7 +1379,7 @@ public class AttributeSwap extends Module {
     }
 
     private boolean isLegacyAttackProtocol() {
-        return ProtocolUtil.isLegacyAttackProtocol(protocolHeuristicSources.getAll());
+        return ProtocolUtil.isLegacyAttackProtocol(protocolHeuristicSources.snapshot());
     }
 
     private boolean shouldUseSmartMace(LocalPlayer player, LivingEntity target, ItemStack maceStack) {

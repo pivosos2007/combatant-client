@@ -9,7 +9,7 @@ package combatant.client.features.module.modules.combat;
 
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.util.player.TeleportImpulseTracker;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
@@ -72,8 +72,7 @@ public final class TargetPearl extends Module {
             enumSetting("targetPearlActivation", "activation", Activation.AUTO, Activation.values());
     private final EnumValue<TargetMode> targetMode =
             enumSetting("targetPearlTargetMode", "target_mode", TargetMode.CURRENT, TargetMode.values());
-    private final BooleanMapValue targetFilters = targetFilters(
-            "targetPearlTargets", "targets", TargetFilters.defaultFlags(), true);
+    private final OptionGroupValue targetFilters = declareGroup(TargetFilters.value("targetPearlTargets", TargetFilters.defaultFlags(), true), v -> TargetFilters.sections("targets", v, true));
     private final NumberValue<Float> triggerDistance =
             num("targetPearlTriggerDistance", "trigger_distance", 6.0f, 3.0f, 15.0f);
     private final NumberValue<Integer> cooldownTicks =
@@ -81,7 +80,7 @@ public final class TargetPearl extends Module {
     private final NumberValue<Integer> simulationTicks =
             num("targetPearlSimulationTicks", "simulation_ticks", 80, 20, 160);
 
-    private final BooleanMapValue teleportOptions = group("targetPearlTeleportOptions", "teleport_options",
+    private final OptionGroupValue teleportOptions = group("targetPearlTeleportOptions", "teleport_options",
             Map.of("friction_guidance", false, "require_landing", true));
 
     public boolean isFrictionGuidanceEnabled() {

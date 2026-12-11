@@ -226,14 +226,14 @@ public class Chams extends Module implements PostProcessManager.Owner {
     private final NumberValue<Float> metallicPrism =
             visibleWhen(num("handChamsMetallicPrism", SETTING_METALLIC_PRISM, 0.18f, 0.0f, 1.0f), this::isMetallicMode);
     private final ModeValue outlineColorSource = visibleWhen(modeSetting("handChamsOutlineColorSource", "outline_color_source", "Theme", "Theme", "Palette"), this::hasOutlineEffect);
-    private final BooleanMapValue outlineEffects = visibleWhen(group("handChamsOutlineEffects", "outline_effects",
+    private final OptionGroupValue outlineEffects = visibleWhen(group("handChamsOutlineEffects", "outline_effects",
             Map.of("glass", true, "glow", true, "additive", false)), this::isGlowOutlineMode);
     private final ModeValue outlineMode = visibleWhen(modeSetting("handChamsOutlineMode", "outline_mode", "Glow", "Glow", "Outline", "Both"), this::hasOutlineEffect);
     private final NumberValue<Float> outlineRadius = visibleWhen(num("handChamsOutlineRadius", "outline_radius", 6.0f, 1.0f, 12.0f), this::hasOutlineGlow);
     private final NumberValue<Float> outlineStrength = visibleWhen(num("handChamsOutlineStrength", "outline_strength", 1.8f, 0.1f, 3.0f), this::hasOutlineGlow);
     private final NumberValue<Float> outlineWidth = visibleWhen(num("handChamsOutlineWidth", "outline_width", 0.3f, 0.1f, 0.5f),
             () -> hasOutlineEffect() && !"Glow".equals(outlineMode.get()));
-    private final BooleanMapValue flameEffects = visibleWhen(group("handChamsFlameEffects", "flame_effects",
+    private final OptionGroupValue flameEffects = visibleWhen(group("handChamsFlameEffects", "flame_effects",
             Map.of("glass", true, "flame", true, "items_only", false)), this::isFlameMode);
     private final ModeValue flameColorSource = visibleWhen(modeSetting("handChamsFlameColorSource", "flame_color_source", "Rarity", "Rarity", "Palette"), this::hasFlameEffect);
     private final NumberValue<Float> flameStrength = visibleWhen(num("handChamsFlameStrength", "flame_strength", 0.85f, 0.0f, 2.0f), this::hasFlameEffect);

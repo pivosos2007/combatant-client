@@ -16,7 +16,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -70,7 +70,7 @@ public final class ProjectilePuncher extends Module {
     private final NumberValue<Double> wallRange =
             num("projectilePuncherWallRange", "wall_range", 0.0, 0.0, 6.0);
     @CommonSetting("items.projectiles")
-    private final BooleanMapValue projectiles =
+    private final OptionGroupValue projectiles =
             group(
                             "projectilePuncherProjectiles",
                             "projectiles",

@@ -10,7 +10,7 @@ package combatant.client.features.module.modules.visuals;
 
 import combatant.client.config.CommonSetting;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -104,7 +104,7 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             num("jumpCirclesRippleThickness", "ripple_thickness", 0.6f, 0.3f, 0.8f), this::isRippleMode);
     private final NumberValue<Float> rippleSaturation = visibleWhen(
             num("jumpCirclesRippleSaturation", "ripple_saturation", 1.0f, -1.0f, 1.0f), this::isRippleMode);
-    private final BooleanMapValue rippleEffects = visibleWhen(group("ripple_effects", "ripple_effects", Map.of("warp", true, "glow", true, "tint", true))
+    private final OptionGroupValue rippleEffects = visibleWhen(group("ripple_effects", "ripple_effects", Map.of("warp", true, "glow", true, "tint", true))
             .legacyKeys(Map.of("warp", "jumpCirclesRippleWarp", "glow", "jumpCirclesRippleGlow", "tint", "jumpCirclesRippleTint")), this::isRippleMode);
     private final NumberValue<Float> rippleWarpStrength = visibleWhen(
             num("jumpCirclesRippleWarpStrength", "ripple_warp_strength", 0.9f, 0.1f, 2.0f),
@@ -132,7 +132,7 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             num("jumpCirclesRiftChaos", "rift_chaos", 1.0f, 0.3f, 2.0f), this::isRiftMode);
     private final NumberValue<Float> riftWidth = visibleWhen(
             num("jumpCirclesRiftWidth", "rift_width", 1.0f, 0.5f, 2.0f), this::isRiftMode);
-    private final BooleanMapValue riftEffects = visibleWhen(group("rift_effects", "rift_effects", Map.of("glow", true, "sparks", true))
+    private final OptionGroupValue riftEffects = visibleWhen(group("rift_effects", "rift_effects", Map.of("glow", true, "sparks", true))
             .legacyKeys(Map.of("glow", "jumpCirclesRiftGlow", "sparks", "jumpCirclesRiftSparks")), this::isRiftMode);
     private final NumberValue<Float> riftGlowStrength = visibleWhen(
             num("jumpCirclesRiftGlowStrength", "rift_glow_strength", 1.0f, 0.1f, 2.5f), this::hasRiftGlow);

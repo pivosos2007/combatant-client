@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingDef;
+
 
 import combatant.client.util.combat.protocol.CombatProtocolHeuristics;
 import combatant.client.config.CommonSetting;
@@ -113,12 +115,8 @@ public class KillAura extends Module {
     private final EnumValue<ProtocolMode> protocolMode =
             enumSetting("killauraProtocolMode", "protocol_mode", ProtocolMode.AUTO, ProtocolMode.values());
     @CommonSetting("combat.protocol_heuristics")
-    private final BooleanMapValue protocolHeuristicSources =
-            visibleWhen(protocolHeuristics(
-                    "killauraProtocolHeuristics",
-                    "protocol_heuristics",
-                    CombatProtocolHeuristics.defaultSourceToggles()
-            ), () -> protocolMode.get() == ProtocolMode.AUTO);
+    private final OptionGroupValue protocolHeuristicSources =
+            visibleWhen(declare(new OptionGroupValue("killauraProtocolHeuristics", CombatProtocolHeuristics.defaultSourceToggles()), v -> SettingDef.protocolHeuristics("protocol_heuristics", v)), () -> protocolMode.get() == ProtocolMode.AUTO);
     @CommonSetting("combat.sprint_reset")
     private final EnumValue<SprintResetMode> sprintResetMode =
             enumSetting("killauraSprintResetMode", "sprint_reset_mode", SprintResetMode.DEFAULT, SprintResetMode.values());
@@ -240,8 +238,8 @@ public class KillAura extends Module {
     private final ShakeAimProcessor shakeAimProcessor = new ShakeAimProcessor(
             shakeAimYawAmplitude, shakeAimPitchAmplitude, shakeAimSpeed
     );
-    private final BooleanMapValue toggles =
-            targetFilters("killaura_toggles", "toggles", targetFilterDefaults(), false);
+    private final OptionGroupValue toggles =
+            declareGroup(TargetFilters.value("killaura_toggles", targetFilterDefaults(), false), v -> TargetFilters.sections("toggles", v, false));
     private final SpookyAngleSmooth spookySmooth = new SpookyAngleSmooth();
     private LivingEntity currentTarget;
     private Vec3 lastAimPoint;
@@ -734,7 +732,7 @@ public class KillAura extends Module {
 
     private boolean isLegacyAttackProtocol() {
         return switch (protocolMode.get()) {
-            case AUTO -> ProtocolUtil.isLegacyAttackProtocol(protocolHeuristicSources.getAll());
+            case AUTO -> ProtocolUtil.isLegacyAttackProtocol(protocolHeuristicSources.snapshot());
             case FORCE_1_8 -> true;
             case FORCE_1_9 -> false;
         };

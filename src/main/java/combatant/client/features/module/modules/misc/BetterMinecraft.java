@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -28,7 +28,7 @@ public final class BetterMinecraft extends Module {
     private final BooleanValue hideRecipeBook = bool("hide_recipe_book", true);
     private final BooleanValue tablistRelations = bool("tablist_relations", true);
 
-    private final BooleanMapValue animations = group("animations", animationDefaults());
+    private final OptionGroupValue animations = group("animations", animationDefaults());
 
     private static Map<String, Boolean> animationDefaults() {
         Map<String, Boolean> defaults = new LinkedHashMap<>();

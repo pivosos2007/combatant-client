@@ -19,7 +19,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -122,7 +122,7 @@ public final class ReverseStep extends Module {
             visibleWhen(num("reverseStepVulcan297ExemptMotion", "vulcan297_exempt_motion", 1.0f, 0.08f, 2.0f), () -> mode.get() == Mode.VULCAN_297);
     private final NumberValue<Float> vulcan297StepCMargin =
             visibleWhen(num("reverseStepVulcan297StepCMargin", "vulcan297_stepc_margin", 0.004f, 0.0f, 0.05f), () -> mode.get() == Mode.VULCAN_297);
-    private final BooleanMapValue vulcan297StepCExempts =
+    private final OptionGroupValue vulcan297StepCExempts =
             visibleWhen(group("reverseStepVulcan297StepCExempts", "vulcan297_stepc_exempts", vulcan297StepCExemptDefaults()), () -> mode.get() == Mode.VULCAN_297);
     private boolean initiatedJump;
     private int vulcan297FallTicks;

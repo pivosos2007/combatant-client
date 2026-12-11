@@ -20,7 +20,7 @@ import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 
 import combatant.client.util.finder.ChunkBlocks;
 
@@ -57,9 +57,9 @@ public final class OgChunkScanner {
     private static final int CHEST_MIN = 10;
     private static final int HONEY_FULL = 5;
 
-    private final BooleanMapValue signals;
+    private final OptionGroupValue signals;
 
-    public OgChunkScanner(BooleanMapValue signals) {
+    public OgChunkScanner(OptionGroupValue signals) {
         this.signals = signals;
     }
 

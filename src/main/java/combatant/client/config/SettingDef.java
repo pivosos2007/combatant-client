@@ -15,12 +15,12 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
  * GUI-neutral setting descriptor. UI layer can build actual widgets from these.
  */
-// TODO: Expose sufficient semantic metadata for settings component resolution without embedding screen-specific geometry or rendering. Preserve existing IDs, grouping and serialization.
 public final class SettingDef {
 
     private final Kind kind;
@@ -30,8 +30,10 @@ public final class SettingDef {
     private final TextListSetting.PickerMode pickerMode;
     private final SettingRestrictionSet restrictions = new SettingRestrictionSet();
     private final List<String> commonI18nKeys = new ArrayList<>();
+    private Predicate<String> optionVisibility;
     private boolean i18nNameEnabled = true;
     private boolean i18nOptionsEnabled = true;
+
     private SettingDef(Kind kind, String id, ConfigValue<?> value) {
         this(kind, id, value, null, null);
     }
@@ -160,19 +162,19 @@ public final class SettingDef {
         return new SettingDef(Kind.COOLDOWN_RULES, value.getName(), value);
     }
 
-    public static SettingDef protocolHeuristics(String id, BooleanMapValue value) {
+    public static SettingDef protocolHeuristics(String id, OptionGroupValue value) {
         return new SettingDef(Kind.PROTOCOL_HEURISTICS, id, value);
     }
 
-    public static SettingDef protocolHeuristics(BooleanMapValue value) {
+    public static SettingDef protocolHeuristics(OptionGroupValue value) {
         return new SettingDef(Kind.PROTOCOL_HEURISTICS, value.getName(), value);
     }
 
-    public static SettingDef group(String id, BooleanMapValue value) {
+    public static SettingDef group(String id, OptionGroupValue value) {
         return new SettingDef(Kind.GROUP, id, value);
     }
 
-    public static SettingDef group(BooleanMapValue value) {
+    public static SettingDef group(OptionGroupValue value) {
         return new SettingDef(Kind.GROUP, value.getName(), value);
     }
 
@@ -221,10 +223,10 @@ public final class SettingDef {
         List<AnnotatedSettingField> fields = ANNOTATED_FIELDS.get(owner.getClass());
         if (fields.isEmpty()) return;
 
-        Map<ConfigValue<?>, SettingDef> defsByValue = new IdentityHashMap<>();
+        Map<ConfigValue<?>, List<SettingDef>> defsByValue = new IdentityHashMap<>();
         for (SettingDef def : defs) {
             if (def != null && def.value() != null) {
-                defsByValue.put(def.value(), def);
+                defsByValue.computeIfAbsent(def.value(), ignored -> new ArrayList<>(1)).add(def);
             }
         }
         if (defsByValue.isEmpty()) return;
@@ -232,13 +234,15 @@ public final class SettingDef {
         for (AnnotatedSettingField entry : fields) {
             try {
                 if (entry.field().get(owner) instanceof ConfigValue<?> value) {
-                    SettingDef def = defsByValue.get(value);
-                    if (def == null) continue;
-                    if (entry.common() != null) {
-                        def.common(entry.common().value());
-                    }
-                    if (entry.disableI18n() != null) {
-                        def.disableI18n(entry.disableI18n().name(), entry.disableI18n().options());
+                    List<SettingDef> matching = defsByValue.get(value);
+                    if (matching == null) continue;
+                    for (SettingDef def : matching) {
+                        if (entry.common() != null) {
+                            def.common(entry.common().value());
+                        }
+                        if (entry.disableI18n() != null) {
+                            def.disableI18n(entry.disableI18n().name(), entry.disableI18n().options());
+                        }
                     }
                 }
             } catch (IllegalAccessException ignored) {
@@ -272,6 +276,53 @@ public final class SettingDef {
 
     public SettingRestrictionSet restrictions() {
         return restrictions;
+    }
+
+    public Predicate<String> optionVisibility() {
+        return optionVisibility;
+    }
+
+    public SettingDef optionVisibility(Predicate<String> predicate) {
+        this.optionVisibility = predicate;
+        return this;
+    }
+
+    public boolean isOptionVisible(String key) {
+        if (!(value instanceof OptionGroupValue group)) return false;
+        if (!group.isOptionVisible(key)) return false;
+        return optionVisibility == null || optionVisibility.test(key);
+    }
+
+    public List<String> visibleOptionIds() {
+        if (!(value instanceof OptionGroupValue group)) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String key : group.optionIds()) {
+            if (isOptionVisible(key)) {
+                out.add(key);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    public MutationResult toggleOption(String ownerName, String key, MutationPolicy policy) {
+        if (!(value instanceof OptionGroupValue group)) {
+            return MutationResult.invalid(SettingReason.literal("Not an option group"));
+        }
+        MutationPolicy effective = policy != null ? policy : MutationPolicy.INTERACTIVE;
+        if (effective == MutationPolicy.INTERACTIVE) {
+            SettingStatus status = evaluateStatus(ownerName);
+            if (!status.visible()) {
+                return MutationResult.prohibited(SettingReason.literal("Setting is hidden"));
+            }
+            if (!status.editable()) {
+                SettingReason reason = status.primaryEditRefusal();
+                return MutationResult.prohibited(reason != null ? reason : SettingReason.literal("Setting is not editable"));
+            }
+            if (!isOptionVisible(key)) {
+                return MutationResult.prohibited(SettingReason.literal("Option is hidden"));
+            }
+        }
+        return group.toggle(key, effective);
     }
 
     public Object failureKey() {

@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.map.location.PlayerLocationService;
@@ -57,11 +57,11 @@ public final class VisualRange extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanMapValue events = group("visualRangeEvents", "events", new LinkedHashMap<>() {{
+    private final OptionGroupValue events = group("visualRangeEvents", "events", new LinkedHashMap<>() {{
         put("enter", true);
         put("leave", true);
     }});
-    private final BooleanMapValue targets = group("visualRangeTargets", "targets", new LinkedHashMap<>() {{
+    private final OptionGroupValue targets = group("visualRangeTargets", "targets", new LinkedHashMap<>() {{
         put("friends", false);
         put("enemies", true);
         put("staff", true);

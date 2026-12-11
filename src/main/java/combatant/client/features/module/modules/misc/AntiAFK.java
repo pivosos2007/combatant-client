@@ -10,7 +10,7 @@ package combatant.client.features.module.modules.misc;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -57,7 +57,7 @@ public final class AntiAFK extends Module {
             num("antiAfkIntervalSeconds", "interval_seconds", 30, 5, 300);
     private final NumberValue<Integer> jitterPercent =
             num("antiAfkJitterPercent", "jitter_percent", 25, 0, 80);
-    private final BooleanMapValue actions = group("antiAfkActions", "actions", defaultActions());
+    private final OptionGroupValue actions = group("antiAfkActions", "actions", defaultActions());
     private final NumberValue<Float> lookDegrees = visibleWhen(
             num("antiAfkLookDegrees", "look_degrees", 10.0f, 1.0f, 60.0f),
             () -> actions.get(ACTION_LOOK));

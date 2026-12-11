@@ -85,7 +85,7 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
                     8,
                     160
             ), renderEnabled::get);
-    private final BooleanMapValue ignoreGroups =
+    private final OptionGroupValue ignoreGroups =
             visibleWhen(group(
                     "hitboxIgnoreGroups",
                     "ignore_categories",

@@ -24,7 +24,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.Vec2;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -86,9 +86,9 @@ public class NoStun extends Module {
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode =
             enumSetting("noStunMode", SETTING_MODE, Mode.NORMAL, Mode.values());
-    private final BooleanMapValue functions =
+    private final OptionGroupValue functions =
             group("noStunFunctions", SETTING_FUNCTIONS, defaultFunctions());
-    private final BooleanMapValue envBlocks =
+    private final OptionGroupValue envBlocks =
             visibleWhen(group("noStunEnvBlocks", SETTING_ENV_BLOCKS, defaultEnvBlocks()), () -> functions.get(FN_ENV_BLOCKS));
     private final NumberValue<Double> vulcan297WebRatio =
             visibleWhen(num("noStunVulcan297WebRatio", SETTING_VULCAN_WEB_RATIO, 0.35, 0.0, 1.0),
@@ -96,7 +96,7 @@ public class NoStun extends Module {
     private final NumberValue<Double> vulcan297SoulSandRatio =
             visibleWhen(num("noStunVulcan297SoulSandRatio", SETTING_VULCAN_SOUL_RATIO, 0.35, 0.0, 1.0),
                     () -> functions.get(FN_ENV_BLOCKS) && envBlocks.get(ENV_SOUL) && isVulcan297());
-    private final BooleanMapValue debuffs =
+    private final OptionGroupValue debuffs =
             visibleWhen(group("noStunDebuffs", SETTING_DEBUFFS, defaultDebuffs()), () -> functions.get(FN_DEBUFFS));
     private final NumberValue<Double> eatSpeed =
             visibleWhen(num("noStunEatSpeed", SETTING_EAT_SPEED, 0.0, 0.0, 1.0), () -> functions.get(FN_USE_SPEED));

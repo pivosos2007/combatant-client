@@ -11,7 +11,7 @@ package combatant.client.features.module.modules.combat;
 import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.impl.TargetFilters;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -73,8 +73,8 @@ public final class HoleFill extends Module implements WorldRenderContributions.C
     @CommonSetting("combat.wall_range")
     private final NumberValue<Double> wallRange = num("holeFillWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
     private final NumberValue<Double> enemyRange = num("holeFillEnemyRange", "enemy_range", 6.0D, 2.0D, 12.0D);
-    private final BooleanMapValue targetFilters =
-            targetFilters("holeFillTargets", "targets", targetDefaults(), true);
+    private final OptionGroupValue targetFilters =
+            declareGroup(TargetFilters.value("holeFillTargets", targetDefaults(), true), v -> TargetFilters.sections("targets", v, true));
     private final EnumValue<BlocksMode> blocksMode = enumSetting(
             "holeFillBlocksMode", "blocks_mode", BlocksMode.OBSIDIAN, BlocksMode.values());
     private final NumberValue<Integer> maxHoles = num("holeFillMaxHoles", "max_holes", 8, 1, 32);

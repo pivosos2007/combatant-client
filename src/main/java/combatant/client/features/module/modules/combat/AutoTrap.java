@@ -11,7 +11,7 @@ package combatant.client.features.module.modules.combat;
 import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.impl.TargetFilters;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -71,8 +71,8 @@ public final class AutoTrap extends Module implements WorldRenderContributions.C
     @CommonSetting("combat.wall_range")
     private final NumberValue<Double> wallRange = num("autoTrapWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
     private final NumberValue<Double> enemyRange = num("autoTrapEnemyRange", "enemy_range", 5.0D, 2.0D, 10.0D);
-    private final BooleanMapValue targetFilters =
-            targetFilters("autoTrapTargets", "targets", targetDefaults(), true);
+    private final OptionGroupValue targetFilters =
+            declareGroup(TargetFilters.value("autoTrapTargets", targetDefaults(), true), v -> TargetFilters.sections("targets", v, true));
     private final EnumValue<TrapMode> mode = enumSetting("autoTrapMode", "mode", TrapMode.FULL, TrapMode.values());
     private final NumberValue<Double> predictTicks = num("autoTrapPredictTicks", "predict_ticks", 0.5D, 0.0D, 3.0D);
     private final BooleanValue autoDisable = bool("autoTrapAutoDisable", "auto_disable", false);

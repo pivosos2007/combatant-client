@@ -17,7 +17,7 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import combatant.client.config.values.EnumValue;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.features.module.modules.movement.speed.Vulcan297ImpulseController;
@@ -52,7 +52,7 @@ public final class Speed extends Module {
     private boolean lastOnGround = true;
     private int airTicks;
     private final Vulcan297ImpulseController vulcanImpulse = new Vulcan297ImpulseController();
-    private final BooleanMapValue vulcanSources = visibleWhen(group("speedVulcan297Sources", "vulcan297_sources",
+    private final OptionGroupValue vulcanSources = visibleWhen(group("speedVulcan297Sources", "vulcan297_sources",
             Map.of("pearl", true, "chorus", true, "command", true, "generic", true)),
             () -> mode.get() == Mode.VULCAN_297);
     private long lastTeleportSequence;

@@ -105,7 +105,7 @@ public final class Keybinds extends DraggableHudElement {
             visibleWhen(num("keybinds_blur_alpha", 140, 0, 255), this::hasEffect);
     private final BooleanValue localActions =
             bool("keybinds_local_actions", true);
-    private final BooleanMapValue localActionModes =
+    private final OptionGroupValue localActionModes =
             visibleWhen(group("keybinds_local_action_modes", new LinkedHashMap<>() {{
                 put(MODE_PRESS, true);
                 put(MODE_HOLD, true);

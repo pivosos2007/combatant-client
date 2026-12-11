@@ -8,7 +8,7 @@
 package combatant.client.features.module.modules.visuals;
 
 import combatant.client.render.engine.text.TextRole;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -44,7 +44,7 @@ public final class HpCounter extends Module implements WorldRenderContributions.
             WorldUiPresentationService.Policy.defaults();
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue filters = group("hpCounterFilters", "filters", filterDefaults());
+    private final OptionGroupValue filters = group("hpCounterFilters", "filters", filterDefaults());
     private final NumberValue<Integer> maxDistance = num("hpCounterMaxDistance", "max_distance", 64, 4, 128);
     private final HpCounterState state = new HpCounterState();
     private ClientLevel level;

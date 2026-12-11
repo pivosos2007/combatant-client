@@ -11,7 +11,7 @@ package combatant.client.features.gui.hud.draggable.impl;
 import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRole;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -93,7 +93,7 @@ public final class Statistics extends DraggableHudElement {
             num("statistics_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
     private final ModeValue layoutMode =
             mode("statistics_layout", "Unified Divider", new String[]{HudPanelLayoutModes.SPLIT_HEADER, HudPanelLayoutModes.UNIFIED_DIVIDER});
-    private final BooleanMapValue information =
+    private final OptionGroupValue information =
             group("statistics_information", defaultInformationModes());
     private final BooleanValue showSpeedGraph =
             bool("statistics_show_speed_graph", true);

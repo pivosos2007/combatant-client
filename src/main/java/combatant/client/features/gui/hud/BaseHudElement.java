@@ -199,12 +199,12 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         return value;
     }
 
-    protected final BooleanMapValue group(String configName, Map<String, Boolean> defaults) {
+    protected final OptionGroupValue group(String configName, Map<String, Boolean> defaults) {
         return group(configName, configName, defaults);
     }
 
-    protected final BooleanMapValue group(String configName, String settingId, Map<String, Boolean> defaults) {
-        BooleanMapValue value = new BooleanMapValue(configName, defaults);
+    protected final OptionGroupValue group(String configName, String settingId, Map<String, Boolean> defaults) {
+        OptionGroupValue value = new OptionGroupValue(configName, defaults);
         declare(value, SettingDef.group(settingId, value));
         return value;
     }

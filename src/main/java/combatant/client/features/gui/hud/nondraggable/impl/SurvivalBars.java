@@ -9,7 +9,7 @@ package combatant.client.features.gui.hud.nondraggable.impl;
 
 
 import combatant.client.config.CommonSetting;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.compat.appleskin.AppleSkinIntegration;
 import combatant.client.features.gui.hud.HudRenderUtil;
@@ -73,7 +73,7 @@ public final class SurvivalBars extends AbstractHudElement {
     private static final int ENCHANTED = 0xFFD6A3FF, THORNS = 0xFFFFAA73;
     private static final float FILL_SPEED = 12f;
     private static final float FOLD_SPEED = 5f;
-    private final BooleanMapValue sections =
+    private final OptionGroupValue sections =
             group("sections", sectionDefaults());
     private final NumberValue<Integer> opacity =
             num("opacity", 255, 30, 255);

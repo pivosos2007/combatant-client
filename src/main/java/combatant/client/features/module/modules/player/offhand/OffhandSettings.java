@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.player.offhand;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -21,8 +21,8 @@ public record OffhandSettings(
         NumberValue<Float> crystalDistance,
         BooleanValue fallCheck,
         BooleanValue saveTaliks,
-        BooleanMapValue threats,
-        BooleanMapValue fallbacks,
+        OptionGroupValue threats,
+        OptionGroupValue fallbacks,
         NumberValue<Integer> shieldFallbackPriority,
         NumberValue<Integer> crystalFallbackPriority,
         NumberValue<Integer> enchantedFallbackPriority,
@@ -31,7 +31,7 @@ public record OffhandSettings(
         BooleanValue passiveSwaps,
         BooleanValue crystalWhenSafe,
         NumberValue<Float> crystalSafeHealth,
-        BooleanMapValue itemProfiles,
+        OptionGroupValue itemProfiles,
         EnumValue<SafeOffhand> safeOffhand,
         EnumValue<ConsumeHand> consumeHand,
         EnumValue<CombatConsume> consumeCombat,

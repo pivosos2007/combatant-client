@@ -10,7 +10,7 @@ package combatant.client.features.module.modules.combat;
 
 import combatant.client.config.CommonSetting;
 import combatant.client.config.common.impl.TargetFilters;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -110,8 +110,8 @@ public final class AimAssist extends Module {
 
     @CommonSetting("combat.priority")
     private final EnumValue<TargetingUtil.TargetPriority> priority = enumMode("priority", TargetingUtil.TargetPriority.ANGLE, TargetingUtil.TargetPriority.values());
-    private final BooleanMapValue targets =
-            targetFilters("targets", "targets", TargetFilters.defaultFlags(), false);
+    private final OptionGroupValue targets =
+            declareGroup(TargetFilters.value("targets", TargetFilters.defaultFlags(), false), v -> TargetFilters.sections("targets", v, false));
 
     private final LinearAngleSmooth linearSmooth = new LinearAngleSmooth(yawMin, yawMax, pitchMin, pitchMax);
     private final SigmoidAngleSmooth sigmoidSmooth = new SigmoidAngleSmooth(

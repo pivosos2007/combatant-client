@@ -25,7 +25,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -131,10 +131,10 @@ public final class Criticals extends Module {
                     0.0f,
                     10.0f
             ), () -> mode.get() == Mode.TIMER);
-    private final BooleanMapValue vulcan297Modes = visibleWhen(group(
+    private final OptionGroupValue vulcan297Modes = visibleWhen(group(
             "criticalsVulcan297Modes", "vulcan297_modes", Map.of(VULCAN_MAIN, true, VULCAN_EXEMPTS, true)),
             () -> mode.get() == Mode.VULCAN_297);
-    private final BooleanMapValue vulcan297Exempts = visibleWhen(group(
+    private final OptionGroupValue vulcan297Exempts = visibleWhen(group(
             "criticalsVulcan297Exempts", "vulcan297_exempts", vulcan297ExemptDefaults()),
             () -> mode.get() == Mode.VULCAN_297 && vulcan297Modes.get(VULCAN_EXEMPTS));
 

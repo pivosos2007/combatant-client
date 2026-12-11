@@ -10,7 +10,7 @@ package combatant.client.features.module.modules.misc;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import combatant.client.config.DisableSettingI18n;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -44,7 +44,7 @@ public class HitSounds extends Module {
     private static final String SETTING_OVERRIDE_IGNORED = "override_ignored";
     private static final String SETTING_IGNORED_ENTITY_SOUND = "ignored_entity_sound";
 
-    private final BooleanMapValue sources = group(
+    private final OptionGroupValue sources = group(
             "hitsounds_sources",
             SETTING_SOURCES,
             new java.util.LinkedHashMap<>() {{

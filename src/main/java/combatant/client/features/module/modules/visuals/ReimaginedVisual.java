@@ -100,7 +100,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private final Matrix4f dofProjection = new Matrix4f();
     private TextureTarget dofFocusTarget;
     private final DepthOfFieldComputeBackend dofComputeBackend = new DepthOfFieldComputeBackend();
-    private final BooleanMapValue effects = group(
+    private final OptionGroupValue effects = group(
             "reimaginedVisualEffects",
             SETTING_EFFECTS,
             DEFAULT_EFFECTS

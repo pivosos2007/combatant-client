@@ -13,6 +13,8 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.SettingDef;
+
 
 import combatant.client.util.combat.protocol.CombatProtocolHeuristics;
 import combatant.client.config.CommonSetting;
@@ -105,10 +107,10 @@ public class AutoAttack extends Module {
                     0,
                     20
             ), () -> objective.get() != ObjectiveType.BLOCK && onItemUse.get() != UseMode.IGNORE);
-    private final BooleanMapValue targetToggles =
-            visibleWhen(targetFilters("autoattack_toggles", "targets", targetFilterDefaults(), false),
+    private final OptionGroupValue targetToggles =
+            visibleWhen(declareGroup(TargetFilters.value("autoattack_toggles", targetFilterDefaults(), false), v -> TargetFilters.sections("targets", v, false)),
             () -> objective.get() == ObjectiveType.ENEMY);
-    private final BooleanMapValue humanizeToggles =
+    private final OptionGroupValue humanizeToggles =
             visibleWhen(group(
                     "autoattack_humanize_toggles",
                     "humanize_toggles",
@@ -179,12 +181,8 @@ public class AutoAttack extends Module {
     private final EnumValue<ProtocolMode> protocolMode =
             visibleWhen(enumSetting("autoattack_protocol_mode", "protocol_mode", ProtocolMode.AUTO, ProtocolMode.values()), () -> objective.get() != ObjectiveType.BLOCK);
     @CommonSetting("combat.protocol_heuristics")
-    private final BooleanMapValue protocolHeuristicSources =
-            visibleWhen(protocolHeuristics(
-                    "autoattack_protocol_heuristics",
-                    "protocol_heuristics",
-                    CombatProtocolHeuristics.defaultSourceToggles()
-            ), () -> objective.get() != ObjectiveType.BLOCK && protocolMode.get() == ProtocolMode.AUTO);
+    private final OptionGroupValue protocolHeuristicSources =
+            visibleWhen(declare(new OptionGroupValue("autoattack_protocol_heuristics", CombatProtocolHeuristics.defaultSourceToggles()), v -> SettingDef.protocolHeuristics("protocol_heuristics", v)), () -> objective.get() != ObjectiveType.BLOCK && protocolMode.get() == ProtocolMode.AUTO);
     private long lastFinishBreak = 0L;
     private int postUseDelayTicks = 0;
     private boolean wasUsingItem = false;
@@ -474,7 +472,7 @@ public class AutoAttack extends Module {
 
     private boolean isLegacyAttackProtocol() {
         return switch (protocolMode.get()) {
-            case AUTO -> ProtocolUtil.isLegacyAttackProtocol(protocolHeuristicSources.getAll());
+            case AUTO -> ProtocolUtil.isLegacyAttackProtocol(protocolHeuristicSources.snapshot());
             case FORCE_1_8 -> true;
             case FORCE_1_9 -> false;
         };

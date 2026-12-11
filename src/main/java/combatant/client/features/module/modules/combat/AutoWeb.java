@@ -11,7 +11,7 @@ package combatant.client.features.module.modules.combat;
 import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.common.impl.TargetFilters;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -57,8 +57,8 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
     @CommonSetting("combat.wall_range")
     private final NumberValue<Double> wallRange = num("autoWebWallRange", "wall_range", 3.0D, 0.0D, 6.0D);
     private final NumberValue<Double> enemyRange = num("autoWebEnemyRange", "enemy_range", 5.0D, 2.0D, 10.0D);
-    private final BooleanMapValue targetFilters =
-            targetFilters("autoWebTargets", "targets", targetDefaults(), true);
+    private final OptionGroupValue targetFilters =
+            declareGroup(TargetFilters.value("autoWebTargets", targetDefaults(), true), v -> TargetFilters.sections("targets", v, true));
     private final NumberValue<Double> predictTicks = num("autoWebPredictTicks", "predict_ticks", 1.0D, 0.0D, 5.0D);
     private final BooleanValue placeAtHead = bool("autoWebPlaceAtHead", "place_at_head", true);
     private final BooleanValue autoDisable = bool("autoWebAutoDisable", "auto_disable", false);

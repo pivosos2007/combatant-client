@@ -10,7 +10,7 @@ package combatant.client.features.command.impl;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.events.Events;
 import combatant.client.events.impl.I18nPreflightCollectEvent;
 import combatant.client.features.command.ClientCommand;
@@ -146,8 +146,8 @@ public final class I18nAuditCommand implements ClientCommand {
             List<String> result = (List<String>) ids.invoke(setting);
             return result;
         }
-        if (setting instanceof GroupSetting group && group.getConfigValue() instanceof BooleanMapValue map) {
-            return map.getAll().keySet().stream().map(String::valueOf).toList();
+        if (setting instanceof GroupSetting group && group.getConfigValue() instanceof OptionGroupValue map) {
+            return map.optionIds();
         }
         return List.of();
     }

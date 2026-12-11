@@ -5,10 +5,10 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-// TODO: Compose grouped settings with UiAccordion/UiDisclosure and nested SettingsForm. Preserve child visibility, enabled state, i18n and expansion behavior without recursive imperative render/input dispatch.
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.MutationPolicy;
+import combatant.client.config.values.OptionGroupValue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -18,16 +18,16 @@ import java.util.function.Predicate;
 
 public class GroupSetting extends Setting {
 
-    private final BooleanMapValue value;
+    private final OptionGroupValue value;
     private final UiState ui = new UiState();
     private Predicate<String> optionVisibility = key -> true;
 
-    public GroupSetting(String name, BooleanMapValue value) {
-        super(name, value);   // <--- FIX
+    public GroupSetting(String name, OptionGroupValue value) {
+        super(name, value);
         this.value = value;
     }
 
-    BooleanMapValue value() {
+    OptionGroupValue value() {
         return value;
     }
 
@@ -36,18 +36,17 @@ public class GroupSetting extends Setting {
     }
 
     boolean isOptionVisible(String key) {
-        return value != null && value.getAll().containsKey(key) && optionVisibility.test(key);
+        return value != null && value.isOptionVisible(key) && optionVisibility.test(key);
     }
 
     List<String> visibleOptionIds() {
         if (value == null) return List.of();
-        return value.getAll().keySet().stream().filter(this::isOptionVisible).toList();
+        return value.optionIds().stream().filter(this::isOptionVisible).toList();
     }
 
     boolean toggleOption(String key) {
-        if (!isVisible() || !isOptionVisible(key)) return false;
-        value.set(key, !value.get(key));
-        return true;
+        if (!isVisible() || !evaluateStatus().editable() || !isOptionVisible(key)) return false;
+        return value.toggle(key, MutationPolicy.INTERACTIVE).isApplied();
     }
 
     public GroupSetting visibleOptionsWhen(Predicate<String> predicate) {
@@ -114,5 +113,3 @@ public class GroupSetting extends Setting {
         }
     }
 }
-
-

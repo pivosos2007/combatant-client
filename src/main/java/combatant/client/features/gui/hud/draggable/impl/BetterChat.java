@@ -8,7 +8,7 @@
 package combatant.client.features.gui.hud.draggable.impl;
 
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.values.NumberValue;
@@ -70,7 +70,7 @@ public final class BetterChat extends DraggableHudElement {
     private final BooleanValue timestampsEnabled = bool("timestamps_enabled", true);
     private final RGBColorValue timestampColor =
             visibleWhen(colorNoAlpha("timestamp_color", "#C6D2CD"), timestampsEnabled::get);
-    private final BooleanMapValue timestampToggles =
+    private final OptionGroupValue timestampToggles =
             visibleWhen(group("timestamp_toggles", Map.of(
                     "hover_date", true,
                     "hover_unix", false,
@@ -175,7 +175,7 @@ public final class BetterChat extends DraggableHudElement {
         return timestampColor.getArgb();
     }
 
-    public BooleanMapValue timestampToggles() {
+    public OptionGroupValue timestampToggles() {
         return timestampToggles;
     }
 

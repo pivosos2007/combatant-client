@@ -12,7 +12,7 @@ import combatant.client.config.SettingDef;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.events.EventHandler;
 import combatant.client.features.gui.hud.HudClimateSurface;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -40,7 +40,7 @@ public class ClickGui extends Module {
     private static boolean suppressScreenClose = false;
 
     @DisableSettingI18n(name = false, options = true)
-    private final BooleanMapValue guiSoundToggles = group("gui_sounds", defaultGuiSounds());
+    private final OptionGroupValue guiSoundToggles = group("gui_sounds", defaultGuiSounds());
     private final NumberValue<Double> guiSoundVolume = num("gui_sound_volume", 0.75, 0.0, 2.0);
     /** ClickGUI weather optics are independent of Customize Glass. Off by default. */
     private final BooleanValue environmentalEffects = new BooleanValue("environmental_effects", false);

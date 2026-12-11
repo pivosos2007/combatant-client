@@ -13,7 +13,7 @@ import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
@@ -71,7 +71,7 @@ public final class ChunkFinder extends ShaderBoxModule implements WorldRenderCon
     private final BooleanValue susEnabled = bool("sus_enabled", true);
     private final NumberValue<Integer> susSensitivity =
             visibleWhen(num("sus_sensitivity", 5, 1, 10), susEnabled::get);
-    private final BooleanMapValue susSignals =
+    private final OptionGroupValue susSignals =
             visibleWhen(group("sus_signals", SusChunkScanner.defaultSignals()), susEnabled::get);
     private final NumberValue<Integer> susMinMarkerDistance =
             visibleWhen(num("sus_min_marker_distance", 4, 0, 48), susEnabled::get);
@@ -82,7 +82,7 @@ public final class ChunkFinder extends ShaderBoxModule implements WorldRenderCon
 
 
     private final BooleanValue ogEnabled = bool("og_enabled", true);
-    private final BooleanMapValue ogSignals =
+    private final OptionGroupValue ogSignals =
             visibleWhen(group("og_signals", OgChunkScanner.defaultSignals()), ogEnabled::get);
     private final NumberValue<Integer> ogMinMarkerDistance =
             visibleWhen(num("og_min_marker_distance", 24, 0, 48), ogEnabled::get);

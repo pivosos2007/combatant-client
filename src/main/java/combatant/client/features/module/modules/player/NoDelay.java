@@ -59,7 +59,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -109,7 +109,7 @@ public final class NoDelay extends Module {
         addAction("toggle_fast_breaking", "NONE");
     }
 
-    private final BooleanMapValue types = group("noDelayTypes", SETTING_TYPES, defaultTypes());
+    private final OptionGroupValue types = group("noDelayTypes", SETTING_TYPES, defaultTypes());
     private final BooleanValue useDelay =
             visibleWhen(bool("noDelayUseDelay", SETTING_USE_DELAY, true), () -> types.get(TYPE_FAST_THROW));
     private final NumberValue<Integer> delayMs =
@@ -137,7 +137,7 @@ public final class NoDelay extends Module {
 
     private final BooleanValue accuratePlacement =
             bool("noDelayAccuratePlacement", SETTING_ACCURATE_PLACEMENT, true);
-    private final BooleanMapValue accurateItems = visibleWhen(
+    private final OptionGroupValue accurateItems = visibleWhen(
             group("noDelayAccurateItems", SETTING_ACCURATE_ITEMS, defaultAccurateItems()),
             accuratePlacement::get);
     private final Minecraft mc = Minecraft.getInstance();

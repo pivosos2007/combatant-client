@@ -167,7 +167,7 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
     @CommonSetting("esp.health_bar")
     private final BooleanValue healthBar =
             visibleWhen(bool("espHealthBar", "health_bar_left", true), () -> !is3DBox() && !isShaderBox());
-    private final BooleanMapValue healthBarTargets =
+    private final OptionGroupValue healthBarTargets =
             visibleWhen(group("espHealthBarTargets", "health_bar_targets", new LinkedHashMap<>() {{
                 put("players", true);
                 put("friends", true);

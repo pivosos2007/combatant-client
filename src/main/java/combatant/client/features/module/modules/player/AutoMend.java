@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -59,7 +59,7 @@ public final class AutoMend extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanMapValue targets = group("autoMendTargets", "targets", defaultTargets());
+    private final OptionGroupValue targets = group("autoMendTargets", "targets", defaultTargets());
     private final NumberValue<Float> repairBelow =
             num("autoMendRepairBelow", "repair_below", 85.0F, 5.0F, 99.0F);
     private final EnumValue<Mode> mode =

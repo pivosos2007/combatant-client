@@ -9,7 +9,7 @@ package combatant.client.features.module.modules.player;
 
 
 import combatant.client.config.CommonSetting;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -84,7 +84,7 @@ public final class Offhand extends Module {
     private final BooleanValue saveTaliks =
             bool("autototem_save_taliks", "save_taliks", true);
 
-    private final BooleanMapValue threats = group(
+    private final OptionGroupValue threats = group(
             "offhand_threats",
             "threats",
             new LinkedHashMap<>() {{
@@ -94,7 +94,7 @@ public final class Offhand extends Module {
             }}
     );
 
-    private final BooleanMapValue fallbacks = group(
+    private final OptionGroupValue fallbacks = group(
             "offhand_fallbacks",
             "fallbacks",
             new LinkedHashMap<>() {{
@@ -132,7 +132,7 @@ public final class Offhand extends Module {
             num("offhand_crystal_safe_health", "crystal_safe_health", 16.0f, 4.0f, 36.0f),
             () -> passiveSwaps.get() && crystalWhenSafe.get());
 
-    private final BooleanMapValue itemProfiles = group("offhand_item_profiles", "item_profiles",
+    private final OptionGroupValue itemProfiles = group("offhand_item_profiles", "item_profiles",
             new LinkedHashMap<>() {{
                 put(PROFILE_TOTEM, true);
                 put(PROFILE_SHIELD, true);

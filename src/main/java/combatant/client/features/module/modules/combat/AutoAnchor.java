@@ -110,8 +110,8 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     private final BooleanValue airPlace = bool("autoanchorAirPlace", "air_place", false);
     @CommonSetting({"combat.range", "target_range", "range"})
     private final NumberValue<Float> targetRange = num("autoanchorTargetRange", "target_range", 10.0f, 1.0f, 15.0f);
-    private final BooleanMapValue targetToggles =
-            targetFilters("autoanchorTargets", "targets", TargetFilters.defaultFlags(), false);
+    private final OptionGroupValue targetToggles =
+            declareGroup(TargetFilters.value("autoanchorTargets", TargetFilters.defaultFlags(), false), v -> TargetFilters.sections("targets", v, false));
     @CommonSetting("combat.priority")
     private final EnumValue<TargetingUtil.TargetPriority> priority = enumSetting("autoanchorPriority", "priority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
     @CommonSetting("min_damage")

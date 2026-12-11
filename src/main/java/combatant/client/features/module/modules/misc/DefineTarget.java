@@ -15,7 +15,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
@@ -63,7 +63,7 @@ public class DefineTarget extends Module {
             "enemy",
             "staff"
     );
-    private final BooleanMapValue blockCategories = group(
+    private final OptionGroupValue blockCategories = group(
             "defineTargetBlockCategories",
             SETTING_BLOCK_DAMAGE_TO,
             new java.util.LinkedHashMap<>() {{
@@ -73,7 +73,7 @@ public class DefineTarget extends Module {
                 put("entities", true);
             }}
     );
-    private final BooleanMapValue bedwarsBlockCategories = visibleWhen(group(
+    private final OptionGroupValue bedwarsBlockCategories = visibleWhen(group(
             "defineTargetBedwarsBlockCategories",
             SETTING_BLOCK_DAMAGE_TO_BEDWARS,
             new java.util.LinkedHashMap<>() {{

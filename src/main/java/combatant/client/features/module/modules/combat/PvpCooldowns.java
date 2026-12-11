@@ -55,7 +55,7 @@ public class PvpCooldowns extends Module {
     );
     private final BooleanValue blockDisconnect = bool("pvpcd_block_disconnect", "block_disconnect", true);
 
-    private final BooleanMapValue stateSources = group(
+    private final OptionGroupValue stateSources = group(
             "pvpcd_state_sources",
             "state_sources",
             defaultStateSources()

@@ -111,8 +111,8 @@ public class AutoBed extends Module implements WorldRenderContributions.PostEffe
     private final EnumValue<AutoBedPlacementMode> placementMode = enumSetting("autobedPlacementMode", "placement_mode", AutoBedPlacementMode.DEFAULT, AutoBedPlacementMode.values());
     @CommonSetting({"combat.range", "target_range", "range"})
     private final NumberValue<Float> targetRange = num("autobedTargetRange", "target_range", 10.0f, 1.0f, 15.0f);
-    private final BooleanMapValue targetToggles =
-            targetFilters("autobedTargets", "targets", TargetFilters.defaultFlags(), false);
+    private final OptionGroupValue targetToggles =
+            declareGroup(TargetFilters.value("autobedTargets", TargetFilters.defaultFlags(), false), v -> TargetFilters.sections("targets", v, false));
     @CommonSetting("combat.priority")
     private final EnumValue<TargetingUtil.TargetPriority> priority = enumSetting("autobedPriority", "priority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
     @CommonSetting("min_damage")
