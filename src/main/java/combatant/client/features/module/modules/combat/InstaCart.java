@@ -6,8 +6,9 @@
 
 package combatant.client.features.module.modules.combat;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanMapValue;
@@ -121,10 +122,11 @@ public final class InstaCart extends Module implements WorldRenderContributions.
             enumSetting("instaCartAuraTrigger", "aura_trigger", AuraTrigger.TOTEM_POP), this::isAura);
     private final NumberValue<Double> targetRange = visibleWhen(
             num("instaCartTargetRange", "target_range", 6.0, 2.0, 10.0), this::isAura);
+    @CommonSetting({"combat.fov", "target_fov", "fov"})
     private final NumberValue<Float> fov = visibleWhen(
-            numCommon("instaCartFov", "fov", CommonSettingSchemas.COMBAT_FOV, 180f, 30f, 180f), this::isAura);
-    private final EnumValue<TargetingUtil.TargetPriority> priority = visibleWhen(enumCommon(
-            "instaCartPriority", "priority", CommonSettingSchemas.COMBAT_PRIORITY, TargetingUtil.TargetPriority.DISTANCE), this::isAura);
+            num("instaCartFov", "fov", 180f, 30f, 180f), this::isAura);
+    @CommonSetting("combat.priority")
+    private final EnumValue<TargetingUtil.TargetPriority> priority = visibleWhen(enumSetting("instaCartPriority", "priority", TargetingUtil.TargetPriority.DISTANCE), this::isAura);
     private final BooleanMapValue targets = visibleWhen(
             targetFilters("instaCartTargets", "targets", targetDefaults(), false), this::isAura);
     private final BooleanValue selfProtection = bool("instaCartSelfProtection", "self_protection", true);

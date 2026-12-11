@@ -17,7 +17,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.util.aiming.RestrictedSingleUseAction;
 import combatant.client.util.aiming.RotationManager;
@@ -74,7 +73,7 @@ public final class TargetPearl extends Module {
     private final EnumValue<TargetMode> targetMode =
             enumSetting("targetPearlTargetMode", "target_mode", TargetMode.CURRENT, TargetMode.values());
     private final BooleanMapValue targetFilters = targetFilters(
-            "targetPearlTargets", "targets", CommonSettingSchemas.TARGET_FILTERS.defaults(), true);
+            "targetPearlTargets", "targets", TargetFilters.defaultFlags(), true);
     private final NumberValue<Float> triggerDistance =
             num("targetPearlTriggerDistance", "trigger_distance", 6.0f, 3.0f, 15.0f);
     private final NumberValue<Integer> cooldownTicks =

@@ -11,7 +11,6 @@ import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.*;
 import combatant.client.config.values.*;
-import combatant.client.config.common.CommonSettingSchema;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
@@ -226,11 +225,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         return value;
     }
 
-    protected final <V extends ConfigValue<?>> V common(V value, CommonSettingSchema schema) {
-        SettingDef def = settingDefsByValue.get(value);
-        if (def != null && schema != null) def.common(schema);
-        return value;
-    }
+
 
     protected final <V extends ConfigValue<?>> V declareSetting(V value, Function<V, SettingDef> factory) {
         return declareSetting(value, factory.apply(value));
@@ -539,7 +534,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     private void ensureSettingsInitialized() {
         if (settingsInitialized) return;
         settingsInitialized = true;
-        SettingDef.applyI18nAnnotations(this, settingDefs);
+        SettingDef.applyFieldAnnotations(this, settingDefs);
     }
 
     private void declare(ConfigValue<?> value, SettingDef def) {

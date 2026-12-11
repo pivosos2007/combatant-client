@@ -7,7 +7,6 @@
 
 package combatant.client.config;
 
-import combatant.client.config.common.CommonSettingSchema;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 
@@ -193,8 +192,34 @@ public final class SettingDef {
         return new SettingDef(Kind.BIND, value.getName(), value, BindMode.PRESS);
     }
 
-    public static void applyI18nAnnotations(Object owner, Iterable<SettingDef> defs) {
+    private record AnnotatedSettingField(Field field, CommonSetting common, DisableSettingI18n disableI18n) { }
+
+    private static final ClassValue<List<AnnotatedSettingField>> ANNOTATED_FIELDS = new ClassValue<>() {
+        @Override
+        protected List<AnnotatedSettingField> computeValue(Class<?> type) {
+            List<AnnotatedSettingField> found = new ArrayList<>();
+            Class<?> current = type;
+            while (current != null && current != Object.class) {
+                for (Field field : current.getDeclaredFields()) {
+                    CommonSetting common = field.getAnnotation(CommonSetting.class);
+                    DisableSettingI18n disableI18n = field.getAnnotation(DisableSettingI18n.class);
+                    if (common == null && disableI18n == null) continue;
+                    if (!ConfigValue.class.isAssignableFrom(field.getType())) continue;
+                    field.setAccessible(true);
+                    found.add(new AnnotatedSettingField(field, common, disableI18n));
+                }
+                current = current.getSuperclass();
+            }
+            return List.copyOf(found);
+        }
+    };
+
+    /** Resolves @CommonSetting and @DisableSettingI18n metadata once per class and attaches it to matching SettingDefs. */
+    public static void applyFieldAnnotations(Object owner, Iterable<SettingDef> defs) {
         if (owner == null || defs == null) return;
+
+        List<AnnotatedSettingField> fields = ANNOTATED_FIELDS.get(owner.getClass());
+        if (fields.isEmpty()) return;
 
         Map<ConfigValue<?>, SettingDef> defsByValue = new IdentityHashMap<>();
         for (SettingDef def : defs) {
@@ -204,35 +229,20 @@ public final class SettingDef {
         }
         if (defsByValue.isEmpty()) return;
 
-        Class<?> type = owner.getClass();
-        while (type != null && type != Object.class) {
-            for (Field field : type.getDeclaredFields()) {
-                DisableSettingI18n annotation = field.getAnnotation(DisableSettingI18n.class);
-                if (annotation == null) continue;
-                if (!ConfigValue.class.isAssignableFrom(field.getType())) continue;
-
-                boolean accessible = field.canAccess(owner);
-                try {
-                    if (!accessible) {
-                        field.setAccessible(true);
+        for (AnnotatedSettingField entry : fields) {
+            try {
+                if (entry.field().get(owner) instanceof ConfigValue<?> value) {
+                    SettingDef def = defsByValue.get(value);
+                    if (def == null) continue;
+                    if (entry.common() != null) {
+                        def.common(entry.common().value());
                     }
-                    if (field.get(owner) instanceof ConfigValue<?> value) {
-                        SettingDef def = defsByValue.get(value);
-                        if (def != null) {
-                            def.disableI18n(annotation.name(), annotation.options());
-                        }
-                    }
-                } catch (Throwable ignored) {
-                } finally {
-                    if (!accessible) {
-                        try {
-                            field.setAccessible(false);
-                        } catch (Throwable ignored) {
-                        }
+                    if (entry.disableI18n() != null) {
+                        def.disableI18n(entry.disableI18n().name(), entry.disableI18n().options());
                     }
                 }
+            } catch (IllegalAccessException ignored) {
             }
-            type = type.getSuperclass();
         }
     }
 
@@ -396,14 +406,9 @@ public final class SettingDef {
         return unavailableWhen(() -> !Boolean.TRUE.equals(supplier.get()), reasonWhenUnavailable);
     }
 
-    public SettingDef common(String key) {
-        addCommonKey(key);
-        return this;
-    }
-
-    public SettingDef common(CommonSettingSchema schema) {
-        if (schema != null) {
-            for (String key : schema.commonI18nKeys()) {
+    public SettingDef common(String... keys) {
+        if (keys != null) {
+            for (String key : keys) {
                 addCommonKey(key);
             }
         }

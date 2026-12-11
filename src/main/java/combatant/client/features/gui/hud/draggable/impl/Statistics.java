@@ -7,9 +7,10 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRole;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
@@ -85,8 +86,9 @@ public final class Statistics extends DraggableHudElement {
         defaultLayout(20.0f, 150.0f);
     }
 
+    @CommonSetting("hud_surface_material")
     private final ModeValue surfaceMaterial =
-            common(mode("statistics_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+            mode("statistics_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
     private final NumberValue<Double> scaleValue =
             num("statistics_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
     private final ModeValue layoutMode =

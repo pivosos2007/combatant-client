@@ -59,6 +59,8 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
     private static final String ASSET_LOAD = "combatant.client.util.resources.asset.AssetLoad";
     private static final String MODULE_LIST_INFO_PROVIDER = "combatant.client.features.module.ModuleListInfoProvider";
     private static final String CONFIG_OBJECT = "combatant.client.config.ConfigObject";
+    private static final String COMMON_SETTING = "combatant.client.config.CommonSetting";
+    private static final String CONFIG_VALUE = "combatant.client.config.values.ConfigValue";
     private static final String PIPELINE_REGISTER =
             "combatant.client.render.engine.pipeline.PipelineRegister";
     private static final String RENDER_PIPELINE = "com.mojang.renderpearl.api.pipeline.RenderPipeline";
@@ -127,6 +129,9 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
             }
             if (enclosed instanceof VariableElement field && hasAnnotation(field, PIPELINE_REGISTER)) {
                 collectPipeline(binaryName, field);
+            }
+            if (enclosed instanceof VariableElement field && hasAnnotation(field, COMMON_SETTING)) {
+                validateCommonSetting(field);
             }
             if (enclosed instanceof TypeElement nested) collect(nested);
         }
@@ -305,6 +310,35 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
             return;
         }
         add("PIPELINE", binaryName + "#" + field.getSimpleName());
+    }
+
+    private void validateCommonSetting(VariableElement field) {
+        TypeElement configValue = processingEnv.getElementUtils().getTypeElement(CONFIG_VALUE);
+        if (configValue != null && !processingEnv.getTypeUtils().isAssignable(
+                processingEnv.getTypeUtils().erasure(field.asType()),
+                processingEnv.getTypeUtils().erasure(configValue.asType()))) {
+            error(field, "@CommonSetting may only be placed on ConfigValue fields");
+            return;
+        }
+        for (AnnotationMirror annotation : field.getAnnotationMirrors()) {
+            if (!annotation.getAnnotationType().toString().equals(COMMON_SETTING)) continue;
+            var values = processingEnv.getElementUtils().getElementValuesWithDefaults(annotation);
+            for (var entry : values.entrySet()) {
+                if (!entry.getKey().getSimpleName().toString().equals("value")) continue;
+                Object raw = entry.getValue().getValue();
+                if (!(raw instanceof List<?> list) || list.isEmpty()) {
+                    error(field, "@CommonSetting requires at least one non-blank key");
+                    return;
+                }
+                for (Object item : list) {
+                    Object str = ((AnnotationValue) item).getValue();
+                    if (!(str instanceof String s) || s.isBlank()) {
+                        error(field, "@CommonSetting keys must be non-blank strings");
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     private boolean declaresConfigSingleton(TypeElement type) {

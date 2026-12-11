@@ -7,8 +7,6 @@
 
 package combatant.client.config.common.impl;
 
-import combatant.client.config.common.CommonBooleanGroupSchema;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
@@ -16,7 +14,7 @@ import java.util.function.Predicate;
 
 import combatant.client.features.relations.CategoryType;
 
-public final class TargetFilters implements CommonBooleanGroupSchema {
+public final class TargetFilters {
 
     public static final String PLAYERS_ONLY = "players_only";
     public static final String IGNORE_FRIENDS = "ignore_friends";
@@ -140,13 +138,7 @@ public final class TargetFilters implements CommonBooleanGroupSchema {
         return true;
     }
 
-    @Override
-    public String commonI18nKey() {
-        return "target";
-    }
-
-    @Override
-    public Map<String, Boolean> defaults() {
+    public static Map<String, Boolean> defaultFlags() {
         Map<String, Boolean> defaults = new LinkedHashMap<>();
         for (Section section : Section.values()) {
             for (String key : section.keys) defaults.put(key, false);

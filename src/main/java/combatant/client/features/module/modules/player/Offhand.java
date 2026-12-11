@@ -7,7 +7,8 @@
 
 package combatant.client.features.module.modules.player;
 
-import combatant.client.config.common.CommonSettingSchemas;
+
+import combatant.client.config.CommonSetting;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -67,16 +68,21 @@ public final class Offhand extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
+    @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"})
     private final NumberValue<Float> healthThreshold =
-            numCommon("autototem_threshold", "health_threshold", CommonSettingSchemas.PLAYER_HEALTH_THRESHOLD, 10.0f, 1.0f, 40.0f);
+            num("autototem_threshold", "health_threshold", 10.0f, 1.0f, 40.0f);
+    @CommonSetting("player.elytra_health")
     private final NumberValue<Float> elytraHealth =
-            numCommon("autototem_elytra_health", "elytra_health", CommonSettingSchemas.PLAYER_ELYTRA_HEALTH, 8.5f, 1.0f, 40.0f);
+            num("autototem_elytra_health", "elytra_health", 8.5f, 1.0f, 40.0f);
+    @CommonSetting("combat.crystal_distance")
     private final NumberValue<Float> crystalDistance =
-            numCommon("autototem_crystal_distance", "crystal_distance", CommonSettingSchemas.COMBAT_CRYSTAL_DISTANCE, 4.0f, 1.0f, 6.0f);
+            num("autototem_crystal_distance", "crystal_distance", 4.0f, 1.0f, 6.0f);
+    @CommonSetting("player.fall_check")
     private final BooleanValue fallCheck =
-            boolCommon("autototem_fall_check", "fall_check", CommonSettingSchemas.PLAYER_FALL_CHECK, true);
+            bool("autototem_fall_check", "fall_check", true);
+    @CommonSetting("items.save_unenchanted")
     private final BooleanValue saveTaliks =
-            boolCommon("autototem_save_taliks", "save_taliks", CommonSettingSchemas.ITEMS_SAVE_UNENCHANTED, true);
+            bool("autototem_save_taliks", "save_taliks", true);
 
     private final BooleanMapValue threats = group(
             "offhand_threats",

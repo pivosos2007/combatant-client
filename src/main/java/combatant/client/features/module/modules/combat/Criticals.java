@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.combat;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.util.combat.AttackUtil;
 import combatant.client.util.combat.SprintController;
 import net.minecraft.client.Minecraft;
@@ -22,7 +24,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.EnumValue;
@@ -69,29 +70,15 @@ public final class Criticals extends Module {
                     Mode.JUMP,
                     Mode.values()
             );
+    @CommonSetting("combat.criticals")
     private final EnumValue<SelectionMode> selectionMode =
-            enumCommon(
-                    "selection_mode",
-                    "selection_mode",
-                    CommonSettingSchemas.COMBAT_CRITICALS,
-                    SelectionMode.SMART,
-                    SelectionMode.values()
-            );
+            enumSetting("selection_mode", "selection_mode", SelectionMode.SMART, SelectionMode.values());
+    @CommonSetting("combat.when_sprinting")
     private final BooleanValue whenSprinting =
-            boolCommon(
-                    "when_sprinting",
-                    "when_sprinting",
-                    CommonSettingSchemas.COMBAT_WHEN_SPRINTING,
-                    false
-            );
+            bool("when_sprinting", "when_sprinting", false);
+    @CommonSetting("combat.stop_sprinting")
     private final EnumValue<StopSprintingMode> stopSprintingMode =
-            visibleWhen(enumCommon(
-                    "stop_sprinting_mode",
-                    "stop_sprinting_mode",
-                    CommonSettingSchemas.COMBAT_STOP_SPRINTING,
-                    StopSprintingMode.LEGIT,
-                    StopSprintingMode.values()
-            ), whenSprinting::get);
+            visibleWhen(enumSetting("stop_sprinting_mode", "stop_sprinting_mode", StopSprintingMode.LEGIT, StopSprintingMode.values()), whenSprinting::get);
     private final NumberValue<Float> jumpHeight =
             visibleWhen(num(
                     "jump_height",
@@ -100,15 +87,9 @@ public final class Criticals extends Module {
                     0.1f,
                     0.42f
             ), () -> mode.get() == Mode.JUMP);
+    @CommonSetting({"combat.range", "target_range", "range"})
     private final NumberValue<Float> jumpRange =
-            visibleWhen(numCommon(
-                    "jump_range",
-                    "range",
-                    CommonSettingSchemas.COMBAT_RANGE,
-                    4.0f,
-                    1.0f,
-                    6.0f
-            ), () -> mode.get() == Mode.JUMP || mode.get() == Mode.NO_GROUND || usesSprintStopTargeting());
+            visibleWhen(num("jump_range", "range", 4.0f, 1.0f, 6.0f), () -> mode.get() == Mode.JUMP || mode.get() == Mode.NO_GROUND || usesSprintStopTargeting());
     private final BooleanValue optimizeForCooldown =
             visibleWhen(bool(
                     "optimize_for_cooldown",

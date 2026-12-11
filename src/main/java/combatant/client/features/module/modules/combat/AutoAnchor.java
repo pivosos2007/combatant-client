@@ -7,11 +7,13 @@
 
 package combatant.client.features.module.modules.combat;
 
+
+import combatant.client.config.common.impl.TargetFilters;
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.util.target.hud.TargetHudStatus;
 
 import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
@@ -82,176 +84,99 @@ public class AutoAnchor extends Module implements WorldRenderContributions.PostE
     private static final double TEXT_GAP_SCALE = 1.0;
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanValue placeEnabled = boolCommon("autoanchorPlace", CommonSettingSchemas.PLACE, true);
-    private final BooleanValue explodeEnabled = boolCommon("autoanchorExplode", CommonSettingSchemas.EXPLODE, true);
-    private final EnumValue<Timing> timing = enumCommon("autoanchorTiming", "timing", CommonSettingSchemas.TIMING, Timing.NORMAL);
-    private final NumberValue<Integer> calcDelay = numCommon("autoanchorCalcDelay", "calc_delay", CommonSettingSchemas.CALC_DELAY, 100, 0, 500);
-    private final NumberValue<Integer> placeDelay = numCommon(
-            "autoanchorPlaceDelay",
-            "place_delay",
-            CommonSettingSchemas.PLACEMENT_DELAY,
-            0,
-            0,
-            1000
-    );
-    private final NumberValue<Integer> lowPlaceDelay = numCommon("autoanchorLowPlaceDelay", "low_place_delay", CommonSettingSchemas.LOW_PLACE_DELAY, 550, 0, 1000);
-    private final NumberValue<Integer> explodeDelay = numCommon(
-            "autoanchorExplodeDelay",
-            "explode_delay",
-            CommonSettingSchemas.PLACEMENT_BREAK_DELAY,
-            0,
-            0,
-            1000
-    );
-    private final NumberValue<Integer> lowExplodeDelay = numCommon("autoanchorLowExplodeDelay", "low_explode_delay", CommonSettingSchemas.LOW_EXPLODE_DELAY, 550, 0, 1000);
-    private final NumberValue<Float> placeRange = numCommon(
-            "autoanchorPlaceRange",
-            "place_range",
-            CommonSettingSchemas.PLACEMENT_RANGE,
-            5.0f,
-            1.0f,
-            6.0f
-    );
-    private final NumberValue<Float> wallRange = numCommon(
-            "autoanchorWallRange",
-            "wall_range",
-            CommonSettingSchemas.PLACEMENT_WALL_RANGE,
-            3.5f,
-            0.0f,
-            6.0f
-    );
-    private final EnumValue<AutoAnchorPlacementMode> placementMode = enumCommon(
-            "autoanchorPlacementMode",
-            "placement_mode",
-            CommonSettingSchemas.PLACEMENT_MODE,
-            AutoAnchorPlacementMode.DEFAULT,
-            AutoAnchorPlacementMode.values()
-    );
-    private final BooleanValue airPlace = boolCommon("autoanchorAirPlace", "air_place", CommonSettingSchemas.AIR_PLACE, false);
-    private final NumberValue<Float> targetRange = numCommon(
-            "autoanchorTargetRange",
-            "target_range",
-            CommonSettingSchemas.COMBAT_RANGE,
-            10.0f,
-            1.0f,
-            15.0f
-    );
+    @CommonSetting("place")
+    private final BooleanValue placeEnabled = bool("autoanchorPlace", true);
+    @CommonSetting("explode")
+    private final BooleanValue explodeEnabled = bool("autoanchorExplode", true);
+    @CommonSetting("timing")
+    private final EnumValue<Timing> timing = enumSetting("autoanchorTiming", "timing", Timing.NORMAL);
+    @CommonSetting("calc_delay")
+    private final NumberValue<Integer> calcDelay = num("autoanchorCalcDelay", "calc_delay", 100, 0, 500);
+    @CommonSetting({"placement.delay", "place_delay"})
+    private final NumberValue<Integer> placeDelay = num("autoanchorPlaceDelay", "place_delay", 0, 0, 1000);
+    @CommonSetting("low_place_delay")
+    private final NumberValue<Integer> lowPlaceDelay = num("autoanchorLowPlaceDelay", "low_place_delay", 550, 0, 1000);
+    @CommonSetting({"placement.break_delay", "break_delay", "explode_delay"})
+    private final NumberValue<Integer> explodeDelay = num("autoanchorExplodeDelay", "explode_delay", 0, 0, 1000);
+    @CommonSetting("low_explode_delay")
+    private final NumberValue<Integer> lowExplodeDelay = num("autoanchorLowExplodeDelay", "low_explode_delay", 550, 0, 1000);
+    @CommonSetting({"placement.range", "place_range"})
+    private final NumberValue<Float> placeRange = num("autoanchorPlaceRange", "place_range", 5.0f, 1.0f, 6.0f);
+    @CommonSetting({"placement.wall_range", "wall_range"})
+    private final NumberValue<Float> wallRange = num("autoanchorWallRange", "wall_range", 3.5f, 0.0f, 6.0f);
+    @CommonSetting({"placement.mode", "placement_mode"})
+    private final EnumValue<AutoAnchorPlacementMode> placementMode = enumSetting("autoanchorPlacementMode", "placement_mode", AutoAnchorPlacementMode.DEFAULT, AutoAnchorPlacementMode.values());
+    @CommonSetting("air_place")
+    private final BooleanValue airPlace = bool("autoanchorAirPlace", "air_place", false);
+    @CommonSetting({"combat.range", "target_range", "range"})
+    private final NumberValue<Float> targetRange = num("autoanchorTargetRange", "target_range", 10.0f, 1.0f, 15.0f);
     private final BooleanMapValue targetToggles =
-            targetFilters("autoanchorTargets", "targets", CommonSettingSchemas.TARGET_FILTERS.defaults(), false);
-    private final EnumValue<TargetingUtil.TargetPriority> priority = enumCommon(
-            "autoanchorPriority",
-            "priority",
-            CommonSettingSchemas.COMBAT_PRIORITY,
-            TargetingUtil.TargetPriority.DISTANCE,
-            TargetingUtil.TargetPriority.values()
-    );
-    private final NumberValue<Float> minDamage = numCommon("autoanchorMinDamage", "min_damage", CommonSettingSchemas.MIN_DAMAGE, 6.0f, 0.0f, 36.0f);
-    private final NumberValue<Float> faceplaceHealth = numCommon("autoanchorFaceplaceHealth", "faceplace_health", CommonSettingSchemas.FACEPLACE_HEALTH, 5.0f, 0.0f, 36.0f);
-    private final NumberValue<Float> maxSelfDamage = numCommon("autoanchorMaxSelfDamage", "max_self_damage", CommonSettingSchemas.MAX_SELF_DAMAGE, 10.0f, 0.0f, 36.0f);
-    private final NumberValue<Integer> predictTicks = numCommon(
-            "autoanchorPredictTicks",
-            "predict_ticks",
-            CommonSettingSchemas.PLACEMENT_PREDICTION,
-            3,
-            0,
-            20
-    );
-    private final NumberValue<Integer> selfPredictTicks = numCommon("autoanchorSelfPredictTicks", "self_predict_ticks", CommonSettingSchemas.SELF_PREDICT_TICKS, 3, 0, 20);
-    private final BooleanValue unsafeDimensionOnly = boolCommon("autoanchorUnsafeDimensionOnly", "unsafe_dimension_only", CommonSettingSchemas.UNSAFE_DIMENSION_ONLY, true);
-    private final BooleanValue pauseMining = boolCommon("autoanchorPauseMining", "pause_mining", CommonSettingSchemas.PAUSE_MINING, true);
-    private final BooleanValue pauseEating = boolCommon("autoanchorPauseEating", "pause_eating", CommonSettingSchemas.PAUSE_EATING, true);
-    private final NumberValue<Float> pauseHealth = numCommon(
-            "autoanchorPauseHealth",
-            "pause_health",
-            CommonSettingSchemas.PLAYER_HEALTH_THRESHOLD,
-            8.0f,
-            0.0f,
-            20.0f
-    );
-    private final EnumValue<InventorySearchScope> swapScope = enumCommon(
-            "autoanchorSwapScope",
-            "swap_scope",
-            CommonSettingSchemas.INVENTORY_SEARCH_SCOPE,
-            InventorySearchScope.FULL,
-            InventorySearchScope.values()
-    );
-    private final EnumValue<InventorySwapVisibility> swapVisibility = enumCommon(
-            "autoanchorSwapVisibility",
-            "swap_visibility",
-            CommonSettingSchemas.INVENTORY_SWAP_VISIBILITY,
-            InventorySwapVisibility.SILENT,
-            InventorySwapVisibility.values()
-    );
-    private final BooleanValue restoreItem = boolCommon(
-            "autoanchorRestoreItem",
-            "restore_item",
-            CommonSettingSchemas.INVENTORY_RESTORE_ITEM,
-            true
-    );
-    private final ModeValue attackMode = modeCommon(
-            "autoanchorAttackMode",
-            "attack_mode",
-            CommonSettingSchemas.COMBAT_ATTACK_MODE,
-            CombatRotationModeUtil.MODE_ROTATIONS,
-            CombatRotationModeUtil.MODE_ROTATIONS,
-            CombatRotationModeUtil.MODE_NO_ROTATIONS
-    );
+            targetFilters("autoanchorTargets", "targets", TargetFilters.defaultFlags(), false);
+    @CommonSetting("combat.priority")
+    private final EnumValue<TargetingUtil.TargetPriority> priority = enumSetting("autoanchorPriority", "priority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
+    @CommonSetting("min_damage")
+    private final NumberValue<Float> minDamage = num("autoanchorMinDamage", "min_damage", 6.0f, 0.0f, 36.0f);
+    @CommonSetting("faceplace_health")
+    private final NumberValue<Float> faceplaceHealth = num("autoanchorFaceplaceHealth", "faceplace_health", 5.0f, 0.0f, 36.0f);
+    @CommonSetting("max_self_damage")
+    private final NumberValue<Float> maxSelfDamage = num("autoanchorMaxSelfDamage", "max_self_damage", 10.0f, 0.0f, 36.0f);
+    @CommonSetting({"placement.prediction", "predict_ticks"})
+    private final NumberValue<Integer> predictTicks = num("autoanchorPredictTicks", "predict_ticks", 3, 0, 20);
+    @CommonSetting("self_predict_ticks")
+    private final NumberValue<Integer> selfPredictTicks = num("autoanchorSelfPredictTicks", "self_predict_ticks", 3, 0, 20);
+    @CommonSetting("unsafe_dimension_only")
+    private final BooleanValue unsafeDimensionOnly = bool("autoanchorUnsafeDimensionOnly", "unsafe_dimension_only", true);
+    @CommonSetting("pause_mining")
+    private final BooleanValue pauseMining = bool("autoanchorPauseMining", "pause_mining", true);
+    @CommonSetting("pause_eating")
+    private final BooleanValue pauseEating = bool("autoanchorPauseEating", "pause_eating", true);
+    @CommonSetting({"player.health_threshold", "pause_health", "health_threshold"})
+    private final NumberValue<Float> pauseHealth = num("autoanchorPauseHealth", "pause_health", 8.0f, 0.0f, 20.0f);
+    @CommonSetting({"inventory.search_scope", "swap_scope"})
+    private final EnumValue<InventorySearchScope> swapScope = enumSetting("autoanchorSwapScope", "swap_scope", InventorySearchScope.FULL, InventorySearchScope.values());
+    @CommonSetting({"inventory.swap_visibility", "swap_visibility"})
+    private final EnumValue<InventorySwapVisibility> swapVisibility = enumSetting("autoanchorSwapVisibility", "swap_visibility", InventorySwapVisibility.SILENT, InventorySwapVisibility.values());
+    @CommonSetting({"inventory.restore_item", "restore_item"})
+    private final BooleanValue restoreItem = bool("autoanchorRestoreItem", "restore_item", true);
+    @CommonSetting("combat.attack_mode")
+    private final ModeValue attackMode = modeSetting("autoanchorAttackMode", "attack_mode", CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_NO_ROTATIONS);
 
-    private final EnumValue<MovementCorrection> movementCorrection = visibleWhen(enumCommon(
-            "autoanchorMovementCorrection",
-            "movement_correction",
-            CommonSettingSchemas.PLACEMENT_MOVEMENT_CORRECTION,
-            MovementCorrection.SILENT,
-            MovementCorrection.values()
-    ), this::usesRotationSettings);
-    private final NumberValue<Integer> rotationResetTicks = visibleWhen(numCommon(
-            "autoanchorRotationResetTicks",
-            "rotation_reset_ticks",
-            CommonSettingSchemas.ROTATION_RESET_TICKS,
-            1,
-            1,
-            20
-    ), this::usesRotationSettings);
-    private final NumberValue<Float> rotationResetThreshold = visibleWhen(numCommon(
-            "autoanchorRotationResetThreshold",
-            "rotation_reset_threshold",
-            CommonSettingSchemas.ROTATION_RESET_THRESHOLD,
-            2.0f,
-            0.1f,
-            15.0f
-    ), this::usesRotationSettings);
-    private final BooleanValue renderEnabled = boolCommon(
-            "autoanchorRender",
-            "render",
-            CommonSettingSchemas.PLACEMENT_RENDER,
-            true
-    );
-    private final EnumValue<RenderMode> renderMode = enumCommon(
-            "autoanchorRenderMode",
-            "render_mode",
-            CommonSettingSchemas.PLACEMENT_RENDER_MODE,
-            RenderMode.FADE,
-            RenderMode.values()
-    );
-    private final BooleanValue renderSelfDamage = boolCommon("autoanchorRenderSelfDamage", CommonSettingSchemas.RENDER_SELF_DAMAGE, true);
-    private final BooleanValue drawDamage = boolCommon("autoanchorRenderDamage", CommonSettingSchemas.RENDER_DAMAGE, true);
-    private final RGBAColorValue fillColor = common(color("autoanchorFillColor", "#5A285AFF"), CommonSettingSchemas.FILL_COLOR);
-    private final RGBAColorValue lineColor = common(color("autoanchorLineColor", "#FFAA55FF"), CommonSettingSchemas.LINE_COLOR);
-    private final NumberValue<Float> lineWidth = numCommon("autoanchorLineWidth", CommonSettingSchemas.LINE_WIDTH, 2.0f, 1.0f, 6.0f);
-    private final RGBAColorValue textColor = common(color("autoanchorTextColor", "#FFFFFFFF"), CommonSettingSchemas.TEXT_COLOR);
-    private final NumberValue<Float> billboardSize = visibleWhen(numCommon(
-            "autoanchorBillboardSize", "billboard_size", CommonSettingSchemas.BILLBOARD_SIZE, 0.72f, 0.35f, 1.50f),
+    @CommonSetting({"placement.movement_correction", "rotation.movement_correction", "movement_correction"})
+    private final EnumValue<MovementCorrection> movementCorrection = visibleWhen(enumSetting("autoanchorMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values()), this::usesRotationSettings);
+    @CommonSetting("rotation.rotation_reset_ticks")
+    private final NumberValue<Integer> rotationResetTicks = visibleWhen(num("autoanchorRotationResetTicks", "rotation_reset_ticks", 1, 1, 20), this::usesRotationSettings);
+    @CommonSetting("rotation.rotation_reset_threshold")
+    private final NumberValue<Float> rotationResetThreshold = visibleWhen(num("autoanchorRotationResetThreshold", "rotation_reset_threshold", 2.0f, 0.1f, 15.0f), this::usesRotationSettings);
+    @CommonSetting({"placement.render", "render"})
+    private final BooleanValue renderEnabled = bool("autoanchorRender", "render", true);
+    @CommonSetting({"placement.render_mode", "render_mode"})
+    private final EnumValue<RenderMode> renderMode = enumSetting("autoanchorRenderMode", "render_mode", RenderMode.FADE, RenderMode.values());
+    @CommonSetting("render_self_damage")
+    private final BooleanValue renderSelfDamage = bool("autoanchorRenderSelfDamage", true);
+    @CommonSetting("render_damage")
+    private final BooleanValue drawDamage = bool("autoanchorRenderDamage", true);
+    @CommonSetting("fill_color")
+    private final RGBAColorValue fillColor = color("autoanchorFillColor", "#5A285AFF");
+    @CommonSetting("line_color")
+    private final RGBAColorValue lineColor = color("autoanchorLineColor", "#FFAA55FF");
+    @CommonSetting("line_width")
+    private final NumberValue<Float> lineWidth = num("autoanchorLineWidth", 2.0f, 1.0f, 6.0f);
+    @CommonSetting("text_color")
+    private final RGBAColorValue textColor = color("autoanchorTextColor", "#FFFFFFFF");
+    @CommonSetting("billboard_size")
+    private final NumberValue<Float> billboardSize = visibleWhen(num("autoanchorBillboardSize", "billboard_size", 0.72f, 0.35f, 1.50f),
             drawDamage::get);
-    private final BooleanValue billboardDynamicScale = visibleWhen(boolCommon(
-            "autoanchorBillboardDynamicScale", "billboard_dynamic_scale", CommonSettingSchemas.BILLBOARD_DYNAMIC_SCALE, true),
+    @CommonSetting("billboard_dynamic_scale")
+    private final BooleanValue billboardDynamicScale = visibleWhen(bool("autoanchorBillboardDynamicScale", "billboard_dynamic_scale", true),
             drawDamage::get);
-    private final NumberValue<Float> billboardDynamicScaleCoefficient = visibleWhen(numCommon(
-            "autoanchorBillboardDynamicScaleCoefficient", "billboard_dynamic_scale_coefficient",
-            CommonSettingSchemas.BILLBOARD_DYNAMIC_SCALE_COEFFICIENT, 0.25f, 0.0f, 1.0f),
+    @CommonSetting("billboard_dynamic_scale_coefficient")
+    private final NumberValue<Float> billboardDynamicScaleCoefficient = visibleWhen(num("autoanchorBillboardDynamicScaleCoefficient", "billboard_dynamic_scale_coefficient", 0.25f, 0.0f, 1.0f),
             () -> drawDamage.get() && billboardDynamicScale.get());
-    private final NumberValue<Integer> slideDelay = visibleWhen(numCommon("autoanchorSlideDelay", CommonSettingSchemas.SLIDE_DELAY, 200, 1, 1000),
+    @CommonSetting("slide_delay")
+    private final NumberValue<Integer> slideDelay = visibleWhen(num("autoanchorSlideDelay", 200, 1, 1000),
             () -> renderMode.get() == RenderMode.SLIDE);
-    private final NumberValue<Integer> fadeTime = visibleWhen(numCommon("autoanchorFadeTime", CommonSettingSchemas.FADE_TIME, 500, 100, 2000),
+    @CommonSetting("fade_time")
+    private final NumberValue<Integer> fadeTime = visibleWhen(num("autoanchorFadeTime", 500, 100, 2000),
             () -> renderMode.get() == RenderMode.FADE);
 
     private final AutoAnchorPlanner planner = new AutoAnchorPlanner();

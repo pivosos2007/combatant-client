@@ -13,7 +13,8 @@
 
 package combatant.client.features.module.modules.player;
 
-import combatant.client.config.common.CommonSettingSchemas;
+
+import combatant.client.config.CommonSetting;
 import combatant.client.config.common.impl.FakeLagFlushOn;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.EnumValue;
@@ -36,63 +37,26 @@ import java.util.EnumSet;
         category = ModuleCategory.PLAYER, subcategory = ModuleSubcategory.EXPLOIT,
         description = "module.fakelag.description")
 public final class FakeLag extends Module {
-    private final NumberValue<Float> minRange = numCommon(
-            "fakeLagMinRange",
-            "min_range",
-            CommonSettingSchemas.PLAYER_FAKELAG_RANGE_MIN,
-            2.0f,
-            0.0f,
-            10.0f
-    );
+    @CommonSetting({"player.fakelag.range_min", "min_range", "range_min"})
+    private final NumberValue<Float> minRange = num("fakeLagMinRange", "min_range", 2.0f, 0.0f, 10.0f);
 
-    private final NumberValue<Float> maxRange = numCommon(
-            "fakeLagMaxRange",
-            "max_range",
-            CommonSettingSchemas.PLAYER_FAKELAG_RANGE_MAX,
-            5.0f,
-            0.0f,
-            10.0f
-    );
+    @CommonSetting({"player.fakelag.range_max", "max_range", "range_max"})
+    private final NumberValue<Float> maxRange = num("fakeLagMaxRange", "max_range", 5.0f, 0.0f, 10.0f);
 
-    private final NumberValue<Integer> minDelay = numCommon(
-            "fakeLagMinDelay",
-            "delay_min",
-            CommonSettingSchemas.PLAYER_FAKELAG_DELAY_MIN,
-            300,
-            0,
-            1000
-    );
+    @CommonSetting({"player.fakelag.delay_min", "delay_min"})
+    private final NumberValue<Integer> minDelay = num("fakeLagMinDelay", "delay_min", 300, 0, 1000);
 
-    private final NumberValue<Integer> maxDelay = numCommon(
-            "fakeLagMaxDelay",
-            "delay_max",
-            CommonSettingSchemas.PLAYER_FAKELAG_DELAY_MAX,
-            600,
-            0,
-            1000
-    );
+    @CommonSetting({"player.fakelag.delay_max", "delay_max"})
+    private final NumberValue<Integer> maxDelay = num("fakeLagMaxDelay", "delay_max", 600, 0, 1000);
 
-    private final NumberValue<Integer> recoilTime = numCommon(
-            "fakeLagRecoilTime",
-            "recoil_time",
-            CommonSettingSchemas.PLAYER_FAKELAG_RECOIL_TIME,
-            250,
-            0,
-            1000
-    );
+    @CommonSetting({"player.fakelag.recoil_time", "recoil_time"})
+    private final NumberValue<Integer> recoilTime = num("fakeLagRecoilTime", "recoil_time", 250, 0, 1000);
 
-    private final EnumValue<FakeLagController.Mode> mode = enumCommon(
-            "fakeLagMode",
-            "mode",
-            CommonSettingSchemas.PLAYER_FAKELAG_MODE,
-            FakeLagController.Mode.DYNAMIC
-    );
+    @CommonSetting("player.fakelag.mode")
+    private final EnumValue<FakeLagController.Mode> mode = enumSetting("fakeLagMode", "mode", FakeLagController.Mode.DYNAMIC);
 
-    private final BooleanMapValue flushOn = groupCommon(
-            "fakeLagFlushOn",
-            "flush_on",
-            CommonSettingSchemas.PLAYER_FAKELAG_FLUSH_ON
-    );
+    @CommonSetting("fakelag.flush_on")
+    private final BooleanMapValue flushOn = group("fakeLagFlushOn", "flush_on", FakeLagFlushOn.defaults());
 
     private FakeLagController.Config appliedConfig;
 

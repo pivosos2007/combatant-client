@@ -233,7 +233,7 @@ public enum TargetingUtil {
         private static BooleanMapValue legacyFilters(boolean playersOnly, boolean ignoreFriends,
                                                     boolean ignoreStaff, boolean ignoreEnemies,
                                                     boolean ignoreNaked, boolean ignoreEntities) {
-            BooleanMapValue filters = new BooleanMapValue("targets", new TargetFilters().defaults());
+            BooleanMapValue filters = new BooleanMapValue("targets", TargetFilters.defaultFlags());
             filters.set(TargetFilters.PLAYERS_ONLY, playersOnly);
             filters.set(TargetFilters.IGNORE_FRIENDS, ignoreFriends);
             filters.set(TargetFilters.IGNORE_STAFF, ignoreStaff);

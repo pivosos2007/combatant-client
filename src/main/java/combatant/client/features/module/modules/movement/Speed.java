@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.movement;
 
+
+import combatant.client.config.CommonSetting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -14,7 +16,6 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
@@ -46,8 +47,8 @@ import java.util.Map;
         description = "module.speed.description")
 public final class Speed extends Module {
 
-    private final EnumValue<Mode> mode = enumCommon("mode", "mode", CommonSettingSchemas.MODE,
-            Mode.VULCAN_297, Mode.values());
+    @CommonSetting("mode")
+    private final EnumValue<Mode> mode = enumSetting("mode", "mode", Mode.VULCAN_297, Mode.values());
     private boolean lastOnGround = true;
     private int airTicks;
     private final Vulcan297ImpulseController vulcanImpulse = new Vulcan297ImpulseController();

@@ -20,7 +20,7 @@ public final class TargetFilterValue extends BooleanMapValue {
     }
 
     private static Map<String, Boolean> mergedDefaults(Map<String, Boolean> overrides) {
-        Map<String, Boolean> defaults = new TargetFilters().defaults();
+        Map<String, Boolean> defaults = TargetFilters.defaultFlags();
         defaults.putAll(overrides);
         return defaults;
     }

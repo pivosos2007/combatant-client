@@ -7,8 +7,9 @@
 
 package combatant.client.features.module.modules.visuals;
 
+
+import combatant.client.config.CommonSetting;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -70,10 +71,8 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             bool("jumpCirclesEaseOut", "ease_out", true), this::isLegacyMode);
     private final NumberValue<Float> rotateSpeed = visibleWhen(
             num("jumpCirclesRotateSpeed", "rotate_speed", 2f, 0.5f, 5f), this::isLegacyMode);
-    private final NumberValue<Float> circleScale = visibleWhen(common(
-            num("jumpCirclesCircleScale", "circle_scale", 1f, 0.5f, 5f),
-            CommonSettingSchemas.RENDER_SCALE.commonI18nKey()
-    ), () -> !isPostProcessMode());
+    @CommonSetting({"render.scale", "scale"})
+    private final NumberValue<Float> circleScale = visibleWhen(num("jumpCirclesCircleScale", "circle_scale", 1f, 0.5f, 5f), () -> !isPostProcessMode());
     private final NumberValue<Float> pulseMaxSize = visibleWhen(num(
             "jumpCirclesPulseMaxSize", "pulse_max_size", 2.5f, 1.0f, 3.0f
     ), this::isPulseMode);
@@ -81,10 +80,8 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             "jumpCirclesPulseLifetime", "pulse_lifetime", 1000, 500, 5000
     ), this::isPulseMode);
     private final BooleanValue onlySelf = bool("jumpCirclesOnlySelf", "only_self", false);
-    private final BooleanValue depthTest = common(
-            bool("jumpCirclesDepthTest", "depth_test", true),
-            CommonSettingSchemas.RENDER_DEPTH_TEST.commonI18nKey()
-    );
+    @CommonSetting({"render.depth_test", "depth_test"})
+    private final BooleanValue depthTest = bool("jumpCirclesDepthTest", "depth_test", true);
     private final NumberValue<Float> shockRadius = visibleWhen(
             num("jumpCirclesShockRadius", "shock_radius", 1.5f, 0.5f, 2.5f), this::isShockwaveMode);
     private final NumberValue<Float> shockWidth = visibleWhen(
@@ -145,21 +142,15 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             num("jumpCirclesRiftWhiteCore", "rift_white_core", 1.0f, 0.0f, 1.0f), this::isRiftMode);
     private final NumberValue<Float> riftRefraction = visibleWhen(
             num("jumpCirclesRiftRefraction", "rift_refraction", 0.0f, 0.0f, 1.0f), this::isRiftMode);
+    @CommonSetting({"render.color_mode", "color_mode"})
     private final EnumValue<ColorMode> colorMode =
-            enumCommon("jumpCirclesColorMode", "color_mode",
-                    CommonSettingSchemas.RENDER_COLOR_MODE.commonI18nKey(), ColorMode.STATIC);
-    private final NumberValue<Integer> colorSpeed = common(
-            num("jumpCirclesColorSpeed", "color_speed", 18, 2, 54),
-            CommonSettingSchemas.RENDER_COLOR_SPEED.commonI18nKey()
-    );
-    private final RGBAColorValue colorValue = common(
-            color("jumpCirclesColor", "color", "#FF55FFFF"),
-            CommonSettingSchemas.RENDER_PRIMARY_COLOR.commonI18nKey()
-    );
-    private final RGBAColorValue colorValue2 = visibleWhen(common(
-            color("jumpCirclesColor2", "color2", "#FFFF5555"),
-            CommonSettingSchemas.RENDER_SECONDARY_COLOR.commonI18nKey()
-    ), this::usesSecondaryColor);
+            enumSetting("jumpCirclesColorMode", "color_mode", ColorMode.STATIC);
+    @CommonSetting({"render.color_speed", "color_speed"})
+    private final NumberValue<Integer> colorSpeed = num("jumpCirclesColorSpeed", "color_speed", 18, 2, 54);
+    @CommonSetting({"render.primary_color", "primary_color"})
+    private final RGBAColorValue colorValue = color("jumpCirclesColor", "color", "#FF55FFFF");
+    @CommonSetting({"render.secondary_color", "secondary_color"})
+    private final RGBAColorValue colorValue2 = visibleWhen(color("jumpCirclesColor2", "color2", "#FFFF5555"), this::usesSecondaryColor);
     private final List<Circle> circles = new ArrayList<>();
     private final Map<UUID, Boolean> groundState = new HashMap<>();
     private final Map<UUID, Vec3> groundedPosition = new HashMap<>();

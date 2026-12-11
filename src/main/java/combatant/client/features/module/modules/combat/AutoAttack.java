@@ -13,6 +13,9 @@
 
 package combatant.client.features.module.modules.combat;
 
+
+import combatant.client.util.combat.protocol.CombatProtocolHeuristics;
+import combatant.client.config.CommonSetting;
 /*
  * Inspired by LiquidBounce (https://github.com/CCBlueX/LiquidBounce).
  */
@@ -30,7 +33,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventSync;
@@ -73,32 +75,15 @@ public class AutoAttack extends Module {
                     "hold",
                     "auto"
             );
+    @CommonSetting("combat.objective")
     private final EnumValue<ObjectiveType> objective =
-            enumCommon(
-                    "autoattack_objective",
-                    "objective",
-                    CommonSettingSchemas.COMBAT_OBJECTIVE,
-                    ObjectiveType.ANY,
-                    ObjectiveType.values()
-            );
+            enumSetting("autoattack_objective", "objective", ObjectiveType.ANY, ObjectiveType.values());
+    @CommonSetting("combat.cps_min")
     private final NumberValue<Integer> cpsMin =
-            visibleWhen(numCommon(
-                    "autoattack_cps_min",
-                    "cps_min",
-                    CommonSettingSchemas.COMBAT_CPS_MIN,
-                    8,
-                    1,
-                    MAX_CPS
-            ), () -> objective.get() != ObjectiveType.BLOCK && !isAutoMode() && isLegacyAttackProtocol());
+            visibleWhen(num("autoattack_cps_min", "cps_min", 8, 1, MAX_CPS), () -> objective.get() != ObjectiveType.BLOCK && !isAutoMode() && isLegacyAttackProtocol());
+    @CommonSetting("combat.cps_max")
     private final NumberValue<Integer> cpsMax =
-            visibleWhen(numCommon(
-                    "autoattack_cps_max",
-                    "cps_max",
-                    CommonSettingSchemas.COMBAT_CPS_MAX,
-                    12,
-                    1,
-                    MAX_CPS
-            ), () -> objective.get() != ObjectiveType.BLOCK && !isAutoMode() && isLegacyAttackProtocol());
+            visibleWhen(num("autoattack_cps_max", "cps_max", 12, 1, MAX_CPS), () -> objective.get() != ObjectiveType.BLOCK && !isAutoMode() && isLegacyAttackProtocol());
     private final ClickScheduler clicker = new ClickScheduler(cpsMin.get(), cpsMax.get());
     private final BooleanValue delayOnBroken =
             visibleWhen(bool(
@@ -106,22 +91,12 @@ public class AutoAttack extends Module {
                     "delay_on_broken",
                     true
             ), () -> objective.get() != ObjectiveType.BLOCK);
+    @CommonSetting("combat.weapon")
     private final EnumValue<WeaponType> weapon =
-            visibleWhen(enumCommon(
-                    "autoattack_weapon",
-                    "weapon",
-                    CommonSettingSchemas.COMBAT_WEAPON,
-                    WeaponType.ANY,
-                    WeaponType.values()
-            ), () -> objective.get() != ObjectiveType.BLOCK);
+            visibleWhen(enumSetting("autoattack_weapon", "weapon", WeaponType.ANY, WeaponType.values()), () -> objective.get() != ObjectiveType.BLOCK);
+    @CommonSetting("combat.on_item_use")
     private final EnumValue<UseMode> onItemUse =
-            visibleWhen(enumCommon(
-                    "autoattack_on_item_use",
-                    "on_item_use",
-                    CommonSettingSchemas.COMBAT_ON_ITEM_USE,
-                    UseMode.WAIT,
-                    UseMode.values()
-            ), () -> objective.get() != ObjectiveType.BLOCK);
+            visibleWhen(enumSetting("autoattack_on_item_use", "on_item_use", UseMode.WAIT, UseMode.values()), () -> objective.get() != ObjectiveType.BLOCK);
     private final NumberValue<Integer> delayPostStopUse =
             visibleWhen(num(
                     "autoattack_delay_post_stop_use",
@@ -200,19 +175,15 @@ public class AutoAttack extends Module {
             TOGGLE_HUMANIZE_SWING,
             TOGGLE_HUMANIZE_PAUSE
     );
+    @CommonSetting("combat.protocol")
     private final EnumValue<ProtocolMode> protocolMode =
-            visibleWhen(enumCommon(
-                    "autoattack_protocol_mode",
-                    "protocol_mode",
-                    CommonSettingSchemas.COMBAT_PROTOCOL,
-                    ProtocolMode.AUTO,
-                    ProtocolMode.values()
-            ), () -> objective.get() != ObjectiveType.BLOCK);
+            visibleWhen(enumSetting("autoattack_protocol_mode", "protocol_mode", ProtocolMode.AUTO, ProtocolMode.values()), () -> objective.get() != ObjectiveType.BLOCK);
+    @CommonSetting("combat.protocol_heuristics")
     private final BooleanMapValue protocolHeuristicSources =
             visibleWhen(protocolHeuristics(
                     "autoattack_protocol_heuristics",
                     "protocol_heuristics",
-                    CommonSettingSchemas.COMBAT_PROTOCOL_HEURISTICS
+                    CombatProtocolHeuristics.defaultSourceToggles()
             ), () -> objective.get() != ObjectiveType.BLOCK && protocolMode.get() == ProtocolMode.AUTO);
     private long lastFinishBreak = 0L;
     private int postUseDelayTicks = 0;

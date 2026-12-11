@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.values.*;
 import combatant.client.features.module.*;
@@ -20,7 +22,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.features.module.modules.misc.DefineTarget;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.renderer.Renderer3D;
@@ -47,72 +48,35 @@ public class BedwarsESP extends Module implements combatant.client.features.map.
     private final BooleanValue mapInfo = bool("bedwars_esp_map_info", "map_info", true);
     private final WorldSectionBlockScanner sectionScanner = new WorldSectionBlockScanner();
 
+    @CommonSetting("esp.scan_mode")
     private final EnumValue<BlockScanMode> modeValue =
-            enumCommon(
-                    "bedwars_esp_mode",
-                    "mode",
-                    CommonSettingSchemas.ESP_SCAN_MODE,
-                    BlockScanMode.LOS,
-                    BlockScanMode.LOS,
-                    BlockScanMode.UNRESTRICTED
-            );
+            enumSetting("bedwars_esp_mode", "mode", BlockScanMode.LOS, BlockScanMode.LOS, BlockScanMode.UNRESTRICTED);
 
+    @CommonSetting("esp.limit_distance")
     private final BooleanValue limitDistanceValue =
-            boolCommon(
-                    "bedwars_esp_limit_distance",
-                    "limit_distance",
-                    CommonSettingSchemas.ESP_LIMIT_DISTANCE,
-                    true
-            );
+            bool("bedwars_esp_limit_distance", "limit_distance", true);
 
+    @CommonSetting({"esp.max_distance", "max_distance"})
     private final NumberValue<Integer> maxDistanceValue =
-            visibleWhen(numCommon(
-                    "bedwars_esp_max_distance",
-                    "max_distance",
-                    CommonSettingSchemas.ESP_MAX_DISTANCE,
-                    64,
-                    1,
-                    256
-            ), limitDistanceValue::get);
+            visibleWhen(num("bedwars_esp_max_distance", "max_distance", 64, 1, 256), limitDistanceValue::get);
 
+    @CommonSetting({"esp.max_targets", "max_targets"})
     private final NumberValue<Integer> maxTargetsValue =
-            numCommon(
-                    "bedwars_esp_max_targets",
-                    "max_targets",
-                    CommonSettingSchemas.ESP_MAX_TARGETS,
-                    32,
-                    1,
-                    256
-            );
+            num("bedwars_esp_max_targets", "max_targets", 32, 1, 256);
 
     private final BlockScanContext scanContext = new BlockScanContext(mc, null);
 
+    @CommonSetting("esp.use_tracers")
     private final BooleanValue useTracersValue =
-            boolCommon(
-                    "bedwars_esp_use_tracers",
-                    "use_tracers",
-                    CommonSettingSchemas.ESP_USE_TRACERS,
-                    false
-            );
+            bool("bedwars_esp_use_tracers", "use_tracers", false);
 
+    @CommonSetting({"esp.line_width", "line_width"})
     private final NumberValue<Float> lineWidth =
-            numCommon(
-                    "bedwars_esp_line_width",
-                    "line_width",
-                    CommonSettingSchemas.ESP_LINE_WIDTH,
-                    1.5f,
-                    0.5f,
-                    4.0f
-            );
+            num("bedwars_esp_line_width", "line_width", 1.5f, 0.5f, 4.0f);
 
+    @CommonSetting({"esp.outline_shape", "outline_shape"})
     private final EnumValue<BlockOutlineShapeMode> outlineShapeMode =
-            enumCommon(
-                    "bedwars_esp_outline_shape",
-                    "outline_shape",
-                    CommonSettingSchemas.ESP_OUTLINE_SHAPE,
-                    BlockOutlineShapeMode.FULL_BLOCK,
-                    BlockOutlineShapeMode.values()
-            );
+            enumSetting("bedwars_esp_outline_shape", "outline_shape", BlockOutlineShapeMode.FULL_BLOCK, BlockOutlineShapeMode.values());
 
     private final EnumValue<SelfBedMode> selfBedMode =
             enumMode(

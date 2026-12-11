@@ -7,9 +7,10 @@
 
 package combatant.client.features.module.modules.combat;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.compat.geardiff.GearAttributes;
 
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -131,29 +132,15 @@ public class AttributeSwap extends Module {
                     BestDamageWeaponMode.BOTH,
                     BestDamageWeaponMode.values()
             ), this::isBestDamageWeaponEnabled);
+    @CommonSetting("combat.only_players")
     private final BooleanValue onlyPlayers =
-            boolCommon(
-                    "attributeSwapOnlyPlayers",
-                    "only_players",
-                    CommonSettingSchemas.COMBAT_ONLY_PLAYERS,
-                    true
-            );
+            bool("attributeSwapOnlyPlayers", "only_players", true);
+    @CommonSetting({"combat.min_fall_distance", "min_fall_distance"})
     private final NumberValue<Double> minFallDistance =
-            visibleWhen(numCommon(
-                    "attributeSwapMinFallDistance",
-                    "min_fall_distance",
-                    CommonSettingSchemas.COMBAT_MIN_FALL_DISTANCE,
-                    2.0,
-                    MIN_MEANINGFUL_MACE_FALL_DISTANCE,
-                    20.0
-            ), this::isHeightMaceEnabled);
+            visibleWhen(num("attributeSwapMinFallDistance", "min_fall_distance", 2.0, MIN_MEANINGFUL_MACE_FALL_DISTANCE, 20.0), this::isHeightMaceEnabled);
+    @CommonSetting({"inventory.restore_item", "restore_item"})
     private final BooleanValue restoreItem =
-            boolCommon(
-                    "attributeSwapRestoreItem",
-                    "restore_item",
-                    CommonSettingSchemas.INVENTORY_RESTORE_ITEM,
-                    true
-            );
+            bool("attributeSwapRestoreItem", "restore_item", true);
     private final BooleanValue autoElytraCycle =
             visibleWhen(bool(
                     "attributeSwapAutoElytraCycle",

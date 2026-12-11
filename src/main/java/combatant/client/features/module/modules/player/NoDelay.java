@@ -9,6 +9,8 @@
 
 package combatant.client.features.module.modules.player;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.events.impl.BlockUseAttemptEvent;
 import combatant.client.features.module.Modules;
@@ -19,7 +21,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.BlockPlacementInputEvent;
@@ -126,14 +127,9 @@ public final class NoDelay extends Module {
     private final NumberValue<Integer> blockPlaceCooldownTicks =
             visibleWhen(num("noDelayBlockPlaceCooldownTicks", SETTING_BLOCK_PLACE_COOLDOWN_TICKS, 0, 0, 6),
                     () -> types.get(TYPE_BLOCK_PLACE));
+    @CommonSetting("mode")
     private final EnumValue<FastBreakMode> fastBreakMode =
-            visibleWhen(enumCommon(
-                            "noDelayFastBreakMode",
-                            SETTING_FAST_BREAK_MODE,
-                            CommonSettingSchemas.MODE,
-                            FastBreakMode.NORMAL,
-                            FastBreakMode.values()
-                    ),
+            visibleWhen(enumSetting("noDelayFastBreakMode", SETTING_FAST_BREAK_MODE, FastBreakMode.NORMAL, FastBreakMode.values()),
                     () -> types.get(TYPE_FAST_BREAK));
     private final NumberValue<Float> fastBreakProgress =
             visibleWhen(num("noDelayFastBreakProgress", SETTING_FAST_BREAK_PROGRESS, 0.5f, 0.1f, 1.0f),

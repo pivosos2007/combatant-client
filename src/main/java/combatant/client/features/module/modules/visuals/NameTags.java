@@ -12,7 +12,6 @@ import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.SettingDef;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.render.engine.hud.HudRenderSpace;
@@ -370,9 +369,9 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
 
     {
         setting(SettingDef.bool(totemPopCounter)
-                .common(CommonSettingSchemas.TOTEM_POP_COUNTER.commonI18nKey()));
+                .common("totem_pop.counter", "totem_pop_counter"));
         setting(SettingDef.number(totemPopResetSeconds)
-                .common(CommonSettingSchemas.TOTEM_POP_RESET_SECONDS.commonI18nKey())
+                .common("totem_pop.reset_seconds", "totem_pop_reset_seconds")
                 .visibleWhen(totemPopCounter::get));
         setting(SettingDef.colorNoAlpha(SETTING_ILLEGAL_ENCHANT_COLOR, IllegalItemUtil.illegalColorValue()));
         setting(SettingDef.colorNoAlpha(SETTING_TOP_ENCHANT_COLOR, TopEnchantUtil.topColorValue()));
