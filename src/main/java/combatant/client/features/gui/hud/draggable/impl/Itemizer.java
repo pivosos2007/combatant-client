@@ -9,6 +9,7 @@ package combatant.client.features.gui.hud.draggable.impl;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.SettingDef;
+import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
@@ -468,14 +469,19 @@ public final class Itemizer extends DraggableHudElement {
             for (String id : ids) getAll().putIfAbsent(id, true);
         }
 
-        @Override public void fromJson(Object json) {
-            getAll().clear();
+        @Override public LoadResult fromJson(Object json) {
+            LinkedHashMap<String, Boolean> next = new LinkedHashMap<>();
             if (json instanceof Map<?, ?> map) {
                 for (var item : map.entrySet()) {
                     if (item.getKey() instanceof String key && key.length() < 160 && key.indexOf(':') > 0
-                            && item.getValue() instanceof Boolean enabled) getAll().put(key, enabled);
+                            && item.getValue() instanceof Boolean enabled) next.put(key, enabled);
                 }
             }
+            if (getAll().equals(next)) return LoadResult.unchanged();
+            getAll().clear();
+            getAll().putAll(next);
+            changed();
+            return LoadResult.applied();
         }
     }
 

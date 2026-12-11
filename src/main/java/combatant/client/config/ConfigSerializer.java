@@ -12,6 +12,7 @@ import de.marhali.json5.*;
 import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.runtime.time.MonotonicClock;
 import net.minecraft.client.Minecraft;
+import combatant.client.config.model.LoadResult;
 import combatant.client.config.subsystem.ConfigSubsystem;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.ConfigValue;
@@ -624,7 +625,13 @@ public enum ConfigSerializer {
 
     private static boolean applyJsonValue(ConfigObject obj, ConfigValue<?> v, Object raw, Path path) {
         try {
-            v.fromJson(raw);
+            LoadResult result = v.fromJson(raw);
+            if (result.status() == LoadResult.Status.INVALID) {
+                DebugLog.config("Rejected persisted value %s#%s from %s: %s",
+                        obj.getClass().getSimpleName(), v.getName(),
+                        path == null ? "<memory>" : path.toAbsolutePath(), result.reason());
+                return false;
+            }
             return true;
         } catch (RuntimeException e) {
             DebugLog.error("Failed to load config value %s#%s from %s", e,

@@ -7,6 +7,9 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.Reason;
+
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.text.DecimalFormat;
@@ -78,12 +81,14 @@ public class NumberValue<N extends Number> extends ConfigValue<N> {
 
     @Override public Object toJson() { return value; }
 
-    @Override public void fromJson(Object json) {
-        if (!(json instanceof Number number)) return;
-        N decoded;
+    @Override public LoadResult fromJson(Object json) {
+        if (!(json instanceof Number number)) return LoadResult.ignored();
+        final N decoded;
         try { decoded = decode(number); }
-        catch (IllegalArgumentException ex) { return; }
-        set(decoded);
+        catch (IllegalArgumentException ex) {
+            return LoadResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(ex.getMessage())));
+        }
+        return applyLoaded(decoded);
     }
 
     @Override

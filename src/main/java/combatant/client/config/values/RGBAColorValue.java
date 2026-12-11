@@ -7,6 +7,7 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
 import combatant.client.render.engine.color.ColorUtils;
 
 import java.util.Locale;
@@ -159,8 +160,8 @@ public class RGBAColorValue extends ConfigValue<String> implements ColorValue {
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (json instanceof String s) set(s);
+    public LoadResult fromJson(Object json) {
+        return json instanceof String s ? applyLoaded(s) : LoadResult.ignored();
     }
 
     /**

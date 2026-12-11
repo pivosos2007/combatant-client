@@ -7,6 +7,10 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
+
 import java.util.*;
 
 public class EnumValue<E extends Enum<E>> extends ConfigValue<E> {
@@ -57,12 +61,11 @@ public class EnumValue<E extends Enum<E>> extends ConfigValue<E> {
         return idOf(value);
     }
 
-    public void setById(String id) {
-        if (id == null) return;
+    public MutationResult setById(String id) {
+        if (id == null) return MutationResult.invalid(Reason.of("value.option_unknown", getName(), "null"));
         E resolved = lookup.get(normalize(id));
-        if (resolved != null) {
-            set(resolved);
-        }
+        if (resolved == null) return MutationResult.invalid(Reason.of("value.option_unknown", getName(), id));
+        return mutate(resolved);
     }
 
     @Override
@@ -71,10 +74,11 @@ public class EnumValue<E extends Enum<E>> extends ConfigValue<E> {
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (json instanceof String s) {
-            setById(s);
-        }
+    public LoadResult fromJson(Object json) {
+        if (!(json instanceof String s)) return LoadResult.ignored();
+        E resolved = lookup.get(normalize(s));
+        if (resolved == null) return LoadResult.invalid(Reason.of("value.option_unknown", getName(), s));
+        return applyLoaded(resolved);
     }
 
     @Override protected E normalizeValue(E candidate) {

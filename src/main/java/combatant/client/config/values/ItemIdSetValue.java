@@ -7,6 +7,8 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.LinkedHashSet;
@@ -46,9 +48,15 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
     }
 
     @Override
-    public void set(Set<String> v) {
-        super.set(normalizeCopy(v));
-        log("set()", value);
+    public MutationResult set(Set<String> v) {
+        MutationResult result = super.set(v);
+        log("set()", get());
+        return result;
+    }
+
+    @Override
+    protected Set<String> normalizeValue(Set<String> candidate) {
+        return normalizeCopy(candidate);
     }
 
     private String normalize(String s) {
@@ -62,21 +70,21 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (json instanceof List<?> list) {
-            LinkedHashSet<String> copy = new LinkedHashSet<>();
-            for (Object o : list) {
-                if (o instanceof String s) {
-                    String norm = normalize(s);
-                    if (norm != null) copy.add(norm);
-                }
-            }
-            if (!value.equals(copy)) {
-                value = copy;
-                changed();
-            }
-            log("fromJson()", value);
+    public LoadResult fromJson(Object json) {
+        if (!(json instanceof List<?> list)) {
+            log("fromJson()", get());
+            return LoadResult.ignored();
         }
+        LinkedHashSet<String> copy = new LinkedHashSet<>();
+        for (Object o : list) {
+            if (o instanceof String s) {
+                String norm = normalize(s);
+                if (norm != null) copy.add(norm);
+            }
+        }
+        LoadResult result = applyLoaded(copy);
+        log("fromJson()", get());
+        return result;
     }
 
     private void log(String stage, Set<String> data) {

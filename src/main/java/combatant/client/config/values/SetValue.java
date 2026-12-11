@@ -7,6 +7,8 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,11 +25,8 @@ public class SetValue extends ConfigValue<Set<String>> {
     }
 
     @Override
-    public void set(Set<String> v) {
-        LinkedHashSet<String> next = v == null ? new LinkedHashSet<>() : new LinkedHashSet<>(v);
-        if (value.equals(next)) return;
-        value = next;
-        changed();
+    protected Set<String> normalizeValue(Set<String> candidate) {
+        return candidate == null ? new LinkedHashSet<>() : new LinkedHashSet<>(candidate);
     }
 
     @Override
@@ -36,17 +35,12 @@ public class SetValue extends ConfigValue<Set<String>> {
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (json instanceof List<?> list) {
-            LinkedHashSet<String> copy = new LinkedHashSet<>();
-            for (Object o : list) {
-                if (o instanceof String s)
-                    copy.add(s);
-            }
-            if (!value.equals(copy)) {
-                value = copy;
-                changed();
-            }
+    public LoadResult fromJson(Object json) {
+        if (!(json instanceof List<?> list)) return LoadResult.ignored();
+        LinkedHashSet<String> copy = new LinkedHashSet<>();
+        for (Object o : list) {
+            if (o instanceof String s) copy.add(s);
         }
+        return applyLoaded(copy);
     }
 }

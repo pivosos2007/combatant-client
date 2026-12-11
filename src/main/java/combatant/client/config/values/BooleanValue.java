@@ -7,6 +7,8 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+
 public class BooleanValue extends ConfigValue<Boolean> {
 
     public BooleanValue(String name, boolean def) {
@@ -19,8 +21,7 @@ public class BooleanValue extends ConfigValue<Boolean> {
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (json instanceof Boolean b)
-            set(b);
+    public LoadResult fromJson(Object json) {
+        return json instanceof Boolean b ? applyLoaded(b) : LoadResult.ignored();
     }
 }

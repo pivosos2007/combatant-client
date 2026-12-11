@@ -9,6 +9,7 @@ package combatant.client.features.module.modules.visuals;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.SettingDef;
+import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.features.module.Modules;
@@ -75,8 +76,8 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
     private static final String SETTING_MOBS = "mobs";
     private final Minecraft mc = Minecraft.getInstance();
     private final ModeValue mode = new ModeValue("killEffectMode", "Orthodox", "Orthodox", "Scan", "Dissolve", "None") {
-        @Override public void fromJson(Object json) {
-            super.fromJson(json instanceof String value && !getOptions().contains(value) ? "None" : json);
+        @Override public LoadResult fromJson(Object json) {
+            return super.fromJson(json instanceof String value && !getOptions().contains(value) ? "None" : json);
         }
     };
     { setting(SettingDef.mode(SETTING_MODE, mode)); }
@@ -93,8 +94,8 @@ public class KillEffect extends Module implements PostProcessPass, WorldRenderCo
     private final BooleanValue mobs = bool("killEffectMobs", SETTING_MOBS, false);
     private final BooleanMapValue effects = new BooleanMapValue("killEffectKillBlur",
             effectDefaults()) {
-        @Override public void fromJson(Object json) {
-            super.fromJson(json instanceof Boolean legacy ? Map.of("blur", legacy, "model_collapse", false) : json);
+        @Override public LoadResult fromJson(Object json) {
+            return super.fromJson(json instanceof Boolean legacy ? Map.of("blur", legacy, "model_collapse", false) : json);
         }
     };
     { setting(SettingDef.group("effects", effects)); }

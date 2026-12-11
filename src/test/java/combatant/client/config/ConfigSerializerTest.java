@@ -8,6 +8,7 @@
 package combatant.client.config;
 
 import com.google.gson.JsonObject;
+import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.StringValue;
@@ -31,7 +32,7 @@ final class ConfigSerializerTest {
         }
 
         @Override
-        public void fromJson(Object json) {
+        public LoadResult fromJson(Object json) {
             throw new IllegalStateException("corrupt value");
         }
     }

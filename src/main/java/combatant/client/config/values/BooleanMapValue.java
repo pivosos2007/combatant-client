@@ -7,6 +7,9 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
@@ -51,11 +54,15 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
         return value.getOrDefault(key, false);
     }
 
-    public void set(String key, boolean val) {
+    public MutationResult set(String key, boolean val) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         Boolean previous = value.put(key, val);
         if (!Boolean.valueOf(val).equals(previous)) {
             changed();
+            return MutationResult.applied();
         }
+        return MutationResult.unchanged();
     }
 
     @Override
@@ -64,8 +71,8 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (!(json instanceof Map<?, ?> map)) return;
+    public LoadResult fromJson(Object json) {
+        if (!(json instanceof Map<?, ?> map)) return LoadResult.ignored();
         LinkedHashMap<String, Boolean> next = new LinkedHashMap<>(defaults);
         for (var entry : map.entrySet()) {
             if (entry.getKey() instanceof String key &&
@@ -74,11 +81,11 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
                 next.put(key, b);
             }
         }
-        if (!value.equals(next)) {
-            value.clear();
-            value.putAll(next);
-            changed();
-        }
+        if (value.equals(next)) return LoadResult.unchanged();
+        value.clear();
+        value.putAll(next);
+        changed();
+        return LoadResult.applied();
     }
 
     @Override

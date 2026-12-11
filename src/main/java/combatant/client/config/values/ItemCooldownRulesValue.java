@@ -7,6 +7,10 @@
 
 package combatant.client.config.values;
 
+import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
+
 import java.util.*;
 
 /**
@@ -78,22 +82,32 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
         return created;
     }
 
-    public void putRule(String itemId, Rule rule) {
+    public MutationResult putRule(String itemId, Rule rule) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         String normalized = normalizeItemId(itemId);
-        if (normalized == null || rule == null) return;
+        if (normalized == null || rule == null) {
+            return MutationResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(itemId)));
+        }
         Rule normalizedRule = rule.normalized();
         Rule previous = value.put(normalized, normalizedRule);
         if (!Objects.equals(previous, normalizedRule)) {
             changed();
+            return MutationResult.applied();
         }
+        return MutationResult.unchanged();
     }
 
-    public void removeRule(String itemId) {
+    public MutationResult removeRule(String itemId) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         String normalized = normalizeItemId(itemId);
-        if (normalized == null) return;
+        if (normalized == null) return MutationResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(itemId)));
         if (value.remove(normalized) != null) {
             changed();
+            return MutationResult.applied();
         }
+        return MutationResult.unchanged();
     }
 
     public boolean containsRule(String itemId) {
@@ -120,8 +134,8 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
     }
 
     @Override
-    public void fromJson(Object json) {
-        if (!(json instanceof Map<?, ?> map)) return;
+    public LoadResult fromJson(Object json) {
+        if (!(json instanceof Map<?, ?> map)) return LoadResult.ignored();
 
         LinkedHashMap<String, Rule> next = new LinkedHashMap<>(defaults);
         for (var entry : map.entrySet()) {
@@ -135,11 +149,11 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
                 next.put(itemId, parsed.normalized());
             }
         }
-        if (!value.equals(next)) {
-            value.clear();
-            value.putAll(next);
-            changed();
-        }
+        if (value.equals(next)) return LoadResult.unchanged();
+        value.clear();
+        value.putAll(next);
+        changed();
+        return LoadResult.applied();
     }
 
     @Override
