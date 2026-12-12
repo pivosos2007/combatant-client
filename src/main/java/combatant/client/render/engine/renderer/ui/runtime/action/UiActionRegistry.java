@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.action;
 
+import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.runtime.OwnerScope;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -20,6 +21,10 @@ import java.util.function.Predicate;
  * Scoped registrations reserve their canonical action key, including its arguments.
  */
 public final class UiActionRegistry {
+    private static final String MOUNTED_NAMESPACE = "@mounted";
+    private static final String MOUNTED_STORAGE = "@mounted$";
+    private static final int MAX_COMPONENT_HOPS = 255;
+
     private final Object2ObjectOpenHashMap<String, Entry> actions = new Object2ObjectOpenHashMap<>();
     private IdentityHashMap<OwnerScope, RegistrationScope> scopes;
     private UiNode root;
@@ -38,9 +43,10 @@ public final class UiActionRegistry {
 
     public void register(String key, UiAction action) {
         if (key == null || key.isBlank() || action == null) return;
+        String canonical = UiActionRef.parse(key).key();
+        if (reserved(canonical)) throw new IllegalArgumentException("Reserved mounted action namespace");
         if (scopes != null && !scopes.isEmpty()
-                && (isScoped(actions.get(key))
-                    || isScoped(actions.get(UiActionRef.parse(key).key())))) {
+                && (isScoped(actions.get(key)) || isScoped(actions.get(canonical)))) {
             throw new IllegalStateException("Scoped UI action already registered: " + key);
         }
         Entry existing = actions.get(key);
@@ -48,12 +54,13 @@ public final class UiActionRegistry {
             // Legacy hosts refresh handlers during rendering. Keep the native slot alive until removal.
             existing.action = action;
         } else {
-            actions.put(key, new Entry(++nextRegistration, null, null, null, action));
+            actions.put(key, new Entry(++nextRegistration, null, null, null, action, null));
         }
     }
 
     public void unregister(String key) {
         if (key == null || key.isBlank()) return;
+        if (reserved(UiActionRef.parse(key).key())) throw new IllegalArgumentException("Reserved mounted action namespace");
         if (!isScoped(actions.get(key))) actions.remove(key);
     }
 
@@ -82,43 +89,107 @@ public final class UiActionRegistry {
     }
 
     public boolean contains(String key) {
-        return key != null && actions.containsKey(key);
+        return key != null && !key.startsWith(MOUNTED_STORAGE) && actions.containsKey(key);
     }
 
     /** Captures the resolved registration, without retaining its handler or owner. */
     public CapturedAction capture(String rawRef) {
+        return capture(rawRef, null);
+    }
+
+    /** Mounted references require a committed input-eligible origin. */
+    public CapturedAction capture(String rawRef, UiNode origin) {
         if (dispatchSuspended || rawRef == null || rawRef.isBlank()) return null;
         UiActionRef ref = UiActionRef.parse(rawRef);
-        String key = ref.key();
-        Entry entry = resolve(rawRef, key);
+        Entry entry = resolve(rawRef, ref, origin);
         if (!active(entry)) return null;
-        return new CapturedAction(captureIdentity, rawRef, key, ref, entry.id);
+        return new CapturedAction(captureIdentity, rawRef, ref.key(), ref, entry.id, entry.mountedKey);
     }
 
     /** Uses the cached resolution keys without parsing paths or running validators. */
     public boolean isCurrent(CapturedAction captured) {
         if (captured == null || captured.registry != captureIdentity) return false;
-        Entry entry = resolve(captured.raw, captured.key);
+        Entry entry = captured.mountedKey == null ? resolveGlobal(captured.raw, captured.key)
+                : actions.get(captured.mountedKey);
+        return entry != null && entry.id == captured.id && active(entry);
+    }
+
+    /** Also checks that the origin still resolves to the same lexical component registration. */
+    public boolean isCurrent(CapturedAction captured, UiNode origin) {
+        if (captured == null || captured.registry != captureIdentity) return false;
+        Entry entry = captured.mountedKey == null ? resolveGlobal(captured.raw, captured.key)
+                : resolve(captured.raw, captured.ref, origin);
         return entry != null && entry.id == captured.id && active(entry);
     }
 
     public boolean dispatchCaptured(CapturedAction captured, UiActionContext baseContext) {
         if (captured == null || captured.registry != captureIdentity) return false;
-        Entry entry = resolve(captured.raw, captured.key);
+        UiNode origin = baseContext != null ? baseContext.node() : null;
+        Entry entry = captured.mountedKey == null ? resolveGlobal(captured.raw, captured.key)
+                : resolve(captured.raw, captured.ref, origin);
         if (entry == null || entry.id != captured.id) return false;
-        return dispatch(entry, captured.raw, captured.key, captured.ref, baseContext);
+        return dispatch(entry, captured.raw, captured.ref, baseContext);
     }
 
     public boolean dispatch(String rawRef, UiActionContext baseContext) {
         if (rawRef == null || rawRef.isBlank()) return false;
         UiActionRef ref = UiActionRef.parse(rawRef);
-        String key = ref.key();
-        return dispatch(resolve(rawRef, key), rawRef, key, ref, baseContext);
+        UiNode origin = baseContext != null ? baseContext.node() : null;
+        return dispatch(resolve(rawRef, ref, origin), rawRef, ref, baseContext);
     }
 
-    private Entry resolve(String raw, String key) {
+    private Entry resolveGlobal(String raw, String key) {
+        if (reserved(key)) return null;
         Entry entry = actions.get(raw);
         return entry != null ? entry : actions.get(key);
+    }
+
+    private Entry resolve(String raw, UiActionRef ref, UiNode origin) {
+        if (!MOUNTED_NAMESPACE.equals(ref.namespace())) return resolveGlobal(raw, ref.key());
+        if (!rootBound || root == null || origin == null || !origin.isInputEligible(root)) return null;
+        String name = ref.name();
+        int hops = 0;
+        int delimiter = name.indexOf('.');
+        if (delimiter >= 0) {
+            if (delimiter == 0 || delimiter > 3 || name.charAt(0) == '0') return null;
+            for (int i = 0; i < delimiter; i++) {
+                int digit = name.charAt(i) - '0';
+                if (digit < 0 || digit > 9) return null;
+                hops = hops * 10 + digit;
+            }
+            if (hops > MAX_COMPONENT_HOPS) return null;
+            name = name.substring(delimiter + 1);
+        }
+        if (!validLocalName(name)) return null;
+        // Count logical identities, including wrappers lowered onto the same primitive.
+        // Never fall back to another owner if the selected identity has no registration.
+        for (UiNode node = origin; node != null; node = node.parent()) {
+            var chain = node.componentIdentities();
+            for (int i = chain.size() - 1; i >= 0; i--) {
+                if (hops-- == 0) return actions.get(mountedKey(chain.get(i), name));
+            }
+            if (node == root) break;
+        }
+        return null;
+    }
+
+    private static boolean reserved(String key) {
+        return key.equals(MOUNTED_NAMESPACE) || key.startsWith(MOUNTED_NAMESPACE + ".")
+                || key.startsWith(MOUNTED_STORAGE);
+    }
+
+    private static boolean validLocalName(String name) {
+        if (name == null || name.isEmpty() || name.length() > 64) return false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            boolean letter = c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_';
+            if (!letter && (i == 0 || !(c >= '0' && c <= '9' || c == '-'))) return false;
+        }
+        return true;
+    }
+
+    private static String mountedKey(UiComponentIdentity component, String name) {
+        return MOUNTED_STORAGE + component.instanceId() + "." + name;
     }
 
     private static boolean isScoped(Entry entry) { return entry != null && entry.scope != null; }
@@ -131,7 +202,7 @@ public final class UiActionRegistry {
         return owner != null && owner.isActive();
     }
 
-    private boolean dispatch(Entry entry, String raw, String key, UiActionRef ref, UiActionContext baseContext) {
+    private boolean dispatch(Entry entry, String raw, UiActionRef ref, UiActionContext baseContext) {
         UiNode node = baseContext != null ? baseContext.node() : null;
         if (entry == null || !eligible(node)) return false;
         Object event = baseContext != null ? baseContext.event() : null;
@@ -143,7 +214,7 @@ public final class UiActionRegistry {
         if (entry.eventType != null && !entry.eventType.isInstance(event)) return false;
         try {
             if (entry.validator != null && !entry.validator.test(ref)) return false;
-            if (scope.owner != owner || !owner.isActive() || resolve(raw, key) != entry || !eligible(node)) return false;
+            if (scope.owner != owner || !owner.isActive() || resolve(raw, ref, node) != entry || !eligible(node)) return false;
             return entry.action.run(new UiActionContext(node, ref, event));
         } catch (RuntimeException failure) {
             owner.reportFailure("ui-action", failure);
@@ -160,14 +231,17 @@ public final class UiActionRegistry {
         final RegistrationScope scope;
         final Class<?> eventType;
         final Predicate<UiActionRef> validator;
+        final String mountedKey;
         UiAction action;
 
-        Entry(long id, RegistrationScope scope, Class<?> eventType, Predicate<UiActionRef> validator, UiAction action) {
+        Entry(long id, RegistrationScope scope, Class<?> eventType, Predicate<UiActionRef> validator, UiAction action,
+              String mountedKey) {
             this.id = id;
             this.scope = scope;
             this.eventType = eventType;
             this.validator = validator;
             this.action = action;
+            this.mountedKey = mountedKey;
         }
     }
 
@@ -181,13 +255,15 @@ public final class UiActionRegistry {
         private final String key;
         private final UiActionRef ref;
         private final long id;
+        private final String mountedKey;
 
-        private CapturedAction(Object registry, String raw, String key, UiActionRef ref, long id) {
+        private CapturedAction(Object registry, String raw, String key, UiActionRef ref, long id, String mountedKey) {
             this.registry = registry;
             this.raw = raw;
             this.key = key;
             this.ref = ref;
             this.id = id;
+            this.mountedKey = mountedKey;
         }
     }
 
@@ -223,10 +299,41 @@ public final class UiActionRegistry {
             put(key, eventType, validator, context -> action.run(context, eventType.cast(context.event())));
         }
 
+        /**
+         * Registers a lexical action on the committed component's own scope. Register once per
+         * mount; replacement invalidates captures. The argument validator sees the authored
+         * reference, never the private storage key. Handlers execute synchronously on the owner.
+         */
+        public <E> void registerMounted(UiComponentIdentity component, String name, Class<E> eventType,
+                                        Predicate<UiActionRef> validator, TypedAction<E> action) {
+            String key = requireMountedKey(component, name);
+            Objects.requireNonNull(eventType);
+            Objects.requireNonNull(validator);
+            Objects.requireNonNull(action);
+            registry.actions.put(key, new Entry(++registry.nextRegistration, this, eventType, validator,
+                    context -> action.run(context, eventType.cast(context.event())), key));
+        }
+
+        public void unregisterMounted(UiComponentIdentity component, String name) {
+            String key = requireMountedKey(component, name);
+            Entry entry = registry.actions.get(key);
+            if (entry != null && entry.scope == this) registry.actions.remove(key);
+        }
+
+        private String requireMountedKey(UiComponentIdentity component, String name) {
+            requireOpen();
+            Objects.requireNonNull(component);
+            if (!validLocalName(name)) throw new IllegalArgumentException("Invalid mounted action name");
+            if (!component.acceptsInput() || component.owner() != owner || !owner.isActive()) {
+                throw new IllegalArgumentException("Mounted action requires the component owner");
+            }
+            return mountedKey(component, name);
+        }
+
         private void put(String key, Class<?> eventType, Predicate<UiActionRef> validator, UiAction action) {
             requireOpen();
             UiActionRef ref = UiActionRef.parse(key);
-            if (ref.name().isBlank() || !ref.key().equals(key)) {
+            if (ref.name().isBlank() || !ref.key().equals(key) || reserved(key)) {
                 throw new IllegalArgumentException("Canonical UI action key required: " + key);
             }
             // Native exact argument IDs cannot bypass the scoped validator.
@@ -236,11 +343,12 @@ public final class UiActionRegistry {
                     throw new IllegalStateException("UI action already registered: " + key);
                 }
             }
-            registry.actions.put(key, new Entry(++registry.nextRegistration, this, eventType, validator, action));
+            registry.actions.put(key, new Entry(++registry.nextRegistration, this, eventType, validator, action, null));
         }
 
         public void unregister(String key) {
             requireOpen();
+            if (key != null && reserved(UiActionRef.parse(key).key())) throw new IllegalArgumentException("Reserved mounted action namespace");
             Entry entry = registry.actions.get(key);
             if (entry != null && entry.scope == this) {
                 registry.actions.remove(key);

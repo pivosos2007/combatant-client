@@ -17,7 +17,9 @@ layout(std430, binding = COMBATANT_READ_TABLE_BINDING) readonly buffer Combatant
 uint combatantReadTableWord(int index) {
     return combatantReadTableWords[index];
 }
-#else
+#endif
+
+// The sampled decoder also remains available when a separate storage table is active.
 // One little-endian uint32 per RGBA8_UNORM texel.
 // Fetch exactly, without filtering or color-space conversion; word counts are supplied by the caller.
 uint combatantReadTableWord(sampler2D data, int firstTexel, int index) {
@@ -26,6 +28,5 @@ uint combatantReadTableWord(sampler2D data, int firstTexel, int index) {
     uvec4 bytes = uvec4(round(texelFetch(data, ivec2(address % width, address / width), 0) * 255.0));
     return bytes.x | (bytes.y << 8u) | (bytes.z << 16u) | (bytes.w << 24u);
 }
-#endif
 
 #endif

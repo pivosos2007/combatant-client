@@ -22,6 +22,10 @@ layout (std140) uniform UIBatch {
     vec4 uLayer;
 };
 
+#ifdef COMBATANT_ANALYTIC_CLIP
+#include <combatant:shaders/ui/includes/ui_clip.glsl>
+#endif
+
 layout (std140) uniform UIGlassFrame {
     vec4 uGlassPointer;
     vec4 uGlassMotion;
@@ -106,4 +110,8 @@ void main() {
     vec3 channelCoverage = glyphCoverageRgb / max(compositeAlpha, 0.0001);
     vec3 resolvedGlass = mix(undistortedBackdrop, glass, channelCoverage);
     color = vec4(clamp(resolvedGlass, 0.0, 1.0), compositeAlpha * v_Color.a);
+#ifdef COMBATANT_ANALYTIC_CLIP
+    vec2 logicalScale = max(uScreen.zw, vec2(1.0)) / max(uScreen.xy, vec2(1.0));
+    color.a *= combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), logicalScale);
+#endif
 }

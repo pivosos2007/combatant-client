@@ -217,122 +217,39 @@ public final class UiTextPipelines {
             .build();
 
     @PipelineRegister
-    public static final RenderPipeline UI_TEXT_MSDF_GLASS_FAST = new ExtendedRenderPipelineBuilder(UI_BATCH_UNIFORMS, UI_GLASS_FRAME_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/ui_text_msdf_glass_fast"))
-            .withVertexFormat(CombatantVertexFormats.POS2_TEXTURE_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("ui/geometry/ui_pos_tex_color_fast.vert"))
-            .withFragmentShader(shader("ui/text/text_msdf_glass.frag"))
-            .withSampler("u_Texture")
-            .withSampler("u_BlurTexture")
-            .withUniform("MsdfText", UniformType.UNIFORM_BUFFER)
-            .withContract(RenderPipelineContract.UI_FAST)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
-            .build();
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_FAST = glassText("glass", UI_GLASS_FRAME_UNIFORMS, false, false);
+    @PipelineRegister
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_FAST_ANALYTIC_CLIP = glassText("glass", UI_GLASS_FRAME_UNIFORMS, false, true);
 
     @PipelineRegister
-    public static final RenderPipeline UI_TEXT_MSDF_GLASS_BLEND_FAST = new ExtendedRenderPipelineBuilder(UI_BATCH_UNIFORMS, UI_BLEND_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/ui_text_msdf_glass_blend_fast"))
-            .withVertexFormat(CombatantVertexFormats.POS2_TEXTURE_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("ui/geometry/ui_pos_tex_color_fast.vert"))
-            .withFragmentShader(shader("ui/text/text_msdf_glass_blend.frag"))
-            .withSampler("u_Texture")
-            .withSampler("u_SceneTexture")
-            .withSampler("u_BlurTexture")
-            .withUniform("MsdfText", UniformType.UNIFORM_BUFFER)
-            .withContract(RenderPipelineContract.UI_FAST)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
-            .build();
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_BLEND_FAST = glassText("glass_blend", UI_BLEND_UNIFORMS, true, false);
+    @PipelineRegister
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_BLEND_FAST_ANALYTIC_CLIP = glassText("glass_blend", UI_BLEND_UNIFORMS, true, true);
 
     @PipelineRegister
-    public static final RenderPipeline UI_TEXT_MSDF_GLASS_NEGATIVE_FAST = new ExtendedRenderPipelineBuilder(UI_BATCH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/ui_text_msdf_glass_negative_fast"))
-            .withVertexFormat(CombatantVertexFormats.POS2_TEXTURE_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("ui/geometry/ui_pos_tex_color_fast.vert"))
-            .withFragmentShader(shader("ui/text/text_msdf_glass_negative.frag"))
-            .withSampler("u_Texture")
-            .withSampler("u_SceneTexture")
-            .withSampler("u_BlurTexture")
-            .withUniform("MsdfText", UniformType.UNIFORM_BUFFER)
-            .withContract(RenderPipelineContract.UI_FAST)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
-            .build();
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_NEGATIVE_FAST = glassText("glass_negative", null, true, false);
+    @PipelineRegister
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_NEGATIVE_FAST_ANALYTIC_CLIP = glassText("glass_negative", null, true, true);
 
     @PipelineRegister
-    public static final RenderPipeline UI_TEXT_MSDF_GLASS_MONOCHROME_FAST = new ExtendedRenderPipelineBuilder(UI_BATCH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/ui_text_msdf_glass_monochrome_fast"))
-            .withVertexFormat(CombatantVertexFormats.POS2_TEXTURE_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("ui/geometry/ui_pos_tex_color_fast.vert"))
-            .withFragmentShader(shader("ui/text/text_msdf_glass_monochrome.frag"))
-            .withSampler("u_Texture")
-            .withSampler("u_SceneTexture")
-            .withSampler("u_BlurTexture")
-            .withUniform("MsdfText", UniformType.UNIFORM_BUFFER)
-            .withContract(RenderPipelineContract.UI_FAST)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
-            .build();
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_MONOCHROME_FAST = glassText("glass_monochrome", null, true, false);
+    @PipelineRegister
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_MONOCHROME_FAST_ANALYTIC_CLIP = glassText("glass_monochrome", null, true, true);
 
     @PipelineRegister
-    public static final RenderPipeline UI_TEXT_MSDF_GLASS_MONO_NEGATIVE_FAST = new ExtendedRenderPipelineBuilder(UI_BATCH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/ui_text_msdf_glass_mono_negative_fast"))
-            .withVertexFormat(CombatantVertexFormats.POS2_TEXTURE_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("ui/geometry/ui_pos_tex_color_fast.vert"))
-            .withFragmentShader(shader("ui/text/text_msdf_glass_mono_negative.frag"))
-            .withSampler("u_Texture")
-            .withSampler("u_SceneTexture")
-            .withSampler("u_BlurTexture")
-            .withUniform("MsdfText", UniformType.UNIFORM_BUFFER)
-            .withContract(RenderPipelineContract.UI_FAST)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
-            .build();
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_MONO_NEGATIVE_FAST = glassText("glass_mono_negative", null, true, false);
+    @PipelineRegister
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_MONO_NEGATIVE_FAST_ANALYTIC_CLIP = glassText("glass_mono_negative", null, true, true);
 
     @PipelineRegister
-    public static final RenderPipeline UI_TEXT_MSDF_GLASS_DUOTONE_FAST = new ExtendedRenderPipelineBuilder(UI_BATCH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/ui_text_msdf_glass_duotone_fast"))
-            .withVertexFormat(CombatantVertexFormats.POS2_TEXTURE_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("ui/geometry/ui_pos_tex_color_fast.vert"))
-            .withFragmentShader(shader("ui/text/text_msdf_glass_duotone.frag"))
-            .withSampler("u_Texture")
-            .withSampler("u_SceneTexture")
-            .withSampler("u_BlurTexture")
-            .withUniform("MsdfText", UniformType.UNIFORM_BUFFER)
-            .withContract(RenderPipelineContract.UI_FAST)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
-            .build();
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_DUOTONE_FAST = glassText("glass_duotone", null, true, false);
+    @PipelineRegister
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_DUOTONE_FAST_ANALYTIC_CLIP = glassText("glass_duotone", null, true, true);
 
     @PipelineRegister
-    public static final RenderPipeline UI_TEXT_MSDF_GLASS_SOLARIZE_FAST = new ExtendedRenderPipelineBuilder(UI_BATCH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/ui_text_msdf_glass_solarize_fast"))
-            .withVertexFormat(CombatantVertexFormats.POS2_TEXTURE_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("ui/geometry/ui_pos_tex_color_fast.vert"))
-            .withFragmentShader(shader("ui/text/text_msdf_glass_solarize.frag"))
-            .withSampler("u_Texture")
-            .withSampler("u_SceneTexture")
-            .withSampler("u_BlurTexture")
-            .withUniform("MsdfText", UniformType.UNIFORM_BUFFER)
-            .withContract(RenderPipelineContract.UI_FAST)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(true)
-            .build();
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_SOLARIZE_FAST = glassText("glass_solarize", null, true, false);
+    @PipelineRegister
+    public static final RenderPipeline UI_TEXT_MSDF_GLASS_SOLARIZE_FAST_ANALYTIC_CLIP = glassText("glass_solarize", null, true, true);
 
     @PipelineRegister
     public static final RenderPipeline UI_TEXT_MSDF_FAST_ANALYTIC_CLIP = new ExtendedRenderPipelineBuilder(UI_BATCH_UNIFORMS, UI_ANALYTIC_CLIP_UNIFORMS)
@@ -348,6 +265,32 @@ public final class UiTextPipelines {
             .withBlend(BlendFunction.TRANSLUCENT)
             .withCull(true)
             .build();
+
+    private static RenderPipeline glassText(String material, RenderPipeline.Snippet materialUniforms,
+                                            boolean sceneTexture, boolean clipped) {
+        var snippets = new java.util.ArrayList<RenderPipeline.Snippet>(3);
+        snippets.add(UI_BATCH_UNIFORMS);
+        if (materialUniforms != null) snippets.add(materialUniforms);
+        if (clipped) snippets.add(UI_ANALYTIC_CLIP_UNIFORMS);
+        Identifier fragment = shader("ui/text/text_msdf_" + material + ".frag");
+        ExtendedRenderPipelineBuilder builder = new ExtendedRenderPipelineBuilder(
+                snippets.toArray(RenderPipeline.Snippet[]::new))
+                .withLocation(Identifier.fromNamespaceAndPath("combatant",
+                        "pipeline/" + (clipped ? "analytic_clip/" : "") + "ui_text_msdf_" + material + "_fast"))
+                .withVertexFormat(CombatantVertexFormats.POS2_TEXTURE_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+                .withVertexShader(shader("ui/geometry/ui_pos_tex_color_fast.vert"))
+                .withFragmentShader(clipped ? CombatantShaderSources.analyticClipVariantId(fragment) : fragment)
+                .withSampler("u_Texture");
+        if (sceneTexture) builder.withSampler("u_SceneTexture");
+        return builder.withSampler("u_BlurTexture")
+                .withUniform("MsdfText", UniformType.UNIFORM_BUFFER)
+                .withContract(RenderPipelineContract.UI_FAST)
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(false)
+                .withBlend(BlendFunction.TRANSLUCENT)
+                .withCull(true)
+                .build();
+    }
 
     private static Identifier shader(String path) {
         return Identifier.fromNamespaceAndPath("combatant", "shaders/" + path);

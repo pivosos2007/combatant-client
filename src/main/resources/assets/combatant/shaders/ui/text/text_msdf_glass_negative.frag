@@ -23,6 +23,10 @@ layout (std140) uniform UIBatch {
     vec4 uLayer;
 };
 
+#ifdef COMBATANT_ANALYTIC_CLIP
+#include <combatant:shaders/ui/includes/ui_clip.glsl>
+#endif
+
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 2) in vec4 v_Color;
 
@@ -100,4 +104,8 @@ void main() {
 
     float materialAlpha = glyphAlpha * v_Color.a * (0.88 + rim * 0.08 + hairline * 0.04);
     color = vec4(clamp(glass, 0.0, 1.0), clamp(materialAlpha, 0.0, 1.0));
+#ifdef COMBATANT_ANALYTIC_CLIP
+    vec2 logicalScale = max(uScreen.zw, vec2(1.0)) / max(uScreen.xy, vec2(1.0));
+    color.a *= combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), logicalScale);
+#endif
 }

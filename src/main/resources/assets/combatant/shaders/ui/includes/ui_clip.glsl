@@ -19,21 +19,7 @@ const float COMBATANT_CLIP_POLYGON_BASE = 8.0;
 
 #include <combatant:shaders/ui/includes/ui_clip_table.glsl>
 
-vec2 combatantLogicalFragCoord() {
-    vec2 framebuffer = max(uScreen.xy, vec2(1.0));
-    vec2 logical = max(uScreen.zw, vec2(1.0));
-    vec2 logicalScale = logical / framebuffer;
-#ifdef COMBATANT_CLIP_NATIVE_COORDS
-#ifdef VULKAN
-    // Native Vulkan graphics uses a positive-height viewport and an upper-left fragment origin.
-    return uLayer.xy + gl_FragCoord.xy * logicalScale;
-#endif
-#endif
-    return vec2(
-        uLayer.x + gl_FragCoord.x * logicalScale.x,
-        uLayer.y + uLayer.w - gl_FragCoord.y * logicalScale.y
-    );
-}
+#include <combatant:shaders/ui/includes/ui_logical_coords.glsl>
 
 float combatantRectSdf(vec2 p, vec2 halfSize) {
     vec2 q = abs(p) - halfSize;

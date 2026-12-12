@@ -357,6 +357,7 @@ apply from: "gradle/ui-authoring-contract.gradle"
 tasks.register("verifyUniformCodegen", UniformCodegenTask) {
     group = "verification"
     description = "Checks GLSL std140/std430 packing, arrays, matrix strides and malformed layouts."
+    outputs.upToDateWhen { false }
     dependsOn tasks.named("compileUniformCodegenJava")
     generatorClasspath.from(sourceSets.uniformCodegen.output.classesDirs)
     generatorArguments.set(["test"])

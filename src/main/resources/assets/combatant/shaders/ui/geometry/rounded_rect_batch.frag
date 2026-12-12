@@ -24,6 +24,10 @@ layout (std140) uniform UIBatch {
     vec4 uLayer;
 };
 
+#ifdef COMBATANT_ANALYTIC_CLIP
+#include <combatant:shaders/ui/includes/ui_clip.glsl>
+#endif
+
 vec2 warpedLocal(vec4 local) {
     float invW = abs(local.z) > 0.000001 ? local.z : 1.0;
     return local.xy / invW;
@@ -42,4 +46,7 @@ void main() {
     float a = coverage(d, analyticAa(d, logicalScale, softness));
 
     fragColor = vec4(v_Color.rgb, v_Color.a * a);
+#ifdef COMBATANT_ANALYTIC_CLIP
+    fragColor.a *= combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), logicalScale);
+#endif
 }

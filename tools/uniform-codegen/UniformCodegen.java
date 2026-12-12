@@ -50,7 +50,7 @@ public final class UniformCodegen {
             "^(?:(?:highp|mediump|lowp|precise)\\s+)*([A-Za-z_]\\w*)\\s+(.+)$", Pattern.DOTALL);
     private static final Pattern MEMBER_DECLARATOR = Pattern.compile(
             "^([A-Za-z_]\\w*)\\s*(?:\\[\\s*([^\\[\\]]*)\\s*])?$");
-    private static final Pattern DEFINE = Pattern.compile("(?m)^\\s*#define\\s+(\\w+)\\s+([^\\r\\n]+)");
+    private static final Pattern DEFINE = Pattern.compile("(?m)^[ \\t]*#define[ \\t]+(\\w+)[ \\t]+([^\\r\\n]+)");
     private static final Pattern INTEGER_CONSTANT = Pattern.compile("\\bconst\\s+int\\s+(\\w+)\\s*=\\s*([^;]+);");
     private static final Pattern LOCAL_IMPORT = Pattern.compile("(?m)^\\s*#include\\s+<combatant:([A-Za-z0-9_./-]+)>[ \t]*$");
     private static final Pattern CLASS_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]*");
@@ -1401,6 +1401,34 @@ public final class UniformCodegen {
         if (!emit(b).contains("setChildUv(int index0, float v0, float v1)")) throw new AssertionError("nested setters missing");
         String defines = "#define A 4\n#define B (A * 3)\nlayout(std140) uniform Test { vec4 a[B]; };";
         assertEq(192, parse(defines, "test.frag", null).layout.size, "macro expression");
+        String conditionalMacros = """
+                #ifndef COVERAGE_TABLE
+                #define COVERAGE_TABLE
+                #ifdef STORAGE
+                #define DATA_PARAM
+                #define DATA_ARG
+                #define BITS(i) words[i]
+                #else
+                #define DATA_PARAM sampler2D fieldData,
+                #define DATA_ARG fieldData,
+                #define BITS(i) readWord(fieldData, i)
+                #endif
+                #define COUNT (2 + 1)
+                layout(std140) uniform Test { vec4 values[COUNT]; };
+                #undef DATA_PARAM
+                #undef DATA_ARG
+                #undef BITS
+                #endif
+                """;
+        for (String newline : List.of("\n", "\r\n")) {
+            assertEq(48, parse(conditionalMacros.replace("\n", newline), "coverage.glsl", null).layout.size,
+                    "empty conditional macros preserve following directives");
+            assertEq(48, parse(("#define EMPTY\t \n#define COUNT 3\n"
+                    + "layout(std140) uniform Test { vec4 values[COUNT]; };").replace("\n", newline),
+                    "empty.glsl", null).layout.size, "empty macro with trailing whitespace");
+        }
+        mustFail("#define COUNT 3\n#define COUNT 4\nlayout(std140) uniform Bad { vec4 values[COUNT]; };",
+                null, "conflicting definitions for #define COUNT");
         Binding selected = parse("layout(std140) uniform First { float a; };\n"
                 + "layout(std430) buffer Second { float b; };", "multi.glsl", "Second");
         if (!selected.className.equals("SecondBinding")) throw new AssertionError("automatic class name");

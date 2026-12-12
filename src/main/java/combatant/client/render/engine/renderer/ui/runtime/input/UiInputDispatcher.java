@@ -128,7 +128,7 @@ public final class UiInputDispatcher {
         UiNode pressed = state.pressedNode();
         if (pressed != null && (!pointerEligible(pressed, root) || state.pressedButton() < 0
                 || !Objects.equals(state.pressedAction(), actionFor(pressed, state.pressedButton()))
-                || state.pressedRegistration() != null && !actions.isCurrent(state.pressedRegistration()))) {
+                || state.pressedRegistration() != null && !actions.isCurrent(state.pressedRegistration(), pressed))) {
             state.setPressedNode(null);
         }
         UiNode focused = state.focusedNode();
@@ -257,7 +257,7 @@ public final class UiInputDispatcher {
         }
         if (hit.node() != null) {
             String action = actionFor(hit.node(), logicalEvent.button());
-            state.beginPress(hit.node(), logicalEvent.button(), action, actions.capture(action));
+            state.beginPress(hit.node(), logicalEvent.button(), action, actions.capture(action, hit.node()));
             hit.node().state().setActive(true);
             if (logicalEvent.button() == 0 && hit.node().props().bool("materialRipple", false)) {
                 // Pointer positions are already normalized by CombatantInput.

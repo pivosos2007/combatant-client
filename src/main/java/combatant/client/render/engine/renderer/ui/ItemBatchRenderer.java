@@ -451,7 +451,7 @@ public final class ItemBatchRenderer {
      * <p>This mirrors vanilla GuiRenderer.prepareItemElements(): the atlas is an
      * offscreen preparation pass, not an ordered HUD draw. Keeping getOrUpdate() here prevents
      * its projection/lighting/render-target transitions from occurring between liquid-glass,
-     * stencil/clip and ordinary UI draws. The path is backend-agnostic; no GL/Vulkan state
+     * clipped and ordinary UI draws. The path is backend-agnostic; no GL/Vulkan state
      * probing or backend bypass is involved.</p>
      */
     static void prepareUiItems(List<ItemBatch> batches) {
@@ -598,15 +598,15 @@ public final class ItemBatchRenderer {
             }
 
             if (submitItemOverlayMesh(mc, UiEffectPipelines.UI_ROUNDED_GLOW_BATCH,
-                    durabilityGlowMesh, true, uiUnderlayView)) {
+                    durabilityGlowMesh, true, batch.clipSnapshot, uiUnderlayView)) {
                 drawCalls++;
             }
             if (submitItemOverlayMesh(mc, UiGeometryPipelines.UI_ROUNDED_BATCH,
-                    durabilityRoundedMesh, true, uiUnderlayView)) {
+                    durabilityRoundedMesh, true, batch.clipSnapshot, uiUnderlayView)) {
                 drawCalls++;
             }
             if (submitItemOverlayMesh(mc, UiGeometryPipelines.UI_COLORED,
-                    cooldownMesh, false, uiUnderlayView)) {
+                    cooldownMesh, false, batch.clipSnapshot, uiUnderlayView)) {
                 drawCalls++;
             }
 
@@ -1057,6 +1057,7 @@ public final class ItemBatchRenderer {
                                                  RenderPipeline pipeline,
                                                  @Nullable MeshBuilder mesh,
                                                  boolean uiBatchUniform,
+                                                 UiClipSnapshot clipSnapshot,
                                                  @Nullable GpuTextureView uiUnderlayView) {
         if (mesh == null) {
             return false;
@@ -1068,6 +1069,11 @@ public final class ItemBatchRenderer {
             return false;
         }
 
+        UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
+        if (clip.usesAnalyticPipeline()) {
+            pipeline = itemOverlayClipPipeline(pipeline);
+            uiBatchUniform = true;
+        }
         GpuTextureView mainView = mc.gameRenderer.mainRenderTarget().getColorTextureView();
         GpuBufferSlice uiBatch = null;
         MeshRenderer renderer = MeshRenderer.begin()
@@ -1079,6 +1085,7 @@ public final class ItemBatchRenderer {
             uiBatch = UIBatchUniforms.get();
             renderer.uniform("UIBatch", uiBatch);
         }
+        if (clip.usesAnalyticPipeline()) renderer.analyticClip(clip);
         renderer.end();
         if (uiUnderlayView != null && uiUnderlayView != mainView) {
             MeshRenderer replay = MeshRenderer.begin()
@@ -1086,9 +1093,17 @@ public final class ItemBatchRenderer {
                     .pipeline(pipeline)
                     .mesh(mesh);
             if (uiBatch != null) replay.uniform("UIBatch", uiBatch);
+            if (clip.usesAnalyticPipeline()) replay.analyticClip(clip);
             replay.end();
         }
         return true;
+    }
+
+    private static RenderPipeline itemOverlayClipPipeline(RenderPipeline pipeline) {
+        if (pipeline == UiEffectPipelines.UI_ROUNDED_GLOW_BATCH) return UiEffectPipelines.UI_ROUNDED_GLOW_BATCH_ANALYTIC_CLIP;
+        if (pipeline == UiGeometryPipelines.UI_ROUNDED_BATCH) return UiGeometryPipelines.UI_ROUNDED_BATCH_ANALYTIC_CLIP;
+        if (pipeline == UiGeometryPipelines.UI_COLORED) return UiGeometryPipelines.UI_COLORED_ANALYTIC_CLIP;
+        throw new IllegalArgumentException("Item overlay has no analytic clip variant: " + pipeline.getLocation());
     }
 
     private static void appendRoundedRectQuad(MeshBuilder mesh,

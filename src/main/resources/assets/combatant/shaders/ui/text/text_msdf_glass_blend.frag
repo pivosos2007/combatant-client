@@ -23,6 +23,10 @@ layout (std140) uniform UIBatch {
     vec4 uLayer;
 };
 
+#ifdef COMBATANT_ANALYTIC_CLIP
+#include <combatant:shaders/ui/includes/ui_clip.glsl>
+#endif
+
 layout (std140) uniform UIBlend {
     vec4 uBlendParams; // x = mode, y = strength, z = pivot, w = softness
     vec4 uBlendTone0;
@@ -141,4 +145,8 @@ void main() {
     float denseGlyphAlpha = 1.0 - pow(max(1.0 - glyphAlpha, 0.0), 1.18);
     float coverage = clamp(denseGlyphAlpha * v_Color.a * (0.84 + rim * 0.12 + hairline * 0.04), 0.0, 0.94);
     color = vec4(clamp(blended, 0.0, 1.0), coverage);
+#ifdef COMBATANT_ANALYTIC_CLIP
+    vec2 logicalScale = max(uScreen.zw, vec2(1.0)) / max(uScreen.xy, vec2(1.0));
+    color.a *= combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), logicalScale);
+#endif
 }

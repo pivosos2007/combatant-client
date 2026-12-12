@@ -654,7 +654,7 @@ public final class OrderedUiBatcher {
                                     textBackdrop.sceneSource() == UiBackdropRequest.SceneSource.CURRENT_TARGET;
                             boolean blendMaterial = textBatch.backdropBlend != null;
 
-                            if (!textBatch.clipSnapshot.usesAnalyticPipeline()) {
+                            if (capturedScene || currentTargetScene || uiUnderlayScene) {
                                 // Mutable destinations must be materialized at this exact painter-order boundary.
                                 if (currentTargetScene || uiUnderlayScene) {
                                     flushPendingDraws(pendingDraws);

@@ -326,6 +326,8 @@ public enum TextRenderSystem {
         if (mesh.isBuilding()) mesh.end();
         if (mesh.getIndicesCount() <= 0 || !font.isMsdf()) return;
 
+        UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
+        RenderPipeline resolvedPipeline = clippedMaterialTextPipeline(pipeline, clip);
         AbstractTexture texture = resolvedGlyphTexture(font);
         if (texture == null) return;
         GpuSampler glyphSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
@@ -347,7 +349,7 @@ public enum TextRenderSystem {
 
             RhiDrawCommand.Builder command = RhiDrawCommand.builder(
                             label != null ? label : "Combatant Liquid Glass Text")
-                    .pipeline(pipeline)
+                    .pipeline(resolvedPipeline)
                     .colorAttachment(mc.gameRenderer.mainRenderTarget().getColorTextureView())
                     .mesh(handle)
                     .sampler("u_Texture", texture.getTextureView(), glyphSampler)
@@ -361,6 +363,7 @@ public enum TextRenderSystem {
                 command.sampler("u_SceneTexture", sceneView, sceneSampler);
             }
 
+            if (clip.usesAnalyticPipeline()) UiClipUniforms.bind(command, clip);
             commands.add(command.build());
             handle = null;
         } finally {
@@ -386,6 +389,8 @@ public enum TextRenderSystem {
         if (mesh.isBuilding()) mesh.end();
         if (mesh.getIndicesCount() <= 0 || !font.isMsdf()) return;
 
+        UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
+        RenderPipeline resolvedPipeline = clippedMaterialTextPipeline(UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST, clip);
         AbstractTexture texture = resolvedGlyphTexture(font);
         if (texture == null) return;
         Minecraft mc = Minecraft.getInstance();
@@ -405,7 +410,7 @@ public enum TextRenderSystem {
 
             RhiDrawCommand.Builder command = RhiDrawCommand.builder(
                             label != null ? label : "Combatant Backdrop Blend Text")
-                    .pipeline(UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST)
+                    .pipeline(resolvedPipeline)
                     .colorAttachment(mc.gameRenderer.mainRenderTarget().getColorTextureView())
                     .mesh(handle)
                     .sampler("u_Texture", texture.getTextureView(), texture.getSampler())
@@ -415,11 +420,21 @@ public enum TextRenderSystem {
                     .uniform(UI_BLEND_BLOCK.name(), uploadUiBlend(blend))
                     .uniform("MsdfText", MsdfTextUniforms.get());
 
+            if (clip.usesAnalyticPipeline()) UiClipUniforms.bind(command, clip);
             commands.add(command.build());
             handle = null;
         } finally {
             if (handle != null) handle.close();
         }
+    }
+
+    private static RenderPipeline clippedMaterialTextPipeline(RenderPipeline pipeline, UiClipSnapshot clip) {
+        if (!clip.usesAnalyticPipeline()) return pipeline;
+        RenderPipeline resolved = CombatantRenderPipelines.analyticClipTextPipeline(pipeline);
+        if (resolved == null) {
+            throw new IllegalStateException("UI text material has no analytic clip variant: " + pipeline.getLocation());
+        }
+        return resolved;
     }
 
     /** Common accounting for a glyph mesh uploaded by either ordinary or native lowering. */

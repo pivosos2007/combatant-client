@@ -472,10 +472,8 @@ public final class UiPassCompiler {
                                 UiBlurQuality.LIQUID_GLASS, UiBlurQuality.GLASS_OFFSET_PX);
                 needsCapturedScene |= request.requiresCapturedScene();
                 needsUiUnderlay |= request.requiresUiUnderlayCapture();
-                if (!textBatch.clipSnapshot.usesAnalyticPipeline()) {
-                    needsCurrentTargetSnapshot |= request.sceneSource() == UiBackdropRequest.SceneSource.CURRENT_TARGET;
-                    transientPlan.requireTextSceneBlur(request);
-                }
+                needsCurrentTargetSnapshot |= request.sceneSource() == UiBackdropRequest.SceneSource.CURRENT_TARGET;
+                transientPlan.requireTextSceneBlur(request);
                 continue;
             }
             if (!(entry instanceof DrawBatch batch)) continue;

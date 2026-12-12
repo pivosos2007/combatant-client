@@ -142,6 +142,34 @@ public enum CombatantRenderPipelines {
     }
 
     public static RenderPipeline analyticClipTextPipeline(RenderPipeline pipeline) {
+        if (pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_FAST
+                || pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_FAST_ANALYTIC_CLIP) {
+            return UiTextPipelines.UI_TEXT_MSDF_GLASS_FAST_ANALYTIC_CLIP;
+        }
+        if (pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST
+                || pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST_ANALYTIC_CLIP) {
+            return UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST_ANALYTIC_CLIP;
+        }
+        if (pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_NEGATIVE_FAST
+                || pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_NEGATIVE_FAST_ANALYTIC_CLIP) {
+            return UiTextPipelines.UI_TEXT_MSDF_GLASS_NEGATIVE_FAST_ANALYTIC_CLIP;
+        }
+        if (pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_MONOCHROME_FAST
+                || pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_MONOCHROME_FAST_ANALYTIC_CLIP) {
+            return UiTextPipelines.UI_TEXT_MSDF_GLASS_MONOCHROME_FAST_ANALYTIC_CLIP;
+        }
+        if (pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_MONO_NEGATIVE_FAST
+                || pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_MONO_NEGATIVE_FAST_ANALYTIC_CLIP) {
+            return UiTextPipelines.UI_TEXT_MSDF_GLASS_MONO_NEGATIVE_FAST_ANALYTIC_CLIP;
+        }
+        if (pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_DUOTONE_FAST
+                || pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_DUOTONE_FAST_ANALYTIC_CLIP) {
+            return UiTextPipelines.UI_TEXT_MSDF_GLASS_DUOTONE_FAST_ANALYTIC_CLIP;
+        }
+        if (pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_SOLARIZE_FAST
+                || pipeline == UiTextPipelines.UI_TEXT_MSDF_GLASS_SOLARIZE_FAST_ANALYTIC_CLIP) {
+            return UiTextPipelines.UI_TEXT_MSDF_GLASS_SOLARIZE_FAST_ANALYTIC_CLIP;
+        }
         if (pipeline == UiTextPipelines.UI_TEXT_OUTLINE_FAST
                 || pipeline == UiTextPipelines.UI_TEXT_OUTLINE_FAST_ANALYTIC_CLIP) {
             return UiTextPipelines.UI_TEXT_OUTLINE_FAST_ANALYTIC_CLIP;
