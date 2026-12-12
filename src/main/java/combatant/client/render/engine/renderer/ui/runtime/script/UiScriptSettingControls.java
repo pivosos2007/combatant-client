@@ -6,7 +6,12 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
+import combatant.client.config.values.ColorListValue;
 import combatant.client.config.values.ConfigValue;
+import combatant.client.config.values.GradientValue;
+import combatant.client.config.values.ItemIdSetValue;
+import combatant.client.config.values.ItemCooldownRulesValue;
+import combatant.client.config.values.SetValue;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
@@ -19,8 +24,11 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -39,7 +47,8 @@ public final class UiScriptSettingControls implements AutoCloseable {
     private static final int MAX_KEY = 128;
 
     /** Native authorization only. JS cannot choose a declaration or widen its permissions. */
-    public sealed interface CatalogEntry permits Declaration, BooleanGroupDeclaration {
+    public sealed interface CatalogEntry permits Declaration, BooleanGroupDeclaration, ColorDeclaration,
+            ItemIdsDeclaration, ColorListDeclaration, TextListDeclaration, CooldownRulesDeclaration, GradientDeclaration {
         ConfigValue<?> model();
         BooleanSupplier available();
         BooleanSupplier writable();
@@ -66,6 +75,123 @@ public final class UiScriptSettingControls implements AutoCloseable {
 
         @Override public UiSettingBinding<T> bind(OwnerScope owner, BooleanSupplier available, BooleanSupplier writable) {
             return UiSettingBinding.open(owner, model, type, available, writable);
+        }
+    }
+
+    public record ColorDeclaration(ConfigValue<String> model, BooleanSupplier available,
+            BooleanSupplier writable, UiScriptSettingInput.InputMode mode,
+            Consumer<UiSettingEditCommand.Reply> replies) implements CatalogEntry {
+        public ColorDeclaration {
+            if (!UiSettingBinding.supportsColorModel(model)) throw new IllegalArgumentException("Unsupported color model");
+            Objects.requireNonNull(available);
+            Objects.requireNonNull(writable);
+            Objects.requireNonNull(mode);
+            Objects.requireNonNull(replies);
+        }
+
+        @Override public UiSettingBinding<String> bind(OwnerScope owner, BooleanSupplier available, BooleanSupplier writable) {
+            return UiSettingBinding.openColor(owner, model, available, writable);
+        }
+    }
+
+    public record ItemIdsDeclaration(ItemIdSetValue model, BooleanSupplier available,
+            BooleanSupplier writable, BiPredicate<List<String>, List<String>> proposalAllowed,
+            UiScriptSettingInput.InputMode mode, Consumer<UiSettingEditCommand.Reply> replies) implements CatalogEntry {
+        public ItemIdsDeclaration {
+            if (model == null || model.getClass() != ItemIdSetValue.class) {
+                throw new IllegalArgumentException("Unsupported item ID list model");
+            }
+            Objects.requireNonNull(available);
+            Objects.requireNonNull(writable);
+            Objects.requireNonNull(proposalAllowed);
+            Objects.requireNonNull(mode);
+            Objects.requireNonNull(replies);
+        }
+
+        @Override public UiSettingBinding<Set<String>> bind(OwnerScope owner,
+                BooleanSupplier available, BooleanSupplier writable) {
+            return UiSettingBinding.openItemIds(owner, model, available, writable, proposalAllowed);
+        }
+    }
+
+    /** Exact-text ordered list with a mandatory native whole-proposal policy. */
+    public record TextListDeclaration(SetValue model, BooleanSupplier available,
+            BooleanSupplier writable, BiPredicate<List<String>, List<String>> proposalAllowed,
+            UiScriptSettingInput.InputMode mode, Consumer<UiSettingEditCommand.Reply> replies) implements CatalogEntry {
+        public TextListDeclaration {
+            if (model == null || !model.supportsAtomicUiEdits()) {
+                throw new IllegalArgumentException("Unsupported text list model");
+            }
+            Objects.requireNonNull(available);
+            Objects.requireNonNull(writable);
+            Objects.requireNonNull(proposalAllowed);
+            Objects.requireNonNull(mode);
+            Objects.requireNonNull(replies);
+        }
+
+        @Override public UiSettingBinding<Set<String>> bind(OwnerScope owner,
+                BooleanSupplier available, BooleanSupplier writable) {
+            return UiSettingBinding.openTextList(owner, model, available, writable, proposalAllowed);
+        }
+    }
+
+    /** The fallback is a read dependency, never an additional write target of this declaration. */
+    public record ColorListDeclaration(ColorListValue model, BooleanSupplier available,
+            BooleanSupplier writable,
+            BiPredicate<List<ColorListValue.ColorEntry>, List<ColorListValue.ColorEntry>> proposalAllowed,
+            UiScriptSettingInput.InputMode mode, Consumer<UiSettingEditCommand.Reply> replies) implements CatalogEntry {
+        public ColorListDeclaration {
+            Objects.requireNonNull(model);
+            if (model.editorFallbackModel() == null) throw new IllegalArgumentException("Unsupported color-list fallback model");
+            Objects.requireNonNull(available);
+            Objects.requireNonNull(writable);
+            Objects.requireNonNull(proposalAllowed);
+            Objects.requireNonNull(mode);
+            Objects.requireNonNull(replies);
+        }
+
+        @Override public UiSettingBinding<List<ColorListValue.ColorEntry>> bind(OwnerScope owner,
+                BooleanSupplier available, BooleanSupplier writable) {
+            return UiSettingBinding.openColorList(owner, model, available, writable, proposalAllowed);
+        }
+    }
+
+    /** All fields and membership of the ordered rule map require the native proposal policy. */
+    public record CooldownRulesDeclaration(ItemCooldownRulesValue model, BooleanSupplier available,
+            BooleanSupplier writable,
+            BiPredicate<Map<String, ItemCooldownRulesValue.Rule>, Map<String, ItemCooldownRulesValue.Rule>> proposalAllowed,
+            UiScriptSettingInput.InputMode mode, Consumer<UiSettingEditCommand.Reply> replies) implements CatalogEntry {
+        public CooldownRulesDeclaration {
+            Objects.requireNonNull(model);
+            Objects.requireNonNull(available);
+            Objects.requireNonNull(writable);
+            Objects.requireNonNull(proposalAllowed);
+            Objects.requireNonNull(mode);
+            Objects.requireNonNull(replies);
+        }
+
+        @Override public UiSettingBinding<Map<String, ItemCooldownRulesValue.Rule>> bind(OwnerScope owner,
+                BooleanSupplier available, BooleanSupplier writable) {
+            return UiSettingBinding.openCooldownRules(owner, model, available, writable, proposalAllowed);
+        }
+    }
+
+    /** One complete gradient proposal. Native constraints and the policy cannot be widened by JS. */
+    public record GradientDeclaration(GradientValue model, BooleanSupplier available,
+            BooleanSupplier writable, BiPredicate<GradientValue.Spec, GradientValue.Spec> proposalAllowed,
+            UiScriptSettingInput.InputMode mode, Consumer<UiSettingEditCommand.Reply> replies) implements CatalogEntry {
+        public GradientDeclaration {
+            Objects.requireNonNull(model);
+            Objects.requireNonNull(available);
+            Objects.requireNonNull(writable);
+            Objects.requireNonNull(proposalAllowed);
+            Objects.requireNonNull(mode);
+            Objects.requireNonNull(replies);
+        }
+
+        @Override public UiSettingBinding<GradientValue.Spec> bind(OwnerScope owner,
+                BooleanSupplier available, BooleanSupplier writable) {
+            return UiSettingBinding.openGradient(owner, model, available, writable, proposalAllowed);
         }
     }
 

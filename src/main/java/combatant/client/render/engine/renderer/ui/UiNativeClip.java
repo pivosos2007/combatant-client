@@ -8,6 +8,7 @@
 package combatant.client.render.engine.renderer.ui;
 
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
@@ -15,7 +16,10 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.ViewportContext;
+import combatant.client.render.engine.pipeline.ui.UiBlurPipelines;
+import combatant.client.render.engine.pipeline.ui.UiEffectPipelines;
 import combatant.client.render.engine.pipeline.ui.UiGeometryPipelines;
+import combatant.client.render.engine.pipeline.ui.UiGlassPipelines;
 import combatant.client.render.engine.pipeline.ui.UiMaterialPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
@@ -23,6 +27,7 @@ import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.clip.UiClipRecords;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiCapabilities;
@@ -45,8 +50,10 @@ import combatant.client.render.engine.rhi.shader.ShaderResourceKind;
 import combatant.client.render.engine.rhi.shader.ShaderResourceLayout;
 import combatant.client.render.engine.rhi.shader.ShaderResourceSlot;
 import combatant.client.render.engine.rhi.shader.StorageAccess;
+import combatant.client.render.engine.shader.CombatantShaderSources.SurfaceOutput;
 import combatant.client.render.engine.text.GlyphFont;
 import combatant.client.render.engine.text.TextRenderSystem;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec.Mode;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
@@ -54,6 +61,7 @@ import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
 import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.render.engine.uniform.impl.UiGlassFrameUniforms;
 import combatant.client.render.engine.vertex.CombatantVertexFormats;
+import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
@@ -75,19 +83,54 @@ final class UiNativeClip {
     private static final int FAMILY_UNIFORM_SLOT = 4;
     private static final int MATERIAL_MICRO_SLOT = 5;
     private static final int MATERIAL_COLOR_SLOT = 6;
+    private static final int SCENE_LIGHT_SLOT = 7;
     private static final int CLIMATE_FIELD_SLOT = 5;
     private static final int CLIMATE_BACKDROP_SLOT = 6;
 
-    private enum ExtraUniform { NONE, MSDF, GLASS_FRAME }
-    private enum TextureInputs { NONE, IMAGE, MATERIAL_PAIR, CLIMATE_PAIR }
+    private static final int GLASS_BLEND_SLOT = 4;
+    private static final int GLASS_BLUR_SLOT = 5;
+    private static final int GLASS_STACK_TEXTURE_SLOT = 6;
+    private static final int GLASS_FRAME_SLOT = 7;
+    private static final int GLASS_STACK_SLOT = 8;
+    private static final int GLASS_UNDERLAY_SLOT = 9;
+    private static final int GLASS_BACKDROP_SLOT = 10;
 
-    private enum Family {
+    private enum ExtraUniform { NONE, MSDF, GLASS_FRAME }
+    private enum TextureInputs { NONE, IMAGE, MATERIAL_PAIR, SCENE, SCENE_MATERIAL_PAIR, CLIMATE_PAIR, GLASS, GLASS_UNDERLAY }
+
+    enum Family {
         TEXTURED("textured", "textured", UiTexturePipelines.UI_TEXTURED,
                 VertexLayoutSpec.of("ui-native-clip-textured", CombatantVertexFormats.POS2_TEXTURE_COLOR,
                         PrimitiveTopology.TRIANGLES), AdvancedCullMode.BACK, TextureInputs.IMAGE, ExtraUniform.NONE),
+        PREMULTIPLIED_TEXTURE("premultiplied_texture", "textured", UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA,
+                VertexLayoutSpec.of("ui-native-clip-textured", CombatantVertexFormats.POS2_TEXTURE_COLOR,
+                        PrimitiveTopology.TRIANGLES), AdvancedCullMode.BACK, TextureInputs.IMAGE, ExtraUniform.NONE,
+                AdvancedBlendMode.PREMULTIPLIED_ALPHA),
+        ROUNDED("rounded", "blur", UiGeometryPipelines.UI_ROUNDED_BATCH,
+                VertexLayoutSpec.of("ui-native-clip-rounded", CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS,
+                        PrimitiveTopology.TRIANGLES), AdvancedCullMode.BACK, TextureInputs.NONE, ExtraUniform.NONE),
+        ROUNDED_GLOW("rounded_glow", "blur", UiEffectPipelines.UI_ROUNDED_GLOW_BATCH,
+                VertexLayoutSpec.of("ui-native-clip-rounded", CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS,
+                        PrimitiveTopology.TRIANGLES), AdvancedCullMode.BACK, TextureInputs.NONE, ExtraUniform.NONE,
+                AdvancedBlendMode.ALPHA_ADDITIVE),
+        COLORED("colored", "colored", UiGeometryPipelines.UI_COLORED,
+                VertexLayoutSpec.of("ui-native-clip-colored", CombatantVertexFormats.POS2_COLOR,
+                        PrimitiveTopology.TRIANGLES), AdvancedCullMode.BACK, TextureInputs.NONE, ExtraUniform.NONE),
         TEXTURED_SHAPE("textured_shape", "textured_shape", UiTexturePipelines.UI_TEXTURED_SHAPE_BATCH,
                 VertexLayoutSpec.of("ui-native-clip-textured-shape", CombatantVertexFormats.POS2_TEXTURE_LOCAL_COLOR_RECT_PARAMS,
                         PrimitiveTopology.TRIANGLES), AdvancedCullMode.BACK, TextureInputs.IMAGE, ExtraUniform.NONE),
+        BLUR("blur", "blur", UiBlurPipelines.UI_BLUR_BATCH,
+                VertexLayoutSpec.of("ui-native-clip-blur", CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS,
+                        PrimitiveTopology.TRIANGLES), AdvancedCullMode.NONE, TextureInputs.IMAGE, ExtraUniform.NONE),
+        BLUR_CORNERS("blur_corners", "blur_corners", UiBlurPipelines.UI_BLUR_BATCH_CORNERS,
+                VertexLayoutSpec.of("ui-native-clip-blur-corners", CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS2,
+                        PrimitiveTopology.TRIANGLES), AdvancedCullMode.NONE, TextureInputs.IMAGE, ExtraUniform.NONE),
+        GLASS("glass", "glass", UiGlassPipelines.UI_LIQUID_GLASS_BATCH,
+                VertexLayoutSpec.of("ui-native-clip-glass", CombatantVertexFormats.POS2_TEXTURE_LOCAL_COLOR_RECT_PARAMS9,
+                        PrimitiveTopology.TRIANGLES), AdvancedCullMode.NONE, TextureInputs.GLASS, ExtraUniform.NONE),
+        GLASS_UNDERLAY("glass_underlay", "glass", UiGlassPipelines.UI_LIQUID_GLASS_BATCH_UI_UNDERLAY,
+                VertexLayoutSpec.of("ui-native-clip-glass", CombatantVertexFormats.POS2_TEXTURE_LOCAL_COLOR_RECT_PARAMS9,
+                        PrimitiveTopology.TRIANGLES), AdvancedCullMode.NONE, TextureInputs.GLASS_UNDERLAY, ExtraUniform.NONE),
         SHAPE("shape", "shape", UiGeometryPipelines.UI_SHAPE_BATCH,
                 VertexLayoutSpec.of("ui-native-clip-shape", CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS3,
                         PrimitiveTopology.TRIANGLES), AdvancedCullMode.BACK, TextureInputs.NONE, ExtraUniform.NONE),
@@ -104,6 +147,14 @@ final class UiNativeClip {
                 UiMaterialPipelines.UI_MATERIAL_TEXTURED_PRIMITIVE_BATCH,
                 VertexLayoutSpec.of("ui-native-clip-material-primitive", CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS10,
                         PrimitiveTopology.TRIANGLES), AdvancedCullMode.NONE, TextureInputs.MATERIAL_PAIR, ExtraUniform.GLASS_FRAME),
+        MATERIAL_SCENE_PRIMITIVE("material_scene_primitive", "material_primitive",
+                UiMaterialPipelines.UI_MATERIAL_SCENE_PRIMITIVE_BATCH,
+                VertexLayoutSpec.of("ui-native-clip-material-primitive", CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS10,
+                        PrimitiveTopology.TRIANGLES), AdvancedCullMode.NONE, TextureInputs.SCENE, ExtraUniform.GLASS_FRAME),
+        MATERIAL_SCENE_TEXTURED_PRIMITIVE("material_scene_textured_primitive", "material_primitive",
+                UiMaterialPipelines.UI_MATERIAL_SCENE_TEXTURED_PRIMITIVE_BATCH,
+                VertexLayoutSpec.of("ui-native-clip-material-primitive", CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS10,
+                        PrimitiveTopology.TRIANGLES), AdvancedCullMode.NONE, TextureInputs.SCENE_MATERIAL_PAIR, ExtraUniform.GLASS_FRAME),
         CLIMATE_PRIMITIVE("climate_primitive", "material_primitive", UiMaterialPipelines.UI_MATERIAL_CLIMATE_BATCH,
                 VertexLayoutSpec.of("ui-native-clip-material-primitive", CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS10,
                         PrimitiveTopology.TRIANGLES), AdvancedCullMode.NONE, TextureInputs.CLIMATE_PAIR, ExtraUniform.GLASS_FRAME),
@@ -125,14 +176,39 @@ final class UiNativeClip {
         final ExtraUniform extraUniform;
         final MeshPipelineDescriptor storage;
         final MeshPipelineDescriptor sampled;
+        private UiNativeSurfaceEffects.Variants effectVariants;
 
         Family(String name, String vertex, RenderPipeline base, VertexLayoutSpec layout,
                AdvancedCullMode cull, TextureInputs textureInputs, ExtraUniform extraUniform) {
+            this(name, vertex, base, layout, cull, textureInputs, extraUniform, AdvancedBlendMode.ALPHA);
+        }
+
+        Family(String name, String vertex, RenderPipeline base, VertexLayoutSpec layout,
+               AdvancedCullMode cull, TextureInputs textureInputs, ExtraUniform extraUniform,
+               AdvancedBlendMode blend) {
             this.base = base;
             this.textureInputs = textureInputs;
             this.extraUniform = extraUniform;
-            this.storage = descriptor(name, vertex, layout, cull, textureInputs, extraUniform, true);
-            this.sampled = descriptor(name, vertex, layout, cull, textureInputs, extraUniform, false);
+            this.storage = descriptor(name, vertex, layout, cull, textureInputs, extraUniform, blend, true);
+            this.sampled = descriptor(name, vertex, layout, cull, textureInputs, extraUniform, blend, false);
+        }
+
+        /** Only families with an explicit matching ordinary surface response contract. */
+        SurfaceOutput surfaceOutput() {
+            return switch (this) {
+                case TEXTURED, BITMAP_TEXT, MASK_TEXT, MSDF_TEXT, OUTLINE_TEXT -> SurfaceOutput.COLOR;
+                case PREMULTIPLIED_TEXTURE -> SurfaceOutput.PREMULTIPLIED_COLOR;
+                case TEXTURED_SHAPE, SHAPE, PATH, PRIMITIVE, MATERIAL_PRIMITIVE,
+                        MATERIAL_TEXTURED_PRIMITIVE -> SurfaceOutput.FRAG_COLOR;
+                default -> null;
+            };
+        }
+
+        UiNativeSurfaceEffects.Variants effectVariants() {
+            var output = surfaceOutput();
+            if (output == null) return null;
+            if (effectVariants == null) effectVariants = new UiNativeSurfaceEffects.Variants(storage, sampled, output);
+            return effectVariants;
         }
     }
 
@@ -144,12 +220,57 @@ final class UiNativeClip {
                         GpuTextureView image, GpuSampler sampler, UiClipSnapshot clip) {
         ArrayList<RhiGraphicsCommand> commands = new ArrayList<>(2);
         if (!append(Family.TEXTURED, rhi, mesh, color, underlay, image, null, sampler, clip, GlobalScissorState.snapshot(),
-                null, null, null, commands, commands)) return false;
+                null, null, null, commands, commands, null, null)) return false;
         try {
             rhi.drawMeshes(commands);
         } finally {
             for (RhiGraphicsCommand command : commands) command.mesh().close();
         }
+        return true;
+    }
+
+    /** Consumes a prepared premultiplied image at an existing item/content barrier.
+     * Both attachments are admitted before upload; never replay a straight-alpha approximation.
+     */
+    static boolean drawPreparedPremultiplied(CombatantRhi rhi, MeshBuilder mesh,
+                                             GpuTextureView color, GpuTextureView replay,
+                                             GpuTextureView image, GpuSampler sampler,
+                                             UiClipSnapshot clip, UiScissorSnapshot recordedScissor,
+                                             UiEffectChain effectChain) {
+        var applied = GlobalScissorState.snapshot();
+        if (!UiPassCompiler.matchesScissor(recordedScissor, applied)
+                || !validGlassRead(color, image, sampler, GpuFormat.RGBA8_UNORM)
+                || (replay != null && (!UiSceneResources.isLive(replay)
+                        || UiSceneResources.sharesTexture(color, replay)
+                        || !validGlassRead(replay, image, sampler, GpuFormat.RGBA8_UNORM)))) return false;
+        ArrayList<RhiGraphicsCommand> commands = new ArrayList<>(2);
+        if (!append(Family.PREMULTIPLIED_TEXTURE, rhi, mesh, color, replay, image, null,
+                sampler, clip, applied, null, null, null, commands, commands, null, effectChain)) return false;
+        // Backend submission owns the handles; never defer borrowed atlas views across a capture.
+        UiPassExecutor.invalidateCapturedWrites(commands);
+        rhi.drawMeshes(commands);
+        return true;
+    }
+
+    /** Item overlays retain the exact ordinary pipeline blend and mesh contract. */
+    static boolean drawItemOverlay(CombatantRhi rhi, RenderPipeline base, MeshBuilder mesh,
+                                   GpuTextureView color, GpuTextureView replay,
+                                   UiClipSnapshot clip, UiScissorSnapshot recordedScissor) {
+        Family family;
+        if (base == UiGeometryPipelines.UI_ROUNDED_BATCH) family = Family.ROUNDED;
+        else if (base == UiEffectPipelines.UI_ROUNDED_GLOW_BATCH) family = Family.ROUNDED_GLOW;
+        else if (base == UiGeometryPipelines.UI_COLORED) family = Family.COLORED;
+        else return false;
+        var applied = GlobalScissorState.snapshot();
+        if (!UiPassCompiler.matchesScissor(recordedScissor, applied)
+                || !UiSceneResources.isLive(color)
+                || (replay != null && (!UiSceneResources.isLive(replay)
+                        || UiSceneResources.sharesTexture(color, replay)))) return false;
+        ArrayList<RhiGraphicsCommand> commands = new ArrayList<>(2);
+        if (!append(family, rhi, mesh, color, replay, null, null, null, clip,
+                applied, null, null, null, commands, commands, null, null)) return false;
+        UiPassExecutor.invalidateCapturedWrites(commands);
+        rhi.drawMeshes(commands);
         return true;
     }
 
@@ -169,7 +290,7 @@ final class UiNativeClip {
         return append(family, rhi, batch.mesh, color, underlay,
                 family.textureInputs == TextureInputs.IMAGE ? batch.view : null, null,
                 family.textureInputs == TextureInputs.IMAGE ? batch.sampler : null,
-                batch.clipSnapshot, appliedScissor, batch.materialMode, null, null, primary, replays);
+                batch.clipSnapshot, appliedScissor, batch.materialMode, null, null, primary, replays, null, batch.effectChain);
     }
 
     /** The caller owns the ordered snapshot and field; this method records but never captures or submits. */
@@ -179,7 +300,90 @@ final class UiNativeClip {
                                  List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays) {
         if (batch.type != UiBatchDescriptors.CLIMATE_PRIMITIVE) return false;
         return append(Family.CLIMATE_PRIMITIVE, rhi, batch.mesh, color, underlay, field, backdrop, sampler,
-                batch.clipSnapshot, appliedScissor, null, null, null, primary, replays);
+                batch.clipSnapshot, appliedScissor, null, null, null, primary, replays, null, null);
+    }
+
+    /** Borrowed inputs resolved after capture preparation; no target or sampler ownership transfers. */
+    record GlassInputs(GpuTextureView scene, GpuSampler sceneSampler,
+                       GpuTextureView blur, GpuSampler blurSampler,
+                       GpuTextureView stack, GpuSampler stackSampler,
+                       GpuTextureView underlay, GpuSampler underlaySampler,
+                       GpuBufferSlice blend, GpuBufferSlice frame,
+                       GpuBufferSlice stackData, GpuBufferSlice backdrop,
+                       UiNativeGlassVisual visual, GpuBufferSlice visualData,
+                       UiPbrTextureSets.Binding iceTextures,
+                       GpuTextureView climate, GpuSampler climateSampler) {
+        boolean hasUnderlay() { return underlay != null; }
+
+        boolean validFor(GpuTextureView target) {
+            return visual != null
+                    && validGlassRead(target, scene, sceneSampler, GpuFormat.RGBA8_UNORM)
+                    && validGlassRead(target, blur, blurSampler, GpuFormat.RGBA8_UNORM)
+                    && validGlassRead(target, stack, stackSampler, GpuFormat.RGBA8_UNORM)
+                    && blend != null && frame != null && stackData != null
+                    && (!hasUnderlay() || (backdrop != null
+                            && validGlassRead(target, underlay, underlaySampler, GpuFormat.RGBA8_UNORM)))
+                    && (!visual.custom() || visualData != null)
+                    && (!visual.needsIce() || (iceTextures != null
+                            && validGlassRead(target, iceTextures.view(), iceTextures.sampler(), GpuFormat.RGBA16_UNORM)
+                            && validGlassRead(target, iceTextures.colorView(), iceTextures.sampler(), GpuFormat.RGBA8_UNORM)))
+                    && (!visual.needsClimate() || validGlassRead(target, climate, climateSampler, GpuFormat.RGBA16_FLOAT));
+        }
+    }
+
+    private static boolean validGlassRead(GpuTextureView target, GpuTextureView source,
+                                          GpuSampler sampler, GpuFormat format) {
+        return sampler != null && UiSceneResources.canSample(target, source)
+                && source.texture().getFormat() == format
+                && (!(source.texture() instanceof IMsaaTexture msaa) || msaa.combatant$getSamples() == 1);
+    }
+
+    /** Records a primary lens and its optional glass-only accumulation as one admitted pair.
+     * The caller owns the initial full overlay clear and the ordered submission boundary.
+     */
+    static boolean appendPreparedGlass(CombatantRhi rhi, DrawBatch batch, GpuTextureView output,
+                                       GpuTextureView overlay, GlassInputs glass,
+                                       GlobalScissorState.Snapshot appliedScissor,
+                                       List<RhiGraphicsCommand> primary) {
+        if (batch.type != UiBatchDescriptors.LIQUID_GLASS || glass == null
+                || glass.visual() == null || !glass.visual().matches(batch.glassVisual.shader())
+                || !glass.validFor(output)
+                || (overlay != null && (UiSceneResources.sharesTexture(output, overlay)
+                        || !glass.validFor(overlay)))) return false;
+        Family family = glass.hasUnderlay() ? Family.GLASS_UNDERLAY : Family.GLASS;
+        // Both destinations belong to the primary range; glass-only accumulation is not UI replay.
+        return append(family, rhi, batch.mesh, output, overlay, null, null, null,
+                batch.clipSnapshot, appliedScissor, null, null, null, primary, primary, glass, null);
+    }
+
+    /** Prepared blur is a primary-only draw; the caller owns the scratch texture until submission. */
+    static boolean appendPreparedBlur(CombatantRhi rhi, DrawBatch batch, GpuTextureView output,
+                                      GpuTextureView blurred, GpuSampler sampler,
+                                      GlobalScissorState.Snapshot appliedScissor,
+                                      List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays) {
+        Family family;
+        if (batch.type == UiBatchDescriptors.BLUR) family = Family.BLUR;
+        else if (batch.type == UiBatchDescriptors.BLUR_CORNERS) family = Family.BLUR_CORNERS;
+        else return false;
+        if (!UiSceneResources.canSample(output, blurred)
+                || blurred.texture().getFormat() != GpuFormat.RGBA8_UNORM
+                || (blurred.texture() instanceof IMsaaTexture msaa && msaa.combatant$getSamples() != 1)
+                || sampler == null) return false;
+        return append(family, rhi, batch.mesh, output, null, blurred, null, sampler,
+                batch.clipSnapshot, appliedScissor, null, null, null, primary, replays, null, null);
+    }
+
+    /** Records only the offscreen material draw; the caller owns clear, capture and composite ordering. */
+    static boolean appendSceneMaterial(CombatantRhi rhi, DrawBatch batch, GpuTextureView output,
+                                       GpuTextureView scene, GpuSampler sampler,
+                                       GlobalScissorState.Snapshot appliedScissor,
+                                       List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays) {
+        Family family;
+        if (batch.type == UiBatchDescriptors.MATERIAL_SCENE_PRIMITIVE) family = Family.MATERIAL_SCENE_PRIMITIVE;
+        else if (batch.type == UiBatchDescriptors.MATERIAL_SCENE_TEXTURED_PRIMITIVE) family = Family.MATERIAL_SCENE_TEXTURED_PRIMITIVE;
+        else return false;
+        return append(family, rhi, batch.mesh, output, null, scene, null, sampler,
+                batch.clipSnapshot, appliedScissor, batch.materialMode, null, null, primary, replays, null, null);
     }
 
     /** Only ordinary screen/UI glyphs are admitted; glass/world passes retain their own contracts. */
@@ -198,7 +402,7 @@ final class UiNativeClip {
         var atlas = TextRenderSystem.resolvedGlyphTexture(batch.font);
         if (atlas == null) return false;
         if (!append(family, rhi, batch.mesh, color, underlay, atlas.getTextureView(), null, atlas.getSampler(),
-                batch.clipSnapshot, appliedScissor, null, batch.font, batch.label, primary, replays)) return false;
+                batch.clipSnapshot, appliedScissor, null, batch.font, batch.label, primary, replays, null, batch.effectChain)) return false;
         TextRenderSystem.noteGlyphMeshUpload(batch.font, batch.mesh, batch.placement);
         return true;
     }
@@ -207,44 +411,43 @@ final class UiNativeClip {
     private static boolean append(Family family, CombatantRhi rhi, MeshBuilder mesh, GpuTextureView color, GpuTextureView underlay,
                           GpuTextureView image, GpuTextureView backdrop, GpuSampler sampler, UiClipSnapshot clip,
                           GlobalScissorState.Snapshot appliedScissor, Mode materialMode, GlyphFont font, String label,
-                          List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays) {
-        ViewportContext viewport = ViewportContext.current();
+                          List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays, GlassInputs glass, UiEffectChain effectChain) {
+        ViewportContext viewport = compatibleViewport();
         if (UiSceneResources.sharesTexture(color, underlay)) underlay = null;
+        boolean scene = family.textureInputs == TextureInputs.SCENE || family.textureInputs == TextureInputs.SCENE_MATERIAL_PAIR;
+        boolean materialPair = family.textureInputs == TextureInputs.MATERIAL_PAIR || family.textureInputs == TextureInputs.SCENE_MATERIAL_PAIR;
         if (rhi == null || clip == null || !clip.usesAnalyticPipeline()
-                || viewport == null || viewport.projectionMatrix() == null || RenderState.rendering3D
-                || (family.textureInputs == TextureInputs.IMAGE && (image == null || sampler == null))
-                || (family.textureInputs == TextureInputs.MATERIAL_PAIR && UiPbrTextureSets.directory(materialMode) == null)
+                || viewport == null
+                || ((family.textureInputs == TextureInputs.IMAGE || scene) && (image == null || sampler == null))
+                || (materialPair && UiPbrTextureSets.directory(materialMode) == null)
                 || (family.textureInputs == TextureInputs.CLIMATE_PAIR && (image == null || backdrop == null || sampler == null
                         || UiSceneResources.sharesTexture(image, backdrop)
                         || UiSceneResources.sharesTexture(color, backdrop) || UiSceneResources.sharesTexture(underlay, backdrop)))
                 || mesh == null || mesh.getIndicesCount() <= 0 || !mesh.isCompatibleWith(family.base)
-                || !MeshRenderer.copyProjection(PROJECTION_SCRATCH).equals(viewport.projectionMatrix(), 0.0f)
                 || !compatibleTarget(color, viewport, image)
                 || (underlay != null && !compatibleTarget(underlay, viewport, image))) return false;
         if (family.textureInputs == TextureInputs.CLIMATE_PAIR
                 && (backdrop.getWidth(0) != color.getWidth(0) || backdrop.getHeight(0) != color.getHeight(0))) return false;
+        if (scene && (image.getWidth(0) != color.getWidth(0) || image.getHeight(0) != color.getHeight(0))) return false;
 
-        RhiCapabilities caps = rhi.capabilities();
-        boolean vulkan = caps.backendName() != null && caps.backendName().toLowerCase(Locale.ROOT).contains("vulkan");
-        // Sampled variants use explicit GLSL 4.20 binding qualifiers; SSBO variants require 4.30.
-        if (!vulkan && !glslAtLeast(caps.glslVersion(), 420)) return false;
-        AdvancedShaderBackend backend = rhi.advancedShaders();
-        if (backend == AdvancedShaderBackend.UNSUPPORTED) return false;
-        var pipelines = rhi.resources().nativeMeshPipelines();
-        boolean storageShader = caps.shaderStorageBuffers() && (vulkan || glslAtLeast(caps.glslVersion(), 430));
-        RhiMeshPipeline storagePipeline = storageShader ? pipelines.acquire(backend, family.storage) : null;
-        RhiMeshPipeline pipeline;
-        ReadOnlyTableArena.Slice table;
-        if (storagePipeline == null) {
-            pipeline = pipelines.acquire(backend, family.sampled);
-            if (pipeline == null) return false;
-            table = UiClipRecords.uploadCached(rhi, ReadOnlyTableArena.Preference.SAMPLED_TEXTURE, clip);
+        MeshPipelineDescriptor storageDescriptor = glass != null
+                ? glass.visual().descriptor(family.storage, glass.hasUnderlay(), true) : family.storage;
+        MeshPipelineDescriptor sampledDescriptor = glass != null
+                ? glass.visual().descriptor(family.sampled, glass.hasUnderlay(), false) : family.sampled;
+        boolean effects = effectChain != null && effectChain.active();
+        UiNativeSurfaceEffects.Admission effectAdmission = null;
+        Admission admission;
+        if (effects) {
+            // Only explicit output contracts may specialize; capture-dependent families stay excluded.
+            if (glass != null || family.surfaceOutput() == null) return false;
+            effectAdmission = UiNativeSurfaceEffects.admit(rhi, clip, effectChain, family.effectVariants());
+            if (effectAdmission == null) return false;
+            admission = effectAdmission.clip();
         } else {
-            table = UiClipRecords.uploadCached(rhi, ReadOnlyTableArena.Preference.AUTO, clip);
-            pipeline = table.transport() == ReadOnlyTableArena.Transport.STORAGE_BUFFER
-                    ? storagePipeline : pipelines.acquire(backend, family.sampled);
-            if (pipeline == null) return false;
+            admission = admit(rhi, clip, storageDescriptor, sampledDescriptor);
         }
+        if (admission == null) return false;
+        var table = admission.table();
 
         UIBatchUniforms.update(viewport.framebufferWidth(), viewport.framebufferHeight());
         NativeUniformBinding batch = new NativeUniformBinding(BATCH_SLOT, UIBatchUniforms.get());
@@ -263,48 +466,210 @@ final class UiNativeClip {
         List<NativeUniformBinding> uniforms = extra != null
                 ? (range != null ? List.of(batch, range, extra) : List.of(batch, extra))
                 : (range != null ? List.of(batch, range) : List.of(batch));
+        if (glass != null) {
+            var glassUniforms = new ArrayList<>(uniforms);
+            glassUniforms.add(new NativeUniformBinding(GLASS_BLEND_SLOT, glass.blend()));
+            glassUniforms.add(new NativeUniformBinding(GLASS_FRAME_SLOT, glass.frame()));
+            glassUniforms.add(new NativeUniformBinding(GLASS_STACK_SLOT, glass.stackData()));
+            if (glass.hasUnderlay()) glassUniforms.add(new NativeUniformBinding(GLASS_BACKDROP_SLOT, glass.backdrop()));
+            if (glass.visual().custom()) glassUniforms.add(new NativeUniformBinding(
+                    UiNativeGlassVisual.VISUAL_SLOT, glass.visualData()));
+            uniforms = List.copyOf(glassUniforms);
+        }
         List<ReadOnlyTableBinding> tables = List.of(new ReadOnlyTableBinding(TABLE_SLOT, table));
         List<SampledTextureBinding> textures;
         switch (family.textureInputs) {
             case NONE -> textures = List.of();
             case IMAGE -> textures = List.of(new SampledTextureBinding(IMAGE_SLOT, image, sampler));
-            case MATERIAL_PAIR -> {
+            case SCENE -> textures = List.of(new SampledTextureBinding(SCENE_LIGHT_SLOT, image, sampler));
+            case MATERIAL_PAIR, SCENE_MATERIAL_PAIR -> {
                 // The resource set owns both textures. Record the same borrowed pair for both targets.
                 UiPbrTextureSets.Binding material = UiPbrTextureSets.resolve(materialMode);
                 if (!compatibleTarget(color, viewport, material.view())
                         || !compatibleTarget(color, viewport, material.colorView())
                         || (underlay != null && (!compatibleTarget(underlay, viewport, material.view())
                         || !compatibleTarget(underlay, viewport, material.colorView())))) return false;
-                textures = List.of(new SampledTextureBinding(MATERIAL_MICRO_SLOT, material.view(), material.sampler()),
-                        new SampledTextureBinding(MATERIAL_COLOR_SLOT, material.colorView(), material.sampler()));
+                var micro = new SampledTextureBinding(MATERIAL_MICRO_SLOT, material.view(), material.sampler());
+                var materialColor = new SampledTextureBinding(MATERIAL_COLOR_SLOT, material.colorView(), material.sampler());
+                textures = scene ? List.of(micro, materialColor, new SampledTextureBinding(SCENE_LIGHT_SLOT, image, sampler))
+                        : List.of(micro, materialColor);
+            }
+            case GLASS, GLASS_UNDERLAY -> {
+                var sharp = new SampledTextureBinding(IMAGE_SLOT, glass.scene(), glass.sceneSampler());
+                var blur = new SampledTextureBinding(GLASS_BLUR_SLOT, glass.blur(), glass.blurSampler());
+                var stack = new SampledTextureBinding(GLASS_STACK_TEXTURE_SLOT, glass.stack(), glass.stackSampler());
+                textures = glass.hasUnderlay()
+                        ? List.of(sharp, blur, stack, new SampledTextureBinding(GLASS_UNDERLAY_SLOT,
+                                glass.underlay(), glass.underlaySampler()))
+                        : List.of(sharp, blur, stack);
+                if (glass.visual().needsIce()) {
+                    var ice = glass.iceTextures();
+                    var extended = new ArrayList<>(textures);
+                    extended.add(new SampledTextureBinding(UiNativeGlassVisual.ICE_MICRO_SLOT, ice.view(), ice.sampler()));
+                    extended.add(new SampledTextureBinding(UiNativeGlassVisual.ICE_COLOR_SLOT, ice.colorView(), ice.sampler()));
+                    textures = List.copyOf(extended);
+                } else if (glass.visual().needsClimate()) {
+                    var extended = new ArrayList<>(textures);
+                    extended.add(new SampledTextureBinding(UiNativeGlassVisual.CLIMATE_SLOT,
+                            glass.climate(), glass.climateSampler()));
+                    textures = List.copyOf(extended);
+                }
             }
             case CLIMATE_PAIR -> textures = List.of(new SampledTextureBinding(CLIMATE_FIELD_SLOT, image, sampler),
                     new SampledTextureBinding(CLIMATE_BACKDROP_SLOT, backdrop, sampler));
             default -> throw new IllegalStateException("Unsupported texture inputs: " + family.textureInputs);
         }
-        NativeDrawScissor scissor = nativeScissor(appliedScissor, color.getHeight(0));
+        if (effectAdmission != null) {
+            var prepared = UiNativeSurfaceEffects.bind(effectChain, viewport, effectAdmission.responseTable(), uniforms, tables);
+            uniforms = prepared.uniforms();
+            tables = prepared.tables();
+        }
+        return appendPair(rhi, mesh, color, underlay, admission.pipeline(), textures, uniforms, tables,
+                appliedScissor, label, glass != null ? " [glass overlay]" : " [UI underlay]", primary, replays);
+    }
 
+    /** Common full-viewport projection gate for native UI families. */
+    static ViewportContext compatibleViewport() {
+        ViewportContext viewport = ViewportContext.current();
+        return viewport != null && viewport.projectionMatrix() != null && !RenderState.rendering3D
+                && MeshRenderer.copyProjection(PROJECTION_SCRATCH).equals(viewport.projectionMatrix(), 0.0f)
+                ? viewport : null;
+    }
+
+    static boolean singleSample(GpuTextureView view) {
+        return UiSceneResources.isLive(view)
+                && (!(view.texture() instanceof IMsaaTexture msaa) || msaa.combatant$getSamples() == 1);
+    }
+
+    static boolean compatibleTarget(GpuTextureView target, ViewportContext viewport, GpuTextureView image) {
+        return singleSample(target) && (image == null || UiSceneResources.canSample(target, image))
+                && target.texture().getFormat() == GpuFormat.RGBA8_UNORM
+                && target.getWidth(0) == viewport.framebufferWidth()
+                && target.getHeight(0) == viewport.framebufferHeight();
+    }
+
+    record Admission(RhiMeshPipeline pipeline, ReadOnlyTableArena.Slice table) {}
+
+    private static boolean vulkan(RhiCapabilities caps) {
+        return caps.backendName() != null && caps.backendName().toLowerCase(Locale.ROOT).contains("vulkan");
+    }
+
+    static boolean supportsNativeClip(CombatantRhi rhi) {
+        if (rhi == null || rhi.advancedShaders() == AdvancedShaderBackend.UNSUPPORTED) return false;
+        var caps = rhi.capabilities();
+        return vulkan(caps) || glslAtLeast(caps.glslVersion(), 420);
+    }
+
+    static boolean supportsNativeStorage(CombatantRhi rhi) {
+        var caps = rhi.capabilities();
+        return caps.shaderStorageBuffers() && (vulkan(caps) || glslAtLeast(caps.glslVersion(), 430));
+    }
+
+    /** Report hardware/GLSL rejection separately from an unsupported compiled descriptor. */
+    static void warnNativeUnavailable(CombatantRhi rhi) {
+        if (rhi == null || rhi.advancedShaders() == AdvancedShaderBackend.UNSUPPORTED) {
+            DebugLog.warnOnce("ui.native-clip.no-backend",
+                    "[UI] Native analytic clipping unavailable: no advanced shader backend; ordinary analytic fallback");
+        } else {
+            var caps = rhi.capabilities();
+            DebugLog.warnOnce("ui.native-clip.glsl." + caps.backendName(),
+                    "[UI] Native analytic clipping unavailable on {}: GLSL {} requires at least 4.20; ordinary analytic fallback",
+                    caps.backendName(), caps.glslVersion());
+        }
+    }
+
+    static void warnStorageUnavailable(CombatantRhi rhi, String consumer) {
+        var caps = rhi.capabilities();
+        if (!caps.shaderStorageBuffers()) {
+            DebugLog.warnOnce("ui." + consumer + ".no-ssbo." + caps.backendName(),
+                    "[UI] {} -> sampled table on {}: shader storage buffers unavailable", consumer, caps.backendName());
+        } else {
+            DebugLog.warnOnce("ui." + consumer + ".storage-glsl." + caps.backendName(),
+                    "[UI] {} -> sampled table on {}: GLSL {} requires at least 4.30 for SSBO",
+                    consumer, caps.backendName(), caps.glslVersion());
+        }
+    }
+
+    /** Resolve the actual table transport before selecting the final descriptor. */
+    static Admission admit(CombatantRhi rhi, UiClipSnapshot clip, MeshPipelineDescriptor storageDescriptor,
+                           MeshPipelineDescriptor sampledDescriptor) {
+        if (clip == null || !clip.usesAnalyticPipeline()) return null;
+        if (!supportsNativeClip(rhi)) {
+            warnNativeUnavailable(rhi);
+            return null;
+        }
+        AdvancedShaderBackend backend = rhi.advancedShaders();
+        var pipelines = rhi.resources().nativeMeshPipelines();
+        boolean storageShader = supportsNativeStorage(rhi);
+        boolean storageSlot = storageShader && storageDescriptor != null
+                && backend.supportsFragmentStorageTables(TABLE_SLOT, 1);
+        RhiMeshPipeline storagePipeline = storageSlot ? pipelines.acquire(backend, storageDescriptor) : null;
+        if (storagePipeline == null) {
+            // A null descriptor is an intentional mixed-transport selection by the effect admission.
+            if (storageDescriptor != null) {
+                if (!storageShader) warnStorageUnavailable(rhi, "clip");
+                else if (!storageSlot) {
+                    var caps = rhi.capabilities();
+                    DebugLog.warnOnce("ui.clip.storage-slot." + caps.backendName(),
+                            "[UI] clip -> sampled table on {}: fragment SSBO binding {} / count 1 not supported",
+                            caps.backendName(), TABLE_SLOT);
+                } else {
+                    DebugLog.warnOnce("ui.clip.storage-pipeline." + storageDescriptor.label(),
+                            "[UI] clip -> sampled table: native storage pipeline {} unavailable; see RHI warning for reason",
+                            storageDescriptor.label());
+                }
+            }
+            var pipeline = pipelines.acquire(backend, sampledDescriptor);
+            if (pipeline == null) {
+                warnSampledUnavailable(sampledDescriptor);
+                return null;
+            }
+            return new Admission(pipeline, UiClipRecords.uploadCached(rhi,
+                    ReadOnlyTableArena.Preference.SAMPLED_TEXTURE, clip));
+        }
+        var table = UiClipRecords.uploadCached(rhi, ReadOnlyTableArena.Preference.AUTO, clip);
+        if (table.transport() == ReadOnlyTableArena.Transport.STORAGE_BUFFER)
+            return new Admission(storagePipeline, table);
+        // The arena logs the actual storage range/allocation reason, including cached fallback.
+        var pipeline = pipelines.acquire(backend, sampledDescriptor);
+        if (pipeline == null) {
+            warnSampledUnavailable(sampledDescriptor);
+            return null;
+        }
+        return new Admission(pipeline, table);
+    }
+
+    private static void warnSampledUnavailable(MeshPipelineDescriptor sampled) {
+        DebugLog.warnOnce("ui.clip.sampled-pipeline." + sampled.label(),
+                "[UI] Native clip admission declined: sampled pipeline {} unavailable; see RHI warning for reason",
+                sampled.label());
+    }
+
+    /** One upload for the complete admitted pair. Final read validation precedes ownership transfer. */
+    static boolean appendPair(CombatantRhi rhi, MeshBuilder mesh, GpuTextureView color, GpuTextureView replay,
+                              RhiMeshPipeline pipeline, List<SampledTextureBinding> textures,
+                              List<NativeUniformBinding> uniforms, List<ReadOnlyTableBinding> tables,
+                              GlobalScissorState.Snapshot appliedScissor, String label, String replaySuffix,
+                              List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays) {
+        if (UiSceneResources.sharesTexture(color, replay)) replay = null;
+        for (var binding : textures) {
+            if (!singleSample(binding.texture()) || !UiSceneResources.canSample(color, binding.texture())
+                    || (replay != null && !UiSceneResources.canSample(replay, binding.texture()))) return false;
+        }
+        var scissor = nativeScissor(appliedScissor, color.getHeight(0));
         GpuMeshHandle uploaded = rhi.dynamicMeshes().upload(mesh);
         try {
             String drawLabel = label != null ? label : pipeline.label();
-            PatchDrawCommand main = command(drawLabel, pipeline, uploaded, color, textures, uniforms, tables, scissor);
-            PatchDrawCommand replay = underlay == null || underlay == color ? null
-                    : command(drawLabel + " [UI underlay]", pipeline, uploaded, underlay, textures, uniforms, tables, scissor);
+            var main = command(drawLabel, pipeline, uploaded, color, textures, uniforms, tables, scissor);
+            var mirror = replay == null ? null : command(drawLabel + replaySuffix,
+                    pipeline, uploaded, replay, textures, uniforms, tables, scissor);
             primary.add(main);
-            if (replay != null) replays.add(replay);
+            if (mirror != null) replays.add(mirror);
             uploaded = null;
+            return true;
         } finally {
             if (uploaded != null) uploaded.close();
         }
-        return true;
-    }
-
-    private static boolean compatibleTarget(GpuTextureView target, ViewportContext viewport, GpuTextureView image) {
-        return target != null && (image == null || target.texture() != image.texture())
-                && target.texture().getFormat() == GpuFormat.RGBA8_UNORM
-                && (!(target.texture() instanceof IMsaaTexture msaa) || msaa.combatant$getSamples() == 1)
-                && target.getWidth(0) == viewport.framebufferWidth()
-                && target.getHeight(0) == viewport.framebufferHeight();
     }
 
     static NativeDrawScissor nativeScissor(GlobalScissorState.Snapshot snapshot, int height) {
@@ -339,25 +704,41 @@ final class UiNativeClip {
     }
 
     private static MeshPipelineDescriptor descriptor(String name, String vertex, VertexLayoutSpec layout, AdvancedCullMode cull,
-                                                     TextureInputs textureInputs, ExtraUniform extraUniform, boolean storage) {
+                                                     TextureInputs textureInputs, ExtraUniform extraUniform, AdvancedBlendMode blend,
+                                                     boolean storage) {
         ArrayList<ShaderResourceSlot> slots = new ArrayList<>(6);
         slots.add(slot(BATCH_SLOT, ShaderResourceKind.UNIFORM_BUFFER));
         if (textureInputs == TextureInputs.IMAGE) slots.add(slot(IMAGE_SLOT, ShaderResourceKind.SAMPLED_TEXTURE));
         slots.add(slot(TABLE_SLOT, storage ? ShaderResourceKind.STORAGE_BUFFER : ShaderResourceKind.SAMPLED_TEXTURE));
         if (!storage) slots.add(slot(RANGE_SLOT, ShaderResourceKind.UNIFORM_BUFFER));
         if (extraUniform != ExtraUniform.NONE) slots.add(slot(FAMILY_UNIFORM_SLOT, ShaderResourceKind.UNIFORM_BUFFER));
-        if (textureInputs == TextureInputs.MATERIAL_PAIR) {
+        if (textureInputs == TextureInputs.MATERIAL_PAIR || textureInputs == TextureInputs.SCENE_MATERIAL_PAIR) {
             slots.add(slot(MATERIAL_MICRO_SLOT, ShaderResourceKind.SAMPLED_TEXTURE));
             slots.add(slot(MATERIAL_COLOR_SLOT, ShaderResourceKind.SAMPLED_TEXTURE));
+        }
+        if (textureInputs == TextureInputs.SCENE || textureInputs == TextureInputs.SCENE_MATERIAL_PAIR) {
+            slots.add(slot(SCENE_LIGHT_SLOT, ShaderResourceKind.SAMPLED_TEXTURE));
         }
         if (textureInputs == TextureInputs.CLIMATE_PAIR) {
             slots.add(slot(CLIMATE_FIELD_SLOT, ShaderResourceKind.SAMPLED_TEXTURE));
             slots.add(slot(CLIMATE_BACKDROP_SLOT, ShaderResourceKind.SAMPLED_TEXTURE));
         }
+        if (textureInputs == TextureInputs.GLASS || textureInputs == TextureInputs.GLASS_UNDERLAY) {
+            slots.add(slot(IMAGE_SLOT, ShaderResourceKind.SAMPLED_TEXTURE));
+            slots.add(slot(GLASS_BLEND_SLOT, ShaderResourceKind.UNIFORM_BUFFER));
+            slots.add(slot(GLASS_BLUR_SLOT, ShaderResourceKind.SAMPLED_TEXTURE));
+            slots.add(slot(GLASS_STACK_TEXTURE_SLOT, ShaderResourceKind.SAMPLED_TEXTURE));
+            slots.add(slot(GLASS_FRAME_SLOT, ShaderResourceKind.UNIFORM_BUFFER));
+            slots.add(slot(GLASS_STACK_SLOT, ShaderResourceKind.UNIFORM_BUFFER));
+            if (textureInputs == TextureInputs.GLASS_UNDERLAY) {
+                slots.add(slot(GLASS_UNDERLAY_SLOT, ShaderResourceKind.SAMPLED_TEXTURE));
+                slots.add(slot(GLASS_BACKDROP_SLOT, ShaderResourceKind.UNIFORM_BUFFER));
+            }
+        }
         String transport = storage ? "storage" : "sampled";
         return new MeshPipelineDescriptor("UI " + name + " " + transport + " clip",
                 shader("clip_" + vertex + ".vert"), shader("clip_" + name + "_" + transport + ".frag"),
-                layout, new ShaderResourceLayout(slots), AdvancedBlendMode.ALPHA, AdvancedDepthMode.DISABLED, cull,
+                layout, new ShaderResourceLayout(slots), blend, AdvancedDepthMode.DISABLED, cull,
                 List.of(GpuFormat.RGBA8_UNORM), null, 1);
     }
 

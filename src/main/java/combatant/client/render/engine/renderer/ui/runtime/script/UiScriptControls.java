@@ -14,7 +14,6 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiToggle;
 
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -23,10 +22,6 @@ import java.util.function.Function;
  * Only the synchronous lane-owned path of UiScriptComponent is supported here.
  */
 public final class UiScriptControls {
-    private static final Set<String> RESERVED = Set.of("key", "disabled", "reducedMotion", "selected",
-            "indeterminate", "onClick", "onSecondaryClick", "onAuxiliaryClick", "stateValues",
-            "stateMotions", "stateSource", "interactive", "pointerEvents", "events", "modifiers");
-
     private UiScriptControls() { }
 
     public static <S extends UiButton.Snapshot> UiButton<S> button(
@@ -52,13 +47,9 @@ public final class UiScriptControls {
                                      UiButton.Snapshot snapshot) {
         Objects.requireNonNull(context, "script context");
         UiButton.State activation = Objects.requireNonNull(snapshot.activation(), "button activation");
-        Map<String, Object> props = UiScriptPresentation.authoredProps(context, RESERVED, "control");
-        props.put("key", activation.key());
-        props.put("disabled", activation.disabled());
-        props.put("reducedMotion", activation.reducedMotion());
-        props.put("onClick", activation.actions().click());
-        if (activation.actions().secondaryClick() != null) props.put("onSecondaryClick", activation.actions().secondaryClick());
-        if (activation.actions().auxiliaryClick() != null) props.put("onAuxiliaryClick", activation.actions().auxiliaryClick());
+        Map<String, Object> props = UiScriptPresentation.controlProps(context, UiScriptPresentation.CONTROL_FIELDS,
+                "control", activation.key(), activation);
+        UiScriptPresentation.putActions(props, activation.actions());
         if (snapshot instanceof UiToggle.Snapshot selected) props.put("selected", selected.selected());
         if (snapshot instanceof UiCheckbox.Snapshot mixed) props.put("indeterminate", mixed.indeterminate());
         // Use the existing snapshot rules, including exact integral transport and nested detachment.

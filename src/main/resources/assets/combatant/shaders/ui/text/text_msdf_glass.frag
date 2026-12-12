@@ -8,29 +8,8 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-layout(location = 0) out vec4 color;
-
-uniform sampler2D u_Texture;
-uniform sampler2D u_BlurTexture;
-
-layout (std140) uniform MsdfText {
-    vec4 u_Msdf;
-};
-
-layout (std140) uniform UIBatch {
-    vec4 uScreen;
-    vec4 uLayer;
-};
-
-#ifdef COMBATANT_ANALYTIC_CLIP
-#include <combatant:shaders/ui/includes/ui_clip.glsl>
-#endif
-
-layout (std140) uniform UIGlassFrame {
-    vec4 uGlassPointer;
-    vec4 uGlassMotion;
-    vec4 uGlassClock;
-};
+#define COMBATANT_GLASS_TEXT_FRAME 1
+#include <combatant:shaders/ui/includes/ui_glass_text_bindings.glsl>
 
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 2) in vec4 v_Color;
@@ -61,20 +40,20 @@ void main() {
     float signedPx = screenPxRange * (sd - 0.5);
     float glyphAlpha = smoothstep(-0.68, 0.58, signedPx);
 
-    vec2 normal = safeNormalize(vec2(dFdx(signedPx), dFdy(signedPx)), vec2(0.0, 1.0));
+    vec2 normal = safeNormalize(vec2(dFdx(signedPx), combatantGlassTextDy(signedPx)), vec2(0.0, 1.0));
     float edge = 1.0 - smoothstep(0.0, 3.6, abs(signedPx));
 
     vec2 fbSize = max(uScreen.xy, vec2(1.0));
-    vec2 uv = clamp(gl_FragCoord.xy / fbSize, vec2(0.001), vec2(0.999));
+    vec2 uv = clamp(combatantGlassTextFragCoord().xy / fbSize, vec2(0.001), vec2(0.999));
     float time = uGlassClock.x;
     vec2 tangent = vec2(-normal.y, normal.x);
-    float wave = sin(time * 1.24 + gl_FragCoord.x * 0.026 - gl_FragCoord.y * 0.017);
-    float crossWave = sin(time * 0.77 - gl_FragCoord.x * 0.012 - gl_FragCoord.y * 0.023);
+    float wave = sin(time * 1.24 + combatantGlassTextFragCoord().x * 0.026 - combatantGlassTextFragCoord().y * 0.017);
+    float crossWave = sin(time * 0.77 - combatantGlassTextFragCoord().x * 0.012 - combatantGlassTextFragCoord().y * 0.023);
     vec2 refractionDirection = safeNormalize(normal + tangent * (wave * 0.52 + crossWave * 0.20), normal);
     vec2 chromaDirection = safeNormalize(normal + tangent * (wave * 0.28), normal);
-    float spreadPx = 1.55 + 0.30 * sin(time * 0.85 + gl_FragCoord.x * 0.016);
+    float spreadPx = 1.55 + 0.30 * sin(time * 0.85 + combatantGlassTextFragCoord().x * 0.016);
     vec2 atlasChromaStep = dFdx(v_TexCoord) * (chromaDirection.x * spreadPx)
-            + dFdy(v_TexCoord) * (chromaDirection.y * spreadPx);
+            + combatantGlassTextDy(v_TexCoord) * (chromaDirection.y * spreadPx);
     vec3 glyphCoverageRgb = vec3(
             glyphCoverage(v_TexCoord - atlasChromaStep, screenPxRange),
             glyphAlpha,
@@ -89,7 +68,7 @@ void main() {
             vec2(0.001), vec2(0.999));
 
     vec3 refracted = texture(u_BlurTexture, refractedUv).rgb;
-    float aberration = 1.55 + 0.90 * (0.5 + 0.5 * sin(time * 1.08 + gl_FragCoord.x * 0.019));
+    float aberration = 1.55 + 0.90 * (0.5 + 0.5 * sin(time * 1.08 + combatantGlassTextFragCoord().x * 0.019));
     vec2 chroma = offset * aberration;
     vec3 glass = vec3(
             texture(u_BlurTexture, clamp(refractedUv - chroma, vec2(0.001), vec2(0.999))).r,

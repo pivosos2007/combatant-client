@@ -16,8 +16,11 @@ import combatant.client.render.engine.renderer.ui.runtime.layout.UiScrollRuntime
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiPerfCounters;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderTransform;
 import combatant.client.runtime.OwnerScope;
+import combatant.client.input.InputKeys;
+import combatant.client.input.InputModifierMask;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
@@ -38,12 +41,61 @@ public final class UiInputDispatcher {
     private boolean treeBound;
     private boolean updatingTree;
     private UiComponentIdentity focusedComponent;
-    private long focusEpoch, controlOwnershipEpoch;
+    private long focusEpoch, controlOwnershipEpoch, treePublicationEpoch;
+    private boolean traversingFocus, changingFocusScope;
+    private FocusScope focusScope;
     private UiRuntimeInputHost inputHost;
+
+    /**
+     * Owner-scoped trap over an exact committed retained subtree. Closing an ancestor
+     * retires its descendants as well. A retired handle retains neither nodes nor dispatcher.
+     */
+    public static final class FocusScope implements AutoCloseable {
+        private final Thread thread = Thread.currentThread();
+        private UiInputDispatcher dispatcher;
+        private OwnerScope owner;
+        private UiNode anchor, restore;
+        private final boolean restoreVisible;
+        private FocusScope parent;
+        private boolean closing;
+
+        private FocusScope(UiInputDispatcher dispatcher, OwnerScope owner, UiNode anchor,
+                UiNode restore, FocusScope parent) {
+            this.dispatcher = dispatcher;
+            this.owner = owner;
+            this.anchor = anchor;
+            this.restore = restore;
+            this.restoreVisible = restore != null && restore.state().focusVisible();
+            this.parent = parent;
+        }
+
+        public boolean isClosed() { return closing || dispatcher == null; }
+
+        @Override public void close() {
+            if (Thread.currentThread() != thread) throw new IllegalStateException("Focus scope outside owner thread");
+            if (isClosed()) return;
+            closing = true;
+            var input = dispatcher;
+            // Reject in-flight leases immediately, even when restoration must wait for publication.
+            input.controlOwnershipEpoch++;
+            if (!input.updatingTree && !input.pumpingControls && !input.dispatchingControl
+                    && !input.traversingFocus && !input.changingFocusScope) {
+                input.pruneInactive(input.committedRoot);
+            }
+        }
+
+        private void retire() {
+            closing = true;
+            dispatcher = null;
+            owner = null;
+            anchor = restore = null;
+            parent = null;
+        }
+    }
 
     /** Owner-local lease for a focused mounted action, shared by key repeats and text input. */
     record FocusedTarget(UiNode origin, String action, UiActionRegistry.CapturedAction capture,
-                         UiControlLifecycle route, long focusEpoch) { }
+                         UiControlLifecycle route, long focusEpoch, long ownershipEpoch, boolean keyboard) { }
 
     /** One explicit host per document. The screen owner supplies its exclusive active predicate. */
     public UiRuntimeInputHost attachCombatantInput(OwnerScope owner, BooleanSupplier activeScreen) {
@@ -145,6 +197,8 @@ public final class UiInputDispatcher {
 
     /** Owner-thread publication boundary. Rejected reconciliation must not call this method. */
     public void commitTree(UiNode root) {
+        treePublicationEpoch++;
+        FocusScope previousScope = focusScope;
         UiNode focused = state.focusedNode();
         UiNode restore = null;
         boolean keyboardVisible = focused != null && focused.state().focusVisible();
@@ -160,7 +214,9 @@ public final class UiInputDispatcher {
         actions.bindRoot(root);
         pruneInactive(root);
         if (root == null && controls != null && !pumpingControls && !dispatchingControl) controls.clear();
-        if (restore != null) applyFocus(restore, keyboardVisible);
+        if (restore != null && committedRoot == root && previousScope == focusScope && pointerEligible(restore, root)) {
+            applyFocus(restore, keyboardVisible);
+        }
         if (root == null) {
             controlOwnershipEpoch++;
             if (inputHost != null) inputHost.documentReleased();
@@ -194,7 +250,8 @@ public final class UiInputDispatcher {
     }
 
     private boolean acceptsRoot(UiNode root) {
-        return !updatingTree && !pumpingControls && !dispatchingControl && (!treeBound || committedRoot == root);
+        return !updatingTree && !pumpingControls && !dispatchingControl && !traversingFocus
+                && !changingFocusScope && (!treeBound || committedRoot == root);
     }
 
     private static String actionFor(UiNode node, int button) {
@@ -206,12 +263,140 @@ public final class UiInputDispatcher {
         });
     }
 
-    private static boolean pointerEligible(UiNode node, UiNode root) {
-        return node.isInputEligible(root) && !Boolean.FALSE.equals(node.props().get("interactive"))
+    private boolean pointerEligible(UiNode node, UiNode root) {
+        return scopeAllows(node) && node.isInputEligible(root) && !Boolean.FALSE.equals(node.props().get("interactive"))
                 && !(node.props().get("pointerEvents") instanceof String value && "none".equalsIgnoreCase(value));
     }
 
+    private static boolean inside(UiNode node, UiNode anchor) {
+        for (UiNode current = node; current != null; current = current.parent()) {
+            if (current == anchor) return true;
+        }
+        return false;
+    }
+
+    private boolean scopeAllows(UiNode node) {
+        var scope = focusScope;
+        if (scope == null) return true;
+        if (!inside(node, scope.anchor)) return false;
+        // A close request during dispatch is already a barrier, before the next owner turn.
+        for (; scope != null; scope = scope.parent) {
+            if (scope.isClosed() || scope.owner.isClosed()
+                    || scope.parent != null && !inside(scope.anchor, scope.parent.anchor)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Install a trap only at an idle owner turn, after the subtree is committed. A nested trap
+     * must be a strict descendant. Portal placement and dismissal policy belong to the overlay
+     * owner; this primitive never creates, shows or hides nodes.
+     */
+    public FocusScope openFocusScope(OwnerScope owner, UiNode anchor) {
+        Objects.requireNonNull(owner).requireOpen();
+        Objects.requireNonNull(anchor);
+        UiNode root = committedRoot;
+        if (root == null || !hasCommittedRoot(root) || !acceptsRoot(root)) {
+            throw new IllegalStateException("Focus scope requires a committed idle document");
+        }
+        pruneInactive(root);
+        long publication = treePublicationEpoch, ownership = controlOwnershipEpoch, epoch = focusEpoch;
+        var parent = focusScope;
+        if (!hasCommittedRoot(root) || !acceptsRoot(root)) {
+            throw new IllegalStateException("Focus scope admission changed");
+        }
+        FocusScope scope;
+        changingFocusScope = true;
+        try {
+            if (!owner.isActive() || !anchor.isInputEligible(root) || !scopeAllows(anchor)
+                    || parent != null && anchor == parent.anchor) {
+                throw new IllegalArgumentException("Invalid nested focus scope");
+            }
+            if (!traversalCurrent(root, publication, epoch, ownership)
+                    || owner.isClosed() || focusScope != parent) {
+                throw new IllegalStateException("Focus scope admission changed");
+            }
+            var previous = state.focusedNode();
+            scope = owner.own(new FocusScope(this, owner, anchor, previous, parent));
+            focusScope = scope;
+            resetScopeInteraction();
+            if (focusScope == scope && committedRoot == root && treePublicationEpoch == publication) {
+                boolean keep = previous != null && pointerEligible(previous, root);
+                if (focusScope == scope && committedRoot == root && treePublicationEpoch == publication) {
+                    applyFocus(keep ? previous : null, keep && scope.restoreVisible);
+                }
+            }
+        } finally { changingFocusScope = false; }
+        pruneInactive();
+        if (focusScope == scope && !scope.isClosed() && state.focusedNode() == null) traverseFocus(root, false);
+        return scope;
+    }
+
+    private void resetScopeInteraction() {
+        controlOwnershipEpoch++;
+        state.setPressedNode(null);
+        state.setScrollOwner(null);
+        var hovered = state.hoveredNode();
+        if (hovered != null) hovered.state().setHovered(false);
+        state.setHoveredNode(null);
+        var scrollbar = state.scrollbarHoverNode();
+        if (scrollbar != null) scrollbar.state().setScrollbarHovered(false);
+        state.setScrollbarHoverNode(null);
+        if (controls != null) {
+            for (int i = 0; i < controls.size(); i++) cancelControl(controls.get(i));
+        }
+    }
+
+    private void pruneFocusScopes(UiNode root) {
+        if (focusScope == null) return;
+        if (root == null) {
+            // Terminal publication must release references even if invoked by a synchronous
+            // cancellation callback during another scope transition. Never restore on teardown.
+            retireFocusScopes(null);
+            controlOwnershipEpoch++;
+            return;
+        }
+        if (changingFocusScope) return;
+        changingFocusScope = true;
+        try {
+            var initial = focusScope;
+            long publication = treePublicationEpoch;
+            FocusScope invalid = null;
+            // Find the lowest invalid ancestor, not just the current trap: an independently
+            // closed owner or reparented nested subtree must never leave a descendant trap.
+            for (var scope = focusScope; scope != null; scope = scope.parent) {
+                boolean active = !scope.isClosed() && scope.owner.isActive();
+                if (focusScope != initial || treePublicationEpoch != publication || committedRoot != root) return;
+                boolean eligible = active && !scope.isClosed() && scope.anchor.isInputEligible(root);
+                if (focusScope != initial || treePublicationEpoch != publication || committedRoot != root) return;
+                if (!eligible || scope.isClosed()
+                        || scope.parent != null && !inside(scope.anchor, scope.parent.anchor)) invalid = scope;
+            }
+            if (invalid == null) return;
+            var restore = invalid.restore;
+            boolean visible = invalid.restoreVisible;
+            var parent = invalid.parent;
+            retireFocusScopes(parent);
+            resetScopeInteraction();
+            if (focusScope != parent || committedRoot != root || treePublicationEpoch != publication) return;
+            boolean eligible = restore != null && pointerEligible(restore, root);
+            if (focusScope == parent && committedRoot == root && treePublicationEpoch == publication) {
+                applyFocus(eligible ? restore : null, eligible && visible);
+            }
+        } finally { changingFocusScope = false; }
+    }
+
+    private void retireFocusScopes(FocusScope parent) {
+        while (focusScope != parent) {
+            var retired = focusScope;
+            focusScope = retired.parent;
+            retired.retire();
+        }
+    }
+
     private void pruneInactive(UiNode root) {
+        pruneFocusScopes(root);
+        if (treeBound && committedRoot != root) return;
         UiNode hovered = state.hoveredNode();
         if (hovered != null && !pointerEligible(hovered, root)) {
             hovered.state().setHovered(false);
@@ -228,14 +413,14 @@ public final class UiInputDispatcher {
             cancelControl(drag);
         }
         UiNode focused = state.focusedNode();
-        if (focused != null && !focused.isInputEligible(root)) applyFocus(null, false);
+        if (focused != null && (!scopeAllows(focused) || !focused.isInputEligible(root))) applyFocus(null, false);
         UiNode owner = state.scrollOwner();
-        if (owner != null && (!owner.isInputEligible(root)
+        if (owner != null && (!scopeAllows(owner) || !owner.isInputEligible(root)
                 || state.scrollbarPressed() && !Boolean.TRUE.equals(owner.props().get("scrollbar")))) {
             state.setScrollOwner(null);
         }
         UiNode scrollbar = state.scrollbarHoverNode();
-        if (scrollbar != null && (!scrollbar.isInputEligible(root)
+        if (scrollbar != null && (!scopeAllows(scrollbar) || !scrollbar.isInputEligible(root)
                 || !Boolean.TRUE.equals(scrollbar.props().get("scrollbar")))) {
             scrollbar.state().setScrollbarHovered(false);
             state.setScrollbarHoverNode(null);
@@ -300,7 +485,10 @@ public final class UiInputDispatcher {
             // A synchronous receipt observer may have replaced the tree or revoked focus.
             if (!consumed || !currentControl(session, treeBound ? committedRoot : root)) {
                 cancelControl(session);
-                return false;
+                // A consumed keyboard/text event must not escape to gameplay merely because
+                // its synchronous handler retired the original route.
+                return consumed && (event instanceof UiKeyboardEvent || event instanceof UiControlEvent.Activate
+                        || event instanceof UiControlEvent.Text);
             }
             return true;
         } finally { dispatchingControl = false; }
@@ -308,13 +496,14 @@ public final class UiInputDispatcher {
 
     /** Owner-turn pump. Unattached idle documents do not allocate or call a host predicate. */
     public void pumpControls() {
-        if (updatingTree || pumpingControls || dispatchingControl
-                || inputHost == null && (controls == null || controls.isEmpty())) return;
+        if (updatingTree || pumpingControls || dispatchingControl || changingFocusScope || traversingFocus
+                || inputHost == null && focusScope == null && (controls == null || controls.isEmpty())) return;
         pumpingControls = true;
         try {
             if (inputHost != null) inputHost.synchronize();
-            if (controls == null || controls.isEmpty()) return;
+            if (focusScope == null && (controls == null || controls.isEmpty())) return;
             pruneInactive();
+            if (controls == null || controls.isEmpty()) return;
             for (int i = controls.size() - 1; i >= 0; i--) {
                 ControlSession session = controls.get(i);
                 if (!session.route.pump()) {
@@ -325,21 +514,93 @@ public final class UiInputDispatcher {
         } finally { pumpingControls = false; }
     }
 
+    /** Plain Tab/Shift-Tab are document navigation; modified shortcuts remain with the host. */
+    static boolean traversalKey(UiKeyboardEvent event) {
+        return event.physicalKey() == InputKeys.TAB
+                && (event.modifiers() & (InputModifierMask.CONTROL | InputModifierMask.ALT
+                        | InputModifierMask.SUPER | InputModifierMask.SHORTCUT)) == 0;
+    }
+
+    boolean traverseFocus(boolean backwards) {
+        return traverseFocus(committedRoot, backwards);
+    }
+
+    /** Owner-published tree order, including offscreen retained controls. No per-frame index,
+     * cached eligibility, pointer synthesis or traversal across another document. */
+    public boolean traverseFocus(UiNode root, boolean backwards) {
+        if (root == null || !hasCommittedRoot(root) || !acceptsRoot(root)) return false;
+        traversingFocus = true;
+        try {
+            if (!controlInputActive()) return false;
+            pruneInactive(root);
+            if (!hasCommittedRoot(root) || drag != null || state.pressedNode() != null
+                    || state.scrollbarPressed()) return false;
+            long publication = treePublicationEpoch, epoch = focusEpoch, ownership = controlOwnershipEpoch;
+            UiNode current = state.focusedNode();
+            UiNode first = null, last = null, before = null, after = null;
+            boolean passed = false;
+            var pending = new ArrayDeque<UiNode>();
+            pending.push(focusScope == null ? root : focusScope.anchor);
+            while (!pending.isEmpty()) {
+                UiNode node = pending.pop();
+                if (node == current) passed = true;
+                if (pointerEligible(node, root)) {
+                    String action = actionFor(node, 0);
+                    var capture = actions.capture(action, node);
+                    if (!traversalCurrent(root, publication, epoch, ownership)) return false;
+                    if (capture != null && pointerEligible(node, root) && Objects.equals(action, actionFor(node, 0))) {
+                        if (first == null) first = node;
+                        last = node;
+                        if (node != current) {
+                            if (!passed) before = node;
+                            else if (after == null) after = node;
+                        }
+                    }
+                }
+                var children = node.children();
+                for (int i = children.size() - 1; i >= 0; i--) pending.push(children.get(i));
+            }
+            UiNode next = backwards ? (before == null || !passed ? last : before)
+                    : (after == null ? first : after);
+            if (!controlInputActive() || !traversalCurrent(root, publication, epoch, ownership)) return false;
+            // An empty trap still owns Tab; do not let the screen navigate outside it.
+            if (next == null) return focusScope != null;
+            // Resolve again because an eligibility callback can have retired an earlier registration.
+            String action = actionFor(next, 0);
+            var capture = actions.capture(action, next);
+            if (!traversalCurrent(root, publication, epoch, ownership) || capture == null
+                    || !pointerEligible(next, root) || !Objects.equals(action, actionFor(next, 0))
+                    || !actions.isCurrent(capture, next) || !controlInputActive()
+                    || !traversalCurrent(root, publication, epoch, ownership)) return false;
+            applyFocus(next, true);
+            return true;
+        } finally {
+            traversingFocus = false;
+        }
+    }
+
+    private boolean traversalCurrent(UiNode root, long publication, long epoch, long ownership) {
+        return hasCommittedRoot(root) && treePublicationEpoch == publication
+                && focusEpoch == epoch && controlOwnershipEpoch == ownership;
+    }
+
     /** Programmatic focus for popup dismissal and keyboard-driven controls. */
     public void focus(UiNode node) {
-        if (updatingTree) return;
+        if (updatingTree || changingFocusScope) return;
         if (node != null) {
             UiNode root = committedRoot;
             if (!treeBound) {
                 root = node;
                 while (root.parent() != null) root = root.parent();
             }
+            if (!scopeAllows(node)) return;
             if (!node.isInputEligible(root)) node = null;
         }
         applyFocus(node, true);
     }
 
     private void applyFocus(UiNode node, boolean keyboardVisible) {
+        if (node != null && !scopeAllows(node)) node = null;
         if (state.focusedNode() != node) focusEpoch++;
         focusManager.focus(node);
         state.setFocusedNode(node);
@@ -406,7 +667,7 @@ public final class UiInputDispatcher {
 
         long start = System.nanoTime();
         UiHitResult cursorHit = hitTester.cursorHitTest(root, x, y);
-        boolean overDisabled = cursorHit.node() != null && !cursorHit.node().isInputEligible(root);
+        boolean overDisabled = cursorHit.node() != null && (!scopeAllows(cursorHit.node()) || !cursorHit.node().isInputEligible(root));
         // Do not hover/focus the underlying scroll container when the actual
         // topmost surface is a disabled control.
         UiHitResult hit = overDisabled ? UiHitResult.MISS : hitTester.hitTest(root, x, y);
@@ -436,7 +697,7 @@ public final class UiInputDispatcher {
         if (state.pressedNode() != null || state.scrollbarPressed()) return false;
         UiPointerEvent logicalEvent = new UiPointerEvent(logicalX(event.x()), logicalY(event.y()), event.button());
         UiNode scrollbar = UiScrollSupport.scrollbarAt(root, logicalEvent.x(), logicalEvent.y());
-        if (scrollbar != null && scrollbar.isInputEligible(root) && logicalEvent.button() == 0) {
+        if (scrollbar != null && scopeAllows(scrollbar) && scrollbar.isInputEligible(root) && logicalEvent.button() == 0) {
             UiScrollbarMetrics metrics = UiScrollbarMetrics.resolve(scrollbar);
             if (metrics != null) {
                 long now = System.nanoTime();
@@ -463,7 +724,11 @@ public final class UiInputDispatcher {
         }
         if (hit.node() != null) {
             String action = actionFor(hit.node(), logicalEvent.button());
-            state.beginPress(hit.node(), logicalEvent.button(), action, actions.capture(action, hit.node()));
+            long publication = treePublicationEpoch, ownership = controlOwnershipEpoch;
+            var registration = actions.capture(action, hit.node());
+            if (treePublicationEpoch != publication || controlOwnershipEpoch != ownership
+                    || !pointerEligible(hit.node(), root) || !acceptsRoot(root)) return true;
+            state.beginPress(hit.node(), logicalEvent.button(), action, registration);
             hit.node().state().setActive(true);
             if (logicalEvent.button() == 0 && hit.node().props().bool("materialRipple", false)) {
                 // Pointer positions are already normalized by CombatantInput.
@@ -472,6 +737,8 @@ public final class UiInputDispatcher {
                         logicalEvent.y() - hit.node().bounds().y(), System.nanoTime());
             }
             focus(hit.node());
+            if (treePublicationEpoch != publication || controlOwnershipEpoch != ownership
+                    || state.pressedNode() != hit.node() || !pointerEligible(hit.node(), root)) return true;
             // Pointer focus must not present the keyboard-only Spectrum focus ring.
             hit.node().state().setFocusVisible(false);
             var capture = state.pressedRegistration();
@@ -491,7 +758,7 @@ public final class UiInputDispatcher {
                 }
             }
         }
-        return hit.hit();
+        return hit.hit() || focusScope != null;
     }
 
     public boolean pointerUp(UiNode root, UiPointerEvent event) {
@@ -537,7 +804,10 @@ public final class UiInputDispatcher {
         state.setPressedNode(null);
         if (pressed != null && pressed == hit.node()) {
             if (action != null && !action.isBlank()) {
+                long ownership = controlOwnershipEpoch, publication = treePublicationEpoch;
                 var route = actions.controlLifecycle(registration, pressed);
+                if (controlOwnershipEpoch != ownership || treePublicationEpoch != publication
+                        || !pointerEligible(pressed, root) || !acceptsRoot(root)) return true;
                 if (route != null) {
                     var session = controlSession(pressed, action, registration, route, logicalEvent.button(), true);
                     return session == null || dispatchControl(session, root, logicalEvent);
@@ -546,31 +816,94 @@ public final class UiInputDispatcher {
             }
             return true;
         }
-        return false;
+        return focusScope != null;
+    }
+
+    static boolean unmodifiedKey(UiKeyboardEvent event) {
+        return (event.modifiers() & (InputModifierMask.SHIFT | InputModifierMask.CONTROL
+                | InputModifierMask.ALT | InputModifierMask.SUPER | InputModifierMask.SHORTCUT)) == 0;
+    }
+
+    static boolean activationKey(UiKeyboardEvent event) {
+        int key = event.physicalKey();
+        return !event.repeat() && unmodifiedKey(event)
+                && (key == InputKeys.ENTER || key == InputKeys.KP_ENTER || key == InputKeys.SPACE);
+    }
+
+    boolean cancelInteraction() { return cancelInteraction(committedRoot); }
+
+    /** Escape cancels only live interaction; idle Escape remains available to screen navigation. */
+    public boolean cancelInteraction(UiNode root) {
+        if (root == null || !hasCommittedRoot(root) || !acceptsRoot(root) || !controlInputActive()) return false;
+        pruneInactive(root);
+        if (!controlInputActive() || !hasCommittedRoot(root) || !acceptsRoot(root)) return false;
+        boolean pending = state.pressedNode() != null || state.scrollbarPressed() || drag != null;
+        if (!pending && controls != null) {
+            for (int i = 0; i < controls.size(); i++) {
+                if (!controls.get(i).cancelled) { pending = true; break; }
+            }
+        }
+        if (!pending) return false;
+        controlOwnershipEpoch++;
+        dispatchingControl = true;
+        try {
+            if (controls != null) {
+                for (int i = 0; i < controls.size(); i++) cancelControl(controls.get(i));
+            }
+            state.setPressedNode(null);
+            if (state.scrollbarPressed()) state.setScrollOwner(null);
+            if (inputHost != null) inputHost.focusChanged();
+            return true;
+        } finally { dispatchingControl = false; }
+    }
+
+    FocusedTarget pressFocusedKey(UiKeyboardEvent event) {
+        return pressFocusedKey(committedRoot, event);
+    }
+
+    /** Explicit keyboard routes have priority. Click-only routes receive a semantic activation,
+     * never invented pointer coordinates. A rejected explicit key is not retried as activation. */
+    private FocusedTarget pressFocusedKey(UiNode root, UiKeyboardEvent event) {
+        if (event == null || event.repeat()) return null;
+        var target = captureFocusedTarget(root, false, activationKey(event));
+        if (target == null) return null;
+        UiControlEvent input = target.keyboard ? event
+                : new UiControlEvent.Activate(event.physicalKey(), event.shortcutKey(), event.modifiers());
+        return dispatchFocusedTarget(root, target, input) ? target : null;
     }
 
     /** A native host may route an already-normalized press. Combatant input uses the captured path below. */
     public boolean keyDown(UiNode root, UiKeyboardEvent event) {
         if (event == null) return false;
-        var target = captureFocusedTarget(root, false);
-        return target != null && dispatchFocusedTarget(root, target, event);
+        if (event.physicalKey() == InputKeys.TAB) return traversalKey(event) && !event.repeat()
+                && traverseFocus(root, InputModifierMask.has(event.modifiers(), InputModifierMask.SHIFT));
+        if (event.physicalKey() == InputKeys.ESCAPE) return !event.repeat() && unmodifiedKey(event)
+                && cancelInteraction(root);
+        if (!event.repeat()) return pressFocusedKey(root, event) != null;
+        // Repeat requires the original host capture, not the current focused node.
+        return false;
     }
 
     FocusedTarget captureFocusedTarget(boolean text) {
-        return captureFocusedTarget(committedRoot, text);
+        return captureFocusedTarget(committedRoot, text, false);
     }
 
-    private FocusedTarget captureFocusedTarget(UiNode root, boolean text) {
+    private FocusedTarget captureFocusedTarget(UiNode root, boolean text, boolean activation) {
         if (!acceptsRoot(root) || root == null || !controlInputActive()) return null;
         pruneInactive(root);
         if (drag != null || state.pressedNode() != null || state.scrollbarPressed()) return null;
         UiNode focused = state.focusedNode();
         if (focused == null || !pointerEligible(focused, root)) return null;
+        long epoch = focusEpoch, ownership = controlOwnershipEpoch;
         String action = actionFor(focused, 0);
         var capture = actions.capture(action, focused);
+        if (capture == null) return null;
         var route = actions.controlLifecycle(capture, focused);
-        if (route == null || (text ? !route.textEnabled() : !route.keyboardEnabled())) return null;
-        return new FocusedTarget(focused, action, capture, route, focusEpoch);
+        boolean keyboard = route != null && route.keyboardEnabled();
+        boolean eligible = text ? route != null && route.textEnabled()
+                : keyboard || activation && (route == null || route.activationEnabled());
+        var target = new FocusedTarget(focused, action, capture, route, epoch, ownership, keyboard);
+        return eligible && currentFocusedTarget(root, target) ? target : null;
     }
 
     boolean currentFocusedTarget(FocusedTarget target) {
@@ -578,10 +911,14 @@ public final class UiInputDispatcher {
     }
 
     private boolean currentFocusedTarget(UiNode root, FocusedTarget target) {
-        return target != null && root != null && target.focusEpoch == focusEpoch
+        return target != null && root != null && (!treeBound || root == committedRoot)
+                && target.focusEpoch == focusEpoch && target.ownershipEpoch == controlOwnershipEpoch
                 && state.focusedNode() == target.origin && pointerEligible(target.origin, root)
                 && Objects.equals(target.action, actionFor(target.origin, 0))
-                && actions.isCurrent(target.capture, target.origin);
+                && actions.isCurrent(target.capture, target.origin)
+                && target.route == actions.controlLifecycle(target.capture, target.origin)
+                && target.focusEpoch == focusEpoch && target.ownershipEpoch == controlOwnershipEpoch
+                && (!treeBound || root == committedRoot) && state.focusedNode() == target.origin;
     }
 
     boolean dispatchFocusedTarget(FocusedTarget target, UiControlEvent event) {
@@ -594,11 +931,21 @@ public final class UiInputDispatcher {
         if (!currentFocusedTarget(root, target) || drag != null || state.pressedNode() != null
                 || state.scrollbarPressed()) return false;
         if (event instanceof UiKeyboardEvent) {
-            if (!target.route.keyboardEnabled()) return false;
+            if (!target.keyboard || target.route == null || !target.route.keyboardEnabled()) return false;
         } else if (event instanceof UiControlEvent.Text) {
-            if (!target.route.textEnabled() || !controlTextInputActive(target.origin)) return false;
+            if (target.route == null || !target.route.textEnabled() || !controlTextInputActive(target.origin)) return false;
+        } else if (event instanceof UiControlEvent.Activate) {
+            if (target.keyboard || target.route != null && !target.route.activationEnabled()) return false;
         } else return false;
+        if (!controlInputActive() || !currentFocusedTarget(root, target)) return false;
         target.origin.state().setFocusVisible(true);
+        if (target.route == null) {
+            // Ordinary action dispatch shares the original captured registration.
+            dispatchingControl = true;
+            try {
+                return actions.dispatchCaptured(target.capture, new UiActionContext(target.origin, null, event));
+            } finally { dispatchingControl = false; }
+        }
         var session = controlSession(target.origin, target.action, target.capture, target.route, 0, false);
         return session == null || dispatchControl(session, root, event);
     }
@@ -615,15 +962,17 @@ public final class UiInputDispatcher {
         // scrolling. Keep wheel scrolling functional when hovering them.
         UiNode node = cursorHit.node() != null && cursorHit.node().state().disabled()
                 ? cursorHit.node() : hit.node();
-        UiNode owner = UiScrollRuntime.routeWheel(root, node, event.amountX(), event.amountY(), System.nanoTime());
-        if (owner == null) return false;
+        if (node != null && !scopeAllows(node)) node = null;
+        UiNode boundary = focusScope == null ? root : focusScope.anchor;
+        UiNode owner = UiScrollRuntime.routeWheel(boundary, node, event.amountX(), event.amountY(), System.nanoTime());
+        if (owner == null) return focusScope != null;
         state.setScrollOwner(owner);
         return true;
     }
 
     private void updateScrollbarHover(UiNode root, float x, float y) {
         UiNode next = UiScrollSupport.scrollbarAt(root, x, y);
-        if (next != null && !next.isInputEligible(root)) next = null;
+        if (next != null && (!scopeAllows(next) || !next.isInputEligible(root))) next = null;
         UiNode previous = state.scrollbarHoverNode();
         if (previous != next) {
             if (previous != null) previous.state().setScrollbarHovered(false);

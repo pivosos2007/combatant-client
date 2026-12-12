@@ -57,6 +57,12 @@ final class UiNativeMaterialPrimitiveClipShaderCompileTest {
                 compile(resources, compiler, options, id("native/clip_material_primitive_sampled.frag"), shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_material_textured_primitive_storage.frag"), shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_material_textured_primitive_sampled.frag"), shaderc_fragment_shader, vulkan);
+                for (String material : new String[]{"material_scene_primitive", "material_scene_textured_primitive"}) {
+                    for (String transport : new String[]{"storage", "sampled"}) {
+                        compile(resources, compiler, options, id("native/clip_" + material + "_" + transport + ".frag"),
+                                shaderc_fragment_shader, vulkan);
+                    }
+                }
                 compile(resources, compiler, options, id("native/clip_climate_primitive_storage.frag"), shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_climate_primitive_sampled.frag"), shaderc_fragment_shader, vulkan);
             }
@@ -78,7 +84,12 @@ final class UiNativeMaterialPrimitiveClipShaderCompileTest {
                 || id.getPath().contains("/native/"))) {
             assertTrue(source.contains("alpha *= clipAlpha;"), id.toString());
         }
-        if (id.getPath().contains("/native/clip_material_textured_primitive_")) {
+        if (id.getPath().contains("/native/clip_material_scene_")) {
+            assertTrue(source.contains("#define COMBATANT_SCENE_LIT_MATERIAL 1"), id.toString());
+            assertTrue(source.contains("layout(binding = 7) uniform sampler2D u_SceneLight;"), id.toString());
+        }
+        if (id.getPath().contains("/native/clip_material_textured_primitive_")
+                || id.getPath().contains("/native/clip_material_scene_textured_primitive_")) {
             assertTrue(source.contains("#define COMBATANT_MATERIAL_MICROTEXTURE 1"), id.toString());
             assertTrue(source.contains("layout(binding = 5) uniform sampler2D u_MaterialMicro;"), id.toString());
             assertTrue(source.contains("layout(binding = 6) uniform sampler2D u_MaterialColor;"), id.toString());

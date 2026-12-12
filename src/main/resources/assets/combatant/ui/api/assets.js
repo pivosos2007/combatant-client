@@ -13,12 +13,29 @@ const SAMPLING = new Set(['default', 'nearest', 'linear']);
 const ENCODING = new Set(['unspecified', 'srgb', 'linear']);
 const MAX_I64 = (1n << 63n) - 1n;
 
+// Java String.isBlank()/Character.isWhitespace, not ECMAScript trim().
+// In particular U+001C–U+001F are whitespace; NBSP and the other no-break
+// spaces are not. Preserve the exact ID rather than normalizing it.
+const NATIVE_NONBLANK = /[^\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000]/u;
+
 function nonblank(value) {
-  return typeof value === 'string' && value.trim().length > 0;
+  return typeof value === 'string' && NATIVE_NONBLANK.test(value);
+}
+
+function record(value) {
+  if (value === null || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 
 function dimension(value) {
   return typeof value === 'number' && value >= 0 && Number.isFinite(Math.fround(value));
+}
+
+// UiScriptAssetViews publishes Java float fields. A detached snapshot must
+// carry their exact binary32 values; authored requests can still be rounded.
+function metadataDimension(value) {
+  return typeof value === 'number' && value >= 0 && Number.isFinite(value) && Math.fround(value) === value;
 }
 
 function version(value) {
@@ -38,9 +55,9 @@ function request(type, id, width = 16, height = width) {
 /** A producer supplies null for no reference, or detached UiScriptAssetViews metadata. */
 function read(value) {
   if (value === null) return null;
-  if (typeof value !== 'object' || Array.isArray(value) || !KINDS.has(value.kind) ||
-      typeof value.id !== 'string' || value.id.length === 0 || !AVAILABILITY.has(value.availability) ||
-      !dimension(value.intrinsicWidth) || !dimension(value.intrinsicHeight) ||
+  if (!record(value) || !KINDS.has(value.kind) ||
+      !nonblank(value.id) || !AVAILABILITY.has(value.availability) ||
+      !metadataDimension(value.intrinsicWidth) || !metadataDimension(value.intrinsicHeight) ||
       !version(value.generation) || !version(value.revision) ||
       !SAMPLING.has(value.sampling) || !ENCODING.has(value.colorEncoding)) {
     throw new TypeError('Invalid detached UI asset metadata.');
@@ -58,15 +75,15 @@ function present(requestProps, metadata, ready, unavailable) {
   if (typeof ready !== 'function' || (unavailable !== undefined && typeof unavailable !== 'function')) {
     throw new TypeError('Asset presentation requires a ready renderer and optional placeholder renderer.');
   }
-  if (requestProps === null || typeof requestProps !== 'object' ||
+  if (!record(requestProps) ||
       !nonblank(requestProps.assetType) || !nonblank(requestProps.asset) ||
       !dimension(requestProps.intrinsicWidth) || !dimension(requestProps.intrinsicHeight)) {
     throw new TypeError('Asset presentation requires canonical request props.');
   }
   const view = read(metadata);
   if (view?.availability === 'ready') return ready(requestProps, view);
-  const width = view === null ? requestProps.intrinsicWidth : view.intrinsicWidth;
-  const height = view === null ? requestProps.intrinsicHeight : view.intrinsicHeight;
+  const width = view === null ? Math.fround(requestProps.intrinsicWidth) || 0 : view.intrinsicWidth;
+  const height = view === null ? Math.fround(requestProps.intrinsicHeight) || 0 : view.intrinsicHeight;
   if (unavailable !== undefined) return unavailable(view, width, height);
   return ui.spacer({ style: { width, height }, interactive: false, pointerEvents: 'none' });
 }

@@ -17,6 +17,8 @@ export type UiChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> = {
   /** Authoritative selection; omitted items may remain selected. */
   selected: M extends 'single' ? T['id'] | null : readonly T['id'][];
   disabled?: boolean;
+  /** Group-level host policy: keep selection visible but block option activation. */
+  readOnly?: boolean;
   reducedMotion?: boolean;
   direction?: 'row' | 'column';
   style?: UiInlineStyle;
@@ -24,11 +26,11 @@ export type UiChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> = {
 };
 export type UiChoiceDefinition<T extends UiChoiceItem> = {
   motions?: Readonly<Partial<Record<UiButtonSignal<'radio'>, UiMotionDeclaration>>>;
-  present: UiButtonDefinition<'radio', { item: Readonly<T> }>['present'];
+  present: UiButtonDefinition<'radio', { item: Readonly<T>; readOnly: boolean }>['present'];
 };
 /** Native window only; selection may include keys outside the window. */
 export type UiVirtualChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> =
-  Omit<UiVirtualCollectionProps<T>, 'context'> & Pick<UiChoiceProps<M, T>, 'selected' | 'disabled' | 'reducedMotion'>;
+  Omit<UiVirtualCollectionProps<T>, 'context'> & Pick<UiChoiceProps<M, T>, 'selected' | 'disabled' | 'readOnly' | 'reducedMotion'>;
 export declare const choice: Readonly<{
   /** Each item's action requests a change from the external value owner. No JS selection store. */
   define<M extends UiChoiceMode, T extends UiChoiceItem = UiChoiceItem>(

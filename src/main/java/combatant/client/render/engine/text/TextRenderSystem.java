@@ -458,7 +458,8 @@ public enum TextRenderSystem {
         return texture;
     }
 
-    private static GpuBufferSlice uploadUiBlend(UiBackdropBlendSpec requested) {
+    /** Shared frame-owned backdrop blend uniform for ordinary and native glyph draws. */
+    public static GpuBufferSlice uploadUiBlend(UiBackdropBlendSpec requested) {
         UiBackdropBlendSpec spec = requested != null ? requested : UiBackdropBlendSpec.NORMAL;
         int tone0 = spec.tone0Argb();
         int tone1 = spec.tone1Argb();

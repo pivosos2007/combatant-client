@@ -1118,7 +1118,11 @@ function defineStyleModifier(style) {
     };
     if (COMPONENT_ROOTS.has(node)) COMPONENT_ROOTS.add(result);
     const guard = COMPONENT_GUARDS.get(node);
-    if (guard !== undefined) COMPONENT_GUARDS.set(result, guard);
+    if (guard !== undefined) {
+      // Direct invocation is supported as well as ui.modify/component modifiers.
+      if (guard.validateStyle !== undefined) guard.validateStyle(result, guard.expected);
+      COMPONENT_GUARDS.set(result, guard);
+    }
     return result;
   };
   STYLE_MODIFIER_LAYERS.set(modifier, layer);
@@ -1132,9 +1136,12 @@ const COMPONENT_ROOTS = new WeakSet();
 const COMPONENT_CONTENT = new WeakSet();
 const COMPONENT_GUARDS = new WeakMap();
 
-/** @internal Attach a library-owned authoring invariant to a normalized root, not a native capability. */
-export function guardComponentRoot(node, validate, expected) {
-  COMPONENT_GUARDS.set(node, { validate, expected });
+/** @internal Attach a library-owned authoring invariant to a normalized root, not a native capability.
+ * validateStyle is an optional structural-style-only check, including the compiled fast path.
+ * Guards without it retain their existing props/events/children-only validation path.
+ */
+export function guardComponentRoot(node, validate, expected, validateStyle = undefined) {
+  COMPONENT_GUARDS.set(node, { validate, expected, validateStyle });
   return node;
 }
 const EMPTY_COMPONENT_CONTENT = Object.freeze([]);
@@ -1226,6 +1233,9 @@ function applyModifiers(node, modifiers) {
     const layer = STYLE_MODIFIER_LAYERS.get(modifier);
     if (layer !== undefined && ownedStyle !== null) {
       overlayCompiledStyle(ownedStyle, layer);
+      // The first compiled layer was validated by its modifier; coalesced layers
+      // mutate only the private style and must independently preserve the invariant.
+      if (guard?.validateStyle !== undefined) guard.validateStyle(node, guard.expected);
     } else {
       // Only a private result of a built-in style modifier may be updated in place.
       // Any other modifier can retain or expose its input and ends the run.
@@ -1237,7 +1247,8 @@ function applyModifiers(node, modifiers) {
     if (node.type !== rootType || node.key !== rootKey) {
       throw new TypeError("A modifier must preserve root type and identity.");
     }
-    // Compiled style layers cannot change props, events or children.
+    // Compiled style layers cannot change props, events or children. Their optional
+    // style check has already run, without rewalking owned children.
     if (guard !== undefined && layer === undefined) guard.validate(node, guard.expected);
     if (guard !== undefined) COMPONENT_GUARDS.set(node, guard);
   }

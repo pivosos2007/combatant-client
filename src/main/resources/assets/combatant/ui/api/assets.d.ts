@@ -13,6 +13,7 @@ export type { UiAssetKind, UiAsset } from "./ui.js";
 export type UiAssetRef = UiAsset;
 
 
+/** Use assets.request to validate IDs and round authored dimensions to native float precision. */
 export type UiAssetRequest = Readonly<{
   assetType: string;
   asset: string;
@@ -21,24 +22,26 @@ export type UiAssetRequest = Readonly<{
 }>;
 export type UiResolvedAssetKind = "texture" | "gui-sprite" | "svg" | "player-head" | "media-artwork" | "item";
 export type UiAssetAvailability = "ready" | "pending" | "absent" | "failed";
-export type UiAssetMetadata = Readonly<{
+type UiAssetMetadataFields = Readonly<{
   kind: UiResolvedAssetKind;
   /** Resolved ID; use the original request for drawing through scoped providers. */
   id: string;
+  /** Exact finite nonnegative native float values. */
   intrinsicWidth: number;
   intrinsicHeight: number;
-  availability: UiAssetAvailability;
   generation: UiInt64;
   revision: UiInt64;
   sampling: "default" | "nearest" | "linear";
   colorEncoding: "unspecified" | "srgb" | "linear";
 }>;
-export type UiReadyAssetMetadata = UiAssetMetadata & Readonly<{ availability: "ready" }>;
-export type UiUnavailableAssetMetadata = UiAssetMetadata & Readonly<{ availability: Exclude<UiAssetAvailability, "ready"> }>;
+export type UiReadyAssetMetadata = UiAssetMetadataFields & Readonly<{ availability: "ready" }>;
+export type UiUnavailableAssetMetadata = UiAssetMetadataFields & Readonly<{ availability: Exclude<UiAssetAvailability, "ready"> }>;
+/** Detached metadata only; availability narrows the ready/unavailable presentation branch. */
+export type UiAssetMetadata = UiReadyAssetMetadata | UiUnavailableAssetMetadata;
 
 export declare const assets: Readonly<{
   request(type: string, id: string, width?: number, height?: number): UiAssetRequest;
-  /** Checks detached metadata. Null means no reference, not a pending reference. */
+  /** Checks a detached record, including native nonblank ID and exact float dimensions. Null means no reference. */
   read(value: unknown): UiAssetMetadata | null;
   /**
    * The producer must supply metadata for this request. Branch selection is snapshot-based;

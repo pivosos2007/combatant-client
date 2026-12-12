@@ -6,10 +6,18 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
+import combatant.client.config.values.ColorValue;
+import combatant.client.config.values.GradientValue;
+import combatant.client.config.values.ItemCooldownRulesValue.Rule;
+import combatant.client.config.values.ItemCooldownRulesValue.Scope;
+import combatant.client.config.values.ItemCooldownRulesValue.Trigger;
+import combatant.client.config.values.ItemCooldownRulesValue.UseBlockMode;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 
 import static combatant.client.render.engine.renderer.ui.runtime.script.UiScriptPacket.*;
@@ -19,13 +27,30 @@ import static combatant.client.render.engine.renderer.ui.runtime.script.UiScript
  * its acknowledgement base are unaffected. No borrowed view escapes this method. */
 final class UiScriptEditCodec {
     static final int EDIT_MAGIC = 0x31444555; // UED1
-    static final int EDIT_VERSION = 3;
+    static final int EDIT_VERSION = 8;
     static final int EDIT_HEADER_BYTES = 72;
     // Private response-only tag, not a visual graph or request packet value tag.
     static final int BOOLEAN_GROUP = 0x80;
+    static final int COLOR = 0x81;
+    static final int STRING_LIST = 0x82;
+    static final int COLOR_LIST = 0x83;
+    static final int COOLDOWN_RULES = 0x84;
+    static final int GRADIENT = 0x85;
+    private static final int GRADIENT_PREFIX_UNITS = 3;
+    private static final int GRADIENT_STOP_UNITS = 6;
+    private static final int MAX_GRADIENT_UNITS = GRADIENT_PREFIX_UNITS
+            + GradientValue.MAX_STOPS * (GradientValue.MAX_ID_UNITS + GRADIENT_STOP_UNITS);
+    private static final int RULE_FIELDS = 7;
+    private static final int MAX_RULE_UNITS = UiSettingEditCommand.CooldownRules.MAX_ENTRIES
+            * (UiSettingEditCommand.CooldownRules.MAX_ID_UNITS + 1 + RULE_FIELDS);
+    private static final int MAX_COLOR_LIST_UNITS = UiSettingEditCommand.ColorList.MAX_ENTRIES
+            * (UiSettingEditCommand.ColorList.MAX_ID_UNITS + 4);
+    private static final int MAX_LIST_UNITS = UiSettingEditCommand.StringList.MAX_ENTRIES
+            * (UiSettingEditCommand.StringList.MAX_ENTRY_UNITS + 1);
     private static final int MAX_GROUP_UNITS = UiSettingEditCommand.BooleanGroup.MAX_OPTIONS
             * (UiSettingEditCommand.BooleanGroup.MAX_KEY_UNITS + 2);
-    private static final int MAX_PAYLOAD_UNITS = Math.max(UiSettingEditCommand.MAX_TEXT_UNITS, MAX_GROUP_UNITS);
+    private static final int MAX_PAYLOAD_UNITS = Math.max(MAX_GRADIENT_UNITS, Math.max(MAX_RULE_UNITS, Math.max(MAX_COLOR_LIST_UNITS,
+            Math.max(UiSettingEditCommand.MAX_TEXT_UNITS, Math.max(MAX_GROUP_UNITS, MAX_LIST_UNITS)))));
     static final int MAX_RESPONSE_BYTES = EDIT_HEADER_BYTES + 2 * MAX_PAYLOAD_UNITS;
     private static final int NONE = 0, BEGIN = 1, PREVIEW = 2, COMMIT = 3, CANCEL = 4, APPLY = 5;
 
@@ -63,7 +88,8 @@ final class UiScriptEditCodec {
     }
 
     private static UiSettingEditCommand.Value value(ByteBuffer bytes, int tag, int units, long bits) {
-        if (tag != STRING && tag != BOOLEAN_GROUP && units != 0) throw invalid();
+        if (tag != STRING && tag != BOOLEAN_GROUP && tag != STRING_LIST && tag != COLOR_LIST
+                && tag != COOLDOWN_RULES && tag != GRADIENT && units != 0) throw invalid();
         return switch (tag) {
             case NULL, FALSE, TRUE -> {
                 if (bits != 0) throw invalid();
@@ -80,6 +106,14 @@ final class UiScriptEditCodec {
             }
             case F64 -> new UiSettingEditCommand.Float64(Double.longBitsToDouble(bits));
             case BOOLEAN_GROUP -> group(bytes, units, bits);
+            case STRING_LIST -> strings(bytes, units, bits);
+            case COLOR_LIST -> colors(bytes, units, bits);
+            case COOLDOWN_RULES -> cooldownRules(bytes, units, bits);
+            case GRADIENT -> gradient(bytes, units, bits);
+            case COLOR -> {
+                if (bits >>> 33 != 0) throw invalid();
+                yield new UiSettingEditCommand.Color((int) bits, (bits & (1L << 32)) != 0);
+            }
             case STRING -> {
                 if (bits != 0 || units > UiSettingEditCommand.MAX_TEXT_UNITS) throw invalid();
                 char[] chars = new char[units];
@@ -117,6 +151,160 @@ final class UiScriptEditCodec {
         return valid ? new UiSettingEditCommand.BooleanGroup(values) : null;
     }
 
+    /** A count followed by length-prefixed UTF-16 strings; order is part of the proposal. */
+    private static UiSettingEditCommand.Value strings(ByteBuffer bytes, int units, long count) {
+        if (count < 0 || count > UiSettingEditCommand.StringList.MAX_ENTRIES
+                || units > MAX_LIST_UNITS || units < count * 2L) throw invalid();
+        int cursor = EDIT_HEADER_BYTES, end = cursor + units * 2;
+        var values = new ArrayList<String>((int) count);
+        var seen = new HashSet<String>();
+        boolean valid = true;
+        for (int i = 0; i < count; i++) {
+            if (end - cursor < 2) throw invalid();
+            int length = bytes.getChar(cursor);
+            cursor += 2;
+            if (length == 0 || length > UiSettingEditCommand.StringList.MAX_ENTRY_UNITS
+                    || end - cursor < 2 * length) throw invalid();
+            char[] chars = new char[length];
+            for (int j = 0; j < length; j++, cursor += 2) chars[j] = bytes.getChar(cursor);
+            String entry = new String(chars);
+            if (entry.isBlank() || !seen.add(entry)) valid = false;
+            values.add(entry);
+        }
+        if (cursor != end) throw invalid();
+        return valid ? new UiSettingEditCommand.StringList(values) : null;
+    }
+
+    /**
+     * Ordered entries: u16 ID length, UTF-16 ID, u16 mode (inherit=0, static=1, rainbow=2),
+     * and a little-endian u32 straight ARGB only for explicit modes. The fallback is never writable here.
+     */
+    private static UiSettingEditCommand.Value colors(ByteBuffer bytes, int units, long count) {
+        if (count < 0 || count > UiSettingEditCommand.ColorList.MAX_ENTRIES
+                || units > MAX_COLOR_LIST_UNITS || units < count * 3L) throw invalid();
+        int cursor = EDIT_HEADER_BYTES, end = cursor + units * 2;
+        var entries = new ArrayList<UiSettingEditCommand.ColorListEntry>((int) count);
+        var seen = new HashSet<String>();
+        boolean valid = true;
+        for (int i = 0; i < count; i++) {
+            if (end - cursor < 4) throw invalid();
+            int length = bytes.getChar(cursor);
+            cursor += 2;
+            if (length == 0 || length > UiSettingEditCommand.ColorList.MAX_ID_UNITS
+                    || end - cursor < length * 2 + 2) throw invalid();
+            char[] chars = new char[length];
+            for (int j = 0; j < length; j++, cursor += 2) chars[j] = bytes.getChar(cursor);
+            String id = new String(chars);
+            int mode = bytes.getChar(cursor);
+            cursor += 2;
+            UiSettingEditCommand.Color override = null;
+            if (mode != 0) {
+                if ((mode != 1 && mode != 2) || end - cursor < 4) throw invalid();
+                override = new UiSettingEditCommand.Color(bytes.getInt(cursor), mode == 2);
+                cursor += 4;
+            }
+            if (id.isBlank() || !seen.add(id)) valid = false;
+            entries.add(new UiSettingEditCommand.ColorListEntry(id, override));
+        }
+        if (cursor != end) throw invalid();
+        return valid ? new UiSettingEditCommand.ColorList(entries) : null;
+    }
+
+    /** Count in the header; each ordered entry contains u16 ID length, UTF-16 ID and
+     * seven u16 fields (enabled, seconds, uses, windowSeconds, scope, trigger, blockMode).
+     * Enum wire codes are explicit protocol constants, independent of declaration order.
+     * Invalid ranges or duplicate/blank IDs are semantic rejection; malformed layout is a protocol failure. */
+    private static UiSettingEditCommand.Value cooldownRules(ByteBuffer bytes, int units, long count) {
+        if (count < 0 || count > UiSettingEditCommand.CooldownRules.MAX_ENTRIES
+                || units > MAX_RULE_UNITS || units < count * (2L + RULE_FIELDS)) throw invalid();
+        int cursor = EDIT_HEADER_BYTES, end = cursor + units * 2;
+        var entries = new ArrayList<UiSettingEditCommand.CooldownRuleEntry>((int) count);
+        var seen = new HashSet<String>();
+        boolean valid = true;
+        for (int i = 0; i < count; i++) {
+            if (end - cursor < 2) throw invalid();
+            int length = bytes.getChar(cursor);
+            cursor += 2;
+            if (length == 0 || length > UiSettingEditCommand.CooldownRules.MAX_ID_UNITS
+                    || end - cursor < (length + RULE_FIELDS) * 2) throw invalid();
+            char[] chars = new char[length];
+            for (int j = 0; j < length; j++, cursor += 2) chars[j] = bytes.getChar(cursor);
+            String id = new String(chars);
+            int enabled = bytes.getChar(cursor);
+            int seconds = bytes.getChar(cursor + 2);
+            int uses = bytes.getChar(cursor + 4);
+            int window = bytes.getChar(cursor + 6);
+            Scope scope = switch (bytes.getChar(cursor + 8)) {
+                case 0 -> Scope.ALWAYS;
+                case 1 -> Scope.PVP_ONLY;
+                case 2 -> Scope.PVP_GRACE;
+                default -> throw invalid();
+            };
+            Trigger trigger = switch (bytes.getChar(cursor + 10)) {
+                case 0 -> Trigger.INTERACT_ACCEPT;
+                case 1 -> Trigger.CONSUME_FINISH;
+                case 2 -> Trigger.TOTEM_POP;
+                default -> throw invalid();
+            };
+            UseBlockMode blockMode = switch (bytes.getChar(cursor + 12)) {
+                case 0 -> UseBlockMode.NONE;
+                case 1 -> UseBlockMode.COOLDOWN;
+                case 2 -> UseBlockMode.WINDOW;
+                case 3 -> UseBlockMode.ANY;
+                default -> throw invalid();
+            };
+            cursor += RULE_FIELDS * 2;
+            if (enabled > 1) throw invalid();
+            var rule = new Rule(enabled == 1, seconds, uses, window, scope, trigger, blockMode);
+            if (id.isBlank() || !seen.add(id) || !rule.isValid()) valid = false;
+            entries.add(new UiSettingEditCommand.CooldownRuleEntry(id, rule));
+        }
+        if (cursor != end) throw invalid();
+        return valid ? new UiSettingEditCommand.CooldownRules(entries) : null;
+    }
+
+    /** Count in header; u16 enabled, f32 degrees, then length-prefixed UTF-16 IDs,
+     * f32 position, u32 straight ARGB and u16 rainbow. Structural failures remain distinct
+     * from semantic rejection, which must clear any previous preview. */
+    private static UiSettingEditCommand.Value gradient(ByteBuffer bytes, int units, long count) {
+        if (count < 2 || count > GradientValue.MAX_STOPS || units > MAX_GRADIENT_UNITS
+                || units < GRADIENT_PREFIX_UNITS + count * (GRADIENT_STOP_UNITS + 1L)) throw invalid();
+        int cursor = EDIT_HEADER_BYTES, end = cursor + units * 2;
+        int enabled = bytes.getChar(cursor);
+        float angle = bytes.getFloat(cursor + 2);
+        cursor += GRADIENT_PREFIX_UNITS * 2;
+        if (enabled > 1) throw invalid();
+        var stops = new ArrayList<GradientValue.Stop>((int) count);
+        boolean valid = true;
+        for (int i = 0; i < count; i++) {
+            if (end - cursor < 2) throw invalid();
+            int length = bytes.getChar(cursor);
+            cursor += 2;
+            if (length == 0 || length > GradientValue.MAX_ID_UNITS
+                    || end - cursor < length * 2 + 10) throw invalid();
+            char[] chars = new char[length];
+            for (int j = 0; j < length; j++, cursor += 2) chars[j] = bytes.getChar(cursor);
+            float position = bytes.getFloat(cursor);
+            int argb = bytes.getInt(cursor + 4);
+            int rainbow = bytes.getChar(cursor + 8);
+            cursor += 10;
+            if (rainbow > 1) throw invalid();
+            try {
+                stops.add(new GradientValue.Stop(new String(chars), position,
+                        new ColorValue.Semantic(argb, rainbow != 0)));
+            } catch (IllegalArgumentException rejected) {
+                valid = false;
+            }
+        }
+        if (cursor != end) throw invalid();
+        if (!valid) return null;
+        try {
+            return new UiSettingEditCommand.Gradient(new GradientValue.Spec(enabled != 0, angle, stops));
+        } catch (IllegalArgumentException rejected) {
+            return null;
+        }
+    }
+
     private static IllegalArgumentException invalid() { return new IllegalArgumentException("Invalid UI setting edit response"); }
 
     // Evaluated before authored modules. Each callback has a separate full-context decoder.
@@ -135,6 +323,39 @@ final class UiScriptEditCodec {
               function exactInteger(n) {
                 if (typeof n === 'number' && safeInteger(n)) n = asBigInt(n);
                 return typeof n === 'bigint' && n >= editMinI64 && n <= editMaxI64 ? n : null;
+              }
+              function exactArgb(n) {
+                const bits = exactInteger(n);
+                if (bits === null || bits < -2147483648n || bits > 4294967295n) return null;
+                return bits < 0n ? bits + 4294967296n : bits;
+              }
+              function ruleScope(value) {
+                switch (value) {
+                  case 'always': return 0;
+                  case 'pvp_only': return 1;
+                  case 'pvp_grace': return 2;
+                  default: return -1;
+                }
+              }
+              function ruleTrigger(value) {
+                switch (value) {
+                  case 'interact_accept': return 0;
+                  case 'consume_finish': return 1;
+                  case 'totem_pop': return 2;
+                  default: return -1;
+                }
+              }
+              function ruleBlock(value) {
+                switch (value) {
+                  case 'none': return 0;
+                  case 'cooldown': return 1;
+                  case 'window': return 2;
+                  case 'any': return 3;
+                  default: return -1;
+                }
+              }
+              function ruleInteger(value, lower, upper) {
+                return isInteger(value) && value >= lower && value <= upper;
               }
               function identity(n, allowZero) {
                 const exact = exactInteger(n);
@@ -199,6 +420,112 @@ final class UiScriptEditCodec {
                         case 'text':
                           if (typeof value === 'string' && value.length <= %d) { tag = %d; scalar = value; units = value.length; }
                           break;
+                        case 'color': {
+                          if (!isArray(value) || value.length !== 2 || !hasOwn(value, 0) || !hasOwn(value, 1)) break;
+                          const argb = exactArgb(value[0]), rainbow = value[1];
+                          if (argb === null || typeof rainbow !== 'boolean') break;
+                          tag = %d;
+                          scalar = argb | (rainbow ? 4294967296n : 0n);
+                          break;
+                        }
+                        case 'string-list': {
+                          const count = isArray(value) ? value.length : -1;
+                          if (!isInteger(count) || count < 0 || count > %d) break;
+                          const entries = [], seen = new EditSet(); let size = 0, valid = true;
+                          for (let i = 0; i < count; i++) {
+                            if (!hasOwn(value, i)) { valid = false; break; }
+                            const entry = value[i];
+                            if (typeof entry !== 'string' || entry.length === 0 || entry.length > %d
+                                || editHas(seen, entry)) { valid = false; break; }
+                            editAdd(seen, entry); editPush(entries, entry);
+                            size += entry.length + 1;
+                          }
+                          if (valid) { tag = %d; scalar = entries; units = size; }
+                          break;
+                        }
+                        case 'color-list': {
+                          const count = isArray(value) ? value.length : -1;
+                          if (!isInteger(count) || count < 0 || count > %d) break;
+                          const flat = [], seen = new EditSet();
+                          let size = 0, valid = true;
+                          for (let i = 0; i < count; i++) {
+                            if (!hasOwn(value, i)) { valid = false; break; }
+                            const entry = value[i];
+                            if (!isArray(entry) || entry.length !== 2 || !hasOwn(entry, 0) || !hasOwn(entry, 1)) {
+                              valid = false; break;
+                            }
+                            const id = entry[0], override = entry[1];
+                            if (typeof id !== 'string' || id.length === 0 || id.length > %d || editHas(seen, id)) {
+                              valid = false; break;
+                            }
+                            let mode = 0, argb = 0n;
+                            if (override !== null) {
+                              if (!isArray(override) || override.length !== 2
+                                  || !hasOwn(override, 0) || !hasOwn(override, 1)) { valid = false; break; }
+                              const bits = exactArgb(override[0]), rainbow = override[1];
+                              if (bits === null || typeof rainbow !== 'boolean') { valid = false; break; }
+                              argb = bits; mode = rainbow ? 2 : 1;
+                            }
+                            editAdd(seen, id); editPush(flat, id, mode, argb);
+                            size += id.length + (mode === 0 ? 2 : 4);
+                          }
+                          if (valid) { tag = %d; scalar = flat; units = size; }
+                          break;
+                        }
+                        case 'cooldown-rules': {
+                          const count = isArray(value) ? value.length : -1;
+                          if (!isInteger(count) || count < 0 || count > %d) break;
+                          const flat = [], seen = new EditSet();
+                          let size = 0, valid = true;
+                          for (let i = 0; i < count; i++) {
+                            if (!hasOwn(value, i)) { valid = false; break; }
+                            const entry = value[i];
+                            if (!isArray(entry) || entry.length !== 8) { valid = false; break; }
+                            for (let j = 0; j < 8; j++) if (!hasOwn(entry, j)) { valid = false; break; }
+                            if (!valid) break;
+                            const id = entry[0], enabled = entry[1], seconds = entry[2], uses = entry[3], window = entry[4];
+                            const scope = ruleScope(entry[5]), trigger = ruleTrigger(entry[6]), block = ruleBlock(entry[7]);
+                            if (typeof id !== 'string' || id.length === 0 || id.length > %d || editHas(seen, id)
+                                || typeof enabled !== 'boolean' || !ruleInteger(seconds, 0, 3600)
+                                || !ruleInteger(uses, 1, 64) || !ruleInteger(window, 0, 3600)
+                                || scope < 0 || trigger < 0 || block < 0) { valid = false; break; }
+                            editAdd(seen, id);
+                            editPush(flat, id, enabled ? 1 : 0, seconds, uses, window, scope, trigger, block);
+                            size += id.length + 8;
+                          }
+                          if (valid) { tag = %d; scalar = flat; units = size; }
+                          break;
+                        }
+                        case 'gradient': {
+                          // Exact dense tuples. Capabilities are native read-only metadata, not proposal fields.
+                          if (!isArray(value) || value.length !== 3 || !hasOwn(value, 0)
+                              || !hasOwn(value, 1) || !hasOwn(value, 2)) break;
+                          const enabled = value[0], angle = value[1], stops = value[2];
+                          if (typeof enabled !== 'boolean' || typeof angle !== 'number'
+                              || !(angle >= 0 && angle <= 360) || !isArray(stops)) break;
+                          const count = stops.length;
+                          if (!isInteger(count) || count < 2 || count > %d) break;
+                          const seen = new EditSet(), flat = [enabled ? 1 : 0, angle];
+                          let size = 3, valid = true, last = -1;
+                          for (let i = 0; i < count; i++) {
+                            if (!hasOwn(stops, i)) { valid = false; break; }
+                            const entry = stops[i];
+                            if (!isArray(entry) || entry.length !== 4 || !hasOwn(entry, 0)
+                                || !hasOwn(entry, 1) || !hasOwn(entry, 2) || !hasOwn(entry, 3)) {
+                              valid = false; break;
+                            }
+                            const id = entry[0], position = entry[1], argb = exactArgb(entry[2]), rainbow = entry[3];
+                            if (typeof id !== 'string' || id.length === 0 || id.length > %d || editHas(seen, id)
+                                || typeof position !== 'number' || !(position >= 0 && position <= 1)
+                                || position < last || (i === 0 && position !== 0)
+                                || (i === count - 1 && position !== 1)
+                                || argb === null || typeof rainbow !== 'boolean') { valid = false; break; }
+                            editAdd(seen, id); editPush(flat, id, position, argb, rainbow ? 1 : 0);
+                            size += id.length + 6; last = position;
+                          }
+                          if (valid) { tag = %d; scalar = flat; units = size; }
+                          break;
+                        }
                         case 'boolean-group': {
                           // Dense ordered pairs only; never enumerate or serialize arbitrary objects.
                           // Capture each key/value exactly once before writing the private buffer.
@@ -238,12 +565,60 @@ final class UiScriptEditCodec {
                   editI64(view, 64, 0n, true);
                   switch (tag) {
                     case %d: editI32(view, 64, scalar, true); break;
-                    case %d: editI64(view, 64, scalar, true); break;
+                    case %d: case %d: editI64(view, 64, scalar, true); break;
                     case %d: editF32(view, 64, scalar, true); break;
                     case %d: editF64(view, 64, scalar, true); break;
                     case %d:
                       for (let i = 0; i < units; i++) editU16(view, %d + 2 * i, editChar(scalar, i), true);
                       break;
+                    case %d: {
+                      editI64(view, 64, asBigInt(scalar.length), true);
+                      let offset = %d;
+                      for (let i = 0; i < scalar.length; i++) {
+                        const entry = scalar[i];
+                        editU16(view, offset, entry.length, true); offset += 2;
+                        for (let j = 0; j < entry.length; j++, offset += 2) editU16(view, offset, editChar(entry, j), true);
+                      }
+                      break;
+                    }
+                    case %d: {
+                      editI64(view, 64, asBigInt(scalar.length / 3), true);
+                      let offset = %d;
+                      for (let i = 0; i < scalar.length; i += 3) {
+                        const id = scalar[i], mode = scalar[i + 1];
+                        editU16(view, offset, id.length, true); offset += 2;
+                        for (let j = 0; j < id.length; j++, offset += 2) editU16(view, offset, editChar(id, j), true);
+                        editU16(view, offset, mode, true); offset += 2;
+                        if (mode !== 0) { editU32(view, offset, asNumber(scalar[i + 2]), true); offset += 4; }
+                      }
+                      break;
+                    }
+                    case %d: {
+                      editI64(view, 64, asBigInt(scalar.length / 8), true);
+                      let offset = %d;
+                      for (let i = 0; i < scalar.length; i += 8) {
+                        const id = scalar[i];
+                        editU16(view, offset, id.length, true); offset += 2;
+                        for (let j = 0; j < id.length; j++, offset += 2) editU16(view, offset, editChar(id, j), true);
+                        for (let j = 1; j < 8; j++, offset += 2) editU16(view, offset, scalar[i + j], true);
+                      }
+                      break;
+                    }
+                    case %d: {
+                      editI64(view, 64, asBigInt((scalar.length - 2) / 4), true);
+                      let offset = %d;
+                      editU16(view, offset, scalar[0], true); offset += 2;
+                      editF32(view, offset, scalar[1], true); offset += 4;
+                      for (let i = 2; i < scalar.length; i += 4) {
+                        const id = scalar[i];
+                        editU16(view, offset, id.length, true); offset += 2;
+                        for (let j = 0; j < id.length; j++, offset += 2) editU16(view, offset, editChar(id, j), true);
+                        editF32(view, offset, scalar[i + 1], true); offset += 4;
+                        editU32(view, offset, asNumber(scalar[i + 2]), true); offset += 4;
+                        editU16(view, offset, scalar[i + 3], true); offset += 2;
+                      }
+                      break;
+                    }
                     case %d: {
                       editI64(view, 64, asBigInt(scalar.length / 2), true);
                       let offset = %d;
@@ -262,8 +637,14 @@ final class UiScriptEditCodec {
               };
             })();
             """, MAX_RESPONSE_BYTES, NULL, TRUE, FALSE, I32, I64, F32, F64,
-            UiSettingEditCommand.MAX_TEXT_UNITS, STRING,
+            UiSettingEditCommand.MAX_TEXT_UNITS, STRING, COLOR,
+            UiSettingEditCommand.StringList.MAX_ENTRIES, UiSettingEditCommand.StringList.MAX_ENTRY_UNITS, STRING_LIST,
+            UiSettingEditCommand.ColorList.MAX_ENTRIES, UiSettingEditCommand.ColorList.MAX_ID_UNITS, COLOR_LIST,
+            UiSettingEditCommand.CooldownRules.MAX_ENTRIES, UiSettingEditCommand.CooldownRules.MAX_ID_UNITS, COOLDOWN_RULES,
+            GradientValue.MAX_STOPS, GradientValue.MAX_ID_UNITS, GRADIENT,
             UiSettingEditCommand.BooleanGroup.MAX_OPTIONS, UiSettingEditCommand.BooleanGroup.MAX_KEY_UNITS, BOOLEAN_GROUP,
             EDIT_HEADER_BYTES, EDIT_VERSION,
-            I32, I64, F32, F64, STRING, EDIT_HEADER_BYTES, BOOLEAN_GROUP, EDIT_HEADER_BYTES, EDIT_MAGIC);
+            I32, I64, COLOR, F32, F64, STRING, EDIT_HEADER_BYTES,
+            STRING_LIST, EDIT_HEADER_BYTES, COLOR_LIST, EDIT_HEADER_BYTES,
+            COOLDOWN_RULES, EDIT_HEADER_BYTES, GRADIENT, EDIT_HEADER_BYTES, BOOLEAN_GROUP, EDIT_HEADER_BYTES, EDIT_MAGIC);
 }

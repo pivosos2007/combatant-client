@@ -6,7 +6,7 @@
  */
 
 import { ui, guardComponentRoot } from './ui.js';
-import { control } from './control.js';
+import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent } from './control.js';
 import { choice } from './choice.js';
 import { collection } from './collection.js';
 import { textField } from './text-field.js';
@@ -18,16 +18,16 @@ function flag(value, name) {
   return value;
 }
 
-function guardShell(node, children) {
-  const { disabled, stateValues } = node.props;
-  if (node.props.interactive !== false || node.props.pointerEvents !== 'none' ||
-      (disabled != null && disabled !== false) ||
-      (stateValues != null && (typeof stateValues !== 'object' || Array.isArray(stateValues) ||
-        (Object.hasOwn(stateValues, 'disabled') && stateValues.disabled !== false))) ||
-      Object.keys(node.events).length || node.children.length !== children.length ||
-      children.some((child, i) => node.children[i] !== child)) {
-    throw new TypeError('Select modifiers must preserve the passive shell and owned children.');
-  }
+function guardSelectShell(node, expected) {
+  validateOwnedShell(node, expected.children);
+  const header = node.children[0];
+  if (expected.header !== null) {
+    validateOwnedShell(header, expected.header);
+    for (const child of header.children) revalidateOwnedComponent(child);
+  } else revalidateOwnedComponent(header);
+  // Eager Choice has its own guard; the native virtual window still owns
+  // its viewport/row admission. Do not walk application content here.
+  if (node.children.length === 2) revalidateOwnedComponent(node.children[1]);
 }
 
 function defineFamily(id, definition, combo) {
@@ -71,10 +71,11 @@ function defineFamily(id, definition, combo) {
     }
     const children = [header];
     if (open) children.push(Options({ key: 'options', items: props.items, selected: props.selected,
-      disabled: blocked, reducedMotion, style: props.optionsStyle }));
+      disabled, readOnly, reducedMotion, style: props.optionsStyle }));
     const root = ui.column({ key: scope.key, class: props.class, style: props.style,
       interactive: false, pointerEvents: 'none', children });
-    return guardComponentRoot(root, guardShell, children.slice());
+    return guardComponentRoot(root, guardSelectShell, { children: captureOwnedChildren(children),
+      header: combo ? captureOwnedChildren(header.children) : null });
   });
 }
 

@@ -181,6 +181,36 @@ class UiScriptSettingEditIntegrationTest {
         }
     }
 
+    @Test void colorCallbackUsesTypedCatalogBindingAndOneModelPublication() throws Exception {
+        var module = module();
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance();
+             var owner = new combatant.client.runtime.OwnerScope(getClass(),
+                     combatant.client.runtime.OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            long rev = acknowledge(instance, module);
+            var model = new combatant.client.config.values.RGBAColorValue("color", "#FFFFFFFF");
+            var declaration = new UiScriptSettingControls.ColorDeclaration(model, () -> true, () -> true,
+                    UiScriptSettingInput.InputMode.CLICK, ignored -> {});
+            var binding = declaration.bind(owner, declaration.available(), declaration.writable());
+            long id = binding.readCommands().bindingId();
+            var input = context(Map.of("op", "apply", "binding", id, "sequence", 1L, "operand", 0L,
+                    "kind", "color", "value", java.util.List.of(0x80123456L, true)));
+            var command = instance.settingEditForOwner(module, input, rev);
+            assertEquals(new UiSettingEditCommand.Apply(id, 1, 0,
+                    new UiSettingEditCommand.Color(0x80123456, true)), command);
+            assertEquals(COMMITTED, binding.execute(command).result());
+            assertEquals("RNB#80123456", model.get());
+            assertEquals(1L, model.revision());
+            assertEquals(java.util.Map.of("argb", 0x80123456, "rainbow", true, "supportsAlpha", true),
+                    binding.readScriptCommands(true).value().committed());
+            var invalid = context(Map.of("op", "apply", "binding", id, "sequence", 2L, "operand", 1L,
+                    "kind", "color", "value", java.util.List.of(4294967296L, false)));
+            var rejected = instance.settingEditForOwner(module, invalid, rev);
+            assertEquals(new UiSettingEditCommand.Apply(id, 2, 1, null), rejected);
+            assertEquals(INVALID, binding.execute(rejected).result());
+            assertEquals(1L, model.revision());
+        }
+    }
+
     @Test void ordinaryModuleWithoutCallbackCannotProduceCommands() throws Exception {
         var module = module("export function render(ctx) {return {type:'text',text:'ready'};}");
         try (var engine = new JavetUiEngine(); var a = engine.openInstance()) {

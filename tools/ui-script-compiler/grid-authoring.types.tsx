@@ -32,3 +32,15 @@ layout.track.fr('2');
 // @ts-expect-error Boolean tracks are not part of the authoring contract.
 layout.grid({ columns: [true] });
 void jsx;
+
+// The native container strategy is exclusive within each profile, not between profiles.
+layout.profile({frame:{width:100},flow:{direction:'column'}});
+layout.responsive({flow:{direction:'row'}},[{minWidth:100,layout:{flow:{gap:4}}}]);
+layout.responsive({grid},[{minWidth:100,layout:{flow:{direction:'column'}}}]);
+layout.adaptive({frame:{width:100}},[{maxWidth:100,layout:{grid}}]);
+// @ts-expect-error Flow and grid cannot be declared in one base profile.
+layout.profile({flow:{direction:'row'},grid});
+// @ts-expect-error Flow and grid cannot be declared in one breakpoint override.
+layout.responsive({grid},[{minWidth:100,layout:{flow:{direction:'row'},grid}}]);
+// @ts-expect-error Flow and grid cannot be declared in one adaptive override.
+layout.adaptive({grid},[{minWidth:100,layout:{flow:{gap:2},grid}}]);

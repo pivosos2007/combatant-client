@@ -18,14 +18,16 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixins.accessors.GameRendererAccessor;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.color.RenderColor;
-import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.pipeline.ui.UiEffectPipelines;
 import combatant.client.render.engine.pipeline.ui.UiGeometryPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -554,24 +556,32 @@ public final class ItemBatchRenderer {
             int drawCalls = 0;
             MeshBuilder itemMesh = null;
             GpuTextureView itemAtlasTextureView = null;
+            GpuSampler itemSampler = null;
             for (ItemDrawCommand command : batch.commands) {
                 GuiItemAtlas.SlotView slot = command.preparedSlot;
                 if (slot == null || slot.textureView() == null || command.alpha <= 0.001f) continue;
 
+                GpuTextureView slotView = slot.textureView();
+                if (!UiSceneResources.isLive(slotView)) continue;
+                if (itemMesh != null && itemAtlasTextureView != slotView) {
+                    // UVs belong to their exact atlas view. Split only consecutive runs,
+                    // never reorder overlapping translucent items by texture.
+                    if (submitItemBlitMesh(mc, itemMesh, itemAtlasTextureView, itemSampler,
+                            batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView)) drawCalls++;
+                    itemMesh = null;
+                }
                 if (itemMesh == null) {
                     itemMesh = beginItemBlitMesh(batch.commands.size());
+                    if (itemSampler == null) itemSampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST);
                 }
-                itemAtlasTextureView = slot.textureView();
+                itemAtlasTextureView = slotView;
                 try (var ignoredWarp = RenderWarpStack.push(command.warp)) {
                     appendItemAtlasBlit(itemMesh, command, slot);
                 }
             }
 
-            GpuSampler itemSampler = itemMesh != null
-                    ? RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST)
-                    : null;
             if (submitItemBlitMesh(mc, itemMesh, itemAtlasTextureView, itemSampler,
-                    batch.clipSnapshot, uiUnderlayView)) {
+                    batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView)) {
                 drawCalls++;
             }
 
@@ -598,15 +608,15 @@ public final class ItemBatchRenderer {
             }
 
             if (submitItemOverlayMesh(mc, UiEffectPipelines.UI_ROUNDED_GLOW_BATCH,
-                    durabilityGlowMesh, true, batch.clipSnapshot, uiUnderlayView)) {
+                    durabilityGlowMesh, true, batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView)) {
                 drawCalls++;
             }
             if (submitItemOverlayMesh(mc, UiGeometryPipelines.UI_ROUNDED_BATCH,
-                    durabilityRoundedMesh, true, batch.clipSnapshot, uiUnderlayView)) {
+                    durabilityRoundedMesh, true, batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView)) {
                 drawCalls++;
             }
             if (submitItemOverlayMesh(mc, UiGeometryPipelines.UI_COLORED,
-                    cooldownMesh, false, batch.clipSnapshot, uiUnderlayView)) {
+                    cooldownMesh, false, batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView)) {
                 drawCalls++;
             }
 
@@ -953,56 +963,12 @@ public final class ItemBatchRenderer {
                                               @Nullable GpuTextureView atlasTextureView,
                                               @Nullable GpuSampler sampler,
                                               UiClipSnapshot clipSnapshot,
+                                              UiScissorSnapshot scissorSnapshot,
                                               @Nullable GpuTextureView uiUnderlayView) {
-        if (mesh == null || sampler == null || atlasTextureView == null) {
-            return false;
-        }
-        if (mesh.isBuilding()) {
-            mesh.end();
-        }
-        if (mesh.getIndicesCount() <= 0) {
-            return false;
-        }
-
-        UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
-        RenderPipeline pipeline = UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA;
-        if (clip.usesAnalyticPipeline()) {
-            pipeline = CombatantRenderPipelines.analyticClipTexturedPipeline(pipeline);
-        }
-        GpuTextureView mainView = mc.gameRenderer.mainRenderTarget().getColorTextureView();
-        GpuBufferSlice uiBatch = itemBlitUiBatch(mc);
-        MeshRenderer renderer = MeshRenderer.begin()
-                .attachments(mainView, null)
-                .pipeline(pipeline)
-                .mesh(mesh)
-                .uniform("UIBatch", uiBatch)
-                .sampler("u_Texture", atlasTextureView, sampler);
-        if (clip.usesAnalyticPipeline()) {
-            renderer.analyticClip(clip);
-        }
-        renderer.end();
-        if (uiUnderlayView != null && uiUnderlayView != mainView) {
-            MeshRenderer replay = MeshRenderer.begin()
-                    .attachments(uiUnderlayView, null)
-                    .pipeline(pipeline)
-                    .mesh(mesh)
-                    .uniform("UIBatch", uiBatch)
-                    .sampler("u_Texture", atlasTextureView, sampler);
-            if (clip.usesAnalyticPipeline()) {
-                replay.analyticClip(clip);
-            }
-            replay.end();
-        }
-        return true;
-    }
-
-    /**
-     * Item-atlas blits are pure screen-space UI. Bind their only transform input explicitly so
-     * the draw cannot observe the projection/model-view state temporarily used by GuiItemAtlas.
-     */
-    private static GpuBufferSlice itemBlitUiBatch(Minecraft mc) {
-        UIBatchUniforms.update(mc.getWindow().getWidth(), mc.getWindow().getHeight());
-        return UIBatchUniforms.get();
+        return UiPreparedContent.drawPremultiplied(mesh,
+                mc.gameRenderer.mainRenderTarget().getColorTextureView(), uiUnderlayView,
+                atlasTextureView, sampler, clipSnapshot, scissorSnapshot, UiEffectChain.NONE,
+                mc.getWindow().getWidth(), mc.getWindow().getHeight());
     }
 
     private static void appendItemAtlasBlit(MeshBuilder mesh, ItemDrawCommand command, GuiItemAtlas.SlotView slot) {
@@ -1058,6 +1024,7 @@ public final class ItemBatchRenderer {
                                                  @Nullable MeshBuilder mesh,
                                                  boolean uiBatchUniform,
                                                  UiClipSnapshot clipSnapshot,
+                                                 UiScissorSnapshot scissorSnapshot,
                                                  @Nullable GpuTextureView uiUnderlayView) {
         if (mesh == null) {
             return false;
@@ -1070,11 +1037,16 @@ public final class ItemBatchRenderer {
         }
 
         UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
+        GpuTextureView mainView = mc.gameRenderer.mainRenderTarget().getColorTextureView();
+        if (!UiSceneResources.isLive(mainView)) return false;
+        if (!UiSceneResources.isLive(uiUnderlayView)
+                || UiSceneResources.sharesTexture(mainView, uiUnderlayView)) uiUnderlayView = null;
         if (clip.usesAnalyticPipeline()) {
+            if (UiNativeClip.drawItemOverlay(CombatantRenderSystem.rhi(), pipeline, mesh,
+                    mainView, uiUnderlayView, clip, scissorSnapshot)) return true;
             pipeline = itemOverlayClipPipeline(pipeline);
             uiBatchUniform = true;
         }
-        GpuTextureView mainView = mc.gameRenderer.mainRenderTarget().getColorTextureView();
         GpuBufferSlice uiBatch = null;
         MeshRenderer renderer = MeshRenderer.begin()
                 .attachments(mainView, null)

@@ -31,7 +31,7 @@ import java.util.Map;
  * appends one bind group; original geometry, depth, blend, layout, clipping and vertex stage
  * remain intact. No graph/animation parameter is a pipeline cache key.
  *
- * <p>Only explicitly declared straight-alpha display-space outputs are admitted in this slice.
+ * <p>Only explicitly declared display-space straight or premultiplied outputs are admitted.
  * Other encodings and capture-dependent materials must declare their own compatible lowering.</p>
  */
 public final class UiSurfaceEffectPipelines {
@@ -39,6 +39,9 @@ public final class UiSurfaceEffectPipelines {
     private static final Map<RenderPipeline, RenderPipeline> VARIANTS = new IdentityHashMap<>();
 
     static {
+        declare(SurfaceOutput.PREMULTIPLIED_COLOR,
+                UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA,
+                UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA_ANALYTIC_CLIP);
         declare(SurfaceOutput.FRAG_COLOR,
                 UiGeometryPipelines.UI_SHAPE_BATCH, UiGeometryPipelines.UI_SHAPE_BATCH_ANALYTIC_CLIP,
                 UiGeometryPipelines.UI_PRIMITIVE_BATCH, UiGeometryPipelines.UI_PRIMITIVE_BATCH_ANALYTIC_CLIP,
@@ -82,9 +85,12 @@ public final class UiSurfaceEffectPipelines {
     }
 
     public static void requireSupported(RenderPipeline base) {
-        if (!CONTRACTS.containsKey(base) || base.getColorTargetStates().size() != 1
+        SurfaceOutput output = CONTRACTS.get(base);
+        BlendFunction blend = output != null && output.premultiplied()
+                ? BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA : BlendFunction.TRANSLUCENT;
+        if (output == null || base.getColorTargetStates().size() != 1
                 || base.getColorTargetStates().getFirst().format() != GpuFormat.RGBA8_UNORM
-                || !BlendFunction.TRANSLUCENT.equals(base.getColorTargetStates().getFirst().blendFunction().orElse(null))
+                || !blend.equals(base.getColorTargetStates().getFirst().blendFunction().orElse(null))
                 || base.getShaderDefines().flags().contains("COMBATANT_SCENE_LINEAR_COLOR")) {
             throw new IllegalArgumentException("Surface effect output contract not supported: " + base.getLocation());
         }

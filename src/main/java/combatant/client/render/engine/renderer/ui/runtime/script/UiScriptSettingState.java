@@ -75,7 +75,7 @@ final class UiScriptSettingState implements AutoCloseable {
         if (currentBinding == null || scope == null || registration != source) return;
         refreshing = true;
         try {
-            var next = currentBinding.readProjectedCommands();
+            var next = currentBinding.readScriptCommands(true);
             // Reading availability may synchronously retire this component/source.
             if (registration != source || !scope.isActive()) return;
             if (next != null && (!projectable(next.value().committed()) || !projectable(next.value().display()))) next = null;
@@ -98,9 +98,9 @@ final class UiScriptSettingState implements AutoCloseable {
                     update.setLong(REVISION, next.value().revision());
                     update.setLong(ACCEPTED_THROUGH, next.acceptedThrough());
                     update.setLong(EDIT_ID, next.editId());
-                    // Group maps are immutable binding snapshots. Do not recapture an unchanged
-                    // map merely because sequence, receipt or edit state changed. Identity also
-                    // preserves observable key ordering, unlike Map.equals(). Scalars retain
+                    // Composite values are immutable binding snapshots. Do not recapture an unchanged
+                    // map or list merely because sequence, receipt or edit state changed. Identity also
+                    // preserves observable map ordering, unlike Map.equals(). Scalars retain
                     // the store's exact bitwise comparison (including signed zero).
                     if (needsProjection(next.value().committed(), projected == null ? null : projected.value().committed())) {
                         update.setValue(COMMITTED, next.value().committed());
@@ -131,7 +131,7 @@ final class UiScriptSettingState implements AutoCloseable {
     }
 
     private static boolean needsProjection(Object value, Object previous) {
-        return !(value instanceof java.util.Map<?, ?>) || value != previous;
+        return !(value instanceof java.util.Map<?, ?> || value instanceof java.util.List<?>) || value != previous;
     }
 
     private static boolean projectable(Object value) {

@@ -207,7 +207,7 @@ public final class UiPassCompiler {
                     vertices += textBatch.mesh.getVertexCount();
                     indices += textBatch.mesh.getIndicesCount();
                     logicalDraws++;
-                    if (!textBatch.effectChain.active() && textBatch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(textBatch.scissorSnapshot, appliedScissor)
+                    if (textBatch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(textBatch.scissorSnapshot, appliedScissor)
                             && UiNativeClip.appendText(CombatantRenderSystem.rhi(), textBatch, mainColorView,
                                     secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
                     int mirrorStart = draws.size();
@@ -235,7 +235,7 @@ public final class UiPassCompiler {
                 vertices += batch.mesh.getVertexCount();
                 indices += batch.mesh.getIndicesCount();
 
-                if (!batch.effectChain.active() && batch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(batch.scissorSnapshot, appliedScissor)
+                if (batch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(batch.scissorSnapshot, appliedScissor)
                         && UiNativeClip.appendBatch(CombatantRenderSystem.rhi(), batch, mainColorView,
                                 secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
 
@@ -495,10 +495,15 @@ public final class UiPassCompiler {
                     (batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.CURRENT_TARGET
                             || batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.STACKED_LENSES)
                             && batch.type.usesPreparedGlass();
+            boolean independentUnderlayBlur = batch.type.usesPreparedGlass()
+                    && batch.backdropRequest.requiresIndependentUnderlayBlur();
+            needsCurrentTargetSnapshot |= independentUnderlayBlur;
             needsUiUnderlay |= batch.backdropRequest.requiresUiUnderlayCapture();
             if (batch.type.usesBlur()
                     || batch.type.usesPreparedGlass() && batch.backdropRequest.sceneBlur().enabled()) {
-                UiEffectTargets.Domain sceneDomain = batch.backdropRequest.usesUiUnderlayAsScene()
+                UiEffectTargets.Domain sceneDomain = independentUnderlayBlur
+                        ? UiEffectTargets.Domain.CURRENT_TARGET
+                        : batch.backdropRequest.usesUiUnderlayAsScene()
                         ? UiEffectTargets.Domain.UI_UNDERLAY
                         : batch.backdropRequest.requiresCapturedScene()
                         ? UiEffectTargets.Domain.CAPTURED_WORLD

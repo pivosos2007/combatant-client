@@ -31,7 +31,8 @@ final class UiMaterialTextAndItemClipShaderCompileTest {
             "ui/text/text_msdf_glass_solarize.frag",
             "ui/geometry/rounded_rect_batch.frag",
             "ui/effects/rounded_rect_glow_batch.frag",
-            "common/geometry/pos_color.frag"
+            "common/geometry/pos_color.frag",
+            "common/texture/pos_tex_color_premultiplied.frag"
     };
 
     @Test
@@ -60,24 +61,59 @@ final class UiMaterialTextAndItemClipShaderCompileTest {
                     for (boolean clipped : new boolean[]{false, true}) {
                         Identifier id = Identifier.fromNamespaceAndPath("combatant", "shaders/" + fragment);
                         if (clipped) id = CombatantShaderSources.analyticClipVariantId(id);
-                        String source = CombatantShaderSources.load(resources, id);
-                        assertFalse(source.contains("#include"), id.toString());
-                        if (vulkan) source = source.replace("#version 330 core", "#version 450 core");
-                        long result = shaderc_compile_into_spv(compiler, source, shaderc_fragment_shader,
-                                id.toString(), "main", options);
-                        assertNotEquals(0L, result);
-                        try {
-                            assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result),
-                                    id + " (vulkan=" + vulkan + "): " + shaderc_result_get_error_message(result));
-                        } finally {
-                            shaderc_result_release(result);
-                        }
+                        compile(resources, compiler, options, id, shaderc_fragment_shader, vulkan);
                     }
+                }
+                shaderc_compile_options_set_auto_bind_uniforms(options, false);
+                shaderc_compile_options_set_auto_map_locations(options, false);
+                try {
+                    compile(resources, compiler, options, nativeId("clip_textured.vert"),
+                            shaderc_vertex_shader, vulkan);
+                    compile(resources, compiler, options, nativeId("clip_blur.vert"),
+                            shaderc_vertex_shader, vulkan);
+                    compile(resources, compiler, options, nativeId("clip_colored.vert"),
+                            shaderc_vertex_shader, vulkan);
+                    for (String transport : new String[]{"storage", "sampled"}) {
+                        for (String family : new String[]{"rounded", "rounded_glow", "colored"}) {
+                            compile(resources, compiler, options, nativeId("clip_" + family + "_" + transport + ".frag"),
+                                    shaderc_fragment_shader, vulkan);
+                        }
+                        Identifier id = nativeId("clip_premultiplied_texture_" + transport + ".frag");
+                        String source = CombatantShaderSources.load(resources, id);
+                        // Premultiplied clipping must attenuate RGB as well as alpha.
+                        assertTrue(source.contains("value *= coverage;"), id.toString());
+                        compile(resources, compiler, options, id, shaderc_fragment_shader, vulkan);
+                    }
+                } finally {
+                    shaderc_compile_options_set_auto_bind_uniforms(options, true);
+                    shaderc_compile_options_set_auto_map_locations(options, true);
                 }
             }
         } finally {
             if (options != 0L) shaderc_compile_options_release(options);
             if (compiler != 0L) shaderc_compiler_release(compiler);
+        }
+    }
+
+    private static Identifier nativeId(String file) {
+        return Identifier.fromNamespaceAndPath("combatant", "shaders/ui/native/" + file);
+    }
+
+    private static void compile(ResourceManager resources, long compiler, long options, Identifier id,
+                                int kind, boolean vulkan) {
+        String source = CombatantShaderSources.load(resources, id);
+        assertFalse(source.contains("#include"), id.toString());
+        if (vulkan) {
+            source = source.replaceFirst("#version (330|420|430) core", "#version 450 core");
+            source = CombatantShaderSources.ensureVulkanMacro(source);
+        }
+        long result = shaderc_compile_into_spv(compiler, source, kind, id.toString(), "main", options);
+        assertNotEquals(0L, result);
+        try {
+            assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result),
+                    id + " (vulkan=" + vulkan + "): " + shaderc_result_get_error_message(result));
+        } finally {
+            shaderc_result_release(result);
         }
     }
 }

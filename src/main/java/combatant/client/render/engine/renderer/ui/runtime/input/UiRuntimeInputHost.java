@@ -12,6 +12,7 @@ import combatant.client.input.CombatantInput;
 import combatant.client.input.InputAction;
 import combatant.client.input.InputDevice;
 import combatant.client.input.InputKeys;
+import combatant.client.input.InputModifierMask;
 import combatant.client.input.event.KeyboardInputEvent;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
 import combatant.client.input.minecraft.CombatantTextInputTarget;
@@ -37,7 +38,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     private BooleanSupplier activeScreen;
     private Int2ObjectOpenHashMap<UiInputDispatcher.FocusedTarget> keys;
     private UiInputDispatcher.FocusedTarget textTarget;
-    private boolean closed, suspended, synchronizing;
+    private boolean closed, suspended, synchronizing, tabCaptured, escapeCaptured;
 
     UiRuntimeInputHost(UiInputDispatcher dispatcher, OwnerScope owner, BooleanSupplier activeScreen) {
         this.dispatcher = Objects.requireNonNull(dispatcher);
@@ -98,7 +99,8 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     }
 
     /** Keep a repeat/release bound to the exact press target. A retired capture is consumed
-     * but never redirected to the new focused control. Tab/Escape remain screen navigation. */
+     * but never redirected to the new focused control. Plain Tab owns one navigation press;
+     * Escape owns a press only when a live interaction was cancelled. */
     @EventHandler(priority = 100)
     void onKeyboard(KeyboardInputEvent event) {
         if (Thread.currentThread() != thread || closed) return;
@@ -108,12 +110,42 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         if (event.key() == null || event.key().device() != InputDevice.KEYBOARD) return;
         int key = event.key().physicalKey();
         if (event.action() == InputAction.RELEASE) {
+            if (key == InputKeys.TAB && tabCaptured) {
+                tabCaptured = false;
+                event.cancel();
+            }
+            if (key == InputKeys.ESCAPE && escapeCaptured) {
+                escapeCaptured = false;
+                event.cancel();
+            }
             if (keys != null && keys.remove(key) != null) event.cancel();
             return;
         }
         if (event.isCancelled() || event.action() == null || event.modifiers() == null
-                || key == InputKeys.UNKNOWN || key == InputKeys.TAB || key == InputKeys.ESCAPE
+                || key == InputKeys.UNKNOWN
                 || InputKeys.isModifier(event.key())) return;
+        if (key == InputKeys.TAB) {
+            if (tabCaptured) { event.cancel(); return; }
+            // Never adopt a repeat whose original press belonged to another consumer.
+            if (event.action() != InputAction.PRESS) return;
+            var navigation = normalized(event, false);
+            if (UiInputDispatcher.traversalKey(navigation)
+                    && dispatcher.traverseFocus(
+                            InputModifierMask.has(navigation.modifiers(), InputModifierMask.SHIFT))) {
+                event.cancel();
+                if (allowsControl()) tabCaptured = true;
+            }
+            return;
+        }
+        if (key == InputKeys.ESCAPE) {
+            if (escapeCaptured) { event.cancel(); return; }
+            if (event.action() == InputAction.PRESS && UiInputDispatcher.unmodifiedKey(normalized(event, false))
+                    && dispatcher.cancelInteraction()) {
+                event.cancel();
+                if (allowsControl()) escapeCaptured = true;
+            }
+            return;
+        }
         var captured = keys == null ? null : keys.get(key);
         if (event.action() == InputAction.REPEAT) {
             if (captured != null) {
@@ -124,8 +156,8 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         }
         if (captured != null) { event.cancel(); return; } // duplicate physical press
         if (keys != null && keys.size() >= MAX_KEY_CAPTURES) return;
-        var target = dispatcher.captureFocusedTarget(false);
-        if (target != null && dispatcher.dispatchFocusedTarget(target, normalized(event, false))) {
+        var target = dispatcher.pressFocusedKey(normalized(event, false));
+        if (target != null) {
             event.cancel();
             if (!allowsControl()) return;
             if (keys == null) keys = new Int2ObjectOpenHashMap<>();
@@ -176,7 +208,10 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         releaseText();
     }
 
-    private void clearKeys() { if (keys != null) keys.clear(); }
+    private void clearKeys() {
+        tabCaptured = escapeCaptured = false;
+        if (keys != null) keys.clear();
+    }
 
     private void releaseText() {
         textTarget = null;

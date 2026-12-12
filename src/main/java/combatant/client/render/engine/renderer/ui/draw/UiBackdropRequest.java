@@ -187,6 +187,12 @@ public record UiBackdropRequest(SceneSource sceneSource,
         return sceneSource == SceneSource.UI_UNDERLAY;
     }
 
+    /** The scene and UI-mix chains need simultaneously readable results in distinct scratch domains. */
+    public boolean requiresIndependentUnderlayBlur() {
+        return usesUiUnderlayAsScene() && sceneBlur.enabled()
+                && uiUnderlayMode == UiUnderlayMode.BLUR;
+    }
+
     /** Compatibility key for sharing one capture/blur preparation across adjacent effects. */
     public boolean compatibleInputs(UiBackdropRequest other) {
         return other != null

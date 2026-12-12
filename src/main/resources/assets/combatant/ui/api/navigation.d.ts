@@ -15,6 +15,8 @@ export type UiDisclosureProps = UiLazyContent & Omit<UiButtonActions, 'onClick'>
   onToggle: UiActionRef;
   /** Disables the header only; content retains its own input contract. */
   disabled?: boolean;
+  /** Blocks the header activation without disabling open content. */
+  readOnly?: boolean;
   reducedMotion?: boolean;
   class?: string;
   style?: UiInlineStyle;
@@ -26,6 +28,7 @@ export type UiDisclosureDefinition<P extends object> = {
   /** Invoked only for an open disclosure. May return a subtree with native controls. */
   presentContent(snapshot: UiDisclosureSnapshot<P>): UiNode;
 };
+/** Disabled/readOnly apply only to the strip; the panel owns its own input contract. */
 export type UiTabsProps<T extends UiChoiceItem> = Omit<UiChoiceProps<'single', T>, 'direction'> & UiLazyContent & {
   stripStyle?: UiInlineStyle;
 };

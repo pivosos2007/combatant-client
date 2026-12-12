@@ -5,8 +5,8 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { ui } from './ui.js';
-import { control } from './control.js';
+import { ui, guardComponentRoot } from './ui.js';
+import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent } from './control.js';
 
 const DEFINITION_FIELDS = new Set(['arrangement', 'motions', 'presentValue', 'presentStep']);
 const SLOTS = new Set(['leading', 'label', 'trailing']);
@@ -14,6 +14,42 @@ const SLOTS = new Set(['leading', 'label', 'trailing']);
 function flag(value, name) {
   if (typeof value !== 'boolean') throw new TypeError(`${name} must be boolean.`);
   return value;
+}
+
+// Composite guards are evaluated for custom modifiers, including an outer semantic wrapper.
+// A style-only modifier may change the shell layout, but not the input owners or their order.
+function member(node, action, disabled) {
+  return { node, key: node.key, type: node.type, action, disabled,
+    state: node.props.stateValues, motions: node.props.stateMotions };
+}
+
+function guardMember(expected) {
+  const { node, key, type, action, disabled, state, motions } = expected;
+  const props = node.props;
+  if (node.key !== key || node.type !== type || props.stateValues !== state || props.stateMotions !== motions) {
+    throw new TypeError('Stepper modifiers must preserve member identity and signals.');
+  }
+  if (action === undefined) {
+    if (props.interactive !== false || props.pointerEvents !== 'none' || Object.keys(node.events).length) {
+      throw new TypeError('Stepper display must remain passive.');
+    }
+  } else if (node.type !== 'button' || props.interactive !== true || props.disabled !== disabled ||
+      props.stateValues?.disabled !== disabled ||
+      (props.pointerEvents != null && props.pointerEvents !== 'auto') ||
+      (props.stateSource !== undefined && props.stateSource !== 'self') || node.events.click !== action ||
+      Object.keys(node.events).some(name => name !== 'click' && node.events[name] != null)) {
+    throw new TypeError('Stepper modifiers must preserve controlled activation.');
+  } else revalidateOwnedComponent(node);
+}
+
+function guardStepperRoot(node, expected) {
+  validateOwnedShell(node, expected.children);
+  if (expected.steps !== null) {
+    const group = node.children[1];
+    if (group.key !== 'steps' || group.type !== 'column') throw new TypeError('Stepper must preserve its step group.');
+    validateOwnedShell(group, expected.steps);
+  }
+  for (const owned of expected.members) guardMember(owned);
 }
 
 /**
@@ -58,22 +94,29 @@ function defineFamily(id, definition, editable) {
       if (!SLOTS.has(name)) throw new TypeError(`Unknown stepper slot: ${name}`);
     }
     const blocked = disabled || readOnly;
-    if (editable && (typeof props.text !== 'string' || typeof props.onFocus !== 'string' || !props.onFocus.trim())) {
+    const onFocus = editable ? props.onFocus : undefined;
+    if (editable && (typeof props.text !== 'string' || typeof onFocus !== 'string' || !onFocus.trim())) {
       throw new TypeError('Number field requires host text and a focus action reference.');
     }
+    const decrementDisabled = blocked || !canDecrement, incrementDisabled = blocked || !canIncrement;
     const decrement = Step({ key: 'decrement', direction: 'decrement', stepper: props,
-      onClick: onDecrement, disabled: blocked || !canDecrement, reducedMotion });
+      onClick: onDecrement, disabled: decrementDisabled, reducedMotion });
     const increment = Step({ key: 'increment', direction: 'increment', stepper: props,
-      onClick: onIncrement, disabled: blocked || !canIncrement, reducedMotion });
+      onClick: onIncrement, disabled: incrementDisabled, reducedMotion });
     const value = editable
-      ? Value({ snapshot: props, onClick: props.onFocus, disabled: blocked, reducedMotion,
+      ? Value({ snapshot: props, onClick: onFocus, disabled: blocked, reducedMotion,
           children: scope.children, slots: scope.slots })
       : Value({ snapshot: props, children: scope.children, slots: scope.slots });
+    const steps = stacked ? [increment, decrement] : null;
     const children = stacked ? [value, ui.column({ key: 'steps', style: props.stepGroupStyle,
-      interactive: false, pointerEvents: 'none', children: [increment, decrement] })]
-      : [decrement, value, increment];
-    return ui.row({ key: scope.key, class: props.class, style: props.style,
+      interactive: false, pointerEvents: 'none', children: steps })] : [decrement, value, increment];
+    const root = ui.row({ key: scope.key, class: props.class, style: props.style,
       interactive: false, pointerEvents: 'none', children });
+    return guardComponentRoot(root, guardStepperRoot, {children: captureOwnedChildren(children),
+      steps: steps === null ? null : captureOwnedChildren(steps), members: [
+      member(decrement, onDecrement, decrementDisabled), member(value, onFocus, blocked),
+      member(increment, onIncrement, incrementDisabled),
+    ]});
   });
 }
 

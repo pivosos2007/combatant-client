@@ -25,6 +25,7 @@ import combatant.client.render.engine.rhi.shader.StorageAccess;
 import combatant.client.render.engine.rhi.shader.StorageBinding;
 import combatant.client.render.engine.rhi.shader.StorageBufferDescriptor;
 import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
+import combatant.client.util.logging.DebugLog;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -58,6 +59,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
     private AdvancedShaderBackend backend;
     private ReadOnlyTableLimits limits;
     private boolean storageUnavailable;
+    private String storageUnavailableReason;
     private boolean closed;
     private long epoch;
     private long idleBytes;
@@ -94,7 +96,10 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         Slice sampled = automatic ? alternate : null;
         ReadOnlyTableLimits available = limits != null ? limits : backend.readOnlyTableLimits();
         boolean tryStorage = automatic && !storageUnavailable && available.supportsStorage(bytes);
-        if (!tryStorage && sampled != null) return sampled;
+        if (!tryStorage && sampled != null) {
+            warnStorageFallback(backend, available, bytes);
+            return sampled;
+        }
         long maxDimension = available.maxTextureDimension();
         if (!tryStorage && (long) bytes / 4 > maxDimension * maxDimension)
             throw new IllegalArgumentException("Immutable table exceeds available transport capacity");
@@ -120,6 +125,23 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         } catch (RuntimeException | Error failure) {
             if (encodingScratch != null && encodingScratch.capacity() > MAX_RETAINED_SCRATCH) releaseEncodingScratch();
             throw failure;
+        }
+    }
+
+    /** AUTO only: explicit sampled consumers do not represent a degraded transport. */
+    private void warnStorageFallback(AdvancedShaderBackend backend, ReadOnlyTableLimits available, int bytes) {
+        String key = "rhi.read-only-table." + backend.getClass().getName();
+        if (storageUnavailable) {
+            DebugLog.warnOnce(key + ".storage-unavailable",
+                    "[RHI] Read-only table AUTO -> sampled texture: storage page unsupported ({})",
+                    storageUnavailableReason != null ? storageUnavailableReason : "backend supplied no reason");
+        } else if (available.maxStorageRange() == 0) {
+            DebugLog.warnOnce(key + ".no-storage",
+                    "[RHI] Read-only table AUTO -> sampled texture: backend exposes no graphics storage range");
+        } else if (!available.supportsStorage(bytes)) {
+            DebugLog.warnOnce(key + ".range-limit",
+                    "[RHI] Read-only table AUTO -> sampled texture: requested {} bytes exceeds storage range limit {} bytes",
+                    bytes, available.maxStorageRange());
         }
     }
 
@@ -181,6 +203,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
             } catch (UnsupportedOperationException unsupported) {
                 // A missing feature is a valid fallback; allocation/device failures must propagate.
                 storageUnavailable = true;
+                storageUnavailableReason = unsupported.getMessage();
                 page = null;
             }
             if (page != null) {
@@ -191,6 +214,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
                 return new Slice(this, page, epoch, offset, bytes / 4);
             }
         }
+        if (preference == Preference.AUTO) warnStorageFallback(backend, limits, bytes);
         if (sampledFallback != null) {
             sampledFallback.requireBackend(backend);
             return sampledFallback;

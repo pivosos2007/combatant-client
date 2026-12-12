@@ -29,10 +29,9 @@ public final class UiSceneResources {
 
     public static @Nullable GpuTextureView captureCurrentTarget(Minecraft minecraft,
                                                                  @Nullable GpuTextureView source) {
-        if (minecraft == null || source == null) return null;
+        if (minecraft == null || !isLive(source)) return null;
         TextureTarget read = ensureTarget(minecraft, UiEffectTargets.Attachment.CURRENT_TARGET_SNAPSHOT);
-        if (read == null || read.getColorTextureView() == null
-                || sharesTexture(read.getColorTextureView(), source)) return null;
+        if (read == null || !canSample(read.getColorTextureView(), source)) return null;
         try {
             return CombatantRenderSystem.rhi().textureBlitter().copyFast(source, read.getColorTextureView())
                     ? read.getColorTextureView() : null;
@@ -50,6 +49,14 @@ public final class UiSceneResources {
     static boolean sharesTexture(@Nullable GpuTextureView first, @Nullable GpuTextureView second) {
         return first != null && second != null
                 && (first == second || first.texture() == second.texture());
+    }
+
+    static boolean isLive(@Nullable GpuTextureView view) {
+        return view != null && !view.isClosed() && !view.texture().isClosed();
+    }
+
+    static boolean canSample(@Nullable GpuTextureView target, @Nullable GpuTextureView source) {
+        return isLive(target) && isLive(source) && !sharesTexture(target, source);
     }
 
     public static boolean isCurrentTargetSnapshot(@Nullable GpuTextureView view) {

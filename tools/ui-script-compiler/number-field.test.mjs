@@ -46,6 +46,41 @@ for (const arrangement of ['inline','stacked']) {
   eq(withSlot.children[arrangement==='inline'?1:0].children[1].props.text,'slot');
   for (const patch of [{text:null},{text:1},{onFocus:''},{onFocus:null},{value:NaN},{value:1n},{disabled:1}])
     bad(()=>Field({...base,...patch}));
+  // Composite modifiers must preserve both lexical owners and the passive layout shell.
+  const owners = root => arrangement === 'inline' ? root.children :
+    [root.children[1].children[1],root.children[0],root.children[1].children[0]];
+  for (const Component of [Field, Display]) {
+    const styleOnly = node => ({...node,class:'wide-number-field',children:[...node.children]});
+    eq(Component({...base,modifiers:[styleOnly]}).class,'wide-number-field');
+    const Wrapped = ui.component('OuterNumeric', {}, props => Component({ ...base }));
+    for (const modifier of [
+      node => ({...node,props:{...node.props,disabled:true}}),
+      node => ({...node,props:{...node.props,stateValues:{disabled:true}}}),
+      node => ({...node,events:{click:'native.other'}}),
+      node => ({...node,children:node.children.slice().reverse()}),
+      node => ({...node,children:node.children.map(child=>({...child}))}),
+      node => { owners(node)[0].events.click = 'native.other'; return node; },
+      node => { owners(node)[2].key += ':other'; return node; },
+      node => { owners(node)[2].props.disabled = true; return node; },
+      node => { owners(node)[2].props.stateSource = 'parent'; return node; },
+    ]) {
+      bad(()=>Component({...base,modifiers:[modifier]}));
+      bad(()=>Wrapped({key:'outer',modifiers:[modifier]}));
+    }
+    if (arrangement === 'stacked') {
+      for (const modifier of [
+        node => {node.children[1].children.reverse();return node;},
+        node => {node.children[1].props.disabled = true;return node;},
+        node => {node.children[1].key = 'other';return node;},
+      ]) bad(()=>Component({...base,modifiers:[modifier]}));
+    }
+  }
+  bad(()=>Display({...base,modifiers:[node=>{owners(node)[1].events.click='native.other';return node;}]}));
+  const MutatingPresentation = numberField.define('Mutation', {arrangement,
+    presentStep: p => {p.stepper.onFocus='native.other'; return {};},
+    presentValue: () => ({})});
+  // The host focus reference was captured before either kit step rendered.
+  eq(owners(MutatingPresentation({...base}))[1].events.click,base.onFocus);
   const Active = numberField.define('bad',{arrangement,presentValue:()=>({children:ui.button({onClick:'nested'})}),presentStep:()=>({})});
   bad(()=>Active(base));
 }

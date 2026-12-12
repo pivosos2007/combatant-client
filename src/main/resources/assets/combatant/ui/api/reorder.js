@@ -6,7 +6,7 @@
  */
 
 import { ui, guardComponentRoot } from './ui.js';
-import { control } from './control.js';
+import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent, validateOwnedDecoration } from './control.js';
 import { collection } from './collection.js';
 
 function flag(value, name) {
@@ -21,16 +21,16 @@ function record(value, label) {
   return value;
 }
 
-function guardShell(node, expected) {
-  const { disabled, stateValues } = node.props;
-  if (node.props.interactive !== false || node.props.pointerEvents !== 'none' ||
-      (disabled != null && disabled !== false) ||
-      (stateValues != null && (typeof stateValues !== 'object' || Array.isArray(stateValues) ||
-        (Object.hasOwn(stateValues, 'disabled') && stateValues.disabled !== false))) ||
-      Object.keys(node.events).length || node.children.length !== expected.length ||
-      expected.some((child, i) => node.children[i] !== child)) {
-    throw new TypeError('Reorder modifiers must preserve the passive shell and owned rows.');
-  }
+function guardRow(node, expected) {
+  validateOwnedShell(node, expected);
+  validateOwnedDecoration(node.children[0]);
+  revalidateOwnedComponent(node.children[1]);
+  revalidateOwnedComponent(node.children[2]);
+}
+
+function guardRows(node, expected) {
+  validateOwnedShell(node, expected);
+  for (const row of node.children) revalidateOwnedComponent(row);
 }
 
 function compileRow(id, definition) {
@@ -51,18 +51,19 @@ function compileRow(id, definition) {
     const blocked = context.disabled || context.readOnly || disabled;
     const canMoveEarlier = flag(item.canMoveEarlier, 'canMoveEarlier');
     const canMoveLater = flag(item.canMoveLater, 'canMoveLater');
-    if (typeof item.onMoveEarlier !== 'string' || !item.onMoveEarlier.trim() ||
-        typeof item.onMoveLater !== 'string' || !item.onMoveLater.trim() || item.onMoveEarlier === item.onMoveLater) {
+    const onMoveEarlier = item.onMoveEarlier, onMoveLater = item.onMoveLater;
+    if (typeof onMoveEarlier !== 'string' || !onMoveEarlier.trim() ||
+        typeof onMoveLater !== 'string' || !onMoveLater.trim() || onMoveEarlier === onMoveLater) {
       throw new TypeError('Reorder requires distinct native move action references.');
     }
     const body = control.decoration(presentItem(item, context.data));
     const earlier = Move({ key: 'earlier', item, direction: 'earlier', context: context.data,
-      onClick: item.onMoveEarlier, disabled: blocked || !canMoveEarlier, reducedMotion: context.reducedMotion });
+      onClick: onMoveEarlier, disabled: blocked || !canMoveEarlier, reducedMotion: context.reducedMotion });
     const later = Move({ key: 'later', item, direction: 'later', context: context.data,
-      onClick: item.onMoveLater, disabled: blocked || !canMoveLater, reducedMotion: context.reducedMotion });
+      onClick: onMoveLater, disabled: blocked || !canMoveLater, reducedMotion: context.reducedMotion });
     const root = ui.row({ key: scope.key, interactive: false, pointerEvents: 'none',
       children: [body, earlier, later] });
-    return guardComponentRoot(root, guardShell, root.children.slice());
+    return guardComponentRoot(root, guardRow, captureOwnedChildren(root.children));
   });
   return {
     keyOf: item => record(item, 'Reorder item').id,
@@ -87,7 +88,7 @@ function define(id, definition) {
     if (scope.children.length || Object.keys(scope.slots).length) throw new TypeError('Reorder owns its rows.');
     const root = ui.column({ key: scope.key, class: props.class, style: props.style,
       interactive: false, pointerEvents: 'none', children: rows(props.items, snapshot(props)) });
-    return guardComponentRoot(root, guardShell, root.children.slice());
+    return guardComponentRoot(root, guardRows, captureOwnedChildren(root.children));
   });
 }
 

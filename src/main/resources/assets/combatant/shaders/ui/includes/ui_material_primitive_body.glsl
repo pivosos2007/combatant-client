@@ -78,7 +78,11 @@ uniform sampler2D u_MaterialColor;
 #endif
 
 #ifdef COMBATANT_SCENE_LIT_MATERIAL
+#ifdef COMBATANT_CLIP_NATIVE_COORDS
+layout(binding = 7) uniform sampler2D u_SceneLight;
+#else
 uniform sampler2D u_SceneLight;
+#endif
 
 vec3 materialSceneIllumination(vec2 normal, float radiusPx) {
     // Low frequency environment irradiance, not a literal 2D reflection.

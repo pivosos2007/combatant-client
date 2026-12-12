@@ -11,7 +11,7 @@ type Row = Readonly<{ id: bigint; title: string }> & UiTreeItemState;
 type Context = Readonly<{ prefix: string }>;
 const definition: UiVirtualTreeDefinition<Row,bigint,Context> = {
   stateOf: row=>row,
-  render: (row,key,state,context)=>ui.text({text:context.prefix+state.depth+row.title+key.toString()}),
+  render: (row,key,state,context)=>ui.text({text:context.prefix+state.depth+String(state.selected)+row.title+key.toString()}),
 };
 const Tree = collection.virtualTree<Row,bigint,Context>('tree',row=>row.id,definition);
 export function render(ctx: UiRenderContext<{rows: readonly Row[]; prefix:string}>): UiNode {
@@ -31,3 +31,15 @@ Tree({key:'tree',items:[]});
 Tree({key:'tree',items:[],context:{prefix:''},style:{gap:10}});
 // @ts-expect-error no recursive traversal callback in the projected-window contract
 collection.virtualTree('invalid',(r:Row)=>r.id,{stateOf:r=>r,render:r=>ui.text({text:r.title}),childrenOf:()=>[]});
+
+Tree({key:'tree',items:[],context:{prefix:''},selectedKeys:[9007199254740993n]});
+// @ts-expect-error exact bigint selection keys are required
+Tree({key:'tree',items:[],context:{prefix:''},selectedKeys:[1]});
+// @ts-expect-error selection is a readonly array, not a local mutable selection store
+Tree({key:'tree',items:[],context:{prefix:''},selectedKeys:new Set([1n])});
+const Eager = collection.tree<Row,bigint>('eager',r=>r.id,{
+  hasChildren:r=>r.expandable, childrenOf:()=>[], render:(_r,k,s)=>ui.text({text:String(k)+s.selected}),
+});
+Eager({key:'eager',items:[row],expanded:[],selectedKeys:[row.id]});
+// @ts-expect-error selection must use the exact key kind
+Eager({key:'eager',items:[row],expanded:[],selectedKeys:['1']});

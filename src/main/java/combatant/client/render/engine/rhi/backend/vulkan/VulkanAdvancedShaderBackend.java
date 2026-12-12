@@ -27,6 +27,7 @@ import combatant.client.render.engine.rhi.RhiStats;
 import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.shader.*;
+import combatant.client.util.logging.DebugLog;
 import combatant.client.render.engine.shader.CombatantShaderSources;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.system.MemoryStack;
@@ -78,7 +79,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         return stages;
     }
 
-    private record GraphicsLimits(ReadOnlyTableLimits tables, long uniformAlignment, long maxUniformRange) {}
+    private record GraphicsLimits(ReadOnlyTableLimits tables, long uniformAlignment, long maxUniformRange,
+                                  int fragmentStorageTables) {}
 
     private GraphicsLimits graphicsLimits() {
         requireOpen();
@@ -97,9 +99,25 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             var tables = new ReadOnlyTableLimits(storageSupported ? backend.combatant$maxStorageBufferRange() : 0L,
                     Math.max(4, alignment), limits.maxImageDimension2D());
             graphicsLimits = new GraphicsLimits(tables, Math.max(1L, limits.minUniformBufferOffsetAlignment()),
-                    Integer.toUnsignedLong(limits.maxUniformBufferRange()));
+                    Integer.toUnsignedLong(limits.maxUniformBufferRange()),
+                    storageSupported ? Math.min(limits.maxPerStageDescriptorStorageBuffers(),
+                            limits.maxDescriptorSetStorageBuffers()) : 0);
             return graphicsLimits;
         }
+    }
+
+    @Override
+    public boolean supportsFragmentStorageTables(int highestBinding, int count) {
+        // Vulkan descriptor bindings are sparse indices, not GL binding-point array indices.
+        if (highestBinding < 0 || count < 1) return false;
+        int available = graphicsLimits().fragmentStorageTables();
+        if (count > available) {
+            DebugLog.warnOnce("rhi.vk.fragment-storage.descriptor-limit",
+                    "[RHI] Vulkan fragment SSBO rejected: requested {} descriptors (highest binding {}), available {}",
+                    count, highestBinding, available);
+            return false;
+        }
+        return true;
     }
 
     @Override
@@ -1284,6 +1302,13 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                     .dstColorBlendFactor(VK_BLEND_FACTOR_ONE)
                     .colorBlendOp(VK_BLEND_OP_ADD)
                     .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
+                    .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
+                    .alphaBlendOp(VK_BLEND_OP_ADD);
+            case ALPHA_ADDITIVE -> state.blendEnable(true)
+                    .srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
+                    .dstColorBlendFactor(VK_BLEND_FACTOR_ONE)
+                    .colorBlendOp(VK_BLEND_OP_ADD)
+                    .srcAlphaBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
                     .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
                     .alphaBlendOp(VK_BLEND_OP_ADD);
         }

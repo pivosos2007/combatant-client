@@ -1026,7 +1026,7 @@ public final class CachedUiScriptRuntime {
         if (!editPublicationCurrent(state, handle, module, publication)) return rejectedEdit(SettingEditStatus.STALE);
         var capture = state.runtime.actions().capture(action, origin);
         if (capture == null) return rejectedEdit(SettingEditStatus.STALE);
-        var view = binding.readCommands();
+        var view = binding.readScriptCommands(false);
         if (view == null || !view.value().writable() || view.acceptedThrough() == Long.MAX_VALUE) {
             return rejectedEdit(SettingEditStatus.UNAVAILABLE);
         }

@@ -5,18 +5,24 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { ui } from './ui.js';
-import { control } from './control.js';
-import { collection } from './collection.js';
+import { ui, guardComponentRoot } from './ui.js';
+import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent } from './control.js';
+import { collection, readKeySet } from './collection.js';
 import { layout } from './layout.js';
 
 const ROW = layout.flow({ direction: 'row' });
 const COLUMN = layout.flow({ direction: 'column' });
-const EMPTY_SELECTION = new Set();
 
 function flag(value, name) {
   if (typeof value !== 'boolean') throw new TypeError(`${name} must be boolean.`);
   return value;
+}
+
+// Group-level read-only is independent of item availability. It never removes
+// selection, rows or action references; only the native activation is blocked.
+function guardChoiceShell(node, expected) {
+  validateOwnedShell(node, expected);
+  for (const option of node.children) revalidateOwnedComponent(option);
 }
 
 function selection(value, multiple) {
@@ -24,15 +30,7 @@ function selection(value, multiple) {
     if (value !== null && !collection.isKey(value)) throw new TypeError('Single choice requires a key or null.');
     return value;
   }
-  if (!Array.isArray(value)) throw new TypeError('Multiple choice requires an array of keys.');
-  if (!value.length) return EMPTY_SELECTION;
-  const keys = new Set();
-  for (const key of value) {
-    if (!collection.isKey(key)) throw new TypeError('Invalid selected key.');
-    if (keys.has(key)) throw new TypeError('Duplicate selected key.');
-    keys.add(key);
-  }
-  return keys;
+  return readKeySet(value, 'selected choice keys');
 }
 
 /**
@@ -60,7 +58,8 @@ function compileOptions(id, mode, definition) {
     const optionDisabled = item.disabled;
     const disabled = optionDisabled === undefined ? false : flag(optionDisabled, 'Option disabled');
     return Option({ item, onClick: item.onClick, onSecondaryClick: item.onSecondaryClick,
-      onAuxiliaryClick: item.onAuxiliaryClick, disabled: context.disabled || disabled,
+      onAuxiliaryClick: item.onAuxiliaryClick, readOnly: context.readOnly,
+      disabled: context.disabled || context.readOnly || disabled,
       selected: multiple ? context.selected.has(key) : context.selected === key,
       reducedMotion: context.reducedMotion });
   }
@@ -70,17 +69,19 @@ function compileOptions(id, mode, definition) {
 function define(id, mode, definition) {
   const { multiple, keyOf, render } = compileOptions(id, mode, definition);
   const options = collection.keyed('@choice:items:' + id, keyOf, render);
-  return ui.component(id, { disabled: false, reducedMotion: false, direction: 'column' }, (props, scope) => {
+  return ui.component(id, { disabled: false, readOnly: false, reducedMotion: false, direction: 'column' }, (props, scope) => {
     if (!Array.isArray(props.items)) throw new TypeError('Choice items must be an array.');
     if (scope.children.length || Object.keys(scope.slots).length) throw new TypeError('Choice children come from items.');
     const disabled = flag(props.disabled, 'Choice disabled');
+    const readOnly = flag(props.readOnly, 'Choice readOnly');
     const reducedMotion = flag(props.reducedMotion, 'Choice reducedMotion');
     const selected = selection(props.selected, multiple);
     const flow = props.direction === 'row' ? ROW : props.direction === 'column' ? COLUMN : null;
     if (flow === null) throw new TypeError('Choice direction must be row or column.');
-    const children = options(props.items, { disabled, reducedMotion, selected });
-    return ui.modify(ui.column({ key: scope.key, class: props.class, style: props.style,
+    const children = options(props.items, { disabled, readOnly, reducedMotion, selected });
+    const root = ui.modify(ui.column({ key: scope.key, class: props.class, style: props.style,
       interactive: false, pointerEvents: 'none', children }), flow);
+    return guardComponentRoot(root, guardChoiceShell, captureOwnedChildren(children));
   });
 }
 
@@ -91,9 +92,10 @@ function defineVirtual(id, mode, definition) {
   return function virtualChoice(props) {
     if (!props || typeof props !== 'object' || Array.isArray(props)) throw new TypeError('Invalid virtual choice props.');
     if (Object.hasOwn(props, 'context')) throw new TypeError('Virtual choice owns its context.');
-    const { selected, disabled = false, reducedMotion = false, ...window } = props;
+    const { selected, disabled = false, readOnly = false, reducedMotion = false, ...window } = props;
     return Window({ ...window, context: {
-      disabled: flag(disabled, 'Choice disabled'), reducedMotion: flag(reducedMotion, 'Choice reducedMotion'),
+      disabled: flag(disabled, 'Choice disabled'), readOnly: flag(readOnly, 'Choice readOnly'),
+      reducedMotion: flag(reducedMotion, 'Choice reducedMotion'),
       selected: selection(selected, multiple),
     } });
   };

@@ -23,6 +23,7 @@ import combatant.client.render.engine.rhi.RhiStats;
 import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.shader.*;
+import combatant.client.util.logging.DebugLog;
 import combatant.client.render.engine.shader.CombatantShaderSources;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
@@ -65,6 +66,31 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         }
         if (capabilities.nativeGeometrySubmission()) result.add(RhiShaderStage.GEOMETRY);
         return result;
+    }
+
+    private int fragmentStorageBlocks = -1;
+    private int storageBindingPoints;
+
+    @Override
+    public boolean supportsFragmentStorageTables(int highestBinding, int count) {
+        requireOpen();
+        if (highestBinding < 0 || count < 1) return false;
+        if (fragmentStorageBlocks < 0) {
+            if (!RhiCapabilities.current().shaderStorageBuffers()) {
+                fragmentStorageBlocks = 0;
+            } else {
+                fragmentStorageBlocks = GL11C.glGetInteger(GL43C.GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS);
+                storageBindingPoints = GL11C.glGetInteger(GL43C.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
+            }
+        }
+        boolean fits = count <= fragmentStorageBlocks && highestBinding < storageBindingPoints;
+        if (!fits) {
+            DebugLog.warnOnce(highestBinding >= storageBindingPoints
+                            ? "rhi.gl.fragment-storage.binding-limit" : "rhi.gl.fragment-storage.block-limit",
+                    "[RHI] GL fragment SSBO rejected: requested highest binding {}, {} blocks; available {} binding points, {} fragment blocks",
+                    highestBinding, count, storageBindingPoints, fragmentStorageBlocks);
+        }
+        return fits;
     }
 
     @Override
@@ -1260,6 +1286,11 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             case ADDITIVE -> {
                 GlStateManager._enableBlend(0);
                 GlStateManager._blendFuncSeparate(GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE, GL11C.GL_ONE);
+            }
+            case ALPHA_ADDITIVE -> {
+                GlStateManager._enableBlend(0);
+                GlStateManager._blendFuncSeparate(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE,
+                        GL11C.GL_SRC_ALPHA, GL11C.GL_ONE);
             }
         }
 

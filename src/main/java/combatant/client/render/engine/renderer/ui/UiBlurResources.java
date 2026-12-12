@@ -553,15 +553,13 @@ public final class UiBlurResources {
     }
 
     static boolean isCapturedWorldSource(@Nullable GpuTextureView sourceView) {
-        return sourceView != null
-                && glassSource != null
-                && sourceView == glassSource.getColorTextureView();
+        return glassSource != null
+                && UiSceneResources.sharesTexture(sourceView, glassSource.getColorTextureView());
     }
 
     static boolean isUiUnderlaySource(@Nullable GpuTextureView sourceView) {
-        return sourceView != null
-                && uiUnderlay != null
-                && sourceView == uiUnderlay.getColorTextureView();
+        return uiUnderlay != null
+                && UiSceneResources.sharesTexture(sourceView, uiUnderlay.getColorTextureView());
     }
 
     static boolean isCurrentTargetSnapshotSource(@Nullable GpuTextureView sourceView) {

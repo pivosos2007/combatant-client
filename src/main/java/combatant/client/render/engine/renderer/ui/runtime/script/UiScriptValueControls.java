@@ -29,28 +29,15 @@ import java.util.function.Function;
 
 /** Synchronous value presentations over a borrowed lane-owned script instance. */
 public final class UiScriptValueControls {
-    private static final Set<String> STEPPER_FIELDS = Set.of("key", "value", "disabled", "readOnly", "reducedMotion",
-            "canIncrement", "canDecrement", "onIncrement", "onDecrement", "arrangement", "interactive",
-            "pointerEvents", "stateValues", "stateMotions", "stateSource", "events", "modifiers");
-
-    private static final Set<String> SLIDER_FIELDS = Set.of("key", "value", "min", "max", "disabled", "readOnly",
-            "reducedMotion", "onClick", "onSecondaryClick", "onAuxiliaryClick", "interactive", "pointerEvents",
-            "selected", "indeterminate", "stateValues", "stateMotions", "stateSource", "events", "modifiers");
-
-    private static final Set<String> TEXT_FIELDS = Set.of("key", "value", "text", "onFocus", "onClear", "canClear",
-            "disabled", "readOnly", "reducedMotion", "onClick", "onSecondaryClick", "onAuxiliaryClick",
-            "interactive", "pointerEvents", "selected", "indeterminate", "stateValues", "stateMotions",
-            "stateSource", "events", "modifiers");
-
-    private static final Set<String> SELECT_FIELDS = Set.of("key", "value", "selected", "items", "open", "onToggle",
-            "selectedText", "query", "onFocus", "disabled", "readOnly", "reducedMotion", "virtualId",
-            "onClick", "onSecondaryClick", "onAuxiliaryClick", "interactive", "pointerEvents", "stateValues",
-            "stateMotions", "stateSource", "events", "modifiers", "children", "slots");
-
-    private static final Set<String> COLOR_FIELDS = Set.of("key", "value", "channel", "hueHint", "supportsAlpha",
-            "disabled", "readOnly", "reducedMotion", "onClick", "onSecondaryClick", "onAuxiliaryClick",
-            "interactive", "pointerEvents", "selected", "indeterminate", "stateValues", "stateMotions",
-            "stateSource", "events", "modifiers");
+    private static final Set<String> STEPPER_FIELDS = UiScriptPresentation.valueFields(
+            "canIncrement", "canDecrement", "onIncrement", "onDecrement", "arrangement");
+    private static final Set<String> NUMBER_FIELDS = UiScriptPresentation.extendFields(STEPPER_FIELDS,
+            "text", "onFocus");
+    private static final Set<String> SLIDER_FIELDS = UiScriptPresentation.valueFields("min", "max");
+    private static final Set<String> TEXT_FIELDS = UiScriptPresentation.valueFields("text", "onFocus", "onClear", "canClear");
+    private static final Set<String> SELECT_FIELDS = UiScriptPresentation.valueFields("items", "open", "onToggle",
+            "selectedText", "query", "onFocus", "virtualId", "children", "slots");
+    private static final Set<String> COLOR_FIELDS = UiScriptPresentation.valueFields("channel", "hueHint", "supportsAlpha");
 
     private UiScriptValueControls() { }
 
@@ -61,15 +48,12 @@ public final class UiScriptValueControls {
         Objects.requireNonNull(context, "script context projection");
         return snapshot -> {
             UiScriptRenderContext input = Objects.requireNonNull(context.apply(snapshot), "script context");
-            Map<String, Object> props = UiScriptPresentation.authoredProps(input, COLOR_FIELDS, "color control");
-            props.put("key", snapshot.key());
+            Map<String, Object> props = UiScriptPresentation.valueProps(input, COLOR_FIELDS, "color control",
+                    snapshot.key(), snapshot);
             props.put("value", snapshot.value());
             props.put("channel", snapshot.channel().scriptName());
             props.put("hueHint", snapshot.hueHint());
             props.put("supportsAlpha", snapshot.supportsAlpha());
-            props.put("disabled", snapshot.disabled());
-            props.put("readOnly", snapshot.readOnly());
-            props.put("reducedMotion", snapshot.reducedMotion());
             props.put("onClick", snapshot.onClick());
             return UiScriptPresentation.render(presentation, input, props);
         };
@@ -107,14 +91,11 @@ public final class UiScriptValueControls {
     private static UiNodeSpec renderSelection(UiScriptComponent presentation, UiScriptRenderContext input,
                                               UiSelect.Snapshot<?> snapshot) {
         Objects.requireNonNull(input, "script context");
-        Map<String, Object> props = UiScriptPresentation.authoredProps(input, SELECT_FIELDS, "selection control");
-        props.put("key", snapshot.key());
+        Map<String, Object> props = UiScriptPresentation.valueProps(input, SELECT_FIELDS, "selection control",
+                snapshot.key(), snapshot);
         props.put("selected", snapshot.selected());
         props.put("open", snapshot.open());
         props.put("onToggle", snapshot.onToggle());
-        props.put("disabled", snapshot.disabled());
-        props.put("readOnly", snapshot.readOnly());
-        props.put("reducedMotion", snapshot.reducedMotion());
         if (snapshot instanceof UiComboBox.Snapshot<?> combo) {
             props.put("selectedText", combo.selectedText());
             props.put("query", combo.query());
@@ -129,9 +110,7 @@ public final class UiScriptValueControls {
                 Map<String, Object> row = new LinkedHashMap<>(item.fields());
                 row.put("id", item.id());
                 row.put("disabled", item.disabled());
-                row.put("onClick", item.actions().click());
-                if (item.actions().secondaryClick() != null) row.put("onSecondaryClick", item.actions().secondaryClick());
-                if (item.actions().auxiliaryClick() != null) row.put("onAuxiliaryClick", item.actions().auxiliaryClick());
+                UiScriptPresentation.putActions(row, item.actions());
                 rows.add(row);
             }
             props.put("items", rows);
@@ -156,14 +135,10 @@ public final class UiScriptValueControls {
     private static UiNodeSpec renderText(UiScriptComponent presentation, UiScriptRenderContext input,
                                          UiTextControl.Snapshot<String> snapshot) {
         Objects.requireNonNull(input, "script context");
-        Map<String, Object> props = UiScriptPresentation.authoredProps(input, TEXT_FIELDS, "text control");
-        props.put("key", snapshot.key());
+        Map<String, Object> props = UiScriptPresentation.valueProps(input, TEXT_FIELDS, "text control",
+                snapshot.key(), snapshot);
         props.put("value", snapshot.value());
-        props.put("text", snapshot.text());
-        props.put("onFocus", snapshot.onFocus());
-        props.put("disabled", snapshot.disabled());
-        props.put("readOnly", snapshot.readOnly());
-        props.put("reducedMotion", snapshot.reducedMotion());
+        UiScriptPresentation.putText(props, snapshot);
         if (snapshot instanceof UiSearchField.Snapshot search) {
             props.put("onClear", search.onClear());
             props.put("canClear", search.canClear());
@@ -178,14 +153,11 @@ public final class UiScriptValueControls {
         Objects.requireNonNull(context, "script context projection");
         return snapshot -> {
             UiScriptRenderContext input = Objects.requireNonNull(context.apply(snapshot), "script context");
-            Map<String, Object> props = UiScriptPresentation.authoredProps(input, SLIDER_FIELDS, "slider");
-            props.put("key", snapshot.key());
+            Map<String, Object> props = UiScriptPresentation.valueProps(input, SLIDER_FIELDS, "slider",
+                    snapshot.key(), snapshot);
             props.put("value", snapshot.value());
             props.put("min", snapshot.bounds().min());
             props.put("max", snapshot.bounds().max());
-            props.put("disabled", snapshot.disabled());
-            props.put("readOnly", snapshot.readOnly());
-            props.put("reducedMotion", snapshot.reducedMotion());
             props.put("onClick", snapshot.onClick());
             return UiScriptPresentation.render(presentation, input, props);
         };
@@ -227,22 +199,16 @@ public final class UiScriptValueControls {
     private static UiNodeSpec renderStepper(UiScriptComponent presentation, UiScriptRenderContext input,
                                             UiStepper.Snapshot snapshot) {
         Objects.requireNonNull(input, "script context");
-        Map<String, Object> props = UiScriptPresentation.authoredProps(input, STEPPER_FIELDS, "numeric control");
-        if (snapshot instanceof UiNumberField.Snapshot && (props.containsKey("text") || props.containsKey("onFocus"))) {
-            throw new IllegalArgumentException("Reserved number field prop: text/onFocus");
-        }
-        props.put("key", snapshot.key());
+        Set<String> fields = snapshot instanceof UiNumberField.Snapshot ? NUMBER_FIELDS : STEPPER_FIELDS;
+        Map<String, Object> props = UiScriptPresentation.valueProps(input, fields, "numeric control",
+                snapshot.key(), snapshot);
         props.put("value", snapshot.value());
-        props.put("disabled", snapshot.disabled());
-        props.put("readOnly", snapshot.readOnly());
-        props.put("reducedMotion", snapshot.reducedMotion());
         props.put("canIncrement", snapshot.canIncrement());
         props.put("canDecrement", snapshot.canDecrement());
         props.put("onIncrement", snapshot.actions().increment());
         props.put("onDecrement", snapshot.actions().decrement());
         if (snapshot instanceof UiNumberField.Snapshot field) {
-            props.put("text", field.text());
-            props.put("onFocus", field.onFocus());
+            UiScriptPresentation.putText(props, field);
         }
         return UiScriptPresentation.render(presentation, input, props);
     }

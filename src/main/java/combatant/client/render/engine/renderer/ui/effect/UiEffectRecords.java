@@ -49,7 +49,13 @@ public final class UiEffectRecords {
     }
 
     public static ReadOnlyTableArena.Slice upload(CombatantRhi rhi, UiEffectChain chain) {
+        return upload(rhi, chain, ReadOnlyTableArena.Preference.SAMPLED_TEXTURE);
+    }
+
+    /** Native callers may choose storage independently of the analytic clip range. */
+    public static ReadOnlyTableArena.Slice upload(CombatantRhi rhi, UiEffectChain chain,
+                                                 ReadOnlyTableArena.Preference preference) {
         return rhi.resources().readOnlyTables().uploadImmutable(rhi.advancedShaders(),
-                ReadOnlyTableArena.Preference.SAMPLED_TEXTURE, chain, byteSize(chain), ENCODER);
+                preference, chain, byteSize(chain), ENCODER);
     }
 }

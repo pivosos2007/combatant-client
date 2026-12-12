@@ -78,4 +78,82 @@ eq(b.dependencies, [['value', ['props', 'enabled']], ['value', ['props', 'langua
 const c = renderTracked(render, { props: { ...props, count: 12, language: 'de' } });
 eq(c.tree, { text: '12:de' });
 eq(c.dependencies, a.dependencies);
+// A current snapshot object has stable identity at the same tracked path, while
+// distinct paths must continue to record their independent dependency addresses.
+const shared = { count: 9007199254740993n, get ignored() { throw new Error('unread nested field'); } };
+const nested = { props: { left: shared, right: shared, rows: [{ count: 4 }] } };
+const identities = renderTracked(ctx => {
+  const left = ctx.props.left;
+  const right = ctx.props.right;
+  eq(ctx.props === ctx.props, true);
+  eq(left === ctx.props.left, true);
+  eq(right === ctx.props.right, true);
+  eq(left === right, false);
+  eq(ctx.props.rows[0] === ctx.props.rows[0], true);
+  return { left: read.count(left), right: read.count(right), row: read.count(ctx.props.rows[0]) };
+}, nested);
+eq(identities.tree, { left: shared.count, right: shared.count, row: 4 });
+eq(identities.dependencies, [
+  ['value', ['props', 'left']], ['value', ['props', 'right']],
+  ['value', ['props', 'rows']], ['value', ['props', 'rows', '0']],
+  ['value', ['props', 'left', 'count']], ['value', ['props', 'right', 'count']],
+  ['value', ['props', 'rows', '0', 'count']],
+]);
+// Object reads still observe accessors; a replacement cannot return the cached
+// previous object. The cache is invocation-local even for a reused input object.
+let calls = 0;
+const replaced = renderTracked(ctx => {
+  const first = ctx.props.state;
+  const second = ctx.props.state;
+  eq(first === second, false);
+  return [read.count(first), read.count(second)];
+}, { props: { get state() { return { count: ++calls }; } } });
+eq(replaced.tree, [1, 2]); eq(calls, 2);
+eq(replaced.dependencies, [['value', ['props', 'state']], ['value', ['props', 'state', 'count']]]);
+let previousProxy;
+for (let i = 0; i < 2; i++) {
+  const current = renderTracked(ctx => {
+    const state = ctx.props.left;
+    eq(state === previousProxy, false);
+    previousProxy = state;
+    return read.count(state);
+  }, nested);
+  eq(current.tree, shared.count);
+  eq(current.dependencies, [['value', ['props', 'left']], ['value', ['props', 'left', 'count']]]);
+}
+previousProxy = undefined;
+
+// Escaped records retain every literal key, including __proto__ as data, and
+// neither the result nor its nested values contain live tracking proxies.
+const record = { ['__proto__']: { marker: 'data' }, constructor: false, '': -0, '界😀': 42n };
+const detached = renderTracked(ctx => ({ view: ctx.props.state, alias: ctx.props.state }), { props: { state: record } });
+eq(detached.tree.view, record);
+eq(Object.getPrototypeOf(detached.tree.view), Object.prototype);
+eq(Object.hasOwn(detached.tree.view, '__proto__'), true);
+eq(detached.tree.view.__proto__, { marker: 'data' });
+eq(detached.tree.view === detached.tree.alias, true);
+eq(detached.tree.view === record, false);
+eq(Object.keys(detached.tree.view), Object.keys(record));
+eq(detached.dependencies, [['value', ['props', 'state']]]);
+const specialEscaped = renderTracked(ctx => ({ ['__proto__']: ctx.props.state, child: ctx.props.child }),
+  { props: { state: 'literal', child: { count: 3 } } });
+eq(Object.hasOwn(specialEscaped.tree, '__proto__'), true);
+eq(specialEscaped.tree.__proto__, 'literal');
+eq(Object.getPrototypeOf(specialEscaped.tree), Object.prototype);
+eq(specialEscaped.tree.child, { count: 3 });
+eq(specialEscaped.dependencies, [['value', ['props', 'state']], ['value', ['props', 'child']]]);
+const whole = renderTracked(ctx => ({ selected: read.count(ctx.props), snapshot: ctx.props }),
+  { props: { count: 5, ['__proto__']: 'literal', '': true } });
+eq(whole.tree.snapshot, { count: 5, ['__proto__']: 'literal', '': true });
+eq(whole.dependencies, [['value', ['props']], ['value', ['props', 'count']]]);
+
+// The dependency limit changes the native invalidation policy, not object identity.
+const oversized = { props: Object.fromEntries(Array.from({ length: 2050 }, (_, i) => [`f${i}`, { count: i }])) };
+const overflowed = renderTracked(ctx => {
+  for (let i = 0; i < 2050; i++) eq(read.count(ctx.props[`f${i}`]), i);
+  eq(ctx.props.f2049 === ctx.props.f2049, true);
+  return { count: read.count(ctx.props.f2049) };
+}, oversized);
+eq(overflowed.dependencies, null);
+eq(overflowed.tree, { count: 2049 });
 console.log(`Mounted state authoring assertions: ${assertions}`);

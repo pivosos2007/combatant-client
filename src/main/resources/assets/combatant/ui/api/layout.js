@@ -35,10 +35,19 @@ function record(value, label) {
   return value;
 }
 
-function dimension(value, name) {
-  if (typeof value !== 'number' || value < 0 || !Number.isFinite(Math.fround(value))) {
+function nativeDimension(value, name) {
+  // Java's available layout dimensions are binary32. Validate before rounding so
+  // a negative subnormal cannot be accepted as zero.
+  const rounded = typeof value === 'number' && value >= 0 ? Math.fround(value) : NaN;
+  if (!Number.isFinite(rounded)) {
     throw new TypeError(`${name} must be a nonnegative finite native float.`);
   }
+  return rounded === 0 ? 0 : rounded;
+}
+
+function dimension(value, name) {
+  nativeDimension(value, name);
+  // Keep the existing authored style values; only selectors compare in native precision.
   return value === 0 ? 0 : value;
 }
 
@@ -279,7 +288,7 @@ function compileResponsive(base, breakpoints, axis, profileKey, readProfile, com
   const thresholdKey = axis === 'width' ? 'minWidth' : 'minHeight';
   if (!Array.isArray(breakpoints)) throw new TypeError('Layout breakpoints must be an array.');
   readProfile(base, style);
-  const thresholds = new Float64Array(breakpoints.length);
+  const thresholds = new Float32Array(breakpoints.length);
   const modifiers = new Array(breakpoints.length + 1);
   modifiers[0] = compileProfile(style);
   let previous = 0;
@@ -288,16 +297,16 @@ function compileResponsive(base, breakpoints, axis, profileKey, readProfile, com
     for (const key of Object.keys(breakpoint)) {
       if (key !== thresholdKey && key !== profileKey) throw new TypeError(`Unknown breakpoint field: ${key}`);
     }
-    const threshold = dimension(breakpoint[thresholdKey], `Breakpoint ${thresholdKey}`);
+    const threshold = nativeDimension(breakpoint[thresholdKey], `Breakpoint ${thresholdKey}`);
     const profile = breakpoint[profileKey];
-    if (threshold <= previous) throw new RangeError('Breakpoints must be positive and strictly increasing.');
+    if (threshold <= previous) throw new RangeError('Breakpoints must be positive and strictly increasing at native float precision.');
     thresholds[i] = threshold;
     previous = threshold;
     readProfile(profile, style);
     modifiers[i + 1] = compileProfile(style);
   }
   return availableExtent => {
-    const extent = dimension(availableExtent, `Available ${axis}`);
+    const extent = nativeDimension(availableExtent, `Available ${axis}`);
     let lo = 0, hi = thresholds.length;
     while (lo < hi) {
       const mid = lo + Math.floor((hi - lo) / 2);
@@ -357,7 +366,7 @@ function adaptive(base, rules) {
   const baseStyle = readLayout(base, {});
   const fallback = compileLayoutProfile(baseStyle);
   const count = rules.length;
-  const bounds = new Float64Array(count * 4);
+  const bounds = new Float32Array(count * 4);
   const modifiers = new Array(count);
   for (let i = 0; i < count; i++) {
     const rule = record(rules[i], 'Adaptive layout rule');
@@ -370,11 +379,11 @@ function adaptive(base, rules) {
       throw new TypeError('An adaptive rule requires at least one size bound.');
     }
     const offset = i * 4;
-    const left = minWidth === undefined ? 0 : dimension(minWidth, 'Rule minWidth');
-    const right = maxWidth === undefined ? Infinity : dimension(maxWidth, 'Rule maxWidth');
-    const top = minHeight === undefined ? 0 : dimension(minHeight, 'Rule minHeight');
-    const bottom = maxHeight === undefined ? Infinity : dimension(maxHeight, 'Rule maxHeight');
-    if (left >= right || top >= bottom) throw new RangeError('Adaptive rule size intervals must be nonempty.');
+    const left = minWidth === undefined ? 0 : nativeDimension(minWidth, 'Rule minWidth');
+    const right = maxWidth === undefined ? Infinity : nativeDimension(maxWidth, 'Rule maxWidth');
+    const top = minHeight === undefined ? 0 : nativeDimension(minHeight, 'Rule minHeight');
+    const bottom = maxHeight === undefined ? Infinity : nativeDimension(maxHeight, 'Rule maxHeight');
+    if (left >= right || top >= bottom) throw new RangeError('Adaptive rule size intervals must be nonempty at native float precision.');
     bounds[offset] = left;
     bounds[offset + 1] = right;
     bounds[offset + 2] = top;
@@ -382,8 +391,8 @@ function adaptive(base, rules) {
     modifiers[i] = compileLayoutProfile(readLayout(rule.layout, { ...baseStyle }));
   }
   return (availableWidth, availableHeight) => {
-    const width = dimension(availableWidth, 'Available width');
-    const height = dimension(availableHeight, 'Available height');
+    const width = nativeDimension(availableWidth, 'Available width');
+    const height = nativeDimension(availableHeight, 'Available height');
     for (let i = 0, offset = 0; i < count; i++, offset += 4) {
       if (width >= bounds[offset] && width < bounds[offset + 1] &&
           height >= bounds[offset + 2] && height < bounds[offset + 3]) return modifiers[i];

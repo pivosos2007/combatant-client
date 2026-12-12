@@ -15,11 +15,13 @@ const table = collection.virtualTable<Row, bigint, Context>('rows', row=>row.id,
   {id:'id',width:50,cell:(_row,key)=>ui.text({text:key.toString()})},
 ], {columnGap:4});
 const { Body, Header, contentWidth } = table;
-export function render(ctx: UiRenderContext<{rows: readonly Row[]; label:string}>): UiNode {
+export function render(ctx: UiRenderContext<{rows: readonly Row[]; label:string; widths?: readonly number[]}>): UiNode {
   const context = {label:ctx.props.label};
+  const { widths } = ctx.props;
+  const width = widths === undefined ? contentWidth : table.contentWidthFor(widths);
   return ui.column({key:'root',children:[
-    Header ? <Header key="header" context={context}/> : null,
-    <Body key="body" items={ctx.props.rows} context={context} style={{width:contentWidth,height:120}}/>,
+    Header ? <Header key="header" context={context} widths={widths}/> : null,
+    <Body key="body" items={ctx.props.rows} context={context} widths={widths} style={{width,height:120}}/>,
   ]});
 }
 const Plain = collection.virtualTable('integers',(n:number)=>n,[{id:'value',width:10,cell:n=>ui.text({text:String(n)})}]);
@@ -38,3 +40,13 @@ const invalidHeader: UiVirtualTableHeaderProps<Context> = {key:'header',context:
 const missingHeaderKey: UiVirtualTableHeaderProps<Context> = {context:{label:''}};
 // @ts-expect-error structural viewport styles cannot be overridden
 Plain.Body({key:'body',items:[],style:{overflow:'scroll-x'}});
+
+const widths = [30, 40] as const;
+const measured: number = table.contentWidthFor(widths);
+Body({key:'body',items:[],context:{label:''},widths,style:{width:measured}});
+// @ts-expect-error width snapshot is numeric, not CSS string lengths
+Body({key:'body',items:[],context:{label:''},widths:['50%']});
+// @ts-expect-error width measurement takes an array
+table.contentWidthFor(50);
+// @ts-expect-error null is not a width snapshot
+Plain.Body({key:'body',items:[],widths:null});

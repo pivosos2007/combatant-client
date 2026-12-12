@@ -56,4 +56,52 @@ const observed=renderTracked(ctx=>assets.present(request,ctx.props.asset,draw),{
 eq(observed.tree.props.asset,'combatant:requested');
 eq(observed.dependencies.some(d=>d[1].join('.')==='props.asset.revision'),true);
 eq(observed.dependencies.some(d=>d[1].join('.')==='props.unrelated'||d[0]==='keys'),false);
+// Match Java String.isBlank, including the code points where JS trim differs.
+for (const blank of ['\u001c', '\u001d\u001e\u001f', '\u1680\u2003\u2028', '\u205f\u3000', '\t ']) {
+  bad(()=>assets.request('texture',blank));
+  bad(()=>assets.request(blank,'id'));
+  bad(()=>assets.read({...metadata,id:blank}));
+}
+for (const id of ['\u00a0','\u2007','\u202f','\ufeff',' a ', '界😀']) {
+  eq(assets.request('texture',id).asset,id);
+  eq(assets.read({...metadata,id}).id,id);
+}
+const detached = Object.assign(Object.create(null),metadata);
+eq(assets.read(detached)===detached,true);
+class NonDetached { constructor(value) { Object.assign(this,value); } }
+bad(()=>assets.read(new NonDetached(metadata)));
+bad(()=>assets.present(new NonDetached(request),null,draw));
+bad(()=>assets.present(Object.assign([],request),null,draw));
+for (const value of [Math.fround(0.1),2**-149,Math.fround(3.4028234663852886e38),-0,0]) {
+  const exact = {...metadata,intrinsicWidth:value,intrinsicHeight:value};
+  eq(assets.read(exact)===exact,true);
+  eq(assets.read(exact).intrinsicWidth,value);
+}
+for (const value of [0.1,Number.MIN_VALUE,1+2**-25,3.40282347e38]) {
+  bad(()=>assets.read({...metadata,intrinsicWidth:value}));
+  bad(()=>assets.read({...metadata,intrinsicHeight:value}));
+}
+const fractional = assets.request('texture','fraction',0.1,0.2);
+eq(fractional.intrinsicWidth,Math.fround(0.1));
+eq(fractional.intrinsicHeight,Math.fround(0.2));
+const authored = {...request,intrinsicWidth:0.1,intrinsicHeight:0.2};
+const absent = assets.present(authored,null,()=>{throw Error('ready called');}, (meta,w,h)=>[meta,w,h]);
+eq(absent,[null,Math.fround(0.1),Math.fround(0.2)]);
+const reserved = assets.present(authored,null,()=>{throw Error('ready called');});
+eq(reserved.style.width,Math.fround(0.1));eq(reserved.style.height,Math.fround(0.2));
+eq(authored.intrinsicWidth,0.1);
+// Reuse a single presentation across resource generations; no cached ready state.
+let branchCalls = 0;
+const transitions = [null,...['pending','ready','failed','absent','ready'].map((availability,i)=>
+  ({...metadata,availability,generation:i<4?1:2,intrinsicWidth:Math.fround(0.1)}))];
+for (const view of transitions) {
+  const observed = renderTracked(ctx=>assets.present(request,ctx.props.asset,
+    (req,meta)=>{branchCalls++;return {status:meta.availability,id:req.asset};},
+    (meta,width,height)=>{branchCalls++;return {status:meta?.availability??'missing',width,height};}),
+    {props:{asset:view,get unrelated(){throw Error('unrelated read');}}});
+  eq(observed.tree.status,view?.availability??'missing');
+  eq(observed.dependencies.some(d=>d[1].join('.')==='props.unrelated'||d[0]==='keys'),false);
+  if(view!==null) eq(observed.dependencies.some(d=>d[1].join('.')==='props.asset.generation'),true);
+}
+eq(branchCalls,transitions.length);
 console.log(`asset views: ${count} assertions`);

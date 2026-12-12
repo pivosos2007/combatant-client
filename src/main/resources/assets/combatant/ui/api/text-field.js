@@ -6,7 +6,7 @@
  */
 
 import { ui, guardComponentRoot } from './ui.js';
-import { control } from './control.js';
+import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent } from './control.js';
 
 function record(value, label) {
   if (value === null || typeof value !== 'object' ||
@@ -54,14 +54,8 @@ function defineText(id, definition) {
 }
 
 function guardSearch(node, expected) {
-  const { disabled, stateValues } = node.props;
-  if (node.props.interactive !== false || node.props.pointerEvents !== 'none' ||
-      (disabled != null && disabled !== false) ||
-      (stateValues != null && (typeof stateValues !== 'object' || Array.isArray(stateValues) ||
-        (Object.hasOwn(stateValues, 'disabled') && stateValues.disabled !== false))) || Object.keys(node.events).length ||
-      node.children.length !== 2 || node.children[0] !== expected[0] || node.children[1] !== expected[1]) {
-    throw new TypeError('Search field modifiers must preserve the passive shell and activation children.');
-  }
+  validateOwnedShell(node, expected);
+  for (const child of node.children) revalidateOwnedComponent(child);
 }
 
 function defineSearch(id, definition) {
@@ -89,13 +83,14 @@ function defineSearch(id, definition) {
     const readOnly = flag(props.readOnly, 'readOnly');
     const blocked = disabled || readOnly;
     const reducedMotion = flag(props.reducedMotion, 'reducedMotion');
+    const onFocus = props.onFocus, onClear = props.onClear, canClear = props.canClear;
     const focus = Focus({ key: 'focus', snapshot: props, disabled: blocked, reducedMotion,
-      onClick: props.onFocus, children: scope.children, slots: scope.slots });
-    const clear = Clear({ key: 'clear', snapshot: props, disabled: blocked || !props.canClear,
-      reducedMotion, onClick: props.onClear });
+      onClick: onFocus, children: scope.children, slots: scope.slots });
+    const clear = Clear({ key: 'clear', snapshot: props, disabled: blocked || !canClear,
+      reducedMotion, onClick: onClear });
     const root = ui.row({ key: scope.key, class: props.class, style: props.style,
       interactive: false, pointerEvents: 'none', children: [focus, clear] });
-    return guardComponentRoot(root, guardSearch, [focus, clear]);
+    return guardComponentRoot(root, guardSearch, captureOwnedChildren(root.children));
   });
 }
 

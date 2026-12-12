@@ -14,26 +14,4 @@
  * See THIRD_PARTY_NOTICES.md for details.
  */
 
-#include <combatant:shared/scene_color.glsl>
-
-layout(location = 0) out vec4 color;
-
-layout(location = 2) in vec4 v_Color;
-
-#ifdef COMBATANT_ANALYTIC_CLIP
-layout (std140) uniform UIBatch {
-    vec4 uScreen;
-    vec4 uLayer;
-};
-#include <combatant:shaders/ui/includes/ui_clip.glsl>
-#endif
-
-void main() {
-    vec4 material = combatantMaterial(v_Color);
-    color = material;
-#ifdef COMBATANT_ANALYTIC_CLIP
-    vec2 logicalScale = uScreen.zw / max(uScreen.xy, vec2(1.0));
-    color.a *= combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), logicalScale);
-    if (color.a <= 0.001) discard;
-#endif
-}
+#include <combatant:shaders/common/geometry/pos_color_body.glsl>

@@ -52,6 +52,18 @@ class UiScriptEditCodecTest {
         assertThrows(IllegalArgumentException.class, () -> read(packet(5, NULL, 0, 0, 0).putShort(4, (short) 2)));
     }
 
+    @Test void colorTagPreservesAllBitsAndRejectsReservedPayload() {
+        assertEquals(new UiSettingEditCommand.Apply(BINDING, 7, 0,
+                new UiSettingEditCommand.Color(0x80123456, true)),
+                read(packet(5, COLOR, 0, 0, (1L << 32) | 0x80123456L)));
+        assertEquals(new UiSettingEditCommand.Preview(BINDING, 7, 6,
+                new UiSettingEditCommand.Color(-1, false)), read(packet(2, COLOR, 0, 6, 0xFFFFFFFFL)));
+        assertThrows(IllegalArgumentException.class, () -> read(packet(2, COLOR, 0, 6, 1L << 33)));
+        assertThrows(IllegalArgumentException.class, () -> read(packet(2, COLOR, 1, 6, 0)));
+        assertThrows(IllegalArgumentException.class, () -> read(packet(5, COLOR, 0, 0, 0)
+                .putShort(4, (short) 3)));
+    }
+
     @Test void exactScalarWidthsAndInvalidPreviewRemainDistinct() {
         assertEquals(new UiSettingEditCommand.Preview(BINDING, 7, 6, null), read(packet(2, NULL, 0, 6, 0)));
         assertEquals(new UiSettingEditCommand.Preview(BINDING, 7, 6, new UiSettingEditCommand.Bool(false)), read(packet(2, FALSE, 0, 6, 0)));
@@ -125,7 +137,9 @@ class UiScriptEditCodecTest {
         String[] keys = new String[UiSettingEditCommand.BooleanGroup.MAX_OPTIONS];
         for (int i = 0; i < keys.length; i++) keys[i] = String.format(java.util.Locale.ROOT, "%0256d", i);
         var max = group(keys, new int[keys.length]);
-        assertEquals(MAX_RESPONSE_BYTES, max.capacity());
+        assertEquals(EDIT_HEADER_BYTES + 2 * keys.length * (UiSettingEditCommand.BooleanGroup.MAX_KEY_UNITS + 2),
+                max.capacity());
+        assertTrue(max.capacity() <= MAX_RESPONSE_BYTES);
         assertEquals(keys.length, ((UiSettingEditCommand.BooleanGroup) ((UiSettingEditCommand.Preview) read(max)).value()).values().size());
     }
 

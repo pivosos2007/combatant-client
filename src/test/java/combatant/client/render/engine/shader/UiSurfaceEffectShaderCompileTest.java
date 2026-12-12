@@ -28,7 +28,9 @@ final class UiSurfaceEffectShaderCompileTest {
             "ui/text/text_msdf_glass.frag",
             "ui/text/text_msdf_glass_blend.frag",
             "ui/geometry/rounded_rect_batch.frag",
-            "common/geometry/pos_color.frag"
+            "common/geometry/pos_color.frag",
+            "common/texture/pos_tex_color.frag",
+            "common/texture/pos_tex_color_premultiplied.frag"
     };
 
     @Test
@@ -55,16 +57,21 @@ final class UiSurfaceEffectShaderCompileTest {
                         vulkan ? shaderc_env_version_vulkan_1_2 : shaderc_env_version_opengl_4_5);
                 for (String fragment : FRAGMENTS) {
                     for (boolean clipped : new boolean[]{false, true}) {
+                        // The ordinary premultiplied pipeline uses pos_tex_color without clip only.
+                        if (clipped && fragment.equals("common/texture/pos_tex_color.frag")) continue;
                         Identifier id = Identifier.fromNamespaceAndPath("combatant", "shaders/" + fragment);
                         if (clipped) id = CombatantShaderSources.analyticClipVariantId(id);
                         assertFalse(CombatantShaderSources.load(resources, id).contains("UIEffectState"));
+                        boolean premultiplied = fragment.startsWith("common/texture/");
                         id = CombatantShaderSources.surfaceEffectVariantId(id,
-                                fragment.startsWith("ui/geometry/")
+                                premultiplied ? CombatantShaderSources.SurfaceOutput.PREMULTIPLIED_COLOR
+                                : fragment.startsWith("ui/geometry/")
                                         ? CombatantShaderSources.SurfaceOutput.FRAG_COLOR
                                         : CombatantShaderSources.SurfaceOutput.COLOR);
                         String source = CombatantShaderSources.load(resources, id);
                         assertTrue(source.contains("combatantSurfaceBaseMain"));
                         assertTrue(source.contains("UIEffectState"));
+                        assertEquals(premultiplied, source.contains("#define COMBATANT_SURFACE_EFFECT_PREMULTIPLIED 1"));
                         assertFalse(source.contains("#include"), id.toString());
                         if (vulkan) source = source.replace("#version 330 core", "#version 450 core");
                         long result = shaderc_compile_into_spv(compiler, source, shaderc_fragment_shader,

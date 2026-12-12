@@ -92,6 +92,11 @@ public interface AdvancedShaderBackend extends AutoCloseable {
         return ReadOnlyTableLimits.UNSUPPORTED;
     }
 
+    /** Read-only fragment tables must fit both the binding indices and the stage's block count. */
+    default boolean supportsFragmentStorageTables(int highestBinding, int count) {
+        return false;
+    }
+
     RhiStorageBuffer createStorageBuffer(StorageBufferDescriptor descriptor);
 
     RhiStorageImage createStorageImage(StorageImageDescriptor descriptor);

@@ -24,7 +24,7 @@ let reads = 0, renders = 0;
 const definition = {
   stateOf: (item, key, context) => { reads++; eq(key,item.id); eq(context.label,'tree'); return item; },
   render: (item,key,state,context) => {
-    renders++; eq(state,{depth:item.depth===0?0:item.depth,expandable:item.expandable,expanded:item.expanded});
+    renders++; eq(state,{depth:item.depth===0?0:item.depth,expandable:item.expandable,expanded:item.expanded,selected:false});
     return row({key:'body',expandable:state.expandable,label:`${context.label}:${state.depth}:${state.expanded}:${key}`});
   },
 };
@@ -79,4 +79,47 @@ const huge = Array.from({length:8192},(_,i)=>item(i,i%256,false,false));
 const window = Large({key:'owner',items:huge});
 eq(window.children.length,8192); eq(offscreen,8192);
 bad(()=>Large({key:'owner',items:[...huge,item(8192,0,false,false)]})); eq(offscreen,8192);
+// Selection is a host snapshot, independent of expansion and the visible window.
+const selectedKeys = Object.freeze([1n, 'last', 9007199254740993n]);
+const Selection = collection.virtualTree(id, item=>item.id, {
+  stateOf: item=>item,
+  render: (_item,key,state) => row({key:'body', expandable:state.expandable,
+    label:`${typeof key}:${key}:${state.selected}`}),
+});
+const label = direct=>direct.children[0].children[0].props.text;
+const initialSelection = Selection({...props,items:rows,selectedKeys});
+eq(initialSelection.children.map(label),['number:1:false','bigint:1:true','string:1:false','string:last:true']);
+const emptySelection = Selection({...props,selectedKeys});
+eq(emptySelection.key,initialSelection.key); eq(emptySelection.children.length,0);
+const shiftedSelection = Selection({...props,items:[rows[3],rows[2],item(9007199254740993n,8,false,false)],selectedKeys});
+eq(shiftedSelection.children.map(label),['string:last:true','string:1:false','bigint:9007199254740993:true']);
+eq(shiftedSelection.children[0].key,initialSelection.children[3].key);
+eq(shiftedSelection.children[0].children[0].key,initialSelection.children[3].children[0].key);
+const deselected = Selection({...props,items:[rows[3]],selectedKeys:[]});
+eq(deselected.children[0].key,shiftedSelection.children[0].key);
+eq(label(deselected.children[0]),'string:last:false');
+eq(selectedKeys,[1n,'last',9007199254740993n]);
+for(const malformed of [null,1,new Set([1]),[1,1],[0,-0],[NaN],[' '],[1n<<4096n],Array(1)]) {
+  bad(()=>Selection({...props,selectedKeys:malformed}));
+}
+const injected = Selection({...props,items:[{...rows[0],selected:true}]});
+eq(label(injected.children[0]),'number:1:false'); // source row cannot override selection
+const deep = item(9007199254740993n,1,false,false);
+const parentRow = Object.freeze({...item(1,0,true,false),children:Object.freeze([deep])});
+let childReads = 0;
+const Eager = collection.tree('eager-selection', item=>item.id, {
+  hasChildren:item=>item.expandable,
+  childrenOf:item=>{childReads++;return item.children;},
+  render:(_item,key,state)=>ui.text({text:`${key}:${state.depth}:${state.selected}`}),
+});
+const eagerProps = {key:'tree',items:[parentRow],selectedKeys:[deep.id]};
+const folded = Eager({...eagerProps,expanded:[]});
+eq(folded.children.length,1); eq(childReads,0); eq(folded.children[0].props.text,'1:0:false');
+const unfolded = Eager({...eagerProps,expanded:[parentRow.id]});
+eq(childReads,1); eq(unfolded.children[0].key,folded.children[0].key);
+eq(unfolded.children[1].props.text,`${deep.id}:1:true`);
+const reopened = Eager({...eagerProps,expanded:[parentRow.id],selectedKeys:[parentRow.id]});
+eq(reopened.children[1].key,unfolded.children[1].key); eq(reopened.children[1].props.text,`${deep.id}:1:false`);
+eq(reopened.children[0].props.text,'1:0:true');
+bad(()=>Eager({...eagerProps,expanded:[],selectedKeys:[deep.id,deep.id]}));
 console.log(`virtual tree: ${assertions} assertions (${globalThis.__combatant_ui_validation?'strict':'release'})`);

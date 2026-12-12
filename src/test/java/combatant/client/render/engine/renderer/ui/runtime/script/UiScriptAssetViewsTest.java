@@ -106,6 +106,24 @@ class UiScriptAssetViewsTest {
         }
     }
 
+    @Test void fractionalNativeDimensionsAndNonblankIdsSurviveDetachedPresentation() throws Exception {
+        var reference = new UiAssetRef(UiAssetKind.TEXTURE, "\u00a0", 0.1f, 1.25f,
+                UiAssetRef.Availability.PENDING, 1, REVISION,
+                UiAssetRef.Sampling.LINEAR, UiAssetRef.ColorEncoding.SRGB);
+        var metadata = UiScriptAssetViews.snapshot(reference);
+        var module = module();
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var placeholder = render(instance, module, metadata);
+            assertEquals(UiNodeType.SPACER, placeholder.type());
+            var style = new UiStyleResolver(null).resolve(placeholder);
+            assertEquals(0.1f, style.width().floatValue());
+            assertEquals(1.25f, style.height().floatValue());
+        }
+        assertEquals("\u00a0", metadata.get("id"));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiScriptAssetViews.snapshot(UiAssetRef.texture("\034 ", 16, 16)));
+    }
+
     @Test void projectionRejectsMalformedLegacyMetadataAndKeepsMissingDistinct() {
         assertNull(UiScriptAssetViews.snapshot(new UiAssetResolver(), UiProps.EMPTY));
         assertThrows(IllegalArgumentException.class, () -> UiScriptAssetViews.snapshot(UiAssetRef.texture("", 16, 16)));

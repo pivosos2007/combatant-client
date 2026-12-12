@@ -8,8 +8,11 @@ package combatant.client.render.engine.renderer.ui.runtime.input;
 
 /** Logical owner-side control input. The dispatcher/host owns physical capture and focus. */
 public sealed interface UiControlEvent permits UiPointerEvent, UiKeyboardEvent,
-        UiControlEvent.Drag, UiControlEvent.Focus, UiControlEvent.Text {
+        UiControlEvent.Drag, UiControlEvent.Focus, UiControlEvent.Text, UiControlEvent.Activate {
     enum Phase { BEGIN, UPDATE, END }
+
+    /** One semantic keyboard activation; no pointer position or synthetic pointer press. */
+    record Activate(int physicalKey, int shortcutKey, int modifiers) implements UiControlEvent { }
 
     /** Logical document coordinates; the initiating button is retained throughout a drag. */
     record Drag(Phase phase, float x, float y, int button) implements UiControlEvent {

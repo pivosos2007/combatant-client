@@ -5,8 +5,8 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { ui } from './ui.js';
-import { control } from './control.js';
+import { ui, guardComponentRoot } from './ui.js';
+import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent } from './control.js';
 import { choice } from './choice.js';
 import { collection } from './collection.js';
 
@@ -32,9 +32,22 @@ function requireLazyContent(scope) {
   }
 }
 
+// Navigation modifiers can style the shell, not replace the authored activation
+// owner or mount different content. Content itself is an independent subtree.
+function guardNavigationShell(node, expected) {
+  validateOwnedShell(node, expected);
+  // Header or Choice strip owns its activation. Choice in turn validates its
+  // options. The open content/panel keeps an independent input contract.
+  revalidateOwnedComponent(node.children[0]);
+}
+
+function guardedNavigation(root, children) {
+  return guardComponentRoot(root, guardNavigationShell, captureOwnedChildren(children));
+}
+
 /**
  * The header requests activation; only the authoritative open snapshot mounts content.
- * Disabling the header does not disable or remove an already open content subtree.
+ * Disabling or locking the header does not disable or remove an already open content subtree.
  */
 function defineDisclosure(id, definition) {
   const { motions, presentHeader, presentContent } = definitionOf(id, definition,
@@ -42,16 +55,20 @@ function defineDisclosure(id, definition) {
   if (typeof presentContent !== 'function') throw new TypeError('Disclosure requires a content presentation.');
   const Header = control.defineButton('@navigation:header:' + id, 'toggle', { motions, present: presentHeader });
   const content = collection.branch('@navigation:disclosure:' + id, { open: presentContent });
-  return ui.component(id, { disabled: false, reducedMotion: false }, (props, scope) => {
+  return ui.component(id, { disabled: false, readOnly: false, reducedMotion: false }, (props, scope) => {
     requireLazyContent(scope);
     const open = flag(props.open, 'Disclosure open');
     const disabled = flag(props.disabled, 'Disclosure disabled');
+    const readOnly = flag(props.readOnly, 'Disclosure readOnly');
     const reducedMotion = flag(props.reducedMotion, 'Disclosure reducedMotion');
     const header = Header({ key: 'header', selected: open, onClick: props.onToggle,
       onSecondaryClick: props.onSecondaryClick, onAuxiliaryClick: props.onAuxiliaryClick,
-      disabled, reducedMotion, disclosure: props });
-    return ui.column({ key: scope.key, class: props.class, style: props.style,
-      interactive: false, pointerEvents: 'none', children: [header, content('content', open ? 'open' : null, props)] });
+      disabled: disabled || readOnly, reducedMotion, disclosure: props });
+    const children = [header];
+    if (open) children.push(content('content', 'open', props));
+    const root = ui.column({ key: scope.key, class: props.class, style: props.style,
+      interactive: false, pointerEvents: 'none', children });
+    return guardedNavigation(root, children);
   });
 }
 
@@ -69,23 +86,24 @@ function defineTabs(id, definition) {
   const Strip = choice.define('@navigation:strip:' + id, 'single', { motions, present: presentTab });
   const panels = collection.keyed('@navigation:panel:' + id, item => item.id,
     (item, _key, snapshot) => presentPanel(item, snapshot));
-  return ui.component(id, { disabled: false, reducedMotion: false }, (props, scope) => {
+  return ui.component(id, { disabled: false, readOnly: false, reducedMotion: false }, (props, scope) => {
     requireLazyContent(scope);
-    const strip = Strip({ key: 'strip', items: props.items, selected: props.selected,
-      disabled: props.disabled, reducedMotion: props.reducedMotion,
+    const { items, selected, disabled, readOnly, reducedMotion } = props;
+    const strip = Strip({ key: 'strip', items, selected,
+      disabled, readOnly, reducedMotion,
       direction: leading ? 'column' : 'row', style: props.stripStyle });
     // The choice contract permits selected keys outside the visible collection.
     const children = [strip];
-    const selected = props.selected;
     if (selected !== null) {
-      for (const item of props.items) {
+      for (const item of items) {
         if (item.id !== selected) continue;
         children.push(panels([item], props)[0]);
         break;
       }
     }
-    return ui.node(leading ? 'row' : 'column', { key: scope.key, class: props.class, style: props.style,
+    const root = ui.node(leading ? 'row' : 'column', { key: scope.key, class: props.class, style: props.style,
       interactive: false, pointerEvents: 'none', children });
+    return guardedNavigation(root, children);
   });
 }
 

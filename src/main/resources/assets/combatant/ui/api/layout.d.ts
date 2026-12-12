@@ -61,7 +61,7 @@ export type UiGridItem = Readonly<{
 }>;
 
 export type UiFlowBreakpoint = Readonly<{
-  /** Inclusive lower bound in logical UI units. Thresholds must be positive and strictly increasing. */
+  /** Inclusive lower bound in logical UI units. Thresholds must be positive and strictly increasing after binary32 rounding. */
   minWidth: number;
   minHeight?: never;
   /** Overrides the preceding profile. Omitted properties carry forward. */
@@ -69,27 +69,31 @@ export type UiFlowBreakpoint = Readonly<{
 }>;
 
 export type UiHeightFlowBreakpoint = Readonly<{
-  /** Inclusive lower bound in logical UI units. Thresholds must be positive and strictly increasing. */
+  /** Inclusive lower bound in logical UI units. Thresholds must be positive and strictly increasing after binary32 rounding. */
   minHeight: number;
   minWidth?: never;
   flow: Partial<UiFlowProfile>;
 }>;
 
-export type UiLayoutProfile = Readonly<{
+type UiLayoutFields = {
   frame?: UiFrameConstraints;
-  flow?: UiFlowProfile;
-  grid?: UiGridProfile;
   gridItem?: UiGridItem;
   spacing?: UiSpacingConstraints;
   position?: UiPositionProfile;
   viewport?: UiViewportMode;
-}>;
+};
+// A single profile chooses at most one container strategy, just like readLayout.
+// Independent responsive intervals can still switch strategies.
+type UiContainerProfile<F> =
+  | { flow?: F; grid?: never }
+  | { flow?: never; grid?: UiGridProfile };
+export type UiLayoutProfile = Readonly<UiLayoutFields & UiContainerProfile<UiFlowProfile>>;
 
 /** Sparse override of an existing profile. The first flow declaration requires a direction. */
-export type UiLayoutOverride = Readonly<Omit<UiLayoutProfile, 'flow'> & { flow?: Partial<UiFlowProfile> }>;
+export type UiLayoutOverride = Readonly<UiLayoutFields & UiContainerProfile<Partial<UiFlowProfile>>>;
 
 export type UiLayoutBreakpoint = Readonly<{
-  /** Inclusive lower bound in logical UI units. Thresholds must be positive and strictly increasing. */
+  /** Inclusive lower bound in logical UI units. Thresholds must be positive and strictly increasing after binary32 rounding. */
   minWidth: number;
   minHeight?: never;
   layout: UiLayoutOverride;
@@ -97,7 +101,7 @@ export type UiLayoutBreakpoint = Readonly<{
 
 export type UiHeightLayoutBreakpoint = Readonly<Omit<UiLayoutBreakpoint, 'minWidth' | 'minHeight'> & { minHeight: number; minWidth?: never }>;
 
-/** Logical-size rectangle: inclusive minimum, exclusive maximum, omitted bound is unbounded on that side. */
+/** Logical-size rectangle in binary32 precision: inclusive minimum, exclusive maximum, omitted bound is unbounded on that side. */
 export type UiAdaptiveLayoutRule = Readonly<{
   layout: UiLayoutOverride;
 } & (
@@ -139,7 +143,7 @@ export declare const layout: Readonly<{
    * Compiles the profiles once. Select using a caller-supplied available width, in logical UI units
    * (for example ctx.width). This does not read measured container geometry or subscribe to it.
    * Pass axis 'height' with minHeight breakpoints to select on caller-supplied available height.
-   * The returned modifier is reused while the selected interval is unchanged.
+   * Thresholds and sampled sizes use native binary32 precision. The returned modifier is reused while the selected interval is unchanged.
    */
   responsiveFlow(base: UiFlowProfile, breakpoints: readonly UiFlowBreakpoint[], axis?: 'width'):
     (availableWidth: number) => UiModifier;
@@ -149,6 +153,7 @@ export declare const layout: Readonly<{
    * Compiles cumulative frame, flow/grid, grid item, spacing, position and viewport profiles into one modifier per interval. Select with a
    * caller-supplied available width (default) or height (axis: 'height') in logical units.
    * A selector uses only the chosen axis; width and height breakpoint fields cannot be mixed.
+   * Thresholds and sampled sizes use native binary32 precision.
    * Apply the result to the original node,
    * not a node already modified for a different interval. Omitted fields carry forward;
    * spacing declarations override affected edges of preceding profiles. A supplied position profile
@@ -166,7 +171,7 @@ export declare const layout: Readonly<{
   /**
    * Selects the first matching rectangle in declaration order, or the base if none match.
    * Each rule independently overrides the base; matching rules never accumulate. Bounds must
-   * be finite nonnegative numbers, and each interval must be nonempty. At least one bound is
+   * be finite nonnegative numbers, and each interval must be nonempty after binary32 rounding. At least one bound is
    * required per rule. Both dimensions are caller-supplied logical space, not measured geometry.
    * Profiles are compiled once and the selected modifier is reused; apply to the original node.
    */

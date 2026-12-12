@@ -13,6 +13,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import org.jetbrains.annotations.Nullable;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
+import combatant.client.render.helpers.ScissorFunction;
 
 import java.util.Objects;
 
@@ -22,12 +24,14 @@ public final class ItemBatch {
     @Nullable GuiGraphicsExtractor context;
     @Nullable ScreenRectangle scissor;
     UiClipSnapshot clipSnapshot = UiClipSnapshot.NONE;
+    UiScissorSnapshot scissorSnapshot = UiScissorSnapshot.NONE;
 
     void begin(@Nullable GuiGraphicsExtractor context, @Nullable ScreenRectangle scissor,
                UiClipSnapshot clipSnapshot) {
         this.context = context;
         this.scissor = scissor;
         this.clipSnapshot = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
+        this.scissorSnapshot = ScissorFunction.currentSnapshot();
         this.commands.clear();
     }
 
@@ -36,7 +40,8 @@ public final class ItemBatch {
         UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
         return this.context == context
                 && Objects.equals(this.scissor, scissor)
-                && this.clipSnapshot.id() == clip.id();
+                && this.clipSnapshot.id() == clip.id()
+                && Objects.equals(this.scissorSnapshot, ScissorFunction.currentSnapshot());
     }
 
     public void add(ItemDrawCommand command) {

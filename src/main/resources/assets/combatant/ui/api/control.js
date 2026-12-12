@@ -69,6 +69,47 @@ function normalizedFields(node) {
   }
 }
 
+// Internal shared composition contract. Capture references and identity fields
+// separately from the normalized child array, so in-place mutations cannot
+// rewrite the expected keys or types. Only custom modifiers invoke validation.
+export function captureOwnedChildren(children) {
+  const expected = new Array(children.length * 3);
+  for (let i = 0, offset = 0; i < children.length; i++, offset += 3) {
+    const child = children[i];
+    expected[offset] = child;
+    expected[offset + 1] = child.key;
+    expected[offset + 2] = child.type;
+  }
+  return expected;
+}
+
+export function validateOwnedShell(node, expected) {
+  normalizedFields(node);
+  const { disabled, stateValues } = node.props;
+  if (node.props.interactive !== false || node.props.pointerEvents !== 'none' ||
+      (disabled != null && disabled !== false) ||
+      (stateValues != null && (typeof stateValues !== 'object' || Array.isArray(stateValues) ||
+        (own(stateValues, 'disabled') && stateValues.disabled !== false))) ||
+      Object.keys(node.events).length || node.children.length * 3 !== expected.length) {
+    throw new TypeError('Control modifiers must preserve the passive shell.');
+  }
+  for (let i = 0, offset = 0; i < node.children.length; i++, offset += 3) {
+    const child = node.children[i];
+    if (child !== expected[offset] || child.key !== expected[offset + 1] || child.type !== expected[offset + 2]) {
+      throw new TypeError('Control modifiers must preserve owned children and identities.');
+    }
+  }
+}
+
+const unchanged = node => node;
+
+// Reuse existing component-specific guards rather than duplicating button or
+// control invariants in each composition. Call only for owned activation roots,
+// never for independent content panels or arbitrary application subtrees.
+export function revalidateOwnedComponent(node) {
+  ui.modify(node, unchanged);
+}
+
 function passive(node, ancestors, verifyOnly = false) {
   if (!node || !DECORATION_TYPES.has(node.type) || !Array.isArray(node.children)) {
     throw new TypeError('Control presentation must contain normalized decorative nodes.');
@@ -104,6 +145,11 @@ function passive(node, ancestors, verifyOnly = false) {
   const nextProps = props.interactive === false && props.pointerEvents === 'none'
     ? props : { ...props, interactive: false, pointerEvents: 'none' };
   return nextProps === props && children === node.children ? node : { ...node, props: nextProps, children };
+}
+
+// Shared verification for a passive value/label owned by a composite control.
+export function validateOwnedDecoration(node) {
+  passive(node, undefined, true);
 }
 
 function validateButtonRoot(node, expected) {

@@ -146,16 +146,8 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
             }
         }
 
-        for (String existing : new ArrayList<>(rules.getItemIds())) {
-            if (!normalized.contains(existing)) {
-                rules.removeRule(existing);
-                editors.remove(existing);
-            }
-        }
-
-        for (String id : normalized) {
-            rules.ensureRule(id);
-        }
+        rules.replaceItemIds(normalized);
+        editors.keySet().removeIf(id -> !normalized.contains(id));
 
         if (focusedItemId != null && !normalized.contains(focusedItemId) && normalized.isEmpty()) {
             focusedItemId = null;
@@ -540,9 +532,9 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
     private final class RuleEditor {
         final String itemId;
         final BooleanValue enabledValue = new BooleanValue("cooldown_rule_enabled", false);
-        final NumberValue<Integer> secondsValue = new NumberValue<>("cooldown_rule_seconds", 0, 0, 600);
-        final NumberValue<Integer> usesValue = new NumberValue<>("cooldown_rule_uses", 1, 1, 10);
-        final NumberValue<Integer> windowValue = new NumberValue<>("cooldown_rule_window", 0, 0, 300);
+        final NumberValue<Integer> secondsValue = new NumberValue<>("cooldown_rule_seconds", 0, 0, 3600);
+        final NumberValue<Integer> usesValue = new NumberValue<>("cooldown_rule_uses", 1, 1, 64);
+        final NumberValue<Integer> windowValue = new NumberValue<>("cooldown_rule_window", 0, 0, 3600);
         final ModeValue scopeValue = new ModeValue("cooldown_rule_scope", ItemCooldownRulesValue.Scope.PVP_GRACE.getId(), "always", "pvp_only", "pvp_grace");
         final ModeValue triggerValue = new ModeValue("cooldown_rule_trigger", ItemCooldownRulesValue.Trigger.CONSUME_FINISH.getId(), "interact_accept", "consume_finish", "totem_pop");
         final ModeValue blockValue = new ModeValue("cooldown_rule_block", ItemCooldownRulesValue.UseBlockMode.NONE.getId(), "none", "cooldown", "window", "any");
@@ -556,6 +548,7 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
         final ModeSetting scopeSetting;
         final ModeSetting triggerSetting;
         final ModeSetting blockSetting;
+        private long observedRevision = -1L;
 
         RuleEditor(String itemId) {
             this.itemId = itemId;
@@ -579,6 +572,7 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
         void syncFromRule() {
             if (rules == null) return;
             ItemCooldownRulesValue.Rule rule = rules.getRule(itemId);
+            observedRevision = rule == null ? -1L : rules.revision();
             if (rule == null) return;
             enabledValue.set(rule.enabled());
             secondsValue.set(rule.seconds());
@@ -595,6 +589,11 @@ public final class CooldownRulesSetting extends TextListSetting implements Picke
 
         void commit() {
             if (rules == null || !rules.containsRule(itemId)) return;
+            // Do not overwrite a newer model snapshot with stale local slider/mode fields.
+            if (observedRevision != rules.revision()) {
+                syncFromRule();
+                return;
+            }
             ItemCooldownRulesValue.Rule next = new ItemCooldownRulesValue.Rule(
                     enabledValue.get(),
                     secondsValue.get(),

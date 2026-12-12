@@ -7,7 +7,8 @@
 
 import type { UiChildInput, UiInlineStyle, UiModifier, UiNode } from "./ui";
 
-/** Stable data identity. Number keys must be safe integers; key kinds are distinct. */
+/** Stable data identity. Number keys must be safe integers; key kinds are distinct.
+ * BigInt keys use the native 4096-bit signed BigInteger.bitLength() limit. */
 export type UiCollectionKey = string | number | bigint;
 type ContextArgs<C> = [C] extends [undefined] ? [context?: C] : [context: C];
 
@@ -41,14 +42,18 @@ export type UiTable<T, C = undefined> = (props: UiTableProps<T, C>) => UiNode;
 
 /** Controlled row presentation state; depth is zero-based, expanded is false for leaves. */
 export type UiTreeItemState = Readonly<{ depth: number; expandable: boolean; expanded: boolean }>;
+/** Controlled presentation projection. Selection is not a native focus or write capability. */
+export type UiTreeRowState = UiTreeItemState & Readonly<{ selected: boolean }>;
 export type UiTreeDefinition<T, K extends UiCollectionKey, C = undefined> = Readonly<{
   hasChildren: (item: T, key: K, context: C) => boolean;
   /** Invoked only for visible, expandable rows whose key is expanded. */
   childrenOf: (item: T, key: K, context: C) => Iterable<T>;
-  render: (item: T, key: K, state: UiTreeItemState, context: C) => UiNode;
+  render: (item: T, key: K, state: UiTreeRowState, context: C) => UiNode;
 }>;
 export type UiTreeProps<T, K extends UiCollectionKey, C = undefined> = UiCollectionProps<T, C> & {
   expanded: readonly K[];
+  /** Host selection, including collapsed keys. Defaults to no selected rows. */
+  selectedKeys?: readonly K[];
 };
 export type UiTree<T, K extends UiCollectionKey, C = undefined> = (props: UiTreeProps<T, K, C>) => UiNode;
 
@@ -74,13 +79,22 @@ export type UiVirtualCollection<T, C = undefined> = (props: UiVirtualCollectionP
 export type UiVirtualTreeDefinition<T, K extends UiCollectionKey, C = undefined> = Readonly<{
   /** Depth is an integer in [0, 255]; expanded is false for leaves. */
   stateOf: (item: T, key: K, context: C) => UiTreeItemState;
-  render: (item: T, key: K, state: UiTreeItemState, context: C) => UiChildInput;
+  render: (item: T, key: K, state: UiTreeRowState, context: C) => UiChildInput;
 }>;
-export type UiVirtualTree<T, C = undefined> = UiVirtualCollection<T, C>;
+export type UiVirtualTreeProps<T, C = undefined, K extends UiCollectionKey = UiCollectionKey> =
+  UiVirtualCollectionProps<T, C> & Readonly<{
+    /** Authoritative selected keys; may be absent from the current window. */
+    selectedKeys?: readonly K[];
+  }>;
+export type UiVirtualTree<T, C = undefined, K extends UiCollectionKey = UiCollectionKey> =
+  (props: UiVirtualTreeProps<T, C, K>) => UiNode;
 
 /** Row gap belongs to the native index, not the table presentation. */
 export type UiVirtualTableOptions = Readonly<{ columnGap?: number; rowGap?: never }>;
-export type UiVirtualTableHeaderProps<C = undefined> = Readonly<{
+/** Optional ordered host-owned widths, in declared column order. Use the same snapshot for header and body. */
+export type UiVirtualTableWidths = Readonly<{ widths?: readonly number[] }>;
+export type UiVirtualTableBodyProps<T, C = undefined> = UiVirtualCollectionProps<T, C> & UiVirtualTableWidths;
+export type UiVirtualTableHeaderProps<C = undefined> = UiVirtualTableWidths & Readonly<{
   key: string;
   children?: never;
   slots?: never;
@@ -90,9 +104,11 @@ export type UiVirtualTable<T, C = undefined> = Readonly<{
   /** A non-indexed sibling of Body, or null when no column supplies a header. */
   Header: ((props: UiVirtualTableHeaderProps<C>) => UiNode) | null;
   /** The vertically scrolling native-window owner. */
-  Body: UiVirtualCollection<T, C>;
-  /** Sum of fixed tracks and column gaps in logical units (native float precision). */
+  Body: (props: UiVirtualTableBodyProps<T, C>) => UiNode;
+  /** Sum of default tracks and column gaps in logical units (native float precision). */
   contentWidth: number;
+  /** Pure measurement of supplied widths; rejects wrong count, holes, nonpositive or nonfinite tracks. */
+  contentWidthFor(widths: readonly number[]): number;
 }>;
 
 export declare const collection: Readonly<{
@@ -131,9 +147,10 @@ export declare const collection: Readonly<{
     id: string, keyOf: (item: T) => K, columns: readonly UiTableColumn<T, K, C>[], options?: UiTableOptions
   ): UiTable<T, C>;
   /**
-   * Shares one fixed column plan between the separate header and native-window body.
-   * Allocate both at the same content origin and at least contentWidth usable width.
-   * Mount Header outside Body; the native index owns row gap and projects the items.
+   * Shares declared columns and optional host width snapshots between Header and Body.
+   * Allocate both at the same content origin and at least contentWidth (or contentWidthFor(widths)) usable width.
+   * Mount Header outside Body; native index owns row gap, measurement, scroll and item projection.
+   * Width updates preserve keys; host must supply the same snapshot to both, and coordinate measurement invalidation.
    */
   virtualTable<T, K extends UiCollectionKey, C = undefined>(
     id: string, keyOf: (item: T) => K, columns: readonly UiTableColumn<T, K, C>[], options?: UiVirtualTableOptions
@@ -149,7 +166,7 @@ export declare const collection: Readonly<{
    */
   virtualTree<T, K extends UiCollectionKey, C = undefined>(
     id: string, keyOf: (item: T) => K, definition: UiVirtualTreeDefinition<T, K, C>
-  ): UiVirtualTree<T, C>;
+  ): UiVirtualTree<T, C, K>;
   /**
    * Branch changes replace the selected subtree; null removes it. Reordering active slots
    * preserves their authored identity. No branch state is stored in this authoring API.

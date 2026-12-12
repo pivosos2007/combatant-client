@@ -8,30 +8,9 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-layout(location = 0) out vec4 color;
-
-uniform sampler2D u_Texture;      // MSDF glyph atlas
-uniform sampler2D u_SceneTexture; // aptured scene
-uniform sampler2D u_BlurTexture;  // prepared backdrop blur
-
-layout (std140) uniform MsdfText {
-    vec4 u_Msdf; // x = pxRange, y = atlasWidth, z = atlasHeight
-};
-
-layout (std140) uniform UIBatch {
-    vec4 uScreen; // xy = framebuffer size, zw = logical size
-    vec4 uLayer;
-};
-
-#ifdef COMBATANT_ANALYTIC_CLIP
-#include <combatant:shaders/ui/includes/ui_clip.glsl>
-#endif
-
-layout (std140) uniform UIBlend {
-    vec4 uBlendParams; // x = mode, y = strength, z = pivot, w = softness
-    vec4 uBlendTone0;
-    vec4 uBlendTone1;
-};
+#define COMBATANT_GLASS_TEXT_SCENE 1
+#define COMBATANT_GLASS_TEXT_BLEND 1
+#include <combatant:shaders/ui/includes/ui_glass_text_bindings.glsl>
 
 #include <combatant:shaders/ui/includes/ui_backdrop_blend.glsl>
 
@@ -65,7 +44,7 @@ void main() {
     float glyphAlpha = smoothstep(-0.62, 0.54, signedPx);
     if (glyphAlpha * v_Color.a <= 0.001) discard;
 
-    vec2 sdfGradient = vec2(dFdx(signedPx), dFdy(signedPx));
+    vec2 sdfGradient = vec2(dFdx(signedPx), combatantGlassTextDy(signedPx));
     vec2 normal = safeNormalize(sdfGradient);
     float edgeDistance = abs(signedPx);
     float rim = 1.0 - smoothstep(0.18, 2.20, edgeDistance);
@@ -73,7 +52,7 @@ void main() {
     float body = smoothstep(0.25, 3.25, signedPx);
 
     vec2 fbSize = max(uScreen.xy, vec2(1.0));
-    vec2 uv = clamp(gl_FragCoord.xy / fbSize, vec2(0.001), vec2(0.999));
+    vec2 uv = clamp(combatantGlassTextFragCoord().xy / fbSize, vec2(0.001), vec2(0.999));
 
     // Keep the body optically calm; most displacement belongs to the rim, as with a thin glass
     // surface. This avoids fuzzy letter interiors while retaining visible refraction at the edge.

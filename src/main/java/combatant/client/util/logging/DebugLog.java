@@ -116,7 +116,8 @@ public enum DebugLog {
     }
 
     public static void warnOnce(String key, String message, Object... args) {
-        if (once(key)) warn(message, args);
+        // A disabled warning must not consume its one-shot key before diagnostics are enabled.
+        if (warnEnabled() && once(key)) warn(message, args);
     }
 
     public static void errorOnce(String key, String message, Object... args) {

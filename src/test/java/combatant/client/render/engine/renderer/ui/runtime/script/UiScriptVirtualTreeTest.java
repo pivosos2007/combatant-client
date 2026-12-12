@@ -26,7 +26,8 @@ class UiScriptVirtualTreeTest {
     private static final long EXACT = 9007199254740993L;
     private static final UiVirtualCollectionKeys KEYS = new UiVirtualCollectionKeys(ID);
     private static final UiScriptDataStore.Schema SCHEMA = new UiScriptDataStore.Schema(
-            new UiScriptDataStore.Field("rows", UiScriptDataStore.Kind.VALUE));
+            new UiScriptDataStore.Field("rows", UiScriptDataStore.Kind.VALUE),
+            new UiScriptDataStore.Field("selectedKeys", UiScriptDataStore.Kind.VALUE));
     private static final String SOURCE = """
             import { collection } from '../api/collection.js';
             import { ui } from '../api/ui.js';
@@ -36,11 +37,11 @@ class UiScriptVirtualTreeTest {
             const Tree = collection.virtualTree('樹😀:rows', item=>item.id, {
               stateOf: item=>item,
               render: (item,key,state)=>Row({key:'body',expandable:state.expandable,
-                label:state.depth+':'+state.expanded+':'+typeof key+':'+String(key)})
+                label:state.depth+':'+state.expanded+':'+typeof key+':'+String(key)+':'+state.selected})
             });
             export function render(ctx) {
               return ui.panel({key:'root',children:Tree({key:'tree',items:ctx.props.rows??[],
-                style:{width:100,height:40},smoothScroll:false})});
+                selectedKeys:ctx.props.selectedKeys??[], style:{width:100,height:40},smoothScroll:false})});
             }
             """;
 
@@ -83,6 +84,7 @@ class UiScriptVirtualTreeTest {
             try (var update = registration.begin(0)) {
                 update.setValue(0, List.of(row(1, 0, true, true), row(EXACT, 1, true, true),
                         row(EXACT + 1, 2, false, false), row(4, 0, false, false)));
+                update.setValue(1, List.of(EXACT + 1));
                 update.commit();
             }
             runtime.setTree(render(instance, module, UiProps.EMPTY));
@@ -95,7 +97,7 @@ class UiScriptVirtualTreeTest {
             viewport.setNaturalMeasurement(true);
             var window = new UiVirtualWindowBinding(runtime, owner, 0);
             try {
-                var definition = new UiVirtualCollectionSource(registration.view(), 0, new int[0], new int[0],
+                var definition = new UiVirtualCollectionSource(registration.view(), 0, new int[]{1}, new int[0],
                         KEYS.indexFactory(0, (item, snapshot) -> ((Map<?, ?>) item).get("id"),
                                 (item, snapshot) -> 20, 0, false));
                 try (var binding = definition.bind(document, window)) {
@@ -105,8 +107,8 @@ class UiScriptVirtualTreeTest {
                     var tree = render(instance, module, UiProps.fromDetachedSnapshot(binding.project(first)));
                     var rows = tree.children().getFirst().children();
                     assertTrue(first.matches(rows));
-                    assertEquals("0:true:number:1", label(rows.getFirst()));
-                    assertEquals("1:true:bigint:" + EXACT, label(rows.get(1)));
+                    assertEquals("0:true:number:1:false", label(rows.getFirst()));
+                    assertEquals("1:true:bigint:" + EXACT + ":false", label(rows.get(1)));
                     assertEquals("test:expand", rows.get(1).children().getFirst().events().get("click"));
                     assertTrue(window.accepts(first, tree));
                     window.publish(first, tree);
@@ -118,11 +120,29 @@ class UiScriptVirtualTreeTest {
                     var next = render(instance, module, UiProps.fromDetachedSnapshot(binding.project(second)));
                     var nextRows = next.children().getFirst().children();
                     assertTrue(second.matches(nextRows));
-                    assertEquals("1:true:bigint:" + EXACT, label(nextRows.getFirst()));
-                    assertEquals("2:false:bigint:" + (EXACT + 1), label(nextRows.get(1)));
+                    assertEquals("1:true:bigint:" + EXACT + ":false", label(nextRows.getFirst()));
+                    assertEquals("2:false:bigint:" + (EXACT + 1) + ":true", label(nextRows.get(1)));
                     assertFalse(nextRows.get(1).children().getFirst().events().containsKey("click"));
                     assertTrue(window.accepts(second, next));
                     window.publish(second, next);
+                    binding.observePublication();
+                    assertSame(overlap, owner.children().getFirst());
+                    // Selection-only changes use the existing context-field projection. A new
+                    // ticket must carry the new selection, without replacing surviving row identities.
+                    try (var update = registration.begin(registration.view().snapshot().revision())) {
+                        update.setValue(1, List.of(EXACT));
+                        update.commit();
+                    }
+                    assertTrue(binding.synchronize());
+                    var selected = window.sample();
+                    assertNotEquals(second.generation(), selected.generation());
+                    assertFalse(window.accepts(second, next));
+                    var selectionTree = render(instance, module, UiProps.fromDetachedSnapshot(binding.project(selected)));
+                    assertTrue(window.accepts(selected, selectionTree));
+                    var selectedRows = selectionTree.children().getFirst().children();
+                    assertEquals("1:true:bigint:" + EXACT + ":true", label(selectedRows.getFirst()));
+                    assertEquals("2:false:bigint:" + (EXACT + 1) + ":false", label(selectedRows.get(1)));
+                    window.publish(selected, selectionTree);
                     binding.observePublication();
                     assertSame(overlap, owner.children().getFirst());
                     try (var update = registration.begin(registration.view().snapshot().revision())) {
@@ -131,11 +151,11 @@ class UiScriptVirtualTreeTest {
                     }
                     assertTrue(binding.synchronize());
                     var collapsed = window.sample();
-                    assertNotEquals(second.generation(), collapsed.generation());
-                    assertFalse(window.accepts(second, next));
+                    assertNotEquals(selected.generation(), collapsed.generation());
+                    assertFalse(window.accepts(selected, selectionTree));
                     var replacement = render(instance, module, UiProps.fromDetachedSnapshot(binding.project(collapsed)));
                     assertTrue(window.accepts(collapsed, replacement));
-                    assertEquals("0:false:number:1", label(replacement.children().getFirst().children().getFirst()));
+                    assertEquals("0:false:number:1:false", label(replacement.children().getFirst().children().getFirst()));
                     window.publish(collapsed, replacement);
                     binding.observePublication();
                     assertEquals(2, viewport.size());

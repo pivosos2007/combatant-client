@@ -52,4 +52,66 @@ assert.equal(responsive(200)(node).style.aspectRatio,0);
 const adaptive = layout.adaptive({frame:{width:'50%'}},[{minWidth:100,layout:{frame:{width:'fit'}}}]);
 assert.equal(adaptive(90,1)(node).style.width,'50%');
 assert.equal(adaptive(100,1)(node).style.width,'fit');
+// Host UiScriptRenderContext dimensions are Java floats, not binary64.
+// A threshold must select the same profile at its authored and transported values.
+const minPositiveFloat = 2 ** -149;
+const maxFiniteFloat = Math.fround(3.4028234663852886e38);
+for (const axis of ['width','height']) {
+  const field = axis === 'width' ? 'minWidth' : 'minHeight';
+  const decimal = 0.7; // rounds down, unlike 0.1
+  const rounded = Math.fround(decimal);
+  const previous = Math.fround(decimal - 2 ** -23);
+  const selectors = [
+    layout.responsiveFlow({direction:'row'}, [{[field]:decimal,flow:{direction:'column'}}], axis),
+    layout.responsive({flow:{direction:'row'}}, [{[field]:decimal,layout:{flow:{direction:'column'}}}], axis),
+  ];
+  for (const select of selectors) {
+    assert.equal(select(previous)(ui.panel()).style.flexDirection,'row');
+    assert.equal(select(decimal)(ui.panel()).style.flexDirection,'column');
+    assert.strictEqual(select(decimal),select(rounded));
+    assert.strictEqual(select(rounded),select(maxFiniteFloat));
+    assert.equal(select(Number.MIN_VALUE)(ui.panel()).style.flexDirection,'row');
+    assert.strictEqual(select(-0),select(0));
+    for (const bad of [-Number.MIN_VALUE,NaN,Infinity,Number.MAX_VALUE,'0.7']) {
+      assert.throws(()=>select(bad),TypeError);
+    }
+  }
+  for (const factory of [
+    values=>layout.responsiveFlow({direction:'row'}, values.map(v=>({[field]:v,flow:{direction:'column'}})), axis),
+    values=>layout.responsive({flow:{direction:'row'}}, values.map(v=>({[field]:v,layout:{flow:{direction:'column'}}})), axis),
+  ]) {
+    assert.throws(()=>factory([Number.MIN_VALUE]),RangeError);
+    assert.throws(()=>factory([decimal,decimal+1e-10]),RangeError);
+    assert.throws(()=>factory([decimal,rounded]),RangeError);
+    assert.throws(()=>factory([2,1]),RangeError);
+    const select=factory([minPositiveFloat,maxFiniteFloat]);
+    assert.notStrictEqual(select(0),select(minPositiveFloat));
+    assert.notStrictEqual(select(minPositiveFloat),select(maxFiniteFloat));
+    assert.strictEqual(select(minPositiveFloat),select(Math.fround(minPositiveFloat)));
+  }
+}
+const fractional = layout.adaptive({frame:{width:10}}, [
+  {minWidth:0.1,maxWidth:0.7,minHeight:0.7,maxHeight:1.1,layout:{frame:{width:20}}},
+  {minWidth:0.7,layout:{frame:{width:30}}},
+  {minHeight:0.7,layout:{frame:{width:40}}},
+]);
+const chosen = (w,h) => fractional(w,h)(ui.panel()).style.width;
+assert.equal(chosen(Math.fround(0.1),Math.fround(0.7)),20);
+assert.equal(chosen(0.1,0.7),20);
+assert.equal(chosen(Math.fround(0.7),Math.fround(0.7)),30);
+assert.equal(chosen(0.7,0.7),30);
+assert.equal(chosen(0.1,Math.fround(1.1)),40);
+assert.equal(chosen(0.1,Math.fround(0.7-2**-23)),10);
+assert.strictEqual(fractional(0.1,0.7),fractional(Math.fround(0.1),Math.fround(0.7)));
+for (const rule of [{maxWidth:Number.MIN_VALUE},{minWidth:0.7,maxWidth:0.7000000001},
+  {minHeight:0.1,maxHeight:0.10000000001}]) {
+  assert.throws(()=>layout.adaptive({},[{...rule,layout:{}}]),RangeError);
+}
+for (const bad of [-Number.MIN_VALUE,NaN,Infinity,Number.MAX_VALUE]) {
+  assert.throws(()=>fractional(bad,0),TypeError);
+  assert.throws(()=>fractional(0,bad),TypeError);
+}
+const unbounded=layout.adaptive({frame:{height:1}},[{minWidth:maxFiniteFloat,layout:{frame:{height:2}}}]);
+assert.equal(unbounded(maxFiniteFloat,maxFiniteFloat)(ui.panel()).style.height,2);
+assert.equal(unbounded(0,0)(ui.panel()).style.height,1);
 console.log('layout extent authoring: '+(globalThis.__combatant_ui_validation?'strict':'release')+' OK');

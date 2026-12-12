@@ -16,26 +16,42 @@ const {select, comboBox} = await import(new URL('select.js', api));
 let checks = 0, renders = 0;
 const eq = (a,b) => { assert.deepEqual(a,b); checks++; };
 const bad = f => { assert.throws(f, TypeError); checks++; };
-const option = {present: p => { renders++; return {children:ui.text({text:String(p.item.id)})}; }};
+const option = {present: p => { renders++; return {children:[ui.text({text:String(p.item.id)}),
+  ui.text({text:String(p.readOnly)})]}; }};
 const items = [1, 1n, '1', 9007199254740993n].map(id => ({id,onClick:'pick:'+String(id)}));
 const id='選😀:window';
 for (const mode of ['single','multiple']) {
   const Eager=choice.define(id,mode,option), Window=choice.virtual(id,mode,option);
-  for (const disabled of [false,true]) for (const reducedMotion of [false,true]) {
+  for (const disabled of [false,true]) for (const readOnly of [false,true]) for (const reducedMotion of [false,true]) {
     const selected=mode==='single'?1n:[1n,9007199254740993n,'offscreen'];
-    const p={key:'owner',items,selected,disabled,reducedMotion};
+    const p={key:'owner',items,selected,disabled,readOnly,reducedMotion};
     const all=Eager(p), win=Window({...p,items:items.slice(1,3),style:{width:100,height:40}});
     eq(win.type,'scroll');eq(win.style.overflow,'scroll-y');eq(win.style.gap,0);eq(win.children.length,2);
     for (let i=0;i<2;i++) {
       const row=win.children[i],btn=row.children[0],ref=all.children[i+1];
       eq(row.key,collection.virtualKey(id,items[i+1].id));eq(row.props.interactive,false);eq(row.props.pointerEvents,'none');
       eq(btn.type,'button');eq(btn.props.stateValues,ref.props.stateValues);eq(btn.events,ref.events);eq(btn.children[0].props.text,ref.children[0].props.text);
-      eq(btn.props.stateValues.selected,i===0);eq(btn.props.disabled,disabled);
+      eq(btn.props.stateValues.selected,i===0);eq(btn.props.disabled,disabled||readOnly);
+      eq(btn.children[1].props.text,String(readOnly));eq(ref.children[1].props.text,String(readOnly));
     }
     const shifted=Window({...p,items:items.slice(2)});eq(shifted.children[0].key,win.children[1].key);
+    const empty=Window({...p,items:[]});eq(empty.key,win.key);eq(empty.children.length,0);
+    const returned=Window({...p,items:[items[1],items[0]]});
+    eq(returned.children[0].key,win.children[0].key);
+    eq(returned.children[0].children[0].props.stateValues.selected,true);
+    eq(returned.children[1].children[0].props.stateValues.selected,false);
+    eq(returned.children[0].children[0].events.click,win.children[0].children[0].events.click);
+    const itemLocked=Window({...p,items:[{...items[1],disabled:true}]});
+    eq(itemLocked.children[0].children[0].props.disabled,true);
+    eq(itemLocked.children[0].children[0].children[1].props.text,String(readOnly));
   }
   const initial={key:'owner',items:[],selected:mode==='single'?'offscreen':['offscreen']};
   eq(Window(initial).children.length,0);
+  bad(()=>Window({...initial,readOnly:null}));bad(()=>Eager({...initial,readOnly:1}));
+  bad(()=>Eager({...initial,items,modifiers:[n=>({...n,children:[]})]}));
+  bad(()=>Eager({...initial,items,modifiers:[n=>({...n,props:{...n.props,disabled:true}})]}));
+  const styled=Eager({...initial,items,modifiers:[n=>({...n,style:{...n.style,width:120}})]});
+  eq(styled.children.length,items.length);eq(styled.style.width,120);
   bad(()=>Window({...initial,context:{}}));bad(()=>Window({...initial,items:[items[0],items[0]]}));
   bad(()=>Window({...initial,items:new Set(items)}));bad(()=>Window({...initial,selected:undefined}));
   bad(()=>Window({...initial,items:[{...items[0],disabled:1}]}));
@@ -59,7 +75,7 @@ for(const virtual of [false,true]) for(const combo of [false,true]) {
     eq(trigger.key,(combo?closed.children[0].children[1]:closed.children[0]).key);
     if(combo){const query=header.children[0];eq(query.events.click,p.onFocus);eq(query.props.disabled,disabled||readOnly);eq(query.children[0].props.text,p.query);}
     eq(list.type,virtual?'scroll':'column');eq(list.children.length,2);
-    for(const row of list.children){const button=virtual?row.children[0]:row;eq(button.props.stateValues.selected,false);eq(button.props.disabled,disabled||readOnly);}
+    for(const row of list.children){const button=virtual?row.children[0]:row;eq(button.props.stateValues.selected,false);eq(button.props.disabled,disabled||readOnly);eq(button.children[1].props.text,String(readOnly));}
     const later=Select({...p,items:items.slice(1)});const body=later.children[1];const row=body.children[2];
     eq((virtual?row.children[0]:row).props.stateValues.selected,true);
     eq(body.children[0].key,list.children[1].key);
@@ -68,5 +84,18 @@ for(const virtual of [false,true]) for(const combo of [false,true]) {
   bad(()=>Select({...p,key:''}));bad(()=>Select({...p,selected:NaN}));bad(()=>Select({...p,open:1}));bad(()=>Select({...p,disabled:true,readOnly:null}));
   bad(()=>Select({...p,modifiers:[n=>({...n,children:[]})]}));
   if(combo)bad(()=>Select({...p,query:null}));
+}
+// Java UiCollectionKeys and UiScriptPacket both use BigInteger.bitLength() <= 4096.
+const limit=1n<<4096n;
+for(const key of [-limit,-1n,0n,limit-1n]) {
+  eq(collection.isKey(key),true);
+  eq(collection.virtualKey('wide',key),'@collection:virtual:4:wide:b:'+key);
+}
+for(const key of [limit,-limit-1n]) {
+  eq(collection.isKey(key),false);
+  bad(()=>collection.virtualKey('wide',key));
+  const Wide=choice.virtual('wide','single',option);
+  bad(()=>Wide({key:'w',items:[],selected:key}));
+  bad(()=>Wide({key:'w',items:[{id:key,onClick:'pick'}],selected:null}));
 }
 console.log(`select/virtual choice checks: ${checks}`);

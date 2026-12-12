@@ -147,6 +147,7 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
 
     @Override public boolean dragEnabled() { return mode.drag; }
     @Override public boolean keyboardEnabled() { return mode.keyboard; }
+    @Override public boolean activationEnabled() { return mode == InputMode.CLICK; }
     @Override public boolean textEnabled() { return mode.text; }
     @Override public boolean canBeginDrag() {
         checkThread();
@@ -222,6 +223,7 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
         if (handling || polling || cancelled) return false;
         if (event instanceof UiPointerEvent pointer && pointer.button() != 0
                 || event instanceof UiKeyboardEvent && !mode.keyboard
+                || event instanceof UiControlEvent.Activate && !activationEnabled()
                 || event instanceof UiControlEvent.Text && !mode.text) return false;
         handling = true;
         try {
@@ -291,7 +293,8 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
     }
 
     private static boolean focusedInput(UiControlEvent event) {
-        return event instanceof UiKeyboardEvent || event instanceof UiControlEvent.Text;
+        return event instanceof UiKeyboardEvent || event instanceof UiControlEvent.Text
+                || event instanceof UiControlEvent.Activate;
     }
 
     private boolean current(Queued input) {
@@ -489,6 +492,10 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
                 case END -> "dragEnd";
             };
             input = pointerFields(type, action, target, drag.x(), drag.y(), drag.button());
+        } else if (event instanceof UiControlEvent.Activate activation) {
+            input = Map.of("type", "activate", "action", action, "physicalKey", activation.physicalKey(),
+                    "shortcutKey", activation.shortcutKey(), "modifiers", activation.modifiers(),
+                    "width", target.width(), "height", target.height());
         } else if (event instanceof UiKeyboardEvent keyboard) {
             input = Map.of("type", "keyDown", "action", action, "physicalKey", keyboard.physicalKey(),
                     "shortcutKey", keyboard.shortcutKey(), "modifiers", keyboard.modifiers(), "repeat", keyboard.repeat(),

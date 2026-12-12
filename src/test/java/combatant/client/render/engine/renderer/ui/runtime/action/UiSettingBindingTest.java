@@ -8,6 +8,8 @@ package combatant.client.render.engine.renderer.ui.runtime.action;
 
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
+import combatant.client.config.values.RGBColorValue;
+import combatant.client.config.values.RGBAColorValue;
 import combatant.client.config.values.StringValue;
 import combatant.client.runtime.OwnerScope;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,54 @@ class UiSettingBindingTest {
     private static OwnerScope owner() {
         return new OwnerScope(UiSettingBindingTest.class, OwnerScope.Lifetime.DOCUMENT, () -> true,
                 (phase, failure) -> { throw new AssertionError(phase, failure); });
+    }
+
+    @Test void colorProposalPreservesAlphaRainbowAndOneRevision() {
+        var model = new RGBAColorValue("color", "RGBA#12345680");
+        try (var owner = owner()) {
+            var b = UiSettingBinding.openColor(owner, model, () -> true, () -> true);
+            long id = b.readCommands().bindingId();
+            var initial = b.readScriptCommands(false).value().committed();
+            assertEquals(java.util.Map.of("argb", 0x80123456, "rainbow", false, "supportsAlpha", true), initial);
+            assertSame(initial, b.readScriptCommands(true).value().display());
+            assertEquals(COMMITTED, b.execute(new UiSettingEditCommand.Apply(id, 1, 0,
+                    new UiSettingEditCommand.Color(0x80123456, false))).result());
+            assertEquals(0L, model.revision());
+            assertEquals("RGBA#12345680", model.get());
+            assertEquals(BEGUN, b.execute(new UiSettingEditCommand.Begin(id, 2, 0)).result());
+            assertEquals(PREVIEWED, b.execute(new UiSettingEditCommand.Preview(id, 3, 2,
+                    new UiSettingEditCommand.Color(0x40112233, true))).result());
+            assertEquals("RGBA#12345680", model.get());
+            assertEquals(java.util.Map.of("argb", 0x40112233, "rainbow", true, "supportsAlpha", true),
+                    b.readScriptCommands(true).value().display());
+            assertEquals(COMMITTED, b.execute(new UiSettingEditCommand.Commit(id, 4, 2)).result());
+            assertEquals("RNB#40112233", model.get());
+            assertEquals(1L, model.revision());
+            assertEquals(STALE, b.execute(new UiSettingEditCommand.Apply(id, 5, 0,
+                    new UiSettingEditCommand.Color(-1, false))).result());
+            assertEquals(1L, model.revision());
+        }
+    }
+
+    @Test void rgbRejectsAlphaTextAndRevokedWritesWithoutPublishing() {
+        var model = new RGBColorValue("color", "#123456");
+        var writable = new AtomicBoolean(true);
+        try (var owner = owner()) {
+            var b = UiSettingBinding.openColor(owner, model, () -> true, writable::get);
+            long id = b.readCommands().bindingId();
+            assertEquals(INVALID, b.execute(new UiSettingEditCommand.Apply(id, 1, 0,
+                    new UiSettingEditCommand.Color(0x80123456, false))).result());
+            assertEquals(INVALID, b.execute(new UiSettingEditCommand.Apply(id, 2, 0,
+                    new UiSettingEditCommand.Text("#FFFFFF"))).result());
+            assertEquals(BEGUN, b.execute(new UiSettingEditCommand.Begin(id, 3, 0)).result());
+            assertEquals(PREVIEWED, b.execute(new UiSettingEditCommand.Preview(id, 4, 3,
+                    new UiSettingEditCommand.Color(-1, true))).result());
+            writable.set(false);
+            assertEquals(READ_ONLY, b.execute(new UiSettingEditCommand.Commit(id, 5, 3)).result());
+            assertEquals("#123456", model.get());
+            assertEquals(0L, model.revision());
+            assertFalse(b.read().editing());
+        }
     }
 
     @Test void previewCancelAndCommitUseOneAuthoritativeValue() throws Exception {

@@ -10,6 +10,8 @@ package combatant.client.render.engine.renderer.ui.runtime.input;
 public interface UiControlLifecycle {
     boolean dragEnabled();
     boolean keyboardEnabled();
+    /** Opt in to semantic Enter/Space activation when no explicit keyboard route owns the key. */
+    default boolean activationEnabled() { return false; }
     /** Text admission is distinct from keyboard activation. */
     default boolean textEnabled() { return false; }
 

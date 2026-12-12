@@ -61,6 +61,42 @@ final class UiCaptureDrawStream implements AutoCloseable {
         return true;
     }
 
+    boolean appendPreparedGlass(DrawBatch batch, GpuTextureView output, GpuTextureView overlay,
+                                UiNativeClip.GlassInputs glass) {
+        if (batch.effectChain.active() || !batch.clipSnapshot.usesAnalyticPipeline()) return false;
+        var scissor = GlobalScissorState.snapshot();
+        if (!UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
+        prepareStaging();
+        if (!UiNativeClip.appendPreparedGlass(CombatantRenderSystem.rhi(), batch, output,
+                overlay, glass, scissor, stagedPrimary)) return false;
+        commitNative();
+        return true;
+    }
+
+    boolean appendPreparedBlur(DrawBatch batch, GpuTextureView output,
+                               GpuTextureView blurred, GpuSampler sampler) {
+        if (batch.effectChain.active() || !batch.clipSnapshot.usesAnalyticPipeline()) return false;
+        var scissor = GlobalScissorState.snapshot();
+        if (!UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
+        prepareStaging();
+        if (!UiNativeClip.appendPreparedBlur(CombatantRenderSystem.rhi(), batch, output,
+                blurred, sampler, scissor, stagedPrimary, stagedReplays)) return false;
+        commitNative();
+        return true;
+    }
+
+    boolean appendSceneMaterial(DrawBatch batch, GpuTextureView output,
+                                GpuTextureView scene, GpuSampler sampler) {
+        if (batch.effectChain.active() || !batch.clipSnapshot.usesAnalyticPipeline()) return false;
+        var scissor = GlobalScissorState.snapshot();
+        if (!UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
+        prepareStaging();
+        if (!UiNativeClip.appendSceneMaterial(CombatantRenderSystem.rhi(), batch, output,
+                scene, sampler, scissor, stagedPrimary, stagedReplays)) return false;
+        commitNative();
+        return true;
+    }
+
     boolean appendText(TextBatch batch, GpuTextureView color, GpuTextureView underlay) {
         if (batch.liquidGlass || !batch.clipSnapshot.usesAnalyticPipeline()) return false;
         var scissor = GlobalScissorState.snapshot();

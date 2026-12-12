@@ -7,24 +7,38 @@
 package combatant.client.render.engine.renderer.ui.runtime.action;
 
 import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.ColorListValue;
+import combatant.client.config.values.ColorValue;
 import combatant.client.config.values.ConfigValue;
+import combatant.client.config.values.GradientValue;
+import combatant.client.config.values.ItemCooldownRulesValue;
+import combatant.client.config.values.ItemCooldownRulesValue.Rule;
+import combatant.client.config.values.ItemIdSetValue;
+import combatant.client.config.values.RGBAColorValue;
+import combatant.client.config.values.SetValue;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.runtime.OwnerScope;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
  * Owner-thread edit of an H02 configuration value. A preview is an immutable proposal,
- * not a model write. ConfigValue.set remains the sole normalization and publication boundary.
+ * not a model write. The model's authoritative replacement method is the sole publication boundary.
  */
 public final class UiSettingBinding<T> implements AutoCloseable {
     public enum Result {
@@ -65,9 +79,9 @@ public final class UiSettingBinding<T> implements AutoCloseable {
     private UiSettingEditCommand dispatchingCommand;
     private Predicate<UiSettingEditCommand> activeCommandAdmission;
     private UiSettingEditCommand.Reply dispatchedReply;
-    private final Codec<T> codec;
+    private Codec<T> codec;
     private OwnerScope owner;
-    private ConfigValue<T> source;
+    private Model<T> source;
     private BooleanSupplier available;
     private BooleanSupplier writable;
     private AutoCloseable subscription;
@@ -80,6 +94,11 @@ public final class UiSettingBinding<T> implements AutoCloseable {
     private enum Access { UNAVAILABLE, READ_ONLY, WRITABLE }
 
     private UiSettingBinding(OwnerScope owner, ConfigValue<T> source, Codec<T> codec,
+                             BooleanSupplier available, BooleanSupplier writable) {
+        this(owner, new DirectModel<>(source), codec, available, writable);
+    }
+
+    private UiSettingBinding(OwnerScope owner, Model<T> source, Codec<T> codec,
                              BooleanSupplier available, BooleanSupplier writable) {
         this.owner = owner;
         this.source = source;
@@ -111,6 +130,98 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         return owner.own(new UiSettingBinding<>(owner, source, new ScalarCodec<>(type), available, writable));
     }
 
+    public static boolean supportsColorModel(ConfigValue<?> model) {
+        return ColorValue.supportsAtomicEdits(model);
+    }
+
+    /** Mounts one atomic color edit, with alpha constrained by the exact model type. */
+    public static UiSettingBinding<String> openColor(OwnerScope owner, ConfigValue<String> source,
+            BooleanSupplier available, BooleanSupplier writable) {
+        Objects.requireNonNull(owner).requireOpen();
+        Objects.requireNonNull(available);
+        Objects.requireNonNull(writable);
+        if (!supportsColorModel(source)) throw new IllegalArgumentException("Unsupported color model");
+        return owner.own(new UiSettingBinding<>(owner, source, new ColorCodec(source instanceof RGBAColorValue),
+                available, writable));
+    }
+
+    /** The host policy authorizes the complete ordered replacement on the owner thread.
+     * Both lists are immutable canonical snapshots; the policy is checked at preview and commit. */
+    public static UiSettingBinding<Set<String>> openItemIds(OwnerScope owner, ItemIdSetValue source,
+            BooleanSupplier available, BooleanSupplier writable,
+            BiPredicate<List<String>, List<String>> proposalAllowed) {
+        Objects.requireNonNull(owner).requireOpen();
+        Objects.requireNonNull(available);
+        Objects.requireNonNull(writable);
+        Objects.requireNonNull(proposalAllowed);
+        if (source == null || source.getClass() != ItemIdSetValue.class) {
+            throw new IllegalArgumentException("Unsupported item ID list model");
+        }
+        return owner.own(new UiSettingBinding<>(owner, source, new OrderedStringsCodec(ItemIdSetValue::canonicalId, proposalAllowed), available, writable));
+    }
+
+    /**
+     * Mounts an exact-string list. Unlike item IDs, text entries are never trimmed, lowercased
+     * or rewritten by the codec. The host policy validates the complete ordered proposal.
+     */
+    public static UiSettingBinding<Set<String>> openTextList(OwnerScope owner, SetValue source,
+            BooleanSupplier available, BooleanSupplier writable,
+            BiPredicate<List<String>, List<String>> proposalAllowed) {
+        Objects.requireNonNull(owner).requireOpen();
+        Objects.requireNonNull(available);
+        Objects.requireNonNull(writable);
+        Objects.requireNonNull(proposalAllowed);
+        if (source == null || !source.supportsAtomicUiEdits()) {
+            throw new IllegalArgumentException("Unsupported text list model");
+        }
+        return owner.own(new UiSettingBinding<>(owner, source,
+                new OrderedStringsCodec(UnaryOperator.identity(), proposalAllowed), available, writable));
+    }
+
+    /** Mounts one whole ordered rule transaction. The policy receives immutable, ordered before/after
+     * maps and must authorize membership, order and all changed fields, at preview and commit. */
+    public static UiSettingBinding<Map<String, Rule>> openCooldownRules(OwnerScope owner,
+            ItemCooldownRulesValue source, BooleanSupplier available, BooleanSupplier writable,
+            BiPredicate<Map<String, Rule>, Map<String, Rule>> proposalAllowed) {
+        Objects.requireNonNull(owner).requireOpen();
+        Objects.requireNonNull(source);
+        Objects.requireNonNull(available);
+        Objects.requireNonNull(writable);
+        Objects.requireNonNull(proposalAllowed);
+        return owner.own(new UiSettingBinding<>(owner, source, new CooldownRulesCodec(proposalAllowed),
+                available, writable));
+    }
+
+    /** Complete gradient transactions, with capabilities enforced by the model and a mandatory
+     * native whole-proposal policy. No stop-specific setter or secondary state authority. */
+    public static UiSettingBinding<GradientValue.Spec> openGradient(OwnerScope owner, GradientValue source,
+            BooleanSupplier available, BooleanSupplier writable,
+            BiPredicate<GradientValue.Spec, GradientValue.Spec> proposalAllowed) {
+        Objects.requireNonNull(owner).requireOpen();
+        Objects.requireNonNull(source);
+        Objects.requireNonNull(available);
+        Objects.requireNonNull(writable);
+        Objects.requireNonNull(proposalAllowed);
+        return owner.own(new UiSettingBinding<>(owner, source,
+                new GradientCodec(source.constraints(), proposalAllowed), available, writable));
+    }
+
+    /** Whole color-list replacement with a fence covering both the list and its fallback revision.
+     * The owner policy sees immutable ordered before/after entries, never a partial mutation. */
+    public static UiSettingBinding<List<ColorListValue.ColorEntry>> openColorList(OwnerScope owner,
+            ColorListValue source, BooleanSupplier available, BooleanSupplier writable,
+            BiPredicate<List<ColorListValue.ColorEntry>, List<ColorListValue.ColorEntry>> proposalAllowed) {
+        Objects.requireNonNull(owner).requireOpen();
+        Objects.requireNonNull(source);
+        Objects.requireNonNull(available);
+        Objects.requireNonNull(writable);
+        Objects.requireNonNull(proposalAllowed);
+        var fallback = source.editorFallbackModel();
+        if (fallback == null) throw new IllegalArgumentException("Unsupported color-list fallback model");
+        return owner.own(new UiSettingBinding<>(owner, new ColorListModel(source, fallback),
+                new ColorListCodec(proposalAllowed), available, writable));
+    }
+
     /**
      * Mounts a whole-group transaction. Availability covers ALL options, including read-only
      * ones. The host authorizes each changed option in addition to the model's own constraints.
@@ -135,10 +246,31 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         checkThread();
         Access access = access();
         if (access == Access.UNAVAILABLE) return null;
-        ConfigValue<T> model = source;
+        Model<T> model = source;
+        OwnerScope scope = owner;
+        Codec<T> encoder = codec;
         long revision = model.revision();
-        T committed = model.get();
-        if (!codec.valid(committed)) { clearEdit(); return null; }
+        T committed = sampleModel(model);
+        if (!sampleCurrent(model, scope, revision)) {
+            clearEdit();
+            discardProjection();
+            return null;
+        }
+        if (!encoder.valid(committed)) {
+            clearEdit();
+            discardProjection();
+            return null;
+        }
+        // The scalar entry point accepts external ConfigValue subclasses. A custom getter
+        // may change permission without publishing a value revision. Recheck before disclosure.
+        if (encoder instanceof ScalarCodec<?>) {
+            access = access();
+            if (access == Access.UNAVAILABLE || !sampleCurrent(model, scope, revision)) {
+                clearEdit();
+                discardProjection();
+                return null;
+            }
+        }
         if (active != null && active.revision != revision) clearEdit();
         return new View<>(revision, committed, draft != null ? draft : committed, active != null, access == Access.WRITABLE);
     }
@@ -154,8 +286,23 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         Access access = access();
         if (access == Access.UNAVAILABLE) return Result.UNAVAILABLE;
         if (access == Access.READ_ONLY) return Result.READ_ONLY;
-        if (source.revision() != expectedRevision) return Result.STALE;
-        if (!codec.valid(source.get())) return Result.INVALID;
+        var model = source;
+        var scope = owner;
+        var encoder = codec;
+        if (model.revision() != expectedRevision) return Result.STALE;
+        T committed = sampleModel(model);
+        if (!sampleCurrent(model, scope, expectedRevision)) return Result.STALE;
+        if (!encoder.valid(committed)) {
+            clearEdit();
+            discardProjection();
+            return Result.INVALID;
+        }
+        if (encoder instanceof ScalarCodec<?>) {
+            Access current = access();
+            if (current == Access.UNAVAILABLE) return Result.UNAVAILABLE;
+            if (current == Access.READ_ONLY) return Result.READ_ONLY;
+            if (!sampleCurrent(model, scope, expectedRevision)) return Result.STALE;
+        }
         clearEdit();
         active = new Edit(expectedRevision);
         return Result.BEGUN;
@@ -169,6 +316,35 @@ public final class UiSettingBinding<T> implements AutoCloseable {
     /** Presentation-only eligibility snapshot. Command admission never scans unchanged options. */
     public CommandView<T> readProjectedCommands() {
         return readCommandView(true);
+    }
+
+    /** Script-facing values share the same sampled revision and draft as the native command view. */
+    public CommandView<?> readScriptCommands(boolean projectOptions) {
+        var commands = readCommandView(projectOptions);
+        if (commands == null) return null;
+        var view = commands.value();
+        var model = source;
+        var scope = owner;
+        var encoder = codec;
+        var edit = active;
+        T observedDraft = draft;
+        if (!sampleCurrent(model, scope, view.revision())) {
+            clearEdit();
+            discardProjection();
+            return null;
+        }
+        Object committed = encoder.project(view.committed(), model.authority());
+        Object display = encoder.project(view.display(), model.authority());
+        if (committed == null || display == null || !sampleCurrent(model, scope, view.revision())
+                || acceptedThrough != commands.acceptedThrough() || active != edit || draft != observedDraft) {
+            clearEdit();
+            discardProjection();
+            return null;
+        }
+        if (committed == view.committed() && display == view.display()) return commands;
+        return new CommandView<>(commands.bindingId(), commands.acceptedThrough(), commands.editId(),
+                new View<>(view.revision(), committed, display, view.editing(), view.writable()),
+                commands.optionAccess());
     }
 
     private CommandView<T> readCommandView(boolean projectOptions) {
@@ -205,25 +381,79 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         return new CommandView<>(bindingId, sequence, edit == null ? 0L : edit.commandId, value, options);
     }
 
-    private boolean projectionCurrent(ConfigValue<T> model, OwnerScope scope, View<T> value,
+    private boolean attached(Model<T> model, OwnerScope scope) {
+        return model != null && scope != null && source == model && owner == scope && !scope.isClosed();
+    }
+
+    private boolean attachedAndVisible(Model<T> model, OwnerScope scope) {
+        return attached(model, scope) && !model.isSensitive() && attached(model, scope);
+    }
+
+    /** Recheck after a model read: even an external scalar getter can retire its owner synchronously. */
+    private boolean sampleCurrent(Model<T> model, OwnerScope scope, long revision) {
+        boolean prior = checking;
+        checking = true;
+        try {
+            return attachedAndVisible(model, scope) && model.revision() == revision;
+        } finally {
+            checking = prior;
+        }
+    }
+
+    /** A scalar authority may override get(); it must not recursively admit another edit.
+     * Preserve an enclosing policy guard, while still allowing explicit cancellation/retirement. */
+    private T sampleModel(Model<T> model) {
+        boolean prior = checking;
+        checking = true;
+        try {
+            return model.get();
+        } finally {
+            checking = prior;
+        }
+    }
+
+    /** Direct Java proposals can contain caller-owned collections with user-defined iteration. */
+    private T prepareProposal(Codec<T> encoder, T value, T committed, Model<T> model) {
+        boolean prior = checking;
+        checking = true;
+        try {
+            return encoder.prepare(value, committed, model.authority());
+        } finally {
+            checking = prior;
+        }
+    }
+
+    private boolean commandStillAdmitted() {
+        if (activeCommandAdmission == null) return true;
+        boolean prior = checking;
+        checking = true;
+        try {
+            return activeCommandAdmission.test(dispatchingCommand);
+        } finally {
+            checking = prior;
+        }
+    }
+
+    private boolean projectionCurrent(Model<T> model, OwnerScope scope, View<T> value,
             Edit edit, T observedDraft, long sequence) {
-        return source == model && owner == scope && !scope.isClosed() && !model.isSensitive()
-                && model.revision() == value.revision() && model.get() == value.committed()
+        return sampleCurrent(model, scope, value.revision()) && sampleModel(model) == value.committed()
+                && sampleCurrent(model, scope, value.revision())
                 && active == edit && draft == observedDraft && acceptedThrough == sequence;
     }
 
     /** Compare in declaration order. Allocate a replacement map only at the first changed
      * status/key (or a shorter shape); keep the exact immutable identity on stable reads. */
-    private Map<String, String> projectOptions(ConfigValue<T> model, OwnerScope scope, View<T> value,
+    private Map<String, String> projectOptions(Model<T> model, OwnerScope scope, View<T> value,
             Edit edit, T observedDraft, long sequence) {
+        var encoder = codec;
         var before = projectedOptions;
         var prior = before == null ? Collections.<Map.Entry<String, String>>emptyIterator()
                 : before.entrySet().iterator();
         LinkedHashMap<String, String> changed = null;
         int matched = 0;
-        for (String key : codec.optionKeys(value.committed())) {
+        for (String key : encoder.optionKeys(value.committed())) {
             if (!projectionCurrent(model, scope, value, edit, observedDraft, sequence)) return null;
-            String status = codec.optionAccess(model, key, value.writable()).name();
+            String status = encoder.optionAccess(model.authority(), key, value.writable()).name();
             if (changed == null) {
                 var previous = prior.hasNext() ? prior.next() : null;
                 if (previous != null && previous.getKey().equals(key) && previous.getValue().equals(status)) {
@@ -417,16 +647,71 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         return id > 0L && active != null && active.commandId == id ? active : null;
     }
 
+    /** The model adapter exposes one authoritative write and one revision fence, independently of wire shape. */
+    private interface Model<T> {
+        ConfigValue<?> authority();
+        T get();
+        void set(T value);
+        long revision();
+        boolean isSensitive();
+        AutoCloseable subscribe(LongConsumer listener);
+    }
+
+    private record DirectModel<T>(ConfigValue<T> authority) implements Model<T> {
+        @Override public T get() { return authority.get(); }
+        @Override public void set(T value) { authority.set(value); }
+        @Override public long revision() { return authority.revision(); }
+        @Override public boolean isSensitive() { return authority.isSensitive(); }
+        @Override public AutoCloseable subscribe(LongConsumer listener) { return authority.subscribe(listener); }
+    }
+
+    private record ColorListModel(ColorListValue authority, ConfigValue<?> fallback)
+            implements Model<List<ColorListValue.ColorEntry>> {
+        @Override public List<ColorListValue.ColorEntry> get() {
+            if (authority.get().size() > UiSettingEditCommand.ColorList.MAX_ENTRIES) return null;
+            var snapshot = authority.editorSnapshot();
+            return snapshot == null ? null : snapshot.entries();
+        }
+
+        @Override public void set(List<ColorListValue.ColorEntry> value) { authority.replaceColorEntries(value); }
+
+        // Both models publish monotonically; any change, including an ABA, advances the fence.
+        @Override public long revision() { return Math.addExact(authority.revision(), fallback.revision()); }
+
+        @Override public boolean isSensitive() { return authority.isSensitive() || fallback.isSensitive(); }
+
+        @Override public AutoCloseable subscribe(LongConsumer listener) {
+            var listSubscription = authority.subscribe(listener);
+            try {
+                var fallbackSubscription = fallback.subscribe(listener);
+                return () -> {
+                    try { fallbackSubscription.close(); }
+                    finally { listSubscription.close(); }
+                };
+            } catch (RuntimeException | Error failure) {
+                try { listSubscription.close(); }
+                catch (Exception closeFailure) { failure.addSuppressed(closeFailure); }
+                throw failure;
+            }
+        }
+    }
+
     private interface Codec<T> {
         boolean valid(T value);
         T decode(UiSettingEditCommand.Value value);
         default T prepare(T proposal, T committed) { return valid(proposal) ? proposal : null; }
+        default T prepare(T proposal, T committed, ConfigValue<?> model) { return prepare(proposal, committed); }
+        default Object project(T value) { return value; }
+        default Object project(T value, ConfigValue<?> model) { return project(value); }
+        /** Drop retained native values and their detached projections on redaction or retirement. */
+        default void discardProjection() { }
         default boolean hasOptionPolicy() { return false; }
+        default boolean requiresProposalPolicy() { return hasOptionPolicy(); }
         default Set<String> optionKeys(T committed) { return Set.of(); }
-        default OptionAccess optionAccess(ConfigValue<T> model, String key, boolean writable) {
+        default OptionAccess optionAccess(ConfigValue<?> model, String key, boolean writable) {
             return OptionAccess.UNAVAILABLE;
         }
-        default boolean permits(ConfigValue<T> model, T proposal, T committed) { return true; }
+        default boolean permits(ConfigValue<?> model, T proposal, T committed) { return true; }
     }
 
     private record ScalarCodec<T>(Class<T> type) implements Codec<T> {
@@ -448,7 +733,356 @@ public final class UiSettingBinding<T> implements AutoCloseable {
                 case UiSettingEditCommand.Text v -> type == String.class && v.value() != null
                         && v.value().length() <= UiSettingEditCommand.MAX_TEXT_UNITS ? type.cast(v.value()) : null;
                 case UiSettingEditCommand.BooleanGroup ignored -> null;
+                case UiSettingEditCommand.Color ignored -> null;
+                case UiSettingEditCommand.StringList ignored -> null;
+                case UiSettingEditCommand.ColorList ignored -> null;
+                case UiSettingEditCommand.CooldownRules ignored -> null;
+                case UiSettingEditCommand.Gradient ignored -> null;
             };
+        }
+    }
+
+    private static final class ColorCodec implements Codec<String> {
+        private final boolean alpha;
+        private Sample recent, previous;
+
+        @Override public void discardProjection() {
+            recent = previous = null;
+        }
+
+        private record Sample(String source, ColorValue.Semantic color, Map<String, Object> projection) { }
+
+        private ColorCodec(boolean alpha) { this.alpha = alpha; }
+
+        @Override public boolean valid(String value) { return sample(value).color() != null; }
+
+        @Override public String decode(UiSettingEditCommand.Value value) {
+            if (!(value instanceof UiSettingEditCommand.Color color)) return null;
+            return new ColorValue.Semantic(color.argb(), color.rainbow()).literal(alpha);
+        }
+
+        @Override public String prepare(String proposal, String committed) {
+            var next = sample(proposal).color();
+            if (next == null) return null;
+            // Preserve a semantically identical stored literal, including legacy channel order.
+            return next.equals(sample(committed).color()) ? committed : next.literal(alpha);
+        }
+
+        @Override public Object project(String value) { return sample(value).projection(); }
+
+        private Sample sample(String value) {
+            if (recent != null && Objects.equals(recent.source(), value)) return recent;
+            if (previous != null && Objects.equals(previous.source(), value)) {
+                Sample hit = previous;
+                previous = recent;
+                return recent = hit;
+            }
+            var color = ColorValue.Semantic.parse(value, alpha);
+            previous = recent;
+            return recent = new Sample(value, color, color == null ? null : Map.of(
+                    "argb", color.argb(), "rainbow", color.rainbow(), "supportsAlpha", alpha));
+        }
+
+    }
+
+    /** Shared bounded ordered-string transport; only native entry normalization differs. */
+    private static final class OrderedStringsCodec implements Codec<Set<String>> {
+        private final UnaryOperator<String> normalizeEntry;
+        private final BiPredicate<List<String>, List<String>> proposalAllowed;
+        private Sample recent, previous;
+
+        @Override public void discardProjection() {
+            recent = previous = null;
+        }
+
+        private record Sample(Set<String> source, List<String> projection) { }
+
+        private OrderedStringsCodec(UnaryOperator<String> normalizeEntry,
+                BiPredicate<List<String>, List<String>> proposalAllowed) {
+            this.normalizeEntry = normalizeEntry;
+            this.proposalAllowed = proposalAllowed;
+        }
+
+        @Override public boolean valid(Set<String> value) { return sample(value).projection() != null; }
+
+        @Override public Set<String> decode(UiSettingEditCommand.Value value) {
+            return value instanceof UiSettingEditCommand.StringList list ? new LinkedHashSet<>(list.values()) : null;
+        }
+
+        @Override public Set<String> prepare(Set<String> proposal, Set<String> committed) {
+            if (proposal == null || proposal.size() > UiSettingEditCommand.StringList.MAX_ENTRIES) return null;
+            var next = new LinkedHashSet<String>();
+            for (Object raw : proposal) {
+                if (!UiSettingEditCommand.StringList.validEntry(raw)) return null;
+                String entry = normalizeEntry.apply((String) raw);
+                if (!UiSettingEditCommand.StringList.validEntry(entry) || !next.add(entry)) return null;
+            }
+            if (List.copyOf(next).equals(sample(committed).projection())) return committed;
+            return Collections.unmodifiableSet(next);
+        }
+
+        @Override public Object project(Set<String> value) { return sample(value).projection(); }
+
+        @Override public boolean requiresProposalPolicy() { return true; }
+
+        @Override public boolean permits(ConfigValue<?> model, Set<String> proposal, Set<String> committed) {
+            var before = sample(committed).projection();
+            var after = sample(proposal).projection();
+            return before != null && after != null && proposalAllowed.test(before, after);
+        }
+
+        private Sample sample(Set<String> value) {
+            if (recent != null && recent.source() == value) return recent;
+            if (previous != null && previous.source() == value) {
+                Sample hit = previous;
+                previous = recent;
+                return recent = hit;
+            }
+            List<String> projection = null;
+            if (value != null && value.size() <= UiSettingEditCommand.StringList.MAX_ENTRIES) {
+                boolean valid = true;
+                for (Object entry : value) {
+                    if (!UiSettingEditCommand.StringList.validEntry(entry)) {
+                        valid = false;
+                        break;
+                    }
+                }
+                if (valid) projection = List.copyOf(value);
+            }
+            previous = recent;
+            return recent = new Sample(value, projection);
+        }
+    }
+
+    private static final class ColorListCodec implements Codec<List<ColorListValue.ColorEntry>> {
+        private final BiPredicate<List<ColorListValue.ColorEntry>, List<ColorListValue.ColorEntry>> proposalAllowed;
+        private List<ColorListValue.ColorEntry> checked;
+        private boolean checkedValid;
+        private Sample recent, previous;
+
+        @Override public void discardProjection() {
+            recent = previous = null;
+            checked = null;
+            checkedValid = false;
+        }
+
+        private record Sample(List<ColorListValue.ColorEntry> entries, ColorListValue.EditorSnapshot source,
+                              Map<String, Object> projection) { }
+
+        private ColorListCodec(BiPredicate<List<ColorListValue.ColorEntry>, List<ColorListValue.ColorEntry>> proposalAllowed) {
+            this.proposalAllowed = proposalAllowed;
+        }
+
+        private static boolean bounded(List<?> entries) {
+            if (entries == null || entries.size() > UiSettingEditCommand.ColorList.MAX_ENTRIES) return false;
+            for (Object raw : entries) {
+                if (!(raw instanceof ColorListValue.ColorEntry entry)
+                        || !UiSettingEditCommand.StringList.validEntry(entry.id())) return false;
+            }
+            return true;
+        }
+
+        @Override public boolean valid(List<ColorListValue.ColorEntry> value) {
+            // Only immutable committed model snapshots reach valid(); untrusted proposals use bounded().
+            if (value != null && checked == value) return checkedValid;
+            checked = value;
+            return checkedValid = bounded(value);
+        }
+
+        @Override public List<ColorListValue.ColorEntry> decode(UiSettingEditCommand.Value value) {
+            if (!(value instanceof UiSettingEditCommand.ColorList list)) return null;
+            var entries = new ArrayList<ColorListValue.ColorEntry>(list.entries().size());
+            for (var entry : list.entries()) {
+                var color = entry.override();
+                entries.add(new ColorListValue.ColorEntry(entry.id(),
+                        color == null ? null : new ColorValue.Semantic(color.argb(), color.rainbow())));
+            }
+            return List.copyOf(entries);
+        }
+
+        @Override public List<ColorListValue.ColorEntry> prepare(List<ColorListValue.ColorEntry> proposal,
+                List<ColorListValue.ColorEntry> committed, ConfigValue<?> model) {
+            if (!bounded(proposal) || !(model instanceof ColorListValue colors)) return null;
+            var next = colors.prepareColorEntries(proposal);
+            if (!bounded(next)) return null;
+            return next.equals(committed) ? committed : next;
+        }
+
+        @Override public boolean requiresProposalPolicy() { return true; }
+
+        @Override public boolean permits(ConfigValue<?> model, List<ColorListValue.ColorEntry> proposal,
+                List<ColorListValue.ColorEntry> committed) {
+            return committed != null && proposal != null && proposalAllowed.test(committed, proposal);
+        }
+
+        @Override public Object project(List<ColorListValue.ColorEntry> entries, ConfigValue<?> model) {
+            if (!(model instanceof ColorListValue colors)) return null;
+            var source = colors.editorSnapshot();
+            if (source == null) return null;
+            if (recent != null && recent.entries() == entries && recent.source() == source) return recent.projection();
+            if (previous != null && previous.entries() == entries && previous.source() == source) {
+                Sample hit = previous;
+                previous = recent;
+                recent = hit;
+                return hit.projection();
+            }
+            var projected = new ArrayList<Map<String, Object>>(entries.size());
+            for (var entry : entries) {
+                var fields = new LinkedHashMap<String, Object>(2);
+                fields.put("id", entry.id());
+                fields.put("override", entry.override() == null ? null : colorFields(entry.override()));
+                projected.add(Collections.unmodifiableMap(fields));
+            }
+            var result = Map.<String, Object>of("entries", List.copyOf(projected),
+                    "fallback", colorFields(source.fallback()), "supportsAlpha", source.supportsAlpha(),
+                    "listRevision", source.revision(), "fallbackRevision", source.fallbackRevision());
+            previous = recent;
+            recent = new Sample(entries, source, result);
+            return result;
+        }
+
+        private static Map<String, Object> colorFields(ColorValue.Semantic color) {
+            return Map.of("argb", color.argb(), "rainbow", color.rainbow());
+        }
+    }
+
+    /** Uses the same lifecycle and revision fence as every other complete model proposal. */
+    private static final class GradientCodec implements Codec<GradientValue.Spec> {
+        private final GradientValue.Constraints constraints;
+        private final BiPredicate<GradientValue.Spec, GradientValue.Spec> proposalAllowed;
+        private Sample recent, previous;
+
+        private record Sample(GradientValue.Spec source, Map<String, Object> projection) { }
+
+        private GradientCodec(GradientValue.Constraints constraints,
+                BiPredicate<GradientValue.Spec, GradientValue.Spec> proposalAllowed) {
+            this.constraints = constraints;
+            this.proposalAllowed = proposalAllowed;
+        }
+
+        @Override public boolean valid(GradientValue.Spec value) { return value != null; }
+
+        @Override public GradientValue.Spec decode(UiSettingEditCommand.Value value) {
+            return value instanceof UiSettingEditCommand.Gradient gradient ? gradient.spec() : null;
+        }
+
+        @Override public GradientValue.Spec prepare(GradientValue.Spec proposal, GradientValue.Spec committed,
+                ConfigValue<?> model) {
+            if (!(model instanceof GradientValue gradient)) return null;
+            var next = gradient.prepare(proposal);
+            return next != null && next.equals(committed) ? committed : next;
+        }
+
+        @Override public boolean requiresProposalPolicy() { return true; }
+
+        @Override public boolean permits(ConfigValue<?> model, GradientValue.Spec proposal, GradientValue.Spec committed) {
+            return proposalAllowed.test(committed, proposal);
+        }
+
+        @Override public Object project(GradientValue.Spec value) {
+            if (value == null) return null;
+            if (recent != null && recent.source() == value) return recent.projection();
+            if (previous != null && previous.source() == value) {
+                Sample hit = previous;
+                previous = recent;
+                recent = hit;
+                return hit.projection();
+            }
+            var stops = new ArrayList<Map<String, Object>>(value.stops().size());
+            for (var stop : value.stops()) {
+                stops.add(Map.of("id", stop.id(), "position", stop.position(),
+                        "argb", stop.color().argb(), "rainbow", stop.color().rainbow()));
+            }
+            var result = Map.<String, Object>of("enabled", value.enabled(), "angleDegrees", value.angleDegrees(),
+                    "stops", List.copyOf(stops), "maxStops", constraints.maxStops(),
+                    "supportsAlpha", constraints.supportsAlpha(), "supportsRainbow", constraints.supportsRainbow());
+            previous = recent;
+            recent = new Sample(value, result);
+            return result;
+        }
+
+        @Override public void discardProjection() { recent = previous = null; }
+    }
+
+    /** A single authoritative rule map; the JS projection is an ordered array of plain records. */
+    private static final class CooldownRulesCodec implements Codec<Map<String, Rule>> {
+        private final BiPredicate<Map<String, Rule>, Map<String, Rule>> proposalAllowed;
+        private Sample recent, previous;
+
+        @Override public void discardProjection() {
+            recent = previous = null;
+        }
+
+        private record Sample(Map<String, Rule> source, List<Map<String, Object>> projection) { }
+
+        private CooldownRulesCodec(BiPredicate<Map<String, Rule>, Map<String, Rule>> proposalAllowed) {
+            this.proposalAllowed = proposalAllowed;
+        }
+
+        private static boolean bounded(Map<?, ?> value) {
+            if (value == null || value.size() > UiSettingEditCommand.CooldownRules.MAX_ENTRIES) return false;
+            for (var entry : value.entrySet()) {
+                if (!UiSettingEditCommand.StringList.validEntry(entry.getKey())
+                        || !(entry.getValue() instanceof Rule rule) || !rule.isValid()) return false;
+            }
+            return true;
+        }
+
+        @Override public boolean valid(Map<String, Rule> value) { return sample(value).projection() != null; }
+
+        @Override public Map<String, Rule> decode(UiSettingEditCommand.Value value) {
+            if (!(value instanceof UiSettingEditCommand.CooldownRules rules)) return null;
+            var next = new LinkedHashMap<String, Rule>(rules.entries().size());
+            for (var entry : rules.entries()) next.put(entry.id(), entry.rule());
+            return next;
+        }
+
+        @Override public Map<String, Rule> prepare(Map<String, Rule> proposal, Map<String, Rule> committed) {
+            // Bound before and after canonicalization (an implicit namespace can lengthen the ID).
+            if (!bounded(proposal)) return null;
+            var next = ItemCooldownRulesValue.prepareRules(proposal);
+            if (!bounded(next)) return null;
+            // Map.equals ignores reorder-only proposals; the model's iteration order is observable.
+            if (committed.size() == next.size()) {
+                var before = committed.entrySet().iterator();
+                var after = next.entrySet().iterator();
+                boolean equal = true;
+                while (before.hasNext()) {
+                    if (!before.next().equals(after.next())) { equal = false; break; }
+                }
+                if (equal) return committed;
+            }
+            return next;
+        }
+
+        @Override public boolean requiresProposalPolicy() { return true; }
+
+        @Override public boolean permits(ConfigValue<?> model, Map<String, Rule> proposal, Map<String, Rule> committed) {
+            return proposalAllowed.test(committed, proposal);
+        }
+
+        @Override public Object project(Map<String, Rule> value) { return sample(value).projection(); }
+
+        private Sample sample(Map<String, Rule> value) {
+            if (recent != null && recent.source() == value) return recent;
+            if (previous != null && previous.source() == value) {
+                Sample hit = previous;
+                previous = recent;
+                return recent = hit;
+            }
+            List<Map<String, Object>> projection = null;
+            if (bounded(value)) {
+                var entries = new ArrayList<Map<String, Object>>(value.size());
+                for (var entry : value.entrySet()) {
+                    Rule rule = entry.getValue();
+                    entries.add(Map.of("id", entry.getKey(), "enabled", rule.enabled(),
+                            "seconds", rule.seconds(), "uses", rule.uses(), "windowSeconds", rule.windowSeconds(),
+                            "scope", rule.scope().id(), "trigger", rule.trigger().id(), "blockMode", rule.blockMode().id()));
+                }
+                projection = List.copyOf(entries);
+            }
+            previous = recent;
+            return recent = new Sample(value, projection);
         }
     }
 
@@ -473,13 +1107,13 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         @Override public boolean hasOptionPolicy() { return true; }
         @Override public Set<String> optionKeys(Map<String, Boolean> committed) { return committed.keySet(); }
 
-        @Override public OptionAccess optionAccess(ConfigValue<Map<String, Boolean>> model, String key, boolean writable) {
+        @Override public OptionAccess optionAccess(ConfigValue<?> model, String key, boolean writable) {
             if (!writable) return OptionAccess.GROUP_READ_ONLY;
             if (!(model instanceof BooleanMapValue group) || !group.isOptionWritable(key)) return OptionAccess.MODEL_READ_ONLY;
             return optionWritable.test(key) ? OptionAccess.WRITABLE : OptionAccess.HOST_READ_ONLY;
         }
 
-        @Override public boolean permits(ConfigValue<Map<String, Boolean>> model,
+        @Override public boolean permits(ConfigValue<?> model,
                 Map<String, Boolean> proposal, Map<String, Boolean> committed) {
             if (!(model instanceof BooleanMapValue) || !committed.keySet().equals(proposal.keySet())) return false;
             for (var entry : committed.entrySet()) {
@@ -491,17 +1125,20 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         }
     }
 
-    /** Checks changed-option permissions without allowing reentrant commands. Scalar edits
-     * keep their existing path; only explicit groups invoke the option policy. */
+    /** Evaluates composite proposal policies without allowing reentrant commands. */
     private Result proposalPermission(Edit edit, long revision, T proposal) {
-        if (!codec.hasOptionPolicy() || proposal == null) return null;
+        var encoder = codec;
+        if (encoder == null) return Result.STALE;
+        if (!encoder.requiresProposalPolicy() || proposal == null) return null;
         var model = source;
         var scope = owner;
-        if (model == null || scope == null || active != edit || model.revision() != revision) return Result.STALE;
+        if (!sampleCurrent(model, scope, revision) || active != edit) return Result.STALE;
         boolean permitted = false;
         checking = true;
         try {
-            permitted = codec.permits(model, proposal, model.get());
+            T committed = sampleModel(model);
+            if (!sampleCurrent(model, scope, revision) || active != edit) return Result.STALE;
+            permitted = encoder.permits(model.authority(), proposal, committed);
         } catch (RuntimeException failure) {
             scope.reportFailure("ui-setting-option-permission", failure);
         } finally {
@@ -521,10 +1158,21 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         Result rejected = checkEdit(edit);
         if (rejected != null) return rejected;
         draft = null;
-        T proposed = codec.prepare(value, source.get());
-        if (active != edit || source == null || source.revision() != edit.revision) return Result.STALE;
+        var model = source;
+        var scope = owner;
+        var encoder = codec;
+        T committed = sampleModel(model);
+        if (active != edit || !sampleCurrent(model, scope, edit.revision)) return Result.STALE;
+        T proposed = prepareProposal(encoder, value, committed, model);
+        if (active != edit || !sampleCurrent(model, scope, edit.revision)) return Result.STALE;
         Result denied = proposalPermission(edit, edit.revision, proposed);
         if (denied != null) return denied;
+        if (encoder instanceof ScalarCodec<?>) {
+            Access current = access();
+            if (current == Access.UNAVAILABLE) return Result.UNAVAILABLE;
+            if (current == Access.READ_ONLY) return Result.READ_ONLY;
+            if (active != edit || !sampleCurrent(model, scope, edit.revision)) return Result.STALE;
+        }
         draft = proposed;
         return draft == null ? Result.INVALID : Result.PREVIEWED;
     }
@@ -547,10 +1195,18 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         Access access = access();
         if (access == Access.UNAVAILABLE) return Result.UNAVAILABLE;
         if (access == Access.READ_ONLY) return Result.READ_ONLY;
-        if (active != null || source.revision() != expectedRevision) return Result.STALE;
-        T committed = source.get();
-        if (!codec.valid(committed)) return Result.INVALID;
-        T proposed = codec.prepare(value, committed);
+        var model = source;
+        var scope = owner;
+        var encoder = codec;
+        if (active != null || model.revision() != expectedRevision) return Result.STALE;
+        T committed = sampleModel(model);
+        if (active != null || !sampleCurrent(model, scope, expectedRevision)) return Result.STALE;
+        if (!encoder.valid(committed)) {
+            discardProjection();
+            return Result.INVALID;
+        }
+        T proposed = prepareProposal(encoder, value, committed, model);
+        if (active != null || !sampleCurrent(model, scope, expectedRevision)) return Result.STALE;
         return writeProposal(null, expectedRevision, proposed, Result.INVALID);
     }
 
@@ -560,9 +1216,16 @@ public final class UiSettingBinding<T> implements AutoCloseable {
             if (edit != null && active == edit) clearEdit();
             return denied;
         }
+        // A scalar has no proposal policy to recheck access after model sampling. The same
+        // final owner permission fence is required even if a custom getter changed host state.
+        if (proposed != null && codec != null && !codec.requiresProposalPolicy()) {
+            Access current = access();
+            if (current == Access.UNAVAILABLE) return Result.UNAVAILABLE;
+            if (current == Access.READ_ONLY) return Result.READ_ONLY;
+        }
         // Access predicates may synchronously cancel the route after mounted dispatch admitted
         // the command. Recheck at the write boundary, before consuming the preview or calling set.
-        if (activeCommandAdmission != null && !activeCommandAdmission.test(dispatchingCommand)) {
+        if (!commandStillAdmitted()) {
             if (edit != null && active == edit) clearEdit();
             return Result.CANCELLED;
         }
@@ -571,14 +1234,26 @@ public final class UiSettingBinding<T> implements AutoCloseable {
                 || edit != null && draft != proposed) {
             return Result.STALE;
         }
-        if (owner.isClosed() || source.isSensitive()) {
+        Model<T> model = source;
+        OwnerScope scope = owner;
+        boolean visible = false;
+        checking = true;
+        try {
+            visible = attachedAndVisible(model, scope) && scope.isActive() && attached(model, scope);
+        } catch (RuntimeException failure) {
+            scope.reportFailure("ui-setting-final-admission", failure);
+        } finally {
+            checking = false;
+        }
+        if (!visible) {
             clearEdit();
+            discardProjection();
             return Result.UNAVAILABLE;
         }
+        if (!sampleCurrent(model, scope, revision) || active != edit
+                || edit != null && draft != proposed) return Result.STALE;
         clearEdit();
         if (proposed == null) return absent;
-        ConfigValue<T> model = source;
-        OwnerScope scope = owner;
         committing = true;
         try {
             model.set(proposed);
@@ -615,15 +1290,15 @@ public final class UiSettingBinding<T> implements AutoCloseable {
     private Access access() {
         if (checking) return Access.UNAVAILABLE;
         OwnerScope scope = owner;
-        ConfigValue<T> model = source;
+        Model<T> model = source;
         if (scope == null || model == null) return Access.UNAVAILABLE;
         checking = true;
         Access access = Access.UNAVAILABLE;
         try {
-            if (scope.isActive() && owner == scope && !model.isSensitive() && available.getAsBoolean()
-                    && owner == scope && !model.isSensitive()) {
+            if (scope.isActive() && attachedAndVisible(model, scope) && available.getAsBoolean()
+                    && attachedAndVisible(model, scope)) {
                 boolean canWrite = writable.getAsBoolean();
-                if (owner == scope && scope.isActive() && owner == scope && !scope.isClosed() && !model.isSensitive()) {
+                if (attached(model, scope) && scope.isActive() && attachedAndVisible(model, scope)) {
                     access = canWrite ? Access.WRITABLE : Access.READ_ONLY;
                 }
             }
@@ -632,7 +1307,7 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         } finally {
             checking = false;
             if (access != Access.WRITABLE) clearEdit();
-            if (access == Access.UNAVAILABLE) projectedOptions = null;
+            if (access == Access.UNAVAILABLE) discardProjection();
         }
         return access;
     }
@@ -640,6 +1315,11 @@ public final class UiSettingBinding<T> implements AutoCloseable {
     private void clearEdit() {
         active = null;
         draft = null;
+    }
+
+    private void discardProjection() {
+        projectedOptions = null;
+        if (codec != null) codec.discardProjection();
     }
 
     private void checkThread() {
@@ -656,7 +1336,9 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         owner = null;
         available = null;
         writable = null;
-        projectedOptions = null;
+        discardProjection();
+        // A retained closed binding must not keep native policy closures or cached model values alive.
+        codec = null;
         try { listener.close(); }
         catch (RuntimeException failure) { throw failure; }
         catch (Exception failure) { throw new IllegalStateException("Setting subscription close failed", failure); }
