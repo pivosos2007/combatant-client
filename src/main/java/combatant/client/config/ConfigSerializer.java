@@ -13,7 +13,7 @@ import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.runtime.time.MonotonicClock;
 import net.minecraft.client.Minecraft;
 import combatant.client.config.subsystem.ConfigSubsystem;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
 import combatant.client.features.gui.hud.HudGlobalConfig;
@@ -329,7 +329,7 @@ public enum ConfigSerializer {
                 if (lookup.element() != null) {
                     v.fromJson(unwrapJsonElement(lookup.element()));
                     usedLegacyAlias |= lookup.alias();
-                } else if (v instanceof BooleanMapValue group) {
+                } else if (v instanceof OptionGroupValue group) {
                     Map<String, Boolean> migrated = group.migrateLegacy(key -> unwrapJsonElement(root.get(key)));
                     if (migrated != null) {
                         group.fromJson(migrated);
@@ -338,7 +338,6 @@ public enum ConfigSerializer {
                 }
             }
 
-            module.syncSettingsAfterLoad();
             if (usedLegacyAlias) {
                 requestSave(obj);
             }
@@ -460,9 +459,6 @@ public enum ConfigSerializer {
                 }
             }
 
-            if (obj instanceof Module module) {
-                module.syncSettingsAfterLoad();
-            }
             if (missing || usedLegacyAlias) {
                 requestSave(obj);
             }

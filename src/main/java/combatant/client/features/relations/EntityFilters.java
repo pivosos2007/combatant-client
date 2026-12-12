@@ -19,7 +19,6 @@ import java.util.Set;
 
 /**
  * Stores marked entity types; consumers decide whether to include or exclude them.
- * 
  */
 public final class EntityFilters implements ConfigObject, ConfigNameProvider {
 
@@ -52,16 +51,18 @@ public final class EntityFilters implements ConfigObject, ConfigNameProvider {
 
     public void addMarkedEntity(String id) {
         String norm = normalize(id);
-        markedEntities.get().add(norm);
-        DebugLog.info("[EntityFilters] add %s -> %s", norm, markedEntities.get());
-        save();
+        if (markedEntities.add(norm)) {
+            DebugLog.info("[EntityFilters] add %s -> %s", norm, markedEntities.get());
+            save();
+        }
     }
 
     public void removeMarkedEntity(String id) {
         String norm = normalize(id);
-        markedEntities.get().remove(norm);
-        DebugLog.info("[EntityFilters] remove %s -> %s", norm, markedEntities.get());
-        save();
+        if (markedEntities.remove(norm)) {
+            DebugLog.info("[EntityFilters] remove %s -> %s", norm, markedEntities.get());
+            save();
+        }
     }
 
     public ItemIdSetValue getMarkedEntitiesValue() {

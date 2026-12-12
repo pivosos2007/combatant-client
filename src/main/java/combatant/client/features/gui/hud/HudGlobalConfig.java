@@ -109,7 +109,7 @@ public final class HudGlobalConfig implements JsonConfigObject, ConfigNameProvid
 
         settingDefs.add(headersDef);
         globalPanelDefs.add(headersDef);
-        SettingDef.applyI18nAnnotations(this, settingDefs);
+        SettingDef.applyFieldAnnotations(this, settingDefs);
     }
 
     public enum HeaderMode implements EnumValue.IdProvider {

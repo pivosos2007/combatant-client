@@ -7,19 +7,27 @@
 
 package combatant.client.config.values;
 
-import java.util.Arrays;
+import combatant.client.config.MutationPolicy;
+import combatant.client.config.MutationResult;
+import combatant.client.config.SettingReason;
+import combatant.client.config.SettingStatus;
+import combatant.client.runtime.error.FailureIsolation;
+import combatant.client.runtime.error.FailureRegistry;
+
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Supplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
-public class ModeValue extends ConfigValue<String> {
+public class ModeValue extends ConfigValue<String> implements SelectionValue<String> {
 
     private final List<String> options;
     private final Supplier<List<String>> dynamicOptions;
     private final Function<String, String> optionLabels;
+    private Function<String, SettingStatus> optionStatusResolver;
 
     public ModeValue(String name, String def, String... opts) {
         super(name, def);
@@ -41,17 +49,96 @@ public class ModeValue extends ConfigValue<String> {
         this.optionLabels = Objects.requireNonNull(labels);
     }
 
+    public ModeValue withOptionStatusResolver(Function<String, SettingStatus> resolver) {
+        this.optionStatusResolver = resolver;
+        return this;
+    }
+
+    @Override
+    public ConfigValue<String> asConfigValue() {
+        return this;
+    }
+
+    /** Returns live options from the provider (without injecting a missing persisted selection). */
+    private List<String> liveOptions() {
+        if (dynamicOptions == null) return List.copyOf(options);
+        List<String> available = FailureIsolation.callSettingModel(
+                this, "settings", getName(), "options", dynamicOptions, List.of());
+        return available == null ? List.of() : List.copyOf(available);
+    }
+
+    @Override
+    public boolean isSelectionAvailable() {
+        return liveOptions().contains(value);
+    }
+
+    @Override
+    public List<String> optionIds() {
+        return getOptions();
+    }
+
     public List<String> getOptions() {
         if (dynamicOptions == null) return List.copyOf(options);
-        List<String> available = dynamicOptions.get();
+        List<String> available = liveOptions();
         if (available.contains(value)) return available;
         List<String> withSelection = new ArrayList<>(available);
-        withSelection.add(value);
+        if (value != null) withSelection.add(value);
         return List.copyOf(withSelection);
     }
 
+    @Override
+    public String selectedId() {
+        return get();
+    }
+
+    @Override
     public String optionLabel(String option) {
-        return optionLabels != null ? optionLabels.apply(option) : null;
+        if (optionLabels == null) return null;
+        return FailureIsolation.callSettingModel(
+                this, "settings", getName(), "option_label", () -> optionLabels.apply(option), null);
+    }
+
+    @Override
+    public SettingStatus optionStatus(String optionId) {
+        if (optionId == null || !optionIds().contains(optionId)) {
+            SettingReason reason = SettingReason.literal("Unknown option");
+            return new SettingStatus(
+                    false, false, List.of(reason),
+                    false, List.of(reason),
+                    FailureRegistry.State.HEALTHY, null);
+        }
+        if (optionStatusResolver == null) return SettingStatus.healthy(true);
+        SettingStatus status = optionStatusResolver.apply(optionId);
+        return status != null ? status : SettingStatus.healthy(true);
+    }
+
+    @Override
+    public MutationResult selectById(String optionId, MutationPolicy policy) {
+        if (optionId == null) {
+            return MutationResult.invalid(SettingReason.literal("Option ID must not be null"));
+        }
+        MutationPolicy effective = policy != null ? policy : MutationPolicy.INTERNAL;
+        boolean known = dynamicOptions != null
+                ? (effective == MutationPolicy.PERSISTENCE_LOAD ? validDynamic(optionId) : optionIds().contains(optionId))
+                : options.contains(optionId);
+        if (!known) {
+            return MutationResult.invalid(SettingReason.literal("Unknown option: " + optionId));
+        }
+        if (effective == MutationPolicy.INTERACTIVE) {
+            SettingStatus status = optionStatus(optionId);
+            if (!status.visible()) {
+                return MutationResult.prohibited(SettingReason.literal("Option is hidden"));
+            }
+            if (!status.editable()) {
+                SettingReason reason = status.primaryEditRefusal();
+                return MutationResult.prohibited(reason != null ? reason : SettingReason.literal("Option is not editable"));
+            }
+        }
+        if (Objects.equals(get(), optionId)) {
+            return MutationResult.unchanged();
+        }
+        set(optionId);
+        return MutationResult.applied();
     }
 
     public boolean addOption(String option) {
@@ -96,12 +183,13 @@ public class ModeValue extends ConfigValue<String> {
 
     @Override
     public void fromJson(Object json) {
-        if (json instanceof String s && (dynamicOptions != null ? validDynamic(s) : options.contains(s))) {
-            set(s);
+        if (json instanceof String s) {
+            selectById(s, MutationPolicy.PERSISTENCE_LOAD);
         }
     }
 
-    @Override protected String normalizeValue(String candidate) {
+    @Override
+    protected String normalizeValue(String candidate) {
         if (!(dynamicOptions != null ? validDynamic(candidate) : options.contains(candidate)))
             throw new IllegalArgumentException("Unknown mode: " + getName());
         return candidate;

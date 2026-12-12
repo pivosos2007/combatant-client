@@ -7,7 +7,7 @@
 
 package combatant.client.config.common.impl;
 
-import combatant.client.config.values.TargetFilterValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.features.relations.CategoryType;
 import org.junit.jupiter.api.Test;
 
@@ -18,15 +18,15 @@ import static combatant.client.config.common.impl.TargetFilters.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TargetFiltersTest {
-    private static TargetFilterValue filters() {
-        return new TargetFilterValue("targets", Map.of(PLAYERS_ONLY, false), false);
+    private static OptionGroupValue filters() {
+        return TargetFilters.value("targets", Map.of(PLAYERS_ONLY, false), false);
     }
 
-    private static boolean player(TargetFilterValue filters, CategoryType category, boolean naked) {
+    private static boolean player(OptionGroupValue filters, CategoryType category, boolean naked) {
         return accepts(filters::get, true, category, naked, Disposition.FRIENDLY, false, false);
     }
 
-    private static boolean mob(TargetFilterValue filters, Disposition disposition, boolean marked) {
+    private static boolean mob(OptionGroupValue filters, Disposition disposition, boolean marked) {
         return accepts(filters::get, false, CategoryType.DEFAULT, false, disposition, marked, false);
     }
 
@@ -38,7 +38,7 @@ class TargetFiltersTest {
                 CategoryType.BEDWARS_SELF, CategoryType.DEFAULT);
         for (int selection = 0; selection < 32; selection++) {
             for (int exclusions = 0; exclusions < 32; exclusions++) {
-                TargetFilterValue filters = filters();
+                OptionGroupValue filters = filters();
                 for (int i = 0; i < 5; i++) {
                     filters.set(only.get(i), (selection & (1 << i)) != 0);
                     filters.set(ignore.get(i), (exclusions & (1 << i)) != 0);
@@ -61,7 +61,7 @@ class TargetFiltersTest {
         List<String> ignore = List.of(IGNORE_HOSTILE, IGNORE_NEUTRAL, IGNORE_FRIENDLY);
         for (int selection = 0; selection < 8; selection++) {
             for (int exclusions = 0; exclusions < 8; exclusions++) {
-                TargetFilterValue filters = filters();
+                OptionGroupValue filters = filters();
                 filters.set(IGNORE_MARKED, true);
                 for (int i = 0; i < 3; i++) {
                     filters.set(only.get(i), (selection & (1 << i)) != 0);
@@ -78,7 +78,7 @@ class TargetFiltersTest {
 
     @Test
     void disablingSectionsRestoresTheirCandidatesWithoutResettingOptions() {
-        TargetFilterValue filters = filters();
+        OptionGroupValue filters = filters();
         filters.set(ONLY_STAFF, true);
         assertFalse(player(filters, CategoryType.FRIEND, false));
         filters.set(PLAYERS_ENABLED, false);
@@ -103,7 +103,7 @@ class TargetFiltersTest {
 
     @Test
     void armorMarkedAndInvisibleRulesIntersectWithCategorySelections() {
-        TargetFilterValue filters = filters();
+        OptionGroupValue filters = filters();
         filters.set(ONLY_FRIENDS, true);
         filters.set(IGNORE_NAKED, true);
         assertFalse(player(filters, CategoryType.FRIEND, true));
@@ -122,7 +122,7 @@ class TargetFiltersTest {
 
     @Test
     void contradictoryLoadedScopesHaveDeterministicVisiblePrecedence() {
-        TargetFilterValue filters = filters();
+        OptionGroupValue filters = filters();
         filters.set(MOBS_ONLY, true);
         assertFalse(player(filters, CategoryType.DEFAULT, false));
         assertFalse(sectionVisible(Section.PLAYERS, filters::get, false));
@@ -140,7 +140,7 @@ class TargetFiltersTest {
 
     @Test
     void playerAndMobCategoriesCanBeSelectedTogether() {
-        TargetFilterValue filters = filters();
+        OptionGroupValue filters = filters();
         filters.set(ONLY_ENEMIES, true);
         filters.set(ONLY_HOSTILE, true);
         filters.set(IGNORE_MARKED, true);
@@ -159,7 +159,7 @@ class TargetFiltersTest {
     @Test
     void everyMobFilterCombinationLeavesPlayerDecisionsUnchanged() {
         List<String> mobKeys = Section.MOBS.keys;
-        TargetFilterValue filters = filters();
+        OptionGroupValue filters = filters();
         for (boolean playerFiltersEnabled : List.of(false, true)) {
             filters.set(PLAYERS_ENABLED, playerFiltersEnabled);
             for (boolean enemiesOnly : List.of(false, true)) {
@@ -182,7 +182,7 @@ class TargetFiltersTest {
 
     @Test
     void eachEntityBranchNeverReadsTheOtherGroupsOptions() {
-        TargetFilterValue filters = filters();
+        OptionGroupValue filters = filters();
         assertTrue(accepts(key -> {
             assertFalse(Section.MOBS.keys.contains(key), "Player branch read mob option: " + key);
             return filters.get(key);

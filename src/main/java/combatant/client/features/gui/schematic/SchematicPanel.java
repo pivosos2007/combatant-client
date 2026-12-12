@@ -13,7 +13,7 @@ import combatant.client.features.gui.clickgui.settings.SettingErrorView;
 import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.Printer;
 import combatant.client.features.theme.Theme;
 import combatant.client.input.CombatantInput;
@@ -657,7 +657,7 @@ public final class SchematicPanel {
     }
 
     private String builderStatus() {
-        Printer printer = ModuleManager.get(Printer.class);
+        Printer printer = Modules.get(Printer.class);
         return printer != null && printer.isEnabled() ? "Printer active (Litematica)" : "";
     }
 
@@ -1004,7 +1004,7 @@ public final class SchematicPanel {
     }
 
     private <T extends Module> void toggleSettings(Class<T> type, String titleKey) {
-        T module = ModuleManager.get(type);
+        T module = Modules.get(type);
         if (module == null || bounds == null) return;
         if (settingsPanel.isActive() && module.name().equals(settingsId)) {
             settingsPanel.close(); settingsId = null; return;

@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.player;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
@@ -41,7 +41,7 @@ public final class AutoMount extends Module {
     private final Minecraft mc = Minecraft.getInstance();
 
     private final NumberValue<Double> range = num("autoMountRange", "range", 4.0D, 1.0D, 6.0D);
-    private final BooleanMapValue types = group("autoMountTypes", "types", new LinkedHashMap<>() {{
+    private final OptionGroupValue types = group("autoMountTypes", "types", new LinkedHashMap<>() {{
         put("boats", true);
         put("minecarts", true);
         put("horses", true);

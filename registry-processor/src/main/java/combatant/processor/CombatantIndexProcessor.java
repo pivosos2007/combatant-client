@@ -59,6 +59,8 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
     private static final String ASSET_LOAD = "combatant.client.util.resources.asset.AssetLoad";
     private static final String MODULE_LIST_INFO_PROVIDER = "combatant.client.features.module.ModuleListInfoProvider";
     private static final String CONFIG_OBJECT = "combatant.client.config.ConfigObject";
+    private static final String COMMON_SETTING = "combatant.client.config.CommonSetting";
+    private static final String CONFIG_VALUE = "combatant.client.config.values.ConfigValue";
     private static final String PIPELINE_REGISTER =
             "combatant.client.render.engine.pipeline.PipelineRegister";
     private static final String RENDER_PIPELINE = "com.mojang.renderpearl.api.pipeline.RenderPipeline";
@@ -72,6 +74,8 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
     private static final String CHANNEL_TYPE = "combatant.client.notification.NotificationChannelType";
     private final Map<String, ServiceSpec> services = new TreeMap<>();
     private final Map<String, ChannelSpec> channels = new TreeMap<>();
+    private final Map<String, String> moduleIds = new TreeMap<>();
+    private final Map<String, String> commandNames = new TreeMap<>();
 
     private record ServiceSpec(TypeElement type, List<String> requires) { }
     private record ChannelSpec(TypeElement type, String scope) { }
@@ -108,6 +112,8 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
             if (hasAnnotation(type, annotation.getKey())) add(annotation.getValue(), binaryName);
         }
 
+        if (hasAnnotation(type, "combatant.client.features.module.ModuleInfo")) validateModuleInfo(type, binaryName);
+        if (hasAnnotation(type, "combatant.client.features.command.CommandInfo")) validateCommandInfo(type, binaryName);
         if (hasAnnotation(type, CLIENT_SERVICE)) collectService(type);
         if (hasAnnotation(type, NOTIFICATION_CHANNEL)) collectChannel(type);
 
@@ -128,10 +134,62 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
             if (enclosed instanceof VariableElement field && hasAnnotation(field, PIPELINE_REGISTER)) {
                 collectPipeline(binaryName, field);
             }
+            if (enclosed instanceof VariableElement field && hasAnnotation(field, COMMON_SETTING)) {
+                validateCommonSetting(field);
+            }
             if (enclosed instanceof TypeElement nested) collect(nested);
         }
         if (hasAssetHook) add("ASSET_HOOK", binaryName);
         if (declaresConfigSingleton(type)) add("CONFIG", binaryName);
+    }
+
+    private void validateModuleInfo(TypeElement type, String binaryName) {
+        Map<String, AnnotationValue> values = annotationValues(type, "combatant.client.features.module.ModuleInfo");
+        AnnotationValue idValue = values.get("id");
+        String id = idValue != null && idValue.getValue() instanceof String s ? s.trim() : "";
+        if (id.isEmpty()) {
+            error(type, "@ModuleInfo.id() must not be blank");
+            return;
+        }
+        String normalized = id.toLowerCase(java.util.Locale.ROOT);
+        String existing = moduleIds.putIfAbsent(normalized, binaryName);
+        if (existing != null && !existing.equals(binaryName)) {
+            error(type, "Duplicate @ModuleInfo id '" + normalized + "' already declared by " + existing);
+        }
+    }
+
+    private void validateCommandInfo(TypeElement type, String binaryName) {
+        Map<String, AnnotationValue> values = annotationValues(type, "combatant.client.features.command.CommandInfo");
+        AnnotationValue idValue = values.get("id");
+        String rawId = idValue != null && idValue.getValue() instanceof String s ? s.trim() : "";
+        String id = rawId.startsWith("@") ? rawId.substring(1).trim() : rawId;
+        if (id.isEmpty() || id.chars().anyMatch(Character::isWhitespace)) {
+            error(type, "@CommandInfo.id() must be a non-blank single token");
+            return;
+        }
+        String normalizedId = id.toLowerCase(java.util.Locale.ROOT);
+        String existing = commandNames.putIfAbsent(normalizedId, binaryName);
+        if (existing != null && !existing.equals(binaryName)) {
+            error(type, "Duplicate @CommandInfo id '" + normalizedId + "' already declared by " + existing);
+        }
+        AnnotationValue aliasesValue = values.get("aliases");
+        if (aliasesValue != null && aliasesValue.getValue() instanceof List<?> aliasList) {
+            for (Object item : aliasList) {
+                if (!(item instanceof AnnotationValue av) || !(av.getValue() instanceof String rawAlias)) continue;
+                String alias = rawAlias.trim();
+                if (alias.startsWith("@")) alias = alias.substring(1).trim();
+                if (alias.isEmpty() || alias.chars().anyMatch(Character::isWhitespace)) {
+                    error(type, "@CommandInfo alias must be a non-blank single token: '" + rawAlias + "'");
+                    continue;
+                }
+                String normalizedAlias = alias.toLowerCase(java.util.Locale.ROOT);
+                if (normalizedAlias.equals(normalizedId)) continue;
+                String aliasOwner = commandNames.putIfAbsent(normalizedAlias, binaryName);
+                if (aliasOwner != null && !aliasOwner.equals(binaryName)) {
+                    error(type, "Duplicate @CommandInfo alias '" + normalizedAlias + "' already declared by " + aliasOwner);
+                }
+            }
+        }
     }
 
     private boolean isMainIndex() {
@@ -305,6 +363,35 @@ public final class CombatantIndexProcessor extends AbstractProcessor {
             return;
         }
         add("PIPELINE", binaryName + "#" + field.getSimpleName());
+    }
+
+    private void validateCommonSetting(VariableElement field) {
+        TypeElement configValue = processingEnv.getElementUtils().getTypeElement(CONFIG_VALUE);
+        if (configValue != null && !processingEnv.getTypeUtils().isAssignable(
+                processingEnv.getTypeUtils().erasure(field.asType()),
+                processingEnv.getTypeUtils().erasure(configValue.asType()))) {
+            error(field, "@CommonSetting may only be placed on ConfigValue fields");
+            return;
+        }
+        for (AnnotationMirror annotation : field.getAnnotationMirrors()) {
+            if (!annotation.getAnnotationType().toString().equals(COMMON_SETTING)) continue;
+            var values = processingEnv.getElementUtils().getElementValuesWithDefaults(annotation);
+            for (var entry : values.entrySet()) {
+                if (!entry.getKey().getSimpleName().toString().equals("value")) continue;
+                Object raw = entry.getValue().getValue();
+                if (!(raw instanceof List<?> list) || list.isEmpty()) {
+                    error(field, "@CommonSetting requires at least one non-blank key");
+                    return;
+                }
+                for (Object item : list) {
+                    Object str = ((AnnotationValue) item).getValue();
+                    if (!(str instanceof String s) || s.isBlank()) {
+                        error(field, "@CommonSetting keys must be non-blank strings");
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     private boolean declaresConfigSingleton(TypeElement type) {

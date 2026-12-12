@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.addon.ClickGuiSectionManager;
 import combatant.client.config.ConfigSerializer;
 import combatant.client.events.Events;
@@ -22,6 +24,7 @@ import combatant.client.features.gui.hud.nondraggable.impl.DynamicIsland;
 import combatant.client.features.gui.mainmenu.MainMenuBackgroundRenderer;
 import combatant.client.features.gui.preview.HudPreviewHost;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.misc.ClickGui;
 import combatant.client.input.InputAction;
 import combatant.client.input.InputKey;
@@ -134,7 +137,7 @@ public enum ClickGuiRenderer {
     }
 
     public static boolean isGuiSessionActive() {
-        return ModuleManager.isEnabled("clickgui");
+        return Modules.enabled("clickgui");
     }
 
     public static void openFromMainMenu(Screen parent) {
@@ -1585,7 +1588,7 @@ public enum ClickGuiRenderer {
         init = false;
     }
 
-    public static void openPicker(TextListSetting owner, String title, TextListSetting.PickerMode mode) {
+    public static void openPicker(TextListSetting owner, String title, ListPickerMode mode) {
         if (owner == null) return;
         clearInlineText();
         ClickGuiSearch.deactivate();

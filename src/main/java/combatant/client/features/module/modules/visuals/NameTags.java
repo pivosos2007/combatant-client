@@ -7,14 +7,14 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.config.SettingDef;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
@@ -234,7 +234,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     private final Map<UUID, Float> totemPopAnimations = new HashMap<>();
     private final Map<UUID, Integer> totemPopLastCounts = new HashMap<>();
     private final HashSet<UUID> seenIds = new HashSet<>();
-    private final BooleanMapValue toggles = group("nameTagsToggles", SETTING_TOGGLES, Map.of(
+    private final OptionGroupValue toggles = group("nameTagsToggles", SETTING_TOGGLES, Map.of(
             "Show nameplate", true,
             "Show health", true,
             "Show distance", true,
@@ -251,7 +251,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
             visibleWhen(bool("nameTagsLimitDistance", SETTING_LIMIT_DISTANCE, false),
                     () -> toggles.get("Show nameplate") || toggles.get("Show main hand")
                             || toggles.get("Show armor row") || toggles.get("Show effects"));
-    private final BooleanMapValue distanceToggles =
+    private final OptionGroupValue distanceToggles =
             visibleWhen(group("nameTagsDistanceToggles", SETTING_DISTANCE_TOGGLES, Map.of(
                     "nameplate", true,
                     "slots", true,
@@ -284,11 +284,11 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
     private final BooleanValue playerHead =
             visibleWhen(bool("nameTagsPlayerHead", SETTING_PLAYER_HEAD, false),
                     () -> toggles.get("Show nameplate"));
-    private final BooleanMapValue nameplateExtras = visibleWhen(group("nameTagsNameplateExtras", SETTING_NAMEPLATE_EXTRAS, new LinkedHashMap<>() {{
+    private final OptionGroupValue nameplateExtras = visibleWhen(group("nameTagsNameplateExtras", SETTING_NAMEPLATE_EXTRAS, new LinkedHashMap<>() {{
         put("Tab names", false);
         put("Ping", false);
     }}), () -> toggles.get("Show nameplate"));
-    private final BooleanMapValue enchantArmor = group("nameTagsEnchantArmor", SETTING_ARMOR_ENCHANTS, Map.ofEntries(
+    private final OptionGroupValue enchantArmor = group("nameTagsEnchantArmor", SETTING_ARMOR_ENCHANTS, Map.ofEntries(
             Map.entry("protection", true),
             Map.entry("fire_protection", false),
             Map.entry("feather_falling", false),
@@ -302,7 +302,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
             Map.entry("soul_speed", false),
             Map.entry("swift_sneak", false)
     ));
-    private final BooleanMapValue enchantMelee = group("nameTagsEnchantMelee", SETTING_MELEE_ENCHANTS, Map.ofEntries(
+    private final OptionGroupValue enchantMelee = group("nameTagsEnchantMelee", SETTING_MELEE_ENCHANTS, Map.ofEntries(
             Map.entry("sharpness", true),
             Map.entry("smite", false),
             Map.entry("bane_of_arthropods", false),
@@ -311,38 +311,38 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
             Map.entry("looting", true),
             Map.entry("sweeping_edge", false)
     ));
-    private final BooleanMapValue enchantTools = group("nameTagsEnchantTools", SETTING_TOOLS_ENCHANTS, Map.ofEntries(
+    private final OptionGroupValue enchantTools = group("nameTagsEnchantTools", SETTING_TOOLS_ENCHANTS, Map.ofEntries(
             Map.entry("efficiency", true),
             Map.entry("silk_touch", true),
             Map.entry("fortune", true)
     ));
-    private final BooleanMapValue enchantBow = group("nameTagsEnchantBow", SETTING_BOW_ENCHANTS, Map.ofEntries(
+    private final OptionGroupValue enchantBow = group("nameTagsEnchantBow", SETTING_BOW_ENCHANTS, Map.ofEntries(
             Map.entry("power", true),
             Map.entry("punch", true),
             Map.entry("flame", false),
             Map.entry("infinity", false)
     ));
-    private final BooleanMapValue enchantFishing = group("nameTagsEnchantFishing", SETTING_FISHING_ENCHANTS, Map.ofEntries(
+    private final OptionGroupValue enchantFishing = group("nameTagsEnchantFishing", SETTING_FISHING_ENCHANTS, Map.ofEntries(
             Map.entry("luck_of_the_sea", false),
             Map.entry("lure", false)
     ));
-    private final BooleanMapValue enchantTrident = group("nameTagsEnchantTrident", SETTING_TRIDENT_ENCHANTS, Map.ofEntries(
+    private final OptionGroupValue enchantTrident = group("nameTagsEnchantTrident", SETTING_TRIDENT_ENCHANTS, Map.ofEntries(
             Map.entry("loyalty", false),
             Map.entry("impaling", false),
             Map.entry("riptide", false),
             Map.entry("channeling", false)
     ));
-    private final BooleanMapValue enchantCrossbow = group("nameTagsEnchantCrossbow", SETTING_CROSSBOW_ENCHANTS, Map.ofEntries(
+    private final OptionGroupValue enchantCrossbow = group("nameTagsEnchantCrossbow", SETTING_CROSSBOW_ENCHANTS, Map.ofEntries(
             Map.entry("multishot", false),
             Map.entry("quick_charge", false),
             Map.entry("piercing", true)
     ));
-    private final BooleanMapValue enchantMace = group("nameTagsEnchantMace", SETTING_MACE_ENCHANTS, Map.ofEntries(
+    private final OptionGroupValue enchantMace = group("nameTagsEnchantMace", SETTING_MACE_ENCHANTS, Map.ofEntries(
             Map.entry("density", true),
             Map.entry("breach", false),
             Map.entry("wind_burst", true)
     ));
-    private final BooleanMapValue enchantOther = group("nameTagsEnchantOther", SETTING_OTHER_ENCHANTS, Map.ofEntries(
+    private final OptionGroupValue enchantOther = group("nameTagsEnchantOther", SETTING_OTHER_ENCHANTS, Map.ofEntries(
             Map.entry("mending", false),
             Map.entry("unbreaking", false),
             Map.entry("vanishing_curse", false),
@@ -370,13 +370,13 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
 
     {
         setting(SettingDef.bool(totemPopCounter)
-                .common(CommonSettingSchemas.TOTEM_POP_COUNTER.commonI18nKey()));
+                .common("totem_pop.counter", "totem_pop_counter"));
         setting(SettingDef.number(totemPopResetSeconds)
-                .common(CommonSettingSchemas.TOTEM_POP_RESET_SECONDS.commonI18nKey())
+                .common("totem_pop.reset_seconds", "totem_pop_reset_seconds")
                 .visibleWhen(totemPopCounter::get));
         setting(SettingDef.colorNoAlpha(SETTING_ILLEGAL_ENCHANT_COLOR, IllegalItemUtil.illegalColorValue()));
         setting(SettingDef.colorNoAlpha(SETTING_TOP_ENCHANT_COLOR, TopEnchantUtil.topColorValue()));
-        setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, TextListSetting.PickerMode.ENCHANTMENTS));
+        setting(SettingDef.textList(SETTING_TOP_ENCHANT_IGNORE_LIST, topIgnore, ListPickerMode.ENCHANTMENTS));
     }
 
     private static int withAlpha(int argb, int alpha) {

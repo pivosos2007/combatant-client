@@ -7,7 +7,7 @@
 
 package combatant.client.util.click;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.NumberValue;
 
 import java.util.concurrent.ThreadLocalRandom;
@@ -19,7 +19,7 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 public final class ClickHumanizer {
 
-    private final BooleanMapValue toggles;
+    private final OptionGroupValue toggles;
     private final NumberValue<Integer> missRate;
     private final NumberValue<Integer> swingRate;
     private final NumberValue<Integer> pauseRate;
@@ -30,7 +30,7 @@ public final class ClickHumanizer {
     private final String togglePause;
     private int pauseTicks = 0;
 
-    public ClickHumanizer(BooleanMapValue toggles,
+    public ClickHumanizer(OptionGroupValue toggles,
                           NumberValue<Integer> missRate,
                           NumberValue<Integer> swingRate,
                           NumberValue<Integer> pauseRate,

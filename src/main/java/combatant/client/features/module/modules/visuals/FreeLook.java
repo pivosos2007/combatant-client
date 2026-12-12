@@ -10,7 +10,7 @@ package combatant.client.features.module.modules.visuals;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -31,7 +31,7 @@ import net.minecraft.util.Mth;
         description = "module.freelook.description")
 public final class FreeLook extends Module {
     private final Minecraft mc = Minecraft.getInstance();
-    private final FunctionBindSetting freeLookKey = action("free_look_key", new KeyBindValue("freeLookKey", "LEFT_ALT"), BindMode.HOLD);
+    private final ActionBinding freeLookKey = action("free_look_key", new KeyBindValue("freeLookKey", "LEFT_ALT"), BindMode.HOLD);
     private final NumberValue<Float> sensitivity = num("freeLookSensitivity", "sensitivity", 0.15f, 0.02f, 0.5f);
     private final EnumValue<Perspective> perspective =
             enumSetting("freeLookPerspective", "perspective", Perspective.BACK, Perspective.values());

@@ -8,12 +8,12 @@
 package combatant.client.features.module.modules.visuals.finder;
 
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
 
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
 import combatant.client.events.EventHandler;
 import combatant.client.events.Events;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.render.engine.renderer.Renderer3D;
 
@@ -32,16 +32,14 @@ public abstract class ChunkFinderModule<R extends ChunkMarkers.Hit> extends Shad
                                 int chunksPerTick, long microsPerTick) {
         super(RenderMode.BOX, RenderMode.BOX);
         ChunkMarkers.Settings settings = new ChunkMarkers.Settings(
-                numCommon("scan_radius", CommonSettingSchemas.FINDER_SCAN_RADIUS,
-                        ChunkMarkers.MAX_SCAN_RADIUS, 2, ChunkMarkers.MAX_SCAN_RADIUS),
-                numCommon("marker_y", CommonSettingSchemas.FINDER_MARKER_Y, 63, -64, 320),
-                numCommon("min_marker_distance", CommonSettingSchemas.FINDER_MIN_MARKER_DISTANCE,
-                        defaultMinMarkerDistance, 0, 48),
-                boolCommon("tracers", CommonSettingSchemas.FINDER_TRACERS, true),
+                common(num("scan_radius", ChunkMarkers.MAX_SCAN_RADIUS, 2, ChunkMarkers.MAX_SCAN_RADIUS), "finder.scan_radius"),
+                common(num("marker_y", 63, -64, 320), "finder.marker_y"),
+                common(num("min_marker_distance", defaultMinMarkerDistance, 0, 48), "finder.min_marker_distance"),
+                common(bool("tracers", true), "finder.tracers"),
                 // A plate at one height is easy to miss from above or below; a beam is visible anywhere.
-                boolCommon("beams", CommonSettingSchemas.FINDER_BEAMS, false),
-                boolCommon("chat_alerts", CommonSettingSchemas.FINDER_CHAT_ALERTS, true),
-                boolCommon("sound_alerts", CommonSettingSchemas.FINDER_SOUND_ALERTS, false),
+                common(bool("beams", false), "finder.beams"),
+                common(bool("chat_alerts", true), "finder.chat_alerts"),
+                common(bool("sound_alerts", false), "finder.sound_alerts"),
                 color("fill_color", defaultFillHex),
                 color("line_color", defaultLineHex));
         this.markers = new ChunkMarkers<>(settings, this::getDisplayName, this::analysisSignature,
@@ -62,7 +60,7 @@ public abstract class ChunkFinderModule<R extends ChunkMarkers.Hit> extends Shad
     @Override
     public void onEnable() {
         markers.reset();
-        Events.BUS.registerOwned(this, packetListener);
+        Events.BUS.register(packetListener, ModuleManager.eventPolicy(this));
     }
 
     @Override

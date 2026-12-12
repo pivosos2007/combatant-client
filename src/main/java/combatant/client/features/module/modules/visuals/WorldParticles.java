@@ -7,7 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.config.common.CommonSettingSchemas;
+
+import combatant.client.config.CommonSetting;
 import combatant.client.config.values.*;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.WorldChangeEvent;
@@ -111,10 +112,12 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
     private final Minecraft mc = Minecraft.getInstance();
     private final EnumValue<Mode> mode =
             enumSetting("mode", "mode", Mode.QUADS);
+    @CommonSetting({"render.depth_test", "depth_test"})
     private final BooleanValue depthTest =
-            boolCommon("depth_test", CommonSettingSchemas.RENDER_DEPTH_TEST, true);
+            bool("depth_test", true);
+    @CommonSetting({"render.primary_color", "primary_color"})
     private final RGBAColorValue color =
-            common(color("color", "#FF8ED4FF"), CommonSettingSchemas.RENDER_PRIMARY_COLOR.commonI18nKey());
+            color("color", "#FF8ED4FF");
     private final ModeValue colorMode =
             modeSetting("worldParticlesColorMode", "color_mode", "Theme",
                     "Static", "Rainbow", "LightRainbow", "Sky", "Fade", "DoubleColor", "Analogous", "Theme");

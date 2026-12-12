@@ -9,7 +9,7 @@ package combatant.client.features.gui.hud.draggable.impl;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.SettingDef;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -89,7 +89,9 @@ public final class Itemizer extends DraggableHudElement {
     private final BooleanValue blur = bool("itemizer_blur", "blur", true);
     private final NumberValue<Integer> bgAlpha = num("itemizer_bg_alpha", "bg_alpha", 168, 0, 255);
     private final NumberValue<Integer> themeMix = num("itemizer_theme_mix", "theme_mix", 72, 0, 100);
-    private final ActionToggles visibleActions = declareActions("itemizer_visible_actions", "visible_actions");
+    private final OptionGroupValue visibleActions = declareSetting(
+            OptionGroupValue.dynamic("itemizer_visible_actions", key -> key.length() < 160 && key.indexOf(':') > 0),
+            v -> SettingDef.group("visible_actions", v));
 
     private float drawnX;
     private float drawnY;
@@ -105,12 +107,6 @@ public final class Itemizer extends DraggableHudElement {
         super("itemizer", "Itemizer", "hud.draggable.itemizer.description", false);
         defaultLayout(-16.0f, 48.0f, "CENTER", "CENTER");
         INSTANCE = this;
-    }
-
-    private ActionToggles declareActions(String name, String id) {
-        ActionToggles value = new ActionToggles(name);
-        declareSetting(value, SettingDef.group(id, value));
-        return value;
     }
 
     public static void showAutoEat(ItemStack stack) {
@@ -133,7 +129,7 @@ public final class Itemizer extends DraggableHudElement {
 
     private void syncActions() {
         Set<String> validIds = new LinkedHashSet<>(HudActionRegistry.actionIds());
-        visibleActions.sync(validIds);
+        visibleActions.syncOptions(validIds, true);
     }
 
     @Override
@@ -457,27 +453,6 @@ public final class Itemizer extends DraggableHudElement {
     private static boolean unbound(String bind) { return bind == null || bind.isBlank() || "NONE".equalsIgnoreCase(bind); }
     private static String bindLabel(String bind) { return unbound(bind) ? "—" : bind; }
     private static String hex(int rgba) { return UiScriptColor.hex(rgba); }
-
-    private static final class ActionToggles extends BooleanMapValue {
-        ActionToggles(String name) {
-            super(name, Map.of());
-        }
-
-        void sync(Set<String> ids) {
-            getAll().keySet().retainAll(ids);
-            for (String id : ids) getAll().putIfAbsent(id, true);
-        }
-
-        @Override public void fromJson(Object json) {
-            getAll().clear();
-            if (json instanceof Map<?, ?> map) {
-                for (var item : map.entrySet()) {
-                    if (item.getKey() instanceof String key && key.length() < 160 && key.indexOf(':') > 0
-                            && item.getValue() instanceof Boolean enabled) getAll().put(key, enabled);
-                }
-            }
-        }
-    }
 
     private static final class Entry {
         final String id;

@@ -80,7 +80,7 @@ public class WorldTweaks extends Module {
     private final RGBColorValue fogColor =
             visibleWhen(colorNoAlpha("worldTweaksFogColor", SETTING_FOG_COLOR, "#A900FF"),
                     () -> fogControlEnabled.get() && fogModifyEnabled.get() && !isThemeFogColor());
-    private final BooleanMapValue liquidToggles = visibleWhen(group(
+    private final OptionGroupValue liquidToggles = visibleWhen(group(
             "noFogLiquids",
             SETTING_LIQUID_FOG,
             new LinkedHashMap<>() {{
@@ -89,7 +89,7 @@ public class WorldTweaks extends Module {
                 put("Powder snow", true);
             }}
     ), fogControlEnabled::get);
-    private final BooleanMapValue atmosphericToggles = visibleWhen(group(
+    private final OptionGroupValue atmosphericToggles = visibleWhen(group(
             "noFogAtmospheric",
             SETTING_ATMOSPHERIC_FOG,
             new LinkedHashMap<>() {{
@@ -111,7 +111,7 @@ public class WorldTweaks extends Module {
     private final ModeValue weatherMode =
             visibleWhen(modeSetting("weatherMode", SETTING_WEATHER_MODE, "CLEAR", "CLEAR", "RAIN", "THUNDER"),
                     weatherControlEnabled::get);
-    private final BooleanMapValue skyToggles = group(
+    private final OptionGroupValue skyToggles = group(
             "worldTweaksSky",
             SETTING_SKY,
             new LinkedHashMap<>() {{

@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.util.text.TextSelection;
@@ -24,17 +26,17 @@ public class TextListSetting extends Setting implements TextEditorOwner {
 
     private final ConfigValue<Set<String>> value;
     private final boolean enforceMinecraftPrefix;
-    private final PickerMode pickerMode;
+    private final ListPickerMode pickerMode;
     private final UiState ui = new UiState();
     public TextListSetting(String name, ConfigValue<Set<String>> value) {
-        this(name, value, PickerMode.TEXT);
+        this(name, value, ListPickerMode.TEXT);
     }
 
-    public TextListSetting(String name, ConfigValue<Set<String>> value, PickerMode pickerMode) {
+    public TextListSetting(String name, ConfigValue<Set<String>> value, ListPickerMode pickerMode) {
         super(name, value);
         this.value = value;
         this.enforceMinecraftPrefix = value instanceof ItemIdSetValue;
-        this.pickerMode = pickerMode == null ? PickerMode.TEXT : pickerMode;
+        this.pickerMode = pickerMode == null ? ListPickerMode.TEXT : pickerMode;
     }
 
     ConfigValue<Set<String>> value() {
@@ -98,7 +100,7 @@ public class TextListSetting extends Setting implements TextEditorOwner {
         if (getParent() != null) getParent().saveConfig();
     }
 
-    public PickerMode getPickerMode() {
+    public ListPickerMode getPickerMode() {
         return pickerMode;
     }
 
@@ -123,24 +125,7 @@ public class TextListSetting extends Setting implements TextEditorOwner {
     public boolean isSingleLine() {
         return false;
     }
-
-    public enum PickerMode {
-        TEXT,
-        SCREENS,
-        SCREENS_WITHOUT_CLICK_GUI,
-        BLOCKS,
-        ITEMS,
-        POTIONS,
-        EQUIPPABLE_ARMOR,
-        ENCHANTMENTS,
-        ALL,
-        SOUNDS,
-        LIVING_ENTITIES,
-        ENTITIES,
-        PARTICLES
-    }
-
-    static final class UiState {
+static final class UiState {
         final TextSelection editSelection = new TextSelection();
         float lastButtonX, lastButtonY, lastButtonW, lastButtonH;
         float lastX, lastY, lastW;

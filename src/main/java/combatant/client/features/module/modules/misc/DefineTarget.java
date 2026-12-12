@@ -7,6 +7,9 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.ListPickerMode;
+import combatant.client.config.SettingDef;
+
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -15,11 +18,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -63,7 +65,7 @@ public class DefineTarget extends Module {
             "enemy",
             "staff"
     );
-    private final BooleanMapValue blockCategories = group(
+    private final OptionGroupValue blockCategories = group(
             "defineTargetBlockCategories",
             SETTING_BLOCK_DAMAGE_TO,
             new java.util.LinkedHashMap<>() {{
@@ -73,7 +75,7 @@ public class DefineTarget extends Module {
                 put("entities", true);
             }}
     );
-    private final BooleanMapValue bedwarsBlockCategories = visibleWhen(group(
+    private final OptionGroupValue bedwarsBlockCategories = visibleWhen(group(
             "defineTargetBedwarsBlockCategories",
             SETTING_BLOCK_DAMAGE_TO_BEDWARS,
             new java.util.LinkedHashMap<>() {{
@@ -85,7 +87,7 @@ public class DefineTarget extends Module {
     private long lastBlockToast;
 
     {
-        addAction(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE");
+        action(ACTION_TOGGLE_TARGET, "MOUSE_MIDDLE");
         addRelationSettings();
 
         AttackEntityCallback.EVENT.register((player, world, hand, target, hitResult) -> {
@@ -128,23 +130,9 @@ public class DefineTarget extends Module {
 
     private void addRelationSettings() {
         EntityFilters filters = EntityFilters.get();
-
-        settings.add(new TextListSetting(SETTING_MARKED_ENTITIES, filters.getMarkedEntitiesValue(), TextListSetting.PickerMode.ENTITIES) {
-            @Override
-            public void applyEditorText(String rawText) {
-                super.applyEditorText(rawText);
-                filters.save();
-            }
-
-            @Override
-            public Object save() {
-                return null;
-            }
-
-            @Override
-            public void load(Object data) {
-            }
-        });
+        setting(SettingDef.textList(SETTING_MARKED_ENTITIES, filters.getMarkedEntitiesValue(), ListPickerMode.ENTITIES)
+                .persisted(false));
+        filters.getMarkedEntitiesValue().subscribe(v -> filters.save());
     }
 
     @Override

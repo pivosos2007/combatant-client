@@ -9,6 +9,8 @@
 
 package combatant.client.features.module.modules.player;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.events.impl.BlockUseAttemptEvent;
 import combatant.client.features.module.Modules;
@@ -19,7 +21,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.BlockPlacementInputEvent;
@@ -58,7 +59,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -104,11 +105,11 @@ public final class NoDelay extends Module {
     private static final String TYPE_SHIELD_COOLDOWN = "Shield Cooldown";
 
     {
-        addAction("toggle_accurate_placement", "NONE");
-        addAction("toggle_fast_breaking", "NONE");
+        action("toggle_accurate_placement", "NONE");
+        action("toggle_fast_breaking", "NONE");
     }
 
-    private final BooleanMapValue types = group("noDelayTypes", SETTING_TYPES, defaultTypes());
+    private final OptionGroupValue types = group("noDelayTypes", SETTING_TYPES, defaultTypes());
     private final BooleanValue useDelay =
             visibleWhen(bool("noDelayUseDelay", SETTING_USE_DELAY, true), () -> types.get(TYPE_FAST_THROW));
     private final NumberValue<Integer> delayMs =
@@ -126,14 +127,9 @@ public final class NoDelay extends Module {
     private final NumberValue<Integer> blockPlaceCooldownTicks =
             visibleWhen(num("noDelayBlockPlaceCooldownTicks", SETTING_BLOCK_PLACE_COOLDOWN_TICKS, 0, 0, 6),
                     () -> types.get(TYPE_BLOCK_PLACE));
+    @CommonSetting("mode")
     private final EnumValue<FastBreakMode> fastBreakMode =
-            visibleWhen(enumCommon(
-                            "noDelayFastBreakMode",
-                            SETTING_FAST_BREAK_MODE,
-                            CommonSettingSchemas.MODE,
-                            FastBreakMode.NORMAL,
-                            FastBreakMode.values()
-                    ),
+            visibleWhen(enumSetting("noDelayFastBreakMode", SETTING_FAST_BREAK_MODE, FastBreakMode.NORMAL, FastBreakMode.values()),
                     () -> types.get(TYPE_FAST_BREAK));
     private final NumberValue<Float> fastBreakProgress =
             visibleWhen(num("noDelayFastBreakProgress", SETTING_FAST_BREAK_PROGRESS, 0.5f, 0.1f, 1.0f),
@@ -141,7 +137,7 @@ public final class NoDelay extends Module {
 
     private final BooleanValue accuratePlacement =
             bool("noDelayAccuratePlacement", SETTING_ACCURATE_PLACEMENT, true);
-    private final BooleanMapValue accurateItems = visibleWhen(
+    private final OptionGroupValue accurateItems = visibleWhen(
             group("noDelayAccurateItems", SETTING_ACCURATE_ITEMS, defaultAccurateItems()),
             accuratePlacement::get);
     private final Minecraft mc = Minecraft.getInstance();
@@ -748,7 +744,7 @@ public final class NoDelay extends Module {
         }
 
         @Override
-        public String getId() {
+        public String id() {
             return id;
         }
     }

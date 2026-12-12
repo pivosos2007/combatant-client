@@ -93,8 +93,8 @@ public class ElytraHelper extends Module {
 
     {
         setDefaultBind("LEFT_CTRL+R");
-        addAction(ACTION_SWAP_ELYTRA, "R");
-        addAction(ACTION_USE_FIREWORK, "F");
+        action(ACTION_SWAP_ELYTRA, "R");
+        action(ACTION_USE_FIREWORK, "F");
     }
 
     @HudAction(id = ACTION_SWAP_ELYTRA, label = "Elytra", description = "Swap equipped chest item", icon = "arrow-left-right")

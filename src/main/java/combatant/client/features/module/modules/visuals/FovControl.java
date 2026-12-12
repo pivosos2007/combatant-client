@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
@@ -39,7 +39,7 @@ public class FovControl extends Module {
     private final NumberValue<Float> shrinkScale =
             num("fovControlShrinkScale", SETTING_SHRINK_SCALE, 1.0f, 0.0f, 2.0f);
 
-    private final BooleanMapValue toggles = group(
+    private final OptionGroupValue toggles = group(
             "fovControlToggles",
             SETTING_DISABLE_FACTORS,
             new LinkedHashMap<>() {{

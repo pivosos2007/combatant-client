@@ -7,9 +7,10 @@
 
 package combatant.client.features.module.modules.combat;
 
-import combatant.client.config.common.CommonSettingSchemas;
+
+import combatant.client.config.CommonSetting;
 import combatant.client.config.common.impl.TargetFilters;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -107,11 +108,10 @@ public final class AimAssist extends Module {
             num("smart_decelerate_min_factor", 0.23f, 0.05f, 1.0f),
             () -> smoothing.get() == Smoothing.SMART && smartDecelerate.get());
 
-    private final EnumValue<TargetingUtil.TargetPriority> priority = enumCommon(
-            "priority", CommonSettingSchemas.COMBAT_PRIORITY,
-            TargetingUtil.TargetPriority.ANGLE, TargetingUtil.TargetPriority.values());
-    private final BooleanMapValue targets =
-            targetFilters("targets", "targets", CommonSettingSchemas.TARGET_FILTERS.defaults(), false);
+    @CommonSetting("combat.priority")
+    private final EnumValue<TargetingUtil.TargetPriority> priority = enumMode("priority", TargetingUtil.TargetPriority.ANGLE, TargetingUtil.TargetPriority.values());
+    private final OptionGroupValue targets =
+            declareGroup(TargetFilters.value("targets", TargetFilters.defaultFlags(), false), v -> TargetFilters.sections("targets", v, false));
 
     private final LinearAngleSmooth linearSmooth = new LinearAngleSmooth(yawMin, yawMax, pitchMin, pitchMax);
     private final SigmoidAngleSmooth sigmoidSmooth = new SigmoidAngleSmooth(

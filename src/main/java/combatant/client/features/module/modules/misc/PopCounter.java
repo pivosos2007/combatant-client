@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.misc;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.module.Module;
@@ -36,7 +36,7 @@ public final class PopCounter extends Module {
     private final Minecraft mc = Minecraft.getInstance();
     private final BooleanValue self = bool("popCounterSelf", "self", true);
     private final BooleanValue deathSummary = bool("popCounterDeathSummary", "death_summary", true);
-    private final BooleanMapValue targets = group("popCounterTargets", "targets", new LinkedHashMap<>() {{
+    private final OptionGroupValue targets = group("popCounterTargets", "targets", new LinkedHashMap<>() {{
         put("friends", true);
         put("enemies", true);
         put("staff", true);

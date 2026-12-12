@@ -100,7 +100,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     private final Matrix4f dofProjection = new Matrix4f();
     private TextureTarget dofFocusTarget;
     private final DepthOfFieldComputeBackend dofComputeBackend = new DepthOfFieldComputeBackend();
-    private final BooleanMapValue effects = group(
+    private final OptionGroupValue effects = group(
             "reimaginedVisualEffects",
             SETTING_EFFECTS,
             DEFAULT_EFFECTS
@@ -258,7 +258,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
             bool("wind_gusts", "wind_gusts", true), vegetationWind::get));
 
     private <V extends ConfigValue<?>> V windCompatibility(V value) {
-        return notAppliedWhen(value, () -> IrisRuntime.isModLoaded() || !FabricLoader.getInstance().isModLoaded("sodium"),
+        return unavailableWhen(value, () -> IrisRuntime.isModLoaded() || !FabricLoader.getInstance().isModLoaded("sodium"),
                 () -> I18n.get("setting.reimaginedvisual.vegetation_wind.requires_sodium"));
     }
     public boolean isVegetationWindEnabled() { return isEnabled() && vegetationWind.get() && !IrisRuntime.isModLoaded() && FabricLoader.getInstance().isModLoaded("sodium"); }
@@ -660,7 +660,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     }
 
     private <V extends ConfigValue<?>> V shaderSkyboxNotAppliedWithIris(V value) {
-        return notAppliedWhen(value, this::isShaderSkyboxBlockedByIris, this::shaderSkyboxIrisReason);
+        return unavailableWhen(value, this::isShaderSkyboxBlockedByIris, this::shaderSkyboxIrisReason);
     }
 
     public static boolean isDepthOfFieldRequestedStatic() {
@@ -684,7 +684,7 @@ public class ReimaginedVisual extends Module implements PostProcessPass, PostPro
     }
 
     private <V extends ConfigValue<?>> V depthOfFieldNotAppliedWithIris(V value) {
-        return notAppliedWhen(value, this::isDepthOfFieldBlockedByIris, this::depthOfFieldIrisReason);
+        return unavailableWhen(value, this::isDepthOfFieldBlockedByIris, this::depthOfFieldIrisReason);
     }
 
     private boolean isDepthOfFieldSettingsVisible() {

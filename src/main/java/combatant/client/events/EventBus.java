@@ -7,16 +7,12 @@
 
 package combatant.client.events;
 
-import combatant.client.runtime.error.FailureBoundary;
-
-import combatant.client.runtime.error.FailureIsolation;
-import combatant.client.runtime.error.FailureExecution;
-
-import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
-import combatant.client.features.module.Module;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.ErrorHandler;
+import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.runtime.error.FailureExecution;
 import combatant.client.util.logging.DebugLog;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -26,17 +22,48 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 
 /**
  * Dispatches {@link EventHandler} methods registered to an event type or its superclass.
  * Handlers of the concrete type run before handlers of each superclass, with
- * descending priority within each type. Module listeners are gated by module state.
+ * descending priority within each type. Ownership gating and failure reporting are
+ * supplied via {@link ListenerPolicy} so the bus stays decoupled from feature types.
  */
 public final class EventBus {
     private static final Subscriber[] EMPTY_SUBSCRIBERS = new Subscriber[0];
     private static final Comparator<Subscriber> PRIORITY =
             Comparator.comparingInt((Subscriber sub) -> sub.priority).reversed();
+
+    /**
+     * Controls listener precheck/dispatch gating and failure reporting for a registered listener.
+     */
+    public record ListenerPolicy(
+            BooleanSupplier precheckActive,
+            BooleanSupplier dispatchActive,
+            BiConsumer<String, Throwable> failureHandler
+    ) {
+        public ListenerPolicy {
+            Objects.requireNonNull(precheckActive, "precheckActive");
+            Objects.requireNonNull(dispatchActive, "dispatchActive");
+            Objects.requireNonNull(failureHandler, "failureHandler");
+        }
+
+        /** Default policy for standalone services isolated through {@link FailureExecution}. */
+        public static ListenerPolicy isolated(Object owner) {
+            Objects.requireNonNull(owner, "owner");
+            String componentName = owner.getClass().getSimpleName();
+            return new ListenerPolicy(
+                    () -> true,
+                    () -> ErrorHandler.canRun(owner),
+                    (phase, cause) -> FailureExecution.reportComponent(
+                            owner, componentName, phase, cause, FailureBoundary.ISOLATE)
+            );
+        }
+    }
 
     private final Object lock = new Object();
 
@@ -77,31 +104,22 @@ public final class EventBus {
         Arrays.sort(subscribers, PRIORITY);
     }
 
-    public void register(Object listener) {
-        if (listener instanceof Module module) {
-            registerOwned(module, listener);
-        } else {
-            registerOwned(null, listener, FailureBoundary.ISOLATE);
-        }
+    /** Registers a standalone listener under the default isolated component policy. */
+    public AutoCloseable register(Object listener) {
+        if (listener == null) return () -> {};
+        return register(listener, ListenerPolicy.isolated(listener));
     }
 
-    public void registerOwned(Module gateModule, Object listener) {
-        registerOwned(gateModule, listener, FailureBoundary.ISOLATE);
-    }
-
-    /** Registers an independently owned service whose failures can be quarantined safely. */
-    public void registerIsolated(Object listener) {
-        registerOwned(null, listener, FailureBoundary.ISOLATE);
-    }
-
-    private void registerOwned(Module gateModule, Object listener, FailureBoundary boundary) {
-        if (listener == null) return;
+    /** Registers a listener with explicit gating and failure-reporting callbacks. */
+    public AutoCloseable register(Object listener, ListenerPolicy policy) {
+        if (listener == null) return () -> {};
+        Objects.requireNonNull(policy, "policy");
 
         synchronized (lock) {
-            if (ownerIndex.containsKey(listener)) return;
+            if (ownerIndex.containsKey(listener)) return () -> unregister(listener);
 
-            Subscriber[] subs = scan(listener, gateModule, boundary);
-            if (subs.length == 0) return;
+            Subscriber[] subs = scan(listener, policy);
+            if (subs.length == 0) return () -> {};
 
             ownerIndex.put(listener, subs);
             for (Subscriber sub : subs) {
@@ -114,6 +132,7 @@ public final class EventBus {
 
             dispatchCache.clear();
         }
+        return () -> unregister(listener);
     }
 
     public void unregister(Object listener) {
@@ -141,13 +160,11 @@ public final class EventBus {
 
     /**
      * Returns whether the event type or any of its superclasses has a subscriber
-     * whose module gate is lifecycle-enabled (or has no module gate).
-     * This is a registration precheck; it does not invoke subscribers.
+     * whose precheck gate is active. Does not invoke subscribers.
      */
     public boolean hasListeners(Class<? extends Event> eventType) {
         for (Subscriber sub : subscribersFor(eventType)) {
-            Module gate = sub.gateModule;
-            if (gate == null || gate.isLifecycleEnabled()) return true;
+            if (sub.policy.precheckActive().getAsBoolean()) return true;
         }
         return false;
     }
@@ -155,7 +172,6 @@ public final class EventBus {
     /**
      * Dispatches an event to matching subscribers on the calling thread.
      * If the client runtime gate is closed, returns the event without dispatching.
-     * Failure handling follows the subscriber's registered isolation boundary.
      *
      * @return the same event instance, or {@code null} for null input
      */
@@ -170,31 +186,14 @@ public final class EventBus {
 
     private static void dispatch(Event event, Subscriber[] subscribers) {
         for (Subscriber sub : subscribers) {
-            Module gate = sub.gateModule;
-            if (gate != null && !gate.isEnabled()) continue;
-            if (sub.boundary == FailureBoundary.ISOLATE && !ErrorHandler.canRun(sub.owner)) continue;
+            if (!sub.policy.dispatchActive().getAsBoolean()) continue;
 
             try {
                 sub.invoker.invoke(event);
             } catch (Throwable t) {
-                handleFailure(sub, t);
+                FailureBoundary.requireRecoverable(t);
+                sub.policy.failureHandler().accept("event " + sub.describe(), t);
             }
-        }
-    }
-
-    private static void handleFailure(Subscriber sub, Throwable cause) {
-        FailureBoundary.requireRecoverable(cause);
-        if (sub.gateModule != null) {
-            FailureIsolation.reportModule(sub.gateModule, "event " + sub.describe(), cause);
-        } else if (sub.boundary == FailureBoundary.ISOLATE) {
-            FailureExecution.reportComponent(sub.owner, sub.owner.getClass().getSimpleName(),
-                    "event " + sub.describe(), cause, FailureBoundary.ISOLATE);
-        } else {
-            // Non-module listeners may not have reversible state. Do not quarantine
-            // an entire shared service or claim that its state has been recovered.
-            DebugLog.error("Event handler failed: %s", cause, sub.describe());
-            if (cause instanceof RuntimeException runtime) throw runtime;
-            throw new IllegalStateException("Unisolated event handler failed: " + sub.describe(), cause);
         }
     }
 
@@ -212,7 +211,7 @@ public final class EventBus {
         }
     }
 
-    private Subscriber[] scan(Object listener, Module gateModule, FailureBoundary boundary) {
+    private Subscriber[] scan(Object listener, ListenerPolicy policy) {
         List<Subscriber> out = new ArrayList<>();
         Class<?> cls = listener.getClass();
 
@@ -230,7 +229,7 @@ public final class EventBus {
             Class<? extends Event> eventType = (Class<? extends Event>) params[0];
 
             EventInvoker invoker = createInvoker(listener, method);
-            out.add(new Subscriber(listener, gateModule, boundary, method, invoker, eventType, meta.priority()));
+            out.add(new Subscriber(listener, policy, method, invoker, eventType, meta.priority()));
         }
 
         return out.toArray(Subscriber[]::new);
@@ -240,7 +239,6 @@ public final class EventBus {
         method.setAccessible(true);
         try {
             MethodHandles.Lookup lookup = MethodHandles.lookup();
-            // Adapt the method handle once to the Event signature used by invokeExact.
             MethodHandle handle = lookup.unreflect(method).bindTo(listener)
                     .asType(MethodType.methodType(void.class, Event.class));
             return event -> {
@@ -304,8 +302,7 @@ public final class EventBus {
 
     private static final class Subscriber {
         final Object owner;
-        final Module gateModule;
-        final FailureBoundary boundary;
+        final ListenerPolicy policy;
         final Method method;
         final EventInvoker invoker;
         final Class<? extends Event> eventType;
@@ -313,15 +310,13 @@ public final class EventBus {
         final String description;
 
         Subscriber(Object owner,
-                   Module gateModule,
-                   FailureBoundary boundary,
+                   ListenerPolicy policy,
                    Method method,
                    EventInvoker invoker,
                    Class<? extends Event> eventType,
                    int priority) {
             this.owner = owner;
-            this.gateModule = gateModule;
-            this.boundary = boundary;
+            this.policy = policy;
             this.method = method;
             this.invoker = invoker;
             this.eventType = eventType;

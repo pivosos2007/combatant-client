@@ -7,11 +7,12 @@
 
 package combatant.client.features.module.modules.misc;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.StringValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -51,7 +52,7 @@ public final class OrderDropper extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final ItemIdSetValue items = itemList("orderDropperItems", "items", TextListSetting.PickerMode.ITEMS);
+    private final ItemIdSetValue items = itemList("orderDropperItems", "items", ListPickerMode.ITEMS);
     private final NumberValue<Integer> actionDelay = num("orderDropperDelay", "action_delay_ticks", 4, 1, 100);
     private final BooleanValue fulfill = bool("orderDropperFulfill", "fulfill_orders", false);
     private final StringValue orderCommand = text("orderDropperCommand", "order_command", "order");

@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.LevelChunk;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.NumberValue;
 
 import combatant.client.util.finder.ChunkBlocks;
@@ -44,9 +44,9 @@ public final class SusChunkScanner {
     private static final int MAX_COLUMN = 40;
 
     private final NumberValue<Integer> sensitivity;
-    private final BooleanMapValue signals;
+    private final OptionGroupValue signals;
 
-    public SusChunkScanner(NumberValue<Integer> sensitivity, BooleanMapValue signals) {
+    public SusChunkScanner(NumberValue<Integer> sensitivity, OptionGroupValue signals) {
         this.sensitivity = sensitivity;
         this.signals = signals;
     }

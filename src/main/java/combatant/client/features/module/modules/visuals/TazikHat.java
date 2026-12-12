@@ -7,8 +7,9 @@
 
 package combatant.client.features.module.modules.visuals;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -69,62 +70,33 @@ public final class TazikHat extends Module implements WorldRenderContributions.T
                     RenderTarget.BOTH,
                     RenderTarget.values()
             );
+    @CommonSetting("player.use_relations")
     private final BooleanValue useRelations =
-            boolCommon(
-                    "use_relations",
-                    "use_relations",
-                    CommonSettingSchemas.PLAYER_USE_RELATIONS,
-                    true
-            );
+            bool("use_relations", "use_relations", true);
+    @CommonSetting({"render.primary_color", "primary_color"})
     private final RGBAColorValue primaryColor =
-            visibleWhen(common(
-                    color(
+            visibleWhen(color(
                             "primary_color",
                             "#CC17C765"
-                    ),
-                    CommonSettingSchemas.RENDER_PRIMARY_COLOR.commonI18nKey()
-            ), () -> !useRelations.get());
+                    ), () -> !useRelations.get());
+    @CommonSetting({"render.color_mode", "color_mode"})
     private final EnumValue<ColorMode> colorMode =
-            enumCommon(
-                    "color_mode",
-                    "color_mode",
-                    CommonSettingSchemas.RENDER_COLOR_MODE,
-                    ColorMode.STATIC,
-                    ColorMode.values()
-            );
+            enumSetting("color_mode", "color_mode", ColorMode.STATIC, ColorMode.values());
+    @CommonSetting({"render.secondary_color", "secondary_color"})
     private final RGBAColorValue secondaryColor =
-            visibleWhen(common(
-                    color(
+            visibleWhen(color(
                             "secondary_color",
                             "#AA079C46"
-                    ),
-                    CommonSettingSchemas.RENDER_SECONDARY_COLOR.commonI18nKey()
-            ), this::usesSecondaryManualColor);
+                    ), this::usesSecondaryManualColor);
+    @CommonSetting({"render.color_speed", "color_speed"})
     private final NumberValue<Integer> colorSpeed =
-            numCommon(
-                    "color_speed",
-                    "color_speed",
-                    CommonSettingSchemas.RENDER_COLOR_SPEED,
-                    18,
-                    2,
-                    54
-            );
+            num("color_speed", "color_speed", 18, 2, 54);
+    @CommonSetting({"render.scale", "scale"})
     private final NumberValue<Float> scale =
-            numCommon(
-                    "scale",
-                    "scale",
-                    CommonSettingSchemas.RENDER_SCALE,
-                    1.15f,
-                    0.45f,
-                    2.0f
-            );
+            num("scale", "scale", 1.15f, 0.45f, 2.0f);
+    @CommonSetting({"render.depth_test", "depth_test"})
     private final BooleanValue depthTest =
-            boolCommon(
-                    "depth_test",
-                    "depth_test",
-                    CommonSettingSchemas.RENDER_DEPTH_TEST,
-                    true
-            );
+            bool("depth_test", "depth_test", true);
     private final RGBAColorValue rimColor =
             visibleWhen(color(
                     "rim_color",

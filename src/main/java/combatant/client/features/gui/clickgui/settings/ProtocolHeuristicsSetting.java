@@ -7,8 +7,11 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.ListPickerMode;
+
+import combatant.client.config.MutationPolicy;
 import combatant.client.config.values.ConfigValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 
@@ -16,23 +19,23 @@ import combatant.client.features.gui.clickgui.ClickGuiRenderer;
  * Compact Edit entry backed by per-module source toggles. The actual regex
  * editor is a dedicated screen and stores its shared rules separately.
  */
-// TODO: Expose existing heuristic source settings through a reusable editor action and bound selection controls; keep protocol evaluation and serialization outside the view. + Redesign visually
 public final class ProtocolHeuristicsSetting extends TextListSetting {
-    private final BooleanMapValue sources;
+    private final OptionGroupValue sources;
 
-    public ProtocolHeuristicsSetting(String name, BooleanMapValue sources) {
-        super(name, new SetValue(name + "_editor_placeholder"), PickerMode.TEXT);
+    public ProtocolHeuristicsSetting(String name, OptionGroupValue sources) {
+        super(name, new SetValue(name + "_editor_placeholder"), ListPickerMode.TEXT);
         this.sources = sources;
     }
 
-    public BooleanMapValue sources() {
+    public OptionGroupValue sources() {
         return sources;
     }
 
     public void setSourceEnabled(String key, boolean enabled) {
         if (sources == null || key == null) return;
-        sources.set(key, enabled);
-        if (getParent() != null) getParent().saveConfig();
+        if (sources.set(key, enabled, MutationPolicy.INTERACTIVE).isApplied() && getParent() != null) {
+            getParent().saveConfig();
+        }
     }
 
     @Override

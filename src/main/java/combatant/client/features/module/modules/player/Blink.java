@@ -18,7 +18,7 @@ import combatant.client.events.impl.PacketEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.network.BlinkManager;
@@ -66,7 +66,7 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
             setEnabled(false);
             return;
         }
-        FakeLag fakeLag = ModuleManager.get(FakeLag.class);
+        FakeLag fakeLag = Modules.get(FakeLag.class);
         if (fakeLag != null && fakeLag.isEnabled()) {
             fakeLag.setEnabled(false);
         }

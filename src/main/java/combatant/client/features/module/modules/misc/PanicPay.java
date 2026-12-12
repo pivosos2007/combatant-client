@@ -13,7 +13,7 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.StringValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PvpChatEvent;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -63,7 +63,7 @@ public final class PanicPay extends Module {
     private final StringValue keepAmount = text("panicPayKeep", "keep_amount", "");
     private final NumberValue<Float> healthThreshold = num("panicPayHealth", "health_threshold", 0.0f, 0.0f, 20.0f);
     private final BooleanValue clickConfirm = bool("panicPayConfirm", "click_confirm", true);
-    private final FunctionBindSetting payKey = action("pay_key", "NONE", BindMode.PRESS);
+    private final ActionBinding payKey = action("pay_key", "NONE", BindMode.PRESS);
 
     private volatile String balanceLine;
     private Step step = Step.IDLE;

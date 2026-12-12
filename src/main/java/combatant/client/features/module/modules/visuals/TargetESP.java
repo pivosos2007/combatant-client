@@ -7,7 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.config.common.CommonSettingSchemas;
+
+import combatant.client.config.CommonSetting;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
@@ -119,8 +120,9 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
             num("targetEspColorSpread", SETTING_COLOR_SPREAD, 90, -720, 720);
     private final RGBAColorValue colorValue2 =
             visibleWhen(color("targetEspColor2", SETTING_COLOR2, "#FF55FFFF"), this::usesSecondaryColor);
+    @CommonSetting("player.use_relations")
     private final BooleanValue useRelationColors =
-            boolCommon("targetEspUseRelationColors", SETTING_USE_RELATION_COLORS, CommonSettingSchemas.PLAYER_USE_RELATIONS, false);
+            bool("targetEspUseRelationColors", SETTING_USE_RELATION_COLORS, false);
     private final NumberValue<Float> relationColorMix =
             visibleWhen(num("targetEspRelationColorMix", SETTING_RELATION_COLOR_MIX, 1.0f, 0.0f, 1.0f), useRelationColors::get);
     private final BooleanValue playersOnly =

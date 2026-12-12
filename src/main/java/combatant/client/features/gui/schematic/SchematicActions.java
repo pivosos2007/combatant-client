@@ -8,7 +8,7 @@
 package combatant.client.features.gui.schematic;
 
 import com.mojang.blaze3d.Blaze3D;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.Printer;
 import combatant.client.automation.compat.litematica.LitematicaCompat;
 import combatant.client.automation.compat.litematica.LitematicaWorkspace;
@@ -198,12 +198,12 @@ public final class SchematicActions {
 
     /** Printer reads only Litematica's transformed schematic world. */
     public static void toggleBuilder() {
-        Printer printer = ModuleManager.get(Printer.class);
+        Printer printer = Modules.get(Printer.class);
         if (printer != null) printer.toggle();
     }
 
     public static boolean builderEnabled() {
-        Printer printer = ModuleManager.get(Printer.class);
+        Printer printer = Modules.get(Printer.class);
         return printer != null && printer.isEnabled();
     }
 

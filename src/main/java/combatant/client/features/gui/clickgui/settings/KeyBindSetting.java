@@ -7,12 +7,14 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.config.SettingOwner;
 import combatant.client.config.values.KeyBindValue;
-import combatant.client.input.CombatantInput;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
 
-// TODO: Bind existing key configuration to UiKeybindField using Combatant input. Preserve clear, cancel, conflict and bind-mode semantics without a separate capture implementation.
+/**
+ * Presentation widget for a module's primary toggle {@link KeyBindValue}.
+ * Input registry synchronization is owned by {@link combatant.client.input.ActionBinding},
+ * not by this GUI setting widget.
+ */
 public class KeyBindSetting extends Setting {
 
     private final KeyBindValue value;
@@ -21,10 +23,6 @@ public class KeyBindSetting extends Setting {
     public KeyBindSetting(KeyBindValue value) {
         super(value.getName(), value);
         this.value = value;
-
-        if (!value.isNone()) {
-            CombatantInput.bindings().bind(bindingName(), value.get());
-        }
     }
 
     public KeyBindValue getValue() {
@@ -35,33 +33,14 @@ public class KeyBindSetting extends Setting {
         return ui;
     }
 
-    private String bindingName() {
-        return getParent() != null ? getParent().name() : value.getName();
-    }
-
-    @Override
-    public void setParent(SettingOwner owner) {
-        super.setParent(owner);
-        // re-register under module name once parent is known
-        CombatantInput.bindings().unbind(value.getName());
-        if (!value.isNone()) {
-            CombatantInput.bindings().bind(bindingName(), value.get());
-        }
-    }
-
     public void setKeyByName(String name) {
-        value.set(name);
-        CombatantInput.bindings().unbind(bindingName());
-        if (!value.isNone()) {
-            CombatantInput.bindings().bind(bindingName(), name);
-        }
+        value.set(name == null ? "NONE" : name);
     }
 
     @Override
     public String getTranslationKey() {
         return "setting.module.bind";
     }
-    // ========================== CONFIG ============================ //
 
     @Override
     public Object save() {
@@ -71,14 +50,7 @@ public class KeyBindSetting extends Setting {
     @Override
     public void load(Object o) {
         value.fromJson(o);
-
-        CombatantInput.bindings().unbind(bindingName());
-
-        if (!value.isNone())
-            CombatantInput.bindings().bind(bindingName(), value.get());
     }
-
-    // =============================== UI ================================ //
 
     @Override
     public void render(float x, float y, float w, float mx, float my) {
@@ -96,16 +68,13 @@ public class KeyBindSetting extends Setting {
     }
 
     public void onKeySelected(String comboString) {
-        String previous = value.get();
-        boolean wasBound = previous != null && !previous.equalsIgnoreCase("NONE");
-        CombatantInput.bindings().unbind(bindingName());
+        boolean wasBound = !value.isNone();
 
         if (comboString == null || comboString.equalsIgnoreCase("NONE")) {
-            value.set("NONE");
+            value.clear();
             GuiSound.BINDING_NULL.feedback();
         } else {
-            value.set(comboString.toUpperCase());
-            CombatantInput.bindings().bind(bindingName(), comboString);
+            value.set(comboString);
             if (wasBound) {
                 GuiSound.BIND_RESET.feedback();
             } else {

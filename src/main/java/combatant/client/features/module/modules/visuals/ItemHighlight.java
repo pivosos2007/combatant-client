@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -26,8 +26,8 @@ import net.minecraft.world.item.Rarity;
 @ModuleInfo(id = "itemhighlight", displayName = "ItemHighlight", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.itemhighlight.description")
 public final class ItemHighlight extends Module {
-    private final BooleanMapValue rarities = group("rarities", rarityDefaults());
-    private final BooleanMapValue surfaces = group("surfaces", surfaceDefaults());
+    private final OptionGroupValue rarities = group("rarities", rarityDefaults());
+    private final OptionGroupValue surfaces = group("surfaces", surfaceDefaults());
     private final NumberValue<Integer> opacity = num("opacity", 35, 0, 100);
     private final NumberValue<Float> radius = num("radius", 2f, 0f, 8f);
 

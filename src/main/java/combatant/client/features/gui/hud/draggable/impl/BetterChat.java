@@ -8,13 +8,13 @@
 package combatant.client.features.gui.hud.draggable.impl;
 
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBColorValue;
 import combatant.client.features.gui.chat.BetterChatRenderer;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.gui.hud.HudElementInfo;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
@@ -63,14 +63,14 @@ public final class BetterChat extends DraggableHudElement {
     private final BooleanValue passwordPrivacy = bool("password_privacy", true);
     private final KeyBindValue passwordRevealBindValue =
             visibleWhen(bind("password_reveal_bind", "LEFT_CTRL+LEFT_SHIFT+H", BindMode.PRESS), passwordPrivacy::get);
-    private final FunctionBindSetting passwordRevealAction =
-            new FunctionBindSetting("password_reveal_bind", passwordRevealBindValue, BindMode.PRESS);
+    private final ActionBinding passwordRevealAction =
+            ActionBinding.of("password_reveal_bind", passwordRevealBindValue, BindMode.PRESS);
     private final BooleanValue historyEnabled = bool("history_enabled", true);
     private final NumberValue<Integer> historyLimit = num("history_limit", 32000, 1000, 32000);
     private final BooleanValue timestampsEnabled = bool("timestamps_enabled", true);
     private final RGBColorValue timestampColor =
             visibleWhen(colorNoAlpha("timestamp_color", "#C6D2CD"), timestampsEnabled::get);
-    private final BooleanMapValue timestampToggles =
+    private final OptionGroupValue timestampToggles =
             visibleWhen(group("timestamp_toggles", Map.of(
                     "hover_date", true,
                     "hover_unix", false,
@@ -116,7 +116,6 @@ public final class BetterChat extends DraggableHudElement {
     @Override
     protected void onLoaded() {
         // Register the runtime action after config load so the loaded combo is authoritative.
-        passwordRevealAction.setParent(this);
     }
 
     public boolean consumePasswordRevealToggle() {
@@ -175,7 +174,7 @@ public final class BetterChat extends DraggableHudElement {
         return timestampColor.getArgb();
     }
 
-    public BooleanMapValue timestampToggles() {
+    public OptionGroupValue timestampToggles() {
         return timestampToggles;
     }
 

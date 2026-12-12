@@ -12,7 +12,7 @@ import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -29,7 +29,7 @@ public final class Zoom extends Module {
     private static final float EPSILON = 0.0005f;
     private static final float MAX_DIVISOR = 50.0f;
 
-    private final FunctionBindSetting zoomHoldAction = action(ACTION_ZOOM_HOLD, "C", BindMode.HOLD);
+    private final ActionBinding zoomHoldAction = action(ACTION_ZOOM_HOLD, "C", BindMode.HOLD);
     private final NumberValue<Float> zoomDivisor = num("zoom_divisor", 4.0f, 1.0f, 30.0f);
     private final EnumValue<AnimationMode> animation = enumSetting("zoom_animation", "animation", AnimationMode.EASE_OUT_CUBIC);
     private final NumberValue<Float> smoothIn = num("zoom_smooth_in", "smooth_in", 0.25f, 0.0f, 1.0f);

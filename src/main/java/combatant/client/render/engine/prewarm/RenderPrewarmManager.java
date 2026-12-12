@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.prewarm;
 
+import combatant.client.config.ListPickerMode;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.addon.ClickGuiSectionManager;
 import combatant.client.events.Events;
@@ -14,7 +16,6 @@ import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.picker.PickerCatalogFactory;
 import combatant.client.features.gui.clickgui.picker.PickerEntryData;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.render.engine.pipeline.ui.UiGlassVisualPipelines;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
@@ -34,9 +35,9 @@ import net.minecraft.world.item.ItemStack;
 public enum RenderPrewarmManager {
     ;
 
-    private static final TextListSetting.PickerMode[] ITEM_ATLAS_WARM_MODES = {
-            TextListSetting.PickerMode.ITEMS,
-            TextListSetting.PickerMode.BLOCKS
+    private static final ListPickerMode[] ITEM_ATLAS_WARM_MODES = {
+            ListPickerMode.ITEMS,
+            ListPickerMode.BLOCKS
     };
     private static final int[] ITEM_ATLAS_WARM_LIMITS = {64, 32};
     private static final int ITEM_ATLAS_ITEMS_PER_TICK = Math.max(1,
@@ -245,7 +246,7 @@ public enum RenderPrewarmManager {
         if (atlasPopulationFailed || atlasWarmModeIndex >= ITEM_ATLAS_WARM_MODES.length) return;
 
         if (atlasWarmStacks.isEmpty()) {
-            TextListSetting.PickerMode mode = ITEM_ATLAS_WARM_MODES[atlasWarmModeIndex];
+            ListPickerMode mode = ITEM_ATLAS_WARM_MODES[atlasWarmModeIndex];
             List<PickerEntryData> entries = PickerCatalogFactory.completedEntries(mode);
             if (entries == null) return;
 

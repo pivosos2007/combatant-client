@@ -7,10 +7,11 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRole;
 import combatant.client.config.SettingDef;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
@@ -81,8 +82,9 @@ public final class Admins extends DraggableHudElement {
     private static final String EFFECT_NONE = "None";
     private static final String EFFECT_BLUR = "Blur";
 
+    @CommonSetting("hud_surface_material")
     private final ModeValue surfaceMaterial =
-            common(mode("admins_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+            mode("admins_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
     private final NumberValue<Double> scaleValue =
             num("admins_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
     private final ModeValue layoutMode =

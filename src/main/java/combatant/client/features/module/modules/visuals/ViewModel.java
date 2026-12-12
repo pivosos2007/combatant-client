@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.features.gui.preview.WorldRequiredVisualPreview;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -19,7 +21,6 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
 import combatant.client.features.hmi_recode.HoldMyItems;
 import combatant.client.features.playeranimator.PlayerAnimator;
@@ -80,7 +81,7 @@ public class ViewModel extends Module {
     private final BooleanValue miniAll =
             bool("mini_all_items", SETTING_MINI_ALL, false);
     private final ItemIdSetValue miniItems =
-            visibleWhen(itemList("mini_items", SETTING_MINI_ITEMS, TextListSetting.PickerMode.ITEMS),
+            visibleWhen(itemList("mini_items", SETTING_MINI_ITEMS, ListPickerMode.ITEMS),
                     () -> !miniAll.get());
     private final NumberValue<Float> miniScale =
             num("mini_scale", SETTING_MINI_SCALE, 0.65f, 0.05f, 2.0f);
@@ -118,10 +119,10 @@ public class ViewModel extends Module {
     public final NumberValue<Float> equipLowering = visibleWhen(num("equip_lowering_factor", SETTING_EQUIP_LOWERING, 1.0f, 0.0f, 2.0f), () -> isBasicMode() && swingEnabled.get());
     private final BooleanValue swingAll = visibleWhen(bool("swing_all_items", SETTING_SWING_ALL, false), () -> isBasicMode() && swingEnabled.get());
     private final ItemIdSetValue swingItems =
-            visibleWhen(itemList("swing_items", SETTING_SWING_ITEMS, TextListSetting.PickerMode.ITEMS),
+            visibleWhen(itemList("swing_items", SETTING_SWING_ITEMS, ListPickerMode.ITEMS),
                     () -> isBasicMode() && swingEnabled.get() && !swingAll.get());
     private final ItemIdSetValue rotationBypassItems =
-            visibleWhen(itemList("rotation_bypass_items", SETTING_ROTATION_BYPASS_ITEMS, TextListSetting.PickerMode.ITEMS), () -> isBasicMode() && swingEnabled.get());
+            visibleWhen(itemList("rotation_bypass_items", SETTING_ROTATION_BYPASS_ITEMS, ListPickerMode.ITEMS), () -> isBasicMode() && swingEnabled.get());
     private final BooleanValue smoothRunLowering =
             visibleWhen(bool("smooth_run_lowering", SETTING_SMOOTH_RUN_LOWERING, false), this::isBasicMode);
     private final NumberValue<Float> smoothRunLoweringAmount =

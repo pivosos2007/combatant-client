@@ -6,7 +6,7 @@
  */
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.misc.ClickGui;
 
 import java.util.Map;
@@ -44,7 +44,7 @@ public final class SettingsImplementations {
         if (IMPLEMENTATIONS.containsKey(implementation.id()))
             throw new IllegalArgumentException("Duplicate settings implementation: " + implementation.id());
         IMPLEMENTATIONS.put(implementation.id(), implementation);
-        ClickGui gui = ModuleManager.get(ClickGui.class);
+        ClickGui gui = Modules.get(ClickGui.class);
         if (gui != null) gui.registerSettingsImplementation(implementation.id());
     }
 
@@ -53,7 +53,7 @@ public final class SettingsImplementations {
     }
 
     public static SettingsImplementation active() {
-        ClickGui gui = ModuleManager.get(ClickGui.class);
+        ClickGui gui = Modules.get(ClickGui.class);
         String id = gui == null ? AUTOMATIC : gui.settingsImplementationId();
         return IMPLEMENTATIONS.getOrDefault(id, IMPLEMENTATIONS.get(AUTOMATIC));
     }

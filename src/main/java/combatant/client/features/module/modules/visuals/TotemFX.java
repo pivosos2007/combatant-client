@@ -7,7 +7,7 @@
 
 package combatant.client.features.module.modules.visuals;
 
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -40,7 +40,7 @@ public class TotemFX extends Module implements WorldRenderContributions.PostEffe
     private static final long ATTACK_ATTRIBUTION_WINDOW_MS = 1_250L;
     private static final long ATTACK_HISTORY_RETENTION_MS = 2_500L;
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue triggers = group("triggers", "triggers", Map.of("self", true, "attacked", true))
+    private final OptionGroupValue triggers = group("triggers", "triggers", Map.of("self", true, "attacked", true))
             .legacyKeys(Map.of("self", "totemFxSelfPop", "attacked", "totemFxAttackedPop"));
     private final NumberValue<Float> burstScale = num("totemFxBurstScale", "burst_scale", 1.0f, 0.45f, 2.5f);
     private final NumberValue<Integer> durationMs = num("totemFxDuration", "duration", 1100, 200, 5000);

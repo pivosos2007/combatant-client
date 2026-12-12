@@ -9,18 +9,17 @@ package combatant.client.features.module;
 
 import combatant.client.addon.ModuleExtensionManager;
 import combatant.client.config.*;
-import combatant.client.config.common.CommonBooleanGroupSchema;
-import combatant.client.config.common.CommonSettingSchema;
 import combatant.client.config.values.*;
 import combatant.client.features.gui.clickgui.settings.*;
 import combatant.client.features.gui.diagnostics.FailureText;
-import combatant.client.input.CombatantInput;
+import combatant.client.input.ActionBinding;
 import combatant.client.input.InputScope;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.util.logging.DebugLog;
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
@@ -30,7 +29,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     private static final String SETTING_SHOW_IN_MODULE_LIST = "show_in_module_list";
     private static final String LEGACY_SETTING_SHOW_IN_ACTIVE_MODULES = "show_in_active_modules";
-    protected final List<Setting> settings = new ArrayList<>();
     private final String name;
     private final String displayName;
     private final List<String> aliases;
@@ -38,15 +36,19 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private final ModuleCategory category;
     private final ModuleSubcategory subcategory;
     private final String subcategoryId;
+    private final boolean listed;
     private final BooleanValue enabledValue;
     private final EnumValue<ModuleActivationSource> activationSourceValue =
             new EnumValue<>("activation_source", ModuleActivationSource.NONE, ModuleActivationSource.class);
     private final BooleanValue moduleListVisibleValue = new BooleanValue(SETTING_SHOW_IN_MODULE_LIST, true);
     private final List<SettingDef> declaredSettingDefs = new ArrayList<>();
-    private final Map<ConfigValue<?>, SettingDef> declaredSettingDefsByValue = new IdentityHashMap<>();
-    private final KeyBindSetting keyBindSetting;
-    private final Map<String, FunctionBindSetting> actions = new LinkedHashMap<>();
+    private final Map<ConfigValue<?>, List<SettingDef>> declaredSettingDefsByValue = new IdentityHashMap<>();
+    private final ActionBinding toggleBinding;
+    private final Map<String, ActionBinding> actions = new LinkedHashMap<>();
+    private List<Setting> settings;
+    private KeyBindSetting keyBindSetting;
     private volatile boolean enabled;
+    private List<ConfigValue<?>> cachedConfigValues;
     private boolean failureCleanupAttempted;
     private boolean failureCleanupInProgress;
     private ModuleActivationSource activationSource = ModuleActivationSource.NONE;
@@ -64,14 +66,9 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         this.category = info.category();
         this.subcategory = info.subcategory();
         this.subcategoryId = info.subcategoryId() == null ? "" : info.subcategoryId().trim();
+        this.listed = info.listed();
         this.enabledValue = new BooleanValue("enabled", info.enabledByDefault());
-        this.keyBindSetting = createKeyBindSetting();
-
-        settings.add(keyBindSetting);
-    }
-
-    private static KeyBindSetting createKeyBindSetting() {
-        return new KeyBindSetting(new KeyBindValue("bind", "NONE"));
+        this.toggleBinding = ActionBinding.of("bind", new KeyBindValue("bind", "NONE"), BindMode.PRESS, this.name);
     }
 
     private static List<String> normalizeAliases(String[] aliases) {
@@ -148,20 +145,27 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     /**
-     * Must be called after subclass construction completes so that its fields are initialized
-     * before settings are added. ModuleAutoLoader calls this automatically.
+     * Finalizes field-level setting annotations and registers the module.
+     * GUI {@link Setting} widgets are materialized lazily on first UI access.
      */
     public final void postInit() {
-        SettingDef.applyI18nAnnotations(this, declaredSettingDefs);
-        settings.addAll(SettingFactory.fromDefs(declaredSettingDefs));
+        SettingDef.applyFieldAnnotations(this, declaredSettingDefs);
+        cachedConfigValues = null;
+        ModuleManager.register(this);
+    }
 
-        // attach parent for settings so they can request saves
-        for (Setting s : settings) {
+    private List<Setting> ensureSettingsInitialized() {
+        if (settings != null) return settings;
+        List<Setting> built = new ArrayList<>(declaredSettingDefs.size() + 1);
+        keyBindSetting = new KeyBindSetting(toggleBinding.value());
+        built.add(keyBindSetting);
+        built.addAll(SettingFactory.fromDefs(declaredSettingDefs));
+        for (Setting s : built) {
             s.setParent(this);
             s.preflightI18n();
         }
-
-        ModuleManager.register(this);
+        settings = built;
+        return built;
     }
 
     protected final BooleanValue bool(String configName, boolean def) {
@@ -278,42 +282,42 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     protected final SetValue textList(String configName) {
-        return textList(configName, settingIdFromConfigName(configName), TextListSetting.PickerMode.ALL);
+        return textList(configName, settingIdFromConfigName(configName), ListPickerMode.ALL);
     }
 
-    protected final SetValue textList(String configName, TextListSetting.PickerMode pickerMode) {
+    protected final SetValue textList(String configName, ListPickerMode pickerMode) {
         return textList(configName, settingIdFromConfigName(configName), pickerMode);
     }
 
-    protected final SetValue textList(String configName, String settingId, TextListSetting.PickerMode pickerMode) {
+    protected final SetValue textList(String configName, String settingId, ListPickerMode pickerMode) {
         SetValue value = new SetValue(configName);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
     }
 
-    protected final SetValue textList(String configName, String settingId, TextListSetting.PickerMode pickerMode, Set<String> defaults) {
+    protected final SetValue textList(String configName, String settingId, ListPickerMode pickerMode, Set<String> defaults) {
         SetValue value = new SetValue(configName, defaults);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
     }
 
     protected final ItemIdSetValue itemList(String configName) {
-        return itemList(configName, settingIdFromConfigName(configName), TextListSetting.PickerMode.ITEMS);
+        return itemList(configName, settingIdFromConfigName(configName), ListPickerMode.ITEMS);
     }
     protected final ItemIdSetValue itemList(String configName, java.util.Set<String> defaults) {
-        return itemList(configName, settingIdFromConfigName(configName), TextListSetting.PickerMode.ITEMS, defaults);
+        return itemList(configName, settingIdFromConfigName(configName), ListPickerMode.ITEMS, defaults);
     }
 
-    protected final ItemIdSetValue itemList(String configName, TextListSetting.PickerMode pickerMode) {
+    protected final ItemIdSetValue itemList(String configName, ListPickerMode pickerMode) {
         return itemList(configName, settingIdFromConfigName(configName), pickerMode);
     }
 
-    protected final ItemIdSetValue itemList(String configName, String settingId, TextListSetting.PickerMode pickerMode) {
+    protected final ItemIdSetValue itemList(String configName, String settingId, ListPickerMode pickerMode) {
         ItemIdSetValue value = new ItemIdSetValue(configName);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
     }
-    protected final ItemIdSetValue itemList(String configName, String settingId, TextListSetting.PickerMode pickerMode, java.util.Set<String> defaults) {
+    protected final ItemIdSetValue itemList(String configName, String settingId, ListPickerMode pickerMode, java.util.Set<String> defaults) {
         ItemIdSetValue value = new ItemIdSetValue(configName, defaults);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
@@ -323,27 +327,20 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
      * Block/item id list where each entry has its own colour. Entries without an explicit colour use {@code defaultColor}
      * (the module's global colour setting); old plain id lists load with that default.
      */
-    protected final ColorListValue colorList(String configName, String settingId, TextListSetting.PickerMode pickerMode,
+    protected final ColorListValue colorList(String configName, String settingId, ListPickerMode pickerMode,
                                              java.util.Set<String> defaults, ColorValue defaultColor) {
         ColorListValue value = new ColorListValue(configName, defaults, defaultColor);
         declare(value, SettingDef.colorList(settingId, value, pickerMode));
         return value;
     }
 
-    protected final BooleanMapValue group(String configName, Map<String, Boolean> defaults) {
+    protected final OptionGroupValue group(String configName, Map<String, Boolean> defaults) {
         return group(configName, settingIdFromConfigName(configName), defaults);
     }
 
-    protected final BooleanMapValue group(String configName, String settingId, Map<String, Boolean> defaults) {
-        BooleanMapValue value = new BooleanMapValue(configName, defaults);
+    protected final OptionGroupValue group(String configName, String settingId, Map<String, Boolean> defaults) {
+        OptionGroupValue value = new OptionGroupValue(configName, defaults);
         declare(value, SettingDef.group(settingId, value));
-        return value;
-    }
-
-    protected final BooleanMapValue targetFilters(String configName, String settingId,
-                                                   Map<String, Boolean> defaults, boolean fixedPlayersOnly) {
-        TargetFilterValue value = new TargetFilterValue(configName, defaults, fixedPlayersOnly);
-        declare(value, SettingDef.group(settingId, value).common("target"));
         return value;
     }
 
@@ -357,317 +354,68 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return value;
     }
 
-    protected final BooleanMapValue groupCommon(String configName,
-                                                String commonI18nKey,
-                                                Map<String, Boolean> defaults) {
-        return groupCommon(configName, settingIdFromConfigName(configName), commonI18nKey, defaults);
-    }
-
-    protected final BooleanMapValue groupCommon(String configName,
-                                                String settingId,
-                                                String commonI18nKey,
-                                                Map<String, Boolean> defaults) {
-        return common(group(configName, settingId, defaults), commonI18nKey);
-    }
-
-    protected final ModeValue modeCommon(String configName,
-                                         String commonI18nKey,
-                                         String def,
-                                         String... options) {
-        return modeCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, options);
-    }
-
-    protected final ModeValue modeCommon(String configName,
-                                         String settingId,
-                                         String commonI18nKey,
-                                         String def,
-                                         String... options) {
-        return common(modeSetting(configName, settingId, def, options), commonI18nKey);
-    }
-
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String commonI18nKey,
-                                                                E def) {
-        return enumCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def);
-    }
-
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String settingId,
-                                                                String commonI18nKey,
-                                                                E def) {
-        return common(enumSetting(configName, settingId, def), commonI18nKey);
-    }
-
-    @SafeVarargs
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String commonI18nKey,
-                                                                E def,
-                                                                E... options) {
-        return enumCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, options);
-    }
-
-    @SafeVarargs
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String settingId,
-                                                                String commonI18nKey,
-                                                                E def,
-                                                                E... options) {
-        return common(enumSetting(configName, settingId, def, options), commonI18nKey);
-    }
-
-    protected final NumberValue<Integer> numCommon(String configName,
-                                                   String commonI18nKey,
-                                                   int def,
-                                                   int min,
-                                                   int max) {
-        return numCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, min, max);
-    }
-
-    protected final NumberValue<Integer> numCommon(String configName,
-                                                   String settingId,
-                                                   String commonI18nKey,
-                                                   int def,
-                                                   int min,
-                                                   int max) {
-        return common(num(configName, settingId, def, min, max), commonI18nKey);
-    }
-
-    protected final NumberValue<Float> numCommon(String configName,
-                                                 String commonI18nKey,
-                                                 float def,
-                                                 float min,
-                                                 float max) {
-        return numCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, min, max);
-    }
-
-    protected final NumberValue<Float> numCommon(String configName,
-                                                 String settingId,
-                                                 String commonI18nKey,
-                                                 float def,
-                                                 float min,
-                                                 float max) {
-        return common(num(configName, settingId, def, min, max), commonI18nKey);
-    }
-
-    protected final NumberValue<Double> numCommon(String configName,
-                                                  String commonI18nKey,
-                                                  double def,
-                                                  double min,
-                                                  double max) {
-        return numCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def, min, max);
-    }
-
-    protected final NumberValue<Double> numCommon(String configName,
-                                                  String settingId,
-                                                  String commonI18nKey,
-                                                  double def,
-                                                  double min,
-                                                  double max) {
-        return common(num(configName, settingId, def, min, max), commonI18nKey);
-    }
-
-    protected final BooleanValue boolCommon(String configName,
-                                            String commonI18nKey,
-                                            boolean def) {
-        return boolCommon(configName, settingIdFromConfigName(configName), commonI18nKey, def);
-    }
-
-    protected final BooleanValue boolCommon(String configName,
-                                            String settingId,
-                                            String commonI18nKey,
-                                            boolean def) {
-        return common(bool(configName, settingId, def), commonI18nKey);
-    }
-
-    protected final BooleanMapValue groupCommon(String configName,
-                                                CommonBooleanGroupSchema schema) {
-        return groupCommon(configName, settingIdFromConfigName(configName), schema);
-    }
-
-    protected final BooleanMapValue groupCommon(String configName,
-                                                String settingId,
-                                                CommonBooleanGroupSchema schema) {
-        if (schema == null) {
-            return group(configName, settingId, Map.of());
-        }
-        return common(group(configName, settingId, schema.defaults()), schema);
-    }
-
-    protected final BooleanMapValue protocolHeuristics(String configName,
-                                                       String settingId,
-                                                       CommonBooleanGroupSchema schema) {
-        Map<String, Boolean> defaults = schema == null ? Map.of() : schema.defaults();
-        BooleanMapValue value = new BooleanMapValue(configName, defaults);
-        SettingDef def = SettingDef.protocolHeuristics(settingId, value);
-        if (schema != null) def.common(schema);
-        declare(value, def);
-        return value;
-    }
-
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                CommonSettingSchema schema,
-                                                                E def) {
-        return enumCommon(configName, settingIdFromConfigName(configName), schema, def);
-    }
-
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String settingId,
-                                                                CommonSettingSchema schema,
-                                                                E def) {
-        return common(enumSetting(configName, settingId, def), schema);
-    }
-
-    @SafeVarargs
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                CommonSettingSchema schema,
-                                                                E def,
-                                                                E... options) {
-        return enumCommon(configName, settingIdFromConfigName(configName), schema, def, options);
-    }
-
-    @SafeVarargs
-    protected final <E extends Enum<E>> EnumValue<E> enumCommon(String configName,
-                                                                String settingId,
-                                                                CommonSettingSchema schema,
-                                                                E def,
-                                                                E... options) {
-        return common(enumSetting(configName, settingId, def, options), schema);
-    }
-
-    protected final ModeValue modeCommon(String configName,
-                                         CommonSettingSchema schema,
-                                         String def,
-                                         String... options) {
-        return modeCommon(configName, settingIdFromConfigName(configName), schema, def, options);
-    }
-
-    protected final ModeValue modeCommon(String configName,
-                                         String settingId,
-                                         CommonSettingSchema schema,
-                                         String def,
-                                         String... options) {
-        return common(modeSetting(configName, settingId, def, options), schema);
-    }
-
-    protected final NumberValue<Integer> numCommon(String configName,
-                                                   CommonSettingSchema schema,
-                                                   int def,
-                                                   int min,
-                                                   int max) {
-        return numCommon(configName, settingIdFromConfigName(configName), schema, def, min, max);
-    }
-
-    protected final NumberValue<Integer> numCommon(String configName,
-                                                   String settingId,
-                                                   CommonSettingSchema schema,
-                                                   int def,
-                                                   int min,
-                                                   int max) {
-        return common(num(configName, settingId, def, min, max), schema);
-    }
-
-    protected final NumberValue<Float> numCommon(String configName,
-                                                 CommonSettingSchema schema,
-                                                 float def,
-                                                 float min,
-                                                 float max) {
-        return numCommon(configName, settingIdFromConfigName(configName), schema, def, min, max);
-    }
-
-    protected final NumberValue<Float> numCommon(String configName,
-                                                 String settingId,
-                                                 CommonSettingSchema schema,
-                                                 float def,
-                                                 float min,
-                                                 float max) {
-        return common(num(configName, settingId, def, min, max), schema);
-    }
-
-    protected final NumberValue<Double> numCommon(String configName,
-                                                  CommonSettingSchema schema,
-                                                  double def,
-                                                  double min,
-                                                  double max) {
-        return numCommon(configName, settingIdFromConfigName(configName), schema, def, min, max);
-    }
-
-    protected final NumberValue<Double> numCommon(String configName,
-                                                  String settingId,
-                                                  CommonSettingSchema schema,
-                                                  double def,
-                                                  double min,
-                                                  double max) {
-        return common(num(configName, settingId, def, min, max), schema);
-    }
-
-    protected final BooleanValue boolCommon(String configName,
-                                            CommonSettingSchema schema,
-                                            boolean def) {
-        return boolCommon(configName, settingIdFromConfigName(configName), schema, def);
-    }
-
-    protected final BooleanValue boolCommon(String configName,
-                                            String settingId,
-                                            CommonSettingSchema schema,
-                                            boolean def) {
-        return common(bool(configName, settingId, def), schema);
-    }
-
     protected final <V extends ConfigValue<?>> V visibleWhen(V value, Supplier<Boolean> supplier) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null) {
+        for (SettingDef def : declaredDefsFor(value)) {
             def.visibleWhen(supplier);
         }
         return value;
     }
 
-    protected final <V extends ConfigValue<?>> V shownWhen(V value, Supplier<Boolean> supplier) {
-        return visibleWhen(value, supplier);
-    }
-
     protected final <V extends ConfigValue<?>> V unavailableWhen(V value, Supplier<Boolean> supplier, String reason) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null) {
+        for (SettingDef def : declaredDefsFor(value)) {
             def.unavailableWhen(supplier, reason);
         }
         return value;
     }
 
     protected final <V extends ConfigValue<?>> V unavailableWhen(V value, Supplier<Boolean> supplier, Supplier<String> reason) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null) {
+        for (SettingDef def : declaredDefsFor(value)) {
             def.unavailableWhen(supplier, reason);
         }
         return value;
     }
 
-    protected final <V extends ConfigValue<?>> V notAppliedWhen(V value, Supplier<Boolean> supplier, String reason) {
-        return unavailableWhen(value, supplier, reason);
-    }
-
-    protected final <V extends ConfigValue<?>> V notAppliedWhen(V value, Supplier<Boolean> supplier, Supplier<String> reason) {
-        return unavailableWhen(value, supplier, reason);
-    }
-
-    protected final <V extends ConfigValue<?>> V appliesWhen(V value, Supplier<Boolean> supplier, String reasonWhenUnavailable) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null) {
-            def.availableWhen(supplier, reasonWhenUnavailable);
-        }
-        return value;
-    }
-
-    protected final <V extends ConfigValue<?>> V appliesWhen(V value, Supplier<Boolean> supplier, Supplier<String> reasonWhenUnavailable) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null) {
-            def.availableWhen(supplier, reasonWhenUnavailable);
-        }
-        return value;
+    private List<SettingDef> declaredDefsFor(ConfigValue<?> value) {
+        List<SettingDef> defs = declaredSettingDefsByValue.get(value);
+        return defs != null ? defs : List.of();
     }
 
     private void declare(ConfigValue<?> value, SettingDef def) {
         declaredSettingDefs.add(def);
-        declaredSettingDefsByValue.put(value, def);
+        declaredSettingDefsByValue.computeIfAbsent(value, ignored -> new ArrayList<>(1)).add(def);
+    }
+
+    protected final <V extends ConfigValue<?>> V declare(V value, Function<V, SettingDef> factory) {
+        SettingDef def = factory.apply(value);
+        if (def != null) {
+            declare(value, def);
+        }
+        return value;
+    }
+
+    protected final <V extends ConfigValue<?>> V declareGroup(V value, Function<V, SettingGroup> groupFactory) {
+        SettingGroup group = groupFactory.apply(value);
+        if (group != null) {
+            for (SettingDef def : group.definitions()) {
+                declare(def.value() != null ? def.value() : value, def);
+            }
+        }
+        return value;
+    }
+
+    protected final SettingGroup declare(SettingGroup group) {
+        if (group != null) {
+            for (SettingDef def : group.definitions()) {
+                if (def != null && def.value() != null) {
+                    declare(def.value(), def);
+                }
+            }
+        }
+        return group;
+    }
+
+    public final List<SettingDef> getDeclaredSettingDefs() {
+        return Collections.unmodifiableList(declaredSettingDefs);
     }
 
     protected final SettingDef setting(SettingDef def) {
@@ -678,33 +426,32 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public final void addExtensionSetting(SettingDef def) {
-        List<Setting> extensionSettings = SettingFactory.fromDefs(Collections.singletonList(def));
-        if (extensionSettings.isEmpty()) return;
-        for (Setting setting : extensionSettings) {
-            setting.setParent(this);
-            setting.preflightI18n();
-            settings.add(setting);
+        if (def == null) return;
+        if (def.value() != null) {
+            declare(def.value(), def);
+        } else {
+            declaredSettingDefs.add(def);
         }
-        if (def != null && def.value() != null) {
-            declaredSettingDefsByValue.put(def.value(), def);
+        cachedConfigValues = null;
+        if (settings != null) {
+            for (Setting setting : SettingFactory.fromDefs(Collections.singletonList(def))) {
+                setting.setParent(this);
+                setting.preflightI18n();
+                settings.add(setting);
+            }
         }
     }
 
     protected final <V extends ConfigValue<?>> V common(V value, String commonI18nKey) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null && commonI18nKey != null && !commonI18nKey.isBlank()) {
-            def.common(commonI18nKey);
+        if (commonI18nKey != null && !commonI18nKey.isBlank()) {
+            for (SettingDef def : declaredDefsFor(value)) {
+                def.common(commonI18nKey);
+            }
         }
         return value;
     }
 
-    protected final <V extends ConfigValue<?>> V common(V value, CommonSettingSchema schema) {
-        SettingDef def = declaredSettingDefsByValue.get(value);
-        if (def != null && schema != null) {
-            def.common(schema);
-        }
-        return value;
-    }
+
 
     private String settingIdFromConfigName(String configName) {
         if (configName == null || configName.isBlank()) return configName;
@@ -723,7 +470,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public List<Setting> getSettings() {
-        return settings;
+        return Collections.unmodifiableList(ensureSettingsInitialized());
     }
 
     public ConfigValue<?> getConfigValue(String configName) {
@@ -737,58 +484,58 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     }
 
     public KeyBindSetting getKeyBindSetting() {
+        ensureSettingsInitialized();
         return keyBindSetting;
     }
 
-    public Collection<FunctionBindSetting> getActionSettings() {
+    public ActionBinding getToggleBinding() {
+        return toggleBinding;
+    }
+
+    public KeyBindValue getBindValue() {
+        return toggleBinding.value();
+    }
+
+    public Collection<ActionBinding> getActions() {
         return Collections.unmodifiableCollection(actions.values());
     }
 
     public void setDefaultBind(String keyName) {
-        keyBindSetting.setKeyByName(keyName);
+        toggleBinding.set(keyName);
     }
 
-    protected final FunctionBindSetting action(String name, String defaultKey, BindMode mode) {
+    protected final ActionBinding action(String name, String defaultKey, BindMode mode) {
         return action(name, new KeyBindValue(name, defaultKey), mode);
     }
 
-    /** Reuses an existing config key while letting FunctionBindSetting own registration. */
-    protected final FunctionBindSetting action(String name, KeyBindValue key, BindMode mode) {
-        FunctionBindSetting setting = new FunctionBindSetting(name, key, mode);
-        actions.put(name, setting);
-        settings.add(setting);
-        return setting;
+    protected final ActionBinding action(String name, KeyBindValue key, BindMode mode) {
+        ActionBinding binding = ActionBinding.of(name, key, mode, this.name + ":" + key.getName());
+        actions.put(name, binding);
+        declare(key, SettingDef.bind(name, key, mode));
+        return binding;
     }
 
-    protected final FunctionBindSetting action(String name, String defaultKey) {
+    protected final ActionBinding action(String name, String defaultKey) {
         return action(name, defaultKey, BindMode.PRESS);
     }
 
-    protected final void addAction(String name, String defaultKey, BindMode mode) {
-        action(name, defaultKey, mode);
-    }
-
-    protected final void addAction(String name, String defaultKey) {
-        action(name, defaultKey);
+    protected final ActionBinding visibleWhen(ActionBinding binding, Supplier<Boolean> condition) {
+        if (binding != null) {
+            visibleWhen(binding.value(), condition);
+        }
+        return binding;
     }
 
     protected final boolean isActionPressedOnce(String name) {
         if (!isEnabled()) return false;
-        FunctionBindSetting setting = actions.get(name);
-        if (setting == null) return false;
-        return CombatantInput.bindings().consumePress(setting.getBindingName(), InputScope.GAME);
+        ActionBinding binding = actions.get(name);
+        return binding != null && binding.isPressed();
     }
 
     protected final boolean isActionHeld(String name) {
         if (!isEnabled()) return false;
-        FunctionBindSetting setting = actions.get(name);
-        if (setting == null) return false;
-        return CombatantInput.bindings().isHeld(setting.getBindingName(), InputScope.GAME);
-    }
-
-    protected final String getActionKey(String name) {
-        FunctionBindSetting setting = actions.get(name);
-        return setting == null ? "NONE" : setting.get();
+        ActionBinding binding = actions.get(name);
+        return binding != null && binding.isHeld();
     }
 
     public boolean isShownInModuleList() {
@@ -852,10 +599,6 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return isEnabled() && activationSource == ModuleActivationSource.KEYBIND;
     }
 
-    public final void setEnabledFromKeybind(boolean state) {
-        setEnabled(state, ModuleActivationSource.KEYBIND);
-    }
-
     public String name() {
         return name;
     }
@@ -898,8 +641,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     /** Whether the ClickGUI Modules tab lists this module; see {@link ModuleInfo#listed()}. */
     public boolean isListedInModulesTab() {
-        ModuleInfo info = getClass().getAnnotation(ModuleInfo.class);
-        return info == null || info.listed();
+        return listed;
     }
 
     public ModuleSubcategory getSubcategory() {
@@ -930,20 +672,22 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         setEnabled(!enabled, ModuleActivationSource.MANUAL);
     }
 
-    public final void toggleFromKeybind() {
-        setEnabled(!enabled, ModuleActivationSource.KEYBIND);
+    public final void setEnabled(boolean state, ModuleActivationSource source) {
+        applyEnabledState(state, source, true, true);
     }
 
-    public final void setEnabled(boolean state, ModuleActivationSource source) {
+    private void applyEnabledState(boolean state, ModuleActivationSource source, boolean persist, boolean checkRuntimeGate) {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && !mc.isSameThread()) {
-            mc.execute(() -> setEnabled(state, source));
+            mc.execute(() -> applyEnabledState(state, source, persist, checkRuntimeGate));
             return;
         }
         if (state && !ErrorHandler.canRun(this)) return;
-        if (state && !RuntimeGate.canRunModules() && !(this instanceof RuntimeControlModule)) return;
-        ModuleActivationSource normalized = normalizeActivationSource(state, source);
+        if (checkRuntimeGate && state && !RuntimeGate.canRunModules() && !(this instanceof RuntimeControlModule)) return;
+
+        ModuleActivationSource normalized = persist ? normalizeActivationSource(state, source) : activationSource;
         if (enabled == state) {
+            if (!persist) return;
             if (activationSource == normalized
                     && enabledValue.get() == enabled
                     && activationSourceValue.get() == activationSource) {
@@ -955,16 +699,21 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             saveConfig();
             return;
         }
+
         ModuleActivationSource previousSource = activationSource;
         enabled = state;
-        activationSource = normalized;
+        if (persist) {
+            activationSource = normalized;
+        }
         try {
             if (state) {
                 if (!ModuleExtensionManager.beforeEnable(this)) {
                     enabled = false;
-                    activationSource = ModuleActivationSource.NONE;
-                    enabledValue.set(false);
-                    activationSourceValue.set(activationSource);
+                    if (persist) {
+                        activationSource = ModuleActivationSource.NONE;
+                        enabledValue.set(false);
+                        activationSourceValue.set(activationSource);
+                    }
                     return;
                 }
                 failureCleanupAttempted = false;
@@ -987,9 +736,11 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         }
         if (!ErrorHandler.canRun(this)) return;
         ModuleManager.notifyListeners(this, enabled);
-        enabledValue.set(enabled);
-        activationSourceValue.set(activationSource);
-        saveConfig();
+        if (persist) {
+            enabledValue.set(enabled);
+            activationSourceValue.set(activationSource);
+            saveConfig();
+        }
     }
 
     /** Internal lifecycle state, not the public error-gated enabled state. */
@@ -1024,50 +775,10 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         return enabled && ErrorHandler.canRun(this);
     }
 
-    public final void setEnabledFromConfig(boolean state) {
-        setEnabled(state, ModuleActivationSource.CONFIG);
-    }
 
-    public final void setEnabledInternal(boolean state) {
-        setEnabled(state, ModuleActivationSource.INTERNAL);
-    }
-
-    public final void setEnabledManual(boolean state) {
-        setEnabled(state, ModuleActivationSource.MANUAL);
-    }
 
     final void setRuntimeEnabledTransient(boolean state) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc != null && !mc.isSameThread()) {
-            mc.execute(() -> setRuntimeEnabledTransient(state));
-            return;
-        }
-        if (state && !ErrorHandler.canRun(this)) return;
-        if (enabled == state) return;
-        enabled = state;
-        try {
-            if (state) {
-                if (!ModuleExtensionManager.beforeEnable(this)) {
-                    enabled = false;
-                    return;
-                }
-                failureCleanupAttempted = false;
-                onEnable();
-                if (!ErrorHandler.canRun(this)) return;
-                ModuleExtensionManager.afterEnable(this);
-            } else if (ModuleExtensionManager.beforeDisable(this)) {
-                failureCleanupAttempted = true;
-                onDisable();
-                ModuleExtensionManager.afterDisable(this);
-            } else {
-                enabled = true;
-                return;
-            }
-        } catch (RuntimeException e) {
-            FailureIsolation.reportModule(this, state ? "enable" : "disable", e, !state);
-            return;
-        }
-        if (ErrorHandler.canRun(this)) ModuleManager.notifyListeners(this, enabled);
+        applyEnabledState(state, activationSource, false, false);
     }
 
     public void onTick() {
@@ -1087,20 +798,24 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
 
     @Override
     public List<ConfigValue<?>> getConfigValues() {
-        Map<String, ConfigValue<?>> map = new LinkedHashMap<>();
+        List<ConfigValue<?>> cached = cachedConfigValues;
+        if (cached != null) return cached;
 
+        Map<String, ConfigValue<?>> map = new LinkedHashMap<>();
         map.put(enabledValue.getName(), enabledValue);
         map.put(activationSourceValue.getName(), activationSourceValue);
         map.put(moduleListVisibleValue.getName(), moduleListVisibleValue);
+        map.put(toggleBinding.value().getName(), toggleBinding.value());
 
-        for (Setting s : settings) {
-            ConfigValue<?> v = s.getConfigValue();
-            if (v != null) {
-                map.put(v.getName(), v);
-            }
+        for (SettingDef def : declaredSettingDefs) {
+            if (!def.persisted()) continue;
+            ConfigValue<?> v = def.value();
+            if (v != null) map.put(v.getName(), v);
         }
 
-        return new ArrayList<>(map.values());
+        List<ConfigValue<?>> snapshot = List.copyOf(map.values());
+        cachedConfigValues = snapshot;
+        return snapshot;
     }
 
     /** Applies settings stored in the older map-based configuration representation. */
@@ -1125,22 +840,14 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             moduleListVisibleValue.fromJson(data);
             return;
         }
-        for (Setting s : settings) {
-            if (s.getId().equals(id)) {
-                s.load(data);
-                break;
-            }
+        if ("bind".equals(id)) {
+            toggleBinding.value().fromJson(data);
+            return;
         }
-    }
-
-    /**
-     * Re-applies values to settings to trigger any side effects in Setting.load().
-     */
-    public void syncSettingsAfterLoad() {
-        for (Setting s : settings) {
-            ConfigValue<?> v = s.getConfigValue();
-            if (v != null) {
-                FailureIsolation.runSetting(s, "config load", () -> s.load(v.toJson()));
+        for (SettingDef def : declaredSettingDefs) {
+            if (def.persisted() && id.equals(def.id()) && def.value() != null) {
+                def.value().fromJson(data);
+                return;
             }
         }
     }

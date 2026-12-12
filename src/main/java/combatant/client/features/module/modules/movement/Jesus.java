@@ -7,7 +7,8 @@
 
 package combatant.client.features.module.modules.movement;
 
-import combatant.client.config.common.CommonSettingSchemas;
+
+import combatant.client.config.CommonSetting;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -55,8 +56,9 @@ public final class Jesus extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
+    @CommonSetting("mode")
     private final EnumValue<Mode> mode =
-            enumCommon("jesusMode", "mode", CommonSettingSchemas.MODE, Mode.SOLID, Mode.values());
+            enumSetting("jesusMode", "mode", Mode.SOLID, Mode.values());
     private final BooleanValue lava = visibleWhen(bool("jesusLava", "lava", false),
             () -> mode.get() != Mode.VULCAN_297);
     private final NumberValue<Double> lift = visibleWhen(num("jesusLift", "lift", 0.12D, 0.02D, 0.5D),

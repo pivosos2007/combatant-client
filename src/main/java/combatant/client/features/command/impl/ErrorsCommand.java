@@ -15,7 +15,7 @@ import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.module.Module;
-import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureRegistry.Failure;
 import net.minecraft.network.chat.ClickEvent;
@@ -36,7 +36,7 @@ public final class ErrorsCommand implements ClientCommand {
             return true;
         }
         if ("retry".equalsIgnoreCase(action)) {
-            Module module = ModuleManager.get(ctx.arg(1));
+            Module module = Modules.get(ctx.arg(1));
             if (module == null || ErrorHandler.failure(module) == null) {
                 CommandOutput.warning(FailureText.tr("command.no_module"));
                 return true;

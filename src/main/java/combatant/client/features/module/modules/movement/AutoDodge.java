@@ -45,7 +45,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
@@ -94,7 +94,7 @@ public final class AutoDodge extends Module {
 
     private final Minecraft mc = Minecraft.getInstance();
 
-    private final BooleanMapValue threats = group("autododgeThreats", defaultThreats());
+    private final OptionGroupValue threats = group("autododgeThreats", defaultThreats());
     private final NumberValue<Double> range = num("autododgeRange", 24.0, 4.0, 96.0);
     private final NumberValue<Integer> maxTicks = num("autododgeMaxTicks", 80, 10, 120);
     private final NumberValue<Integer> maxThreats = num("autododgeMaxThreats", 24, 1, 96);

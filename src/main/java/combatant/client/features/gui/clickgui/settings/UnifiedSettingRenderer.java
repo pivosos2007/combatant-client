@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
+import combatant.client.config.ListPickerMode;
+
 import java.util.List;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.config.values.BindMode;
@@ -1018,11 +1020,10 @@ enum UnifiedSettingRenderer {
             float oy = ui.baseY + opt.y();
             if (!UnifiedSettingsSkin.inside(mx, my, ox - m(2f, 2f), oy - m(1f, 1f), opt.w() + m(4f, 4f), m(16f, 8f)))
                 continue;
-            String before = setting.selectedId();
-            setting.selectId(opt.getId());
-            if (!opt.getId().equals(before)) GuiSound.CHANGE_MODE.feedback();
-            if (setting.onChange() != null) setting.onChange().run();
-            if (setting.getParent() != null) setting.getParent().saveConfig();
+            if (setting.selectId(opt.getId()).isApplied()) {
+                GuiSound.CHANGE_MODE.feedback();
+                if (setting.getParent() != null) setting.getParent().saveConfig();
+            }
             return;
         }
     }
@@ -1941,7 +1942,7 @@ enum UnifiedSettingRenderer {
             return;
         }
         if (!UnifiedSettingsSkin.inside(mx, my, ui.lastButtonX, ui.lastButtonY, ui.lastButtonW, ui.lastButtonH)) return;
-        if (setting.getPickerMode() == TextListSetting.PickerMode.TEXT) {
+        if (setting.getPickerMode() == ListPickerMode.TEXT) {
             ClickGuiRenderer.openTextEditor(setting, setting.getDisplayName(), setting.getEditorText(), ui.lastButtonX, ui.lastButtonY, ui.lastButtonW);
         } else {
             ClickGuiRenderer.openPicker(setting, setting.getDisplayName(), setting.getPickerMode());
@@ -2037,7 +2038,7 @@ enum UnifiedSettingRenderer {
     }
 
     private static float modernTextListWidth(TextListSetting setting, float w) {
-        boolean textPicker = setting.getPickerMode() == TextListSetting.PickerMode.TEXT;
+        boolean textPicker = setting.getPickerMode() == ListPickerMode.TEXT;
         int count = setting.getValueSet().size();
         String summary = textPicker ? (count == 1 ? "1 entry" : count + " entries") : "Select";
         TextRenderer font = UnifiedSettingsSkin.fontSemibold();
@@ -2061,7 +2062,7 @@ enum UnifiedSettingRenderer {
         ui.lastW = w;
         boolean stacked = modernTextListStacked(setting, w);
         float rowH = stacked ? UnifiedSettingsSkin.modernMetric(58.3f, 55f) : UnifiedSettingsSkin.rowHeight();
-        boolean textPicker = setting.getPickerMode() == TextListSetting.PickerMode.TEXT;
+        boolean textPicker = setting.getPickerMode() == ListPickerMode.TEXT;
         int count = setting.getValueSet().size();
         String action = textPicker ? (count == 1 ? "1 entry" : count + " entries") : "Select";
         String iconName = textPicker ? "clipboard" : "ellipsis";
@@ -2111,7 +2112,7 @@ enum UnifiedSettingRenderer {
     }
 
     private static boolean isInlineTextList(TextListSetting setting) {
-        return setting.getPickerMode() == TextListSetting.PickerMode.TEXT && setting.isSingleLine();
+        return setting.getPickerMode() == ListPickerMode.TEXT && setting.isSingleLine();
     }
 
     private static float inlineTextListHeight() {
@@ -4228,11 +4229,10 @@ enum UnifiedSettingRenderer {
         int index = (int) Math.floor((my - ui.popupContentY + ui.popupScroll) / Math.max(1f, itemH));
         if (index < 0 || index >= setting.optionIds().size()) return true;
         String id = setting.optionIds().get(index);
-        String before = setting.selectedId();
-        setting.selectId(id);
-        if (!id.equals(before)) GuiSound.CHANGE_MODE.feedback();
-        if (setting.onChange() != null) setting.onChange().run();
-        if (setting.getParent() != null) setting.getParent().saveConfig();
+        if (setting.selectId(id).isApplied()) {
+            GuiSound.CHANGE_MODE.feedback();
+            if (setting.getParent() != null) setting.getParent().saveConfig();
+        }
         host.requestClose();
         return true;
     }

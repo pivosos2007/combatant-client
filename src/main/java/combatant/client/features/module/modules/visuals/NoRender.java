@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.ToastAddEvent;
 
@@ -20,7 +22,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.SetValue;
@@ -29,7 +31,6 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 
 import java.util.Optional;
 
@@ -57,7 +58,7 @@ public class NoRender extends Module {
     private static final double VIEW_OBSTRUCTION_BOX_EXPAND_Y = 0.28;
     private static final float VIEW_OBSTRUCTION_MIN_ALPHA_WEAK = 0.72f;
     private static final float VIEW_OBSTRUCTION_MIN_ALPHA_STRONG = 0.22f;
-    private final BooleanMapValue toggles = group(
+    private final OptionGroupValue toggles = group(
             "norender_toggles",
             SETTING_TOGGLES,
             new java.util.LinkedHashMap<>() {{
@@ -75,7 +76,7 @@ public class NoRender extends Module {
                 put(KEY_VIEW_OBSTRUCTION_FADE, false);
             }}
     );
-    private final BooleanMapValue worldToggles = group(
+    private final OptionGroupValue worldToggles = group(
             "norender_world_toggles",
             SETTING_WORLD_TOGGLES,
             new java.util.LinkedHashMap<>() {{
@@ -86,7 +87,7 @@ public class NoRender extends Module {
                 put("weather", false);
             }}
     );
-    private final BooleanMapValue entityToggles = group(
+    private final OptionGroupValue entityToggles = group(
             "norender_entity_toggles",
             SETTING_ENTITY_TOGGLES,
             new java.util.LinkedHashMap<>() {{
@@ -100,7 +101,7 @@ public class NoRender extends Module {
                 put("player_name_tags", false);
             }}
     );
-    private final BooleanMapValue particleToggles = group(
+    private final OptionGroupValue particleToggles = group(
             "norender_particle_toggles",
             SETTING_PARTICLE_TOGGLES,
             new java.util.LinkedHashMap<>() {{
@@ -113,7 +114,7 @@ public class NoRender extends Module {
     private final SetValue particleClasses = textList(
             "norender_particle_classes",
             SETTING_PARTICLE_CLASSES,
-            TextListSetting.PickerMode.PARTICLES
+            ListPickerMode.PARTICLES
     );
 
     private final BooleanValue viewObstructionFadeLivingEntities =
@@ -177,9 +178,9 @@ public class NoRender extends Module {
 
     private void syncSodiumExtraNoRenderOwnership() {
         SodiumExtraNoRenderCompat.syncMigratedOptions(
-                worldToggles.getAll(),
-                entityToggles.getAll(),
-                particleToggles.getAll()
+                worldToggles.snapshot(),
+                entityToggles.snapshot(),
+                particleToggles.snapshot()
         );
     }
 

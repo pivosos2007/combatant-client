@@ -7,6 +7,10 @@
 
 package combatant.client.features.module.modules.visuals;
 
+import combatant.client.config.ListPickerMode;
+
+
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.render.engine.hud.HudAnchor;
@@ -21,9 +25,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
@@ -129,34 +131,27 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
     private final RGBColorValue entityColor =
             visibleWhen(colorNoAlpha("espEntityColor", "entity_color", "#78C8FF"), renderEntities::get);
     private final ItemIdSetValue searchEntities =
-            visibleWhen(itemList("espSearchEntities", "search_entities", TextListSetting.PickerMode.ENTITIES), renderEntities::get);
+            visibleWhen(itemList("espSearchEntities", "search_entities", ListPickerMode.ENTITIES), renderEntities::get);
     private final BooleanValue renderSelf =
             bool("espRenderSelf", "render_self", false);
+    @CommonSetting("esp.box_mode")
     private final ModeValue boxMode =
-            modeCommon("espBoxMode", "box_mode", CommonSettingSchemas.ESP_BOX_MODE, MODE_FULL, MODE_FULL, MODE_CORNERS, MODE_3D, MODE_SHADER);
+            modeSetting("espBoxMode", "box_mode", MODE_FULL, MODE_FULL, MODE_CORNERS, MODE_3D, MODE_SHADER);
     private final ModeValue frameColorSource =
             visibleWhen(modeSetting("espFrameColorSource", "frame_color_source", COLOR_SOURCE_RELATIONS,
                     COLOR_SOURCE_RELATIONS, COLOR_SOURCE_CUSTOM), () -> !is3DBox());
+    @CommonSetting({"render.color_mode", "color_mode"})
     private final EnumValue<AnimatedRenderColors.Mode> frameColorMode =
-            visibleWhen(enumCommon("espFrameColorMode", "frame_color_mode",
-                    CommonSettingSchemas.RENDER_COLOR_MODE, AnimatedRenderColors.Mode.STATIC,
-                    AnimatedRenderColors.Mode.STATIC,
-                    AnimatedRenderColors.Mode.RAINBOW,
-                    AnimatedRenderColors.Mode.LIGHT_RAINBOW,
-                    AnimatedRenderColors.Mode.SKY,
-                    AnimatedRenderColors.Mode.FADE,
-                    AnimatedRenderColors.Mode.DOUBLE_COLOR,
-                    AnimatedRenderColors.Mode.ANALOGOUS,
-                    AnimatedRenderColors.Mode.THEME), this::usesCustomFrameColors);
+            visibleWhen(enumSetting("espFrameColorMode", "frame_color_mode", AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW, AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY, AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR, AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME), this::usesCustomFrameColors);
+    @CommonSetting({"render.primary_color", "primary_color"})
     private final RGBColorValue framePrimaryColor =
-            visibleWhen(common(colorNoAlpha("espFramePrimaryColor", "frame_primary_color", "#78C8FF"),
-                    CommonSettingSchemas.RENDER_PRIMARY_COLOR.commonI18nKey()), this::usesPrimaryFrameColor);
+            visibleWhen(colorNoAlpha("espFramePrimaryColor", "frame_primary_color", "#78C8FF"), this::usesPrimaryFrameColor);
+    @CommonSetting({"render.secondary_color", "secondary_color"})
     private final RGBColorValue frameSecondaryColor =
-            visibleWhen(common(colorNoAlpha("espFrameSecondaryColor", "frame_secondary_color", "#B064FF"),
-                    CommonSettingSchemas.RENDER_SECONDARY_COLOR.commonI18nKey()), this::usesSecondaryFrameColor);
+            visibleWhen(colorNoAlpha("espFrameSecondaryColor", "frame_secondary_color", "#B064FF"), this::usesSecondaryFrameColor);
+    @CommonSetting({"render.color_speed", "color_speed"})
     private final NumberValue<Integer> frameColorSpeed =
-            visibleWhen(numCommon("espFrameColorSpeed", "frame_color_speed", CommonSettingSchemas.RENDER_COLOR_SPEED,
-                    18, 2, 54), this::usesAnimatedFrameColors);
+            visibleWhen(num("espFrameColorSpeed", "frame_color_speed", 18, 2, 54), this::usesAnimatedFrameColors);
     private final NumberValue<Integer> frameColorPhase =
             visibleWhen(num("espFrameColorPhase", "frame_color_phase", 0, -360, 360), this::usesAnimatedFrameColors);
     private final NumberValue<Integer> frameColorSpread =
@@ -167,12 +162,13 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
             visibleWhen(num("espFrameGradientStrength", "frame_gradient_strength", 1.0f, 0.0f, 2.0f), this::usesAnimatedFrameColors);
     private final SetValue shaderChamsEntities =
             visibleWhen(textList("espShaderChamsEntities", "shader_chams_entities",
-                    TextListSetting.PickerMode.ENTITIES, Set.of("minecraft:end_crystal")), this::isShaderBox);
+                    ListPickerMode.ENTITIES, Set.of("minecraft:end_crystal")), this::isShaderBox);
     private final RGBColorValue shaderChamsEntityColor =
             visibleWhen(colorNoAlpha("espShaderChamsEntityColor", "shader_chams_entity_color", "#B064FF"), this::isShaderBox);
+    @CommonSetting("esp.health_bar")
     private final BooleanValue healthBar =
-            visibleWhen(boolCommon("espHealthBar", "health_bar_left", CommonSettingSchemas.ESP_HEALTH_BAR, true), () -> !is3DBox() && !isShaderBox());
-    private final BooleanMapValue healthBarTargets =
+            visibleWhen(bool("espHealthBar", "health_bar_left", true), () -> !is3DBox() && !isShaderBox());
+    private final OptionGroupValue healthBarTargets =
             visibleWhen(group("espHealthBarTargets", "health_bar_targets", new LinkedHashMap<>() {{
                 put("players", true);
                 put("friends", true);
@@ -180,16 +176,19 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
                 put("staff", true);
                 put("entities", false);
             }}), () -> healthBar.get() && !is3DBox() && !isShaderBox());
+    @CommonSetting("esp.health_bar_gradient")
     private final BooleanValue healthBarGradient =
-            visibleWhen(boolCommon("espHealthBarGradient", "health_bar_gradient", CommonSettingSchemas.ESP_HEALTH_BAR_GRADIENT, true), () -> healthBar.get() && !is3DBox() && !isShaderBox());
+            visibleWhen(bool("espHealthBarGradient", "health_bar_gradient", true), () -> healthBar.get() && !is3DBox() && !isShaderBox());
     private final BooleanValue healthBarLimitDistance =
             visibleWhen(bool("espHealthBarLimitDistance", "health_bar_limit_distance", false),
                     () -> healthBar.get() && !is3DBox() && !isShaderBox());
+    @CommonSetting({"esp.health_bar_distance", "health_bar_distance"})
     private final NumberValue<Integer> healthBarDistance =
-            visibleWhen(numCommon("espHealthBarDistance", "health_bar_distance", CommonSettingSchemas.ESP_HEALTH_BAR_DISTANCE, 80, 5, 256),
+            visibleWhen(num("espHealthBarDistance", "health_bar_distance", 80, 5, 256),
                     () -> healthBar.get() && healthBarLimitDistance.get() && !is3DBox() && !isShaderBox());
+    @CommonSetting({"esp.line_width", "line_width"})
     private final NumberValue<Float> box3dLineWidth =
-            visibleWhen(numCommon("esp3dLineWidth", "line_width", CommonSettingSchemas.ESP_LINE_WIDTH, 1.5f, 0.5f, 6.0f), this::is3DBox);
+            visibleWhen(num("esp3dLineWidth", "line_width", 1.5f, 0.5f, 6.0f), this::is3DBox);
     private final NumberValue<Float> box3dGradientStrength =
             visibleWhen(num("esp3dGradientStrength", "gradient_strength", 1.35f, 0.0f, 2.5f), this::is3DBox);
     private final NumberValue<Float> box3dFillAlpha =

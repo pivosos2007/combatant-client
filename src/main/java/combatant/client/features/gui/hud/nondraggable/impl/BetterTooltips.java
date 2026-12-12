@@ -21,8 +21,7 @@ import combatant.client.features.gui.hud.HudGlassSettings;
 import combatant.client.features.gui.preview.api.HudPreviewCanvas;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.features.theme.Theme;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
+import combatant.client.input.ActionBinding;
 import combatant.client.mixins.accessors.ClientTextTooltipAccessor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -102,6 +101,8 @@ public final class BetterTooltips extends AbstractHudElement {
             visibleWhen(num("bt_shulker_slot", 18.0f, 12.0f, 24.0f), this::isShulkerPreviewEnabled);
     private final KeyBindValue shulkerPreviewHold =
             visibleWhen(bind("bt_shulker_hold", "LEFT_SHIFT", BindMode.HOLD), this::isShulkerPreviewEnabled);
+    private final ActionBinding shulkerPreviewBinding =
+            ActionBinding.of("bt_shulker_hold", shulkerPreviewHold, BindMode.HOLD, "vanilla_tooltips:bt_shulker_hold");
     private final HudGlassSettings guiGlassSettings = new HudGlassSettings(
             "bt_gui", BetterTooltipPresentation.defaultGlassOptics());
     private final HudGlassSettings itemGlassSettings = new HudGlassSettings(
@@ -706,7 +707,6 @@ public final class BetterTooltips extends AbstractHudElement {
 
     @Override
     protected void onLoaded() {
-        registerBind(shulkerPreviewHold);
     }
 
     public List<SettingDef> getSettingsGroup(String groupId) {
@@ -802,7 +802,7 @@ public final class BetterTooltips extends AbstractHudElement {
 
     public boolean isShulkerPreviewHeld() {
         if (RuntimeGate.isPanic()) return false;
-        return CombatantInput.bindings().isHeld(bindingName(shulkerPreviewHold), InputScope.GLOBAL);
+        return shulkerPreviewBinding.isHeldForHud();
     }
 
     public String getShulkerPreviewBind() {
@@ -864,17 +864,7 @@ public final class BetterTooltips extends AbstractHudElement {
         return shulkerPreviewEnabled.get();
     }
 
-    private String bindingName(KeyBindValue value) {
-        return name() + ":" + value.getName();
-    }
 
-    private void registerBind(KeyBindValue value) {
-        String name = bindingName(value);
-        CombatantInput.bindings().unbind(name);
-        if (!value.isNone()) {
-            CombatantInput.bindings().bind(name, value.get());
-        }
-    }
 
     private enum SettingsGroup {
         TOOLTIP_GUI(GROUP_TOOLTIP_GUI),

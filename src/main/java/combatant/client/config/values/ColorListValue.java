@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -73,19 +74,29 @@ public final class ColorListValue extends ItemIdSetValue {
         ColorValue own = overrides.get(key);
         if (own == null) {
             overrides.put(key, newColor(hex));
+            changed();
         } else {
+            String before = own.get();
             own.set(hex);
+            if (!Objects.equals(before, own.get())) {
+                changed();
+            }
         }
     }
 
     public void clearOverride(String id) {
         String key = normalizeStatic(id);
-        if (key != null) overrides.remove(key);
+        if (key != null && overrides.remove(key) != null) {
+            changed();
+        }
     }
 
     /** Drops every explicit colour so all entries follow the default again. */
     public void clearOverrides() {
-        overrides.clear();
+        if (!overrides.isEmpty()) {
+            overrides.clear();
+            changed();
+        }
     }
 
     private ColorValue newColor(String hex) {
@@ -98,6 +109,25 @@ public final class ColorListValue extends ItemIdSetValue {
     public void set(Set<String> v) {
         super.set(v);
         overrides.keySet().retainAll(value);
+    }
+
+    @Override
+    public boolean remove(String id) {
+        String key = normalizeStatic(id);
+        if (key == null || !value.contains(key)) return false;
+        overrides.remove(key);
+        return super.remove(key);
+    }
+
+    @Override
+    public boolean clear() {
+        if (value.isEmpty() && overrides.isEmpty()) return false;
+        overrides.clear();
+        if (value.isEmpty()) {
+            changed();
+            return true;
+        }
+        return super.clear();
     }
 
     @Override
@@ -149,5 +179,6 @@ public final class ColorListValue extends ItemIdSetValue {
         for (Map.Entry<String, String> e : colors.entrySet()) {
             overrides.put(e.getKey(), newColor(e.getValue()));
         }
+        changed();
     }
 }

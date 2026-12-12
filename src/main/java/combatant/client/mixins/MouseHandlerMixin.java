@@ -29,7 +29,6 @@ import combatant.client.features.gui.chat.BetterChatRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.gui.hud.nondraggable.impl.DynamicIsland;
-import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.combat.AimAssist;
 import combatant.client.features.module.modules.visuals.Freecam;
@@ -78,7 +77,7 @@ public class MouseHandlerMixin {
         }
         Minecraft mc = Minecraft.getInstance();
         if (RuntimeGate.canRunClientLogic()
-                && ModuleManager.isEnabled("clickgui")
+                && Modules.enabled("clickgui")
                 && ClientScreen.current() == null) {
             ClickGuiRenderer.onMouseScroll(lastX, lastY, vertical);
             ci.cancel();
@@ -141,7 +140,7 @@ public class MouseHandlerMixin {
         }
         if (ci.isCancelled()) return;
         if (RuntimeGate.canRunClientLogic()
-                && ModuleManager.isEnabled("clickgui")
+                && Modules.enabled("clickgui")
                 && ClientScreen.current() == null) {
             ClickGuiRenderer.onMouseButton(lastX, lastY, event.key().physicalKey(), event.action().isDown());
 
@@ -168,7 +167,7 @@ public class MouseHandlerMixin {
         MinecraftInputAdapter.mouseMoved(x, y);
 
         if (RuntimeGate.canRunClientLogic()
-                && ModuleManager.isEnabled("clickgui")
+                && Modules.enabled("clickgui")
                 && ClientScreen.current() == null) {
             ClickGuiRenderer.onMouseMove(x, y);
             ci.cancel();

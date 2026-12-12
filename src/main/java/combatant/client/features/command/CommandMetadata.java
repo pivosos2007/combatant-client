@@ -68,10 +68,7 @@ public final class CommandMetadata {
 
     public static CommandMetadata from(ClientCommand command) {
         if (command == null) throw new IllegalArgumentException("command cannot be null");
-
-        CommandMetadata annotated = annotated(command.getClass());
-        if (annotated != null) return annotated;
-        return fromLegacy(command);
+        return fromAnnotation(command.getClass());
     }
 
     static CommandMetadata fromAnnotation(Class<?> type) {
@@ -88,15 +85,6 @@ public final class CommandMetadata {
 
     private static CommandMetadata from(CommandInfo info) {
         return new CommandMetadata(info.id(), List.of(info.aliases()), info.usage(), info.descriptionKey(), true);
-    }
-
-    @SuppressWarnings("removal")
-    private static CommandMetadata fromLegacy(ClientCommand command) {
-        String id = command.name();
-        List<String> aliases = command.aliases();
-        String usage = command.usage();
-        String description = command.description();
-        return new CommandMetadata(id, aliases, usage, description, false);
     }
 
     private static String normalizeId(String id) {

@@ -10,7 +10,7 @@ package combatant.client.features.module.modules.movement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.world.entity.projectile.FishingHook;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventPushOutOfBlocks;
 import combatant.client.events.impl.PacketEvent;
@@ -29,7 +29,7 @@ import java.util.LinkedHashMap;
 public class NoPush extends Module {
 
     private static final String SETTING_TOGGLES = "toggles";
-    private final BooleanMapValue toggles = group(
+    private final OptionGroupValue toggles = group(
             "nopush_toggles",
             SETTING_TOGGLES,
             new LinkedHashMap<>() {{

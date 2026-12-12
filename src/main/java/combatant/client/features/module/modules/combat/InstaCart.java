@@ -6,11 +6,12 @@
 
 package combatant.client.features.module.modules.combat;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.world.WorldRenderContributions;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.BindMode;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.KeyBindValue;
@@ -21,7 +22,7 @@ import combatant.client.events.impl.KeybindIsPressedEvent;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.RotationUpdateEvent;
 import combatant.client.events.impl.TotemActivationEvent;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -101,12 +102,12 @@ public final class InstaCart extends Module implements WorldRenderContributions.
     private static final double SPEED_MARGIN = 0.25;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue modes = group("instaCartModes", "modes", modeDefaults());
+    private final OptionGroupValue modes = group("instaCartModes", "modes", modeDefaults());
     private final NumberValue<Double> maxDistance = visibleWhen(
             num("instaCartMaxDistance", "max_distance", 4.5, 2.0, 6.0), this::isBow);
     private final NumberValue<Integer> startDelay = visibleWhen(
             num("instaCartStartDelay", "start_delay", 25, 0, 300), this::isBow);
-    private final FunctionBindSetting activeBind = action(
+    private final ActionBinding activeBind = action(
             "active_bind", new KeyBindValue("instaCartActiveBind", "NONE"), BindMode.PRESS);
     private final NumberValue<Integer> delay = num("instaCartDelay", "delay", 25, 0, 300);
     private final BooleanValue swapBack = bool("instaCartSwapBack", "swap_back", true);
@@ -121,12 +122,13 @@ public final class InstaCart extends Module implements WorldRenderContributions.
             enumSetting("instaCartAuraTrigger", "aura_trigger", AuraTrigger.TOTEM_POP), this::isAura);
     private final NumberValue<Double> targetRange = visibleWhen(
             num("instaCartTargetRange", "target_range", 6.0, 2.0, 10.0), this::isAura);
+    @CommonSetting({"combat.fov", "target_fov", "fov"})
     private final NumberValue<Float> fov = visibleWhen(
-            numCommon("instaCartFov", "fov", CommonSettingSchemas.COMBAT_FOV, 180f, 30f, 180f), this::isAura);
-    private final EnumValue<TargetingUtil.TargetPriority> priority = visibleWhen(enumCommon(
-            "instaCartPriority", "priority", CommonSettingSchemas.COMBAT_PRIORITY, TargetingUtil.TargetPriority.DISTANCE), this::isAura);
-    private final BooleanMapValue targets = visibleWhen(
-            targetFilters("instaCartTargets", "targets", targetDefaults(), false), this::isAura);
+            num("instaCartFov", "fov", 180f, 30f, 180f), this::isAura);
+    @CommonSetting("combat.priority")
+    private final EnumValue<TargetingUtil.TargetPriority> priority = visibleWhen(enumSetting("instaCartPriority", "priority", TargetingUtil.TargetPriority.DISTANCE), this::isAura);
+    private final OptionGroupValue targets = visibleWhen(
+            declareGroup(TargetFilters.value("instaCartTargets", targetDefaults(), false), v -> TargetFilters.sections("targets", v, false)), this::isAura);
     private final BooleanValue selfProtection = bool("instaCartSelfProtection", "self_protection", true);
     private final NumberValue<Float> maxSelfDamage = visibleWhen(
             num("instaCartMaxSelfDamage", "max_self_damage", 8f, 0f, 36f), selfProtection::get);
@@ -207,7 +209,7 @@ public final class InstaCart extends Module implements WorldRenderContributions.
     private int previewTick = Integer.MIN_VALUE;
 
     public InstaCart() {
-        activeBind.visibleWhen(this::isCrossbow);
+        visibleWhen(activeBind, this::isCrossbow);
     }
 
     @ModuleListInfoProvider

@@ -126,7 +126,7 @@ public final class StaffHeuristicsConfig implements ConfigObject, ConfigNameProv
     private static boolean add(SetValue target, String raw) {
         String value = cleanRule(raw);
         if (value.isEmpty()) return false;
-        boolean changed = target.get().add(value);
+        boolean changed = target.add(value);
         if (changed) StaffHeuristicsConfig.get().save();
         return changed;
     }
@@ -140,7 +140,7 @@ public final class StaffHeuristicsConfig implements ConfigObject, ConfigNameProv
                 break;
             }
         }
-        boolean changed = selected != null && target.get().remove(selected);
+        boolean changed = selected != null && target.remove(selected);
         if (changed) StaffHeuristicsConfig.get().save();
         return changed;
     }

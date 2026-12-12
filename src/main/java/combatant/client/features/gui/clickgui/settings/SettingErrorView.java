@@ -129,7 +129,7 @@ public final class SettingErrorView {
         float by = cardY + 78f * s;
         boolean retryAllowed = owner instanceof Module module
                 ? FailureIsolation.canRetryModule(module)
-                : owner instanceof Setting;
+                : owner instanceof Setting setting && FailureIsolation.canRetrySetting(setting);
         actionSection(owner, innerX, by, innerW, 22f * s, retryAllowed,
                 FailureText.tr("action.details"),
                 FailureText.tr(owner instanceof Module ? "action.retry_module" : "action.retry_setting"),
@@ -250,7 +250,7 @@ public final class SettingErrorView {
         float innerW = cardW - 20f * s;
         boolean retryAllowed = owner instanceof Module module
                 ? FailureIsolation.canRetryModule(module)
-                : owner instanceof Setting;
+                : owner instanceof Setting setting && FailureIsolation.canRetrySetting(setting);
         float detailsW = retryAllowed ? innerW * 0.5f : innerW;
         if (inside(mx, my, innerX, by, detailsW, 22f * s)) {
             FailureDiagnostics.show(failure);

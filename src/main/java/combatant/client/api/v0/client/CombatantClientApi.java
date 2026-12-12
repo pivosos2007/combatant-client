@@ -9,6 +9,7 @@ package combatant.client.api.v0.client;
 
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 
 import java.util.List;
 
@@ -28,11 +29,11 @@ public final class CombatantClientApi {
     }
 
     public Module module(String id) {
-        return ModuleManager.get(id);
+        return Modules.get(id);
     }
 
     public boolean isModuleEnabled(String id) {
-        return ModuleManager.isEnabled(id);
+        return Modules.enabled(id);
     }
 
     public void setModuleEnabled(String id, boolean enabled) {

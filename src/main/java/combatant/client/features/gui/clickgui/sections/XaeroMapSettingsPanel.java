@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.clickgui.sections;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.config.subsystem.DuplexLocalConfig;
 import combatant.client.config.subsystem.MapHeuristicConfig;
 import combatant.client.config.subsystem.MapLinkConfig;
@@ -1008,7 +1010,7 @@ final class XaeroMapSettingsPanel {
                     manager.getCurrentProfile().set(option, next);
                     markProfiledDirty();
                 });
-        TextListSetting setting = new TextListSetting(name, value, TextListSetting.PickerMode.TEXT);
+        TextListSetting setting = new TextListSetting(name, value, ListPickerMode.TEXT);
         setting.setI18nEnabled(false, false);
         setting.unavailableReason(() -> profiledUnavailableReason(manager, option));
         entries.add(new Entry(setting, category, searchText(option, name) + " dimensions worlds"));
@@ -1863,7 +1865,7 @@ final class XaeroMapSettingsPanel {
             Set<Identifier> current = getter.get();
             LinkedHashSet<String> out = new LinkedHashSet<>();
             if (current != null) for (Identifier id : current) if (id != null) out.add(id.toString());
-            return out;
+            return Collections.unmodifiableSet(out);
         }
         @Override public void set(Set<String> values) {
             LinkedHashSet<Identifier> parsed = new LinkedHashSet<>();
@@ -1872,6 +1874,7 @@ final class XaeroMapSettingsPanel {
                 if (id != null) parsed.add(id);
             }
             setter.accept(parsed);
+            changed();
         }
         @Override public Object toJson() { return new ArrayList<>(get()); }
         @Override public void fromJson(Object json) {
@@ -3285,7 +3288,10 @@ final class XaeroMapSettingsPanel {
 
         @Override public void set(String label) {
             int index = labels.indexOf(label);
-            if (index >= 0) setter.accept(values.get(index));
+            if (index >= 0) {
+                setter.accept(values.get(index));
+                changed();
+            }
         }
 
         @Override public Object toJson() { return get(); }

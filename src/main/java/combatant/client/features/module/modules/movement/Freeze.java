@@ -11,7 +11,7 @@ import combatant.client.config.values.BindMode;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PlayerFreezeQueryEvent;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -29,7 +29,7 @@ import combatant.client.features.module.ModuleSubcategory;
         description = "module.freeze.description")
 public final class Freeze extends Module {
 
-    private final FunctionBindSetting holdKey = action("hold_key", new KeyBindValue("hold_key", "NONE"), BindMode.HOLD);
+    private final ActionBinding holdKey = action("hold_key", new KeyBindValue("hold_key", "NONE"), BindMode.HOLD);
 
     public Freeze() {
         setDefaultBind("COMMA");

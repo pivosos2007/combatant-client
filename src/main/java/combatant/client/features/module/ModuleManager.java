@@ -8,6 +8,7 @@
 package combatant.client.features.module;
 
 import combatant.client.addon.ModuleExtensionManager;
+import combatant.client.events.EventBus;
 import combatant.client.events.Events;
 import combatant.client.features.gui.chat.diagnostics.FailureDiagnostics;
 import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
@@ -97,9 +98,19 @@ public enum ModuleManager {
         byId.put(normalizedId, module);
         byType.put(type, module);
         rebuildSnapshots();
-        Events.BUS.register(module);
+        Events.BUS.register(module, eventPolicy(module));
         combatant.client.util.target.hud.TargetHudStatusRegistry.register(module);
         ModuleListInfoResolver.prepare(module);
+    }
+
+    /** Builds an {@link EventBus.ListenerPolicy} gated by module lifecycle and routed to module failure isolation. */
+    public static EventBus.ListenerPolicy eventPolicy(Module module) {
+        Objects.requireNonNull(module, "module");
+        return new EventBus.ListenerPolicy(
+                module::isLifecycleEnabled,
+                module::isEnabled,
+                (phase, cause) -> FailureIsolation.reportModule(module, phase, cause)
+        );
     }
 
     /** Client-thread lookup of the registered module lifetime, independent of graphics. */
@@ -127,7 +138,7 @@ public enum ModuleManager {
         modulesSnapshot = modules.toArray(Module[]::new);
     }
 
-    public static Module get(String name) {
+    static Module findById(String name) {
         if (runtimeReleased || RuntimeGate.isJarReplacementMode()) return null;
         if (name == null || name.isBlank()) return null;
         Module module = byId.get(normalizeName(name));
@@ -135,7 +146,7 @@ public enum ModuleManager {
         return module;
     }
 
-    public static <T extends Module> T get(Class<T> type) {
+    static <T extends Module> T findByType(Class<T> type) {
         if (runtimeReleased || RuntimeGate.isJarReplacementMode()) return null;
         if (type == null) return null;
         Module module = byType.get(type);
@@ -143,22 +154,13 @@ public enum ModuleManager {
         return module == null ? null : type.cast(module);
     }
 
-    public static <T extends Module> T require(Class<T> type) {
-        T module = get(type);
-        if (module == null) {
-            String typeName = type == null ? "<null>" : type.getName();
-            throw new NoSuchElementException("Module is not registered: " + typeName);
-        }
-        return module;
-    }
-
     public static void toggle(String name) {
-        Module m = get(name);
+        Module m = findById(name);
         if (m != null) m.toggle();
     }
 
     public static void toggle(String name, ModuleActivationSource source) {
-        Module m = get(name);
+        Module m = findById(name);
         if (m != null) m.setEnabled(!m.isEnabled(), source);
     }
 
@@ -206,9 +208,9 @@ public enum ModuleManager {
             Module[] snapshot = modulesSnapshot;
             for (Module m : snapshot) {
                 if (m instanceof RuntimeControlModule) continue;
-                if (CombatantInput.bindings().consumePress(m.name(), InputScope.GAME)) {
+                if (m.getToggleBinding().consumePress(InputScope.GAME)) {
                     setSuppressToggleSound(soundSuppressedThisPass);
-                    try { m.toggleFromKeybind(); }
+                    try { m.setEnabled(!m.isEnabled(), ModuleActivationSource.KEYBIND); }
                     catch (RuntimeException e) { FailureIsolation.reportModule(m, "keybind", e); }
                     soundSuppressedThisPass = true;
                 }
@@ -283,17 +285,12 @@ public enum ModuleManager {
         }
     }
 
-    public static boolean isEnabled(String name) {
-        Module m = get(name);
-        return m != null && m.isEnabled() && (RuntimeGate.canRunModules() || m instanceof RuntimeControlModule);
-    }
-
     public static void setEnabled(String name, boolean enabled) {
         setEnabled(name, enabled, ModuleActivationSource.MANUAL);
     }
 
     public static void setEnabled(String name, boolean enabled, ModuleActivationSource source) {
-        Module m = get(name);
+        Module m = findById(name);
         if (m == null) return;
         if (enabled && !RuntimeGate.canRunModules() && !(m instanceof RuntimeControlModule)) return;
 
@@ -308,14 +305,14 @@ public enum ModuleManager {
     }
 
     public static boolean setRuntimeEnabledTransient(String name, boolean enabled) {
-        Module m = get(name);
+        Module m = findById(name);
         if (m == null) return false;
         m.setRuntimeEnabledTransient(enabled);
         return true;
     }
 
     public static ModuleCategory getCategory(String name) {
-        Module m = get(name);
+        Module m = findById(name);
         return m != null ? m.getCategory() : null;
     }
 

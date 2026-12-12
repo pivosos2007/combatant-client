@@ -7,7 +7,8 @@
 
 package combatant.client.features.module.modules.movement;
 
-import combatant.client.config.common.CommonSettingSchemas;
+
+import combatant.client.config.CommonSetting;
 import combatant.client.config.values.EnumValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
@@ -49,8 +50,8 @@ public final class EntityFlight extends Module {
     private static final double BUFFER_RESERVE = 1.0D;
 
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumCommon("entityFlightMode", "mode",
-            CommonSettingSchemas.MODE, Mode.VULCAN, Mode.values());
+    @CommonSetting("mode")
+    private final EnumValue<Mode> mode = enumSetting("entityFlightMode", "mode", Mode.VULCAN, Mode.values());
 
     private Entity trackedVehicle;
     private int lastTick = Integer.MIN_VALUE;

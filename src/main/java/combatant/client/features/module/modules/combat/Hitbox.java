@@ -85,7 +85,7 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
                     8,
                     160
             ), renderEnabled::get);
-    private final BooleanMapValue ignoreGroups =
+    private final OptionGroupValue ignoreGroups =
             visibleWhen(group(
                     "hitboxIgnoreGroups",
                     "ignore_categories",
@@ -107,7 +107,7 @@ public class Hitbox extends Module implements WorldRenderContributions.Contribut
 
     {
         setDefaultBind("G"); // toggle padding/module
-        addAction(ACTION_SUPPRESS_HITBOX, "MOUSE3", BindMode.HOLD);
+        action(ACTION_SUPPRESS_HITBOX, "MOUSE3", BindMode.HOLD);
     }
 
     private static Map<String, Boolean> ignoreCategoryDefaults() {

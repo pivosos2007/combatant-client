@@ -7,12 +7,13 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRole;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
@@ -59,8 +60,9 @@ public final class Keybinds extends DraggableHudElement {
     private static final String MODE_PRESS = "Press";
     private static final String MODE_HOLD = "Hold";
 
+    @CommonSetting("hud_surface_material")
     private final ModeValue surfaceMaterial =
-            common(mode("keybinds_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+            mode("keybinds_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
     private final NumberValue<Double> scaleValue =
             num("keybinds_scale", 1.0, HudPanelLayoutModes.SCALE_MIN, HudPanelLayoutModes.SCALE_MAX);
     private final ModeValue layoutMode =
@@ -103,7 +105,7 @@ public final class Keybinds extends DraggableHudElement {
             visibleWhen(num("keybinds_blur_alpha", 140, 0, 255), this::hasEffect);
     private final BooleanValue localActions =
             bool("keybinds_local_actions", true);
-    private final BooleanMapValue localActionModes =
+    private final OptionGroupValue localActionModes =
             visibleWhen(group("keybinds_local_action_modes", new LinkedHashMap<>() {{
                 put(MODE_PRESS, true);
                 put(MODE_HOLD, true);
@@ -150,15 +152,18 @@ public final class Keybinds extends DraggableHudElement {
         };
     }
 
-    private static String cleanActionLabel(FunctionBindSetting setting) {
-        if (setting == null) return "";
-        String explicit = setting.getHudLabel();
+    private static String cleanActionLabel(Module module, ActionBinding binding) {
+        if (binding == null) return "";
+        String explicit = binding.getHudLabel();
         if (explicit != null && !explicit.isBlank()) return explicit;
 
-        String actionId = setting.getActionId();
-        String display = setting.getDisplayName();
-        if (display == null || display.isBlank() || display.equals("Function: " + actionId)) {
-            display = actionId;
+        String actionId = binding.getActionId();
+        String display = actionId;
+        if (module != null) {
+            String key = "setting." + module.name() + "." + actionId;
+            if (net.minecraft.locale.Language.getInstance().has(key)) {
+                display = net.minecraft.client.resources.language.I18n.get(key);
+            }
         }
         display = display.replace("Function: ", "").replace('_', ' ').replace('-', ' ').trim();
         if (display.isEmpty()) return "";
@@ -485,8 +490,8 @@ public final class Keybinds extends DraggableHudElement {
             if (name == null || name.isBlank()) name = module.name();
             String moduleIcon = iconFor(module.getCategory());
 
-            if (module.getKeyBindSetting() != null && module.getKeyBindSetting().getValue() != null) {
-                String rawBind = module.getKeyBindSetting().getValue().get();
+            if (module.getBindValue() != null) {
+                String rawBind = module.getBindValue().get();
                 if (rawBind != null && !rawBind.isBlank() && !"NONE".equalsIgnoreCase(rawBind)) {
                     rows.add(new Row(
                             module.name(),
@@ -498,12 +503,12 @@ public final class Keybinds extends DraggableHudElement {
                 }
             }
 
-            for (FunctionBindSetting action : module.getActionSettings()) {
+            for (ActionBinding action : module.getActions()) {
                 if (action == null || !isLocalActionVisible(action)) continue;
                 String rawBind = action.get();
                 if (rawBind == null || rawBind.isBlank() || "NONE".equalsIgnoreCase(rawBind)) continue;
 
-                String actionLabel = cleanActionLabel(action);
+                String actionLabel = cleanActionLabel(module, action);
                 if (actionLabel.isBlank()) actionLabel = action.getActionId();
                 String actionIcon = action.getHudIcon();
                 if (actionIcon == null || actionIcon.isBlank()) actionIcon = moduleIcon;
@@ -521,9 +526,9 @@ public final class Keybinds extends DraggableHudElement {
         return rows;
     }
 
-    private boolean isLocalActionVisible(FunctionBindSetting action) {
+    private boolean isLocalActionVisible(ActionBinding action) {
         if (!localActions.get()) return false;
-        BindMode mode = action.getMode();
+        BindMode mode = action.mode();
         if (mode == BindMode.HOLD) {
             return localActionModes.get(MODE_HOLD) && action.isHeldForHud();
         }

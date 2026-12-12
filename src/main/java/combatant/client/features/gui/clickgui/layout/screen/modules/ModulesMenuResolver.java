@@ -17,6 +17,7 @@ import combatant.client.features.gui.clickgui.settings.SettingErrorView;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.features.module.Modules;
 import combatant.client.features.module.ModuleSubcategoryDefinition;
 import combatant.client.features.module.ModuleSubcategoryRegistry;
 import combatant.client.features.gui.preview.VisualPreviewRegistry;
@@ -44,9 +45,7 @@ enum ModulesMenuResolver {
             ModuleSubcategoryDefinition resolvedSubcategory = ModuleSubcategoryRegistry.resolve(module);
             if (subcategory != null
                     && (resolvedSubcategory == null || !resolvedSubcategory.key().equals(subcategory.key()))) continue;
-            String bind = module.getKeyBindSetting() != null && module.getKeyBindSetting().getValue() != null
-                    ? module.getKeyBindSetting().getValue().get()
-                    : "";
+            String bind = module.getBindValue() != null ? module.getBindValue().get() : "";
             out.add(new ModuleComponent.CardEntry(
                     module.name(),
                     module.getDisplayName(),
@@ -99,7 +98,7 @@ enum ModulesMenuResolver {
 
     static Module moduleById(String id) {
         if (id == null || id.isBlank()) return null;
-        return ModuleManager.get(id);
+        return Modules.get(id);
     }
 
     static boolean supportsPreview(String id) {

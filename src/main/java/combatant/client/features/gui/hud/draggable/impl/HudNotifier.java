@@ -7,9 +7,10 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.text.TextRole;
 import com.mojang.blaze3d.platform.Window;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
@@ -127,8 +128,9 @@ public final class HudNotifier extends DraggableHudElement {
     private static final String PREVIEW_LINE = "Fermenting...";
     private static final String PREVIEW_ICON = "vanilla/u1f9ea";
 
+    @CommonSetting("hud_surface_material")
     private final ModeValue surfaceMaterial =
-            common(mode("hud_notifier_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS), CommonSettingSchemas.HUD_SURFACE_MATERIAL);
+            mode("hud_notifier_surface_material", HudMaterialChoice.DEFAULT, HudMaterialChoice.OPTIONS);
     private final HudGlassSettings glassSettings = declareGlassSettings(new HudGlassSettings("hud_notifier", UiGlassOpticsSpec.LIQUID));
     private final NumberValue<Integer> durationMs =
             num("duration_ms", 2000, 500, 6000);

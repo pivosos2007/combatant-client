@@ -7,6 +7,9 @@
 
 package combatant.client.features.module.modules.combat;
 
+
+import combatant.client.config.common.impl.TargetFilters;
+import combatant.client.config.CommonSetting;
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.util.target.hud.TargetHudStatus;
 
@@ -28,12 +31,11 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.RotationUpdateEvent;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.notification.NotificationChannels;
 import combatant.client.notification.ClientNotificationChannel;
 import combatant.client.notification.NotificationMessage;
@@ -93,181 +95,119 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     private static final double TEXT_GAP_SCALE = 1.0;
     private static final double TARGET_SEARCH_RANGE = 12.0;
 
-    private final BooleanValue strictInteractions = boolCommon("strict_interactions", CommonSettingSchemas.STRICT_INTERACTIONS, false);
+    @CommonSetting("strict_interactions")
+    private final BooleanValue strictInteractions = bool("strict_interactions", false);
     private final Minecraft mc = Minecraft.getInstance();
 
+    @CommonSetting({"placement.render", "render"})
     private final BooleanValue renderEnabled =
-            boolCommon(
-                    "autocrystalRender",
-                    "render",
-                    CommonSettingSchemas.PLACEMENT_RENDER,
-                    true
-            );
+            bool("autocrystalRender", "render", true);
+    @CommonSetting({"placement.render_mode", "render_mode"})
     private final EnumValue<RenderMode> renderMode =
-            enumCommon(
-                    "autocrystalRenderMode",
-                    "render_mode",
-                    CommonSettingSchemas.PLACEMENT_RENDER_MODE,
-                    RenderMode.FADE,
-                    RenderMode.values()
-            );
-    private final BooleanValue renderSelfDamage = boolCommon("autocrystalRenderSelfDamage", CommonSettingSchemas.RENDER_SELF_DAMAGE, true);
-    private final BooleanValue drawDamage = boolCommon("autocrystalRenderDamage", CommonSettingSchemas.RENDER_DAMAGE, true);
-    private final BooleanValue placeEnabled = boolCommon("autocrystalPlace", CommonSettingSchemas.PLACE, true);
+            enumSetting("autocrystalRenderMode", "render_mode", RenderMode.FADE, RenderMode.values());
+    @CommonSetting("render_self_damage")
+    private final BooleanValue renderSelfDamage = bool("autocrystalRenderSelfDamage", true);
+    @CommonSetting("render_damage")
+    private final BooleanValue drawDamage = bool("autocrystalRenderDamage", true);
+    @CommonSetting("place")
+    private final BooleanValue placeEnabled = bool("autocrystalPlace", true);
+    @CommonSetting({"placement.delay", "place_delay"})
     private final NumberValue<Integer> placeDelay =
-            visibleWhen(numCommon(
-                    "autocrystalPlaceDelay",
-                    "place_delay",
-                    CommonSettingSchemas.PLACEMENT_DELAY,
-                    0,
-                    0,
-                    1000
-            ), placeEnabled::get);
-    private final BooleanValue breakEnabled = boolCommon("autocrystalBreak", CommonSettingSchemas.BREAK, true);
+            visibleWhen(num("autocrystalPlaceDelay", "place_delay", 0, 0, 1000), placeEnabled::get);
+    @CommonSetting("break")
+    private final BooleanValue breakEnabled = bool("autocrystalBreak", true);
+    @CommonSetting({"placement.break_delay", "break_delay", "explode_delay"})
     private final NumberValue<Integer> breakDelay =
-            visibleWhen(numCommon(
-                    "autocrystalBreakDelay",
-                    "break_delay",
-                    CommonSettingSchemas.PLACEMENT_BREAK_DELAY,
-                    0,
-                    0,
-                    1000
-            ), breakEnabled::get);
+            visibleWhen(num("autocrystalBreakDelay", "break_delay", 0, 0, 1000), breakEnabled::get);
     private final BooleanValue instantBreak =
             visibleWhen(bool("autocrystalInstantBreak", "instant_break", true), breakEnabled::get);
     private final BooleanValue instantPlace =
             visibleWhen(bool("autocrystalInstantPlace", "instant_place", true), placeEnabled::get);
+    @CommonSetting({"placement.range", "place_range"})
     private final NumberValue<Float> placeRange =
-            numCommon(
-                    "autocrystalPlaceRange",
-                    "place_range",
-                    CommonSettingSchemas.PLACEMENT_RANGE,
-                    5.0f,
-                    1.0f,
-                    6.0f
-            );
+            num("autocrystalPlaceRange", "place_range", 5.0f, 1.0f, 6.0f);
+    @CommonSetting({"placement.mode", "placement_mode"})
     private final EnumValue<AutoCrystalPlacementMode> placementMode =
-            visibleWhen(enumCommon(
-                    "autocrystalPlacementMode",
-                    "placement_mode",
-                    CommonSettingSchemas.PLACEMENT_MODE,
-                    AutoCrystalPlacementMode.DEFAULT,
-                    AutoCrystalPlacementMode.values()
-            ), placeEnabled::get);
+            visibleWhen(enumSetting("autocrystalPlacementMode", "placement_mode", AutoCrystalPlacementMode.DEFAULT, AutoCrystalPlacementMode.values()), placeEnabled::get);
+    @CommonSetting({"placement.wall_range", "wall_range"})
     private final NumberValue<Float> wallRange =
-            visibleWhen(numCommon(
-                    "autocrystalWallRange",
-                    "wall_range",
-                    CommonSettingSchemas.PLACEMENT_WALL_RANGE,
-                    5.0f,
-                    0.0f,
-                    6.0f
-            ), () -> placeEnabled.get() && placementMode.get() == AutoCrystalPlacementMode.DEFAULT);
+            visibleWhen(num("autocrystalWallRange", "wall_range", 5.0f, 0.0f, 6.0f), () -> placeEnabled.get() && placementMode.get() == AutoCrystalPlacementMode.DEFAULT);
+    @CommonSetting({"placement.break_range", "break_range"})
     private final NumberValue<Float> breakRange =
-            numCommon(
-                    "autocrystalBreakRange",
-                    "break_range",
-                    CommonSettingSchemas.PLACEMENT_BREAK_RANGE,
-                    5.0f,
-                    1.0f,
-                    6.0f
-            );
+            num("autocrystalBreakRange", "break_range", 5.0f, 1.0f, 6.0f);
+    @CommonSetting({"placement.break_wall_range", "break_wall_range"})
     private final NumberValue<Float> breakWallRange =
-            numCommon(
-                    "autocrystalBreakWallRange",
-                    "break_wall_range",
-                    CommonSettingSchemas.PLACEMENT_BREAK_WALL_RANGE,
-                    5.0f,
-                    0.0f,
-                    6.0f
-            );
+            num("autocrystalBreakWallRange", "break_wall_range", 5.0f, 0.0f, 6.0f);
 
-    private final BooleanMapValue targetToggles =
-            targetFilters("autocrystalTargets", "targets", CommonSettingSchemas.TARGET_FILTERS.defaults(), false);
+    private final OptionGroupValue targetToggles =
+            declareGroup(TargetFilters.value("autocrystalTargets", TargetFilters.defaultFlags(), false), v -> TargetFilters.sections("targets", v, false));
+    @CommonSetting("combat.priority")
     private final EnumValue<TargetingUtil.TargetPriority> priority =
-            enumCommon(
-                    "autocrystalPriority",
-                    "priority",
-                    CommonSettingSchemas.COMBAT_PRIORITY,
-                    TargetingUtil.TargetPriority.DISTANCE,
-                    TargetingUtil.TargetPriority.values()
-            );
+            enumSetting("autocrystalPriority", "priority", TargetingUtil.TargetPriority.DISTANCE, TargetingUtil.TargetPriority.values());
+    @CommonSetting("min_damage")
     private final NumberValue<Float> minDamage =
-            numCommon("autocrystalMinDamage", CommonSettingSchemas.MIN_DAMAGE, 4.0f, 0.0f, 36.0f);
+            num("autocrystalMinDamage", 4.0f, 0.0f, 36.0f);
+    @CommonSetting("faceplace_health")
     private final NumberValue<Float> faceplaceHealth =
-            numCommon("autocrystalFaceplaceHealth", CommonSettingSchemas.FACEPLACE_HEALTH, 10.0f, 0.0f, 36.0f);
+            num("autocrystalFaceplaceHealth", 10.0f, 0.0f, 36.0f);
+    @CommonSetting("max_self_damage")
     private final NumberValue<Float> maxSelfDamage =
-            numCommon("autocrystalMaxSelfDamage", CommonSettingSchemas.MAX_SELF_DAMAGE, 8.0f, 0.0f, 36.0f);
+            num("autocrystalMaxSelfDamage", 8.0f, 0.0f, 36.0f);
     private final NumberValue<Integer> confirmTime =
             visibleWhen(num("autocrystalConfirmTime", 150, 10, 2000), placeEnabled::get);
+    @CommonSetting({"placement.prediction", "predict_ticks"})
     private final NumberValue<Integer> predictTicks =
-            numCommon("autocrystalPredictTicks", CommonSettingSchemas.PLACEMENT_PREDICTION, 0, 0, 20);
+            num("autocrystalPredictTicks", 0, 0, 20);
+    @CommonSetting("self_predict_ticks")
     private final NumberValue<Integer> selfPredictTicks =
-            numCommon("autocrystalSelfPredictTicks", CommonSettingSchemas.SELF_PREDICT_TICKS, 0, 0, 20);
+            num("autocrystalSelfPredictTicks", 0, 0, 20);
     private final BooleanValue ignoreTerrain =
             bool("autocrystalIgnoreTerrain", true);
+    @CommonSetting("pause_mining")
     private final BooleanValue pauseMining =
-            boolCommon("autocrystalPauseMining", "pause_mining", CommonSettingSchemas.PAUSE_MINING, false);
+            bool("autocrystalPauseMining", "pause_mining", false);
     private final NumberValue<Float> pauseHealth =
             num("autocrystalPauseHealth", "pause_health", 0.0f, 0.0f, 20.0f);
+    @CommonSetting("combat.attack_mode")
     private final ModeValue attackMode =
-            modeCommon(
-                    "autocrystalAttackMode",
-                    "attack_mode",
-                    CommonSettingSchemas.COMBAT_ATTACK_MODE,
-                    CombatRotationModeUtil.MODE_ROTATIONS,
-                    CombatRotationModeUtil.MODE_ROTATIONS,
-                    CombatRotationModeUtil.MODE_NO_ROTATIONS
-            );
+            modeSetting("autocrystalAttackMode", "attack_mode", CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_ROTATIONS, CombatRotationModeUtil.MODE_NO_ROTATIONS);
+    @CommonSetting({"placement.movement_correction", "rotation.movement_correction", "movement_correction"})
     private final EnumValue<MovementCorrection> movementCorrection =
-            visibleWhen(enumCommon(
-                    "autocrystalMovementCorrection",
-                    "movement_correction",
-                    CommonSettingSchemas.PLACEMENT_MOVEMENT_CORRECTION,
-                    MovementCorrection.SILENT,
-                    MovementCorrection.values()
-            ), () -> placeEnabled.get() && usesRotationSettings());
+            visibleWhen(enumSetting("autocrystalMovementCorrection", "movement_correction", MovementCorrection.SILENT, MovementCorrection.values()), () -> placeEnabled.get() && usesRotationSettings());
+    @CommonSetting("rotation.rotation_reset_ticks")
     private final NumberValue<Integer> rotationResetTicks =
-            visibleWhen(numCommon(
-                    "autocrystalRotationResetTicks",
-                    "rotation_reset_ticks",
-                    CommonSettingSchemas.ROTATION_RESET_TICKS,
-                    1,
-                    1,
-                    20
-            ), () -> placeEnabled.get() && usesRotationSettings());
+            visibleWhen(num("autocrystalRotationResetTicks", "rotation_reset_ticks", 1, 1, 20), () -> placeEnabled.get() && usesRotationSettings());
+    @CommonSetting("rotation.rotation_reset_threshold")
     private final NumberValue<Float> rotationResetThreshold =
-            visibleWhen(numCommon(
-                    "autocrystalRotationResetThreshold",
-                    "rotation_reset_threshold",
-                    CommonSettingSchemas.ROTATION_RESET_THRESHOLD,
-                    2.0f,
-                    0.1f,
-                    15.0f
-            ), () -> placeEnabled.get() && usesRotationSettings());
+            visibleWhen(num("autocrystalRotationResetThreshold", "rotation_reset_threshold", 2.0f, 0.1f, 15.0f), () -> placeEnabled.get() && usesRotationSettings());
+    @CommonSetting("fill_color")
     private final RGBAColorValue fillColor =
-            common(color("autocrystalFillColor", "#285A9CFF"), CommonSettingSchemas.FILL_COLOR);
+            color("autocrystalFillColor", "#285A9CFF");
+    @CommonSetting("line_color")
     private final RGBAColorValue lineColor =
-            common(color("autocrystalLineColor", "#FF9BE4FF"), CommonSettingSchemas.LINE_COLOR);
+            color("autocrystalLineColor", "#FF9BE4FF");
+    @CommonSetting("line_width")
     private final NumberValue<Float> lineWidth =
-            numCommon("autocrystalLineWidth", CommonSettingSchemas.LINE_WIDTH, 2.0f, 1.0f, 6.0f);
+            num("autocrystalLineWidth", 2.0f, 1.0f, 6.0f);
+    @CommonSetting("text_color")
     private final RGBAColorValue textColor =
-            common(color("autocrystalTextColor", "#FFFFFFFF"), CommonSettingSchemas.TEXT_COLOR);
-    private final NumberValue<Float> billboardSize = visibleWhen(numCommon(
-            "autocrystalBillboardSize", "billboard_size", CommonSettingSchemas.BILLBOARD_SIZE, 0.72f, 0.35f, 1.50f),
+            color("autocrystalTextColor", "#FFFFFFFF");
+    @CommonSetting("billboard_size")
+    private final NumberValue<Float> billboardSize = visibleWhen(num("autocrystalBillboardSize", "billboard_size", 0.72f, 0.35f, 1.50f),
             drawDamage::get);
-    private final BooleanValue billboardDynamicScale = visibleWhen(boolCommon(
-            "autocrystalBillboardDynamicScale", "billboard_dynamic_scale", CommonSettingSchemas.BILLBOARD_DYNAMIC_SCALE, true),
+    @CommonSetting("billboard_dynamic_scale")
+    private final BooleanValue billboardDynamicScale = visibleWhen(bool("autocrystalBillboardDynamicScale", "billboard_dynamic_scale", true),
             drawDamage::get);
-    private final NumberValue<Float> billboardDynamicScaleCoefficient = visibleWhen(numCommon(
-            "autocrystalBillboardDynamicScaleCoefficient", "billboard_dynamic_scale_coefficient",
-            CommonSettingSchemas.BILLBOARD_DYNAMIC_SCALE_COEFFICIENT, 0.25f, 0.0f, 1.0f),
+    @CommonSetting("billboard_dynamic_scale_coefficient")
+    private final NumberValue<Float> billboardDynamicScaleCoefficient = visibleWhen(num("autocrystalBillboardDynamicScaleCoefficient", "billboard_dynamic_scale_coefficient", 0.25f, 0.0f, 1.0f),
             () -> drawDamage.get() && billboardDynamicScale.get());
+    @CommonSetting("slide_delay")
     private final NumberValue<Integer> slideDelay =
-            visibleWhen(numCommon("autocrystalSlideDelay", CommonSettingSchemas.SLIDE_DELAY, 200, 1, 1000),
+            visibleWhen(num("autocrystalSlideDelay", 200, 1, 1000),
                     () -> renderMode.get() == RenderMode.SLIDE);
+    @CommonSetting("fade_time")
     private final NumberValue<Integer> fadeTime =
-            visibleWhen(numCommon("autocrystalFadeTime", CommonSettingSchemas.FADE_TIME, 500, 100, 2000),
+            visibleWhen(num("autocrystalFadeTime", 500, 100, 2000),
                     () -> renderMode.get() == RenderMode.FADE);
     private final BooleanValue extrapolationEnabled =
             bool("autocrystalRenderExtrapolation", false);
@@ -280,16 +220,19 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             bool("autocrystalRenderInteractVector", true);
     private final RGBAColorValue interactColor =
             visibleWhen(color("autocrystalInteractColor", "#FFFF5555"), interactEnabled::get);
-    private final FunctionBindSetting baseToggle =
+    private final ActionBinding baseToggle =
             action(ACTION_BASE, "NONE", BindMode.PRESS)
                     .hudLabel("AutoCrystalBase")
                     .hudToggle(this::isBaseActive);
+    @CommonSetting("min_damage")
     private final NumberValue<Float> baseMinDamageDelta =
-            numCommon("autocrystalBaseMinDamageDelta", "base_min_damage_delta", CommonSettingSchemas.MIN_DAMAGE, 5.0f, 0.0f, 20.0f);
+            num("autocrystalBaseMinDamageDelta", "base_min_damage_delta", 5.0f, 0.0f, 20.0f);
+    @CommonSetting({"placement.delay", "place_delay"})
     private final NumberValue<Integer> basePlaceDelay =
-            numCommon("autocrystalBasePlaceDelay", "base_place_delay", CommonSettingSchemas.PLACEMENT_DELAY, 0, 0, 3000);
+            num("autocrystalBasePlaceDelay", "base_place_delay", 0, 0, 3000);
+    @CommonSetting("calc_delay")
     private final NumberValue<Integer> baseCalcDelay =
-            numCommon("autocrystalBaseCalcDelay", "base_calc_delay", CommonSettingSchemas.CALC_DELAY, 50, 0, 3000);
+            num("autocrystalBaseCalcDelay", "base_calc_delay", 50, 0, 3000);
     private final BooleanValue baseNotify =
             bool("autocrystalBaseNotify", "base_notify", true);
     private final BooleanValue baseDisableNoObby =

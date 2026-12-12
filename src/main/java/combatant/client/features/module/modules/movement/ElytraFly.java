@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.movement;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.events.impl.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -29,8 +31,7 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.KeyBindValue;
 import combatant.client.config.values.BindMode;
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.features.gui.clickgui.settings.FunctionBindSetting;
+import combatant.client.input.ActionBinding;
 import combatant.client.features.gui.hud.gauges.GaugeConnect;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
 import combatant.client.events.EventHandler;
@@ -89,7 +90,8 @@ public class ElytraFly extends Module {
     private static final int CONTROL_FIREWORK_COOLDOWN = 5;
     public final BooleanValue noCrash = bool("elytrafly_no_crash", false);
     private final Minecraft mc = Minecraft.getInstance();
-    private final EnumValue<Mode> mode = enumCommon("elytrafly_mode", CommonSettingSchemas.MODE, Mode.FIREWORK, Mode.values());
+    @CommonSetting("mode")
+    private final EnumValue<Mode> mode = enumMode("elytrafly_mode", Mode.FIREWORK, Mode.values());
     private final BooleanValue instantStart = bool("elytrafly_instant_start", false);
     private final BooleanValue instantStop = bool("elytrafly_instant_stop", false);
     private final BooleanValue speedEnabled =
@@ -108,7 +110,7 @@ public class ElytraFly extends Module {
             visibleWhen(num("elytrafly_static_glide_vertical", 0.01f, 0.0f, 1.0f), () -> mode.get() == Mode.STATIC && staticGlide.get());
     private final NumberValue<Float> staticHorizontalGlide =
             visibleWhen(num("elytrafly_static_glide_horizontal", 0.0f, 0.0f, 1.0f), () -> mode.get() == Mode.STATIC && staticGlide.get());
-    private final FunctionBindSetting vulcanBoostKey = action("vulcan_boost_key",
+    private final ActionBinding vulcanBoostKey = action("vulcan_boost_key",
             new KeyBindValue("elytrafly_vulcan_boost_key", "NONE"), BindMode.HOLD);
     private final BooleanValue waterDragReduction = visibleWhen(
             bool("elytrafly_water_drag_reduction", false), () -> mode.get() == Mode.VULCAN_297);

@@ -8,10 +8,11 @@
 package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.SettingDef;
-import combatant.client.config.common.impl.TargetFilters;
 import combatant.client.config.values.*;
 
-// TODO: Adapt existing SettingDef and ConfigValue metadata into reusable settings form components through registered type mappings. Preserve target filter grouping and custom setting support without duplicating configuration values.
+import java.util.ArrayList;
+import java.util.List;
+
 public enum SettingFactory {
     ;
 
@@ -22,11 +23,8 @@ public enum SettingFactory {
                     ? new BooleanSetting(def.getId(), v) : null;
             case NUMBER -> def.value() instanceof NumberValue<?> v
                     ? new SliderSetting<>(def.getId(), v) : null;
-            case MODE -> def.value() instanceof ModeValue v
-                    ? new ModeSetting(def.getId(), v)
-                    : def.value() instanceof EnumValue<?> ev
-                    ? new ModeSetting(def.getId(), ev)
-                    : null;
+            case MODE -> def.value() instanceof SelectionValue<?> v
+                    ? new ModeSetting(def.getId(), v) : null;
             case COLOR -> def.value() instanceof RGBAColorValue v
                     ? new ColorSetting(def.getId(), v) : null;
             case COLOR_NO_ALPHA -> def.value() instanceof RGBColorValue v
@@ -42,10 +40,18 @@ public enum SettingFactory {
                     ? new ColorListSetting(def.getId(), v, def.pickerMode()) : null;
             case COOLDOWN_RULES -> def.value() instanceof ItemCooldownRulesValue v
                     ? new CooldownRulesSetting(def.getId(), v) : null;
-            case PROTOCOL_HEURISTICS -> def.value() instanceof BooleanMapValue v
+            case PROTOCOL_HEURISTICS -> def.value() instanceof OptionGroupValue v
                     ? new ProtocolHeuristicsSetting(def.getId(), v) : null;
-            case GROUP -> def.value() instanceof BooleanMapValue v
-                    ? new GroupSetting(def.getId(), v) : null;
+            case GROUP -> {
+                if (def.value() instanceof OptionGroupValue v) {
+                    GroupSetting group = new GroupSetting(def.getId(), v);
+                    if (def.optionVisibility() != null) {
+                        group.visibleOptionsWhen(def.optionVisibility());
+                    }
+                    yield group;
+                }
+                yield null;
+            }
             case BIND -> def.value() instanceof KeyBindValue v
                     ? new FunctionBindSetting(def.getId(), v, def.bindMode() != null ? def.bindMode() : BindMode.PRESS)
                     : null;
@@ -53,45 +59,19 @@ public enum SettingFactory {
         if (setting != null) {
             setting.setCommonI18nKeys(def.commonI18nKeys());
             setting.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
-            setting.unavailableReason(def.unavailableReason());
-
-            if (def.visibility() != null) {
-                setting.visibleWhen(def.visibility());
-            }
+            setting.attachRestrictions(def.restrictions());
         }
 
         return setting;
     }
 
-    public static java.util.List<Setting> fromDefs(java.util.List<SettingDef> defs) {
-        if (defs == null || defs.isEmpty()) return java.util.List.of();
-        java.util.List<Setting> out = new java.util.ArrayList<>();
+    public static List<Setting> fromDefs(List<SettingDef> defs) {
+        if (defs == null || defs.isEmpty()) return List.of();
+        List<Setting> out = new ArrayList<>(defs.size());
         for (SettingDef def : defs) {
-            if (def != null && def.kind() == SettingDef.Kind.GROUP
-                    && def.value() instanceof TargetFilterValue filters) {
-                out.addAll(targetFilterGroups(def, filters));
-                continue;
-            }
             Setting setting = fromDef(def);
             if (setting != null) out.add(setting);
         }
         return out;
-    }
-
-    private static java.util.List<Setting> targetFilterGroups(SettingDef def, TargetFilterValue filters) {
-        java.util.List<Setting> groups = new java.util.ArrayList<>();
-        for (TargetFilters.Section section : TargetFilters.Section.values()) {
-            String id = section == TargetFilters.Section.GENERAL ? def.getId()
-                    : def.getId() + "_" + section.name().toLowerCase(java.util.Locale.ROOT);
-            GroupSetting group = new GroupSetting(id, filters).visibleOptionsWhen(
-                    key -> TargetFilters.optionVisible(section, key, filters::get, filters.fixedPlayersOnly()));
-            group.setCommonI18nKeys(java.util.List.of(section.i18nKey, "target"));
-            group.setI18nEnabled(def.i18nNameEnabled(), def.i18nOptionsEnabled());
-            group.unavailableReason(def.unavailableReason());
-            group.visibleWhen(() -> (def.visibility() == null || def.visibility().get())
-                    && TargetFilters.sectionVisible(section, filters::get, filters.fixedPlayersOnly()));
-            groups.add(group);
-        }
-        return groups;
     }
 }

@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
@@ -15,7 +17,6 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.SetValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.RotationUpdateEvent;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -28,8 +29,7 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
-import combatant.client.input.CombatantInput;
-import combatant.client.input.InputScope;
+import combatant.client.input.ActionBinding;
 import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySearchScope;
 import combatant.client.util.player.inventory.InventorySwap;
@@ -86,7 +86,7 @@ public final class AutoPotion extends Module {
     private final SetValue potions = textList(
             "autoPotionPotions",
             "potions",
-            TextListSetting.PickerMode.POTIONS,
+            ListPickerMode.POTIONS,
             defaultPotions()
     );
     private final KeyBindValue semiKey = visibleWhen(
@@ -120,27 +120,25 @@ public final class AutoPotion extends Module {
     private int cooldown;
     private int manualRequestTicks;
     private boolean pendingRotation;
-    private String lastSemiCombo = "NONE";
+    private final ActionBinding semiBinding = ActionBinding.of("semi_key", semiKey, BindMode.PRESS, name() + ":" + semiKey.getName());
+    { semiBinding.setActive(false); mode.subscribe(rev -> syncSemiBinding()); }
 
     @Override
     public void onEnable() {
         normalizePotionSelection();
         resetState(false);
-        ensureSemiBind();
+        syncSemiBinding();
     }
 
     @Override
     public void onDisable() {
         resetState(true);
-        CombatantInput.bindings().unbind(semiBindingName());
-        lastSemiCombo = "NONE";
+        semiBinding.setActive(false);
     }
 
     @Override
     public void onTick() {
         if (!isEnabled()) return;
-
-        ensureSemiBind();
 
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null || mc.gameMode == null) {
@@ -152,7 +150,7 @@ public final class AutoPotion extends Module {
             updateWarnings(player);
         }
 
-        if (mode.get() == Mode.SEMI_AUTO && CombatantInput.bindings().consumePress(semiBindingName(), InputScope.GAME)) {
+        if (mode.get() == Mode.SEMI_AUTO && semiBinding.isPressed()) {
             manualRequestTicks = MANUAL_REQUEST_TIMEOUT;
         }
 
@@ -577,19 +575,8 @@ public final class AutoPotion extends Module {
         if (result != null && result.consumesAction()) InventorySwap.INSTANCE.swingHand(InteractionHand.MAIN_HAND);
     }
 
-    private String semiBindingName() {
-        return name() + ":" + semiKey.getName();
-    }
-
-    private void ensureSemiBind() {
-        String combo = mode.get() == Mode.SEMI_AUTO ? semiKey.get() : "NONE";
-        if (combo == null) combo = "NONE";
-        if (combo.equalsIgnoreCase(lastSemiCombo)) return;
-
-        String name = semiBindingName();
-        CombatantInput.bindings().unbind(name);
-        if (!semiKey.isNone() && mode.get() == Mode.SEMI_AUTO) CombatantInput.bindings().bind(name, combo);
-        lastSemiCombo = combo;
+    private void syncSemiBinding() {
+        semiBinding.setActive(isEnabled() && mode.get() == Mode.SEMI_AUTO);
     }
 
     private static String canonicalPotionId(String raw) {

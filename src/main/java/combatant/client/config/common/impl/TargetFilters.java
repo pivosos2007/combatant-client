@@ -7,16 +7,23 @@
 
 package combatant.client.config.common.impl;
 
-import combatant.client.config.common.CommonBooleanGroupSchema;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.List;
-import java.util.function.Predicate;
-
+import combatant.client.config.SettingDef;
+import combatant.client.config.SettingGroup;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.features.relations.CategoryType;
 
-public final class TargetFilters implements CommonBooleanGroupSchema {
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Predicate;
+
+/**
+ * Domain model and multi-section setting declarations for entity target filtering.
+ */
+public final class TargetFilters {
 
     public static final String PLAYERS_ONLY = "players_only";
     public static final String IGNORE_FRIENDS = "ignore_friends";
@@ -73,6 +80,50 @@ public final class TargetFilters implements CommonBooleanGroupSchema {
             this.enabledKey = enabledKey;
             this.keys = keys;
         }
+    }
+
+    private TargetFilters() { }
+
+    /**
+     * Creates a target filter {@link OptionGroupValue} merging {@code overrides} onto {@link #defaultFlags()}.
+     * When {@code fixedPlayersOnly} is true, effective reads enforce {@code PLAYERS_ONLY=true} and
+     * {@code MOBS_ONLY=false} without erasing stored configured intent.
+     */
+    public static OptionGroupValue value(String configName, Map<String, Boolean> overrides, boolean fixedPlayersOnly) {
+        Map<String, Boolean> merged = defaultFlags();
+        if (overrides != null) {
+            merged.putAll(overrides);
+        }
+        OptionGroupValue group = new OptionGroupValue(configName, merged);
+        if (fixedPlayersOnly) {
+            group.withEffectiveOverride((key, configured) -> {
+                if (PLAYERS_ONLY.equals(key)) return true;
+                if (MOBS_ONLY.equals(key)) return false;
+                return configured;
+            });
+        }
+        return group;
+    }
+
+    /**
+     * Builds the four-section {@link SettingGroup} sharing {@code value} with domain-owned
+     * section and option visibility rules.
+     */
+    public static SettingGroup sections(String settingId, OptionGroupValue value, boolean fixedPlayersOnly) {
+        Objects.requireNonNull(settingId, "settingId");
+        Objects.requireNonNull(value, "value");
+        List<SettingDef> defs = new ArrayList<>(Section.values().length);
+        for (Section section : Section.values()) {
+            String id = section == Section.GENERAL
+                    ? settingId
+                    : settingId + "_" + section.name().toLowerCase(Locale.ROOT);
+            SettingDef def = SettingDef.group(id, value)
+                    .common(section.i18nKey, "target")
+                    .optionVisibility(key -> optionVisible(section, key, value::get, fixedPlayersOnly))
+                    .visibleWhen(() -> sectionVisible(section, value::get, fixedPlayersOnly));
+            defs.add(def);
+        }
+        return SettingGroup.of(settingId, defs);
     }
 
     public static boolean selectsPlayers(Predicate<String> flags) {
@@ -140,13 +191,7 @@ public final class TargetFilters implements CommonBooleanGroupSchema {
         return true;
     }
 
-    @Override
-    public String commonI18nKey() {
-        return "target";
-    }
-
-    @Override
-    public Map<String, Boolean> defaults() {
+    public static Map<String, Boolean> defaultFlags() {
         Map<String, Boolean> defaults = new LinkedHashMap<>();
         for (Section section : Section.values()) {
             for (String key : section.keys) defaults.put(key, false);

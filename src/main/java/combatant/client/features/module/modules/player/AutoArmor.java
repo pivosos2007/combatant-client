@@ -7,11 +7,12 @@
 
 package combatant.client.features.module.modules.player;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.NumberValue;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -55,7 +56,7 @@ public class AutoArmor extends Module {
     private final EnumValue<Mode> mode =
             enumSetting("autoArmorMode", SETTING_MODE, Mode.AUTO, Mode.values());
     private final ItemIdSetValue armorItems =
-            visibleWhen(itemList("armor_items", SETTING_ARMOR_ITEMS, TextListSetting.PickerMode.EQUIPPABLE_ARMOR),
+            visibleWhen(itemList("armor_items", SETTING_ARMOR_ITEMS, ListPickerMode.EQUIPPABLE_ARMOR),
                     () -> mode.get() == Mode.WHITELIST);
     private final EnumValue<ProtectionFocus> protectionFocus =
             enumSetting("autoArmorProtectionFocus", "protection_focus", ProtectionFocus.BALANCED, ProtectionFocus.values());
@@ -278,7 +279,7 @@ public class AutoArmor extends Module {
         }
 
         @Override
-        public String getId() {
+        public String id() {
             return id;
         }
     }

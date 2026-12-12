@@ -221,8 +221,8 @@ public class Combatant implements ClientModInitializer {
         Events.BUS.register(ClientAttackEffectListener.INSTANCE);
         Events.BUS.register(combatant.client.util.player.ServerAbilitiesObserver.INSTANCE);
         Events.BUS.register(combatant.client.features.relations.StaffPacketObserver.INSTANCE);
-        Events.BUS.registerIsolated(MapLinkRuntime.get());
-        Events.BUS.registerIsolated(MapLocationRuntime.get());
+        Events.BUS.register(MapLinkRuntime.get());
+        Events.BUS.register(MapLocationRuntime.get());
         Events.BUS.register(SelfBedTracker.INSTANCE);
         Events.BUS.register(combatant.client.util.player.TeleportImpulseTracker.INSTANCE);
         Events.BUS.register(BoatSimulationCache.INSTANCE);

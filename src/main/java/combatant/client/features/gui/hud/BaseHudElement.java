@@ -11,9 +11,7 @@ import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.*;
 import combatant.client.config.values.*;
-import combatant.client.config.common.CommonSettingSchema;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.render.engine.hud.HudAnchor;
@@ -181,10 +179,10 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     }
 
     protected final SetValue textList(String configName) {
-        return textList(configName, configName, TextListSetting.PickerMode.ALL);
+        return textList(configName, configName, ListPickerMode.ALL);
     }
 
-    protected final SetValue textList(String configName, String settingId, TextListSetting.PickerMode pickerMode) {
+    protected final SetValue textList(String configName, String settingId, ListPickerMode pickerMode) {
         SetValue value = new SetValue(configName);
         declare(value, SettingDef.textList(settingId, value, pickerMode));
         return value;
@@ -200,12 +198,12 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         return value;
     }
 
-    protected final BooleanMapValue group(String configName, Map<String, Boolean> defaults) {
+    protected final OptionGroupValue group(String configName, Map<String, Boolean> defaults) {
         return group(configName, configName, defaults);
     }
 
-    protected final BooleanMapValue group(String configName, String settingId, Map<String, Boolean> defaults) {
-        BooleanMapValue value = new BooleanMapValue(configName, defaults);
+    protected final OptionGroupValue group(String configName, String settingId, Map<String, Boolean> defaults) {
+        OptionGroupValue value = new OptionGroupValue(configName, defaults);
         declare(value, SettingDef.group(settingId, value));
         return value;
     }
@@ -226,11 +224,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         return value;
     }
 
-    protected final <V extends ConfigValue<?>> V common(V value, CommonSettingSchema schema) {
-        SettingDef def = settingDefsByValue.get(value);
-        if (def != null && schema != null) def.common(schema);
-        return value;
-    }
+
 
     protected final <V extends ConfigValue<?>> V declareSetting(V value, Function<V, SettingDef> factory) {
         return declareSetting(value, factory.apply(value));
@@ -539,7 +533,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     private void ensureSettingsInitialized() {
         if (settingsInitialized) return;
         settingsInitialized = true;
-        SettingDef.applyI18nAnnotations(this, settingDefs);
+        SettingDef.applyFieldAnnotations(this, settingDefs);
     }
 
     private void declare(ConfigValue<?> value, SettingDef def) {

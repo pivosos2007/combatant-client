@@ -13,6 +13,8 @@
 
 package combatant.client.features.module.modules.movement;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.events.impl.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -22,7 +24,6 @@ import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
-import combatant.client.config.common.CommonSettingSchemas;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -45,8 +46,9 @@ import combatant.client.features.module.modules.movement.flight.ServerGrantedFli
         description = "module.flight.description")
 public class Flight extends Module {
 
+    @CommonSetting("mode")
     private final EnumValue<Mode> mode =
-            enumCommon("mode", "mode", CommonSettingSchemas.MODE, Mode.ABILITIES, Mode.values());
+            enumSetting("mode", "mode", Mode.ABILITIES, Mode.values());
     // Min speed is 0.01 because 0.0 freezes the player mid-air in VELOCITY and disables flight movement in ABILITIES.
     private final NumberValue<Double> speed =
             visibleWhen(num("speed", 0.1, 0.01, 5.0), this::usesSpeed);

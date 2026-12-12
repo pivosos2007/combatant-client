@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EntityGlowDecisionEvent;
 import combatant.client.events.impl.ItemUseBlockEvent;
@@ -21,7 +23,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import combatant.client.config.SettingDef;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -55,7 +56,7 @@ public class PvpCooldowns extends Module {
     );
     private final BooleanValue blockDisconnect = bool("pvpcd_block_disconnect", "block_disconnect", true);
 
-    private final BooleanMapValue stateSources = group(
+    private final OptionGroupValue stateSources = group(
             "pvpcd_state_sources",
             "state_sources",
             defaultStateSources()
@@ -64,56 +65,56 @@ public class PvpCooldowns extends Module {
     private final SetValue chatGivePatterns = visibleWhen(textList(
             "pvpcd_chat_give_patterns",
             "chat_give_patterns",
-            TextListSetting.PickerMode.TEXT,
+            ListPickerMode.TEXT,
             PvpChatParser.defaultGivePatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue chatReceivePatterns = visibleWhen(textList(
             "pvpcd_chat_receive_patterns",
             "chat_receive_patterns",
-            TextListSetting.PickerMode.TEXT,
+            ListPickerMode.TEXT,
             PvpChatParser.defaultReceivePatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue chatActivePatterns = visibleWhen(textList(
             "pvpcd_chat_active_patterns",
             "chat_active_patterns",
-            TextListSetting.PickerMode.TEXT,
+            ListPickerMode.TEXT,
             PvpChatParser.defaultActivePatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue chatExitPatterns = visibleWhen(textList(
             "pvpcd_chat_exit_patterns",
             "chat_exit_patterns",
-            TextListSetting.PickerMode.TEXT,
+            ListPickerMode.TEXT,
             PvpChatParser.defaultExitPatterns()
     ), () -> sourceEnabled("chat") || sourceEnabled("game_message"));
 
     private final SetValue overlayActivePatterns = visibleWhen(textList(
             "pvpcd_overlay_active_patterns",
             "overlay_active_patterns",
-            TextListSetting.PickerMode.TEXT,
+            ListPickerMode.TEXT,
             PvpOverlayParser.defaultActivePatterns()
     ), () -> sourceEnabled("overlay"));
 
     private final SetValue overlayExitPatterns = visibleWhen(textList(
             "pvpcd_overlay_exit_patterns",
             "overlay_exit_patterns",
-            TextListSetting.PickerMode.TEXT,
+            ListPickerMode.TEXT,
             PvpOverlayParser.defaultExitPatterns()
     ), () -> sourceEnabled("overlay"));
 
     private final SetValue tabActivePatterns = visibleWhen(textList(
             "pvpcd_tab_active_patterns",
             "tab_active_patterns",
-            TextListSetting.PickerMode.TEXT,
+            ListPickerMode.TEXT,
             PvpOverlayParser.defaultActivePatterns()
     ), () -> sourceEnabled("tab"));
 
     private final SetValue tabExitPatterns = visibleWhen(textList(
             "pvpcd_tab_exit_patterns",
             "tab_exit_patterns",
-            TextListSetting.PickerMode.TEXT,
+            ListPickerMode.TEXT,
             PvpOverlayParser.defaultExitPatterns()
     ), () -> sourceEnabled("tab"));
 

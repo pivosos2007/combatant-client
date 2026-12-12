@@ -7,10 +7,11 @@
 
 package combatant.client.features.module.modules.combat;
 
+
+import combatant.client.config.CommonSetting;
 import combatant.client.compat.geardiff.GearAttributes;
 
-import combatant.client.config.common.CommonSettingSchemas;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -112,13 +113,13 @@ public class AttributeSwap extends Module {
     private static final String ACTION_HEIGHT_MACE = "height_mace";
     private static final String ACTION_BEST_DAMAGE_WEAPON = "best_damage_weapon";
     private final Minecraft mc = Minecraft.getInstance();
-    private final BooleanMapValue actions =
+    private final OptionGroupValue actions =
             group(
                     "attributeSwapActions",
                     "actions",
                     actionDefaults()
             );
-    private final BooleanMapValue protocolHeuristicSources =
+    private final OptionGroupValue protocolHeuristicSources =
             group(
                     "attributeSwapProtocolHeuristics",
                     "protocol_heuristics",
@@ -131,29 +132,15 @@ public class AttributeSwap extends Module {
                     BestDamageWeaponMode.BOTH,
                     BestDamageWeaponMode.values()
             ), this::isBestDamageWeaponEnabled);
+    @CommonSetting("combat.only_players")
     private final BooleanValue onlyPlayers =
-            boolCommon(
-                    "attributeSwapOnlyPlayers",
-                    "only_players",
-                    CommonSettingSchemas.COMBAT_ONLY_PLAYERS,
-                    true
-            );
+            bool("attributeSwapOnlyPlayers", "only_players", true);
+    @CommonSetting({"combat.min_fall_distance", "min_fall_distance"})
     private final NumberValue<Double> minFallDistance =
-            visibleWhen(numCommon(
-                    "attributeSwapMinFallDistance",
-                    "min_fall_distance",
-                    CommonSettingSchemas.COMBAT_MIN_FALL_DISTANCE,
-                    2.0,
-                    MIN_MEANINGFUL_MACE_FALL_DISTANCE,
-                    20.0
-            ), this::isHeightMaceEnabled);
+            visibleWhen(num("attributeSwapMinFallDistance", "min_fall_distance", 2.0, MIN_MEANINGFUL_MACE_FALL_DISTANCE, 20.0), this::isHeightMaceEnabled);
+    @CommonSetting({"inventory.restore_item", "restore_item"})
     private final BooleanValue restoreItem =
-            boolCommon(
-                    "attributeSwapRestoreItem",
-                    "restore_item",
-                    CommonSettingSchemas.INVENTORY_RESTORE_ITEM,
-                    true
-            );
+            bool("attributeSwapRestoreItem", "restore_item", true);
     private final BooleanValue autoElytraCycle =
             visibleWhen(bool(
                     "attributeSwapAutoElytraCycle",
@@ -1392,7 +1379,7 @@ public class AttributeSwap extends Module {
     }
 
     private boolean isLegacyAttackProtocol() {
-        return ProtocolUtil.isLegacyAttackProtocol(protocolHeuristicSources.getAll());
+        return ProtocolUtil.isLegacyAttackProtocol(protocolHeuristicSources.snapshot());
     }
 
     private boolean shouldUseSmartMace(LocalPlayer player, LivingEntity target, ItemStack maceStack) {
@@ -2181,7 +2168,7 @@ public class AttributeSwap extends Module {
         }
 
         @Override
-        public String getId() {
+        public String id() {
             return id;
         }
 

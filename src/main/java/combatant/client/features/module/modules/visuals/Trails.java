@@ -115,7 +115,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
     private final Random random = new Random();
     private final RigInstance trailRig = createTrailRig();
 
-    private final BooleanMapValue visibility = group("visibility", "visibility", Map.of(SETTING_ONLY_SELF, false, SETTING_HIDE_FIRST_PERSON, true))
+    private final OptionGroupValue visibility = group("visibility", "visibility", Map.of(SETTING_ONLY_SELF, false, SETTING_HIDE_FIRST_PERSON, true))
             .legacyKeys(Map.of(SETTING_ONLY_SELF, "trailsOnlySelf", SETTING_HIDE_FIRST_PERSON, "trailsHideFirstPerson"));
     private final BooleanValue depthTest = bool("trailsDepthTest", SETTING_DEPTH_TEST, true);
     private final BooleanValue glowSprites = bool("trailsGlowSprites", "glow_sprites", true);
@@ -169,7 +169,7 @@ public class Trails extends Module implements WorldRenderContributions.Contribut
             bool("trailsParticlesEnabled", SETTING_PARTICLES_ENABLED, false);
     private final BooleanValue particlesHideFirstPerson =
             visibleWhen(bool("trailsParticlesHideFirstPerson", SETTING_PARTICLES_HIDE_FIRST_PERSON, false), particlesEnabled::get);
-    private final BooleanMapValue particleTriggers = visibleWhen(group("trailsParticleTriggers", SETTING_PARTICLE_TRIGGERS, Map.of(
+    private final OptionGroupValue particleTriggers = visibleWhen(group("trailsParticleTriggers", SETTING_PARTICLE_TRIGGERS, Map.of(
             "walk", true,
             "jump", true,
             "projectile", true

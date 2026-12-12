@@ -13,6 +13,8 @@
 
 package combatant.client.features.module.modules.movement;
 
+import combatant.client.config.ListPickerMode;
+
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -25,7 +27,7 @@ import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.world.entity.player.Input;
-import combatant.client.config.values.BooleanMapValue;
+import combatant.client.config.values.OptionGroupValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.player.XCarry;
@@ -41,7 +43,6 @@ import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
 import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.ClickGuiScreen;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.clickgui.layout.screen.settings.implement.relations.RelationsComponent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -78,13 +79,13 @@ public class InventoryMove extends Module {
     private final BooleanValue cancelServerClose =
             visibleWhen(bool("cancel_server_close", true), () -> mode.get() == Mode.GRIM);
     private final BooleanValue textFieldDisablesMovement = bool("text_fields_disable", true);
-    private final BooleanMapValue movementToggles = group("movement_toggles", defaultMovementToggles());
+    private final OptionGroupValue movementToggles = group("movement_toggles", defaultMovementToggles());
     // A false section entry disables movement; Map and Schematics default to false.
-    private final BooleanMapValue clickGuiSections = group("clickgui_sections", defaultClickGuiSections());
+    private final OptionGroupValue clickGuiSections = group("clickgui_sections", defaultClickGuiSections());
     private final SetValue allowedScreens =
-            textList("allowed_screens", "allowed_screens", TextListSetting.PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultAllowedScreens());
+            textList("allowed_screens", "allowed_screens", ListPickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultAllowedScreens());
     private final SetValue blockedScreens =
-            textList("blocked_screens", "blocked_screens", TextListSetting.PickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultBlockedScreens());
+            textList("blocked_screens", "blocked_screens", ListPickerMode.SCREENS_WITHOUT_CLICK_GUI, defaultBlockedScreens());
     private final NumberValue<Integer> screenSlowdown = num("screen_slowdown", "screen_slowdown", 0, 0, 90);
     private final List<ServerboundContainerClickPacket> heldPackets = new ArrayList<>();
     private GrimPhase grimPhase = GrimPhase.IDLE;
