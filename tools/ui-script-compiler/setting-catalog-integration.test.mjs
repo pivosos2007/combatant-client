@@ -173,9 +173,10 @@ for (const [kind,invalid,valid] of [['boolean',1,true],['i32',2147483648,1],['i3
   ['i64',9007199254740992,1n],['i64',1n<<63n,1n],['i64',-(1n<<63n)-1n,1n],
   ['f32',Number.MAX_VALUE,0],['f32',NaN,0],['f64',Infinity,0],['text','x'.repeat(65537),''],['text',null,'']]) {
   assert.equal(settingControl.applyScalar(scalarCallback(valid,click),kind,invalid),null);
-  const active = scalarCallback(valid,drag('dragUpdate'),{editing:true,editId:callback.sequence});
+  const active = scalarCallback(valid,drag('dragUpdate'),{editing:true,editId:callback.sequence,
+    sequence:callback.sequence+1n});
   assert.deepEqual(settingControl.previewScalar(active,kind,invalid),
-    ['preview',callback.bindingId,callback.sequence,callback.sequence,kind,null]);
+    ['preview',callback.bindingId,callback.sequence+1n,callback.sequence,kind,null]);
 }
 assert.deepEqual(apply('text','x'.repeat(65536)),['apply',...ids,'text','x'.repeat(65536)]);
 assert.equal(apply('unknown',1),null);
@@ -323,6 +324,46 @@ assert.throws(()=>CatalogText({key:'name',state:nameState,modifiers:[node=>({...
   events:{...node.events,click:'foreign.action'}})]}),TypeError);
 assert.throws(()=>CatalogText({key:'name',state:null,modifiers:[node=>({...node,
   props:{...node.props,disabled:false}})]}),TypeError);
+// A custom semantic kit need not use control.defineButton. Catalog guards still apply.
+const RawKit = ui.component('RawSettingKit', {}, (props, scope) => ui.button({
+  key: scope.key, interactive: true, disabled: props.disabled,
+  stateValues: {disabled: props.disabled}, onClick: props.onClick ?? props.onFocus,
+  children: ui.text({text:'value', interactive:false, pointerEvents:'none'})
+}));
+const rawSlider = settingControl.defineSlider('double',1,{},(_props,_scope,c)=>RawKit({key:'raw',...c}));
+const rawText = settingControl.defineTextField(1,{},(_props,_scope,c)=>RawKit({key:'raw',...c}));
+for (const make of [
+  () => rawSlider({...sliderProps,state:numericState}),
+  () => rawText({key:'name',state:nameState}),
+]) {
+  const styled = ui.modify(make(),ui.styleModifier({width:120}),ui.styleModifier({height:24}));
+  assert.equal(styled.style.width,120);
+  assert.equal(styled.style.height,24);
+  for (const modifier of [
+    n=>({...n,events:{...n.events,click:'foreign.action'}}),
+    n=>({...n,props:{...n.props,disabled:true,stateValues:{disabled:true}}}),
+    n=>({...n,props:{...n.props,stateSource:'parent'}}),
+    n=>({...n,onClick:'foreign.action'}),
+    n=>{n.children.push(ui.button({onClick:'injected'}));return n;},
+  ]) assert.throws(()=>ui.modify(make(),modifier),TypeError);
+}
+// The prior kit guard still protects state/motion identity even when the catalog flags agree.
+assert.throws(()=>ui.modify(CatalogSlider({...sliderProps,state:numericState}),n=>({
+  ...n,props:{...n.props,stateValues:{...n.props.stateValues}}
+})),TypeError);
+
+const genericKit = settingControl.defineKit(1,{},(_p,_s,action)=>
+  RawKit({key:'raw',disabled:false,onClick:action}));
+assert.throws(()=>ui.modify(genericKit({key:'generic'}),n=>({
+  ...n,events:{...n.events,click:'foreign.action'}
+})),TypeError);
+const RawShell = ui.component('RawShell',{},(_p,s)=>ui.row({
+  key:s.key,interactive:false,pointerEvents:'none'
+}));
+const genericShell = settingControl.defineActions({},()=>RawShell({key:'raw'}));
+assert.throws(()=>ui.modify(genericShell({key:'generic'}),n=>({
+  ...n,props:{...n.props,interactive:true}
+})),TypeError);
 console.log('setting catalog integration passed');
 
 // A modifier cannot rewrite an existing kit identity or inject input into its decoration.

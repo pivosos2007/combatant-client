@@ -80,6 +80,9 @@ public interface CombatantRhi extends AutoCloseable {
 
     void drawFullscreen(FullscreenDrawCommand command);
 
+    /** Terminal render-thread boundary: wait for prior work before releasing backend resources. */
+    void prepareForClose();
+
     @Override
     void close();
 }

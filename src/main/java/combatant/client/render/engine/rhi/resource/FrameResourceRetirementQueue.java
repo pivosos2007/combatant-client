@@ -7,36 +7,100 @@
 
 package combatant.client.render.engine.rhi.resource;
 
+import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
+
 import java.util.ArrayDeque;
-import java.util.Queue;
+import java.util.Objects;
 
 /**
- * Budgeted retirement queue. Never turn flipFrame into an unbounded cleanup sweep.
+ * Render-thread retirement queue. Resources become reclaimable only after the
+ * shared fence for their last submission has completed.
  */
 public final class FrameResourceRetirementQueue {
-    private final Queue<AutoCloseable> queue = new ArrayDeque<>();
+    private ArrayDeque<AutoCloseable> pending = new ArrayDeque<>();
+    private final ArrayDeque<RetiredFrame> sealed = new ArrayDeque<>();
     private long queued;
     private long closed;
+    private long peakBacklog;
+    private long fenceBlockedDrains;
+    private long budgetExhaustedDrains;
+    private long failedCloseAttempts;
+
+    /** Current queue counts and lifetime high-water/event counters. Sealed fences may already be signaled. */
+    public record PressureSnapshot(int pendingResources, long sealedResources, int sealedBatches,
+                                   long peakBacklog, long fenceBlockedDrains,
+                                   long budgetExhaustedDrains, long failedCloseAttempts) {
+        public long backlog() { return pendingResources + sealedResources; }
+    }
+
+    private record RetiredFrame(Blaze3dFrameFence fence, ArrayDeque<AutoCloseable> resources) {}
 
     public void retire(AutoCloseable resource) {
         if (resource == null) return;
-        queue.add(resource);
+        pending.addLast(resource);
         queued++;
+        peakBacklog = Math.max(peakBacklog, queued - closed);
     }
 
+    /** Whether the next presentation must seal newly retired resources. */
+    public boolean hasPendingRetirements() {
+        return !pending.isEmpty();
+    }
+
+    /** Transfers the pending prefix to one retained reference of the shared frame fence. */
+    public void seal(Blaze3dFrameFence fence) {
+        if (pending.isEmpty()) return;
+        Objects.requireNonNull(fence, "fence");
+        var next = new ArrayDeque<AutoCloseable>();
+        sealed.addLast(new RetiredFrame(fence.retain(), pending));
+        pending = next;
+    }
+
+    /** Reclaims completed resources in submission order, without waiting on the GPU. */
     public void drain(int budget) {
-        while (budget-- > 0 && !queue.isEmpty()) {
-            AutoCloseable closeable = queue.poll();
-            try {
-                closeable.close();
-            } catch (Exception ignored) {
+        if (budget <= 0) return;
+        drainSealed(budget, true);
+    }
+
+    private void drainSealed(int budget, boolean requireCompletion) {
+        while (budget > 0 && !sealed.isEmpty()) {
+            RetiredFrame frame = sealed.getFirst();
+            if (requireCompletion && !frame.fence().isCompleted()) {
+                fenceBlockedDrains++;
+                return;
             }
+            try {
+                while (budget > 0 && !frame.resources().isEmpty()) {
+                    budget--;
+                    closeOne(frame.resources().removeFirst());
+                }
+            } finally {
+                if (frame.resources().isEmpty()) {
+                    sealed.removeFirst();
+                    frame.fence().release();
+                }
+            }
+        }
+        if (requireCompletion && budget == 0 && !sealed.isEmpty()) budgetExhaustedDrains++;
+    }
+
+    private void closeOne(AutoCloseable resource) {
+        try {
+            resource.close();
+        } catch (Exception ignored) {
+            failedCloseAttempts++;
+        } catch (Error failure) {
+            failedCloseAttempts++;
+            throw failure;
+        } finally {
             closed++;
         }
     }
 
+    /** Backend teardown only: caller must have stopped GPU use of these resources. */
     public void drainAll() {
-        drain(Integer.MAX_VALUE);
+        drainSealed(Integer.MAX_VALUE, false);
+        while (!pending.isEmpty()) closeOne(pending.removeFirst());
     }
 
     public long queued() {
@@ -48,6 +112,16 @@ public final class FrameResourceRetirementQueue {
     }
 
     public int backlog() {
-        return queue.size();
+        return (int) Math.min(Integer.MAX_VALUE, queued - closed);
+    }
+
+    /** Render-thread snapshot between retirement operations; never polls a GPU fence.
+     * Budget exhaustion counts only drains that consume their budget and leave sealed work.
+     * It does not imply the remaining fences have completed.
+     */
+    public PressureSnapshot pressureSnapshot() {
+        int pendingCount = pending.size();
+        return new PressureSnapshot(pendingCount, queued - closed - pendingCount, sealed.size(),
+                peakBacklog, fenceBlockedDrains, budgetExhaustedDrains, failedCloseAttempts);
     }
 }

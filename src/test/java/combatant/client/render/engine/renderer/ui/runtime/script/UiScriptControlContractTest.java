@@ -121,6 +121,45 @@ class UiScriptControlContractTest {
     }
 
     @Test
+    void declaredButtonAndToggleDoNotProjectRicherCheckboxFacets() throws Exception {
+        var rich = new UiCheckbox.State(ACTIVE, true, true);
+        UiButton<UiCheckbox.State> nativePlain = snapshot -> nativeButton(snapshot,
+                UiButton.stateValues((UiButton.Snapshot) snapshot), ACTIONS.events(), List.of());
+        UiToggle<UiCheckbox.State> nativeToggle = snapshot -> nativeButton(snapshot,
+                UiButton.stateValues((UiToggle.Snapshot) snapshot), ACTIONS.events(), List.of());
+        assertEquals(Map.of("disabled", false), nativePlain.render(rich).props().get("stateValues"));
+        assertEquals(Map.of("disabled", false, "selected", true), nativeToggle.render(rich).props().get("stateValues"));
+        var plainModule = module("""
+                import { control } from '../api/control.js';
+                const Button = control.defineButton('Plain', 'action', {present:()=>({children:'plain'})});
+                export function render(ctx) {
+                  if ('selected' in ctx.props || 'indeterminate' in ctx.props) throw new Error('Unexpected selection facet');
+                  return Button(ctx.props);
+                }
+                """);
+        var toggleModule = module("""
+                import { control } from '../api/control.js';
+                const Toggle = control.defineButton('Toggle', 'toggle', {present:()=>({children:'toggle'})});
+                export function render(ctx) {
+                  if ('indeterminate' in ctx.props) throw new Error('Unexpected mixed facet');
+                  return Toggle(ctx.props);
+                }
+                """);
+        try (var engine = new JavetUiEngine(); var first = engine.openInstance(); var second = engine.openInstance()) {
+            UiButton<UiCheckbox.State> plain = UiScriptControls.button(UiScriptComponent.bind(first, plainModule),
+                    state -> context(UiProps.EMPTY));
+            UiToggle<UiCheckbox.State> toggle = UiScriptControls.toggle(UiScriptComponent.bind(second, toggleModule),
+                    state -> context(UiProps.EMPTY));
+            var a = plain.render(rich);
+            var b = toggle.render(rich);
+            assertEquals(Map.of("disabled", false), a.props().get("stateValues"));
+            assertEquals(Map.of("disabled", false, "selected", true), b.props().get("stateValues"));
+            assertEquals(ACTIONS.events(), a.events());
+            assertEquals(ACTIONS.events(), b.events());
+        }
+    }
+
+    @Test
     void wrongScriptPresentationCannotSubstituteTheHostAction() throws Exception {
         var module = module("""
                 export function render(ctx) {

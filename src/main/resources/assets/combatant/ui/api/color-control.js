@@ -6,6 +6,7 @@
  */
 
 import { color } from './paint.js';
+import { range } from './range.js';
 import { control } from './control.js';
 
 const CHANNELS = new Set(['hue', 'alpha', 'area']);
@@ -28,6 +29,35 @@ function project(value, hueHint) {
     hueColor: color.fromHsv(hsva.hue, 100, 100),
     hueFraction: hsva.hue / 360, alphaFraction: hsva.alpha / 100,
     areaX: hsva.saturation / 100, areaY: 1 - hsva.brightness / 100 });
+}
+
+/** Complete semantic fallback proposal from local coordinates. Preserve unaffected
+ * channels byte-exactly and never replace the independent rainbow flag with an animated sample.
+ * Hue/alpha accept an axis and orientation; SV always increases saturation rightward and
+ * brightness upward. The caller supplies the achromatic hue hint; nothing is retained here. */
+function pointerProposal(snapshot, channel, hueHint, geometry, axis = 'x', reverse = false) {
+  if (snapshot == null || typeof snapshot !== 'object' || Array.isArray(snapshot) || !CHANNELS.has(channel) ||
+      !Number.isFinite(hueHint)) return null;
+  const {argb, rainbow, supportsAlpha} = snapshot;
+  if (!Number.isInteger(argb) || argb < -0x80000000 || argb > 0x7fffffff ||
+      typeof rainbow !== 'boolean' || typeof supportsAlpha !== 'boolean' ||
+      (!supportsAlpha && ((argb >>> 24) !== 255 || channel === 'alpha'))) return null;
+  if (channel === 'area' && (axis !== 'x' || reverse !== false)) return null;
+  const fraction = range.pointerFraction(geometry, axis, reverse);
+  if (fraction === null) return null;
+  if (channel === 'alpha') {
+    return {argb: (Math.round(fraction * 255) << 24) | (argb & 0x00ffffff), rainbow};
+  }
+  const hsv = color.toHsv(color.fromArgb(argb), hueHint);
+  let rgb;
+  if (channel === 'hue') {
+    rgb = color.hsvToRgb(fraction * 360, hsv.saturation, hsv.brightness);
+  } else {
+    const brightness = range.pointerFraction(geometry, 'y', true);
+    if (brightness === null) return null;
+    rgb = color.hsvToRgb(hsv.hue, fraction * 100, brightness * 100);
+  }
+  return {argb: (argb & 0xff000000) | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2], rainbow};
 }
 
 /**
@@ -62,4 +92,4 @@ function define(id, definition) {
   };
 }
 
-export const colorControl = Object.freeze({ project, define });
+export const colorControl = Object.freeze({ project, pointerProposal, define });

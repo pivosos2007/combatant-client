@@ -18,6 +18,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiControlEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiControlLifecycle;
+import combatant.client.render.engine.renderer.ui.runtime.input.UiNativeTextEditorSpec;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiKeyboardEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiPointerEvent;
 import combatant.client.runtime.OwnerScope;
@@ -44,7 +45,8 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
     /** Native host policy for routing the primary authored action. CLICK preserves existing buttons. */
     public enum InputMode {
         CLICK(false, false, false), CLICK_AND_KEYBOARD(false, true, false),
-        DRAG(true, false, false), DRAG_AND_KEYBOARD(true, true, false), TEXT(false, true, true);
+        DRAG(true, false, false), DRAG_AND_KEYBOARD(true, true, false), TEXT(false, true, true),
+        NATIVE_TEXT(false, true, true);
 
         private final boolean drag, keyboard, text;
         InputMode(boolean drag, boolean keyboard, boolean text) {
@@ -62,6 +64,7 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
     private UiScriptModuleHandle handle;
     private UiRuntime runtime;
     private UiSettingBinding<?> binding;
+    private UiNativeTextEditorSpec nativeEditor;
     private OwnerScope owner;
     private UiScriptSettingState stateProjection;
     private SettingEditTicket ticket;
@@ -94,6 +97,10 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
         this.runtime = Objects.requireNonNull(runtime);
         this.binding = Objects.requireNonNull(binding);
         this.owner = Objects.requireNonNull(owner);
+        if (mode == InputMode.NATIVE_TEXT) {
+            nativeEditor = UiNativeTextEditorSpec.forScalar(runtime.actions(), binding,
+                    UiControlEvent.Text.MAX_UTF16_UNITS, 64, 262_144);
+        }
     }
 
     /**
@@ -149,6 +156,7 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
     @Override public boolean keyboardEnabled() { return mode.keyboard; }
     @Override public boolean activationEnabled() { return mode == InputMode.CLICK; }
     @Override public boolean textEnabled() { return mode.text; }
+    @Override public UiNativeTextEditorSpec nativeTextEditor() { checkThread(); return nativeEditor; }
     @Override public boolean canBeginDrag() {
         checkThread();
         return mode.drag && cached != null && !cancelled && !handling && !polling
@@ -220,6 +228,8 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
             if (!focus.focused()) { cancelGesture(); return true; }
             return runtime.input().state().focusedNode() == context.node();
         }
+        // Native text owns semantic input; pointer geometry is supplied by the native presenter.
+        if (mode == InputMode.NATIVE_TEXT || !runtime.input().controlScriptInputActive(context.node())) return true;
         if (handling || polling || cancelled) return false;
         if (event instanceof UiPointerEvent pointer && pointer.button() != 0
                 || event instanceof UiKeyboardEvent && !mode.keyboard
@@ -230,8 +240,8 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
             var document = runtime;
             var dispatcher = document.input();
             long inputEpoch = dispatcher.controlOwnershipEpoch(), focusEpoch = dispatcher.controlFocusEpoch();
-            if (!dispatcher.controlInputActive() || cached == null || runtime != document
-                    || inputEpoch != dispatcher.controlOwnershipEpoch()) return false;
+            if (!dispatcher.controlInputActive() || !dispatcher.controlScriptInputActive(context.node())
+                    || cached == null || runtime != document || inputEpoch != dispatcher.controlOwnershipEpoch()) return false;
             var origin = context.node();
             String action = actionReference(context.ref());
             if (origin == null || !action.equals(origin.events().get("click"))) return false;
@@ -242,14 +252,15 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
             long epoch = cancellationEpoch;
             poll();
             if (cached == null || cancelled || epoch != cancellationEpoch || !actions.isCurrent(capture, origin)
-                    || !dispatcher.controlInputActive() || cached == null || runtime != document
-                    || inputEpoch != dispatcher.controlOwnershipEpoch()
+                    || !dispatcher.controlInputActive() || !dispatcher.controlScriptInputActive(origin)
+                    || cached == null || runtime != document || inputEpoch != dispatcher.controlOwnershipEpoch()
                     || focusedInput(event) && focusEpoch != dispatcher.controlFocusEpoch()) return false;
             var root = runtime.root();
             if (root == null || !origin.isInputEligible(root)) return false;
             if (focusedInput(event) && runtime.input().state().focusedNode() != origin) return false;
             if (event instanceof UiControlEvent.Text && !dispatcher.controlTextInputActive(origin)) return false;
-            if (cached == null || runtime != document || inputEpoch != dispatcher.controlOwnershipEpoch()
+            if (cached == null || runtime != document || !dispatcher.controlScriptInputActive(origin)
+                    || inputEpoch != dispatcher.controlOwnershipEpoch()
                     || focusedInput(event) && focusEpoch != dispatcher.controlFocusEpoch()) return false;
             var module = handle.module();
             var next = new Queued(origin, capture, action, module, module == null ? -1L : module.sources().generation(),
@@ -302,7 +313,8 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
         var scope = owner;
         if (cached == null || document == null || scope == null || !scope.isActive()) return false;
         var dispatcher = document.input();
-        if (!dispatcher.controlInputActive()
+        if (mode == InputMode.NATIVE_TEXT || !dispatcher.controlInputActive()
+                || !dispatcher.controlScriptInputActive(input.origin)
                 || input.event instanceof UiControlEvent.Text && !dispatcher.controlTextInputActive(input.origin)) return false;
         return cached != null && runtime == document && owner == scope
                 && dispatcher.controlOwnershipEpoch() == input.inputEpoch
@@ -311,7 +323,8 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
                 && document.actions().isCurrent(input.capture, input.origin)
                 && input.action.equals(input.origin.events().get("click"))
                 && (!focusedInput(input.event) || dispatcher.controlFocusEpoch() == input.focusEpoch
-                        && dispatcher.state().focusedNode() == input.origin);
+                        && dispatcher.state().focusedNode() == input.origin)
+                && dispatcher.controlScriptInputActive(input.origin);
     }
 
     private void admit(Queued next) {
@@ -346,7 +359,10 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
     /** Executed synchronously immediately before UiSettingBinding.execute, including when the
      * cached document itself pumps a receipt before this route is polled. */
     private boolean allowsCommand(UiSettingEditCommand command) {
-        if (cancelled || ticket == null || activeEvent == null || !current(activeEvent)) return false;
+        var event = activeEvent;
+        var observedTicket = ticket;
+        if (cancelled || observedTicket == null || event == null || !current(event)
+                || cancelled || ticket != observedTicket || activeEvent != event) return false;
         long editId = switch (command) {
             case UiSettingEditCommand.Begin ignored -> 0L;
             case UiSettingEditCommand.Apply ignored -> 0L;
@@ -466,6 +482,7 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
         handle = null;
         runtime = null;
         binding = null;
+        nativeEditor = null;
         owner = null;
         var projection = stateProjection;
         stateProjection = null;

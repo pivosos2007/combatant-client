@@ -14,6 +14,9 @@ import combatant.client.render.engine.compat.immediatelyfast.ImmediatelyFastRunt
 import combatant.client.render.engine.compat.immediatelyfast.ImmediatelyFastRuntimeSnapshot;
 import combatant.client.render.engine.core.policy.LightPolicy;
 import combatant.client.render.engine.core.policy.VanillaWorldFogProvider;
+import combatant.client.render.engine.depth.EntityDepthLayer;
+import combatant.client.render.engine.depth.PreTranslucentDepth;
+import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
 import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.framegraph.CombatantFrameGraph;
 import combatant.client.render.engine.postprocess.PostProcessManager;
@@ -137,17 +140,24 @@ public enum CombatantRenderSystem {
 
         CombatantRhi previous = rhi;
         BackendKind previousKind = backendKind;
+        // Never retire the previous backend using a fence from a replacement device.
+        previous.prepareForClose();
         CombatantRhi next;
         try {
             next = createBackend(desired);
         } catch (Throwable t) {
             DebugLog.error("[CombatantRHI] failed to create backend " + desired, t);
-            return;
+            throw new IllegalStateException("Cannot resume a quiesced backend after replacement failed", t);
         }
 
         rhi = next;
         backendKind = desired;
         try {
+            SeeInvisiblesVisualDepth.releaseResources();
+            EntityDepthLayer.releaseResources();
+            PreTranslucentDepth.releaseResources();
+            WorldSceneDepth.reset();
+            ItemBatchRenderer.releaseBackendResources(previous.resources());
             combatant.client.render.engine.renderer.ui.impl.UiClimateField.release();
             UiBlurResources.onBackendChanged();
             PostProcessManager.releaseBackendResources(previous);
@@ -498,9 +508,27 @@ public enum CombatantRenderSystem {
         }
     }
 
+    /**
+     * Terminal client lifecycle boundary, before service and module cleanup can destroy
+     * GPU resources. Repeated preparation is safe; no further rendering is allowed.
+     * Failure leaves the backend owned and must abort destructive cleanup.
+     */
+    public static void prepareForShutdown() {
+        if (!initialized) return;
+        RenderSystem.assertOnRenderThread();
+        rhi.prepareForClose();
+    }
+
     public static void shutdown() {
         if (!initialized) return;
+        prepareForShutdown();
         try {
+            PostProcessManager.shutdownForRuntime();
+            SeeInvisiblesVisualDepth.releaseResources();
+            EntityDepthLayer.releaseResources();
+            PreTranslucentDepth.releaseResources();
+            WorldSceneDepth.reset();
+            ItemBatchRenderer.releaseBackendResources(rhi.resources());
             TextRenderSystem.releaseShapingStorage();
             combatant.client.render.engine.renderer.ui.impl.UiClimateField.release();
             UiBlurResources.onBackendChanged();
@@ -519,6 +547,9 @@ public enum CombatantRenderSystem {
             submissionEnded = false;
             lifecycle = FrameLifecycle.IDLE;
             rhi = null;
+            backendKind = BackendKind.UNKNOWN;
+            detectedForDevice = null;
+            detectedKind = BackendKind.UNKNOWN;
             SCENE_INSTANCES.clear();
             SCENE_SPATIAL.clear();
             RenderState.clearContextBackedState();

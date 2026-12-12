@@ -70,6 +70,15 @@ public interface TextRenderer {
         begin(scale, scaleOnly, big);
     }
 
+    /**
+     * Begins an ordinary glyph-only session whose meshes are borrowed by the caller's sink.
+     * Implementations that cannot supply glyph geometry must reject before starting a session.
+     */
+    default void beginGlyphs(double scale, boolean scaleOnly, boolean big,
+                             TextBackendPreference preference, GlyphMeshSink sink) {
+        throw new UnsupportedOperationException("Text backend cannot produce prepared glyph meshes");
+    }
+
     default void begin(double scale) {
         begin(scale, false, false);
     }

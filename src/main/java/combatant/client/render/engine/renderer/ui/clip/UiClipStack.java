@@ -10,9 +10,7 @@ package combatant.client.render.engine.renderer.ui.clip;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiShape;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Deque;
-import java.util.List;
 
 /** Renderer-owned logical shape-clip stack behind the {@code ClipFunction} facade. */
 public final class UiClipStack {
@@ -33,9 +31,7 @@ public final class UiClipStack {
         if (primitive == null) return null;
         beforePush.run();
         UiClipSnapshot parent = current();
-        List<UiShape> primitives = new ArrayList<>(parent.primitives().size() + 1);
-        primitives.addAll(parent.primitives());
-        primitives.add(primitive);
+        var primitives = UiClipPrimitiveList.append(parent.primitives(), primitive);
         UiRect bounds = parent.active() ? intersect(parent.logicalBounds(), primitive.bounds()) : primitive.bounds();
         UiClipSnapshot snapshot = new UiClipSnapshot(allocateSnapshotId(), bounds, primitives);
         layers.push(snapshot);

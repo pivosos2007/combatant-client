@@ -38,8 +38,10 @@ final class UiNativeSurfaceEffects {
 
     /** Extends a compatible base descriptor without changing any raster state or clip transport. */
     static MeshPipelineDescriptor specialize(MeshPipelineDescriptor base, SurfaceOutput output, boolean responseStorage) {
-        AdvancedBlendMode expectedBlend = output != null && output.premultiplied()
-                ? AdvancedBlendMode.PREMULTIPLIED_ALPHA : AdvancedBlendMode.ALPHA;
+        AdvancedBlendMode expectedBlend = output == SurfaceOutput.ALPHA_ADDITIVE_FRAG_COLOR
+                ? AdvancedBlendMode.ALPHA_ADDITIVE
+                : output != null && output.premultiplied()
+                        ? AdvancedBlendMode.PREMULTIPLIED_ALPHA : AdvancedBlendMode.ALPHA;
         if (output == null || base.blendMode() != expectedBlend
                 || !base.colorFormats().equals(List.of(GpuFormat.RGBA8_UNORM))
                 || base.depthFormat() != null || base.samples() != 1
@@ -135,7 +137,7 @@ final class UiNativeSurfaceEffects {
     /** Prepares one response range shared by the primary draw and any admitted replay. */
     static Bindings bind(UiEffectChain chain, ViewportContext viewport, ReadOnlyTableArena.Slice responseTable,
                          List<NativeUniformBinding> uniforms, List<ReadOnlyTableBinding> tables) {
-        var prepared = UiSurfaceEffectLowering.prepare(chain, viewport.framebufferWidth(), viewport.framebufferHeight(), responseTable);
+        var prepared = UiSurfaceEffectLowering.prepare(chain, viewport, responseTable);
         var extendedUniforms = new ArrayList<>(uniforms);
         extendedUniforms.add(new NativeUniformBinding(STATE_SLOT, prepared.state()));
         var extendedTables = new ArrayList<>(tables);

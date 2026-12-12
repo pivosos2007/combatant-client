@@ -16,6 +16,10 @@ public interface UiCheckbox<S extends UiCheckbox.Snapshot> extends UiToggle<S> {
         boolean indeterminate();
     }
 
+    @Override default UiNodeSpec render(S snapshot) {
+        return ButtonContract.render(this, snapshot, snapshot, snapshot);
+    }
+
     record State(UiButton.State activation, boolean selected, boolean indeterminate) implements Snapshot {
         public State { Objects.requireNonNull(activation, "checkbox activation"); }
     }

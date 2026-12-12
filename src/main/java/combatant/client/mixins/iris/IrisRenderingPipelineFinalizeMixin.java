@@ -93,6 +93,6 @@ public abstract class IrisRenderingPipelineFinalizeMixin {
         IrisRuntime.pipelineDestroyed(this);
         IrisShaderpackMsaaIntegration.shutdown();
         IrisShaderpackTemporalIntegration.shutdown();
-        IrisSceneDepth.shutdown();
+        IrisSceneDepth.shutdown(renderTargets);
     }
 }

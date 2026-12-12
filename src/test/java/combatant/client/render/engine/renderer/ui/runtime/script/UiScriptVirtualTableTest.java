@@ -48,13 +48,16 @@ class UiScriptVirtualTableTest {
 
     private static UiScriptModule module() throws Exception {
         var entry = UiScriptModuleId.of("combatant:test/virtual-table.js");
-        var collection = UiScriptModuleId.of("combatant:api/collection.js");
-        try (var stream = Objects.requireNonNull(UiScriptVirtualTableTest.class
-                .getResourceAsStream("/assets/combatant/ui/api/collection.js"))) {
-            var library = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            return UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(
-                    Map.of(entry, SOURCE, collection, library)), entry);
+        var sources = new java.util.HashMap<UiScriptModuleId, String>();
+        sources.put(entry, SOURCE);
+        for (String file : new String[]{"collection.js", "control.js", "interaction.js"}) {
+            try (var stream = Objects.requireNonNull(UiScriptVirtualTableTest.class
+                    .getResourceAsStream("/assets/combatant/ui/api/" + file))) {
+                sources.put(UiScriptModuleId.of("combatant:api/" + file),
+                        new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+            }
         }
+        return UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(sources), entry);
     }
 
     private static UiNodeSpec render(UiScriptEngine.Instance instance, UiScriptModule module, UiProps props) {

@@ -94,7 +94,33 @@ function defineSearch(id, definition) {
   });
 }
 
+const MAX_TEXT_UNITS = 65536; // UiSettingEditCommand.MAX_TEXT_UNITS.
+// In Unicode mode the surrogate range matches only unpaired UTF-16 code units.
+const UNPAIRED_SURROGATE = /[\ud800-\udfff]/u;
+
+function splitsSurrogate(text, offset) {
+  if (offset === 0 || offset === text.length) return false;
+  const before = text.charCodeAt(offset - 1), after = text.charCodeAt(offset);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+}
+
+/** Replaces an explicit host-supplied UTF-16 range; no selection/caret state is retained.
+ * Invalid ranges, malformed Unicode and oversize results are rejected, never truncated. */
+function replaceSelection(text, selection, insertion, maxUnits = MAX_TEXT_UNITS) {
+  if (typeof text !== 'string' || text.length > MAX_TEXT_UNITS ||
+      typeof insertion !== 'string' || insertion.length > MAX_TEXT_UNITS ||
+      selection === null || typeof selection !== 'object' || Array.isArray(selection) ||
+      !Number.isInteger(maxUnits) || maxUnits < 0 || maxUnits > MAX_TEXT_UNITS) return null;
+  const {start, end} = selection;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start > end || end > text.length ||
+      text.length - (end - start) + insertion.length > maxUnits ||
+      splitsSurrogate(text, start) || splitsSurrogate(text, end) ||
+      UNPAIRED_SURROGATE.test(text) || UNPAIRED_SURROGATE.test(insertion)) return null;
+  if (start === end && insertion.length === 0) return text;
+  return text.slice(0, start) + insertion + text.slice(end);
+}
+
 /** Text is supplied by the host. Native activation requests focus; it does not edit the draft. */
-export const textField = Object.freeze({ define: defineText });
+export const textField = Object.freeze({ define: defineText, replaceSelection });
 /** The clear owner remains mounted while unavailable; canClear is authoritative host input. */
 export const searchField = Object.freeze({ define: defineSearch });

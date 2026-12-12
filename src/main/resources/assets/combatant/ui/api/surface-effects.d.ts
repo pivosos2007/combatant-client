@@ -6,10 +6,11 @@
  */
 import type { UiNode, UiSemanticOptions, UiSemanticScope } from './ui.js';
 
-/** Selects an optional owner-authorized effect declaration by stable semantic key.
- * Distinct nested effect scopes must lower to distinct native roots. */
+/** Selects an optional owner-authorized effect declaration by explicit stable semantic key.
+ * Distinct nested effect scopes must lower to distinct native roots; same-root
+ * composition is rejected before native publication. */
 export declare const surfaceEffects: Readonly<{
-  define<P extends object, S extends string = string>(defaults: Partial<P>,
+  define<P extends object, S extends string = string>(defaults: Partial<P> & { key?: never },
     present: (props: Readonly<P & UiSemanticOptions<S> & { key: string }>, scope: UiSemanticScope<S>) => UiNode
   ): (props: P & UiSemanticOptions<S> & { key: string }) => UiNode;
 }>;

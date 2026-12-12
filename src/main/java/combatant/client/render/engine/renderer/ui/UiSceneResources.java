@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.rhi.RhiColorReplay;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 
@@ -47,16 +48,15 @@ public final class UiSceneResources {
 
     /** Texture identity, not view identity, determines read/write feedback. */
     static boolean sharesTexture(@Nullable GpuTextureView first, @Nullable GpuTextureView second) {
-        return first != null && second != null
-                && (first == second || first.texture() == second.texture());
+        return RhiColorReplay.sharesTexture(first, second);
     }
 
     static boolean isLive(@Nullable GpuTextureView view) {
-        return view != null && !view.isClosed() && !view.texture().isClosed();
+        return RhiColorReplay.isLive(view);
     }
 
     static boolean canSample(@Nullable GpuTextureView target, @Nullable GpuTextureView source) {
-        return isLive(target) && isLive(source) && !sharesTexture(target, source);
+        return RhiColorReplay.canSample(target, source);
     }
 
     public static boolean isCurrentTargetSnapshot(@Nullable GpuTextureView view) {

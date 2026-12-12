@@ -51,10 +51,14 @@ class UiScriptSelectionContractTest {
                   presentOption:p=>({style:{height:20},children:ui.text({text:p.item.label})}),
                   %s
                 });
-                export function render(ctx) { return Field(ctx.props); }
+                export function render(ctx) {
+                  if (%s && ('selectedText' in ctx.props || 'query' in ctx.props || 'onFocus' in ctx.props))
+                    throw new Error('Unexpected combo facet');
+                  return Field(ctx.props);
+                }
                 """.formatted(combo ? "comboBox" : "select",
                 virtualId != null ? "virtualId:'" + virtualId + "'," : "",
-                combo ? "presentQuery:p=>({children:p.query})," : ""));
+                combo ? "presentQuery:p=>({children:p.query})," : "", !combo));
         for (String file : new String[]{"select.js", "choice.js", "collection.js", "layout.js",
                 "control.js", "interaction.js", "text-field.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptSelectionContractTest.class
@@ -187,6 +191,48 @@ class UiScriptSelectionContractTest {
             assertThrows(UiRuntimeException.class, () -> good.render(duplicate));
             assertThrows(IllegalArgumentException.class, () -> new Option<>("id", new UiButton.Actions("action"), false,
                     Map.of("onClick", "replacement")));
+        }
+    }
+
+    @Test void selectDeclarationDoesNotReadComboFacetEvenWithRichSnapshot() throws Exception {
+        for (boolean virtual : new boolean[]{false, true}) {
+            String id = virtual ? VIRTUAL : null;
+            var rows = items(virtual);
+            try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+                var presentation = UiScriptComponent.bind(instance, module(false, id));
+                UiSelect<Object, UiComboBox.Snapshot<Object>> field = UiScriptValueControls.select(id,
+                        presentation, input -> context(UiProps.EMPTY));
+                var state = combo(true, rows, ONE, false);
+                var root = field.render(state);
+                assertEquals(UiNodeType.BUTTON, root.children().getFirst().type());
+                assertEquals(state.onToggle(), root.children().getFirst().events().get("click"));
+                assertEquals(rows.size(), root.children().get(1).children().size());
+                assertEquals(true, ((Map<?, ?>) optionNode(root.children().get(1), 1, virtual)
+                        .props().get("stateValues")).get("selected"));
+
+                var closed = new UiComboBox.Snapshot<Object>() {
+                    @Override public String key() { return state.key(); }
+                    @Override public Object selected() { return state.selected(); }
+                    @Override public boolean open() { return false; }
+                    @Override public String onToggle() { return state.onToggle(); }
+                    @Override public List<Option<Object>> items() { throw new AssertionError("Closed options read"); }
+                    @Override public String selectedText() { throw new AssertionError("Combo label read"); }
+                    @Override public String query() { throw new AssertionError("Combo query read"); }
+                    @Override public String onFocus() { throw new AssertionError("Combo action read"); }
+                    @Override public boolean disabled() { return false; }
+                    @Override public boolean readOnly() { return false; }
+                    @Override public boolean reducedMotion() { return true; }
+                };
+                var projected = field.render(closed);
+                assertEquals(root.key(), projected.key());
+                assertEquals(root.children().getFirst().key(), projected.children().getFirst().key());
+                assertEquals(1, projected.children().size());
+                for (String reserved : List.of("selectedText", "query", "onFocus")) {
+                    UiSelect<Object, UiComboBox.Snapshot<Object>> injected = UiScriptValueControls.select(id,
+                            presentation, input -> context(UiProps.of(reserved, "injected")));
+                    assertThrows(IllegalArgumentException.class, () -> injected.render(state));
+                }
+            }
         }
     }
 

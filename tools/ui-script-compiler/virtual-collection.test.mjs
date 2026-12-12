@@ -56,4 +56,27 @@ eq(collection.virtualKey('😀','1'),'@collection:virtual:2:😀:s:1');
 eq(collection.virtualKey('x',-0),collection.virtualKey('x',0));
 bad(()=>collection.virtualKey('\uFEFF',1)); bad(()=>collection.virtualKey('id',9007199254740992));
 bad(()=>collection.virtual('id','both',x=>x,()=>null));
+// Projection validates the entire source, not only the requested window.
+const mixed = [{id:1},{id:'1'},{id:1n},{id:0},{id:'outside'}];
+let reads = 0;
+const projected = collection.project(mixed, item=>{reads++;return item.id;}, [1n,1,'1',-0]);
+assert.deepEqual(projected,[mixed[2],mixed[0],mixed[1],mixed[3]]);
+eq(reads,mixed.length);
+eq(projected[0],mixed[2]);
+bad(()=>collection.project([...mixed,{id:'outside'}],item=>item.id,[1]));
+bad(()=>collection.project([...mixed,{id:-0}],item=>item.id,[]));
+bad(()=>collection.project(mixed,item=>item.id,[0,-0]));
+bad(()=>collection.project(mixed,item=>item.id,['missing',1]));
+bad(()=>collection.project([...mixed,{id:NaN}],item=>item.id,[]));
+assert.deepEqual(collection.project(mixed,item=>item.id,[]),[]);
+
+// Flat ownership expectations remain detached from the exposed child arrays.
+const guarded = collection.virtual('guarded','y',x=>x,x=>Item({key:'body',label:x}));
+const window = {key:'owner',items:[1,2]};
+bad(()=>ui.modify(guarded(window),n=>{n.children.reverse();return n;}));
+bad(()=>ui.modify(guarded(window),n=>{n.children[0].key='other';return n;}));
+bad(()=>ui.modify(guarded(window),n=>{n.children[0].children[0].key='other';return n;}));
+bad(()=>ui.modify(guarded(window),n=>{n.children[0].children[0]={...n.children[0].children[0]};return n;}));
+eq(ui.modify(guarded(window),ui.styleModifier({width:100})).style.width,100);
+eq(ui.modify(guarded({...window,items:[]}),n=>({...n,style:{...n.style,width:100}})).children.length,0);
 console.log(`virtual collection: ${assertions} assertions (${globalThis.__combatant_ui_validation?'strict':'release'})`);

@@ -141,7 +141,8 @@ public enum CombatantShaderSources {
     public enum SurfaceOutput {
         COLOR("color", "__surface_effect_color"),
         FRAG_COLOR("fragColor", "__surface_effect_frag_color"),
-        PREMULTIPLIED_COLOR("color", "__surface_effect_premultiplied_color");
+        PREMULTIPLIED_COLOR("color", "__surface_effect_premultiplied_color"),
+        ALPHA_ADDITIVE_FRAG_COLOR("fragColor", "__surface_effect_alpha_additive_frag_color");
 
         public boolean premultiplied() { return this == PREMULTIPLIED_COLOR; }
 

@@ -18,15 +18,7 @@ import java.util.Set;
 public interface UiButton<S extends UiButton.Snapshot> extends UiControl<S> {
     @Override
     default UiNodeSpec render(S snapshot) {
-        Objects.requireNonNull(snapshot, "button snapshot");
-        State activation = Objects.requireNonNull(snapshot.activation(), "button activation");
-        if (snapshot.disabled() != activation.disabled() || snapshot.reducedMotion() != activation.reducedMotion()) {
-            throw new IllegalArgumentException("Conflicting button snapshot flags");
-        }
-        Map<String, Boolean> values = ButtonContract.stateValues(snapshot, activation.disabled());
-        UiNodeSpec root = UiControl.super.render(snapshot);
-        ButtonContract.validate(root, activation, values);
-        return root;
+        return ButtonContract.render(this, snapshot, null, null);
     }
 
     /** The currently supported native action references, not callbacks or mounted capabilities. */
@@ -77,10 +69,20 @@ public interface UiButton<S extends UiButton.Snapshot> extends UiControl<S> {
         @Override public State activation() { return this; }
     }
 
-    /** Canonical native state signals for this family; no change or toggle is performed here. */
+    /** Canonical state signals for the declared snapshot facet, not its runtime subtype. */
     static Map<String, Boolean> stateValues(Snapshot snapshot) {
         State activation = Objects.requireNonNull(snapshot.activation(), "button activation");
-        return ButtonContract.stateValues(snapshot, activation.disabled());
+        return ButtonContract.stateValues(activation.disabled(), null, null);
+    }
+
+    static Map<String, Boolean> stateValues(UiToggle.Snapshot snapshot) {
+        State activation = Objects.requireNonNull(snapshot.activation(), "toggle activation");
+        return ButtonContract.stateValues(activation.disabled(), snapshot, null);
+    }
+
+    static Map<String, Boolean> stateValues(UiCheckbox.Snapshot snapshot) {
+        State activation = Objects.requireNonNull(snapshot.activation(), "checkbox activation");
+        return ButtonContract.stateValues(activation.disabled(), snapshot, snapshot);
     }
 }
 
@@ -110,13 +112,24 @@ final class ButtonContract {
 
     private ButtonContract() { }
 
-    static Map<String, Boolean> stateValues(UiButton.Snapshot snapshot, boolean disabled) {
-        int index = disabled ? 1 : 0;
-        if (snapshot instanceof UiToggle.Snapshot selected && selected.selected()) index += 2;
-        if (snapshot instanceof UiCheckbox.Snapshot mixed) {
-            return CHECKBOX_STATES.get(index + (mixed.indeterminate() ? 4 : 0));
+    static <S extends UiButton.Snapshot> UiNodeSpec render(UiButton<S> component, S snapshot,
+                                                          UiToggle.Snapshot selected, UiCheckbox.Snapshot mixed) {
+        Objects.requireNonNull(snapshot, "button snapshot");
+        UiButton.State activation = Objects.requireNonNull(snapshot.activation(), "button activation");
+        if (snapshot.disabled() != activation.disabled() || snapshot.reducedMotion() != activation.reducedMotion()) {
+            throw new IllegalArgumentException("Conflicting button snapshot flags");
         }
-        return snapshot instanceof UiToggle.Snapshot ? TOGGLE_STATES.get(index) : BUTTON_STATES.get(index);
+        Map<String, Boolean> values = stateValues(activation.disabled(), selected, mixed);
+        UiNodeSpec root = Objects.requireNonNull(component.present(snapshot), "control root");
+        validate(root, activation, values);
+        return root;
+    }
+
+    static Map<String, Boolean> stateValues(boolean disabled, UiToggle.Snapshot selected, UiCheckbox.Snapshot mixed) {
+        int index = disabled ? 1 : 0;
+        if (selected != null && selected.selected()) index += 2;
+        if (mixed != null) return CHECKBOX_STATES.get(index + (mixed.indeterminate() ? 4 : 0));
+        return selected != null ? TOGGLE_STATES.get(index) : BUTTON_STATES.get(index);
     }
 
     static void validate(UiNodeSpec root, UiButton.State activation, Map<String, Boolean> state) {

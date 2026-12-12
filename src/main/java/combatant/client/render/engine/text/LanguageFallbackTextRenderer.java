@@ -32,6 +32,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
     private List<FontFace> fallbackFaces;
     private long fallbackCatalogRevision = Long.MIN_VALUE;
 
+    private GlyphMeshSink glyphSink;
     private boolean building;
     private double scale = 1.0;
     private boolean scaleOnly;
@@ -92,7 +93,21 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
 
     @Override
     public void begin(double scale, boolean scaleOnly, boolean big, TextBackendPreference preference) {
+        beginInternal(scale, scaleOnly, big, preference, null);
+    }
+
+    @Override
+    public void beginGlyphs(double scale, boolean scaleOnly, boolean big,
+                            TextBackendPreference preference, GlyphMeshSink sink) {
+        beginInternal(scale, scaleOnly, big, preference, java.util.Objects.requireNonNull(sink, "sink"));
+    }
+
+    private void beginInternal(double scale, boolean scaleOnly, boolean big,
+                               TextBackendPreference preference, GlyphMeshSink sink) {
         if (building) throw new IllegalStateException("LanguageFallbackTextRenderer.begin() called twice");
+        if (sink != null && primary.isBuilding())
+            throw new IllegalStateException("Prepared glyph session cannot borrow an active primary renderer");
+        glyphSink = sink;
         this.scale = scale;
         this.scaleOnly = scaleOnly;
         this.big = big;
@@ -105,9 +120,10 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         if (primary instanceof CustomTextRenderer && !primary.isBuilding()) {
             try {
                 primary.setAlpha(alpha);
-                primary.begin(scale, scaleOnly, big, backendPreference);
+                beginDrawRun(primary);
                 primedPrimary = true;
-            } catch (RuntimeException failure) {
+            } catch (RuntimeException | Error failure) {
+                glyphSink = null;
                 building = false;
                 throw failure;
             }
@@ -544,6 +560,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
                 if (primedPrimary && primary.isBuilding()) primary.end();
             } finally {
                 primedPrimary = false;
+                glyphSink = null;
                 building = false;
                 activeRenderer = null;
                 ownsActiveRenderer = false;
@@ -653,30 +670,37 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
 
         if (activeRenderer != renderer) {
             closeActiveRenderer();
-            activeRenderer = renderer;
-            ownsActiveRenderer = !renderer.isBuilding();
-            if (ownsActiveRenderer) {
+            boolean owned = !renderer.isBuilding();
+            if (owned) {
                 renderer.setAlpha(alpha);
-                renderer.begin(scale, scaleOnly, big, backendPreference);
+                beginDrawRun(renderer);
+            } else if (glyphSink != null && !(renderer == primary && primedPrimary)) {
+                throw new IllegalStateException("Prepared glyph session cannot borrow an active renderer");
             }
+            activeRenderer = renderer;
+            ownsActiveRenderer = owned;
         }
         return action.getAsDouble();
     }
 
+    private void beginDrawRun(TextRenderer renderer) {
+        if (glyphSink == null) renderer.begin(scale, scaleOnly, big, backendPreference);
+        else renderer.beginGlyphs(scale, scaleOnly, big, backendPreference, glyphSink);
+    }
+
     private void closeActiveRenderer() {
-        if (activeRenderer != null) {
-            if (ownsActiveRenderer) {
-                activeRenderer.end();
-            } else if (activeRenderer == primary && primedPrimary) {
-                // Primary was primed in begin() for coverage detection. It still
-                // owns its draw batch: submit it before a fallback run is drawn,
-                // otherwise Latin glyphs can appear above later Unicode glyphs.
-                primary.end();
-                primedPrimary = false;
-            }
-        }
+        TextRenderer renderer = activeRenderer;
+        boolean owned = ownsActiveRenderer;
         activeRenderer = null;
         ownsActiveRenderer = false;
+        if (renderer == null) return;
+        if (owned) {
+            renderer.end();
+        } else if (renderer == primary && primedPrimary) {
+            // Complete the primed run before a fallback draw; detach before invoking user sink.
+            primedPrimary = false;
+            renderer.end();
+        }
     }
 
     @FunctionalInterface

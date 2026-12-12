@@ -28,6 +28,8 @@ final class UiSurfaceEffectShaderCompileTest {
             "ui/text/text_msdf_glass.frag",
             "ui/text/text_msdf_glass_blend.frag",
             "ui/geometry/rounded_rect_batch.frag",
+            "ui/effects/rounded_rect_glow_batch.frag",
+            "ui/effects/ui_glow_batch.frag",
             "common/geometry/pos_color.frag",
             "common/texture/pos_tex_color.frag",
             "common/texture/pos_tex_color_premultiplied.frag"
@@ -65,6 +67,8 @@ final class UiSurfaceEffectShaderCompileTest {
                         boolean premultiplied = fragment.startsWith("common/texture/");
                         id = CombatantShaderSources.surfaceEffectVariantId(id,
                                 premultiplied ? CombatantShaderSources.SurfaceOutput.PREMULTIPLIED_COLOR
+                                : fragment.startsWith("ui/effects/")
+                                        ? CombatantShaderSources.SurfaceOutput.ALPHA_ADDITIVE_FRAG_COLOR
                                 : fragment.startsWith("ui/geometry/")
                                         ? CombatantShaderSources.SurfaceOutput.FRAG_COLOR
                                         : CombatantShaderSources.SurfaceOutput.COLOR);

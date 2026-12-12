@@ -9,42 +9,40 @@ package combatant.client.render.engine.rhi.resource;
 
 import com.mojang.renderpearl.api.textures.GpuTexture;
 
-import java.util.ArrayDeque;
-import java.util.Queue;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 
-/**
- * Tracks GPU textures awaiting deferred disposal.
- * Retiring a texture queues it for release; {@link #drain(int)} and {@link #close()} perform the actual close.
- */
-public final class TexturePool implements AutoCloseable {
-    private final Queue<GpuTexture> retired = new ArrayDeque<>();
+/** Tracks texture disposal through the owning backend's shared retirement queue. */
+public final class TexturePool {
+    private final Set<GpuTexture> retired = Collections.newSetFromMap(new IdentityHashMap<>());
     private final ResourceLeakTracker leakTracker;
+    private final FrameResourceRetirementQueue retirement;
     private long retirements;
     private long closes;
 
-    public TexturePool(ResourceLeakTracker leakTracker) {
+    TexturePool(ResourceLeakTracker leakTracker, FrameResourceRetirementQueue retirement) {
         this.leakTracker = leakTracker;
+        this.retirement = retirement;
     }
 
     public void register(GpuTexture texture) {
         if (texture != null) leakTracker.register(texture);
     }
 
-    /** Queues a texture for disposal without closing it immediately. */
+    /** Ownership ends here; physical destruction waits for the shared frame fence. */
     public void retire(GpuTexture texture) {
-        if (texture == null) return;
-        retired.add(texture);
+        if (texture == null || !retired.add(texture)) return;
+        retirement.retire(() -> {
+            try {
+                if (!texture.isClosed()) texture.close();
+            } finally {
+                leakTracker.release(texture);
+                retired.remove(texture);
+                closes++;
+            }
+        });
         retirements++;
-    }
-
-    /** Closes at most {@code budget} queued textures and releases their tracking entries. */
-    public void drain(int budget) {
-        while (budget-- > 0 && !retired.isEmpty()) {
-            GpuTexture texture = retired.poll();
-            leakTracker.release(texture);
-            if (!texture.isClosed()) texture.close();
-            closes++;
-        }
     }
 
     public long retirements() {
@@ -57,10 +55,5 @@ public final class TexturePool implements AutoCloseable {
 
     public int backlog() {
         return retired.size();
-    }
-
-    @Override
-    public void close() {
-        drain(Integer.MAX_VALUE);
     }
 }

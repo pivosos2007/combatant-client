@@ -38,6 +38,35 @@ class UiBlurRevisionsTest {
     }
 
     @Test
+    void submissionInvalidatesEachCaptureDomainOnceWithoutTouchingSurface() {
+        var revisions = new UiBlurRevisions();
+        var world = UiEffectTargets.Domain.CAPTURED_WORLD;
+        var underlay = UiEffectTargets.Domain.UI_UNDERLAY;
+        var snapshot = UiEffectTargets.Domain.CURRENT_TARGET;
+        var surface = UiEffectTargets.Domain.SURFACE;
+        long untouched = revisions.current(surface);
+        long oldWorld = revisions.current(world);
+        long oldUnderlay = revisions.current(underlay);
+        long oldSnapshot = revisions.current(snapshot);
+        int seen = UiPassExecutor.invalidateCaptureDomain(0, world, revisions::advance);
+        long firstWorld = revisions.current(world);
+        seen = UiPassExecutor.invalidateCaptureDomain(seen, underlay, revisions::advance);
+        seen = UiPassExecutor.invalidateCaptureDomain(seen, snapshot, revisions::advance);
+        seen = UiPassExecutor.invalidateCaptureDomain(seen, world, revisions::advance);
+        seen = UiPassExecutor.invalidateCaptureDomain(seen, underlay, revisions::advance);
+        assertEquals(seen, UiPassExecutor.invalidateCaptureDomain(seen, surface, revisions::advance));
+        assertEquals(seen, UiPassExecutor.invalidateCaptureDomain(seen, null, revisions::advance));
+        assertTrue(firstWorld > oldWorld);
+        assertEquals(firstWorld, revisions.current(world));
+        assertTrue(revisions.current(underlay) > oldUnderlay);
+        assertTrue(revisions.current(snapshot) > oldSnapshot);
+        assertEquals(untouched, revisions.current(surface));
+        // A new submission is a new write, even if the physical target did not change.
+        UiPassExecutor.invalidateCaptureDomain(0, world, revisions::advance);
+        assertTrue(revisions.current(world) > firstWorld);
+    }
+
+    @Test
     void frameAndBackendChangesInvalidateEveryDomain() {
         var revisions = new UiBlurRevisions();
         var domains = UiEffectTargets.Domain.values();

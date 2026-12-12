@@ -28,30 +28,33 @@ public final class UiScriptControls {
             UiScriptComponent presentation, Function<? super S, UiScriptRenderContext> context) {
         Objects.requireNonNull(presentation, "script presentation");
         Objects.requireNonNull(context, "script context projection");
-        return snapshot -> render(presentation, context.apply(snapshot), snapshot);
+        return snapshot -> render(presentation, context.apply(snapshot), snapshot, null, null);
     }
 
     public static <S extends UiToggle.Snapshot> UiToggle<S> toggle(
             UiScriptComponent presentation, Function<? super S, UiScriptRenderContext> context) {
-        UiButton<S> button = button(presentation, context);
-        return button::present;
+        Objects.requireNonNull(presentation, "script presentation");
+        Objects.requireNonNull(context, "script context projection");
+        return snapshot -> render(presentation, context.apply(snapshot), snapshot, snapshot, null);
     }
 
     public static <S extends UiCheckbox.Snapshot> UiCheckbox<S> checkbox(
             UiScriptComponent presentation, Function<? super S, UiScriptRenderContext> context) {
-        UiToggle<S> toggle = toggle(presentation, context);
-        return toggle::present;
+        Objects.requireNonNull(presentation, "script presentation");
+        Objects.requireNonNull(context, "script context projection");
+        return snapshot -> render(presentation, context.apply(snapshot), snapshot, snapshot, snapshot);
     }
 
     private static UiNodeSpec render(UiScriptComponent presentation, UiScriptRenderContext context,
-                                     UiButton.Snapshot snapshot) {
+                                     UiButton.Snapshot snapshot, UiToggle.Snapshot selected,
+                                     UiCheckbox.Snapshot mixed) {
         Objects.requireNonNull(context, "script context");
         UiButton.State activation = Objects.requireNonNull(snapshot.activation(), "button activation");
         Map<String, Object> props = UiScriptPresentation.controlProps(context, UiScriptPresentation.CONTROL_FIELDS,
                 "control", activation.key(), activation);
         UiScriptPresentation.putActions(props, activation.actions());
-        if (snapshot instanceof UiToggle.Snapshot selected) props.put("selected", selected.selected());
-        if (snapshot instanceof UiCheckbox.Snapshot mixed) props.put("indeterminate", mixed.indeterminate());
+        if (selected != null) props.put("selected", selected.selected());
+        if (mixed != null) props.put("indeterminate", mixed.indeterminate());
         // Use the existing snapshot rules, including exact integral transport and nested detachment.
         return UiScriptPresentation.render(presentation, context, props);
     }

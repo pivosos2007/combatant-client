@@ -46,6 +46,7 @@ public class VanillaTextRenderer implements TextRenderer {
     private FeatureRenderDispatcher featureDispatcher;
     private boolean building;
     private boolean drawing;
+    private FeatureGlyphSink featureSink;
     private double alpha = 1;
 
     private VanillaTextRenderer() {
@@ -117,56 +118,71 @@ public class VanillaTextRenderer implements TextRenderer {
     }
 
     @Override
+    public void beginGlyphs(double scale, boolean scaleOnly, boolean big,
+                            TextBackendPreference preference, GlyphMeshSink sink) {
+        if (!(sink instanceof FeatureGlyphSink features))
+            throw new UnsupportedOperationException("Text sink cannot accept vanilla feature glyphs");
+        begin(scale, scaleOnly, big);
+        featureSink = features;
+    }
+
+    @Override
     public double render(String text, double x, double y, RenderColor color, boolean shadow) {
         boolean wasBuilding = building;
         if (!wasBuilding) begin();
-        ensureDrawingStarted();
+        try {
+            ensureDrawingStarted();
 
-        double startX = x;
-        x += 0.5 * scale;
-        y += 0.5 * scale;
+            double startX = x;
+            x += 0.5 * scale;
+            y += 0.5 * scale;
 
-        int preA = color.a;
-        color.a = (int) (((double) color.a / 255 * alpha) * 255);
+            int packed = ((int) (((double) color.a / 255 * alpha) * 255) << 24)
+                    | (color.r << 16) | (color.g << 8) | color.b;
+            matrices.pushPose();
+            double endX;
+            try {
+                RenderWarp warp = RenderWarpStack.current();
+                if (warp.active()) {
+                    double[] origin = new double[2];
+                    double[] right = new double[2];
+                    double[] bottom = new double[2];
+                    warp.map(x, y, origin);
+                    warp.map(x + scale, y, right);
+                    warp.map(x, y + scale, bottom);
+                    Matrix4f pose = matrices.last().pose();
+                    pose.translate((float) origin[0], (float) origin[1], 0f);
+                    pose.mul(new Matrix4f().m00((float) (right[0] - origin[0])).m01((float) (right[1] - origin[1]))
+                            .m10((float) (bottom[0] - origin[0])).m11((float) (bottom[1] - origin[1])));
+                    x = y = 0;
+                } else {
+                    matrices.scale((float) scale, (float) scale, 1.0f);
+                }
+                FormattedCharSequence sequence = unicodeSequence(text);
+                endX = startX + getInstance().font.width(sequence) * scale;
+                textSubmits.submitText(
+                        matrices,
+                        (float) (x / scale),
+                        (float) (y / scale),
+                        sequence,
+                        shadow,
+                        DisplayMode.NORMAL,
+                        0x00F000F0,
+                        packed,
+                        0,
+                        0
+                );
+            } finally {
+                matrices.popPose();
+            }
 
-        int packed = (color.a << 24) | (color.r << 16) | (color.g << 8) | color.b;
-        matrices.pushPose();
-        RenderWarp warp = RenderWarpStack.current();
-        if (warp.active()) {
-            double[] origin = new double[2];
-            double[] right = new double[2];
-            double[] bottom = new double[2];
-            warp.map(x, y, origin);
-            warp.map(x + scale, y, right);
-            warp.map(x, y + scale, bottom);
-            Matrix4f pose = matrices.last().pose();
-            pose.translate((float) origin[0], (float) origin[1], 0f);
-            pose.mul(new Matrix4f().m00((float) (right[0] - origin[0])).m01((float) (right[1] - origin[1]))
-                    .m10((float) (bottom[0] - origin[0])).m11((float) (bottom[1] - origin[1])));
-            x = y = 0;
-        } else {
-            matrices.scale((float) scale, (float) scale, 1.0f);
+            if (!wasBuilding) end();
+            return endX;
+        } catch (RuntimeException | Error failure) {
+            discardDrawing();
+            if (!wasBuilding) resetSession();
+            throw failure;
         }
-        FormattedCharSequence sequence = unicodeSequence(text);
-        textSubmits.submitText(
-                matrices,
-                (float) (x / scale),
-                (float) (y / scale),
-                sequence,
-                shadow,
-                DisplayMode.NORMAL,
-                0x00F000F0,
-                packed,
-                0,
-                0
-        );
-        matrices.popPose();
-        double endX = startX + getInstance().font.width(sequence) * scale;
-
-        color.a = preA;
-
-        if (!wasBuilding) end();
-        return endX;
     }
 
     @Override
@@ -208,6 +224,8 @@ public class VanillaTextRenderer implements TextRenderer {
                                               double fadeRight,
                                               boolean shadow) {
         if (text == null || text.isEmpty() || color == null) return x;
+        if (featureSink != null)
+            throw new UnsupportedOperationException("Prepared feature glyphs require caller-owned clipping");
         boolean wasBuilding = building;
         if (!wasBuilding) begin();
 
@@ -249,18 +267,30 @@ public class VanillaTextRenderer implements TextRenderer {
     public void end() {
         if (!building) throw new RuntimeException("VanillaTextRenderer.end() called without calling begin()");
 
-        flushDrawing();
+        try {
+            flushDrawing();
+        } finally {
+            resetSession();
+        }
+    }
 
-        this.scale = 2;
-        this.building = false;
-        this.drawing = false;
+    private void resetSession() {
+        scale = 2;
+        building = false;
+        drawing = false;
+        featureSink = null;
+    }
+
+    private void discardDrawing() {
+        if (drawing) textSubmits = new SubmitNodeStorage();
+        drawing = false;
     }
 
     private void ensureDrawingStarted() {
         if (drawing) {
             return;
         }
-        if (!UiRenderDispatcher.isFlushingBatch()) {
+        if (featureSink == null && !UiRenderDispatcher.isFlushingBatch()) {
             UiRenderDispatcher.flushBatch(
                     UiFlushReason.VANILLA_TEXT
             );
@@ -272,18 +302,28 @@ public class VanillaTextRenderer implements TextRenderer {
         if (!drawing) {
             return;
         }
-        if (!textSubmits.getSubmitsPerOrder().isEmpty()) {
-            SubmitNodeStorage submitted = textSubmits;
-            textSubmits = new SubmitNodeStorage();
-            Runnable draw = () -> {
-                var target = getInstance().gameRenderer.mainRenderTarget();
-                FeatureTargetRenderer.render("combatant:vanilla-text", getFeatureDispatcher(), submitted,
-                        target.getColorTextureView(), target.getDepthTextureView(), FeatureTargetRenderer.Selection.ALL);
-            };
-            if (RenderWarpStack.active() && UiDeferredScheduler.shouldDefer()) UiDeferredScheduler.deferAction(draw);
-            else draw.run();
-        }
         drawing = false;
+        if (textSubmits.getSubmitsPerOrder().isEmpty()) return;
+        SubmitNodeStorage submitted = textSubmits;
+        textSubmits = new SubmitNodeStorage();
+        if (featureSink != null) {
+            var run = new VanillaFeatureGlyphRun(submitted, this::getFeatureDispatcher);
+            try {
+                featureSink.appendFeature(run);
+            } catch (RuntimeException | Error failure) {
+                run.close();
+                throw failure;
+            }
+            return;
+        }
+
+        Runnable draw = () -> {
+            var target = getInstance().gameRenderer.mainRenderTarget();
+            FeatureTargetRenderer.render("combatant:vanilla-text", getFeatureDispatcher(), submitted,
+                    target.getColorTextureView(), target.getDepthTextureView(), FeatureTargetRenderer.Selection.ALL);
+        };
+        if (RenderWarpStack.active() && UiDeferredScheduler.shouldDefer()) UiDeferredScheduler.deferAction(draw);
+        else draw.run();
     }
 
     private FeatureRenderDispatcher getFeatureDispatcher() {

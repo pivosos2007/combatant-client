@@ -69,12 +69,17 @@ final class UiScriptPresentation {
 
     static Map<String, Object> authoredProps(UiScriptRenderContext context, Set<String> reserved, String family) {
         Map<String, Object> authored = context.props().values();
-        for (String name : authored.keySet()) {
+        // Reserve room for the largest current host facet. Iterate a live props view
+        // only once; its entrySet may materialize indexed runtime slots.
+        var result = LinkedHashMap.<String, Object>newLinkedHashMap(Math.addExact(authored.size(), 12));
+        for (var entry : authored.entrySet()) {
+            String name = entry.getKey();
             if (name == null || reserved.contains(name)) {
                 throw new IllegalArgumentException("Reserved " + family + " prop: " + name);
             }
+            result.put(name, entry.getValue());
         }
-        return new LinkedHashMap<>(authored);
+        return result;
     }
 
     static UiNodeSpec render(UiScriptComponent presentation, UiScriptRenderContext context, Map<String, Object> props) {

@@ -73,7 +73,7 @@ settingControl.applyScalar(booleanInput,'i32',1);
 settingControl.previewScalar(numberInput,'f32',1n);
 // @ts-expect-error null is an explicit invalid preview, not a scalar apply
 settingControl.applyScalar(numberInput,'f32',null);
-// @ts-expect-error no native composite color kind in this codec
+// @ts-expect-error composite color is not a scalar command
 settingControl.applyScalar(numberInput,'color',1);
 // @ts-expect-error discriminated wire tuple rejects the wrong scalar payload
 const bad: UiSettingEditCommand = ['apply',1,2,3,'i64','1'];
@@ -111,3 +111,45 @@ BoundText({key:'name',state:{...longView,available:true}});
 settingControl.defineTextField(1,{text:'fake'},()=>ui.button({}));
 // @ts-expect-error a setting snapshot is required
 BoundText({key:'name'});
+
+import type { UiColorSettingSnapshot, UiSettingCompositeApply, UiSettingCompositePreview } from '../../src/main/resources/assets/combatant/ui/api/setting-control.js';
+declare const colorInput: UiSettingCallbackProps<UiColorSettingSnapshot>;
+declare const listInput: UiSettingCallbackProps<readonly string[]>;
+const colorApply: UiSettingCompositeApply<'color'> | null = settingControl.applyComposite(colorInput,'color',{argb:-1,rainbow:true});
+const listPreview: UiSettingCompositePreview<'string-list'> | null = settingControl.previewComposite(listInput,'string-list',['b','a']);
+const compositeEdit: UiSettingEditCommand | null = settingControl.previewComposite(colorInput,'color',null);
+settingControl.beginEdit(colorInput);
+settingControl.commitEdit(listInput);
+settingControl.cancelEdit(colorInput);
+// @ts-expect-error color callback is not an ordered list snapshot
+settingControl.applyComposite(colorInput,'string-list',['a']);
+// @ts-expect-error semantic color is not a resolved ARGB scalar
+settingControl.applyComposite(colorInput,'color',-1);
+// @ts-expect-error null is a preview-only invalid proposal
+settingControl.applyComposite(listInput,'string-list',null);
+// @ts-expect-error native wire uses a color tuple, not the semantic proposal object
+const badComposite: UiSettingEditCommand = ['apply',1,2,3,'color',{argb:-1,rainbow:true}];
+void colorApply; void listPreview; void compositeEdit; void badComposite;
+
+import type { UiColorListSnapshot, UiCooldownRule, UiGradientSettingSnapshot } from '../../src/main/resources/assets/combatant/ui/api/setting-control.js';
+declare const colorsInput: UiSettingCallbackProps<UiColorListSnapshot>;
+declare const rulesInput: UiSettingCallbackProps<readonly UiCooldownRule[]>;
+declare const gradientInput: UiSettingCallbackProps<UiGradientSettingSnapshot>;
+const colorsApply: UiSettingCompositeApply<'color-list'> | null =
+  settingControl.applyComposite(colorsInput,'color-list',[{id:'a',override:null}]);
+const rulesApply: UiSettingEditCommand | null = settingControl.applyComposite(rulesInput,'cooldown-rules',rulesInput.committed);
+const gradientPreview: UiSettingCompositePreview<'gradient'> | null =
+  settingControl.previewComposite(gradientInput,'gradient',gradientInput.display);
+settingControl.beginEdit(gradientInput);
+settingControl.commitEdit(colorsInput);
+// @ts-expect-error fallback and revision metadata are not the color-list proposal
+settingControl.applyComposite(colorsInput,'color-list',colorsInput.committed);
+// @ts-expect-error null override is explicit, not an omitted field
+settingControl.applyComposite(colorsInput,'color-list',[{id:'a'}]);
+// @ts-expect-error invalid scope literal
+settingControl.applyComposite(rulesInput,'cooldown-rules',[{...rulesInput.committed[0],scope:'ALWAYS'}]);
+// @ts-expect-error gradient stops use stable string IDs, not indices
+settingControl.previewComposite(gradientInput,'gradient',{enabled:true,angleDegrees:0,stops:[{id:0,position:0,argb:-1,rainbow:false}]});
+// @ts-expect-error wire gradient is a tuple, not the read snapshot
+const badGradient: UiSettingEditCommand = ['apply',1,2,3,'gradient',gradientInput.committed];
+void colorsApply; void rulesApply; void gradientPreview; void badGradient;

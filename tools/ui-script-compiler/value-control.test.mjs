@@ -12,6 +12,7 @@ globalThis.__combatant_ui_contract = JSON.parse(readFileSync(new URL('ui.contrac
 globalThis.__combatant_ui_validation = process.argv.includes('--strict');
 const { ui } = await import(new URL('ui.js', api));
 const { stepper } = await import(new URL('stepper.js', api));
+const { navigation } = await import(new URL('navigation.js', api));
 
 let checks = 0;
 function eq(actual, expected) { assert.equal(actual, expected); checks++; }
@@ -80,4 +81,99 @@ for (const arrangement of ['inline', 'stacked']) {
     }
   }
 }
+// Navigation is host-controlled. Its lazy content is an independent input subtree.
+let contentCalls = 0;
+const Disclosure = navigation.defineDisclosure('DisclosureContract', {
+  presentHeader: props => ({children:ui.text(props.disclosure.title)}),
+  presentContent: props => {
+    contentCalls++;
+    return ui.button({key:'body',interactive:true,onClick:props.contentAction});
+  },
+});
+const disclosure = {key:'one',open:false,onToggle:'toggle',title:'Section',contentAction:'body'};
+const closed = Disclosure(disclosure);
+eq(contentCalls,0); eq(closed.children.length,1);
+const opened = Disclosure({...disclosure,open:true,readOnly:true});
+eq(contentCalls,1); eq(opened.children.length,2);
+eq(opened.children[0].key,closed.children[0].key);
+eq(opened.children[0].props.disabled,true);
+eq(opened.children[0].props.stateValues.selected,true);
+eq(opened.children[1].events.click,'body');
+eq(opened.children[1].props.interactive,true);
+eq(ui.modify(opened,ui.styleModifier({width:140})).children[1],opened.children[1]);
+assert.throws(()=>ui.modify(Disclosure({...disclosure,open:true}),n=>{
+  n.children[0].events.click='foreign'; return n;
+}),TypeError);
+assert.throws(()=>ui.modify(Disclosure({...disclosure,open:true}),n=>{
+  n.children[1]=ui.panel({key:n.children[1].key}); return n;
+}),TypeError);
+
+const items = [{id:1,onClick:'numeric'}, {id:1n,onClick:'wide'}, {id:'1',onClick:'text'}];
+let panels = [];
+const Tabs = navigation.defineTabs('TabsContract', {
+  presentTab: props => ({children:ui.text(String(props.item.id))}),
+  presentPanel: (item,snapshot) => {
+    panels.push([item.id,snapshot.detail]);
+    return ui.button({interactive:true,onClick:'panel'});
+  },
+});
+const tabs = {key:'tabs',items,selected:1n,detail:'host',readOnly:true};
+const first = Tabs(tabs);
+eq(first.children.length,2);
+eq(first.children[0].children[1].props.stateValues.selected,true);
+eq(first.children[0].children[0].props.stateValues.selected,false);
+eq(first.children[0].children[2].props.stateValues.selected,false);
+eq(first.children[0].children[1].props.disabled,true);
+eq(first.children[1].events.click,'panel');
+assert.deepEqual(panels,[[1n,'host']]);
+const moved = Tabs({...tabs,items:[items[1],items[2],items[0]]});
+eq(moved.children[1].key,first.children[1].key);
+eq(moved.children[0].children[0].key,first.children[0].children[1].key);
+eq(moved.children[0].children[0].props.stateValues.selected,true);
+const changed = Tabs({...tabs,selected:'1'});
+assert.notEqual(changed.children[1].key,first.children[1].key);
+eq(panels.length,3);
+for (const selected of [null,2n]) eq(Tabs({...tabs,selected}).children.length,1);
+eq(panels.length,3);
+assert.throws(()=>Tabs({...tabs,items:[items[0],items[0]]}));
+eq(panels.length,3);
+assert.throws(()=>ui.modify(Tabs(tabs),n=>{
+  n.children[0].children[1].events.click='foreign'; return n;
+}),TypeError);
+// A surface policy is attached to one retained native root, not an arbitrary
+// shader reference. Same-root semantic composition is invalid even through a kit.
+const { surfaceEffects } = await import(new URL('surface-effects.js', api));
+const { control } = await import(new URL('control.js', api));
+let surfaceCalls = 0;
+const Surface = surfaceEffects.define({}, (_props, scope) => {
+  surfaceCalls++;
+  return ui.panel({key:scope.key,children:scope.children});
+});
+for (const key of [undefined,null,'',' ', 'a:b','a\n','é','x'.repeat(129)]) {
+  assert.throws(()=>Surface({key}),TypeError);
+}
+eq(surfaceCalls,0);
+assert.throws(()=>surfaceEffects.define({key:'default'},()=>ui.panel()),TypeError);
+const single = Surface({key:'panel-1'});
+eq(single.key,'@component:13:SurfaceEffect:7:panel-1:');
+eq(Surface({key:'x'.repeat(128)}).type,'panel');
+const direct = surfaceEffects.define({},()=>Surface({key:'inner'}));
+assert.throws(()=>direct({key:'outer'}),/distinct native roots/);
+assert.throws(()=>direct({key:'inner'}),/distinct native roots/);
+const Kit = ui.component('Kit',{},()=>Surface({key:'inner'}));
+const indirect = surfaceEffects.define({},()=>Kit({key:'kit'}));
+assert.throws(()=>indirect({key:'outer'}),/distinct native roots/);
+const separate = surfaceEffects.define({},()=>ui.panel({children:Surface({key:'inner'})}));
+const nested = separate({key:'outer'});
+eq(nested.key,'@component:13:SurfaceEffect:5:outer:');
+eq(nested.children[0].key,'@component:13:SurfaceEffect:5:inner:');
+// A local key can contain an encoded-looking string, which is not a type segment.
+const Ordinary = ui.component('Ordinary',{},()=>ui.panel());
+const encodedText = surfaceEffects.define({},()=>Ordinary({key:single.key}));
+assert.ok(encodedText({key:'outer'}).key.includes('@component:8:Ordinary:'));
+const Button = control.defineButton('SurfaceButton','action',{present:()=>({children:'label'})});
+const EffectButton = surfaceEffects.define({},()=>Button({key:'button',onClick:'activate'}));
+const actionRoot = EffectButton({key:'effect',modifiers:[ui.styleModifier({width:90})]});
+eq(actionRoot.events.click,'activate'); eq(actionRoot.style.width,90);
+assert.throws(()=>ui.modify(actionRoot,n=>({...n,events:{...n.events,click:'foreign'}})),TypeError);
 console.log(`Value control contract: ${checks} assertions`);

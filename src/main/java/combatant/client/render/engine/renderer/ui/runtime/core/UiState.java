@@ -60,6 +60,8 @@ public final class UiState {
     private float scrollY;
     private float targetScrollX;
     private float targetScrollY;
+    private Object directScrollOwner;
+    private boolean directScrollPending;
     private long lastScrollInteractionNanos;
     private long lastScrollTickNanos;
     private boolean scrollbarHovered;
@@ -133,6 +135,7 @@ public final class UiState {
     /** Releases retained keys and measurements without resetting unrelated scroll state. */
     public void clearVirtualViewport() {
         if (virtualViewport == null) return;
+        interruptDirectScroll();
         virtualViewport.release();
         virtualViewport = null;
         virtualGeometryChanged();
@@ -188,6 +191,8 @@ public final class UiState {
 
     /** Immediate scroll assignment used by layout/runtime correction paths. */
     public void setScroll(float scrollX, float scrollY) {
+        directScrollOwner = null;
+        directScrollPending = false;
         setCurrentScroll(scrollX, scrollY);
         this.targetScrollX = scrollX;
         this.targetScrollY = scrollY;
@@ -201,8 +206,67 @@ public final class UiState {
     }
 
     public void setTargetScroll(float scrollX, float scrollY) {
+        directScrollOwner = null;
+        directScrollPending = false;
         this.targetScrollX = scrollX;
         this.targetScrollY = scrollY;
+    }
+
+    /** Internal anchor correction on one virtual axis. Unlike an authored scroll command,
+     * this preserves the direct lease and any accepted target awaiting the scroll tick. */
+    void rebaseVirtualScroll(boolean horizontal, float current, float target) {
+        if (horizontal) {
+            setCurrentScroll(current, scrollY);
+            targetScrollX = target;
+        } else {
+            setCurrentScroll(scrollX, current);
+            targetScrollY = target;
+        }
+        if (directScrollOwner != null) directScrollPending = true;
+    }
+
+    /** Geometry-only target clamp by the normal scroll tick. Returns whether the active
+     * direct writer should apply the corrected target without smoothing. */
+    public boolean clampScrollTarget(float x, float y) {
+        targetScrollX = x;
+        targetScrollY = y;
+        return directScrollOwner != null;
+    }
+
+    /** Owner-thread direct manipulation; the token is not a second source of scroll offsets. */
+    public boolean claimDirectScroll(Object token) {
+        if (token == null || directScrollOwner != null || scrollbarDragging) return false;
+        directScrollOwner = token;
+        return true;
+    }
+
+    public boolean ownsDirectScroll(Object token) {
+        return token != null && directScrollOwner == token;
+    }
+
+    /** Publishes an immediate target, not a current offset: the normal scroll tick must still
+     * observe and report the change so UiRuntime performs its normal assignment/layout pass. */
+    public boolean setDirectScrollTarget(Object token, float x, float y, long nowNanos) {
+        if (!ownsDirectScroll(token) || !Float.isFinite(x) || !Float.isFinite(y) || x < 0 || y < 0) return false;
+        targetScrollX = x;
+        targetScrollY = y;
+        directScrollPending = true;
+        markScrollInteraction(nowNanos);
+        return true;
+    }
+
+    public void releaseDirectScroll(Object token) {
+        if (ownsDirectScroll(token)) directScrollOwner = null;
+    }
+
+    /** External wheel/scrollbar takeover also stops a fling at an exhausted edge. Keep an
+     * already accepted direct target pending unless the new writer replaces it. */
+    public void interruptDirectScroll() { directScrollOwner = null; }
+
+    public boolean consumeDirectScrollTarget() {
+        boolean pending = directScrollPending;
+        directScrollPending = false;
+        return pending;
     }
 
     public void markScrollInteraction(long nowNanos) {
@@ -212,7 +276,10 @@ public final class UiState {
     public void setLastScrollTickNanos(long value) { this.lastScrollTickNanos = value; }
 
     public void setScrollbarHovered(boolean value) { this.scrollbarHovered = value; }
-    public void setScrollbarDragging(boolean value) { this.scrollbarDragging = value; }
+    public void setScrollbarDragging(boolean value) {
+        if (value) interruptDirectScroll();
+        this.scrollbarDragging = value;
+    }
     public void setScrollbarDragGrab(float value) { this.scrollbarDragGrab = value; }
 
     public void setMarqueeOffset(float value) { this.marqueeOffset = Math.max(0.0f, value); }

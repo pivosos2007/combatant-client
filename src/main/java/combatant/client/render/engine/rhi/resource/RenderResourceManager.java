@@ -21,9 +21,9 @@ import combatant.client.util.logging.DebugLog;
 public final class RenderResourceManager implements AutoCloseable {
     private final ResourceLeakTracker leakTracker = new ResourceLeakTracker();
     private final FrameResourceRetirementQueue retirementQueue = new FrameResourceRetirementQueue();
-    private final FramebufferPool framebufferPool = new FramebufferPool(leakTracker);
-    private final MsaaFramebufferPool msaaFramebufferPool = new MsaaFramebufferPool(leakTracker);
-    private final TexturePool texturePool = new TexturePool(leakTracker);
+    private final FramebufferPool framebufferPool = new FramebufferPool(leakTracker, retirementQueue);
+    private final MsaaFramebufferPool msaaFramebufferPool = new MsaaFramebufferPool(leakTracker, retirementQueue);
+    private final TexturePool texturePool = new TexturePool(leakTracker, retirementQueue);
     private final FrameGraphPhysicalResourcePool frameGraphResources = new FrameGraphPhysicalResourcePool(retirementQueue);
     private final SamplerCache samplerCache = new SamplerCache();
     private final GlyphAtlasManager glyphAtlasManager = new GlyphAtlasManager();
@@ -131,13 +131,12 @@ public final class RenderResourceManager implements AutoCloseable {
 
     public void onFramePresented() {
         frameId++;
-        framebufferPool.releaseFrameTransients();
-        msaaFramebufferPool.releaseFrameTransients();
+        framebufferPool.reclaimFrameTransients();
+        msaaFramebufferPool.reclaimFrameTransients();
         // Budgeted cleanup: do not turn flipFrame into a blocking resource purge.
         retirementQueue.drain(16);
         glyphAtlasManager.drainRetirements(16);
         readOnlyTables.reclaim(16);
-        texturePool.drain(8);
     }
 
     public FramebufferPool framebuffers() {
@@ -173,10 +172,15 @@ public final class RenderResourceManager implements AutoCloseable {
     }
 
     public boolean hasPendingFrameResources() {
-        return glyphAtlasManager.hasPendingRetirements() || readOnlyTables.hasActivePages();
+        return retirementQueue.hasPendingRetirements()
+                || framebufferPool.hasUnsealedFrameTargets() || msaaFramebufferPool.hasUnsealedFrameTargets()
+                || glyphAtlasManager.hasPendingRetirements() || readOnlyTables.hasActivePages();
     }
 
     public void sealFrameResources(Blaze3dFrameFence fence) {
+        framebufferPool.sealFrameTargets(fence);
+        msaaFramebufferPool.sealFrameTargets(fence);
+        retirementQueue.seal(fence);
         glyphAtlasManager.sealRetirements(fence);
         readOnlyTables.seal(fence);
     }
@@ -198,7 +202,6 @@ public final class RenderResourceManager implements AutoCloseable {
         framebufferPool.invalidateSizeDependent();
         msaaFramebufferPool.invalidate();
         glyphAtlasManager.resetUploadStats();
-        texturePool.drain(Integer.MAX_VALUE);
     }
 
     public void onWorldUnload() {
@@ -229,7 +232,11 @@ public final class RenderResourceManager implements AutoCloseable {
                 framebufferPool.transientReleases() + msaaFramebufferPool.releases(),
                 framebufferPool.peakFrameTransients() + msaaFramebufferPool.peakFrameLive(),
                 framebufferPool.transientEvictions() + msaaFramebufferPool.evictions(),
-                framebufferPool.idleTransientBytes() + msaaFramebufferPool.idleBytes()
+                framebufferPool.idleTransientBytes() + msaaFramebufferPool.idleBytes(),
+                readOnlyTables.memorySnapshot(),
+                framebufferPool.memorySnapshot(),
+                msaaFramebufferPool.memorySnapshot(),
+                retirementQueue.pressureSnapshot()
         );
     }
 
@@ -237,10 +244,9 @@ public final class RenderResourceManager implements AutoCloseable {
     public void close() {
         frameGraphResources.close();
         nativeMeshPipelines.retireAll(retirementQueue);
-        retirementQueue.drainAll();
         framebufferPool.close();
         msaaFramebufferPool.close();
-        texturePool.close();
+        retirementQueue.drainAll();
         readOnlyTables.close();
         glyphAtlasManager.clear();
         leakTracker.clear();

@@ -27,7 +27,8 @@ export type UiInteractionSource = {
   values?: UiInteractionValues;
   /** Integral milliseconds in [0,2^24]; omitted signals retain native defaults. */
   motions?: Readonly<Record<string, UiMotionDeclaration>>;
-  /** Makes the four native signals and all declared custom signals instantaneous. */
+  /** Makes the four native signals and all declared custom signals instantaneous.
+   * If values already exist on the node, every existing custom signal must also be covered. */
   reducedMotion?: boolean;
 };
 export type UiMotionProfile = {

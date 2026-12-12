@@ -6,6 +6,7 @@
  */
 
 import { ui, guardComponentRoot } from "./ui.js";
+import { captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent } from "./control.js";
 
 // Reserved component-type namespace; the component core encodes the parent-local key.
 const NAMESPACE = "@collection:";
@@ -80,21 +81,25 @@ function project(items, keyOf, orderedKeys) {
     if (positions.has(key)) throw new TypeError("Duplicate projected collection key: " + encodeKey(key));
     positions.set(key, positions.size);
   }
-  const result = new Array(positions.size);
-  const seen = new Set();
+  let pending = positions.size;
+  const result = new Array(pending);
+  // One transient index covers requested positions and source uniqueness.
+  // Nonnegative positions are pending; -1 marks every visited source key.
   for (const item of items) {
     const key = keyOf(item);
     if (!isKey(key)) throw new TypeError("Invalid source collection key.");
-    if (seen.has(key)) throw new TypeError("Duplicate source collection key: " + encodeKey(key));
-    seen.add(key);
     const index = positions.get(key);
+    if (index === -1) throw new TypeError("Duplicate source collection key: " + encodeKey(key));
     if (index !== undefined) {
       result[index] = item;
-      positions.delete(key);
+      pending--;
     }
+    positions.set(key, -1);
   }
-  if (positions.size) {
-    throw new TypeError("Missing projected collection key: " + encodeKey(positions.keys().next().value));
+  if (pending) {
+    for (const [key, index] of positions) {
+      if (index >= 0) throw new TypeError("Missing projected collection key: " + encodeKey(key));
+    }
   }
   return result;
 }
@@ -334,8 +339,8 @@ function defineVirtual(id, axis, keyOf, render) {
   return compileVirtual(id, axis, keyOf, render, VIRTUAL_FIELDS);
 }
 
-// Keep the virtual module standalone (its Java source sets load only collection.js).
-// Validate custom modifiers on the owner, not application-owned row content.
+// Use the shared ownership contract for indexed row shells and their owned children.
+// Application-owned row content remains behind its existing component guards.
 const VIRTUAL_NODE_FIELDS = new Set(['type', 'key', 'class', 'style', 'props', 'events', 'meta', 'children']);
 function requireVirtualRoot(node, interactive, pointerEvents) {
   for (const key of Object.keys(node)) {
@@ -360,14 +365,15 @@ function guardVirtualStyle(node, expected) {
 function guardVirtualOwner(node, expected) {
   requireVirtualRoot(node, true, 'auto');
   guardVirtualStyle(node, expected);
-  const { children, keys } = expected;
-  if (node.children.length !== keys.length) throw new TypeError('Virtual modifiers must preserve the projected window.');
-  for (let i = 0; i < keys.length; i++) {
+  const { rows } = expected;
+  if (node.children.length * 3 !== rows.length) throw new TypeError('Virtual modifiers must preserve the projected window.');
+  for (let i = 0, offset = 0; i < node.children.length; i++, offset += 3) {
     const row = node.children[i];
-    if (row !== children[i] || row.key !== keys[i] || row.type !== 'column') {
+    if (row !== rows[offset] || row.key !== rows[offset + 1] || row.type !== 'column') {
       throw new TypeError('Virtual modifiers must preserve indexed row identities and order.');
     }
-    requireVirtualRoot(row, false, 'none');
+    validateOwnedShell(row, rows[offset + 2]);
+    for (const child of row.children) revalidateOwnedComponent(child);
   }
 }
 
@@ -401,15 +407,19 @@ function compileVirtual(id, axis, keyOf, render, fields, projectContext) {
     const context = projectContext === undefined ? props.context : projectContext(props);
     const seen = new Set();
     const children = new Array(size);
-    const keys = new Array(size);
-    for (let i = 0; i < size; i++) {
+    // Keep one independent flat expectation: row, authored key, owned children.
+    const rows = new Array(size * 3);
+    for (let i = 0, offset = 0; i < size; i++, offset += 3) {
       const item = items[i];
       const itemKey = keyOf(item);
-      const key = keys[i] = prefix + claimKey(seen, itemKey, id);
+      const key = prefix + claimKey(seen, itemKey, id);
       // A fixed passive wrapper owns the indexed slot. Its key is never affected by
       // the child's component chain; sizes/margins and interactive content stay inside.
-      children[i] = ui.column({ key, style: VIRTUAL_ROW_STYLE, interactive: false,
+      const row = children[i] = ui.column({ key, style: VIRTUAL_ROW_STYLE, interactive: false,
         pointerEvents: "none", children: render(item, itemKey, context) });
+      rows[offset] = row;
+      rows[offset + 1] = key;
+      rows[offset + 2] = captureOwnedChildren(row.children);
     }
     const owner = ui.scroll({ key: scope.key, class: props.class, style: ui.style(props.style, locked),
       interactive: true, pointerEvents: "auto", children,
@@ -417,7 +427,7 @@ function compileVirtual(id, axis, keyOf, render, fields, projectContext) {
       ...(wheelStep === undefined ? {} : { wheelStep }),
       ...(smoothScroll === undefined ? {} : { smoothScroll }) });
     // Reject alias collisions in release too; the native owner contract must hold.
-    const expected = { locked, children, keys };
+    const expected = { locked, rows };
     guardVirtualStyle(owner, expected);
     return guardComponentRoot(owner, guardVirtualOwner, expected, guardVirtualStyle);
   });

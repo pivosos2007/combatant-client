@@ -42,7 +42,7 @@ class UiScriptMountedKitCatalogTest {
     private static UiScriptModuleHandle handle() throws Exception {
         var entry = UiScriptModuleId.of("combatant:test/mounted-kit-catalog.js");
         var sources = new LinkedHashMap<UiScriptModuleId, String>();
-        for (String file : List.of("setting-control.js", "actions.js", "settings.js", "control.js", "interaction.js")) {
+        for (String file : List.of("setting-control.js", "actions.js", "settings.js", "control.js", "interaction.js", "collection.js")) {
             try (var stream = Objects.requireNonNull(UiScriptMountedKitCatalogTest.class
                     .getResourceAsStream("/assets/combatant/ui/api/" + file), file)) {
                 sources.put(UiScriptModuleId.of("combatant:api/" + file),

@@ -50,12 +50,13 @@ public final class UiClipRecords {
     }
 
     public static int byteSize(List<UiShape> shapes) {
+        if (shapes instanceof UiClipPrimitiveList chain) return chain.byteSize();
         int records = 0;
         for (UiShape shape : shapes) records = Math.addExact(records, recordCount(shape));
         return byteSize(records);
     }
 
-    private static int recordCount(UiShape shape) {
+    static int recordCount(UiShape shape) {
         if (!(shape instanceof UiPolyline polygon) || polygon.coordinates().size() <= UiPolyline.INLINE_CLIP_VERTICES) return 1;
         int words = Math.multiplyExact(polygon.coordinates().size(), 2);
         return Math.addExact(1, 1 + (words - 1) / WORDS);
@@ -68,11 +69,19 @@ public final class UiClipRecords {
         int bytes = byteSize(shapes);
         if (target.remaining() < bytes) throw new IllegalArgumentException("Insufficient clip record capacity");
         int start = target.position();
-        int offset = start;
-        for (UiShape shape : shapes) {
-            int records = recordCount(shape);
-            encode(shape, target, offset, records);
-            offset += byteSize(records);
+        if (shapes instanceof UiClipPrimitiveList chain) {
+            for (var node = chain; node != null; node = node.previous()) {
+                int records = node.recordCount();
+                int offset = start + node.byteSize() - byteSize(records);
+                encode(node.primitive(), target, offset, records);
+            }
+        } else {
+            int offset = start;
+            for (UiShape shape : shapes) {
+                int records = recordCount(shape);
+                encode(shape, target, offset, records);
+                offset += byteSize(records);
+            }
         }
         target.position(start + bytes);
     }

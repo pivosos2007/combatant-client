@@ -10,6 +10,7 @@ package combatant.client.render.engine.renderer.ui;
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.ScissorState;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -24,9 +25,13 @@ import combatant.client.render.engine.pipeline.ui.UiGeometryPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.RenderWarpStack;
+import combatant.client.render.engine.rhi.RhiColorReplay;
+import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.render.engine.text.GlyphMeshSink;
+import combatant.client.render.engine.text.TextBackendPreference;
 import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
@@ -69,6 +74,7 @@ public final class ItemBatchRenderer {
     //
     // Keep world-billboard atlas work and deferred HUD atlas work isolated from both the main
     // renderer and from each other.
+    private static RenderResourceManager itemResourceOwner;
     private static RenderBuffers uiItemRenderBuffers;
     private static FeatureRenderDispatcher uiItemFeatureDispatcher;
     private static RenderBuffers worldItemRenderBuffers;
@@ -396,6 +402,14 @@ public final class ItemBatchRenderer {
         resetWorldItemRenderer();
     }
 
+    /** Detaches both atlas domains before their owning backend is destroyed. */
+    public static void releaseBackendResources(RenderResourceManager owner) {
+        if (itemResourceOwner == null || itemResourceOwner != owner) return;
+        resetUiItemRenderer();
+        resetWorldItemRenderer();
+        itemResourceOwner = null;
+    }
+
     public static void init() {
         itemBlitMesh = createItemOverlayMesh(UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA, 1);
         itemDurabilityGlowMesh = createItemOverlayMesh(UiEffectPipelines.UI_ROUNDED_GLOW_BATCH, 1);
@@ -462,8 +476,48 @@ public final class ItemBatchRenderer {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.gameRenderer == null) return;
 
-        boolean foundNewCommand = false;
         uiNewPreparedCommands.clear();
+        try {
+            collectUiItemCommands(mc, batches);
+            if (uiNewPreparedCommands.isEmpty() || uiModelIdentities.isEmpty()) return;
+
+            GuiAtlasRenderState atlasState = GuiAtlasRenderState.capture();
+            try {
+                atlasState.enterGuiPass();
+                GuiItemAtlas previousAtlas = itemAtlas;
+                GuiItemAtlas atlas = ensureItemAtlas(mc, getItemFeatureDispatcher(mc), uiModelIdentities);
+                uiItemFrameOpen = true;
+
+                // A recreated atlas invalidates every earlier SlotView, including deferred batches.
+                ObjectArrayList<ItemDrawCommand> commandsToUpdate = atlas != previousAtlas
+                        ? uiPreparedCommands
+                        : uiNewPreparedCommands;
+                for (int i = 0, size = commandsToUpdate.size(); i < size; i++) {
+                    ItemDrawCommand command = commandsToUpdate.get(i);
+                    TrackingItemStackRenderState renderState = command.resolvedState;
+                    if (renderState == null || renderState.isEmpty()) {
+                        command.preparedSlot = null;
+                        continue;
+                    }
+                    GuiItemAtlas.SlotView slot = atlas.getOrUpdate(renderState);
+                    command.preparedSlot = slot != null && slot.textureView() != null ? slot : null;
+                }
+            } finally {
+                atlasState.restore();
+            }
+        } catch (RuntimeException | Error failure) {
+            try {
+                resetUiItemRenderer();
+            } catch (RuntimeException | Error cleanupFailure) {
+                if (cleanupFailure != failure) failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
+        } finally {
+            uiNewPreparedCommands.clear();
+        }
+    }
+
+    private static void collectUiItemCommands(Minecraft mc, List<ItemBatch> batches) {
         for (ItemBatch batch : batches) {
             if (batch == null || batch.isEmpty()) continue;
 
@@ -495,47 +549,10 @@ public final class ItemBatchRenderer {
                 if (renderState.isEmpty()) continue;
 
                 uiModelIdentities.add(renderState.getModelIdentity());
-                command.atlasPreparationRegistered = true;
                 uiPreparedCommands.add(command);
+                command.atlasPreparationRegistered = true;
                 uiNewPreparedCommands.add(command);
-                foundNewCommand = true;
             }
-        }
-
-        if (!foundNewCommand || uiModelIdentities.isEmpty()) {
-            uiNewPreparedCommands.clear();
-            return;
-        }
-
-        try {
-            GuiItemAtlas previousAtlas = itemAtlas;
-            GuiItemAtlas atlas = ensureItemAtlas(mc, getItemFeatureDispatcher(mc), uiModelIdentities);
-            uiItemFrameOpen = true;
-
-            // Existing slots stay stable while DynamicAtlasAllocator reclaims entries because the
-            // frame-wide identity set retains every active model. Only an actual atlas recreation
-            // invalidates prior SlotViews; in that rare case refresh them all in this safe prepass.
-            ObjectArrayList<ItemDrawCommand> commandsToUpdate = atlas != previousAtlas
-                    ? uiPreparedCommands
-                    : uiNewPreparedCommands;
-            for (int i = 0, size = commandsToUpdate.size(); i < size; i++) {
-                ItemDrawCommand command = commandsToUpdate.get(i);
-                TrackingItemStackRenderState renderState = command.resolvedState;
-                if (renderState == null || renderState.isEmpty()) {
-                    command.preparedSlot = null;
-                    continue;
-                }
-
-                {
-                    GuiItemAtlas.SlotView slot = atlas.getOrUpdate(renderState);
-                    command.preparedSlot = slot != null && slot.textureView() != null ? slot : null;
-                }
-            }
-        } catch (RuntimeException failure) {
-            resetUiItemRenderer();
-            throw failure;
-        } finally {
-            uiNewPreparedCommands.clear();
         }
     }
 
@@ -549,10 +566,30 @@ public final class ItemBatchRenderer {
             return 0;
         }
 
-        {
-            GpuTextureView uiUnderlayView = replayTargetView != null
-                    ? replayTargetView
-                    : UiBlurResources.activeUiUnderlayView();
+        UiEffectChain effects = batch.effectChain;
+        GpuTextureView uiUnderlayView = replayTargetView != null
+                ? replayTargetView
+                : UiBlurResources.activeUiUnderlayView();
+        var target = mc.gameRenderer.mainRenderTarget();
+        GpuTextureView color = target != null ? target.getColorTextureView() : null;
+        if (!UiSceneResources.isLive(color)) return 0;
+        uiUnderlayView = RhiColorReplay.distinctTarget(color, uiUnderlayView);
+        GpuTextureView depth = target.getDepthTextureView();
+        int width = mc.getWindow().getWidth(), height = mc.getWindow().getHeight();
+        // Ordinary replay must not re-enter the global text queue or lose the explicit target.
+        boolean preparedLabels = effects.active() || uiUnderlayView != null;
+        try (UiPreparedGlyphs labels = preparedLabels && containsTextOverlays(batch)
+                ? new UiPreparedGlyphs(batch.clipSnapshot, batch.scissorSnapshot, effects) : null) {
+            if (effects.active()) {
+                requireEffectTarget(color, width, height);
+                if (uiUnderlayView != null) requireEffectTarget(uiUnderlayView, width, height);
+            }
+            validatePreparedItemSlots(batch, color, uiUnderlayView);
+            if (labels != null) {
+                // Materialize all runs before any part of this item batch is written.
+                renderItemLabels(batch, labels);
+                labels.validateTargets(color, uiUnderlayView, depth);
+            }
             int drawCalls = 0;
             MeshBuilder itemMesh = null;
             GpuTextureView itemAtlasTextureView = null;
@@ -562,12 +599,12 @@ public final class ItemBatchRenderer {
                 if (slot == null || slot.textureView() == null || command.alpha <= 0.001f) continue;
 
                 GpuTextureView slotView = slot.textureView();
-                if (!UiSceneResources.isLive(slotView)) continue;
+                // All participating slot views were validated before the first batch write.
                 if (itemMesh != null && itemAtlasTextureView != slotView) {
                     // UVs belong to their exact atlas view. Split only consecutive runs,
                     // never reorder overlapping translucent items by texture.
                     if (submitItemBlitMesh(mc, itemMesh, itemAtlasTextureView, itemSampler,
-                            batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView)) drawCalls++;
+                            batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView, effects)) drawCalls++;
                     itemMesh = null;
                 }
                 if (itemMesh == null) {
@@ -581,7 +618,7 @@ public final class ItemBatchRenderer {
             }
 
             if (submitItemBlitMesh(mc, itemMesh, itemAtlasTextureView, itemSampler,
-                    batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView)) {
+                    batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView, effects)) {
                 drawCalls++;
             }
 
@@ -608,76 +645,118 @@ public final class ItemBatchRenderer {
             }
 
             if (submitItemOverlayMesh(mc, UiEffectPipelines.UI_ROUNDED_GLOW_BATCH,
-                    durabilityGlowMesh, true, batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView)) {
+                    durabilityGlowMesh, true, batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView, effects)) {
                 drawCalls++;
             }
             if (submitItemOverlayMesh(mc, UiGeometryPipelines.UI_ROUNDED_BATCH,
-                    durabilityRoundedMesh, true, batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView)) {
+                    durabilityRoundedMesh, true, batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView, effects)) {
                 drawCalls++;
             }
             if (submitItemOverlayMesh(mc, UiGeometryPipelines.UI_COLORED,
-                    cooldownMesh, false, batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView)) {
+                    cooldownMesh, false, batch.clipSnapshot, batch.scissorSnapshot, uiUnderlayView, effects)) {
                 drawCalls++;
             }
 
-            TextRenderer overlayTextRenderer = null;
-            float overlayTextScale = Float.NaN;
-            try {
-                for (ItemDrawCommand command : batch.commands) {
-                    if (hasItemDurabilityText(command)) {
-                        String durabilityText = getItemDurabilityText(command);
-                        if (durabilityText != null && !durabilityText.isEmpty()) {
-                            float textScale = Math.max(0.0001f, command.scaleX * 0.44f);
-                            if (overlayTextRenderer == null) {
-                                overlayTextRenderer = TextRenderer.get();
-                            }
-                            if (!overlayTextRenderer.isBuilding() || Float.compare(overlayTextScale, textScale) != 0) {
-                                if (overlayTextRenderer.isBuilding()) {
-                                    overlayTextRenderer.end();
-                                }
-                                overlayTextRenderer.begin(textScale, false, false);
-                                overlayTextScale = textScale;
-                            }
-
-                            float textW = (float) overlayTextRenderer.getWidth(durabilityText, false);
-                            float textX = command.x + (16.0f * command.scaleX - textW) * 0.5f;
-                            float textY = command.y + 11.0f * command.scaleX;
-                            overlayTextRenderer.render(durabilityText, textX, textY,
-                                    new RenderColor(multiplyAlpha(getItemDurabilityTextColor(command), command.alpha)), true);
-                        }
-                    }
-
-                    String overlayText = getItemOverlayText(command);
-                    if (overlayText == null || overlayText.isEmpty()) {
-                        continue;
-                    }
-
-                    float textScale = Math.max(0.0001f, command.scaleX * 0.5f);
-                    if (overlayTextRenderer == null) {
-                        overlayTextRenderer = TextRenderer.get();
-                    }
-                    if (!overlayTextRenderer.isBuilding() || Float.compare(overlayTextScale, textScale) != 0) {
-                        if (overlayTextRenderer.isBuilding()) {
-                            overlayTextRenderer.end();
-                        }
-                        overlayTextRenderer.begin(textScale, false, false);
-                        overlayTextScale = textScale;
-                    }
-
-                    float textX = command.x + 19.0f * command.scaleX - 2.0f * command.scaleX
-                            - (float) overlayTextRenderer.getWidth(overlayText, false);
-                    float textY = command.y + 9.0f * command.scaleX;
-                    overlayTextRenderer.render(overlayText, textX, textY,
-                            new RenderColor(multiplyAlpha(CommonColors.WHITE, command.alpha)), true);
-                }
-            } finally {
-                if (overlayTextRenderer != null && overlayTextRenderer.isBuilding()) {
-                    overlayTextRenderer.end();
-                }
+            if (labels != null) {
+                drawCalls += labels.draw(color, uiUnderlayView, depth, width, height);
+            } else if (!preparedLabels) {
+                renderItemLabels(batch, null);
             }
-
             return drawCalls;
         }
+    }
+
+    /** Missing slots retain their existing skip semantics; published slots must be usable. */
+    private static void validatePreparedItemSlots(ItemBatch batch, GpuTextureView color,
+                                                  @Nullable GpuTextureView replay) {
+        for (ItemDrawCommand command : batch.commands) {
+            GuiItemAtlas.SlotView slot = command.preparedSlot;
+            if (slot == null || command.alpha <= 0.001f) continue;
+            GpuTextureView view = slot.textureView();
+            if (itemResourceOwner != CombatantRenderSystem.resources() || !uiItemFrameOpen
+                    || !command.atlasPreparationRegistered || !UiNativeClip.singleSample(view)
+                    || !UiSceneResources.canSample(color, view)
+                    || (replay != null && !UiSceneResources.canSample(replay, view)))
+                throw new IllegalStateException("Prepared item atlas slot is not valid for this batch");
+        }
+    }
+
+    private static boolean containsTextOverlays(ItemBatch batch) {
+        for (ItemDrawCommand command : batch.commands) {
+            if (hasTextOverlays(command)) return true;
+        }
+        return false;
+    }
+
+    private static TextRenderer acquireLabelRenderer(@Nullable GlyphMeshSink sink) {
+        TextRenderer renderer = TextRenderer.get();
+        if (sink != null && renderer.isBuilding())
+            throw new IllegalStateException("Cannot prepare item labels with an active text renderer");
+        return renderer;
+    }
+
+    private static void beginLabelRenderer(TextRenderer renderer, float scale, @Nullable GlyphMeshSink sink) {
+        if (sink == null) renderer.begin(scale, false, false);
+        else renderer.beginGlyphs(scale, false, false, TextBackendPreference.AUTO, sink);
+    }
+
+    private static void renderItemLabels(ItemBatch batch, @Nullable GlyphMeshSink sink) {
+        TextRenderer overlayTextRenderer = null;
+        float overlayTextScale = Float.NaN;
+        try {
+            for (ItemDrawCommand command : batch.commands) {
+                if (hasItemDurabilityText(command)) {
+                    String durabilityText = getItemDurabilityText(command);
+                    if (durabilityText != null && !durabilityText.isEmpty()) {
+                        float textScale = Math.max(0.0001f, command.scaleX * 0.44f);
+                        if (overlayTextRenderer == null) {
+                            overlayTextRenderer = acquireLabelRenderer(sink);
+                        }
+                        if (!overlayTextRenderer.isBuilding() || Float.compare(overlayTextScale, textScale) != 0) {
+                            if (overlayTextRenderer.isBuilding()) {
+                                overlayTextRenderer.end();
+                            }
+                            beginLabelRenderer(overlayTextRenderer, textScale, sink);
+                            overlayTextScale = textScale;
+                        }
+
+                        float textW = (float) overlayTextRenderer.getWidth(durabilityText, false);
+                        float textX = command.x + (16.0f * command.scaleX - textW) * 0.5f;
+                        float textY = command.y + 11.0f * command.scaleX;
+                        overlayTextRenderer.render(durabilityText, textX, textY,
+                                new RenderColor(multiplyAlpha(getItemDurabilityTextColor(command), command.alpha)), true);
+                    }
+                }
+
+                String overlayText = getItemOverlayText(command);
+                if (overlayText == null || overlayText.isEmpty()) {
+                    continue;
+                }
+
+                float textScale = Math.max(0.0001f, command.scaleX * 0.5f);
+                if (overlayTextRenderer == null) {
+                    overlayTextRenderer = acquireLabelRenderer(sink);
+                }
+                if (!overlayTextRenderer.isBuilding() || Float.compare(overlayTextScale, textScale) != 0) {
+                    if (overlayTextRenderer.isBuilding()) {
+                        overlayTextRenderer.end();
+                    }
+                    beginLabelRenderer(overlayTextRenderer, textScale, sink);
+                    overlayTextScale = textScale;
+                }
+
+                float textX = command.x + 19.0f * command.scaleX - 2.0f * command.scaleX
+                        - (float) overlayTextRenderer.getWidth(overlayText, false);
+                float textY = command.y + 9.0f * command.scaleX;
+                overlayTextRenderer.render(overlayText, textX, textY,
+                        new RenderColor(multiplyAlpha(CommonColors.WHITE, command.alpha)), true);
+            }
+        } finally {
+            if (overlayTextRenderer != null && overlayTextRenderer.isBuilding()) {
+                overlayTextRenderer.end();
+            }
+        }
+
     }
 
     private static WorldItemAtlasPage ensureWorldItemAtlas(Minecraft mc,
@@ -705,9 +784,7 @@ public final class ItemBatchRenderer {
         }
 
         if (needsRecreate) {
-            if (page.atlas != null) {
-                page.atlas.close();
-            }
+            retireWorldAtlas(page);
             page.atlas = new GuiItemAtlas(dispatcher, requiredTextureSize, slotTextureSize);
             page.slotTextureSize = slotTextureSize;
             page.textureSize = requiredTextureSize;
@@ -742,62 +819,73 @@ public final class ItemBatchRenderer {
     }
 
     private static void closeItemAtlas() {
-        if (itemAtlas != null) {
-            itemAtlas.close();
-            itemAtlas = null;
-        }
+        GuiItemAtlas retired = itemAtlas;
+        itemAtlas = null;
         itemAtlasSlotTextureSize = 0;
         itemAtlasTextureSize = 0;
+        if (retired != null) itemResourceOwner.retire(retired::close);
+    }
+
+    private static void retireWorldAtlas(WorldItemAtlasPage page) {
+        GuiItemAtlas retired = page.atlas;
+        page.atlas = null;
+        page.slotTextureSize = 0;
+        page.textureSize = 0;
+        if (retired != null) itemResourceOwner.retire(retired::close);
+    }
+
+    private static RenderResourceManager itemResourceOwner() {
+        if (itemResourceOwner == null) itemResourceOwner = CombatantRenderSystem.resources();
+        return itemResourceOwner;
+    }
+
+    private static FeatureRenderDispatcher createItemFeatureDispatcher(Minecraft mc, RenderBuffers buffers) {
+        return new FeatureRenderDispatcher(buffers, mc.getModelManager(), mc.getAtlasManager(),
+                mc.font, mc.gameRenderer.gameRenderState());
     }
 
     private static FeatureRenderDispatcher getItemFeatureDispatcher(Minecraft mc) {
         if (uiItemFeatureDispatcher == null) {
-            uiItemRenderBuffers = new RenderBuffers(1);
-            uiItemFeatureDispatcher = new FeatureRenderDispatcher(
-                    uiItemRenderBuffers,
-                    mc.getModelManager(),
-                    mc.getAtlasManager(),
-                    mc.font,
-                    mc.gameRenderer.gameRenderState()
-            );
+            RenderResourceManager owner = itemResourceOwner();
+            RenderBuffers buffers = new RenderBuffers(1);
+            try {
+                uiItemFeatureDispatcher = createItemFeatureDispatcher(mc, buffers);
+                uiItemRenderBuffers = buffers;
+            } catch (RuntimeException | Error failure) {
+                owner.retire(buffers::close);
+                throw failure;
+            }
         }
         return uiItemFeatureDispatcher;
     }
 
     private static FeatureRenderDispatcher getWorldItemFeatureDispatcher(Minecraft mc) {
         if (worldItemFeatureDispatcher == null) {
-            worldItemRenderBuffers = new RenderBuffers(1);
-            worldItemFeatureDispatcher = new FeatureRenderDispatcher(
-                    worldItemRenderBuffers,
-                    mc.getModelManager(),
-                    mc.getAtlasManager(),
-                    mc.font,
-                    mc.gameRenderer.gameRenderState()
-            );
+            RenderResourceManager owner = itemResourceOwner();
+            RenderBuffers buffers = new RenderBuffers(1);
+            try {
+                worldItemFeatureDispatcher = createItemFeatureDispatcher(mc, buffers);
+                worldItemRenderBuffers = buffers;
+            } catch (RuntimeException | Error failure) {
+                owner.retire(buffers::close);
+                throw failure;
+            }
         }
         return worldItemFeatureDispatcher;
     }
 
     private static void resetWorldItemRenderer() {
-        for (WorldItemAtlasPage page : worldItemAtlases) {
-            if (page.atlas != null) {
-                page.atlas.close();
-                page.atlas = null;
-            }
-            page.slotTextureSize = 0;
-            page.textureSize = 0;
-        }
+        for (WorldItemAtlasPage page : worldItemAtlases) retireWorldAtlas(page);
+        worldItemAtlases.clear();
         worldItemAtlasCursor = 0;
         worldItemFrameOpen = false;
 
-        if (worldItemFeatureDispatcher != null) {
-            worldItemFeatureDispatcher.close();
-            worldItemFeatureDispatcher = null;
-        }
-        if (worldItemRenderBuffers != null) {
-            worldItemRenderBuffers.close();
-            worldItemRenderBuffers = null;
-        }
+        FeatureRenderDispatcher dispatcher = worldItemFeatureDispatcher;
+        RenderBuffers buffers = worldItemRenderBuffers;
+        worldItemFeatureDispatcher = null;
+        worldItemRenderBuffers = null;
+        if (dispatcher != null) itemResourceOwner.retire(dispatcher::close);
+        if (buffers != null) itemResourceOwner.retire(buffers::close);
     }
 
     /** Finish vanilla's item-atlas resources at the real frame boundary, not per ordered batch. */
@@ -834,14 +922,12 @@ public final class ItemBatchRenderer {
         uiNewPreparedCommands.clear();
         uiModelIdentities.clear();
         closeItemAtlas();
-        if (uiItemFeatureDispatcher != null) {
-            uiItemFeatureDispatcher.close();
-            uiItemFeatureDispatcher = null;
-        }
-        if (uiItemRenderBuffers != null) {
-            uiItemRenderBuffers.close();
-            uiItemRenderBuffers = null;
-        }
+        FeatureRenderDispatcher dispatcher = uiItemFeatureDispatcher;
+        RenderBuffers buffers = uiItemRenderBuffers;
+        uiItemFeatureDispatcher = null;
+        uiItemRenderBuffers = null;
+        if (dispatcher != null) itemResourceOwner.retire(dispatcher::close);
+        if (buffers != null) itemResourceOwner.retire(buffers::close);
     }
 
     private static boolean hasItemDurabilityBar(ItemDrawCommand command) {
@@ -938,6 +1024,12 @@ public final class ItemBatchRenderer {
         return null;
     }
 
+    /** Actual label visibility, including count-one and durability threshold semantics. */
+    private static boolean hasTextOverlays(ItemDrawCommand command) {
+        String count = getItemOverlayText(command);
+        return hasItemDurabilityText(command) || (count != null && !count.isEmpty());
+    }
+
     private static @Nullable String getItemOverlayText(ItemDrawCommand command) {
         return getItemOverlayText(command.stack, command.overlayFlags, command.stackCountText);
     }
@@ -964,10 +1056,10 @@ public final class ItemBatchRenderer {
                                               @Nullable GpuSampler sampler,
                                               UiClipSnapshot clipSnapshot,
                                               UiScissorSnapshot scissorSnapshot,
-                                              @Nullable GpuTextureView uiUnderlayView) {
+                                              @Nullable GpuTextureView uiUnderlayView, UiEffectChain effects) {
         return UiPreparedContent.drawPremultiplied(mesh,
                 mc.gameRenderer.mainRenderTarget().getColorTextureView(), uiUnderlayView,
-                atlasTextureView, sampler, clipSnapshot, scissorSnapshot, UiEffectChain.NONE,
+                atlasTextureView, sampler, clipSnapshot, scissorSnapshot, effects,
                 mc.getWindow().getWidth(), mc.getWindow().getHeight());
     }
 
@@ -1025,7 +1117,7 @@ public final class ItemBatchRenderer {
                                                  boolean uiBatchUniform,
                                                  UiClipSnapshot clipSnapshot,
                                                  UiScissorSnapshot scissorSnapshot,
-                                                 @Nullable GpuTextureView uiUnderlayView) {
+                                                 @Nullable GpuTextureView uiUnderlayView, UiEffectChain effects) {
         if (mesh == null) {
             return false;
         }
@@ -1039,36 +1131,35 @@ public final class ItemBatchRenderer {
         UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
         GpuTextureView mainView = mc.gameRenderer.mainRenderTarget().getColorTextureView();
         if (!UiSceneResources.isLive(mainView)) return false;
-        if (!UiSceneResources.isLive(uiUnderlayView)
-                || UiSceneResources.sharesTexture(mainView, uiUnderlayView)) uiUnderlayView = null;
+        uiUnderlayView = RhiColorReplay.distinctTarget(mainView, uiUnderlayView);
         if (clip.usesAnalyticPipeline()) {
             if (UiNativeClip.drawItemOverlay(CombatantRenderSystem.rhi(), pipeline, mesh,
-                    mainView, uiUnderlayView, clip, scissorSnapshot)) return true;
+                    mainView, uiUnderlayView, clip, scissorSnapshot, effects)) return true;
             pipeline = itemOverlayClipPipeline(pipeline);
             uiBatchUniform = true;
         }
-        GpuBufferSlice uiBatch = null;
         MeshRenderer renderer = MeshRenderer.begin()
                 .attachments(mainView, null)
                 .pipeline(pipeline)
                 .mesh(mesh);
         if (uiBatchUniform) {
             UIBatchUniforms.update(mc.getWindow().getWidth(), mc.getWindow().getHeight());
-            uiBatch = UIBatchUniforms.get();
-            renderer.uniform("UIBatch", uiBatch);
+            renderer.uniform("UIBatch", UIBatchUniforms.get());
         }
         if (clip.usesAnalyticPipeline()) renderer.analyticClip(clip);
-        renderer.end();
-        if (uiUnderlayView != null && uiUnderlayView != mainView) {
-            MeshRenderer replay = MeshRenderer.begin()
-                    .attachments(uiUnderlayView, null)
-                    .pipeline(pipeline)
-                    .mesh(mesh);
-            if (uiBatch != null) replay.uniform("UIBatch", uiBatch);
-            if (clip.usesAnalyticPipeline()) replay.analyticClip(clip);
-            replay.end();
+        if (effects.active() || uiUnderlayView != null) {
+            return UiPreparedContent.submitOrdered(renderer, uiUnderlayView, effects,
+                    mc.getWindow().getWidth(), mc.getWindow().getHeight());
         }
+        UiPassExecutor.invalidateCapturedWrite(mainView);
+        renderer.end();
         return true;
+    }
+
+    private static void requireEffectTarget(GpuTextureView target, int width, int height) {
+        if (!UiNativeClip.singleSample(target) || target.texture().getFormat() != GpuFormat.RGBA8_UNORM
+                || width <= 0 || height <= 0 || target.getWidth(0) != width || target.getHeight(0) != height)
+            throw new IllegalStateException("Item surface response requires a full-size single-sample RGBA8 target");
     }
 
     private static RenderPipeline itemOverlayClipPipeline(RenderPipeline pipeline) {

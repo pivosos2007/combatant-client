@@ -69,7 +69,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.Projection;
-import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
@@ -422,20 +421,21 @@ public final class OrderedUiBatcher {
         return batch;
     }
 
-    public ItemBatch getOrCreateItemBatch(@Nullable GuiGraphicsExtractor context,
-                                   ItemStack stack) {
+    public ItemBatch getOrCreateItemBatch(@Nullable GuiGraphicsExtractor context) {
         if (!active) return null;
-        if (currentEffects().active()) throw new IllegalStateException("Surface effects on item draws require item lowering");
+        UiEffectChain effects = currentEffects();
+        if (effects.active()) hasEffectBatches = true;
         ScreenRectangle scissor = context != null ? context.scissorStack.peek() : null;
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
+        UiScissorSnapshot recordedScissor = ScissorFunction.currentSnapshot();
         if (!order.isEmpty()) {
             Object last = order.get(order.size() - 1);
-            if (last instanceof ItemBatch itemBatch && itemBatch.canMerge(context, scissor, clip)) {
+            if (last instanceof ItemBatch itemBatch && itemBatch.canMerge(context, scissor, clip, recordedScissor, effects)) {
                 return itemBatch;
             }
         }
         ItemBatch batch = obtainItemBatch();
-        batch.begin(context, scissor, clip);
+        batch.begin(context, scissor, clip, recordedScissor, effects);
         order.add(batch);
         return batch;
     }
@@ -1683,10 +1683,17 @@ public final class OrderedUiBatcher {
         if (draws == null || uiUnderlayView == null) return;
         int end = draws.size();
         if (start < 0 || start >= end) return;
-        for (int i = start; i < end; i++) {
-            RhiDrawCommand command = draws.get(i);
-            if (command == null || UiSceneResources.sharesTexture(command.colorAttachment, uiUnderlayView)) continue;
-            draws.add(command.retargetColor(" [UI underlay]", uiUnderlayView));
+        // A failed replay must not publish a prefix or release shared mesh handles.
+        try {
+            for (int i = start; i < end; i++) {
+                RhiDrawCommand command = draws.get(i);
+                if (command == null || command.uiUnderlayReplay
+                        || UiSceneResources.sharesTexture(command.colorAttachment, uiUnderlayView)) continue;
+                draws.add(command.retargetColor(" [UI underlay]", uiUnderlayView));
+            }
+        } catch (RuntimeException | Error failure) {
+            if (draws.size() > end) draws.subList(end, draws.size()).clear();
+            throw failure;
         }
     }
 
@@ -2204,6 +2211,7 @@ public final class OrderedUiBatcher {
         if (hasEffectBatches) {
             for (int i = 0; i < order.size(); i++) {
                 if (order.get(i) instanceof DrawBatch batch) batch.effectChain = UiEffectChain.NONE;
+                else if (order.get(i) instanceof ItemBatch item) item.effectChain = UiEffectChain.NONE;
             }
             hasEffectBatches = false;
         }

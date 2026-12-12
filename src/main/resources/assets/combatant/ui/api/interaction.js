@@ -102,7 +102,8 @@ function source(definition) {
   if (typeof reducedMotion !== 'boolean') throw new TypeError('reducedMotion must be boolean.');
   const stateValues = signalMap(values, true, stateValue, 'state values');
   const stateMotions = signalMap(motions, false, motionSpec, 'state motions');
-  return sourceModifier(stateValues, reducedMotion ? instantMotions(stateMotions, stateValues) : stateMotions);
+  return sourceModifier(stateValues, reducedMotion ? instantMotions(stateMotions, stateValues) : stateMotions,
+    reducedMotion);
 }
 
 function motionProfile(definition) {

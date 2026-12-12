@@ -54,7 +54,10 @@ function dimension(value, name) {
 function validateRange(style, min, max) {
   const lower = style[min], upper = style[max];
   if (lower == null || upper == null || typeof lower !== typeof upper) return;
-  const comparable = value => typeof value === 'number' ? value : Number(value.slice(0, -1)) / 100;
+  // Match UiInlineDimensions / UiFlexBasis.parseInline: percent is divided
+  // in binary64, then both logical and relative extents become native floats.
+  const comparable = value => Math.fround(typeof value === 'number'
+    ? value : Number(value.slice(0, -1)) / 100);
   if (comparable(lower) > comparable(upper)) {
     throw new RangeError(`${min} must not exceed ${max} in the same unit.`);
   }

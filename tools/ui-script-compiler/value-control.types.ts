@@ -7,6 +7,9 @@
 import type { UiValueControlProps } from '../../src/main/resources/assets/combatant/ui/api/control.js';
 import { stepper, type UiStepperProps } from '../../src/main/resources/assets/combatant/ui/api/stepper.js';
 import { ui } from '../../src/main/resources/assets/combatant/ui/api/ui.js';
+import { navigation } from '../../src/main/resources/assets/combatant/ui/api/navigation.js';
+import { surfaceEffects } from '../../src/main/resources/assets/combatant/ui/api/surface-effects.js';
+import type { UiChoiceItem } from '../../src/main/resources/assets/combatant/ui/api/choice.js';
 
 const input: UiStepperProps = {value: null, canIncrement: true, canDecrement: false,
   onIncrement: 'inc', onDecrement: 'dec', readOnly: false};
@@ -31,3 +34,25 @@ const Stacked = stepper.define('stacked', {arrangement:'stacked',
   presentStep: props => ({children: ui.text({text: props.direction})}),
 });
 Stacked({...input, key:'stacked', stepGroupStyle:{width:10}});
+
+// Tabs panel receives the same typed host snapshot as the mounted component.
+type Tab = UiChoiceItem & {id: bigint; label: string};
+const Tabs = navigation.defineTabs<Tab,{detail:string}>('typed-tabs',{
+  presentTab: props=>({children:ui.text(props.item.label)}),
+  presentPanel: (item,snapshot)=>ui.text(item.label + snapshot.detail),
+});
+const items: readonly Tab[] = [{id:1n,label:'A',onClick:'select'}];
+Tabs({key:'tabs',items,selected:1n,detail:'host'});
+// @ts-expect-error required additional host context
+Tabs({key:'tabs',items,selected:1n});
+// @ts-expect-error typed selection does not narrow bigint to number
+Tabs({key:'tabs',items,selected:1,detail:'host'});
+
+// A surface policy key is caller-owned and is required even with default presentation props.
+const Surface = surfaceEffects.define<{label:string}>({label:'default'},
+  (props,scope)=>ui.panel({key:scope.key,children:ui.text(props.label)}));
+Surface({key:'policy',label:'label'});
+// @ts-expect-error a native policy selection requires an explicit stable key
+Surface({label:'label'});
+// @ts-expect-error the policy key is not a presentation default
+surfaceEffects.define<{key:string}>({key:'implicit'},()=>ui.panel());

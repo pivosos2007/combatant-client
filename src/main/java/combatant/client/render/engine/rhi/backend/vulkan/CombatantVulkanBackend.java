@@ -27,6 +27,7 @@ import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
+import combatant.client.render.engine.rhi.upload.RhiTeardownBarrier;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
 import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
@@ -58,14 +59,15 @@ public final class CombatantVulkanBackend implements CombatantRhi {
             RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.WRITE,
             RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.READ_WRITE, List.of(), List.of());
     private final RhiStats stats = new RhiStats();
-    private final Blaze3dDynamicMeshBackend dynamicMeshes = new Blaze3dDynamicMeshBackend(stats);
+    private final RhiTeardownBarrier teardown = new RhiTeardownBarrier();
+    private final RenderResourceManager resources = new RenderResourceManager();
+    private final Blaze3dDynamicMeshBackend dynamicMeshes = new Blaze3dDynamicMeshBackend(stats, resources);
     private final Blaze3dPersistentMeshBackend persistentMeshes = new Blaze3dPersistentMeshBackend(stats);
     private final Blaze3dFullscreenBackend fullscreen = new Blaze3dFullscreenBackend();
     private final Blaze3dTextureBlitter blitter = new Blaze3dTextureBlitter(stats);
     private final VulkanMsaaControl msaa = new VulkanMsaaControl();
     private final VulkanPipelineStateBackend pipelineState = new VulkanPipelineStateBackend(msaa);
     private final RenderPipelineRegistry pipelines = RenderPipelineRegistry.global();
-    private final RenderResourceManager resources = new RenderResourceManager();
     private final VulkanAdvancedShaderBackend advancedShaders = new VulkanAdvancedShaderBackend(stats);
     private final Matrix4f projectionScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
@@ -143,6 +145,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
     @Override
     public RenderResourceManager resources() {
+        teardown.observeIfUnbound();
         return resources;
     }
 
@@ -153,9 +156,11 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
     @Override
     public void beginFrame(long frameId) {
+        teardown.beginFrame();
         stats.beginFrame(frameId);
-        resources.beginFrame();
+        // Seal a skipped frame before resource pools transition to the new frame.
         dynamicMeshes.beginFrame(frameId);
+        resources.beginFrame();
     }
 
     @Override
@@ -165,7 +170,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
     @Override
     public void framePresented() {
-        dynamicMeshes.framePresented(resources);
+        dynamicMeshes.framePresented();
         resources.onFramePresented();
     }
 
@@ -441,13 +446,19 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     }
 
     @Override
+    public void prepareForClose() {
+        teardown.prepare();
+    }
+
+    @Override
     public void close() {
+        prepareForClose();
+        resources.close();
         advancedShaders.close();
         try {
             persistentMeshes.close();
-        dynamicMeshes.close();
+            dynamicMeshes.close();
             fullscreen.close();
-            resources.close();
         } finally {
             VulkanRenderStateBridge.setVulkanBackendActive(false);
         }

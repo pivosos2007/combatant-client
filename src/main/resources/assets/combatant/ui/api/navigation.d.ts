@@ -32,12 +32,12 @@ export type UiDisclosureDefinition<P extends object> = {
 export type UiTabsProps<T extends UiChoiceItem> = Omit<UiChoiceProps<'single', T>, 'direction'> & UiLazyContent & {
   stripStyle?: UiInlineStyle;
 };
-export type UiTabsDefinition<T extends UiChoiceItem> = {
+export type UiTabsDefinition<T extends UiChoiceItem, P extends object = Record<never, never>> = {
   arrangement?: 'top' | 'leading';
   motions?: UiChoiceDefinition<T>['motions'];
   presentTab: UiChoiceDefinition<T>['present'];
   /** Invoked only for the selected visible item. Missing or null selection mounts no panel. */
-  presentPanel(item: Readonly<T>, snapshot: Readonly<UiTabsProps<T> & UiSemanticOptions<never>>): UiNode;
+  presentPanel(item: Readonly<T>, snapshot: Readonly<P & UiTabsProps<T> & UiSemanticOptions<never>>): UiNode;
 };
 export declare const navigation: Readonly<{
   /** Controlled disclosure. Closed content is removed, not cached or hidden. */
@@ -45,7 +45,7 @@ export declare const navigation: Readonly<{
     id: string, definition: UiDisclosureDefinition<P>
   ): UiSemanticComponent<P & UiDisclosureProps, never>;
   /** Controlled tabs. Selection changes replace the keyed panel; tab activation uses native actions. */
-  defineTabs<T extends UiChoiceItem = UiChoiceItem>(
-    id: string, definition: UiTabsDefinition<T>
-  ): UiSemanticComponent<UiTabsProps<T>, never>;
+  defineTabs<T extends UiChoiceItem = UiChoiceItem, P extends object = Record<never, never>>(
+    id: string, definition: UiTabsDefinition<T, P>
+  ): UiSemanticComponent<P & UiTabsProps<T>, never>;
 }>;

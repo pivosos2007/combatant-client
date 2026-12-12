@@ -135,7 +135,7 @@ class UiScriptSettingControlsTest {
     @Test void authoringHelperUsesExistingSemanticAndActionWire() throws Exception {
         var entry = UiScriptModuleId.of("combatant:test/catalog-authoring.js");
         var sourceMap = new java.util.LinkedHashMap<UiScriptModuleId, String>();
-        for (String file : List.of("setting-control.js", "actions.js", "settings.js")) {
+        for (String file : List.of("setting-control.js", "actions.js", "settings.js", "control.js", "interaction.js", "collection.js")) {
             try (var stream = Objects.requireNonNull(getClass().getResourceAsStream("/assets/combatant/ui/api/" + file))) {
                 sourceMap.put(UiScriptModuleId.of("combatant:api/" + file), new String(stream.readAllBytes(), StandardCharsets.UTF_8));
             }
@@ -422,7 +422,7 @@ class UiScriptSettingControlsTest {
     @Test void semanticKitKeepsItsOwnPresentationAndUsesExactLexicalOwner() throws Exception {
         var entry = UiScriptModuleId.of("combatant:test/catalog-kit.js");
         var sourceMap = new java.util.LinkedHashMap<UiScriptModuleId, String>();
-        for (String file : List.of("setting-control.js", "actions.js", "settings.js", "control.js", "interaction.js")) {
+        for (String file : List.of("setting-control.js", "actions.js", "settings.js", "control.js", "interaction.js", "collection.js")) {
             try (var stream = Objects.requireNonNull(getClass().getResourceAsStream("/assets/combatant/ui/api/" + file))) {
                 sourceMap.put(UiScriptModuleId.of("combatant:api/" + file), new String(stream.readAllBytes(), StandardCharsets.UTF_8));
             }

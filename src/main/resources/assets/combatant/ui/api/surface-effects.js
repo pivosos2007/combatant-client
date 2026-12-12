@@ -4,7 +4,7 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-import { ui } from './ui.js';
+import { ui, hasNestedComponentType } from './ui.js';
 
 const KEY = /^[A-Za-z0-9_.-]{1,128}(?![\s\S])/;
 
@@ -12,9 +12,16 @@ const KEY = /^[A-Za-z0-9_.-]{1,128}(?![\s\S])/;
  * effect chain, shader transport, or GPU allocation is authored in JS. */
 function define(defaults, present) {
   if (typeof present !== 'function') throw new TypeError('Surface effect presentation must be a function.');
+  if (defaults != null && Object.hasOwn(defaults, 'key')) {
+    throw new TypeError('Surface effect key must be supplied by the caller.');
+  }
   return ui.component('SurfaceEffect', defaults, (props, scope) => {
-    if (typeof props.key !== 'string' || !KEY.test(props.key)) throw new TypeError('Invalid surface effect key.');
-    return present(props, scope);
+    if (!KEY.test(scope.localKey)) throw new TypeError('Invalid surface effect key.');
+    const node = present(props, scope);
+    if (hasNestedComponentType(node, scope.key, 'SurfaceEffect')) {
+      throw new TypeError('Nested surface scopes require distinct native roots.');
+    }
+    return node;
   });
 }
 

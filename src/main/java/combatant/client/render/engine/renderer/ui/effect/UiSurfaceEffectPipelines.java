@@ -10,6 +10,8 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.*;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import combatant.client.mixininterface.IRenderPipeline;
+import combatant.client.render.engine.pipeline.BlendFunctions;
+import combatant.client.render.engine.pipeline.ui.UiEffectPipelines;
 import combatant.client.render.engine.pipeline.ui.UiGeometryPipelines;
 import combatant.client.render.engine.pipeline.ui.UiMaterialPipelines;
 import combatant.client.render.engine.pipeline.ui.UiSvgPipelines;
@@ -31,7 +33,7 @@ import java.util.Map;
  * appends one bind group; original geometry, depth, blend, layout, clipping and vertex stage
  * remain intact. No graph/animation parameter is a pipeline cache key.
  *
- * <p>Only explicitly declared display-space straight or premultiplied outputs are admitted.
+ * <p>Only explicitly declared display-space outputs with matching blend contracts are admitted.
  * Other encodings and capture-dependent materials must declare their own compatible lowering.</p>
  */
 public final class UiSurfaceEffectPipelines {
@@ -42,6 +44,9 @@ public final class UiSurfaceEffectPipelines {
         declare(SurfaceOutput.PREMULTIPLIED_COLOR,
                 UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA,
                 UiTexturePipelines.UI_TEXTURED_PREMULTIPLIED_ALPHA_ANALYTIC_CLIP);
+        declare(SurfaceOutput.ALPHA_ADDITIVE_FRAG_COLOR,
+                UiEffectPipelines.UI_ROUNDED_GLOW_BATCH, UiEffectPipelines.UI_ROUNDED_GLOW_BATCH_ANALYTIC_CLIP,
+                UiEffectPipelines.UI_GLOW_BATCH, UiEffectPipelines.UI_GLOW_BATCH_ANALYTIC_CLIP);
         declare(SurfaceOutput.FRAG_COLOR,
                 UiGeometryPipelines.UI_SHAPE_BATCH, UiGeometryPipelines.UI_SHAPE_BATCH_ANALYTIC_CLIP,
                 UiGeometryPipelines.UI_PRIMITIVE_BATCH, UiGeometryPipelines.UI_PRIMITIVE_BATCH_ANALYTIC_CLIP,
@@ -86,8 +91,10 @@ public final class UiSurfaceEffectPipelines {
 
     public static void requireSupported(RenderPipeline base) {
         SurfaceOutput output = CONTRACTS.get(base);
-        BlendFunction blend = output != null && output.premultiplied()
-                ? BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA : BlendFunction.TRANSLUCENT;
+        BlendFunction blend = output == SurfaceOutput.ALPHA_ADDITIVE_FRAG_COLOR
+                ? BlendFunctions.ALPHA_ADDITIVE
+                : output != null && output.premultiplied()
+                        ? BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA : BlendFunction.TRANSLUCENT;
         if (output == null || base.getColorTargetStates().size() != 1
                 || base.getColorTargetStates().getFirst().format() != GpuFormat.RGBA8_UNORM
                 || !blend.equals(base.getColorTargetStates().getFirst().blendFunction().orElse(null))

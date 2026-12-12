@@ -12,14 +12,19 @@ import net.minecraft.client.Minecraft;
 public enum ClipboardUtil {
     ;
 
-    public static void copy(String text) {
+    public static void copy(String text) { tryCopy(text); }
+
+    /** Reports whether the platform clipboard call completed without throwing. */
+    public static boolean tryCopy(String text) {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.keyboardHandler != null) {
             try {
                 mc.keyboardHandler.setClipboard(text == null ? "" : text);
+                return true;
             } catch (Throwable ignored) {
             }
         }
+        return false;
     }
 
     public static String get() {

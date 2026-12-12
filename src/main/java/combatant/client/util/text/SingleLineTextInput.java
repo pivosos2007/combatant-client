@@ -19,17 +19,10 @@ import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ScissorFunction;
 
-import java.util.Arrays;
-
-//TODO: Reuse the existing text editing model as the foundation of shared text field behavior. Separate text operations and editing constraints from screen-specific geometry, rendering and focus handling.
 /** Shared single-line editing, selection and horizontal viewport for custom GUI fields. */
 public final class SingleLineTextInput implements CombatantTextInputTarget {
     private static SingleLineTextInput mouseCapture;
-    private final int limit;
-    private final java.util.function.IntPredicate allowed;
-    private String value = "";
-    private int cursor;
-    private int anchor;
+    private final TextEditBuffer buffer;
     private boolean leadingAffinity;
     private float offset;
     private float viewX;
@@ -48,15 +41,14 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     }
 
     public SingleLineTextInput(int limit, java.util.function.IntPredicate allowed) {
-        this.limit = Math.max(1, limit);
-        this.allowed = allowed != null ? allowed : ch -> !Character.isISOControl(ch);
+        buffer = new TextEditBuffer(limit, allowed);
     }
 
-    public String text() { return value; }
-    public int cursor() { return cursor; }
-    public int selectionStart() { return Math.min(anchor, cursor); }
-    public int selectionEnd() { return Math.max(anchor, cursor); }
-    public boolean hasSelection() { return anchor != cursor; }
+    public String text() { return buffer.text(); }
+    public int cursor() { return buffer.caret(); }
+    public int selectionStart() { return buffer.selectionStart(); }
+    public int selectionEnd() { return buffer.selectionEnd(); }
+    public boolean hasSelection() { return buffer.hasSelection(); }
     /** Current horizontal text viewport displacement, in layout pixels. */
     public float viewportOffset() { return offset; }
     /** Current IME preedit string; it is not part of the committed text. */
@@ -65,49 +57,25 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
 
     public void setText(String next) {
         leadingAffinity = false;
-        value = filter(normalize(next));
-        if (value.length() > limit) value = value.substring(0, RuntimeTextLayout.safeUtf16End(value, limit));
-        cursor = RuntimeTextLayout.safeUtf16End(value, cursor);
-        anchor = RuntimeTextLayout.safeUtf16End(value, anchor);
+        buffer.setText(next);
         offset = 0f;
     }
 
-    public void clear() { setText(""); cursor = anchor = 0; }
-    public void moveToEnd() { cursor = anchor = value.length(); leadingAffinity = false; }
+    public void clear() { setText(""); }
+    public void moveToEnd() { move(text().length(), false); }
     public void unfocus() {
         if (mouseCapture == this) mouseCapture = null;
         composition = "";
         CombatantTextInputBridge.blur(this);
     }
 
-    private static String normalize(String s) {
-        return s == null ? "" : s.replace('\r', ' ').replace('\n', ' ');
-    }
-
-    private String filter(String s) {
-        StringBuilder result = new StringBuilder(s.length());
-        s.codePoints().filter(allowed).forEach(result::appendCodePoint);
-        return result.toString();
-    }
-
     public void type(char c) {
-        if (allowed.test(c)) insert(String.valueOf(c));
+        if (buffer.accepts(c)) insert(String.valueOf(c));
     }
 
     public void insert(String text) {
         composition = "";
-        String normalized = filter(normalize(text));
-        if (normalized.isEmpty()) return;
-        int from = selectionStart(), to = selectionEnd();
-        int available = Math.max(0, limit - (value.length() - (to - from)));
-        if (available == 0) return;
-        if (normalized.length() > available) {
-            normalized = normalized.substring(0, RuntimeTextLayout.safeUtf16End(normalized, available));
-        }
-        if (normalized.isEmpty()) return;
-        value = value.substring(0, from) + normalized + value.substring(to);
-        cursor = anchor = RuntimeTextLayout.ceilClusterEnd(value, from + normalized.length());
-        leadingAffinity = false;
+        if (buffer.insert(text)) leadingAffinity = false;
     }
 
     @Override
@@ -118,81 +86,31 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
 
     @Override
     public void updateComposition(TextCompositionEvent event) {
-        composition = filter(normalize(event.text()));
+        composition = buffer.filterInput(event.text());
         compositionCaret = RuntimeTextLayout.safeUtf16End(composition, event.caretPosition());
     }
 
     public void backspace() {
-        if (eraseSelection()) return;
-        if (cursor == 0) return;
-        int from = RuntimeTextLayout.previousClusterStart(value, cursor);
-        value = value.substring(0, from) + value.substring(cursor);
-        cursor = anchor = RuntimeTextLayout.safeUtf16End(value, from);
-        leadingAffinity = false;
+        if (buffer.backspace()) leadingAffinity = false;
     }
 
     public void delete() {
-        if (eraseSelection()) return;
-        if (cursor >= value.length()) return;
-        int to = RuntimeTextLayout.nextClusterEnd(value, cursor);
-        value = value.substring(0, cursor) + value.substring(to);
-        cursor = anchor = RuntimeTextLayout.safeUtf16End(value, cursor);
-        leadingAffinity = false;
+        if (buffer.delete()) leadingAffinity = false;
     }
 
     private boolean eraseSelection() {
-        if (!hasSelection()) return false;
-        int from = selectionStart(), to = selectionEnd();
-        value = value.substring(0, from) + value.substring(to);
-        cursor = anchor = RuntimeTextLayout.safeUtf16End(value, from);
+        if (!buffer.eraseSelection()) return false;
         leadingAffinity = false;
         return true;
     }
 
-    public void selectAll() { anchor = 0; cursor = value.length(); leadingAffinity = false; }
-    public void copy() { if (hasSelection()) ClipboardUtil.copy(value.substring(selectionStart(), selectionEnd())); }
+    public void selectAll() { buffer.selectAll(); leadingAffinity = false; }
+    public void copy() { if (hasSelection()) ClipboardUtil.copy(buffer.selectedText()); }
     public void cut() { if (hasSelection()) { copy(); eraseSelection(); } }
 
     public void move(int pos, boolean extend) {
-        cursor = RuntimeTextLayout.safeUtf16End(value, pos);
+        buffer.move(pos, extend);
         leadingAffinity = false;
-        if (!extend) anchor = cursor;
-    }
-
-    private int wordBoundary(int pos, int direction) {
-        int[] ends = RuntimeTextLayout.clusterEnds(value);
-        int boundary = RuntimeTextLayout.safeUtf16End(value, pos);
-        int i = boundary == 0 ? 0 : Arrays.binarySearch(ends, boundary) + 1;
-        if (direction < 0) {
-            while (i > 0 && Character.isWhitespace(clusterCodePoint(ends, i - 1))) i--;
-            if (i > 0) {
-                boolean word = wordCharacter(clusterCodePoint(ends, i - 1));
-                while (i > 0) {
-                    int cp = clusterCodePoint(ends, i - 1);
-                    if (Character.isWhitespace(cp) || wordCharacter(cp) != word) break;
-                    i--;
-                }
-            }
-        } else {
-            if (i < ends.length) {
-                boolean word = wordCharacter(clusterCodePoint(ends, i));
-                while (i < ends.length) {
-                    int cp = clusterCodePoint(ends, i);
-                    if (Character.isWhitespace(cp) || wordCharacter(cp) != word) break;
-                    i++;
-                }
-            }
-            while (i < ends.length && Character.isWhitespace(clusterCodePoint(ends, i))) i++;
-        }
-        return i == 0 ? 0 : ends[i - 1];
-    }
-
-    private int clusterCodePoint(int[] ends, int index) {
-        return value.codePointAt(index == 0 ? 0 : ends[index - 1]);
-    }
-
-    private static boolean wordCharacter(int codePoint) {
-        return Character.isLetterOrDigit(codePoint) || codePoint == '_';
     }
 
     /** Returns true for keys owned by a focused text field (including unrecognized shortcuts). */
@@ -209,22 +127,22 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
                 case 'c' -> copy();
                 case 'x' -> cut();
                 case 'v' -> insert(ClipboardUtil.get());
-                case InputKeys.LEFT -> move(wordBoundary(cursor, -1), shift);
-                case InputKeys.RIGHT -> move(wordBoundary(cursor, 1), shift);
-                case InputKeys.BACKSPACE -> { if (!hasSelection()) move(wordBoundary(cursor, -1), true); eraseSelection(); }
-                case InputKeys.DELETE -> { if (!hasSelection()) move(wordBoundary(cursor, 1), true); eraseSelection(); }
+                case InputKeys.LEFT -> move(buffer.wordBoundary(cursor(), -1), shift);
+                case InputKeys.RIGHT -> move(buffer.wordBoundary(cursor(), 1), shift);
+                case InputKeys.BACKSPACE -> { if (buffer.deleteWord(-1)) leadingAffinity = false; }
+                case InputKeys.DELETE -> { if (buffer.deleteWord(1)) leadingAffinity = false; }
                 case InputKeys.HOME -> move(0, shift);
-                case InputKeys.END -> move(value.length(), shift);
+                case InputKeys.END -> move(text().length(), shift);
             }
             return true;
         }
         switch (key) {
             case InputKeys.BACKSPACE -> backspace();
             case InputKeys.DELETE -> delete();
-            case InputKeys.LEFT -> move(!shift && hasSelection() ? selectionStart() : RuntimeTextLayout.previousClusterStart(value, cursor), shift);
-            case InputKeys.RIGHT -> move(!shift && hasSelection() ? selectionEnd() : RuntimeTextLayout.nextClusterEnd(value, cursor), shift);
+            case InputKeys.LEFT -> move(!shift && hasSelection() ? selectionStart() : buffer.previousCaret(), shift);
+            case InputKeys.RIGHT -> move(!shift && hasSelection() ? selectionEnd() : buffer.nextCaret(), shift);
             case InputKeys.HOME -> move(0, shift);
-            case InputKeys.END -> move(value.length(), shift);
+            case InputKeys.END -> move(text().length(), shift);
             default -> { return false; }
         }
         return true;
@@ -236,12 +154,10 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         long now = System.currentTimeMillis();
         boolean doubleClick = !shift && lastClickIndex == hit && now - lastClickMs <= 350;
         if (doubleClick) {
-            anchor = wordBoundary(hit, -1);
-            cursor = wordBoundary(hit, 1);
+            buffer.select(buffer.wordBoundary(hit, -1), buffer.wordBoundary(hit, 1));
             leadingAffinity = false;
         } else {
-            if (!shift) anchor = hit;
-            cursor = hit;
+            buffer.move(hit, shift);
         }
         lastClickMs = now;
         lastClickIndex = hit;
@@ -249,7 +165,7 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     }
 
     public static void mouseMoved(float mouseX) {
-        if (mouseCapture != null) mouseCapture.cursor = mouseCapture.hit(mouseX);
+        if (mouseCapture != null) mouseCapture.buffer.move(mouseCapture.hit(mouseX), true);
     }
 
     public static void mouseReleased() { mouseCapture = null; }
@@ -269,7 +185,7 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     }
 
     private boolean masked;
-    private String displayed() { return masked ? "*".repeat(value.length()) : value; }
+    private String displayed() { return masked ? "*".repeat(text().length()) : text(); }
     private void refreshCarets() {
         laidOutText = displayed();
         caretLayout = RuntimeTextLayout.carets(font, laidOutText,
@@ -281,27 +197,27 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
     }
 
     private float pos(int index) {
-        return caretLayout.position(Math.max(0, Math.min(index, value.length())));
+        return caretLayout.position(Math.max(0, Math.min(index, text().length())));
     }
 
     private int hit(float mouseX) {
-        if (font == null) return cursor;
+        if (font == null) return cursor();
         ensureCarets();
         float px = mouseX - viewX + offset;
         var hit = caretLayout.hit(px);
-        int floor = RuntimeTextLayout.safeUtf16End(value, hit.offset());
+        int floor = RuntimeTextLayout.safeUtf16End(text(), hit.offset());
         if (floor == hit.offset()) {
             leadingAffinity = hit.leadingAffinity();
             return floor;
         }
-        int ceil = RuntimeTextLayout.ceilClusterEnd(value, hit.offset());
+        int ceil = RuntimeTextLayout.ceilClusterEnd(text(), hit.offset());
         leadingAffinity = false;
         return Math.abs(px - pos(floor)) <= Math.abs(px - pos(ceil)) ? floor : ceil;
     }
 
     private void keepCursorVisible() {
         if (font == null) return;
-        float x = caretLayout.position(cursor, leadingAffinity);
+        float x = caretLayout.position(cursor(), leadingAffinity);
         if (x - offset < 0) offset = x;
         float caretWidth = GuiTextCaret.width(fontSize);
         if (x - offset > viewW - caretWidth) offset = x - viewW + caretWidth;
@@ -330,7 +246,7 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
                     LayoutRender2D.drawRect(drawX + left, y - h * 0.12f, right - left, h * 0.95f, selectionColor));
         }
         LayoutRender2D.drawText(textFont, laidOutText, drawX, y, size, color, false);
-        float caretX = drawX + caretLayout.position(cursor, leadingAffinity);
+        float caretX = drawX + caretLayout.position(cursor(), leadingAffinity);
         if (focused && !composition.isEmpty()) {
             String visibleComposition = mask ? "*".repeat(composition.length()) : composition;
             LayoutRender2D.drawText(textFont, visibleComposition, caretX, y, size, color, false);

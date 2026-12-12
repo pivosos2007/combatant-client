@@ -39,6 +39,24 @@ assert.throws(() => layout.frame({aspectRatio:Number.MIN_VALUE}), TypeError);
 assert.throws(() => layout.frame({minWidth:'80%',maxWidth:'50%'}), RangeError);
 assert.throws(() => layout.frame({minWidth:80,maxWidth:50}), RangeError);
 assert.equal(layout.frame({minWidth:80,maxWidth:'50%'})(ui.panel()).style.minWidth,80);
+// Bound ordering uses the same binary32 conversion as the native extent parser.
+const nativeUpper = Math.fround(0.7);
+assert.ok(nativeUpper < 0.7);
+for (const [min, max] of [[0.7,nativeUpper], ['70.00000001%','70%']]) {
+  const limits = {minWidth:min,maxWidth:max};
+  assert.equal(layout.frame(limits)(ui.panel()).style.minWidth,min);
+  assert.equal(ui.modify(ui.panel({style:{maxWidth:max}}),
+    layout.frame({minWidth:min})).style.minWidth,min);
+  assert.equal(layout.profile({frame:limits})(ui.panel()).style.maxWidth,max);
+  const cumulative = layout.responsive({frame:{maxWidth:max}},
+    [{minWidth:10,layout:{frame:{minWidth:min}}}]);
+  assert.equal(cumulative(10)(ui.panel()).style.minWidth,min);
+  const independent = layout.adaptive({frame:{maxWidth:max}},
+    [{minWidth:10,layout:{frame:{minWidth:min}}}]);
+  assert.equal(independent(10,20)(ui.panel()).style.minWidth,min);
+}
+assert.throws(()=>layout.frame({minHeight:Math.fround(0.7+2**-23),maxHeight:nativeUpper}),RangeError);
+assert.throws(()=>layout.frame({minWidth:'70.1%',maxWidth:'70%'}),RangeError);
 assert.equal(ui.style({width:'50%',aspectRatio:2},{width:null,aspectRatio:undefined}).width,'50%');
 assert.equal(ui.style({width:'50%',aspectRatio:2},{width:null,aspectRatio:undefined}).aspectRatio,2);
 assert.equal(layout.frame({width:null,height:null,aspectRatio:null})(node).style.width,'50%');

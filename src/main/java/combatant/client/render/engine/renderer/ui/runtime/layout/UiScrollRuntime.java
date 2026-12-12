@@ -60,6 +60,9 @@ public final class UiScrollRuntime {
             float step = nonnegative(node.props().number("wheelStep", 1.0f));
             if (step == 0.0f) continue;
             UiState state = node.state();
+            if (remainingX != 0.0 && scrollsX(node) || remainingY != 0.0 && scrollsY(node)) {
+                state.interruptDirectScroll();
+            }
             float maxX = maxScrollX(node), maxY = maxScrollY(node);
             float oldX = clamp(state.targetScrollX(), maxX), oldY = clamp(state.targetScrollY(), maxY);
             double wantedX = oldX + remainingX * step, wantedY = oldY + remainingY * step;
@@ -90,7 +93,9 @@ public final class UiScrollRuntime {
 
     private static boolean tickOne(UiNode node, long nowNanos) {
         UiState state = node.state();
+        boolean direct = state.consumeDirectScrollTarget();
         if (!scrollsX(node) && !scrollsY(node)) {
+            state.interruptDirectScroll();
             boolean changed = state.scrollX() != 0.0f || state.scrollY() != 0.0f;
             if (changed || state.targetScrollX() != 0.0f || state.targetScrollY() != 0.0f) {
                 state.setScroll(0.0f, 0.0f);
@@ -101,14 +106,18 @@ public final class UiScrollRuntime {
         float maxX = maxScrollX(node), maxY = maxScrollY(node);
         float targetX = clamp(state.targetScrollX(), maxX);
         float targetY = clamp(state.targetScrollY(), maxY);
-        state.setTargetScroll(targetX, targetY);
+        // Geometry correction is not a new input writer. The direct owner rebases against
+        // this authoritative target before applying its next pointer or integration delta.
+        if (Float.compare(targetX, state.targetScrollX()) != 0 || Float.compare(targetY, state.targetScrollY()) != 0) {
+            direct |= state.clampScrollTarget(targetX, targetY);
+        }
 
         long last = state.lastScrollTickNanos();
         state.setLastScrollTickNanos(nowNanos);
         boolean reducedMotion = node.environment(UiEnvironment.REDUCED_MOTION);
         float currentX = clamp(state.scrollX(), maxX);
         float currentY = clamp(state.scrollY(), maxY);
-        boolean smooth = !reducedMotion && node.props().bool("smoothScroll", true);
+        boolean smooth = !direct && !reducedMotion && node.props().bool("smoothScroll", true);
         float nextX;
         float nextY;
         if (!smooth) {

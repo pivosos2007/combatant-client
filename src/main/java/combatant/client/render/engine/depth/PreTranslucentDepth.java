@@ -18,6 +18,7 @@ import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.msaa.MsaaWorldTarget;
+import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
 
@@ -31,9 +32,8 @@ public enum PreTranslucentDepth {
     private static GpuTextureView msaaDepthView;
     private static GpuTexture msaaDepthCopy;
     private static GpuTextureView msaaDepthCopyView;
+    private static RenderResourceManager msaaDepthOwner;
     private static int msaaSamples;
-    private static int depthCopyW = -1;
-    private static int depthCopyH = -1;
     private static int msaaDepthCopyW = -1;
     private static int msaaDepthCopyH = -1;
     private static boolean captured;
@@ -41,10 +41,7 @@ public enum PreTranslucentDepth {
     private static long capturedFrameId = Long.MIN_VALUE;
 
     public static void captureFrom(RenderTarget source) {
-        captured = false;
-        capturedMsaa = false;
-        capturedFrameId = Long.MIN_VALUE;
-        msaaDepthView = null;
+        reset();
         if (source == null || source.getDepthTexture() == null) return;
         int w = source.width;
         int h = source.height;
@@ -117,23 +114,24 @@ public enum PreTranslucentDepth {
     }
 
     public static boolean hasCapturedThisFrame() {
-        return capturedFrameId == currentFrameId() && (captured || capturedMsaa);
+        return capturedFrameId == currentFrameId()
+                && ((captured && hasLiveResolvedDepth()) || (capturedMsaa && live(msaaDepthView)));
     }
 
     public static GpuTextureView getDepthView() {
         // Do not accept a stale vanilla snapshot; Iris keeps its existing capture path.
         if (!IrisRuntime.isShaderpackRendererActive() && !hasCapturedThisFrame()) return null;
-        if (MsaaWorldTarget.isActive() && capturedMsaa && msaaDepthView != null) {
+        if (MsaaWorldTarget.isActive() && capturedMsaa && live(msaaDepthView)) {
             return msaaDepthView;
         }
-        if (captured && depthCopy != null) {
+        if (captured && hasLiveResolvedDepth()) {
             return depthCopy.getDepthTextureView();
         }
-        if (capturedMsaa && msaaDepthView != null && resolveMsaaDepthCopy()) {
+        if (capturedMsaa && live(msaaDepthView) && resolveMsaaDepthCopy()) {
             return depthCopy.getDepthTextureView();
         }
         if (capturedMsaa
-                && msaaDepthView != null
+                && live(msaaDepthView)
                 && !CombatantRenderSystem.rhi().msaa().supportsDepthSnapshotResolve()) {
             return msaaDepthView;
         }
@@ -145,10 +143,10 @@ public enum PreTranslucentDepth {
         if (!hasCapturedThisFrame()) {
             return null;
         }
-        if (captured && depthCopy != null) {
+        if (captured && hasLiveResolvedDepth()) {
             return depthCopy.getDepthTextureView();
         }
-        if (capturedMsaa && msaaDepthView != null && resolveMsaaDepthCopy()) {
+        if (capturedMsaa && live(msaaDepthView) && resolveMsaaDepthCopy()) {
             return depthCopy != null ? depthCopy.getDepthTextureView() : null;
         }
         return null;
@@ -159,24 +157,39 @@ public enum PreTranslucentDepth {
         if (!IrisRuntime.isShaderpackRendererActive() && !hasCapturedThisFrame()) return null;
         if (requiredSamples > 1
                 && capturedMsaa
-                && msaaDepthView != null
+                && live(msaaDepthView)
                 && samples(msaaDepthView) == requiredSamples) {
             return msaaDepthView;
         }
-        if (requiredSamples == 1 && captured && depthCopy != null) {
+        if (requiredSamples == 1 && captured && hasLiveResolvedDepth()) {
             return depthCopy.getDepthTextureView();
         }
-        if (requiredSamples == 1 && capturedMsaa && msaaDepthView != null && resolveMsaaDepthCopy()) {
+        if (requiredSamples == 1 && capturedMsaa && live(msaaDepthView) && resolveMsaaDepthCopy()) {
             return depthCopy.getDepthTextureView();
         }
         return null;
     }
 
     public static void reset() {
+        depthCopy = null;
         captured = false;
         capturedMsaa = false;
         capturedFrameId = Long.MIN_VALUE;
         msaaDepthView = null;
+    }
+
+    /** Invalidates published captures and transfers the owned MSAA pair to retirement. */
+    public static void releaseResources() {
+        reset();
+        releaseMsaaDepthCopy();
+    }
+
+    private static boolean live(GpuTextureView view) {
+        return view != null && !view.isClosed() && !view.texture().isClosed();
+    }
+
+    private static boolean hasLiveResolvedDepth() {
+        return depthCopy != null && live(depthCopy.getDepthTextureView());
     }
 
     private static long currentFrameId() {
@@ -185,22 +198,32 @@ public enum PreTranslucentDepth {
     }
 
     private static void ensureMsaaDepthCopy(int w, int h, int samples) {
-        if (!CombatantRenderSystem.rhi().msaa().supported()) return;
-        if (msaaDepthCopy == null || w != msaaDepthCopyW || h != msaaDepthCopyH || msaaSamples != samples) {
+        var backend = CombatantRenderSystem.rhi();
+        RenderResourceManager owner = backend.resources();
+        if (!backend.msaa().supported()) {
             releaseMsaaDepthCopy();
-            int usage = GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_RENDER_ATTACHMENT;
-            msaaDepthCopy = CombatantRenderSystem.rhi().msaa().createTexture(
-                    "combatant-pretrans-depth-msaa",
-                    usage,
-                    GpuFormat.D32_FLOAT,
-                    w,
-                    h,
-                    samples
-            );
-            msaaDepthCopyView = RenderSystem.getDevice().createTextureView(msaaDepthCopy);
+            return;
+        }
+        if (msaaDepthOwner == owner && live(msaaDepthCopyView)
+                && w == msaaDepthCopyW && h == msaaDepthCopyH && msaaSamples == samples) return;
+
+        releaseMsaaDepthCopy();
+        int usage = GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_RENDER_ATTACHMENT;
+        GpuTexture texture = backend.msaa().createTexture(
+                "combatant-pretrans-depth-msaa", usage, GpuFormat.D32_FLOAT, w, h, samples);
+        msaaDepthOwner = owner;
+        msaaDepthCopy = texture;
+        try {
+            owner.textures().register(texture);
+            msaaDepthCopyView = RenderSystem.getDevice().createTextureView(texture);
+            if (!live(msaaDepthCopyView) || samples(msaaDepthCopyView) != samples)
+                throw new IllegalStateException("MSAA depth snapshot sample layout mismatch");
             msaaSamples = samples;
             msaaDepthCopyW = w;
             msaaDepthCopyH = h;
+        } catch (RuntimeException | Error failure) {
+            releaseMsaaDepthCopy();
+            throw failure;
         }
     }
 
@@ -212,13 +235,12 @@ public enum PreTranslucentDepth {
                 true,
                 "PreTranslucentDepth"
         );
-        depthCopyW = w;
-        depthCopyH = h;
     }
 
     private static boolean resolveMsaaDepthCopy() {
-        if (captured) return true;
-        if (!capturedMsaa || msaaDepthCopyView == null || msaaDepthCopyW <= 0 || msaaDepthCopyH <= 0) {
+        if (captured && hasLiveResolvedDepth()) return true;
+        captured = false;
+        if (!capturedMsaa || !live(msaaDepthCopyView) || msaaDepthCopyW <= 0 || msaaDepthCopyH <= 0) {
             return false;
         }
         if (!CombatantRenderSystem.rhi().msaa().supportsDepthSnapshotResolve()) {
@@ -242,17 +264,20 @@ public enum PreTranslucentDepth {
     }
 
     private static void releaseMsaaDepthCopy() {
-        if (msaaDepthCopyView != null) {
-            msaaDepthCopyView.close();
-            msaaDepthCopyView = null;
-        }
-        if (msaaDepthCopy != null) {
-            CombatantRenderSystem.resources().retireTexture(msaaDepthCopy);
-            msaaDepthCopy = null;
-        }
+        RenderResourceManager owner = msaaDepthOwner;
+        GpuTextureView view = msaaDepthCopyView;
+        GpuTexture texture = msaaDepthCopy;
+        msaaDepthOwner = null;
+        msaaDepthCopyView = null;
+        msaaDepthCopy = null;
         msaaDepthView = null;
+        capturedMsaa = false;
         msaaSamples = 0;
         msaaDepthCopyW = -1;
         msaaDepthCopyH = -1;
+        if (owner == null) return;
+        // The view must be destroyed before its backing image, in the same retirement queue.
+        if (view != null) owner.retire(view::close);
+        if (texture != null) owner.retireTexture(texture);
     }
 }

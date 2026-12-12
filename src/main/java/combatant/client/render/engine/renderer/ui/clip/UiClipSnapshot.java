@@ -23,7 +23,9 @@ public record UiClipSnapshot(long id, UiRect logicalBounds, List<UiShape> primit
 
     public UiClipSnapshot {
         logicalBounds = logicalBounds != null ? logicalBounds : new UiRect(0f, 0f, 0f, 0f);
-        primitives = primitives == null ? List.of() : List.copyOf(primitives);
+        if (!(primitives instanceof UiClipPrimitiveList)) {
+            primitives = primitives == null ? List.of() : List.copyOf(primitives);
+        }
     }
 
     public boolean active() {

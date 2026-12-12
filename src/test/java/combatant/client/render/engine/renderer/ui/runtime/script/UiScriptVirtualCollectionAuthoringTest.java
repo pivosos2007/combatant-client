@@ -37,13 +37,16 @@ class UiScriptVirtualCollectionAuthoringTest {
 
     private static UiScriptModule module(String source) throws Exception {
         var entry = UiScriptModuleId.of("combatant:test/virtual-authoring.js");
-        var collection = UiScriptModuleId.of("combatant:api/collection.js");
-        String library;
-        try (var stream = Objects.requireNonNull(UiScriptVirtualCollectionAuthoringTest.class
-                .getResourceAsStream("/assets/combatant/ui/api/collection.js"))) {
-            library = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        var sources = new java.util.HashMap<UiScriptModuleId, String>();
+        sources.put(entry, source);
+        for (String file : new String[]{"collection.js", "control.js", "interaction.js"}) {
+            try (var stream = Objects.requireNonNull(UiScriptVirtualCollectionAuthoringTest.class
+                    .getResourceAsStream("/assets/combatant/ui/api/" + file))) {
+                sources.put(UiScriptModuleId.of("combatant:api/" + file),
+                        new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+            }
         }
-        return UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(entry, source, collection, library)), entry);
+        return UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(sources), entry);
     }
 
     private static final String SOURCE = """

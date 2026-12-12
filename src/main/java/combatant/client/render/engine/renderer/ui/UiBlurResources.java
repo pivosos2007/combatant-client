@@ -243,7 +243,7 @@ public final class UiBlurResources {
         return advanceBlurRevision(sourceDomain(sourceView));
     }
 
-    private static long advanceBlurRevision(UiEffectTargets.Domain domain) {
+    static long advanceBlurRevision(UiEffectTargets.Domain domain) {
         switch (domain) {
             case CAPTURED_WORLD -> CAPTURED_WORLD_FRAME_CACHE.clear();
             case UI_UNDERLAY -> UI_UNDERLAY_FRAME_CACHE.clear();

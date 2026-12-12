@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -123,7 +124,67 @@ class ReadOnlyTableArenaTest {
         }
     }
 
+    @Test
+    void memorySnapshotDistinguishesPayloadAlignmentAndAbandonedReservations() {
+        AtomicInteger uploads = new AtomicInteger();
+        AtomicBoolean failNext = new AtomicBoolean(true);
+        AdvancedShaderBackend backend = storageBackend(uploads, failNext);
+        Object source = new Object();
+        ReadOnlyTableArena.TableEncoder<Object> encoder = (key, destination) -> destination.putInt(42);
+        ReadOnlyTableArena arena = new ReadOnlyTableArena();
+        try (arena) {
+            assertEquals(0, arena.memorySnapshot().reservedGpuBytes());
+            assertThrows(IllegalStateException.class, () -> arena.uploadImmutable(
+                    backend, ReadOnlyTableArena.Preference.AUTO, source, 4, encoder));
+            var failed = arena.memorySnapshot();
+            assertEquals(65536, failed.storage().activeReservedBytes());
+            assertEquals(0, failed.storage().payloadBytes());
+            assertEquals(4, failed.storage().occupiedBytes());
+            assertEquals(0, failed.storageUploadedBytes());
+
+            var slice = arena.uploadImmutable(backend, ReadOnlyTableArena.Preference.AUTO, source, 4, encoder);
+            assertSame(slice, arena.uploadImmutable(backend, ReadOnlyTableArena.Preference.AUTO, source, 4, encoder));
+            var live = arena.memorySnapshot();
+            assertEquals(65536, live.reservedGpuBytes());
+            assertEquals(65536, live.peakReservedGpuBytes());
+            assertEquals(65536, live.storage().pinnedBytes());
+            assertEquals(4, live.storage().payloadBytes());
+            assertEquals(20, live.storage().occupiedBytes());
+            assertEquals(0, live.storage().reusableBytes());
+            assertEquals(0, live.sampled().reservedBytes());
+            assertEquals(256, live.encodingScratchBytes());
+            assertEquals(4, live.storageUploadedBytes());
+            assertEquals(1, uploads.get());
+        }
+        var closed = arena.memorySnapshot();
+        assertEquals(0, closed.reservedGpuBytes());
+        assertEquals(0, closed.encodingScratchBytes());
+        assertEquals(65536, closed.peakReservedGpuBytes());
+    }
+
+    @Test
+    void rejectedEncoderByteOrderDoesNotPoisonNextEncoding() {
+        AtomicInteger uploads = new AtomicInteger();
+        var backend = storageBackend(uploads);
+        try (ReadOnlyTableArena arena = new ReadOnlyTableArena()) {
+            assertThrows(IllegalArgumentException.class, () -> arena.uploadImmutable(
+                    backend, ReadOnlyTableArena.Preference.AUTO, new Object(), 4,
+                    (key, destination) -> destination.order(java.nio.ByteOrder.BIG_ENDIAN).putInt(42)));
+            assertEquals(0, uploads.get());
+            arena.uploadImmutable(backend, ReadOnlyTableArena.Preference.AUTO, new Object(), 4,
+                    (key, destination) -> {
+                        assertEquals(java.nio.ByteOrder.LITTLE_ENDIAN, destination.order());
+                        destination.putInt(42);
+                    });
+            assertEquals(1, uploads.get());
+        }
+    }
+
     private static AdvancedShaderBackend storageBackend(AtomicInteger uploads) {
+        return storageBackend(uploads, new AtomicBoolean());
+    }
+
+    private static AdvancedShaderBackend storageBackend(AtomicInteger uploads, AtomicBoolean failNext) {
         return (AdvancedShaderBackend) Proxy.newProxyInstance(AdvancedShaderBackend.class.getClassLoader(),
                 new Class<?>[]{AdvancedShaderBackend.class}, (proxy, method, args) -> switch (method.getName()) {
                     case "readOnlyTableLimits" -> new ReadOnlyTableLimits(65536, 16, 0);
@@ -133,6 +194,7 @@ class ReadOnlyTableArenaTest {
                         @Override public void upload(ByteBuffer source, long offset) {
                             assertEquals(4, source.remaining());
                             assertEquals(0, offset % 16);
+                            if (failNext.getAndSet(false)) throw new IllegalStateException("Upload failed");
                             uploads.incrementAndGet();
                         }
                         @Override public void close() {}

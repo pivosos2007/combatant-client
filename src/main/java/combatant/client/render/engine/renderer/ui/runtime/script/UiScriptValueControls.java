@@ -29,10 +29,8 @@ import java.util.function.Function;
 
 /** Synchronous value presentations over a borrowed lane-owned script instance. */
 public final class UiScriptValueControls {
-    private static final Set<String> STEPPER_FIELDS = UiScriptPresentation.valueFields(
-            "canIncrement", "canDecrement", "onIncrement", "onDecrement", "arrangement");
-    private static final Set<String> NUMBER_FIELDS = UiScriptPresentation.extendFields(STEPPER_FIELDS,
-            "text", "onFocus");
+    private static final Set<String> NUMERIC_FIELDS = UiScriptPresentation.valueFields(
+            "canIncrement", "canDecrement", "onIncrement", "onDecrement", "arrangement", "text", "onFocus");
     private static final Set<String> SLIDER_FIELDS = UiScriptPresentation.valueFields("min", "max");
     private static final Set<String> TEXT_FIELDS = UiScriptPresentation.valueFields("text", "onFocus", "onClear", "canClear");
     private static final Set<String> SELECT_FIELDS = UiScriptPresentation.valueFields("items", "open", "onToggle",
@@ -66,7 +64,7 @@ public final class UiScriptValueControls {
         return new UiSelect<>() {
             @Override public String virtualId() { return virtualId; }
             @Override public UiNodeSpec present(S snapshot) {
-                return renderSelection(presentation, context.apply(snapshot), snapshot);
+                return renderSelection(presentation, context.apply(snapshot), snapshot, null);
             }
         };
     }
@@ -77,7 +75,7 @@ public final class UiScriptValueControls {
         return new UiComboBox<>() {
             @Override public String virtualId() { return virtualId; }
             @Override public UiNodeSpec present(S snapshot) {
-                return renderSelection(presentation, context.apply(snapshot), snapshot);
+                return renderSelection(presentation, context.apply(snapshot), snapshot, snapshot);
             }
         };
     }
@@ -89,14 +87,14 @@ public final class UiScriptValueControls {
     }
 
     private static UiNodeSpec renderSelection(UiScriptComponent presentation, UiScriptRenderContext input,
-                                              UiSelect.Snapshot<?> snapshot) {
+                                              UiSelect.Snapshot<?> snapshot, UiComboBox.Snapshot<?> combo) {
         Objects.requireNonNull(input, "script context");
         Map<String, Object> props = UiScriptPresentation.valueProps(input, SELECT_FIELDS, "selection control",
                 snapshot.key(), snapshot);
         props.put("selected", snapshot.selected());
         props.put("open", snapshot.open());
         props.put("onToggle", snapshot.onToggle());
-        if (snapshot instanceof UiComboBox.Snapshot<?> combo) {
+        if (combo != null) {
             props.put("selectedText", combo.selectedText());
             props.put("query", combo.query());
             props.put("onFocus", combo.onFocus());
@@ -122,24 +120,25 @@ public final class UiScriptValueControls {
             UiScriptComponent presentation, Function<? super S, UiScriptRenderContext> context) {
         Objects.requireNonNull(presentation, "script presentation");
         Objects.requireNonNull(context, "script context projection");
-        return snapshot -> renderText(presentation, context.apply(snapshot), snapshot);
+        return snapshot -> renderText(presentation, context.apply(snapshot), snapshot, null);
     }
 
     public static <S extends UiSearchField.Snapshot> UiSearchField<S> searchField(
             UiScriptComponent presentation, Function<? super S, UiScriptRenderContext> context) {
         Objects.requireNonNull(presentation, "script presentation");
         Objects.requireNonNull(context, "script context projection");
-        return snapshot -> renderText(presentation, context.apply(snapshot), snapshot);
+        return snapshot -> renderText(presentation, context.apply(snapshot), snapshot, snapshot);
     }
 
+    // The declaration selects the projected facet; a richer snapshot must not widen the wire contract.
     private static UiNodeSpec renderText(UiScriptComponent presentation, UiScriptRenderContext input,
-                                         UiTextControl.Snapshot<String> snapshot) {
+                                         UiTextControl.Snapshot<String> snapshot, UiSearchField.Snapshot search) {
         Objects.requireNonNull(input, "script context");
         Map<String, Object> props = UiScriptPresentation.valueProps(input, TEXT_FIELDS, "text control",
                 snapshot.key(), snapshot);
         props.put("value", snapshot.value());
         UiScriptPresentation.putText(props, snapshot);
-        if (snapshot instanceof UiSearchField.Snapshot search) {
+        if (search != null) {
             props.put("onClear", search.onClear());
             props.put("canClear", search.canClear());
         }
@@ -177,7 +176,7 @@ public final class UiScriptValueControls {
             @Override public Arrangement arrangement() { return arrangement; }
 
             @Override public UiNodeSpec present(S snapshot) {
-                return renderStepper(presentation, context.apply(snapshot), snapshot);
+                return renderStepper(presentation, context.apply(snapshot), snapshot, null);
             }
         };
     }
@@ -191,23 +190,22 @@ public final class UiScriptValueControls {
             @Override public UiStepper.Arrangement arrangement() { return arrangement; }
 
             @Override public UiNodeSpec present(S snapshot) {
-                return renderStepper(presentation, context.apply(snapshot), snapshot);
+                return renderStepper(presentation, context.apply(snapshot), snapshot, snapshot);
             }
         };
     }
 
     private static UiNodeSpec renderStepper(UiScriptComponent presentation, UiScriptRenderContext input,
-                                            UiStepper.Snapshot snapshot) {
+                                            UiStepper.Snapshot snapshot, UiNumberField.Snapshot field) {
         Objects.requireNonNull(input, "script context");
-        Set<String> fields = snapshot instanceof UiNumberField.Snapshot ? NUMBER_FIELDS : STEPPER_FIELDS;
-        Map<String, Object> props = UiScriptPresentation.valueProps(input, fields, "numeric control",
+        Map<String, Object> props = UiScriptPresentation.valueProps(input, NUMERIC_FIELDS, "numeric control",
                 snapshot.key(), snapshot);
         props.put("value", snapshot.value());
         props.put("canIncrement", snapshot.canIncrement());
         props.put("canDecrement", snapshot.canDecrement());
         props.put("onIncrement", snapshot.actions().increment());
         props.put("onDecrement", snapshot.actions().decrement());
-        if (snapshot instanceof UiNumberField.Snapshot field) {
+        if (field != null) {
             UiScriptPresentation.putText(props, field);
         }
         return UiScriptPresentation.render(presentation, input, props);

@@ -16,6 +16,7 @@ import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeDiagnos
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
 import combatant.client.render.engine.renderer.ui.runtime.error.UiErrorPolicy;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiInputDispatcher;
+import combatant.client.render.engine.renderer.ui.runtime.input.UiPortalLayer;
 import combatant.client.render.engine.renderer.ui.runtime.layout.UiLayoutEngine;
 import combatant.client.render.engine.renderer.ui.runtime.layout.UiScrollRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.reconcile.UiDiffStats;
@@ -59,6 +60,7 @@ public final class UiRuntime {
     private long resolvedStyleRevision = -1, resolvedFontGeneration = Long.MIN_VALUE;
     private UiDocument document;
     private UiNode root;
+    private UiPortalLayer portalLayer;
     private TextRenderer lastLayoutTextRenderer;
     private long lastLayoutFontGeneration = Long.MIN_VALUE;
     private float lastLayoutX;
@@ -250,6 +252,7 @@ public final class UiRuntime {
                 if (releaseRequested) releaseDocument();
             } finally {
                 inputDispatcher.endTreeUpdate();
+                if (portalLayer != null) portalLayer.prune();
             }
         }
     }
@@ -355,10 +358,25 @@ public final class UiRuntime {
         renderer.setEffectResolver(resolver);
     }
 
+    /** Lazy document-local portal owner. No allocation or traversal for documents without portals. */
+    public UiPortalLayer portalLayer() {
+        requireOwnerThread();
+        if (released || releaseRequested) throw new IllegalStateException("UI document is released");
+        if (portalLayer == null) portalLayer = new UiPortalLayer(this, layoutEngine);
+        return portalLayer;
+    }
+
     /** Retires input and action ownership without destroying the retained tree. */
     public void releaseInput() {
-        inputDispatcher.commitTree(null);
-        actionRegistry.clear();
+        try {
+            inputDispatcher.commitTree(null);
+        } finally {
+            var portals = portalLayer;
+            portalLayer = null;
+            try {
+                if (portals != null) portals.close();
+            } finally { actionRegistry.clear(); }
+        }
     }
 
     private void requireOwnerThread() {
@@ -437,6 +455,7 @@ public final class UiRuntime {
         lastLayoutWidth = width;
         lastLayoutHeight = height;
         hasLayout = true;
+        if (portalLayer != null) portalLayer.refresh(fallbackTextRenderer);
         diagnostics.counters().setLayoutNanos(System.nanoTime() - start);
     }
 
@@ -626,6 +645,9 @@ public final class UiRuntime {
         }
         inputDispatcher.setCoordinateTransform(context != null ? context.transform() : null);
         if (afterScrollLayout != null) afterScrollLayout.run();
+        if (released || releaseRequested) return;
+        if (hasLayout && portalLayer != null) portalLayer.refresh(lastLayoutTextRenderer);
+        if (released || releaseRequested) return;
         inputDispatcher.pruneInactive();
         renderer.render(root, context);
         diagnostics.counters().setRenderNanos(System.nanoTime() - start);

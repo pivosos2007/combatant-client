@@ -7,12 +7,14 @@
 
 package combatant.client.render.engine.renderer.ui;
 
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.RhiGraphicsCommand;
 import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Executes compiled UI passes. */
 public final class UiPassExecutor {
@@ -60,17 +62,52 @@ public final class UiPassExecutor {
         return lastPlan;
     }
 
+    /** Advance every written capture domain once before a submission can modify it. */
     static void invalidateCapturedWrites(List<? extends RhiGraphicsCommand> commands) {
+        int seen = 0;
         for (int i = 0; i < commands.size(); i++) {
             RhiGraphicsCommand command = commands.get(i);
-            if ((command instanceof RhiDrawCommand ordinary
-                    && UiBlurResources.isCapturedWorldSource(ordinary.colorAttachment))
-                    || (command instanceof PatchDrawCommand nativeDraw
-                    && UiBlurResources.isCapturedWorldSource(nativeDraw.colorAttachment()))) {
-                UiBlurResources.backdropContributionsSubmitted();
-                return;
+            if (command instanceof RhiDrawCommand ordinary) {
+                for (int slot = 0; slot < ordinary.colorAttachments.size(); slot++) {
+                    seen = invalidateCapturedWrite(ordinary.colorAttachments.get(slot).view(), seen);
+                }
+            } else if (command instanceof PatchDrawCommand nativeDraw) {
+                for (int slot = 0; slot < nativeDraw.colorAttachments().size(); slot++) {
+                    seen = invalidateCapturedWrite(nativeDraw.colorAttachments().get(slot), seen);
+                }
             }
         }
+    }
+
+    /** Single-target immediate path, without allocating a command list. */
+    static void invalidateCapturedWrite(GpuTextureView target) {
+        invalidateCapturedWrite(target, 0);
+    }
+
+    private static int invalidateCapturedWrite(GpuTextureView target, int seen) {
+        if (target == null) return seen;
+        if (UiBlurResources.isCapturedWorldSource(target)) {
+            seen = invalidateCaptureDomain(seen, UiEffectTargets.Domain.CAPTURED_WORLD,
+                    UiBlurResources::advanceBlurRevision);
+        }
+        if (UiBlurResources.isUiUnderlaySource(target)) {
+            seen = invalidateCaptureDomain(seen, UiEffectTargets.Domain.UI_UNDERLAY,
+                    UiBlurResources::advanceBlurRevision);
+        }
+        if (UiBlurResources.isCurrentTargetSnapshotSource(target)) {
+            seen = invalidateCaptureDomain(seen, UiEffectTargets.Domain.CURRENT_TARGET,
+                    UiBlurResources::advanceBlurRevision);
+        }
+        return seen;
+    }
+
+    /** Pure submission-local deduplication; unrelated surface blur is not a capture write. */
+    static int invalidateCaptureDomain(int seen, UiEffectTargets.Domain domain,
+                                       Consumer<UiEffectTargets.Domain> invalidate) {
+        if (domain == null || domain == UiEffectTargets.Domain.SURFACE) return seen;
+        int bit = 1 << domain.ordinal();
+        if ((seen & bit) == 0) invalidate.accept(domain);
+        return seen | bit;
     }
 
     public UiBatchPlan lastPlan() {

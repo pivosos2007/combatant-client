@@ -178,6 +178,11 @@ public final class TextBatch {
         mesh.appendMesh(source);
     }
 
+    /** A prepared submission must still refer to the exact physical page it retained. */
+    boolean hasCurrentAtlasLease() {
+        return font != null && atlasLease != null && atlasLease == font.atlasPage() && atlasLease.isPinned();
+    }
+
     /** Drops references only after the ordered owner no longer needs this submission. */
     public void releaseSubmission() {
         releaseAtlas();

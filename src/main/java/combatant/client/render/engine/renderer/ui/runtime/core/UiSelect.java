@@ -33,16 +33,7 @@ public interface UiSelect<K, S extends UiSelect.Snapshot<K>> extends UiSelection
     }
 
     @Override default UiNodeSpec render(S snapshot) {
-        Objects.requireNonNull(snapshot, "select snapshot");
-        SelectionContract.requireHeader(snapshot.key(), snapshot.selected(), snapshot.onToggle());
-        if (snapshot instanceof UiComboBox.Snapshot<?> combo) {
-            Objects.requireNonNull(combo.selectedText(), "selected text");
-            Objects.requireNonNull(combo.query(), "query draft");
-            new UiButton.Actions(combo.onFocus());
-        }
-        String id = virtualId();
-        if (id != null) UiCollectionKeys.requireNonblank(id, "Virtual collection ID");
-        return SelectionContract.validate(UiSelectionControl.super.render(snapshot), snapshot, id);
+        return SelectionContract.render(this, snapshot, null);
     }
 }
 
@@ -56,7 +47,23 @@ final class SelectionContract {
         new UiButton.Actions(toggle);
     }
 
-    static UiNodeSpec validate(UiNodeSpec root, UiSelect.Snapshot<?> snapshot, String virtualId) {
+    /** Validate the declared family, not the runtime subtype of its snapshot. */
+    static <K, S extends UiSelect.Snapshot<K>> UiNodeSpec render(UiSelect<K, S> component, S snapshot,
+                                                               UiComboBox.Snapshot<?> combo) {
+        Objects.requireNonNull(snapshot, "select snapshot");
+        requireHeader(snapshot.key(), snapshot.selected(), snapshot.onToggle());
+        if (combo != null) {
+            Objects.requireNonNull(combo.selectedText(), "selected text");
+            Objects.requireNonNull(combo.query(), "query draft");
+            new UiButton.Actions(combo.onFocus());
+        }
+        String id = component.virtualId();
+        if (id != null) UiCollectionKeys.requireNonblank(id, "Virtual collection ID");
+        return validate(Objects.requireNonNull(component.present(snapshot), "control root"), snapshot, id, combo);
+    }
+
+    private static UiNodeSpec validate(UiNodeSpec root, UiSelect.Snapshot<?> snapshot, String virtualId,
+                                       UiComboBox.Snapshot<?> combo) {
         ContainerContract.validatePassiveShell(root, snapshot.key(), UiNodeType.COLUMN);
         ContainerContract.validateChildren(root.children());
         if (root.children().size() != (snapshot.open() ? 2 : 1)) {
@@ -65,7 +72,7 @@ final class SelectionContract {
         boolean blocked = snapshot.disabled() || snapshot.readOnly();
         boolean reduced = snapshot.reducedMotion();
         UiNodeSpec trigger = root.children().getFirst();
-        if (snapshot instanceof UiComboBox.Snapshot<?> combo) {
+        if (combo != null) {
             ContainerContract.validatePassiveShell(trigger, "header", UiNodeType.ROW);
             ContainerContract.validateChildren(trigger.children());
             if (trigger.children().size() != 2) throw new UiRuntimeException("Combo box requires query and trigger siblings");

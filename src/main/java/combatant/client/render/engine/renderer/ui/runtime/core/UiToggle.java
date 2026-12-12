@@ -16,6 +16,10 @@ public interface UiToggle<S extends UiToggle.Snapshot> extends UiButton<S> {
         boolean selected();
     }
 
+    @Override default UiNodeSpec render(S snapshot) {
+        return ButtonContract.render(this, snapshot, snapshot, null);
+    }
+
     record State(UiButton.State activation, boolean selected) implements Snapshot {
         public State { Objects.requireNonNull(activation, "toggle activation"); }
     }

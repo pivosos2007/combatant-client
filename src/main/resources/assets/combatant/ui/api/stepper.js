@@ -6,7 +6,7 @@
  */
 
 import { ui, guardComponentRoot } from './ui.js';
-import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent } from './control.js';
+import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent, validateOwnedDecoration } from './control.js';
 
 const DEFINITION_FIELDS = new Set(['arrangement', 'motions', 'presentValue', 'presentStep']);
 const SLOTS = new Set(['leading', 'label', 'trailing']);
@@ -33,6 +33,7 @@ function guardMember(expected) {
     if (props.interactive !== false || props.pointerEvents !== 'none' || Object.keys(node.events).length) {
       throw new TypeError('Stepper display must remain passive.');
     }
+    validateOwnedDecoration(node);
   } else if (node.type !== 'button' || props.interactive !== true || props.disabled !== disabled ||
       props.stateValues?.disabled !== disabled ||
       (props.pointerEvents != null && props.pointerEvents !== 'auto') ||

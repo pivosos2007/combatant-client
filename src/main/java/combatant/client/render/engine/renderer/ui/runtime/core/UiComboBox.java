@@ -19,6 +19,10 @@ public interface UiComboBox<K, S extends UiComboBox.Snapshot<K>> extends UiSelec
         String onFocus();
     }
 
+    @Override default UiNodeSpec render(S snapshot) {
+        return SelectionContract.render(this, snapshot, snapshot);
+    }
+
     record State<K>(String key, K selected, boolean open, String onToggle, List<Option<K>> items,
                     String selectedText, String query, String onFocus,
                     boolean disabled, boolean readOnly, boolean reducedMotion) implements Snapshot<K> {

@@ -18,6 +18,7 @@ import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectLowering;
 import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectPipelines;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
+import combatant.client.render.engine.rhi.RhiColorReplay;
 import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
@@ -39,7 +40,9 @@ final class UiPreparedContent {
         if (mesh == null || sampler == null || image == null) return false;
         if (mesh.isBuilding()) mesh.end();
         if (mesh.getIndicesCount() <= 0 || !UiSceneResources.canSample(color, image)) return false;
-        if (!UiSceneResources.canSample(replay, image) || UiSceneResources.sharesTexture(color, replay)) replay = null;
+        replay = RhiColorReplay.distinctTarget(color, replay);
+        if (replay != null && !UiSceneResources.canSample(replay, image))
+            throw new IllegalStateException("Prepared content would sample its replay target");
         var snapshot = clip != null ? clip : UiClipSnapshot.NONE;
         if (snapshot.usesAnalyticPipeline()
                 && UiNativeClip.drawPreparedPremultiplied(CombatantRenderSystem.rhi(), mesh, color,
@@ -52,17 +55,24 @@ final class UiPreparedContent {
         if (active) UiSurfaceEffectPipelines.requireSupported(pipeline);
         UIBatchUniforms.update(framebufferWidth, framebufferHeight);
         GpuBufferSlice uiBatch = UIBatchUniforms.get();
-        if (!active) {
-            // Preserve ordinary submission without allocating a response command list.
+        if (!active && replay == null) {
+            // Single-target fast path: no response command list or extra geometry upload.
+            UiPassExecutor.invalidateCapturedWrite(color);
             encode(mesh, color, image, sampler, snapshot, pipeline, uiBatch).end();
-            if (replay != null) encode(mesh, replay, image, sampler, snapshot, pipeline, uiBatch).end();
             return true;
         }
-        // Both targets share one encoded mesh and response-table lease on the active path.
+        return submitOrdered(encode(mesh, color, image, sampler, snapshot, pipeline, uiBatch),
+                replay, effects, framebufferWidth, framebufferHeight);
+    }
+
+    /** Both targets share one encoded mesh at the ordered barrier, with an optional response-table lease. */
+    static boolean submitOrdered(MeshRenderer renderer, GpuTextureView replay, UiEffectChain effects,
+                                 int framebufferWidth, int framebufferHeight) {
         var draws = new ArrayList<RhiDrawCommand>(2);
         try {
-            encode(mesh, color, image, sampler, snapshot, pipeline, uiBatch).endTo(draws);
-            UiSurfaceEffectLowering.apply(draws, 0, effects, framebufferWidth, framebufferHeight);
+            renderer.endTo(draws);
+            if (effects != null && effects.active())
+                UiSurfaceEffectLowering.apply(draws, 0, effects, framebufferWidth, framebufferHeight);
             OrderedUiBatcher.mirrorNewDraws(draws, 0, replay);
             OrderedUiBatcher.flushPendingDraws(draws);
             return true;

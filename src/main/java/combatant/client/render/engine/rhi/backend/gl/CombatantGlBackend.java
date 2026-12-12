@@ -27,6 +27,7 @@ import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
+import combatant.client.render.engine.rhi.upload.RhiTeardownBarrier;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
@@ -60,7 +61,9 @@ public final class CombatantGlBackend implements CombatantRhi {
     private final RhiStats stats = new RhiStats();
     private RhiCapabilities capabilities;
     private boolean multiDrawRuntimeDisabled;
-    private final Blaze3dDynamicMeshBackend dynamicMeshes = new Blaze3dDynamicMeshBackend(stats);
+    private final RhiTeardownBarrier teardown = new RhiTeardownBarrier();
+    private final RenderResourceManager resources = new RenderResourceManager();
+    private final Blaze3dDynamicMeshBackend dynamicMeshes = new Blaze3dDynamicMeshBackend(stats, resources);
     private final Blaze3dPersistentMeshBackend persistentMeshes = new Blaze3dPersistentMeshBackend(stats);
     private final Blaze3dFullscreenBackend fullscreen = new Blaze3dFullscreenBackend();
     private final GlTextureBlitter blitter = new GlTextureBlitter(stats);
@@ -68,7 +71,6 @@ public final class CombatantGlBackend implements CombatantRhi {
     private final GlPipelineStateBackend pipelineState = new GlPipelineStateBackend(msaa);
     private final GlAdvancedShaderBackend advancedShaders = new GlAdvancedShaderBackend(stats);
     private final RenderPipelineRegistry pipelines = RenderPipelineRegistry.global();
-    private final RenderResourceManager resources = new RenderResourceManager();
     private final Matrix4f projectionScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
     private final IdentityHashMap<com.mojang.renderpearl.api.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
@@ -155,14 +157,17 @@ public final class CombatantGlBackend implements CombatantRhi {
 
     @Override
     public RenderResourceManager resources() {
+        teardown.observeIfUnbound();
         return resources;
     }
 
     @Override
     public void beginFrame(long frameId) {
+        teardown.beginFrame();
         stats.beginFrame(frameId);
-        resources.beginFrame();
+        // Seal a skipped frame before resource pools transition to the new frame.
         dynamicMeshes.beginFrame(frameId);
+        resources.beginFrame();
     }
 
     @Override
@@ -172,7 +177,7 @@ public final class CombatantGlBackend implements CombatantRhi {
 
     @Override
     public void framePresented() {
-        dynamicMeshes.framePresented(resources);
+        dynamicMeshes.framePresented();
         resources.onFramePresented();
     }
 
@@ -604,12 +609,18 @@ public final class CombatantGlBackend implements CombatantRhi {
     }
 
     @Override
+    public void prepareForClose() {
+        teardown.prepare();
+    }
+
+    @Override
     public void close() {
+        prepareForClose();
+        resources.close();
         advancedShaders.close();
         msaa.close();
         persistentMeshes.close();
         dynamicMeshes.close();
         fullscreen.close();
-        resources.close();
     }
 }

@@ -50,6 +50,7 @@ public class CustomTextRenderer implements TextRenderer {
     private double requestedScale = 1.0;
     private TextBackendPreference backendPreference = TextBackendPreference.AUTO;
 
+    private GlyphMeshSink glyphSink;
     private boolean building;
     private boolean scaleOnly;
     private boolean meshStarted;
@@ -205,6 +206,20 @@ public class CustomTextRenderer implements TextRenderer {
         this.backendPreference = preference != null ? preference : TextBackendPreference.AUTO;
         selectGlyphFont(scale, big);
         this.building = true;
+    }
+
+    @Override
+    public void beginGlyphs(double scale, boolean scaleOnly, boolean big,
+                            TextBackendPreference preference, GlyphMeshSink sink) {
+        java.util.Objects.requireNonNull(sink, "sink");
+        begin(scale, scaleOnly, big, preference);
+        glyphSink = sink;
+    }
+
+    private void submitOrdinaryGlyphs(String label, GlyphFont source, MeshBuilder geometry,
+                                      RenderPipeline pipeline, TextPlacementMode placement) {
+        if (glyphSink != null) glyphSink.append(label, source, geometry, pipeline, placement);
+        else TextRenderSystem.submitGlyphMesh(label, source, geometry, pipeline, placement);
     }
 
     GlyphSelection selectGlyphFont(double requestedScale, boolean big) {
@@ -646,6 +661,7 @@ public class CustomTextRenderer implements TextRenderer {
                                                  RenderPipeline pipelineOverride,
                                                  UiBackdropRequest backdrop) {
         if (text == null || text.isEmpty() || gradient == null) return x;
+        if (glyphSink != null) throw new UnsupportedOperationException("Prepared glyph session cannot capture backdrop text");
         boolean wasBuilding = building;
         if (!wasBuilding) begin();
         try {
@@ -693,6 +709,7 @@ public class CustomTextRenderer implements TextRenderer {
                                                       UiBackdropBlendSpec blend,
                                                       UiBackdropRequest backdrop) {
         if (text == null || text.isEmpty() || gradient == null) return x;
+        if (glyphSink != null) throw new UnsupportedOperationException("Prepared glyph session cannot capture backdrop text");
         boolean wasBuilding = building;
         if (!wasBuilding) begin();
         try {
@@ -829,14 +846,21 @@ public class CustomTextRenderer implements TextRenderer {
     public void end() {
         if (!building) throw new RuntimeException("CustomTextRenderer.end() called without calling begin()");
 
-        flushActiveMesh();
-
-        building = false;
-        scaleOnly = false;
-        meshStarted = false;
-        fastUiText = false;
-        backendPreference = TextBackendPreference.AUTO;
-        scale = 1;
+        try {
+            flushActiveMesh();
+        } finally {
+            // A failed producer/consumer cannot leave an unfinished CPU mesh in the next session.
+            if (mesh.isBuilding()) mesh.close();
+            if (outlineMesh.isBuilding()) outlineMesh.close();
+            glyphSink = null;
+            building = false;
+            scaleOnly = false;
+            meshStarted = false;
+            outlineStarted = false;
+            fastUiText = false;
+            backendPreference = TextBackendPreference.AUTO;
+            scale = 1;
+        }
     }
 
     /**
@@ -848,9 +872,10 @@ public class CustomTextRenderer implements TextRenderer {
         flushOutlineMesh();
         if (!meshStarted) return;
         mesh.end();
+        meshStarted = false;
         GlyphFont drawnFont = font;
         if (drawnFont.isReady()) {
-            TextRenderSystem.submitGlyphMesh(
+            submitOrdinaryGlyphs(
                     "Combatant UI Text",
                     drawnFont,
                     mesh,
@@ -864,6 +889,7 @@ public class CustomTextRenderer implements TextRenderer {
         } else {
             // Do not submit old UVs against a newly created texture when a
             // resource reload invalidated the atlas midway through a frame.
+            if (glyphSink != null) throw new IllegalStateException("Prepared glyph atlas became unavailable");
             rebuildFonts();
         }
         meshStarted = false;
@@ -873,11 +899,13 @@ public class CustomTextRenderer implements TextRenderer {
     private void flushOutlineMesh() {
         if (!outlineStarted) return;
         outlineMesh.end();
-        if (font.isReady()) {
-            TextRenderSystem.submitGlyphMesh("Combatant UI Text Outline", font, outlineMesh,
-                    UiTextPipelines.UI_TEXT_OUTLINE_FAST, TextPlacementMode.UI);
-        }
         outlineStarted = false;
+        if (font.isReady()) {
+            submitOrdinaryGlyphs("Combatant UI Text Outline", font, outlineMesh,
+                    UiTextPipelines.UI_TEXT_OUTLINE_FAST, TextPlacementMode.UI);
+        } else if (glyphSink != null) {
+            throw new IllegalStateException("Prepared outline atlas became unavailable");
+        }
     }
 
     /** Preallocates the text mesh so the first glyph draw does not allocate native buffers. */

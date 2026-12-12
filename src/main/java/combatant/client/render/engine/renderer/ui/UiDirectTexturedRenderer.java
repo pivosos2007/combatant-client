@@ -115,6 +115,8 @@ public final class UiDirectTexturedRenderer {
         if (minecraft == null || minecraft.gameRenderer == null || rhi == null) return;
         RenderTarget framebuffer = minecraft.gameRenderer.mainRenderTarget();
         if (framebuffer == null) return;
+        if (!UiSceneResources.canSample(framebuffer.getColorTextureView(), samplerView))
+            throw new IllegalStateException("Direct textured UI samples a closed or writable texture");
 
         UiClipSnapshot resolvedClip = clip != null ? clip : UiClipSnapshot.NONE;
         RenderPipeline pipeline = requestedPipeline != null
@@ -149,7 +151,10 @@ public final class UiDirectTexturedRenderer {
             if (effects.active()) UiSurfaceEffectLowering.apply(commands, 0, effects,
                     minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight());
             appendUiUnderlayReplay(commands, minecraft, layer);
-            if (!commands.isEmpty()) rhi.drawMeshes(commands);
+            if (!commands.isEmpty()) {
+                UiPassExecutor.invalidateCapturedWrites(commands);
+                rhi.drawMeshes(commands);
+            }
         } finally {
             // Mirrors OrderedUiBatcher's exceptional-range cleanup. Backends normally release
             // submitted meshes themselves; handles are idempotent and this covers a partial submit.
@@ -169,13 +174,7 @@ public final class UiDirectTexturedRenderer {
         GpuTextureView underlayView = underlay != null ? underlay.getColorTextureView() : null;
         if (underlayView == null) return;
 
-        int baseCount = commands.size();
-        for (int i = 0; i < baseCount; i++) {
-            RhiDrawCommand command = commands.get(i);
-            if (command != null && command.colorAttachment != underlayView) {
-                commands.add(command.retargetColor(" [UI underlay]", underlayView));
-            }
-        }
+        OrderedUiBatcher.mirrorNewDraws(commands, 0, underlayView);
     }
 
     private static MeshBuilder copyMesh(MeshBuilder source, RenderPipeline pipeline) {

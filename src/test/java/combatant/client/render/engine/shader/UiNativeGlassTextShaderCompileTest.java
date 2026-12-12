@@ -26,8 +26,8 @@ final class UiNativeGlassTextShaderCompileTest {
     private static final String[] MATERIALS = {"glass", "glass_blend", "glass_negative",
             "glass_monochrome", "glass_mono_negative", "glass_duotone", "glass_solarize"};
 
-    private static final String[] COLOR_FAMILIES = {"textured", "text_bitmap", "text_mask", "text_msdf", "text_outline"};
-    private static final String[] FRAG_COLOR_FAMILIES = {"textured_shape", "shape", "path", "primitive",
+    private static final String[] COLOR_FAMILIES = {"textured", "colored", "text_bitmap", "text_mask", "text_msdf", "text_outline"};
+    private static final String[] FRAG_COLOR_FAMILIES = {"rounded", "textured_shape", "shape", "path", "primitive",
             "material_primitive", "material_textured_primitive"};
 
     @Test
@@ -57,6 +57,8 @@ final class UiNativeGlassTextShaderCompileTest {
                 compile(compiler, options, vertex, CombatantShaderSources.load(resources, vertex), shaderc_vertex_shader, vulkan);
                 compileResponses(resources, compiler, options, vulkan, COLOR_FAMILIES, CombatantShaderSources.SurfaceOutput.COLOR);
                 compileResponses(resources, compiler, options, vulkan, FRAG_COLOR_FAMILIES, CombatantShaderSources.SurfaceOutput.FRAG_COLOR);
+                compileResponses(resources, compiler, options, vulkan, new String[]{"rounded_glow"},
+                        CombatantShaderSources.SurfaceOutput.ALPHA_ADDITIVE_FRAG_COLOR);
                 compileResponses(resources, compiler, options, vulkan, new String[]{"premultiplied_texture"},
                         CombatantShaderSources.SurfaceOutput.PREMULTIPLIED_COLOR);
                 for (String material : MATERIALS) {

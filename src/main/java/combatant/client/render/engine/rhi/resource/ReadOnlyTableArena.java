@@ -63,6 +63,8 @@ public final class ReadOnlyTableArena implements AutoCloseable {
     private boolean closed;
     private long epoch;
     private long idleBytes;
+    private long reservedGpuBytes;
+    private long peakReservedGpuBytes;
     private long storageUploadedBytes;
     private long sampledUploadedBytes;
 
@@ -106,6 +108,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         ensureEncodingScratch(bytes);
         try {
             encodingScratch.clear().limit(bytes);
+            encodingScratch.order(ByteOrder.LITTLE_ENDIAN);
             encoding = true;
             try {
                 encoder.encode(source, encodingScratch);
@@ -210,6 +213,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
                 long offset = align(page.cursor, limits.storageOffsetAlignment());
                 page.cursor = Math.addExact(offset, bytes);
                 page.storage.upload(source.duplicate(), offset);
+                page.payloadBytes += bytes;
                 storageUploadedBytes += bytes;
                 return new Slice(this, page, epoch, offset, bytes / 4);
             }
@@ -225,6 +229,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         int rows = ceilDiv(words, page.width);
         page.cursor += rows;
         uploadTexture(page, row, words, source.duplicate());
+        page.payloadBytes += bytes;
         sampledUploadedBytes += bytes;
         return new Slice(this, page, epoch, (long) row * page.width, words);
     }
@@ -245,7 +250,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         RhiStorageBuffer buffer = backend.createStorageBuffer(StorageBufferDescriptor.appendOnly(
                 "RHI.readOnlyTable", WORD_LAYOUT, capacity / 4));
         Page page = new Page(buffer, capacity);
-        active.add(page);
+        registerNewPage(page);
         return page;
     }
 
@@ -274,7 +279,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
             GpuSampler sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE,
                     AddressMode.CLAMP_TO_EDGE, FilterMode.NEAREST, FilterMode.NEAREST, false);
             Page page = new Page(texture, view, sampler, width, rows);
-            active.add(page);
+            registerNewPage(page);
             return page;
         } catch (RuntimeException | Error failure) {
             try {
@@ -300,10 +305,17 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         if (tail != 0) encoder.writeToTexture(page.texture, source.slice(), 0, 0, 0, row + fullRows, tail, 1);
     }
 
+    private void registerNewPage(Page page) {
+        active.add(page);
+        reservedGpuBytes += page.capacityBytes;
+        peakReservedGpuBytes = Math.max(peakReservedGpuBytes, reservedGpuBytes);
+    }
+
     private Page activateIdle(int index) {
         Page page = idle.remove(index);
         idleBytes -= page.capacityBytes;
         page.cursor = 0;
+        page.payloadBytes = 0;
         active.add(page);
         return page;
     }
@@ -338,9 +350,59 @@ public final class ReadOnlyTableArena implements AutoCloseable {
                 idle.add(page);
                 idleBytes += page.capacityBytes;
             } else {
+                reservedGpuBytes -= page.capacityBytes;
                 page.close();
             }
         }
+    }
+
+    /**
+     * Page capacity in logical GPU bytes (excluding driver allocation overhead). Retired pages
+     * remain unavailable for reuse until reclaimed, even if their fence has already signaled.
+     * Occupied bytes include alignment, row padding and abandoned reservations after failed uploads.
+     */
+    public record TransportMemory(long activeReservedBytes, long retiredReservedBytes, long reusableBytes,
+                                  long activePayloadBytes, long retiredPayloadBytes,
+                                  long activeOccupiedBytes, long retiredOccupiedBytes) {
+        public long reservedBytes() { return activeReservedBytes + retiredReservedBytes + reusableBytes; }
+        public long pinnedBytes() { return activeReservedBytes + retiredReservedBytes; }
+        public long payloadBytes() { return activePayloadBytes + retiredPayloadBytes; }
+        public long occupiedBytes() { return activeOccupiedBytes + retiredOccupiedBytes; }
+    }
+
+    /** Scratch is CPU-native memory; it must not be added to GPU page capacity by GPU consumers. */
+    public record MemorySnapshot(TransportMemory storage, TransportMemory sampled, long encodingScratchBytes,
+                                 long peakReservedGpuBytes, long storageUploadedBytes, long sampledUploadedBytes) {
+        public long reservedGpuBytes() { return storage.reservedBytes() + sampled.reservedBytes(); }
+    }
+
+    /** Render-thread snapshot; does not poll fences, reclaim pages or submit GPU work. */
+    public MemorySnapshot memorySnapshot() {
+        return new MemorySnapshot(memoryFor(true), memoryFor(false),
+                encodingScratch == null ? 0 : encodingScratch.capacity(), peakReservedGpuBytes,
+                storageUploadedBytes, sampledUploadedBytes);
+    }
+
+    private TransportMemory memoryFor(boolean storage) {
+        long activeReserved = 0, retiredReserved = 0, reusable = 0;
+        long activePayload = 0, retiredPayload = 0, activeOccupied = 0, retiredOccupied = 0;
+        for (Page page : active) {
+            if ((page.storage != null) != storage) continue;
+            activeReserved += page.capacityBytes;
+            activePayload += page.payloadBytes;
+            activeOccupied += page.occupiedBytes();
+        }
+        for (Page page : retired) {
+            if ((page.storage != null) != storage) continue;
+            retiredReserved += page.capacityBytes;
+            retiredPayload += page.payloadBytes;
+            retiredOccupied += page.occupiedBytes();
+        }
+        for (Page page : idle) {
+            if ((page.storage != null) == storage) reusable += page.capacityBytes;
+        }
+        return new TransportMemory(activeReserved, retiredReserved, reusable,
+                activePayload, retiredPayload, activeOccupied, retiredOccupied);
     }
 
     public long storageUploadedBytes() { return storageUploadedBytes; }
@@ -365,6 +427,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         idle.clear();
         retired.clear();
         idleBytes = 0;
+        reservedGpuBytes = 0;
         if (failure instanceof RuntimeException exception) throw exception;
         if (failure instanceof Error error) throw error;
     }
@@ -405,7 +468,10 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         final int width, height;
         final long capacityBytes;
         long cursor;
+        long payloadBytes;
         Blaze3dFrameFence fence;
+
+        long occupiedBytes() { return storage != null ? cursor : cursor * width * 4; }
 
         Page(RhiStorageBuffer storage, int capacityBytes) {
             this.storage = storage;

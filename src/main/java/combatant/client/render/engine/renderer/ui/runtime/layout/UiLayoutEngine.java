@@ -207,6 +207,33 @@ public final class UiLayoutEngine {
         }
     }
 
+    /** Assigns a measured portal's exact border box outside normal ancestor layout.
+     * Reuses the document's allocation machinery and text renderer without replacing the
+     * previous document-root baseline or installing a second layout engine. Owner turn only. */
+    public void layoutPortalSurface(UiNode surface, TextRenderer fallback, UiBounds allocation) {
+        if (surface == null || allocation == null || !surface.style().absolute()
+                || !Float.isFinite(allocation.x()) || !Float.isFinite(allocation.y())
+                || !Float.isFinite(allocation.right()) || !Float.isFinite(allocation.bottom())
+                || !(allocation.width() > 0) || !(allocation.height() > 0)) {
+            throw new IllegalArgumentException("Invalid portal allocation");
+        }
+        boolean priorFull = fullPass;
+        fullPass = !surface.hasDetachedAppliedSnapshot()
+                || previousFontGeneration != Fonts.generation() || previousTextRenderer != fallback;
+        try {
+            int axes = DEFINITE_X | DEFINITE_Y;
+            measure(surface, fallback, allocation.width(), allocation.height(), true, axes,
+                    allocation.width(), allocation.height(), axes);
+            assign(surface, fallback, allocation.x(), allocation.y(), allocation.width(), allocation.height(), axes);
+        } finally {
+            if (unstableInputs != null) {
+                for (UiNode node : unstableInputs) node.invalidateLayout();
+                unstableInputs = null;
+            }
+            fullPass = priorFull;
+        }
+    }
+
     private static long pack(float width, float height) {
         if (!Float.isFinite(width) || !Float.isFinite(height)) {
             throw new IllegalArgumentException("Non-finite measured size");

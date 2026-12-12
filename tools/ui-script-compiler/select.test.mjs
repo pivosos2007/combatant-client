@@ -52,6 +52,13 @@ for (const mode of ['single','multiple']) {
   bad(()=>Eager({...initial,items,modifiers:[n=>({...n,props:{...n.props,disabled:true}})]}));
   const styled=Eager({...initial,items,modifiers:[n=>({...n,style:{...n.style,width:120}})]});
   eq(styled.children.length,items.length);eq(styled.style.width,120);
+  const visible={...initial,items};
+  bad(()=>ui.modify(Window(visible),n=>{n.children[0].children.length=0;return n;}));
+  bad(()=>ui.modify(Window(visible),n=>{const row=n.children[0];row.children[0]={...row.children[0]};return n;}));
+  bad(()=>ui.modify(Window(visible),n=>{n.children[0].children[0].events.click='other';return n;}));
+  bad(()=>ui.modify(Window(visible),n=>{n.children[0]={...n.children[0]};return n;}));
+  eq(ui.modify(Window(visible),n=>({...n,style:{...n.style,width:120}})).style.width,120);
+  eq(ui.modify(Window(visible),ui.styleModifier({width:120})).style.width,120);
   bad(()=>Window({...initial,context:{}}));bad(()=>Window({...initial,items:[items[0],items[0]]}));
   bad(()=>Window({...initial,items:new Set(items)}));bad(()=>Window({...initial,selected:undefined}));
   bad(()=>Window({...initial,items:[{...items[0],disabled:1}]}));
@@ -83,6 +90,11 @@ for(const virtual of [false,true]) for(const combo of [false,true]) {
   }
   bad(()=>Select({...p,key:''}));bad(()=>Select({...p,selected:NaN}));bad(()=>Select({...p,open:1}));bad(()=>Select({...p,disabled:true,readOnly:null}));
   bad(()=>Select({...p,modifiers:[n=>({...n,children:[]})]}));
+  if(virtual) {
+    bad(()=>Select({...p,modifiers:[n=>{n.children[1].children[0].children[0].events.click='other';return n;}]}));
+    bad(()=>Select({...p,modifiers:[n=>{n.children[1].children[0].children.length=0;return n;}]}));
+    eq(Select({...p,modifiers:[n=>({...n,style:{...n.style,width:120}})]}).style.width,120);
+  }
   if(combo)bad(()=>Select({...p,query:null}));
 }
 // Java UiCollectionKeys and UiScriptPacket both use BigInteger.bitLength() <= 4096.

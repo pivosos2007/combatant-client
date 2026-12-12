@@ -259,6 +259,18 @@ public enum TextRenderSystem {
                                               RenderPipeline pipeline,
                                               TextPlacementMode placement,
                                               UiClipSnapshot clipSnapshot) {
+        if (commands == null || font == null || mesh == null || pipeline == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.gameRenderer == null || mc.gameRenderer.mainRenderTarget() == null) return;
+        appendGlyphMeshCommand(commands, label, font, mesh, pipeline, placement, clipSnapshot,
+                mc.gameRenderer.mainRenderTarget().getColorTextureView());
+    }
+
+    /** Explicit attachment for caller-owned prepared glyph runs; does not enqueue UI work. */
+    public static void appendGlyphMeshCommand(List<RhiDrawCommand> commands,
+                                              String label, GlyphFont font, MeshBuilder mesh,
+                                              RenderPipeline pipeline, TextPlacementMode placement,
+                                              UiClipSnapshot clipSnapshot, GpuTextureView target) {
         if (commands == null) return;
         if (font == null || mesh == null || pipeline == null) return;
         if (mesh.isBuilding()) mesh.end();
@@ -275,10 +287,8 @@ public enum TextRenderSystem {
         }
 
         AbstractTexture texture = resolvedGlyphTexture(font);
-        if (texture == null) return;
-
-        Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.gameRenderer.mainRenderTarget() == null) return;
+        if (texture == null || target == null || target.isClosed() || target.texture().isClosed()
+                || target.texture() == texture.getTextureView().texture()) return;
 
         GpuMeshHandle handle = null;
         try {
@@ -287,7 +297,7 @@ public enum TextRenderSystem {
 
             RhiDrawCommand.Builder command = RhiDrawCommand.builder(label != null ? label : "Combatant Text")
                     .pipeline(resolvedPipeline)
-                    .colorAttachment(mc.gameRenderer.mainRenderTarget().getColorTextureView())
+                    .colorAttachment(target)
                     .mesh(handle)
                     .sampler("u_Texture", texture.getTextureView(), texture.getSampler());
 

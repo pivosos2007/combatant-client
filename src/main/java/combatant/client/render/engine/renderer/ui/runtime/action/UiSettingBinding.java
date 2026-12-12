@@ -308,6 +308,20 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         return Result.BEGUN;
     }
 
+    /** Only scalar String bindings admit native single-line text drafts. */
+    public boolean supportsTextDraft() {
+        return textDraftScalarType() == String.class;
+    }
+
+    /** Exact native text editor operand type, independent of availability or model reads. */
+    public Class<?> textDraftScalarType() {
+        checkThread();
+        if (!(codec instanceof ScalarCodec<?> scalar)) return null;
+        Class<?> type = scalar.type();
+        return type == String.class || type == Integer.class || type == Long.class
+                || type == Float.class || type == Double.class ? type : null;
+    }
+
     /** The owner exposes this detached setting projection through its existing typed source. */
     public CommandView<T> readCommands() {
         return readCommandView(false);
@@ -524,14 +538,22 @@ public final class UiSettingBinding<T> implements AutoCloseable {
      * The same ordered Apply and final permission fence are used by both authoring paths. */
     public Result applyMountedActivation(UiActionRegistry registry, UiActionRegistry.CapturedAction capture,
             UiNode origin, String reference, long expectedRevision, UiSettingEditCommand.Value proposal) {
+        return applyMountedActivation(registry, capture, origin, reference, expectedRevision, proposal, () -> true);
+    }
+
+    /** The additional owner lease must remain current through final setter admission. */
+    public Result applyMountedActivation(UiActionRegistry registry, UiActionRegistry.CapturedAction capture,
+            UiNode origin, String reference, long expectedRevision, UiSettingEditCommand.Value proposal,
+            BooleanSupplier leaseCurrent) {
         checkThread();
+        Objects.requireNonNull(leaseCurrent);
         if (executingCommand || checking || committing || activeCommandAdmission != null) return Result.BUSY;
         if (source == null || acceptedThrough == Long.MAX_VALUE) return Result.UNAVAILABLE;
         Predicate<UiSettingEditCommand> admitted = ignored -> registry.isCurrent(capture, origin)
-                && reference.equals(origin.events().get("click"));
-        if (!admitted.test(null)) return Result.STALE;
+                && reference.equals(origin.events().get("click")) && leaseCurrent.getAsBoolean();
         activeCommandAdmission = admitted;
         try {
+            if (!commandStillAdmitted()) return Result.STALE;
             return execute(new UiSettingEditCommand.Apply(bindingId, acceptedThrough + 1L,
                     expectedRevision, proposal)).result();
         } finally { activeCommandAdmission = null; }
@@ -630,6 +652,16 @@ public final class UiSettingBinding<T> implements AutoCloseable {
             dispatchingCommand = null;
             dispatchedReply = null;
         }
+    }
+
+    /** Callback-free last admission check for a native Begin that must not supersede any edit.
+     * Call after all route/owner predicates, immediately before the existing ordered command.
+     * This is not a permission check; start still validates the authoritative revision and access. */
+    public boolean idleForOrderedBegin(long observedSequence) {
+        checkThread();
+        return source != null && active == null && !executingCommand && !checking && !committing
+                && activeCommandAdmission == null && acceptedThrough == observedSequence
+                && acceptedThrough != Long.MAX_VALUE;
     }
 
     /** Abandons only the observed detached draft; never advances the command sequence. */
@@ -1223,13 +1255,6 @@ public final class UiSettingBinding<T> implements AutoCloseable {
             if (current == Access.UNAVAILABLE) return Result.UNAVAILABLE;
             if (current == Access.READ_ONLY) return Result.READ_ONLY;
         }
-        // Access predicates may synchronously cancel the route after mounted dispatch admitted
-        // the command. Recheck at the write boundary, before consuming the preview or calling set.
-        if (!commandStillAdmitted()) {
-            if (edit != null && active == edit) clearEdit();
-            return Result.CANCELLED;
-        }
-        // The admission callback itself can retire or invalidate the current edit.
         if (active != edit || source == null || owner == null || source.revision() != revision
                 || edit != null && draft != proposed) {
             return Result.STALE;
@@ -1251,6 +1276,13 @@ public final class UiSettingBinding<T> implements AutoCloseable {
             return Result.UNAVAILABLE;
         }
         if (!sampleCurrent(model, scope, revision) || active != edit
+                || edit != null && draft != proposed) return Result.STALE;
+        // The visibility and sampling callbacks above may revoke the native or worker route.
+        if (!commandStillAdmitted()) {
+            if (edit != null && active == edit) clearEdit();
+            return Result.CANCELLED;
+        }
+        if (!attached(model, scope) || model.revision() != revision || active != edit
                 || edit != null && draft != proposed) return Result.STALE;
         clearEdit();
         if (proposed == null) return absent;

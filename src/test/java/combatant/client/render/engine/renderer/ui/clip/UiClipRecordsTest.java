@@ -41,6 +41,56 @@ final class UiClipRecordsTest {
     }
 
     @Test
+    void persistentSnapshotsSharePrefixesAndEncodeIdenticalBytes() {
+        UiClipStack stack = new UiClipStack();
+        var outer = stack.push(UiShape.rect(0, 0, 100, 100));
+        double[] xy = new double[66];
+        for (int i = 0; i < xy.length / 2; i++) {
+            double theta = 2 * Math.PI * i / (xy.length / 2);
+            xy[i * 2] = 50 + 40 * Math.cos(theta);
+            xy[i * 2 + 1] = 50 + 40 * Math.sin(theta);
+        }
+        var polygon = stack.push(UiShape.polyline(xy, xy.length / 2, true));
+        var inner = stack.push(UiShape.circle(50, 50, 20));
+        var chain = (UiClipPrimitiveList) inner.primitives();
+        assertSame(polygon.primitives(), chain.previous());
+        assertSame(outer.primitives(), chain.previous().previous());
+        var ordinary = List.copyOf(inner.primitives());
+        assertEquals(ordinary, chain);
+        assertEquals(ordinary.hashCode(), chain.hashCode());
+        assertThrows(UnsupportedOperationException.class, () -> chain.add(UiShape.rect(0, 0, 1, 1)));
+        assertThrows(IndexOutOfBoundsException.class, () -> chain.get(-1));
+        assertEquals(ordinary.getLast(), chain.getLast());
+        assertEquals(ordinary.get(1), chain.listIterator(2).previous());
+        stack.pop();
+        var sibling = stack.push(UiShape.rect(5, 5, 20, 20));
+        assertSame(polygon.primitives(), ((UiClipPrimitiveList) sibling.primitives()).previous());
+        stack.clear();
+        assertEquals(ordinary, inner.primitives());
+
+        int bytes = byteSize(ordinary);
+        assertEquals(bytes, byteSize(chain));
+        ByteBuffer expected = ByteBuffer.allocate(bytes + 8).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer actual = ByteBuffer.allocate(bytes + 8).order(ByteOrder.LITTLE_ENDIAN);
+        expected.position(4);
+        actual.position(4);
+        write(ordinary, expected);
+        write(chain, actual);
+        assertArrayEquals(expected.array(), actual.array());
+        assertEquals(4 + bytes, actual.position());
+    }
+
+    @Test
+    void externallyConstructedSnapshotStillDefensivelyCopiesPrimitives() {
+        List<UiShape> mutable = new ArrayList<>();
+        mutable.add(UiShape.rect(0, 0, 100, 100));
+        var snapshot = new UiClipSnapshot(1, mutable.getFirst().bounds(), mutable);
+        mutable.clear();
+        assertEquals(1, snapshot.primitives().size());
+        assertThrows(UnsupportedOperationException.class, () -> snapshot.primitives().clear());
+    }
+
+    @Test
     void shapeParametersShareOneRecordLayout() {
         UiShape polygon = UiShape.polyline(new double[]{10, 20, 90, 20, 90, 90, 52, 48, 10, 90}, 5, true);
         List<UiShape> shapes = List.of(UiShape.roundedRect(1, 2, 100, 100, 3, 4, 5, 6),

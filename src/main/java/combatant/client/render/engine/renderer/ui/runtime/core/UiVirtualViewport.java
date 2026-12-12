@@ -144,7 +144,10 @@ public final class UiVirtualViewport {
         pending = null;
         requestedWindow = null;
         if (changed) geometryChanged(state);
-        setOffsets(state, next.clamp(nextCurrent, viewport), next.clamp(nextTarget, viewport));
+        boolean preserve = !firstSnapshot && old.keys.length != 0
+                && next.positions.getInt(old.keys[old.anchor(current)]) >= 0
+                && next.positions.getInt(old.keys[old.anchor(target)]) >= 0;
+        setAnchoredOffsets(state, next.clamp(nextCurrent, viewport), next.clamp(nextTarget, viewport), preserve);
         return generation;
     }
 
@@ -222,15 +225,16 @@ public final class UiVirtualViewport {
         private final UiVirtualViewport viewport;
         private final Candidate candidate;
         private final double current, target;
-        private final boolean invalidateMeasurements;
+        private final boolean invalidateMeasurements, preserveScroll;
 
         private ReplacementCommit(UiVirtualViewport viewport, Candidate candidate, double current, double target,
-                                  boolean invalidateMeasurements) {
+                                  boolean invalidateMeasurements, boolean preserveScroll) {
             this.viewport = viewport;
             this.candidate = candidate;
             this.current = current;
             this.target = target;
             this.invalidateMeasurements = invalidateMeasurements;
+            this.preserveScroll = preserveScroll;
         }
 
         /** Called once after all fallible transaction preparation, before lifecycle publication. */
@@ -242,7 +246,7 @@ public final class UiVirtualViewport {
             viewport.requestedWindow = candidate.window;
             viewport.pending = null;
             viewport.geometryChanged(state);
-            viewport.setOffsets(state, current, target);
+            viewport.setAnchoredOffsets(state, current, target, preserveScroll);
         }
     }
 
@@ -263,7 +267,10 @@ public final class UiVirtualViewport {
         double correctedCurrent = replacementOffset(next, current(state), viewport);
         double correctedTarget = replacementOffset(next, target(state), viewport);
         boolean staleMeasurements = next.baseGeometry != geometryRevision || next.baseMeasurementEpoch != index.measurementEpoch;
-        return new ReplacementCommit(this, next, correctedCurrent, correctedTarget, staleMeasurements);
+        boolean preserveScroll = index.keys.length != 0
+                && next.anchors[index.anchor(index.clamp(current(state), viewport))] >= 0
+                && next.anchors[index.anchor(index.clamp(target(state), viewport))] >= 0;
+        return new ReplacementCommit(this, next, correctedCurrent, correctedTarget, staleMeasurements, preserveScroll);
     }
 
     private double replacementOffset(Candidate candidate, double offset, float viewport) {
@@ -299,8 +306,8 @@ public final class UiVirtualViewport {
         double targetLocal = target - index.startOf(targetAnchor);
         index.update(item, extent);
         geometryChanged(state);
-        setOffsets(state, index.clamp(index.anchorOffset(currentAnchor, currentLocal), viewport),
-                index.clamp(index.anchorOffset(targetAnchor, targetLocal), viewport));
+        setAnchoredOffsets(state, index.clamp(index.anchorOffset(currentAnchor, currentLocal), viewport),
+                index.clamp(index.anchorOffset(targetAnchor, targetLocal), viewport), true);
         return true;
     }
 
@@ -340,8 +347,8 @@ public final class UiVirtualViewport {
         double targetLocal = target - index.startOf(targetAnchor);
         for (int i = 0; i < count; i++) index.updateValidated(items[i], extents[i]);
         geometryChanged(state);
-        setOffsets(state, index.clamp(index.anchorOffset(currentAnchor, currentLocal), viewport),
-                index.clamp(index.anchorOffset(targetAnchor, targetLocal), viewport));
+        setAnchoredOffsets(state, index.clamp(index.anchorOffset(currentAnchor, currentLocal), viewport),
+                index.clamp(index.anchorOffset(targetAnchor, targetLocal), viewport), true);
         return true;
     }
 
@@ -517,6 +524,10 @@ public final class UiVirtualViewport {
     private void setTarget(UiState state, float target) {
         if (horizontal) state.setTargetScroll(target, state.targetScrollY());
         else state.setTargetScroll(state.targetScrollX(), target);
+    }
+    private void setAnchoredOffsets(UiState state, double current, double target, boolean preserveScroll) {
+        if (preserveScroll) state.rebaseVirtualScroll(horizontal, (float) current, (float) target);
+        else setOffsets(state, current, target);
     }
     private void setOffsets(UiState state, double current, double target) {
         if (horizontal) state.setCurrentScroll((float) current, state.scrollY());

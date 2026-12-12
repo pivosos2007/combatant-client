@@ -32,6 +32,7 @@ import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiGraphicsCommand;
+import combatant.client.render.engine.rhi.RhiColorReplay;
 import combatant.client.render.engine.rhi.pipeline.VertexLayoutSpec;
 import combatant.client.render.engine.rhi.resource.ReadOnlyTableArena;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
@@ -196,9 +197,10 @@ final class UiNativeClip {
         /** Only families with an explicit matching ordinary surface response contract. */
         SurfaceOutput surfaceOutput() {
             return switch (this) {
-                case TEXTURED, BITMAP_TEXT, MASK_TEXT, MSDF_TEXT, OUTLINE_TEXT -> SurfaceOutput.COLOR;
+                case TEXTURED, COLORED, BITMAP_TEXT, MASK_TEXT, MSDF_TEXT, OUTLINE_TEXT -> SurfaceOutput.COLOR;
                 case PREMULTIPLIED_TEXTURE -> SurfaceOutput.PREMULTIPLIED_COLOR;
-                case TEXTURED_SHAPE, SHAPE, PATH, PRIMITIVE, MATERIAL_PRIMITIVE,
+                case ROUNDED_GLOW -> SurfaceOutput.ALPHA_ADDITIVE_FRAG_COLOR;
+                case ROUNDED, TEXTURED_SHAPE, SHAPE, PATH, PRIMITIVE, MATERIAL_PRIMITIVE,
                         MATERIAL_TEXTURED_PRIMITIVE -> SurfaceOutput.FRAG_COLOR;
                 default -> null;
             };
@@ -255,7 +257,7 @@ final class UiNativeClip {
     /** Item overlays retain the exact ordinary pipeline blend and mesh contract. */
     static boolean drawItemOverlay(CombatantRhi rhi, RenderPipeline base, MeshBuilder mesh,
                                    GpuTextureView color, GpuTextureView replay,
-                                   UiClipSnapshot clip, UiScissorSnapshot recordedScissor) {
+                                   UiClipSnapshot clip, UiScissorSnapshot recordedScissor, UiEffectChain effects) {
         Family family;
         if (base == UiGeometryPipelines.UI_ROUNDED_BATCH) family = Family.ROUNDED;
         else if (base == UiEffectPipelines.UI_ROUNDED_GLOW_BATCH) family = Family.ROUNDED_GLOW;
@@ -268,7 +270,7 @@ final class UiNativeClip {
                         || UiSceneResources.sharesTexture(color, replay)))) return false;
         ArrayList<RhiGraphicsCommand> commands = new ArrayList<>(2);
         if (!append(family, rhi, mesh, color, replay, null, null, null, clip,
-                applied, null, null, null, commands, commands, null, null)) return false;
+                applied, null, null, null, commands, commands, null, effects)) return false;
         UiPassExecutor.invalidateCapturedWrites(commands);
         rhi.drawMeshes(commands);
         return true;
@@ -651,10 +653,21 @@ final class UiNativeClip {
                               List<NativeUniformBinding> uniforms, List<ReadOnlyTableBinding> tables,
                               GlobalScissorState.Snapshot appliedScissor, String label, String replaySuffix,
                               List<RhiGraphicsCommand> primary, List<RhiGraphicsCommand> replays) {
+        if (!singleSample(color) || (replay != null && !RhiColorReplay.compatible(color, replay))) return false;
         if (UiSceneResources.sharesTexture(color, replay)) replay = null;
         for (var binding : textures) {
             if (!singleSample(binding.texture()) || !UiSceneResources.canSample(color, binding.texture())
                     || (replay != null && !UiSceneResources.canSample(replay, binding.texture()))) return false;
+        }
+        // Sampled table ranges are read bindings too, even though they are not in textures.
+        for (var binding : tables) {
+            var slice = binding.slice();
+            slice.requireBackend(rhi.advancedShaders());
+            if (slice.transport() == ReadOnlyTableArena.Transport.SAMPLED_TEXTURE) {
+                var view = slice.sampledBinding(binding.binding()).texture();
+                if (!singleSample(view) || !UiSceneResources.canSample(color, view)
+                        || (replay != null && !UiSceneResources.canSample(replay, view))) return false;
+            }
         }
         var scissor = nativeScissor(appliedScissor, color.getHeight(0));
         GpuMeshHandle uploaded = rhi.dynamicMeshes().upload(mesh);

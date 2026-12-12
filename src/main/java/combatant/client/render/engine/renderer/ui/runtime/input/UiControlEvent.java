@@ -8,7 +8,7 @@ package combatant.client.render.engine.renderer.ui.runtime.input;
 
 /** Logical owner-side control input. The dispatcher/host owns physical capture and focus. */
 public sealed interface UiControlEvent permits UiPointerEvent, UiKeyboardEvent,
-        UiControlEvent.Drag, UiControlEvent.Focus, UiControlEvent.Text, UiControlEvent.Activate {
+        UiControlEvent.Drag, UiControlEvent.Focus, UiControlEvent.Text, UiControlEvent.Activate, UiControlEvent.Hold {
     enum Phase { BEGIN, UPDATE, END }
 
     /** One semantic keyboard activation; no pointer position or synthetic pointer press. */
@@ -20,6 +20,15 @@ public sealed interface UiControlEvent permits UiPointerEvent, UiKeyboardEvent,
             java.util.Objects.requireNonNull(phase);
             if (!Float.isFinite(x) || !Float.isFinite(y) || button < 0) {
                 throw new IllegalArgumentException("Invalid control drag event");
+            }
+        }
+    }
+
+    /** One exclusive hold recognition; release does not synthesize a click. */
+    record Hold(float x, float y, int button, long elapsedNanos) implements UiControlEvent {
+        public Hold {
+            if (!Float.isFinite(x) || !Float.isFinite(y) || button < 0 || elapsedNanos < 0) {
+                throw new IllegalArgumentException("Invalid control hold event");
             }
         }
     }

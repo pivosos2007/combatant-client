@@ -22,11 +22,12 @@ import static org.junit.jupiter.api.Assertions.*;
 final class UiNativeSurfaceEffectsTest {
     @Test
     void onlyExplicitColorContractsAcquireResponseDescriptors() {
-        var color = EnumSet.of(TEXTURED, BITMAP_TEXT, MASK_TEXT, MSDF_TEXT, OUTLINE_TEXT);
-        var fragColor = EnumSet.of(TEXTURED_SHAPE, SHAPE, PATH, PRIMITIVE, MATERIAL_PRIMITIVE,
+        var color = EnumSet.of(TEXTURED, COLORED, BITMAP_TEXT, MASK_TEXT, MSDF_TEXT, OUTLINE_TEXT);
+        var fragColor = EnumSet.of(ROUNDED, TEXTURED_SHAPE, SHAPE, PATH, PRIMITIVE, MATERIAL_PRIMITIVE,
                 MATERIAL_TEXTURED_PRIMITIVE);
         for (var family : UiNativeClip.Family.values()) {
             var output = family == PREMULTIPLIED_TEXTURE ? CombatantShaderSources.SurfaceOutput.PREMULTIPLIED_COLOR
+                    : family == ROUNDED_GLOW ? CombatantShaderSources.SurfaceOutput.ALPHA_ADDITIVE_FRAG_COLOR
                     : color.contains(family) ? CombatantShaderSources.SurfaceOutput.COLOR
                     : fragColor.contains(family) ? CombatantShaderSources.SurfaceOutput.FRAG_COLOR : null;
             assertEquals(output, family.surfaceOutput(), family.name());
@@ -70,6 +71,9 @@ final class UiNativeSurfaceEffectsTest {
         assertThrows(IllegalArgumentException.class, () -> UiNativeSurfaceEffects.specialize(TEXTURED.storage, premultiplied, true));
         assertThrows(IllegalArgumentException.class, () -> UiNativeSurfaceEffects.specialize(ROUNDED_GLOW.storage, premultiplied, true));
         assertThrows(IllegalArgumentException.class, () -> UiNativeSurfaceEffects.specialize(ROUNDED_GLOW.storage, output, true));
+        var additive = CombatantShaderSources.SurfaceOutput.ALPHA_ADDITIVE_FRAG_COLOR;
+        assertThrows(IllegalArgumentException.class, () -> UiNativeSurfaceEffects.specialize(ROUNDED.storage, additive, true));
+        assertThrows(IllegalArgumentException.class, () -> UiNativeSurfaceEffects.specialize(PREMULTIPLIED_TEXTURE.storage, additive, true));
         assertThrows(IllegalArgumentException.class, () -> UiNativeSurfaceEffects.specialize(GLASS.storage, output, true));
     }
 

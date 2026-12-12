@@ -1144,6 +1144,17 @@ export function guardComponentRoot(node, validate, expected, validateStyle = und
   COMPONENT_GUARDS.set(node, { validate, expected, validateStyle });
   return node;
 }
+
+/** @internal Adds an invariant to a returned kit root without discarding its existing guard. */
+export function extendComponentRootGuard(node, validate, expected) {
+  const prior = COMPONENT_GUARDS.get(node);
+  if (prior === undefined) return guardComponentRoot(node, validate, expected);
+  return guardComponentRoot(node, (root, state) => {
+    state.prior.validate(root, state.prior.expected);
+    validate(root, state.expected);
+  }, { prior, expected }, prior.validateStyle === undefined ? undefined
+    : (root, state) => state.prior.validateStyle(root, state.prior.expected));
+}
 const EMPTY_COMPONENT_CONTENT = Object.freeze([]);
 const EMPTY_COMPONENT_SLOTS = Object.freeze(Object.create(null));
 COMPONENT_CONTENT.add(EMPTY_COMPONENT_CONTENT);
@@ -1303,6 +1314,21 @@ function componentKeyOuterEnd(key) {
     start = end;
   }
   return -1;
+}
+
+/** @internal Tests a returned root's retained semantic chain, not descendants or key text. */
+export function hasNestedComponentType(node, outerKey, type) {
+  const key = node?.key;
+  if (typeof key !== "string" ||
+      (key === outerKey && !COMPONENT_ROOTS.has(node)) ||
+      componentKeyOuterEnd(key) < 0) return false;
+  const prefix = COMPONENT_KEY_PREFIX + type.length + ":" + type + ":";
+  for (let start = 0; start < key.length;) {
+    if (key.startsWith(prefix, start)) return true;
+    const typeEnd = componentSegmentEnd(key, start + COMPONENT_KEY_PREFIX.length, true);
+    start = componentSegmentEnd(key, typeEnd, false);
+  }
+  return false;
 }
 
 function validateComponentSiblingKeys(children, owner = null) {

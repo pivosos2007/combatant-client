@@ -99,6 +99,20 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
      * remains owned by the combined command stream and is closed once all replays finish.
      */
     public RhiDrawCommand retargetColor(String labelSuffix, GpuTextureView colorAttachment) {
+        if (uiUnderlayReplay || colorAttachments.size() != 1 || depthAttachment != null
+                || clearsAnyColorAttachment() || clearDepth.isPresent()
+                || !RhiColorReplay.compatible(this.colorAttachment, colorAttachment)
+                || RhiColorReplay.sharesTexture(this.colorAttachment, colorAttachment))
+            throw new IllegalStateException("Incompatible load-only color replay: " + label);
+        if (pipeline.getColorTargetStates().size() != 1
+                || pipeline.getColorTargetStates().getFirst().format() != colorAttachment.texture().getFormat())
+            throw new IllegalStateException("Color replay pipeline format mismatch: " + label);
+        for (RhiSamplerBinding binding : samplers) {
+            if (!RhiColorReplay.canSample(this.colorAttachment, binding.view())
+                    || !RhiColorReplay.canSample(colorAttachment, binding.view()))
+                throw new IllegalStateException("Color replay samples a closed or writable texture: "
+                        + label + " / " + binding.name());
+        }
         Builder copy = builder(label + (labelSuffix != null ? labelSuffix : ""))
                 .pipeline(pipeline)
                 .pipelineSpec(pipelineSpec)

@@ -229,13 +229,41 @@ for(const combo of [false,true]) {
 }
 for(const arrangement of ['inline','stacked'])for(const editable of [false,true]) {
   const Component=(editable?SharedNumber:SharedStepper).define('shared-stepper-'+arrangement+editable,{
-    arrangement, presentValue:()=>editable?{children:'value'}:ui.text('value'),
+    arrangement, presentValue:()=>editable?{children:'value'}:ui.row({children:ui.text('value')}),
     presentStep:p=>({children:p.direction})});
   const props={key:'stepper',value:1,onIncrement:'inc',onDecrement:'dec',canIncrement:true,canDecrement:true,
     ...(editable?{text:'1',onFocus:'focus'}:{})};
-  verifyComposition(Component,props,n=>arrangement==='inline'?n.children[0]:n.children[1].children[1]);
+  const display = n=>arrangement==='inline'?n.children[1]:n.children[0];
+  verifyComposition(Component,props,n=>arrangement==='inline'?n.children[0]:n.children[1].children[1],
+    editable?[]:[
+      n=>{display(n).children[0].events.click='injected';return n;},
+      n=>{display(n).children[0].props.pointerEvents='auto';return n;},
+      n=>{display(n).children[0].props.interactive=true;return n;},
+      n=>{display(n).children[0].onClick='injected';return n;},
+      n=>{display(n).children.push(ui.button({onClick:'injected'}));return n;},
+    ]);
 }
 console.log(`Shared composition guard checks: ${compositionChecks}`);
+
+// Both reduced-motion entry points must cover already-present custom values.
+// Fail closed rather than let an undeclared custom signal animate by default.
+const state = Object.freeze({selected:true, disabled:false});
+const withState = ()=>ui.panel({stateValues:state});
+const uncovered = interaction.source({reducedMotion:true,motions:{selected:120}});
+bad(()=>ui.modify(withState(),uncovered));
+const complete = interaction.source({reducedMotion:true,motions:{selected:120,disabled:50}});
+const reduced = ui.modify(withState(),complete);
+for (const name of ['hover','press','focus','focusVisible','selected','disabled']) {
+  eq(reduced.props.stateMotions[name].durationMs,0);
+}
+eq(reduced.props.stateValues.selected,true);
+eq(reduced.props.stateValues.disabled,false);
+assert.strictEqual(ui.modify(reduced,complete),reduced);
+const normal = ui.modify(withState(),interaction.source({motions:{selected:120}}));
+eq(normal.props.stateMotions.selected.durationMs,120);
+const declared = ui.modify(ui.panel(),interaction.source({values:{selected:true},reducedMotion:true}));
+eq(declared.props.stateValues.selected,true);
+eq(declared.props.stateMotions.selected.durationMs,0);
 
 // Remaining composite families share the same owner checks. Virtual owners
 // reject custom structural mutations even when an outer semantic wrapper adds them.

@@ -112,7 +112,8 @@ export type UiAdaptiveLayoutRule = Readonly<{
 )>;
 
 export declare const layout: Readonly<{
-  /** Root-preserving modifier. Native measure/arrange remains authoritative for actual size. */
+  /** Root-preserving modifier. Same-unit bounds compare in native binary32 precision;
+   * authored values are preserved. Native measure/arrange remains authoritative for actual size. */
   frame(constraints: UiFrameConstraints): UiModifier;
   /** Selects native row/column flow and clears any grid template on the existing container. */
   flow(profile: UiFlowProfile): UiModifier;

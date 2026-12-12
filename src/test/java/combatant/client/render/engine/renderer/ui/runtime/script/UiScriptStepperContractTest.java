@@ -7,6 +7,7 @@
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiNumberField;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntimeException;
@@ -44,7 +45,10 @@ class UiScriptStepperContractTest {
                   presentValue: props => ui.text({text:props.prefix + String(props.value)}),
                   presentStep: props => ({children:ui.text({text:props.direction})})
                 });
-                export function render(ctx) { return Stepper(ctx.props); }
+                export function render(ctx) {
+                  if ('text' in ctx.props || 'onFocus' in ctx.props) throw new Error('Unexpected editor facet');
+                  return Stepper(ctx.props);
+                }
                 """.formatted(arrangement));
         for (String file : new String[]{"stepper.js", "control.js", "interaction.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptStepperContractTest.class
@@ -94,6 +98,18 @@ class UiScriptStepperContractTest {
                 UiStepper<UiStepper.State> conflict = UiScriptValueControls.stepper(arrangement,
                         UiScriptComponent.bind(instance, module), state -> context(UiProps.of("value", 99)));
                 assertThrows(IllegalArgumentException.class, () -> conflict.render(STATE));
+                UiStepper<UiNumberField.State> display = UiScriptValueControls.stepper(arrangement,
+                        UiScriptComponent.bind(instance, module), state -> context(UiProps.of("prefix", "v=")));
+                var richer = new UiNumberField.State(STATE.key(), STATE.value(), "draft", "focus", ACTIONS,
+                        STATE.disabled(), STATE.readOnly(), STATE.reducedMotion(), STATE.canIncrement(), STATE.canDecrement());
+                var projected = display.render(richer);
+                assertEquals(root.key(), projected.key());
+                assertEquals("v=7.5", value(projected, arrangement).props().get("text"));
+                for (String reserved : List.of("text", "onFocus")) {
+                    UiStepper<UiStepper.State> injected = UiScriptValueControls.stepper(arrangement,
+                            UiScriptComponent.bind(instance, module), ignored -> context(UiProps.of(reserved, "injected")));
+                    assertThrows(IllegalArgumentException.class, () -> injected.render(STATE));
+                }
             }
         }
     }
