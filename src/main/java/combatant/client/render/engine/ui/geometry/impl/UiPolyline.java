@@ -20,20 +20,26 @@ public record UiPolyline(UiPointSequence coordinates, boolean closed) implements
         java.util.Objects.requireNonNull(coordinates, "coordinates");
     }
 
-    public static final int MAX_ANALYTIC_VERTICES = 8;
+    public static final int INLINE_CLIP_VERTICES = 8;
 
     /** Closed simple polygons with nondegenerate edges; coordinates are checked after local float conversion. */
     public boolean supportsAnalyticClip() {
         int n = coordinates.size();
-        if (!closed || n < 3 || n > MAX_ANALYTIC_VERTICES) return false;
+        if (!closed || n < 3) return false;
         UiRect b = bounds();
-        if (b.empty()) return false;
+        if (!(b.width() > 0) || !(b.height() > 0)) return false;
+        double twiceArea = 0;
         for (int i = 0; i < n; i++) {
             double x = localX(i), y = localY(i);
             if (!Double.isFinite(x) || !Double.isFinite(y)) return false;
             int next = (i + 1) % n, after = (i + 2) % n;
-            if (Math.abs(orientation(i, next, after)) < 1e-8) return false;
+            double dx = localX(next) - x, dy = localY(next) - y;
+            if (dx == 0 && dy == 0) return false;
+            double ex = localX(after) - localX(next), ey = localY(after) - localY(next);
+            if (Math.abs(dx * ey - dy * ex) < 1e-8 && dx * ex + dy * ey < 0) return false;
+            twiceArea += x * localY(next) - y * localX(next);
         }
+        if (!Double.isFinite(twiceArea) || Math.abs(twiceArea) < 1e-8) return false;
         for (int i = 0; i < n; i++) {
             int next = (i + 1) % n;
             for (int j = i + 2; j < n; j++) {

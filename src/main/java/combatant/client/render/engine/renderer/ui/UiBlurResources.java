@@ -207,9 +207,8 @@ public final class UiBlurResources {
     }
 
     /**
-     * Snapshots the actual color attachment currently receiving UI draws. This matters when the
-     * renderer is inside a redirected/MSAA clip target: copying mainRenderTarget there would capture
-     * an older image and make CURRENT_TARGET glass appear empty or black.
+     * Snapshots the actual color attachment currently receiving UI draws, preserving ordered
+     * CURRENT_TARGET capture even when the source differs from mainRenderTarget.
      */
     public static @Nullable GpuTextureView captureCurrentTarget(
             Minecraft minecraft,

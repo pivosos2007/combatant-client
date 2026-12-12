@@ -13,7 +13,8 @@ import java.util.Arrays;
 /** Owner-thread track arena. A parent range remains valid during recursive child layout. */
 final class UiGridAllocation {
     private float[] sizes = new float[0];
-    private float[] starts = new float[0];
+    private double[] starts = new double[0];
+    private float[] limits = new float[0];
     private double[] weights = new double[0];
     private double[] prefixWeights = new double[0];
     private int[] order = new int[0];
@@ -26,6 +27,7 @@ final class UiGridAllocation {
             int capacity = (int) Math.min(Integer.MAX_VALUE, Math.max((long) end, Math.max(16L, sizes.length * 2L)));
             sizes = Arrays.copyOf(sizes, capacity);
             starts = Arrays.copyOf(starts, capacity);
+            limits = Arrays.copyOf(limits, capacity);
             weights = Arrays.copyOf(weights, capacity);
             prefixWeights = Arrays.copyOf(prefixWeights, capacity);
             order = Arrays.copyOf(order, capacity);
@@ -37,7 +39,13 @@ final class UiGridAllocation {
 
     void close(int mark) { used = mark; }
     float size(int slot) { return sizes[slot]; }
-    float start(int slot) { return starts[slot]; }
+    float start(int slot) { return finite(starts[slot]); }
+
+    float spanSize(int slot, int count, float extraGap) {
+        if (count == 1) return sizes[slot];
+        int last = slot + count - 1;
+        return finite(starts[last] - starts[slot] + sizes[last] + (double) extraGap * (count - 1));
+    }
     void contribute(int slot, float value) {
         if (!Float.isFinite(value)) throw new IllegalArgumentException("Non-finite grid contribution");
         sizes[slot] = Math.max(sizes[slot], value);
@@ -48,6 +56,40 @@ final class UiGridAllocation {
         double weight = fractions ? track.fraction() : 0.0;
         sizes[slot] = weight > 0.0 && !intrinsicFloor ? track.min() : natural;
         weights[slot] = weight;
+        limits[slot] = weight > 0.0 && !intrinsicFloor ? sizes[slot] : track.max();
+    }
+
+    /** Adds an intrinsic span deficit to eligible tracks, freezing finite maxima first. */
+    void contributeSpan(int mark, int count, float value, float gap) {
+        if (!Float.isFinite(value) || !Float.isFinite(gap) || gap < 0.0f) {
+            throw new IllegalArgumentException("Invalid grid span contribution");
+        }
+        double deficit = value - (double) gap * (count - 1);
+        double smallestCapacity = Double.POSITIVE_INFINITY;
+        int active = 0;
+        for (int i = mark; i < mark + count; i++) {
+            deficit -= sizes[i];
+            double capacity = capacity(i);
+            if (capacity > 0.0) {
+                order[mark + active++] = i;
+                smallestCapacity = Math.min(smallestCapacity, capacity);
+            }
+        }
+        if (deficit <= 0.0 || active == 0) return;
+        double share = deficit / active;
+        if (share > smallestCapacity) {
+            sort(mark, active, true);
+            for (int i = 0; i < active; i++) {
+                share = deficit / (active - i);
+                double cap = capacity(order[mark + i]);
+                if (share <= cap) break;
+                deficit -= cap;
+            }
+        }
+        for (int i = mark; i < mark + count; i++) {
+            double capacity = capacity(i);
+            if (capacity > 0.0) sizes[i] = finite(sizes[i] + Math.min(capacity, share));
+        }
     }
 
     /** Solves max(floor, fraction * unit), with non-fractional tracks reserved first. */
@@ -72,7 +114,7 @@ final class UiGridAllocation {
             if (unit < maxThreshold) {
                 // Freeze the largest floor/weight thresholds first. Prefix sums keep small
                 // remaining weights from disappearing when a large weight is removed.
-                sort(mark, active);
+                sort(mark, active, false);
                 double prefix = 0.0;
                 for (int i = mark; i < mark + active; i++) {
                     prefix += weights[order[i]];
@@ -90,7 +132,8 @@ final class UiGridAllocation {
         }
         double cursor = 0.0;
         for (int i = mark; i < mark + count; i++) {
-            starts[i] = finite(cursor);
+            finite(cursor);
+            starts[i] = cursor;
             cursor += sizes[i];
             if (i + 1 < mark + count) cursor += gap;
         }
@@ -104,20 +147,24 @@ final class UiGridAllocation {
 
     private double threshold(int i) { return sizes[i] / weights[i]; }
 
-    private void sort(int mark, int count) {
-        for (int i = count / 2 - 1; i >= 0; i--) sift(mark, i, count);
+    private double capacity(int i) { return (double) limits[i] - sizes[i]; }
+
+    private double sortKey(int i, boolean byCapacity) { return byCapacity ? capacity(i) : threshold(i); }
+
+    private void sort(int mark, int count, boolean byCapacity) {
+        for (int i = count / 2 - 1; i >= 0; i--) sift(mark, i, count, byCapacity);
         for (int end = count - 1; end > 0; end--) {
             int swap = order[mark]; order[mark] = order[mark + end]; order[mark + end] = swap;
-            sift(mark, 0, end);
+            sift(mark, 0, end, byCapacity);
         }
     }
 
-    private void sift(int mark, int root, int end) {
+    private void sift(int mark, int root, int end, boolean byCapacity) {
         int slot = order[mark + root];
         while (root < end / 2) {
             int child = root * 2 + 1;
-            if (child + 1 < end && threshold(order[mark + child]) < threshold(order[mark + child + 1])) child++;
-            if (threshold(slot) >= threshold(order[mark + child])) break;
+            if (child + 1 < end && sortKey(order[mark + child], byCapacity) < sortKey(order[mark + child + 1], byCapacity)) child++;
+            if (sortKey(slot, byCapacity) >= sortKey(order[mark + child], byCapacity)) break;
             order[mark + root] = order[mark + child];
             root = child;
         }

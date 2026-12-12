@@ -2473,7 +2473,6 @@
   "setting.common.debug.option.config": "Config",
   "setting.common.debug.option.info": "Info",
   "setting.common.debug.option.render_thread": "Render Thread",
-  "setting.common.debug.option.stencil": "Stencil",
   "setting.common.decrease_distance": "Decrease Distance",
   "setting.common.default_reset_mode": "Default Reset Mode",
   "setting.common.default_reset_mode.option.force": "Force",

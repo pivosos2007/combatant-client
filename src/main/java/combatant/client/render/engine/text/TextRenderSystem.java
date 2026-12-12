@@ -21,7 +21,6 @@ import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
@@ -288,13 +287,12 @@ public enum TextRenderSystem {
 
             RhiDrawCommand.Builder command = RhiDrawCommand.builder(label != null ? label : "Combatant Text")
                     .pipeline(resolvedPipeline)
-                    .colorAttachment(UiMsaaClipLayer.currentColorAttachment(
-                            mc.gameRenderer.mainRenderTarget().getColorTextureView()))
+                    .colorAttachment(mc.gameRenderer.mainRenderTarget().getColorTextureView())
                     .mesh(handle)
                     .sampler("u_Texture", texture.getTextureView(), texture.getSampler());
 
             if (clip.usesAnalyticPipeline()) {
-                command.uniform("UIClip", UiClipUniforms.write(clip));
+                UiClipUniforms.bind(command, clip);
             }
 
             if (font.isMsdf() && pipeline != UiTextPipelines.UI_TEXT_OUTLINE_FAST
@@ -350,8 +348,7 @@ public enum TextRenderSystem {
             RhiDrawCommand.Builder command = RhiDrawCommand.builder(
                             label != null ? label : "Combatant Liquid Glass Text")
                     .pipeline(pipeline)
-                    .colorAttachment(UiMsaaClipLayer.currentColorAttachment(
-                            mc.gameRenderer.mainRenderTarget().getColorTextureView()))
+                    .colorAttachment(mc.gameRenderer.mainRenderTarget().getColorTextureView())
                     .mesh(handle)
                     .sampler("u_Texture", texture.getTextureView(), glyphSampler)
                     .sampler("u_BlurTexture", blurView, blurSampler)
@@ -409,8 +406,7 @@ public enum TextRenderSystem {
             RhiDrawCommand.Builder command = RhiDrawCommand.builder(
                             label != null ? label : "Combatant Backdrop Blend Text")
                     .pipeline(UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST)
-                    .colorAttachment(UiMsaaClipLayer.currentColorAttachment(
-                            mc.gameRenderer.mainRenderTarget().getColorTextureView()))
+                    .colorAttachment(mc.gameRenderer.mainRenderTarget().getColorTextureView())
                     .mesh(handle)
                     .sampler("u_Texture", texture.getTextureView(), texture.getSampler())
                     .sampler("u_SceneTexture", sceneView, sceneSampler)

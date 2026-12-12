@@ -220,6 +220,32 @@ public final class UiScriptDataStore implements AutoCloseable {
             put(field, REFERENCE, 0, detached, (int) (measured >>> 32), (int) measured);
         }
 
+        /** Copies a field from an immutable snapshot with the same schema; no generic scalar read or recapture. */
+        void copyProjectedField(Snapshot source, int field) {
+            checkActive();
+            if (source.schema != schema) throw new IllegalArgumentException("Projection schema mismatch");
+            Page from = source.page(field);
+            int offset = field & PAGE_MASK, ref = schema.referenceOrdinal[field];
+            int tag = from.tags[offset];
+            if (tag == REFERENCE) put(field, tag, from.bits[offset], from.references[ref], from.counts[ref], from.encoded[ref]);
+            else primitive(field, tag, from.bits[offset]);
+        }
+
+        /** Restricts one detached ordered collection field to a compact independent window. */
+        void copyProjectedWindow(Snapshot source, int field, int from, int to) {
+            checkKind(field, Kind.VALUE);
+            if (source.schema != schema) throw new IllegalArgumentException("Projection schema mismatch");
+            List<?> list = source.orderedCollection(field);
+            Objects.checkFromToIndex(from, to, list.size());
+            if (to - from > combatant.client.render.engine.renderer.ui.runtime.core.UiVirtualViewport.MAX_WINDOW_ITEMS) {
+                throw new IllegalArgumentException("Projection window exceeds item limit");
+            }
+            Object window = list instanceof UiScriptValueVector.ListView packed ? packed.detachedRange(from, to)
+                    : Collections.unmodifiableList(new java.util.ArrayList<>(list.subList(from, to)));
+            long measured = measurement.measureDetachedField(window);
+            put(field, REFERENCE, 0, window, (int) (measured >>> 32), (int) measured);
+        }
+
         private boolean projectScalar(int field, Object value) {
             if (value == null) primitive(field, NULL, 0);
             else if (value == Undefined.VALUE) primitive(field, UNDEFINED, 0);
@@ -387,6 +413,13 @@ public final class UiScriptDataStore implements AutoCloseable {
             int tag = tag(field);
             if (tag != TRUE && tag != FALSE) throw new IllegalStateException("UI source field has no boolean value");
             return tag == TRUE;
+        }
+
+        List<?> orderedCollection(int field) {
+            if (tag(field) != REFERENCE || !(reference(field) instanceof List<?> list)) {
+                throw new IllegalArgumentException("Virtual collection field must be a detached ordered list");
+            }
+            return list;
         }
 
         private Page page(int field) { return pages[Objects.checkIndex(field, schema.size()) >>> PAGE_SHIFT]; }

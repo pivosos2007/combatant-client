@@ -758,7 +758,8 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 GlStateManager._enableScissorTest();
             }
             if (ordered) {
-                GlNativeStateTracker.stencilEnabled(false);
+                // Foreign renderers may have left stencil testing enabled. This draw owns no stencil attachment.
+                if (stencilEnabled) GL11C.glDisable(GL11C.GL_STENCIL_TEST);
                 GlNativeStateTracker.sampleAlphaToCoverage(false);
                 GlStateManager._colorMask(0, 15);
                 blendEquation(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
@@ -779,7 +780,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 if (ordered) {
                     GlStateManager._colorMask(0, colorMask);
                     blendEquation(blendRgb, blendAlpha);
-                    GlNativeStateTracker.stencilEnabled(stencilEnabled);
+                    if (stencilEnabled) GL11C.glEnable(GL11C.GL_STENCIL_TEST);
                     GlNativeStateTracker.sampleAlphaToCoverage(alphaToCoverage);
                 }
             } finally {

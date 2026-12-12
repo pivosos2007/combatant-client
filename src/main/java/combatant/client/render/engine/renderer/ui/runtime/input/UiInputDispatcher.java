@@ -11,7 +11,7 @@ import combatant.client.render.engine.renderer.ui.runtime.action.UiActionContext
 import combatant.client.render.engine.renderer.ui.runtime.action.UiActionRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
+import combatant.client.render.engine.renderer.ui.runtime.layout.UiScrollRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiPerfCounters;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderTransform;
 
@@ -42,10 +42,6 @@ public final class UiInputDispatcher {
     public UiInputDispatcher(UiActionRegistry actions, UiPerfCounters counters) {
         this.actions = actions != null ? actions : new UiActionRegistry();
         this.counters = counters;
-    }
-
-    private static float clamp(float value, float min, float max) {
-        return Math.max(min, Math.min(max, value));
     }
 
     public UiInputState state() {
@@ -322,19 +318,9 @@ public final class UiInputDispatcher {
         // scrolling. Keep wheel scrolling functional when hovering them.
         UiNode node = cursorHit.node() != null && cursorHit.node().state().disabled()
                 ? cursorHit.node() : hit.node();
-        while (node != null && (node.type() != UiNodeType.SCROLL || !node.isInputEligible(root))) {
-            node = node.parent();
-        }
-        if (node == null) return false;
-
-        float step = Math.max(0.0f, node.props().number("wheelStep", 1.0f));
-        float nextX = node.state().targetScrollX() + (float) event.amountX() * step;
-        float nextY = node.state().targetScrollY() + (float) event.amountY() * step;
-        float maxX = Math.max(0.0f, node.state().contentWidth() - node.bounds().width());
-        float maxY = Math.max(0.0f, node.state().contentHeight() - node.bounds().height());
-        node.state().setTargetScroll(clamp(nextX, 0.0f, maxX), clamp(nextY, 0.0f, maxY));
-        node.state().markScrollInteraction(System.nanoTime());
-        state.setScrollOwner(node);
+        UiNode owner = UiScrollRuntime.routeWheel(root, node, event.amountX(), event.amountY(), System.nanoTime());
+        if (owner == null) return false;
+        state.setScrollOwner(owner);
         return true;
     }
 

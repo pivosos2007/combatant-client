@@ -22,7 +22,6 @@ import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.clip.UiClipRecords;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiCapabilities;
@@ -170,7 +169,6 @@ final class UiNativeClip {
         ViewportContext viewport = ViewportContext.current();
         if (rhi == null || clip == null || !clip.usesAnalyticPipeline()
                 || viewport == null || viewport.projectionMatrix() == null || RenderState.rendering3D
-                || UiMsaaClipLayer.active() || rhi.shapeClip().isActive()
                 || (family.textured && (image == null || sampler == null))
                 || mesh == null || mesh.getIndicesCount() <= 0 || !mesh.isCompatibleWith(family.base)
                 || !MeshRenderer.copyProjection(PROJECTION_SCRATCH).equals(viewport.projectionMatrix(), 0.0f)

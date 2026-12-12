@@ -72,6 +72,7 @@ public final class UiState {
     private long marqueeLastNanos;
     private float contentWidth;
     private float contentHeight;
+    private UiVirtualViewport virtualViewport;
 
     public boolean hovered() {
         return hovered;
@@ -106,11 +107,39 @@ public final class UiState {
     }
 
     public float contentWidth() {
-        return contentWidth;
+        return virtualViewport != null && virtualViewport.generation() != 0 && virtualViewport.horizontal()
+                ? (float) virtualViewport.contentExtent() : contentWidth;
     }
 
     public float contentHeight() {
-        return contentHeight;
+        return virtualViewport != null && virtualViewport.generation() != 0 && !virtualViewport.horizontal()
+                ? (float) virtualViewport.contentExtent() : contentHeight;
+    }
+
+    /**
+     * Lazily attaches a virtual collection to this retained node. The index represents
+     * the entire content extent on its axis once a snapshot is published; ordinary
+     * layout continues to supply the cross-axis extent. Owner thread only.
+     * Clear the existing index before changing axes or replacing the collection identity.
+     */
+    public UiVirtualViewport virtualViewport(boolean horizontal) {
+        if (virtualViewport == null) virtualViewport = new UiVirtualViewport(this, horizontal);
+        else if (virtualViewport.horizontal() != horizontal) throw new IllegalStateException("Virtual viewport axis changed");
+        return virtualViewport;
+    }
+
+    public UiVirtualViewport existingVirtualViewport() { return virtualViewport; }
+
+    /** Releases retained keys and measurements without resetting unrelated scroll state. */
+    public void clearVirtualViewport() {
+        if (virtualViewport == null) return;
+        virtualViewport.release();
+        virtualViewport = null;
+        virtualGeometryChanged();
+    }
+
+    void virtualGeometryChanged() {
+        if (layoutOwner != null) layoutOwner.invalidateLayout();
     }
 
     public Map<String, UiAnimationState> animations() {

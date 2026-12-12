@@ -17,33 +17,20 @@ import java.util.List;
  * <p>The primitive list describes the ordered intersection from outermost to innermost. Bounds are
  * culling/resource metadata only and never imply active GPU scissor state.</p>
  */
-public record UiClipSnapshot(long id,
-                             UiClipStrategy strategy,
-                             UiRect logicalBounds,
-                             List<UiShape> primitives,
-                             int stencilReference,
-                             int msaaSamples) {
+public record UiClipSnapshot(long id, UiRect logicalBounds, List<UiShape> primitives) {
     public static final UiClipSnapshot NONE = new UiClipSnapshot(
-            0L, UiClipStrategy.ANALYTIC, new UiRect(0f, 0f, 0f, 0f), List.of(), 0, 1
-    );
+            0L, new UiRect(0f, 0f, 0f, 0f), List.of());
 
     public UiClipSnapshot {
-        strategy = strategy != null ? strategy : UiClipStrategy.ANALYTIC;
         logicalBounds = logicalBounds != null ? logicalBounds : new UiRect(0f, 0f, 0f, 0f);
         primitives = primitives == null ? List.of() : List.copyOf(primitives);
-        stencilReference = Math.max(0, stencilReference);
-        msaaSamples = Math.max(1, msaaSamples);
     }
 
     public boolean active() {
-        return id != 0L && stencilReference > 0 && !primitives.isEmpty();
+        return id != 0L && !primitives.isEmpty();
     }
 
     public boolean usesAnalyticPipeline() {
-        return active() && strategy == UiClipStrategy.ANALYTIC;
-    }
-
-    public boolean usesMsaaStencil() {
-        return active() && strategy == UiClipStrategy.MSAA_STENCIL;
+        return active();
     }
 }

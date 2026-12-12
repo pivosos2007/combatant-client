@@ -247,8 +247,7 @@ public final class DevLiquidGlassProbe extends DraggableHudElement {
     /**
      * Every calibration mark is rasterized against the very same rounded SDF as its
      * viewport, not merely drawn over a rounded background. A rectangular scissor
-     * would still leak colored corners, while a stencil clip would introduce a
-     * separate MSAA clip pass into the glass diagnostic itself.
+     * would still leak colored corners. Keep the diagnostic on the same SDF coverage path.
      */
     private static void drawCalibrationPattern(UiDrawContext renderer,
                                                float x, float y, float w, float h,

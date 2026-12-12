@@ -4,8 +4,9 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Reuse shared color and slider behavior for channel/alpha selection, clamp and commit; keep gradient rendering style-specific.
+// TODO: Reuse shared slider input and commit behavior; keep gradient rendering style-specific.
 import { SpectrumFoundation } from './foundation.js';
+import { color } from '../../../paint.js';
 import { clampColor,hsvHex,opacityHex,colorHandle } from './color-utils.js';
 export class SpectrumColorSlider {
   static render(props={}){
@@ -13,7 +14,7 @@ export class SpectrumColorSlider {
     const width=Math.max(112,ui.num(props.width,320)),vertical=props.orientation==='vertical';
     const length=Math.max(80,vertical?ui.num(props.length,230):width);
     const alpha=props.channel==='alpha',disabled=!!props.disabled;
-    const hue=((ui.num(props.hue,265)%360)+360)%360;
+    const hue=color.wrapHue(ui.num(props.hue,265));
     const saturation=clampColor(ui.num(props.saturation,70),0,100);
     const brightness=clampColor(ui.num(props.brightness,85),0,100);
     const opacity=clampColor(ui.num(props.alpha,100),0,100);
@@ -21,7 +22,8 @@ export class SpectrumColorSlider {
     const children=[];
     const segments=alpha?1:6;
     const x0=vertical?13:0,y0=vertical?0:13;
-    const gradientColors=alpha?['#00'+hsvHex(hue,saturation,brightness).slice(3),hsvHex(hue,saturation,brightness)]:
+    const opaque=alpha?hsvHex(hue,saturation,brightness):null;
+    const gradientColors=alpha?[color.withAlphaByte(opaque,0),opaque]:
       [0,60,120,180,240,300,360].map(h=>hsvHex(h,100,100));
     if(vertical)gradientColors.reverse();
     if(alpha){

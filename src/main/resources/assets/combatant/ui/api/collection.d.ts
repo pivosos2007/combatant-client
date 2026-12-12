@@ -52,6 +52,24 @@ export type UiTreeProps<T, K extends UiCollectionKey, C = undefined> = UiCollect
 };
 export type UiTree<T, K extends UiCollectionKey, C = undefined> = (props: UiTreeProps<T, K, C>) => UiNode;
 
+/** A stable single-axis viewport whose items are already projected by the native source. */
+export type UiVirtualCollectionProps<T, C = undefined> = Readonly<{
+  /** Stable nonblank owner key; all ancestors must also have stable keys. */
+  key: string;
+  /** Only the ordered window; an empty array bootstraps the owner. */
+  items: readonly T[];
+  class?: string;
+  /** Structural fields (overflow, clip, gap, display, direction) are owned by the helper. */
+  style?: Omit<UiInlineStyle, "overflow" | "clip" | "gap" | "display" | "flexDirection">;
+  scrollbar?: boolean;
+  wheelStep?: number;
+  smoothScroll?: boolean;
+  children?: never;
+  slots?: never;
+  modifiers?: never;
+} & ([C] extends [undefined] ? { context?: C } : { context: C })>;
+export type UiVirtualCollection<T, C = undefined> = (props: UiVirtualCollectionProps<T, C>) => UiNode;
+
 export declare const collection: Readonly<{
   isKey(value: unknown): value is UiCollectionKey;
   /**
@@ -69,6 +87,17 @@ export declare const collection: Readonly<{
   keyed<T, K extends UiCollectionKey, C = undefined>(
     id: string, keyOf: (item: T) => K, render: (item: T, key: K, context: C) => UiNode
   ): UiKeyedCollection<T, C>;
+  /** Exact native direct-row key. Same UTF-16 and typed key grammar as Java UiVirtualCollectionKeys. */
+  virtualKey(id: string, key: UiCollectionKey): string;
+  /**
+   * Materializes only the array delivered by the native virtual source. Host owns index, gap,
+   * viewport extent and scroll; give the owner definite allocated width and height.
+   * The returned SCROLL owner can bootstrap with an empty array. No offscreen state retention.
+   */
+  virtual<T, K extends UiCollectionKey, C = undefined>(
+    id: string, axis: "x" | "y", keyOf: (item: T) => K,
+    render: (item: T, key: K, context: C) => UiChildInput
+  ): UiVirtualCollection<T, C>;
   /**
    * Fixed tracks; native flow performs measurement and assignment. Each row is keyed by data identity.
    * Cells clip overflow and keep interactive descendants independent. Not a virtualized grid.

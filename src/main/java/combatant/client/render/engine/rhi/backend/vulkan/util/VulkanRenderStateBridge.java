@@ -7,13 +7,10 @@
 
 package combatant.client.render.engine.rhi.backend.vulkan.util;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import org.jetbrains.annotations.Nullable;
 import combatant.client.mixininterface.IMsaaTexture;
-import combatant.client.mixininterface.IRenderPipeline;
-import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.List;
@@ -21,39 +18,12 @@ import java.util.List;
 import static org.lwjgl.vulkan.VK12.*;
 
 /**
- * Vulkan-side fixed pipeline state bridge for Combatant's GL-era dynamic state.
- *
- * <p>Important Vulkan rule: do not destroy/recreate cached VkPipelines while the current
- * command buffer may already reference them. Stencil modes are therefore represented through a
- * separate per-mode pipeline variant cache in VulkanDeviceMixin, not by calling
- * GpuDevice.clearPipelineCache() from setStencilMode().</p>
+ * Vulkan render-pass sample count and device capabilities.
+ * Pipeline variants are selected per base pipeline and active sample count without mutating
+ * cached native pipelines that may still be referenced by submitted command buffers.
  */
 public enum VulkanRenderStateBridge {
     ;
-
-    public static boolean forceDisableStencil() {
-        return runtimeStencilDisabled;
-    }
-
-    public static String stencilDisableReason() {
-        return runtimeStencilDisableReason;
-    }
-
-    public static void disableStencilAfterFailure(String reason, Throwable t) {
-        runtimeStencilDisabled = true;
-        runtimeStencilDisableReason = reason == null ? "runtime-failure" : reason;
-        stencilMode = StencilMode.DISABLED;
-        stencilReference = 0;
-        stencilCompareReference = 0;
-        stencilClearRequested = false;
-        currentRenderPassStencilAttachment = false;
-        String key = runtimeStencilDisableReason + "|" + (t == null ? "null" : t.getClass().getSimpleName());
-        DebugLog.errorOnChange("shapeclip.vulkan.disabled.after.failure", key,
-                "[ShapeClip/Vulkan] disabling stencil after failure: reason=%s error=%s: %s",
-                runtimeStencilDisableReason,
-                t == null ? "none" : t.getClass().getSimpleName(),
-                t == null ? "" : t.getMessage());
-    }
 
     public static boolean forceDisableMsaa() {
         return runtimeMsaaDisabled;
@@ -75,16 +45,8 @@ public enum VulkanRenderStateBridge {
     }
 
     private static final ThreadLocal<Integer> REQUESTED_TEXTURE_SAMPLES = ThreadLocal.withInitial(() -> 1);
-    private static final ThreadLocal<RenderPipeline> COMPILING_PIPELINE = new ThreadLocal<>();
     private static volatile boolean vulkanBackendActive;
     private static volatile int currentRenderPassSamples = 1;
-    private static volatile StencilMode stencilMode = StencilMode.DISABLED;
-    private static volatile int stencilReference;
-    private static volatile int stencilCompareReference;
-    private static volatile boolean stencilClearRequested;
-    private static volatile boolean currentRenderPassStencilAttachment;
-    private static volatile boolean runtimeStencilDisabled;
-    private static volatile String runtimeStencilDisableReason = "none";
     private static volatile boolean runtimeMsaaDisabled;
     private static volatile String runtimeMsaaDisableReason = "none";
     private static volatile int supportedFramebufferSampleCounts = VK_SAMPLE_COUNT_1_BIT;
@@ -99,16 +61,8 @@ public enum VulkanRenderStateBridge {
         vulkanBackendActive = active;
         if (!active) {
             currentRenderPassSamples = 1;
-            stencilMode = StencilMode.DISABLED;
-            stencilReference = 0;
-            stencilCompareReference = 0;
-            stencilClearRequested = false;
-            currentRenderPassStencilAttachment = false;
-            runtimeStencilDisabled = false;
-            runtimeStencilDisableReason = "none";
             runtimeMsaaDisabled = false;
             runtimeMsaaDisableReason = "none";
-            COMPILING_PIPELINE.remove();
         }
     }
 
@@ -215,34 +169,10 @@ public enum VulkanRenderStateBridge {
         if (!vulkanBackendActive) return;
         int samples = validateAndGetSamples(descriptor);
         currentRenderPassSamples = samples;
-        currentRenderPassStencilAttachment = !forceDisableStencil() && stencilAttachmentRequiredForNextPass();
-        DebugLog.stencilOnChange("vulkan.renderpass.compat",
-                samples + "|" + currentRenderPassStencilAttachment + "|" + stencilMode,
-                "[Vulkan/RHI] render pass compatibility: samples=%d stencilAttachment=%s stencilMode=%s",
-                samples, currentRenderPassStencilAttachment, stencilMode);
     }
 
     public static void endRenderPass() {
         currentRenderPassSamples = 1;
-        currentRenderPassStencilAttachment = false;
-        COMPILING_PIPELINE.remove();
-    }
-
-    private static boolean stencilAttachmentRequiredForNextPass() {
-        if (forceDisableStencil()) return false;
-        return stencilMode != StencilMode.DISABLED || stencilClearRequested;
-    }
-
-    public static boolean currentRenderPassNeedsStencilAttachment() {
-        return vulkanBackendActive && !forceDisableStencil() && currentRenderPassStencilAttachment;
-    }
-
-    public static void markCurrentRenderPassStencilAttachment(boolean attached) {
-        currentRenderPassStencilAttachment = vulkanBackendActive && !forceDisableStencil() && attached;
-    }
-
-    public static boolean currentRenderPassHasStencilAttachment() {
-        return vulkanBackendActive && !forceDisableStencil() && currentRenderPassStencilAttachment;
     }
 
     public static int samplesFor(@Nullable RenderPassDescriptor descriptor) {
@@ -295,184 +225,4 @@ public enum VulkanRenderStateBridge {
         return 1;
     }
 
-    public static void setStencilMode(StencilMode mode, int reference, int compareReference) {
-        if (forceDisableStencil()) {
-            stencilMode = StencilMode.DISABLED;
-            stencilReference = 0;
-            stencilCompareReference = 0;
-            stencilClearRequested = false;
-            currentRenderPassStencilAttachment = false;
-            return;
-        }
-        stencilMode = mode == null ? StencilMode.DISABLED : mode;
-        stencilReference = clampStencilReference(reference);
-        stencilCompareReference = clampStencilReference(compareReference);
-    }
-
-    public static void requestStencilClear() {
-        if (forceDisableStencil()) return;
-        stencilClearRequested = true;
-    }
-
-    public static boolean consumeStencilClearRequested() {
-        if (forceDisableStencil()) {
-            stencilClearRequested = false;
-            return false;
-        }
-        boolean requested = stencilClearRequested;
-        stencilClearRequested = false;
-        return requested;
-    }
-
-    public static StencilMode stencilMode() {
-        return stencilMode;
-    }
-
-    public static int stencilReference() {
-        return stencilReference;
-    }
-
-    public static int stencilCompareReference() {
-        return stencilCompareReference;
-    }
-
-    public static boolean pipelineParticipatesInShapeClip(RenderPipeline pipeline) {
-        if (forceDisableStencil()) return false;
-        if (!(pipeline instanceof IRenderPipeline combatantPipeline)) return false;
-        ShapeClipRenderPassContract contract = combatantPipeline.combatant$getShapeClipContract();
-        return contract != null && contract.participates();
-    }
-
-    /**
-     * Dynamic rendering compatibility is per active render pass, not per logical clip contract.
-     * If pStencilAttachment is present, every graphics pipeline used in that dynamic rendering scope
-     * must be compiled with the same stencilAttachmentFormat. Non-participating pipelines simply keep
-     * stencilTestEnable=false.
-     */
-    public static boolean pipelineNeedsStencilFormat(RenderPipeline pipeline) {
-        return currentRenderPassHasStencilAttachment();
-    }
-
-    public static boolean stencilTestEnabledForCurrentPipeline(RenderPipeline pipeline) {
-        return currentRenderPassHasStencilAttachment()
-                && pipelineParticipatesInShapeClip(pipeline)
-                && stencilMode != StencilMode.DISABLED;
-    }
-
-    public static boolean suppressColorWrites() {
-        RenderPipeline pipeline = COMPILING_PIPELINE.get();
-        return currentRenderPassHasStencilAttachment()
-                && pipeline != null
-                && pipelineParticipatesInShapeClip(pipeline)
-                && (stencilMode == StencilMode.WRITE || stencilMode == StencilMode.RESTORE);
-    }
-
-
-    public static void beginPipelineCompile(RenderPipeline pipeline) {
-        COMPILING_PIPELINE.set(pipeline);
-    }
-
-    public static void endPipelineCompile() {
-        COMPILING_PIPELINE.remove();
-    }
-
-    public static boolean currentPipelineUsesDynamicStencilReference() {
-        RenderPipeline pipeline = COMPILING_PIPELINE.get();
-        return pipeline != null && stencilTestEnabledForCurrentPipeline(pipeline);
-    }
-
-    @Nullable
-    public static RenderPipeline currentCompilingPipeline() {
-        return COMPILING_PIPELINE.get();
-    }
-
-    public static boolean needsPipelineVariant(RenderPipeline pipeline) {
-        if (!vulkanBackendActive) return false;
-        return currentRenderPassHasStencilAttachment() || currentRenderPassSamples() != 1;
-    }
-
-    public static PipelineVariantKey pipelineVariantKey(RenderPipeline pipeline) {
-        StencilMode effectiveMode = stencilTestEnabledForCurrentPipeline(pipeline) ? stencilMode : StencilMode.DISABLED;
-        boolean stencilFormat = currentRenderPassHasStencilAttachment();
-        return new PipelineVariantKey(
-                pipeline,
-                currentRenderPassSamples(),
-                stencilFormat,
-                effectiveMode,
-                pipelineParticipatesInShapeClip(pipeline)
-        );
-    }
-
-    public static int dynamicStencilReference() {
-        return stencilCompareReference;
-    }
-
-    private static int clampStencilReference(int value) {
-        return Math.max(0, Math.min(255, value));
-    }
-
-    public enum StencilMode {
-        DISABLED,
-        WRITE,
-        RESTORE,
-        TEST
-    }
-
-    public static final class PipelineVariantKey {
-        private final RenderPipeline pipeline;
-        private final int pipelineIdentity;
-        private final int samples;
-        private final boolean stencilFormat;
-        private final StencilMode stencilMode;
-        private final boolean shapeClipParticipant;
-
-        public PipelineVariantKey(RenderPipeline pipeline, int samples, boolean stencilFormat, StencilMode stencilMode, boolean shapeClipParticipant) {
-            this.pipeline = pipeline;
-            this.pipelineIdentity = System.identityHashCode(pipeline);
-            this.samples = samples;
-            this.stencilFormat = stencilFormat;
-            this.stencilMode = stencilMode == null ? StencilMode.DISABLED : stencilMode;
-            this.shapeClipParticipant = shapeClipParticipant;
-        }
-
-        public boolean usesMsaa() {
-            return samples > 1;
-        }
-
-        public boolean usesStencil() {
-            return stencilFormat;
-        }
-
-        @Override
-        public boolean equals(Object obj) {
-            if (this == obj) return true;
-            if (!(obj instanceof PipelineVariantKey other)) return false;
-            return pipeline == other.pipeline
-                    && samples == other.samples
-                    && stencilFormat == other.stencilFormat
-                    && stencilMode == other.stencilMode
-                    && shapeClipParticipant == other.shapeClipParticipant;
-        }
-
-        @Override
-        public int hashCode() {
-            int result = pipelineIdentity;
-            result = 31 * result + samples;
-            result = 31 * result + (stencilFormat ? 1 : 0);
-            result = 31 * result + stencilMode.hashCode();
-            result = 31 * result + (shapeClipParticipant ? 1 : 0);
-            return result;
-        }
-
-        @Override
-        public String toString() {
-            return "PipelineVariantKey{" +
-                    "pipeline=" + pipeline +
-                    ", samples=" + samples +
-                    ", stencilFormat=" + stencilFormat +
-                    ", stencilMode=" + stencilMode +
-                    ", shapeClipParticipant=" + shapeClipParticipant +
-                    '}';
-        }
-    }
 }

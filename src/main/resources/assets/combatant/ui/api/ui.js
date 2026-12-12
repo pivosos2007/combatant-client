@@ -200,7 +200,20 @@ export const ui = {
   style(...parts) {
     const result = {};
     for (const part of parts) {
-      if (part && typeof part === "object" && !Array.isArray(part)) Object.assign(result, part);
+      if (part && typeof part === "object" && !Array.isArray(part)) {
+        let gridLayer;
+        for (const key of Object.keys(part)) {
+          const value = part[key];
+          if (GRID_STYLE_KEYS.has(key)) {
+            if (value != null) (gridLayer ??= {})[key] = normalizeGridValue(key, value);
+            continue;
+          }
+          if (value == null && result[key] != null &&
+              (key === "flexBasis" || LAYOUT_EXTENT_KEYS.has(key))) continue;
+          result[key] = value;
+        }
+        if (gridLayer) mergeGridLayer(result, gridLayer);
+      }
     }
     return result;
   },
@@ -605,7 +618,132 @@ function canonicalStyleKey(key) {
   return UI_STYLE_KEYS_BY_NORMALIZED.get(normalizeStyleKey(key));
 }
 
+const UNSIGNED_PERCENT = /^[0-9]+(?:\.[0-9]+)?%$/;
+const LAYOUT_EXTENT_KEYS = new Set([
+  "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight", "aspectRatio",
+]);
+
+function isLogicalExtent(value) {
+  return typeof value === "number" && value >= 0 && Number.isFinite(Math.fround(value));
+}
+
+function isPercentExtent(value) {
+  return typeof value === "string" && value.endsWith("%") && UNSIGNED_PERCENT.test(value) &&
+    Number.isFinite(Math.fround(Number(value.slice(0, -1)) / 100));
+}
+
+/** @internal Shared flex-basis validation for node and layout authoring. */
+export function normalizeFlexBasis(value) {
+  if (value == null || value === "auto") return value;
+  if (isLogicalExtent(value)) return value === 0 ? 0 : value;
+  if (isPercentExtent(value)) return value;
+  throw new TypeError("flexBasis must be auto, a finite nonnegative native float, or an unsigned decimal percentage.");
+}
+
+/** @internal Shared validation for sparse size, bounds and ratio authoring. */
+export function normalizeLayoutExtent(key, value) {
+  if (value == null) return value;
+  if (key === "aspectRatio") {
+    if (isLogicalExtent(value) && (value === 0 || Math.fround(value) > 0)) return value === 0 ? 0 : value;
+    throw new TypeError("aspectRatio must be a positive finite native float or zero.");
+  }
+  if ((key === "width" || key === "height") &&
+      (value === "auto" || value === "fill" || value === "fit")) return value;
+  if (isLogicalExtent(value)) return value === 0 ? 0 : value;
+  if (isPercentExtent(value)) return value;
+  throw new TypeError(`${key} must be a nonnegative finite native float or unsigned decimal percentage${key === "width" || key === "height" ? ", or auto/fill/fit" : ""}.`);
+}
+
+// Match A1's UiGridInline grammar and bounds; Java remains authoritative for placement.
+const GRID_STYLE_KEYS = new Set([
+  "gridTemplateColumns", "gridTemplateRows", "gridRow", "gridColumn", "rowSpan", "columnSpan",
+]);
+const GRID_TRACK_LIMIT = 65536;
+const GRID_TOKEN_LIMIT = 96;
+const GRID_DECIMAL = /^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/;
+// Character.isWhitespace, not ECMAScript \s (which also accepts NBSP and BOM).
+const GRID_SPACE = /[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+/;
+const GRID_FLOAT_MAX = 3.4028234663852886e38;
+
+function gridError(key, reason) {
+  return new TypeError("UI inline style '" + key + "' " + reason + ".");
+}
+
+function gridDecimal(text, key) {
+  if (!GRID_DECIMAL.test(text) || /[\r\n\u2028\u2029]$/.test(text)) throw gridError(key, "invalid track number");
+  const value = Number(text), rounded = Math.fround(value);
+  if (!Number.isFinite(rounded) || value > GRID_FLOAT_MAX ||
+      (rounded === 0 && /[1-9]/.test(text.split(/[eE]/, 1)[0]))) {
+    throw gridError(key, "track number outside finite float range");
+  }
+  return rounded;
+}
+
+function gridFraction(token, key) {
+  if (!(gridDecimal(token.slice(0, -2), key) > 0)) throw gridError(key, "fractional weight must be positive");
+}
+
+function validateGridTrack(token, key) {
+  if (token.length > GRID_TOKEN_LIMIT) throw gridError(key, "track token too long");
+  if (token === "auto") return;
+  if (token.startsWith("minmax(") && token.endsWith(")")) {
+    const comma = token.indexOf(",", 7);
+    if (comma < 0) throw gridError(key, "minmax requires two arguments");
+    const min = gridDecimal(token.slice(7, comma), key);
+    const upper = token.slice(comma + 1, -1);
+    if (upper === "auto") return;
+    if (upper.endsWith("fr")) gridFraction(upper, key);
+    else if (gridDecimal(upper, key) < min) throw gridError(key, "minmax maximum is smaller than minimum");
+  } else if (token.endsWith("fr")) gridFraction(token, key);
+  else gridDecimal(token, key);
+}
+
+/** @internal Canonical scalar Grid wire fields shared with layout helpers. */
+export function normalizeGridValue(key, value) {
+  if (value == null) return value;
+  if (key === "gridTemplateColumns" || key === "gridTemplateRows") {
+    if (typeof value !== "string" || value.length > GRID_TRACK_LIMIT * (GRID_TOKEN_LIMIT + 1)) {
+      throw gridError(key, "must be a bounded track string");
+    }
+    const tokens = value.split(GRID_SPACE).filter(Boolean);
+    if (tokens.length === 1 && tokens[0] === "none") return "none";
+    if (!tokens.length || tokens.length > GRID_TRACK_LIMIT) throw gridError(key, "invalid track count");
+    for (const token of tokens) validateGridTrack(token, key);
+    return tokens.join(" ");
+  }
+  const span = key === "rowSpan" || key === "columnSpan";
+  if (!span && value === "auto") return value;
+  if (!Number.isInteger(value) || value < (span ? 1 : 0) ||
+      value > (span ? GRID_TRACK_LIMIT : GRID_TRACK_LIMIT - 1)) {
+    throw gridError(key, "invalid coordinate or span");
+  }
+  return value === 0 ? 0 : value;
+}
+
+function validateGridStyle(style) {
+  if (style.gridTemplateColumns === "none" && style.gridTemplateRows != null &&
+      style.gridTemplateRows !== "none") throw gridError("gridTemplateRows", "cannot declare tracks when columns are none");
+  const row = style.gridRow, column = style.gridColumn, rs = style.rowSpan, cs = style.columnSpan;
+  if (typeof row === "number" && rs != null && row > GRID_TRACK_LIMIT - rs) throw gridError("gridRow/rowSpan", "coordinate plus span exceeds track limit");
+  if (typeof column === "number" && cs != null && column > GRID_TRACK_LIMIT - cs) throw gridError("gridColumn/columnSpan", "coordinate plus span exceeds track limit");
+}
+
+// A clear must survive flattening multiple layers, including a later grid re-enable.
+function finishGridLayer(target, layer) {
+  if (layer.gridTemplateColumns === "none") target.gridTemplateRows = "none";
+  validateGridStyle(target);
+}
+
+function mergeGridLayer(target, layer) {
+  validateGridStyle(layer);
+  Object.assign(target, layer);
+  finishGridLayer(target, layer);
+}
+
 function normalizeStyleValue(key, value) {
+  if (key === "flexBasis") return normalizeFlexBasis(value);
+  if (LAYOUT_EXTENT_KEYS.has(key)) return normalizeLayoutExtent(key, value);
+  if (GRID_STYLE_KEYS.has(key)) return normalizeGridValue(key, value);
   if (typeof value !== "string") return value;
   const normalized = value.trim().toLowerCase();
   const aliases = UI_STYLE_VALUE_ALIASES[key];
@@ -664,6 +802,7 @@ function normalizeInlineStyle(style, nodeType, validate = UI_VALIDATION) {
     if (validate) validateStyleValue(key, rawValue, value, nodeType);
     out[key] = value;
   }
+  validateGridStyle(out);
   return out;
 }
 
@@ -843,6 +982,7 @@ function overlayStyleLayer(target, layer) {
   if (boxShadow != null || shadowColor != null || shadowBlur != null || shadowInnerAlpha != null) {
     mergeShadow(target, previousShadow, boxShadow, shadowColor, shadowBlur, shadowInnerAlpha);
   }
+  finishGridLayer(target, layer);
   return target;
 }
 
@@ -862,6 +1002,7 @@ function overlayCompiledStyle(target, layer) {
     const shadow = layer.boxShadow;
     target.boxShadow = shadowFields(previousShadow, shadow.color, shadow.blur, shadow.innerAlpha);
   }
+  finishGridLayer(target, layer);
   return target;
 }
 
@@ -976,6 +1117,8 @@ function defineStyleModifier(style) {
       style: overlayCompiledStyle(overlayStyleLayer({}, node.style), layer),
     };
     if (COMPONENT_ROOTS.has(node)) COMPONENT_ROOTS.add(result);
+    const guard = COMPONENT_GUARDS.get(node);
+    if (guard !== undefined) COMPONENT_GUARDS.set(result, guard);
     return result;
   };
   STYLE_MODIFIER_LAYERS.set(modifier, layer);
@@ -984,9 +1127,16 @@ function defineStyleModifier(style) {
 
 const COMPONENT_KEY_PREFIX = "@component:";
 const COMPONENTS = new WeakMap();
-// Authoring provenance only; neither set owns mounted state or serializes to the native graph.
+// Authoring provenance only; none of these tables owns mounted state or serializes to the native graph.
 const COMPONENT_ROOTS = new WeakSet();
 const COMPONENT_CONTENT = new WeakSet();
+const COMPONENT_GUARDS = new WeakMap();
+
+/** @internal Attach a library-owned authoring invariant to a normalized root, not a native capability. */
+export function guardComponentRoot(node, validate, expected) {
+  COMPONENT_GUARDS.set(node, { validate, expected });
+  return node;
+}
 const EMPTY_COMPONENT_CONTENT = Object.freeze([]);
 const EMPTY_COMPONENT_SLOTS = Object.freeze(Object.create(null));
 COMPONENT_CONTENT.add(EMPTY_COMPONENT_CONTENT);
@@ -1055,7 +1205,11 @@ function composeComponent(definition, props) {
   const nested = (node.key !== key || COMPONENT_ROOTS.has(node)) &&
     componentKeyOuterEnd(node.key) >= 0;
   const rootKey = nested ? key + node.key : key;
-  if (node.key !== rootKey) node = { ...node, key: rootKey };
+  if (node.key !== rootKey) {
+    const guard = COMPONENT_GUARDS.get(node);
+    node = { ...node, key: rootKey };
+    if (guard !== undefined) COMPONENT_GUARDS.set(node, guard);
+  }
   if (props.modifiers != null) node = applyModifiers(node, props.modifiers);
   COMPONENT_ROOTS.add(node);
   return node;
@@ -1065,6 +1219,7 @@ function applyModifiers(node, modifiers) {
   if (!Array.isArray(modifiers)) throw new TypeError("Modifiers must be an array.");
   const rootType = node.type, rootKey = node.key;
   const componentRoot = COMPONENT_ROOTS.has(node);
+  const guard = COMPONENT_GUARDS.get(node);
   let ownedStyle = null;
   for (const modifier of modifiers) {
     if (typeof modifier !== "function") throw new TypeError("Modifiers must be functions.");
@@ -1082,6 +1237,9 @@ function applyModifiers(node, modifiers) {
     if (node.type !== rootType || node.key !== rootKey) {
       throw new TypeError("A modifier must preserve root type and identity.");
     }
+    // Compiled style layers cannot change props, events or children.
+    if (guard !== undefined && layer === undefined) guard.validate(node, guard.expected);
+    if (guard !== undefined) COMPONENT_GUARDS.set(node, guard);
   }
   if (modifiers.length) validateComponentSiblingKeys(node.children, node);
   if (componentRoot) COMPONENT_ROOTS.add(node);

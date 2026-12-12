@@ -7,36 +7,38 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.core;
 
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
-// TODO: Establish shared component registration and resolution for native Java components, script components and design kits. Define duplicate-registration, scope and lifecycle semantics; do not introduce separate runtime implementations.
-public final class UiComponentRegistry {
-    private final Map<String, UiComponentFactory> factories = new LinkedHashMap<>();
+import java.util.Objects;
 
-    public void register(String id, UiComponentFactory factory) {
-        if (id == null || id.isBlank()) {
-            throw new UiRuntimeException("Component id is blank.");
+/** Host-scoped authoring definitions with a common typed context. Does not own mounted state or engines. */
+public final class UiComponentRegistry<C> {
+    private record Entry<C>(String prefix, UiComponent<? super C> component) { }
+
+    private final Map<String, Entry<C>> components = new LinkedHashMap<>();
+
+    public void register(String type, UiComponent<? super C> component) {
+        String prefix = UiComponentRoots.prefix(type);
+        Objects.requireNonNull(component, "component");
+        if (components.putIfAbsent(type, new Entry<>(prefix, component)) != null) {
+            throw new UiRuntimeException("Duplicate UI component: " + type);
         }
-        if (factory == null) {
-            throw new UiRuntimeException("Component factory is null: " + id);
-        }
-        factories.put(id, factory);
     }
 
-    public UiComponentFactory get(String id) {
-        return factories.get(id);
+    /** Obtain the definition for composition, without adding a semantic identity yet. */
+    public UiComponent<? super C> get(String type) {
+        return require(type).component();
     }
 
-    public UiNodeSpec create(String id, UiProps props) {
-        UiComponentFactory factory = get(id);
-        if (factory == null) {
-            throw new UiRuntimeException("Unknown UI component: " + id);
-        }
-        return factory.create(props != null ? props : UiProps.EMPTY);
+    /** Instantiate the definition under its registered type and the caller's parent-local key. */
+    public UiNodeSpec create(String type, String localKey, C context) {
+        Entry<C> entry = require(type);
+        return UiComponentRoots.identify(entry.prefix(), localKey, entry.component().render(context));
     }
 
-    public Map<String, UiComponentFactory> entries() {
-        return Collections.unmodifiableMap(factories);
+    private Entry<C> require(String type) {
+        Entry<C> entry = components.get(type);
+        if (entry == null) throw new UiRuntimeException("Unknown UI component: " + type);
+        return entry;
     }
 }

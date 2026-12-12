@@ -2325,7 +2325,6 @@
   "setting.common.debug.option.config": "Конфиг",
   "setting.common.debug.option.info": "Инфо",
   "setting.common.debug.option.render_thread": "Рендер-поток",
-  "setting.common.debug.option.stencil": "Стенсил",
   "setting.common.decrease_distance": "Уменьшение дистанции",
   "setting.common.default_reset_mode": "Режим сброса по умолчанию",
   "setting.common.default_reset_mode.option.force": "Форс",

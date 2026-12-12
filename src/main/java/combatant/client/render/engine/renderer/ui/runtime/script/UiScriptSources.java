@@ -14,9 +14,10 @@ import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 /** Indexed source registry. Registration, lookup and retirement run on the client owner thread;
- * only detached snapshots may cross lanes. One active registration is allowed per owner type.
+ * only detached snapshots may cross lanes. One discovered registration is allowed per owner type.
  */
 @ClientService
 public final class UiScriptSources implements ClientServiceProvider {
@@ -39,9 +40,24 @@ public final class UiScriptSources implements ClientServiceProvider {
         registry.owner.requireOpen();
         Class<?> type = owner.type();
         if (registry.sources.containsKey(type)) throw new IllegalStateException("Duplicate UI source: " + type.getName());
-        Registration source = new Registration(registry, owner, schema);
+        Registration source = new Registration(registry, owner, schema, null);
         owner.own(source);
         registry.sources.put(type, source);
+        return source;
+    }
+
+    /** Private per-instance source; never participates in class-based provider discovery. */
+    static Registration registerMounted(OwnerScope owner, UiScriptDataStore.Schema schema,
+                                        BiConsumer<Registration, UiScriptDataStore.Snapshot> refresh) {
+        owner.requireOpen();
+        Registry registry = active;
+        if (registry == null) throw new IllegalStateException("UI sources inactive");
+        registry.checkThread();
+        registry.owner.requireOpen();
+        if (!owner.isActive()) throw new IllegalStateException("Mounted UI source owner inactive");
+        Registration source = new Registration(registry, owner, schema, Objects.requireNonNull(refresh));
+        owner.own(source);
+        registry.mounted.put(source, Boolean.TRUE);
         return source;
     }
 
@@ -59,6 +75,7 @@ public final class UiScriptSources implements ClientServiceProvider {
         private final Thread thread = Thread.currentThread();
         private final OwnerScope owner;
         private final IdentityHashMap<Class<?>, Registration> sources = new IdentityHashMap<>();
+        private final IdentityHashMap<Registration, Boolean> mounted = new IdentityHashMap<>();
 
         private Registry(OwnerScope owner) { this.owner = owner; }
         private void checkThread() {
@@ -70,6 +87,8 @@ public final class UiScriptSources implements ClientServiceProvider {
             // ClientServices normally retires dependent provider scopes first.
             for (Registration source : sources.values()) source.retire();
             sources.clear();
+            for (Registration source : mounted.keySet()) source.retire();
+            mounted.clear();
         }
     }
 
@@ -82,9 +101,14 @@ public final class UiScriptSources implements ClientServiceProvider {
         private UiScriptDataStore store;
         private final FieldLink[] fields;
         private Subscription subscriptions;
+        private BiConsumer<Registration, UiScriptDataStore.Snapshot> refresh;
+        private final boolean mounted;
 
-        private Registration(Registry registry, OwnerScope owner, UiScriptDataStore.Schema schema) {
+        private Registration(Registry registry, OwnerScope owner, UiScriptDataStore.Schema schema,
+                             BiConsumer<Registration, UiScriptDataStore.Snapshot> refresh) {
             this.registry = registry; this.owner = owner;
+            this.refresh = refresh;
+            this.mounted = refresh != null;
             this.fields = new FieldLink[schema.size()];
             this.store = new UiScriptDataStore(schema, this::available, this::published);
         }
@@ -110,7 +134,8 @@ public final class UiScriptSources implements ClientServiceProvider {
         @Override public void close() {
             checkThread();
             if (store == null) return;
-            registry.sources.remove(owner.type(), this);
+            if (mounted) registry.mounted.remove(this);
+            else registry.sources.remove(owner.type(), this);
             retire();
         }
 
@@ -125,7 +150,7 @@ public final class UiScriptSources implements ClientServiceProvider {
         private void retire() {
             while (subscriptions != null) subscriptions.detach();
             store.close();
-            store = null; owner = null; registry = null;
+            store = null; owner = null; registry = null; refresh = null;
         }
     }
 
@@ -137,7 +162,20 @@ public final class UiScriptSources implements ClientServiceProvider {
         private ReadView(Registration source) { this.source = source; }
         public UiScriptDataStore.Snapshot snapshot() {
             source.checkThread();
+            if (!source.available()) return null;
+            if (source.refresh != null) source.refresh.accept(source, source.store.snapshot());
             return source.available() ? source.store.snapshot() : null;
+        }
+
+        /** Mounted projections must not publish work for retired identities or obsolete read fields. */
+        boolean acceptsMountedPublication(UiScriptDataStore.Snapshot observed,
+                                          List<UiScriptDependencies.Dependency> dependencies) {
+            source.checkThread();
+            if (!source.mounted) return true;
+            if (observed == null) return false;
+            UiScriptDataStore.Snapshot current = snapshot();
+            return current == observed || current != null && UiScriptDependencies.fieldReadSet(observed.schema(), dependencies)
+                    .unchanged(observed, current);
         }
 
         /** Creates one owner-affine dependency set. Observed must be the snapshot used by the
@@ -232,6 +270,7 @@ public final class UiScriptSources implements ClientServiceProvider {
             checkThread();
             if (owner == null || !owner.isActive()) return false;
             if (source == null || !source.available()) dirty = true;
+            else if (source.mounted && source.view.snapshot() == null) dirty = true;
             return dirty;
         }
 
@@ -253,7 +292,8 @@ public final class UiScriptSources implements ClientServiceProvider {
             }
             Objects.requireNonNull(observed);
             Objects.requireNonNull(fields);
-            UiScriptDataStore.Snapshot current = source.store.snapshot();
+            UiScriptDataStore.Snapshot current = source.mounted ? source.view.snapshot() : source.store.snapshot();
+            if (current == null) throw new IllegalStateException("UI source retired during dependency refresh");
             if (!current.sameSource(observed) || observed.revision() < observedRevision || observed.revision() > current.revision()) {
                 throw new IllegalArgumentException("Stale or foreign UI source snapshot");
             }

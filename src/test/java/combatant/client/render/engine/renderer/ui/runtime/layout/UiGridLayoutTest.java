@@ -14,6 +14,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.reconcile.UiReconciler;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiAlign;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiGridPlacement;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiGridTemplate;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiGridTrack;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiJustify;
@@ -245,6 +246,71 @@ class UiGridLayoutTest {
         box(root, 0, 0, 32, 22);
         assertEquals(32f, root.state().contentWidth(), .001f);
         assertEquals(22f, root.state().contentHeight(), .001f);
+    }
+
+    @Test void explicitCellsReserveBeforeAutomaticAndPartialPlacement() {
+        var pinned = UiStyle.builder().gridPlacement(new UiGridPlacement(0, 0)).build();
+        var row = UiStyle.builder().gridPlacement(new UiGridPlacement(0, -1)).build();
+        var col = UiStyle.builder().gridPlacement(new UiGridPlacement(-1, 0)).build();
+        var root = mount(grid("root", tracks(fixed(20), fixed(30)).align(UiAlign.STRETCH).gap(2).build(),
+                leaf("auto", 4, 8), leaf("column", 4, 10, col), leaf("row", 4, 6, row), leaf("explicit", 4, 5, pinned)));
+        engine().layout(root, null, 0, 0, 100, 100);
+        box(child(root, 0), 22, 8, 30, 10);
+        box(child(root, 1), 0, 8, 20, 10);
+        box(child(root, 2), 22, 0, 30, 6);
+        box(child(root, 3), 0, 0, 20, 6);
+    }
+
+    @Test void placementChangeInvalidatesRetainedParentAndPreservesIdentity() {
+        var style = tracks(fixed(20), fixed(30)).align(UiAlign.STRETCH).build();
+        var a = leaf("a", 3, 5); var b = leaf("b", 3, 10);
+        var rec = new UiReconciler(); var layout = engine();
+        var root = rec.reconcile(null, grid("root", style, a, b));
+        layout.layout(root, null, 0, 0, 100, 50);
+        var retained = child(root, 0);
+        box(retained, 0, 0, 20, 10);
+        var moved = UiStyle.builder().gridPlacement(new UiGridPlacement(0, 1)).build();
+        root = rec.reconcile(root, grid("root", style, leaf("a", 3, 5, moved), b));
+        layout.layout(root, null, 0, 0, 100, 50);
+        assertSame(retained, child(root, 0));
+        box(retained, 20, 0, 30, 10);
+        box(child(root, 1), 0, 0, 20, 10);
+        layout.layout(root, null, 0, 0, 100, 50);
+        assertEquals(0, layout.measuredNodes()); assertEquals(0, layout.assignedNodes());
+    }
+
+    @Test void sparseRowsAndNestedPlacementKeepParentCellRanges() {
+        var at = UiStyle.builder().gridPlacement(new UiGridPlacement(2, 1)).build();
+        var inner = grid("inner", tracks(fixed(5), fixed(7)).gridPlacement(new UiGridPlacement(1, 0)).build(),
+                leaf("x", 5, 5, at), leaf("y", 5, 4));
+        var root = mount(grid("root", tracks(fixed(20), fixed(30)).gap(2).build(), inner,
+                leaf("tail", 4, 6, at)));
+        engine().layout(root, null, 0, 0, 100, 100);
+        var tail = child(root, 1);
+        assertEquals(22f, tail.bounds().x(), .001f);
+        assertTrue(tail.bounds().y() > child(root, 0).bounds().y());
+        assertEquals(0, child(child(root, 0), 1).bounds().x(), .001f);
+        assertEquals(5, child(child(root, 0), 0).bounds().x(), .001f);
+    }
+
+    @Test void invalidPlacementsDoNotLeakScratchIntoNextLayout() {
+        var pinned = UiStyle.builder().gridPlacement(new UiGridPlacement(0, 0)).build();
+        var badColumn = UiStyle.builder().gridPlacement(new UiGridPlacement(0, 1)).build();
+        var style = tracks(fixed(20)).build();
+        var layout = engine();
+        assertThrows(IllegalArgumentException.class, () -> new UiGridPlacement(-2, 0));
+        assertThrows(IllegalArgumentException.class, () -> new UiGridPlacement(0, 65_536));
+        assertThrows(IllegalArgumentException.class, () -> layout.layout(mount(grid("root", style,
+                leaf("a", 3, 5, pinned), leaf("b", 3, 5, pinned))), null, 0, 0, 40, 40));
+        assertThrows(IllegalArgumentException.class, () -> layout.layout(mount(grid("root", style,
+                leaf("a", 3, 5, badColumn))), null, 0, 0, 40, 40));
+        var row = UiStyle.builder().gridPlacement(new UiGridPlacement(0, -1)).build();
+        assertThrows(IllegalArgumentException.class, () -> layout.layout(mount(grid("root", style,
+                leaf("a", 3, 5, pinned), leaf("b", 3, 5, row))), null, 0, 0, 40, 40));
+        var valid = mount(grid("root", style, leaf("a", 3, 5, pinned)));
+        layout.layout(valid, null, 0, 0, 40, 40);
+        box(child(valid, 0), 0, 0, 3, 5);
+        assertEquals(pinned.gridPlacement(), UiStyle.builder(pinned).opacity(.5f).build().gridPlacement());
     }
 
     private static void equalTree(UiNode a, UiNode b) {

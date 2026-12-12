@@ -14,8 +14,9 @@ public sealed interface UiMaterialSpec permits UiMaterialSpec.Content, UiLiquidG
     }
 
     /** Material painted on geometry. Scene-lit content may also sample the backdrop. */
-    sealed interface Content extends UiMaterialSpec
-            permits UiSurfaceMaterialSpec, UiHoneycombMaterialSpec, UiIceMaterialSpec {}
+    non-sealed interface Content extends UiMaterialSpec {
+        @Override default Family family() { return Family.CUSTOM; }
+    }
 
-    enum Family { SOLID, GLASS, HONEYCOMB }
+    enum Family { SOLID, GLASS, HONEYCOMB, CUSTOM }
 }

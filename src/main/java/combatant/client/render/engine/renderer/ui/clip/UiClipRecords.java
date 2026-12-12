@@ -23,8 +23,9 @@ import java.util.List;
 
 /**
  * Canonical analytic clip records in logical coordinates, outermost first.
- * Each record contains 21 little-endian float words: kind, bounds, and four parameter vectors.
- * The transport range determines the record count; there is no encoded nesting limit.
+ * Each header contains 21 little-endian words: kind, bounds and four parameter vectors.
+ * Extended polygons append aligned payload records containing local XY pairs. The range
+ * counts physical records (headers plus payload); consumers skip payload, never intersect it.
  * The caller owns scratch memory and may reuse it after upload returns.
  */
 public final class UiClipRecords {
@@ -36,6 +37,7 @@ public final class UiClipRecords {
     public static final int PARAMS1 = 9;
     public static final int PARAMS2 = 13;
     public static final int PARAMS3 = 17;
+    public static final float EXTENDED_POLYGON = 6f;
 
     private static final ReadOnlyTableArena.TableEncoder<UiClipSnapshot> SNAPSHOT_ENCODER =
             (snapshot, target) -> write(snapshot.primitives(), target);
@@ -47,15 +49,31 @@ public final class UiClipRecords {
         return Math.multiplyExact(count, BYTES);
     }
 
+    public static int byteSize(List<UiShape> shapes) {
+        int records = 0;
+        for (UiShape shape : shapes) records = Math.addExact(records, recordCount(shape));
+        return byteSize(records);
+    }
+
+    private static int recordCount(UiShape shape) {
+        if (!(shape instanceof UiPolyline polygon) || polygon.coordinates().size() <= UiPolyline.INLINE_CLIP_VERTICES) return 1;
+        int words = Math.multiplyExact(polygon.coordinates().size(), 2);
+        return Math.addExact(1, 1 + (words - 1) / WORDS);
+    }
+
     /** Writes at the current position and advances it only after successful encoding. */
     public static void write(List<UiShape> shapes, ByteBuffer target) {
         if (shapes == null || target == null || target.order() != ByteOrder.LITTLE_ENDIAN
                 || target.isReadOnly()) throw new IllegalArgumentException("Writable little-endian clip buffer required");
-        int count = shapes.size();
-        int bytes = byteSize(count);
+        int bytes = byteSize(shapes);
         if (target.remaining() < bytes) throw new IllegalArgumentException("Insufficient clip record capacity");
         int start = target.position();
-        for (int i = 0; i < count; i++) encode(shapes.get(i), target, start + i * BYTES);
+        int offset = start;
+        for (UiShape shape : shapes) {
+            int records = recordCount(shape);
+            encode(shape, target, offset, records);
+            offset += byteSize(records);
+        }
         target.position(start + bytes);
     }
 
@@ -80,9 +98,10 @@ public final class UiClipRecords {
         if (rhi == null || snapshot == null || !snapshot.usesAnalyticPipeline())
             throw new IllegalArgumentException("Active analytic clip snapshot required");
         return rhi.resources().readOnlyTables().uploadImmutable(rhi.advancedShaders(), preference,
-                snapshot, byteSize(snapshot.primitives().size()), SNAPSHOT_ENCODER);
+                snapshot, byteSize(snapshot.primitives()), SNAPSHOT_ENCODER);
     }
 
+    /** Number of physical records, including aligned polygon payload. */
     public static int count(ReadOnlyTableArena.Slice slice) {
         if (slice == null) throw new IllegalArgumentException("Missing clip table range");
         int words = slice.wordCount();
@@ -95,7 +114,7 @@ public final class UiClipRecords {
         return source.getFloat(record * BYTES + word * Float.BYTES);
     }
 
-    private static void encode(UiShape shape, ByteBuffer target, int offset) {
+    private static void encode(UiShape shape, ByteBuffer target, int offset, int records) {
         if (shape == null) throw new IllegalArgumentException("Missing clip geometry");
         UiRect b = shape.bounds();
         put(target, offset, BOUNDS, b.x());
@@ -108,13 +127,23 @@ public final class UiClipRecords {
             kind = 3f;
         } else if (shape instanceof UiPolyline polygon && polygon.supportsAnalyticClip()) {
             int count = polygon.coordinates().size();
-            if (count < 3 || count > 8) throw new IllegalArgumentException("Unsupported polygon record size");
-            kind = polygon.isConvexQuad() ? 4f : 8f + count;
-            for (int i = 0; i < count; i++) {
-                int xs = i < 4 ? PARAMS0 : PARAMS2;
-                int ys = i < 4 ? PARAMS1 : PARAMS3;
-                put(target, offset, xs + (i & 3), (float) (polygon.coordinates().x(i) - b.x()));
-                put(target, offset, ys + (i & 3), (float) (polygon.coordinates().y(i) - b.y()));
+            if (count > UiPolyline.INLINE_CLIP_VERTICES) {
+                kind = EXTENDED_POLYGON;
+                target.putInt(offset + PARAMS0 * Float.BYTES, count);
+                int payload = offset + BYTES;
+                for (int i = 0; i < count; i++) {
+                    target.putFloat(payload + i * 8, (float) (polygon.coordinates().x(i) - b.x()));
+                    target.putFloat(payload + i * 8 + 4, (float) (polygon.coordinates().y(i) - b.y()));
+                }
+                for (int i = payload + count * 8; i < offset + byteSize(records); i += 4) target.putInt(i, 0);
+            } else {
+                kind = polygon.isConvexQuad() ? 4f : 8f + count;
+                for (int i = 0; i < count; i++) {
+                    int xs = i < 4 ? PARAMS0 : PARAMS2;
+                    int ys = i < 4 ? PARAMS1 : PARAMS3;
+                    put(target, offset, xs + (i & 3), (float) (polygon.coordinates().x(i) - b.x()));
+                    put(target, offset, ys + (i & 3), (float) (polygon.coordinates().y(i) - b.y()));
+                }
             }
         } else if (shape instanceof UiBoxShape box && box.supportsAnalyticClip()) {
             if (box.isSquircle()) {

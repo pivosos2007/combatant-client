@@ -20,7 +20,7 @@ public final class RuntimeConfig extends SubsystemConfig {
     public static final RuntimeConfig INSTANCE = new RuntimeConfig();
 
     private final ModeValue debug = mode(
-            "debug", "off", "off", "error_only", "error_and_warnings", "info", "config", "render_thread", "stencil", "serverdebug", "all"
+            "debug", "off", "off", "error_only", "error_and_warnings", "info", "config", "render_thread", "serverdebug", "all"
     );
     private final BooleanValue forcePvp = bool("forcePvp", false);
     private final BooleanValue disableNarrator = bool("disableNarrator", true);

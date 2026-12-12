@@ -193,6 +193,33 @@ final class UiScriptValueVector {
         void readDependency(int index, UiScriptDependencies.Cursor out) { vector.readDependency(index, out); }
         void writePacket(int index, UiScriptPacket packet, int depth) { vector.writePacket(index, packet, depth); }
         boolean isPackedArray() { return vector.packedArray != null; }
+
+        /** Copies just the requested range without retaining the backing vector or boxing its primitive cells. */
+        List<Object> detachedRange(int from, int to) {
+            Objects.checkFromToIndex(from, to, size());
+            int count = to - from;
+            if (vector.packedArray != null) {
+                Object source = vector.packedArray;
+                Object copy;
+                if (source instanceof byte[] a) copy = Arrays.copyOfRange(a, from, to);
+                else if (source instanceof short[] a) copy = Arrays.copyOfRange(a, from, to);
+                else if (source instanceof int[] a) copy = Arrays.copyOfRange(a, from, to);
+                else if (source instanceof long[] a) copy = Arrays.copyOfRange(a, from, to);
+                else if (source instanceof float[] a) copy = Arrays.copyOfRange(a, from, to);
+                else if (source instanceof double[] a) copy = Arrays.copyOfRange(a, from, to);
+                else if (source instanceof boolean[] a) copy = Arrays.copyOfRange(a, from, to);
+                else if (source instanceof char[] a) copy = Arrays.copyOfRange(a, from, to);
+                else throw new IllegalStateException("Unknown packed UI array");
+                return new UiScriptValueVector(copy, vector.packedTag, count).list();
+            }
+            Builder out = new Builder(count);
+            for (int i = from; i < to; i++) {
+                int tag = vector.tags == null ? OBJECT : vector.tags[i];
+                if (tag == OBJECT) out.object(vector.reference(i));
+                else out.primitive(tag, vector.raw(i));
+            }
+            return out.finish().list();
+        }
         @Override public boolean equals(Object other) {
             if (other == this) return true;
             if (!(other instanceof ListView list)) return super.equals(other);

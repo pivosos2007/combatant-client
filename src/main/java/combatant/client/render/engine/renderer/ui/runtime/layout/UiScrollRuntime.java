@@ -11,11 +11,74 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiEnvironment;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiState;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiOverflow;
 
-/** Advances retained scroll targets independently from cached JS execution. */
-// TODO: Own scroll state, content measurement, viewport constraints and scroll animation for shared scroll containers. Preserve position by stable identity and clamp after content changes.
+/** Retained scroll geometry, wheel routing and animation, in logical UI units. */
 public final class UiScrollRuntime {
     private UiScrollRuntime() {
+    }
+
+    public static boolean scrollsX(UiNode node) {
+        UiOverflow overflow = node.style().overflow();
+        return overflow == UiOverflow.SCROLL_X || overflow == UiOverflow.SCROLL
+                || (node.type() == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_Y);
+    }
+
+    public static boolean scrollsY(UiNode node) {
+        UiOverflow overflow = node.style().overflow();
+        return overflow == UiOverflow.SCROLL_Y || overflow == UiOverflow.SCROLL
+                || (node.type() == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_X);
+    }
+
+    public static float viewportWidth(UiNode node) {
+        return nonnegative(node.bounds().width() - node.style().paddingX());
+    }
+
+    public static float viewportHeight(UiNode node) {
+        return nonnegative(node.bounds().height() - node.style().paddingY());
+    }
+
+    public static float maxScrollX(UiNode node) {
+        return scrollsX(node) ? nonnegative(node.state().contentWidth() - viewportWidth(node)) : 0.0f;
+    }
+
+    public static float maxScrollY(UiNode node) {
+        return scrollsY(node) ? nonnegative(node.state().contentHeight() - viewportHeight(node)) : 0.0f;
+    }
+
+    /**
+     * Routes each wheel axis independently. Only the unused event units reach an
+     * ancestor, whose wheel step may differ from that of the inner viewport.
+     * Returns the first viewport that changed its target, or null.
+     */
+    public static UiNode routeWheel(UiNode root, UiNode start, double amountX, double amountY, long nowNanos) {
+        double remainingX = Double.isFinite(amountX) ? amountX : 0.0;
+        double remainingY = Double.isFinite(amountY) ? amountY : 0.0;
+        UiNode first = null;
+        for (UiNode node = start; node != null && (remainingX != 0.0 || remainingY != 0.0); node = node.parent()) {
+            if ((!scrollsX(node) && !scrollsY(node)) || !node.isInputEligible(root)) continue;
+            float step = nonnegative(node.props().number("wheelStep", 1.0f));
+            if (step == 0.0f) continue;
+            UiState state = node.state();
+            float maxX = maxScrollX(node), maxY = maxScrollY(node);
+            float oldX = clamp(state.targetScrollX(), maxX), oldY = clamp(state.targetScrollY(), maxY);
+            double wantedX = oldX + remainingX * step, wantedY = oldY + remainingY * step;
+            float nextX = clamp(wantedX, maxX), nextY = clamp(wantedY, maxY);
+            remainingX = remainder(remainingX, wantedX, oldX, maxX, step);
+            remainingY = remainder(remainingY, wantedY, oldY, maxY, step);
+            if (nextX != oldX || nextY != oldY) {
+                state.setTargetScroll(nextX, nextY);
+                state.markScrollInteraction(nowNanos);
+                if (first == null) first = node;
+            }
+        }
+        return first;
+    }
+
+    private static double remainder(double amount, double wanted, float old, float max, float step) {
+        if (amount > 0.0 && wanted > max) return Math.max(0.0, amount - ((double) max - old) / step);
+        if (amount < 0.0 && wanted < 0.0) return Math.min(0.0, amount + (double) old / step);
+        return 0.0;
     }
 
     public static boolean tick(UiNode root, long nowNanos) {
@@ -26,21 +89,25 @@ public final class UiScrollRuntime {
     }
 
     private static boolean tickOne(UiNode node, long nowNanos) {
-        if (node.type() != UiNodeType.SCROLL) return false;
         UiState state = node.state();
-        float maxX = Math.max(0.0f, state.contentWidth() - node.bounds().width());
-        float maxY = Math.max(0.0f, state.contentHeight() - node.bounds().height());
-        float targetX = clamp(state.targetScrollX(), 0.0f, maxX);
-        float targetY = clamp(state.targetScrollY(), 0.0f, maxY);
+        if (!scrollsX(node) && !scrollsY(node)) {
+            boolean changed = state.scrollX() != 0.0f || state.scrollY() != 0.0f;
+            if (changed || state.targetScrollX() != 0.0f || state.targetScrollY() != 0.0f) {
+                state.setScroll(0.0f, 0.0f);
+            }
+            if (state.lastScrollTickNanos() != 0L) state.setLastScrollTickNanos(0L);
+            return changed;
+        }
+        float maxX = maxScrollX(node), maxY = maxScrollY(node);
+        float targetX = clamp(state.targetScrollX(), maxX);
+        float targetY = clamp(state.targetScrollY(), maxY);
         state.setTargetScroll(targetX, targetY);
 
         long last = state.lastScrollTickNanos();
         state.setLastScrollTickNanos(nowNanos);
         boolean reducedMotion = node.environment(UiEnvironment.REDUCED_MOTION);
-        if (last == 0L && !reducedMotion) return false;
-
-        float currentX = clamp(state.scrollX(), 0.0f, maxX);
-        float currentY = clamp(state.scrollY(), 0.0f, maxY);
+        float currentX = clamp(state.scrollX(), maxX);
+        float currentY = clamp(state.scrollY(), maxY);
         boolean smooth = !reducedMotion && node.props().bool("smoothScroll", true);
         float nextX;
         float nextY;
@@ -48,22 +115,26 @@ public final class UiScrollRuntime {
             nextX = targetX;
             nextY = targetY;
         } else {
-            float dtMs = Math.min(100.0f, (nowNanos - last) / 1_000_000.0f);
-            float sourceRate = Math.max(0.0f, node.props().number("scrollSmoothingRate", 0.02f));
+            float dtMs = last == 0L ? 0.0f : Math.max(0.0f, Math.min(100.0f, (nowNanos - last) / 1_000_000.0f));
+            float sourceRate = nonnegative(node.props().number("scrollSmoothingRate", 0.02f));
             float factor = Math.min(1.0f, dtMs * sourceRate);
             nextX = currentX + (targetX - currentX) * factor;
             nextY = currentY + (targetY - currentY) * factor;
-            float snap = Math.max(0.0f, node.props().number("scrollSnapEpsilon", 0.05f));
+            float snap = nonnegative(node.props().number("scrollSnapEpsilon", 0.05f));
             if (Math.abs(targetX - nextX) < snap) nextX = targetX;
             if (Math.abs(targetY - nextY) < snap) nextY = targetY;
         }
 
-        if (Math.abs(nextX - state.scrollX()) < 0.0001f && Math.abs(nextY - state.scrollY()) < 0.0001f) return false;
+        if (Float.compare(nextX, state.scrollX()) == 0 && Float.compare(nextY, state.scrollY()) == 0) return false;
         state.setCurrentScroll(nextX, nextY);
         return true;
     }
 
-    private static float clamp(float value, float min, float max) {
-        return Math.max(min, Math.min(max, value));
+    private static float nonnegative(float value) {
+        return Float.isFinite(value) ? Math.max(0.0f, value) : 0.0f;
+    }
+
+    private static float clamp(double value, float max) {
+        return Double.isNaN(value) ? 0.0f : (float) Math.max(0.0, Math.min(max, value));
     }
 }

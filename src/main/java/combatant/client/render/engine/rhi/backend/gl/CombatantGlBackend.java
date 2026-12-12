@@ -17,11 +17,9 @@ import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.*;
-import combatant.client.render.engine.rhi.backend.gl.clip.GlStencilShapeClipBackend;
 import combatant.client.render.engine.rhi.backend.gl.state.GlPipelineStateBackend;
 import combatant.client.render.engine.rhi.blit.GlTextureBlitter;
 import combatant.client.render.engine.rhi.blit.TextureBlitter;
-import combatant.client.render.engine.rhi.clip.ShapeClipBackend;
 import combatant.client.render.engine.rhi.fullscreen.Blaze3dFullscreenBackend;
 import combatant.client.render.engine.rhi.fullscreen.FullscreenBackend;
 import combatant.client.render.engine.rhi.msaa.GlMsaaControl;
@@ -67,8 +65,7 @@ public final class CombatantGlBackend implements CombatantRhi {
     private final Blaze3dFullscreenBackend fullscreen = new Blaze3dFullscreenBackend();
     private final GlTextureBlitter blitter = new GlTextureBlitter(stats);
     private final GlMsaaControl msaa = new GlMsaaControl();
-    private final GlStencilShapeClipBackend shapeClip = new GlStencilShapeClipBackend();
-    private final GlPipelineStateBackend pipelineState = new GlPipelineStateBackend(msaa, shapeClip);
+    private final GlPipelineStateBackend pipelineState = new GlPipelineStateBackend(msaa);
     private final GlAdvancedShaderBackend advancedShaders = new GlAdvancedShaderBackend(stats);
     private final RenderPipelineRegistry pipelines = RenderPipelineRegistry.global();
     private final RenderResourceManager resources = new RenderResourceManager();
@@ -128,11 +125,6 @@ public final class CombatantGlBackend implements CombatantRhi {
     @Override
     public MsaaControl msaa() {
         return msaa;
-    }
-
-    @Override
-    public ShapeClipBackend shapeClip() {
-        return shapeClip;
     }
 
     @Override
@@ -200,8 +192,6 @@ public final class CombatantGlBackend implements CombatantRhi {
                 if (next == null) { cursor++; continue; }
                 if (next instanceof PatchDrawCommand nativeDraw) {
                     nativeDraw.requireOrderedDirect();
-                    if (shapeClip.isActive())
-                        throw new IllegalStateException("Native ordered draw inside legacy shape clip");
                     if (nativeDraw.mesh().indexCount() > 0) {
                         advancedShaders.drawOrderedMesh(nativeDraw);
                     }

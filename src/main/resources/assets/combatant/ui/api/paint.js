@@ -5,6 +5,8 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+import { range } from './range.js';
+
 const HEX = /^#[\da-f]{6}(?:[\da-f]{2})?$/i;
 
 function normalize(value, label = 'Color') {
@@ -37,8 +39,74 @@ function withAlphaByte(value, alpha) {
   return '#' + alpha.toString(16).padStart(2, '0').toUpperCase() + resolved.slice(3);
 }
 
+function finite(value, label) {
+  if (!Number.isFinite(value)) throw new TypeError(`${label} must be a finite number.`);
+  return value;
+}
+
+function channel(value, max, label) {
+  finite(value, label);
+  if (value < 0 || value > max) throw new RangeError(`${label} must be in [0, ${max}].`);
+  return value;
+}
+
+function wrapHue(value) {
+  const hue = finite(value, 'Hue') % 360;
+  return (hue + 360) % 360;
+}
+
+/** Quantize straight (not premultiplied) RGB and alpha channels to the nearest byte. */
+function fromRgb(red, green, blue, alpha = 255) {
+  const r = Math.round(channel(red, 255, 'Red'));
+  const g = Math.round(channel(green, 255, 'Green'));
+  const b = Math.round(channel(blue, 255, 'Blue'));
+  const a = Math.round(channel(alpha, 255, 'Alpha'));
+  return fromArgb((a << 24) | (r << 16) | (g << 8) | b);
+}
+
+function toRgba(value) {
+  const argb = toArgbInt(value);
+  return [(argb >>> 16) & 255, (argb >>> 8) & 255, argb & 255, argb >>> 24];
+}
+
+function hsvToRgb(hue, saturation, brightness) {
+  const h = wrapHue(hue), s = channel(saturation, 100, 'Saturation') / 100;
+  const v = channel(brightness, 100, 'Brightness') / 100;
+  const chroma = v * s, x = chroma * (1 - Math.abs((h / 60) % 2 - 1)), m = v - chroma;
+  let r, g, b;
+  if (h < 60) { r = chroma; g = x; b = 0; }
+  else if (h < 120) { r = x; g = chroma; b = 0; }
+  else if (h < 180) { r = 0; g = chroma; b = x; }
+  else if (h < 240) { r = 0; g = x; b = chroma; }
+  else if (h < 300) { r = x; g = 0; b = chroma; }
+  else { r = chroma; g = 0; b = x; }
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+
+function fromHsv(hue, saturation, brightness, alpha = 100) {
+  const a = Math.round(channel(alpha, 100, 'Alpha percent') * 255 / 100);
+  const [r, g, b] = hsvToRgb(hue, saturation, brightness);
+  return fromArgb((a << 24) | (r << 16) | (g << 8) | b);
+}
+
+/** Achromatic colors have no determined hue; the optional hint comes from the caller. */
+function toHsv(value, achromaticHue = 0) {
+  const hint = wrapHue(achromaticHue);
+  const argb = toArgbInt(value);
+  const r = ((argb >>> 16) & 255) / 255, g = ((argb >>> 8) & 255) / 255, b = (argb & 255) / 255;
+  const max = Math.max(r, g, b), delta = max - Math.min(r, g, b);
+  let hue = hint;
+  if (delta > 0) {
+    const sector = max === r ? (g - b) / delta % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+    hue = wrapHue(sector * 60);
+  }
+  return { hue, saturation: max === 0 ? 0 : delta / max * 100, brightness: max * 100,
+    alpha: (argb >>> 24) / 255 * 100 };
+}
+
 /** Resolved alpha-first color values; no theme lookup or implicit channel coercion. */
-export const color = Object.freeze({ normalize, fromArgb, toArgbInt, alphaByte, withAlphaByte });
+export const color = Object.freeze({ normalize, fromArgb, toArgbInt, alphaByte, withAlphaByte,
+  clamp: range.clamp, wrapHue, fromRgb, toRgba, hsvToRgb, fromHsv, toHsv });
 
 function nativeFloat(value, label) {
   const rounded = typeof value === 'number' ? Math.fround(value) : NaN;

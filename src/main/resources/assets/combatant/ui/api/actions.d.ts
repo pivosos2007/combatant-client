@@ -5,19 +5,12 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-/** String reference dispatched through UiActionRegistry. */
-export type UiActionRef = string;
+import type { UiEvents } from "./ui.js";
 
-/** Event name stored in UiNode.events. */
-// TODO: Define scoped typed action references and control event payloads aligned with Java action dispatch.
-export type UiActionEvent =
-  | "click"
-  | "change"
-  | "input"
-  | "scroll"
-  | "focus"
-  | "blur"
-  | string;
+export type { UiActionRef } from "./ui.js";
 
-/** Convenience map for node event bindings. */
-export type UiActionMap = Partial<Record<UiActionEvent, UiActionRef>>;
+/** Canonical node event names; existing refs are string IDs, not mounted capabilities or callbacks. */
+export type UiActionEvent = keyof UiEvents;
+
+/** Same sparse event map accepted by every canonical node factory. */
+export type UiActionMap = UiEvents;

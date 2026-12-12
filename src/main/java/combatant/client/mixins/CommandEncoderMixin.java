@@ -11,9 +11,6 @@ import com.mojang.renderpearl.frontend.FrontendCommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
-import org.jetbrains.annotations.Nullable;
-import org.joml.Vector4fc;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -27,9 +24,6 @@ import combatant.client.render.engine.core.RenderFrameContext;
 import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
 import combatant.client.util.logging.DebugLog;
 
-import java.util.List;
-import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.function.Supplier;
 
 @Mixin(FrontendCommandEncoder.class)
@@ -42,29 +36,6 @@ public abstract class CommandEncoderMixin {
             return "<label-threw-" + t.getClass().getSimpleName() + ">";
         }
     }
-
-    @Unique
-    private static @Nullable GpuTextureView combatant$firstColorView(
-            List<RenderPassDescriptor.Attachment<Optional<Vector4fc>>> colorAttachments
-    ) {
-        if (colorAttachments == null) {
-            return null;
-        }
-        for (RenderPassDescriptor.Attachment<Optional<Vector4fc>> attachment : colorAttachments) {
-            if (attachment != null) {
-                return attachment.textureView();
-            }
-        }
-        return null;
-    }
-
-    @Unique
-    private static @Nullable GpuTextureView combatant$depthView(
-            @Nullable RenderPassDescriptor.Attachment<OptionalDouble> depthAttachment
-    ) {
-        return depthAttachment == null ? null : depthAttachment.textureView();
-    }
-
 
     @Unique
     private static boolean combatant$isVulkanBackend() {
@@ -111,15 +82,6 @@ public abstract class CommandEncoderMixin {
             DebugLog.error("[Scissor] render pass scissor hook failed for %s", t, combatant$label(descriptor.label()));
         }
 
-        try {
-            CombatantRenderSystem.rhi().shapeClip().beginRenderPass(
-                    combatant$label(descriptor.label()),
-                    combatant$firstColorView(descriptor.colorAttachments()),
-                    combatant$depthView(descriptor.depthAttachment())
-            );
-        } catch (Throwable t) {
-            DebugLog.error("[ShapeClip] beginRenderPass hook failed for %s", t, combatant$label(descriptor.label()));
-        }
     }
 
     @Inject(method = "submitRenderPass", at = @At("HEAD"))
@@ -130,7 +92,7 @@ public abstract class CommandEncoderMixin {
         try {
             CombatantRenderSystem.rhi().pipelineState().resetRenderPassState();
         } catch (Throwable t) {
-            DebugLog.error("[ShapeClip/GL] render pass reset hook failed", t);
+            DebugLog.error("[RHI/GL] render pass reset hook failed", t);
         }
     }
 
@@ -141,7 +103,7 @@ public abstract class CommandEncoderMixin {
         }
         try {
             // Blaze3D has just executed/closed a pass and may have changed native GL state behind
-            // Combatant's narrow stencil/MSAA tracker. Never carry that shadow into the next pass.
+            // Combatant's native MSAA/line-state tracker. Never carry that shadow into the next pass.
             CombatantRenderSystem.rhi().pipelineState().invalidateForeignState();
         } catch (Throwable t) {
             DebugLog.error("[RHI/GL] post-render-pass native-state invalidation failed", t);

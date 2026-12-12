@@ -9,9 +9,6 @@ package combatant.client.render.engine.renderer.ui.clip;
 
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiShape;
-import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
-import combatant.client.render.engine.ui.geometry.impl.UiCircle;
-import combatant.client.render.engine.ui.geometry.impl.UiPolyline;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -19,62 +16,39 @@ import java.util.List;
 
 /** Renderer-owned logical shape-clip stack behind the {@code ClipFunction} facade. */
 public final class UiClipStack {
-    public static final int MAX_ANALYTIC_PRIMITIVES = 8;
-    public static final int MSAA_SAMPLES = 2;
-    private final Deque<Layer> layers = new ArrayDeque<>();
-    private final int maxDepth;
+    private final Deque<UiClipSnapshot> layers = new ArrayDeque<>();
     private long nextSnapshotId = 1L;
 
-    public UiClipStack(int maxDepth) {
-        this.maxDepth = Math.max(1, maxDepth);
-    }
-
-    public boolean canPush() {
-        return layers.size() < maxDepth;
-    }
-
-    /** True only when the next scope can remain analytic without promotion or truncation. */
     public boolean canPushAnalytic(UiShape shape) {
-        if (shape == null || !canPush() || strategyFor(shape) != UiClipStrategy.ANALYTIC) return false;
-        UiClipSnapshot parent = current();
-        return !parent.usesMsaaStencil()
-                && parent.primitives().size() < MAX_ANALYTIC_PRIMITIVES;
+        return UiClipGeometry.lower(shape) != null;
     }
 
-    public Layer push(UiShape shape) {
+    public UiClipSnapshot push(UiShape shape) {
+        return push(shape, false, () -> {});
+    }
 
-        if (shape == null || !canPush()) return null;
+    /** Validate and lower before flushing; rejected clips do not mutate the stack. */
+    public UiClipSnapshot push(UiShape shape, boolean allowBoundsFallback, Runnable beforePush) {
+        UiShape primitive = UiClipGeometry.lower(shape, allowBoundsFallback);
+        if (primitive == null) return null;
+        beforePush.run();
         UiClipSnapshot parent = current();
-        int parentReference = parent.stencilReference();
-        int reference = parentReference + 1;
-        UiClipStrategy ownStrategy = strategyFor(shape);
-        UiClipStrategy strategy = parent.active() && parent.strategy() == UiClipStrategy.MSAA_STENCIL
-                ? UiClipStrategy.MSAA_STENCIL
-                : ownStrategy;
-
         List<UiShape> primitives = new ArrayList<>(parent.primitives().size() + 1);
         primitives.addAll(parent.primitives());
-        primitives.add(shape);
-        if (primitives.size() > MAX_ANALYTIC_PRIMITIVES) {
-            strategy = UiClipStrategy.MSAA_STENCIL;
-        }
-        UiRect bounds = parent.active() ? intersect(parent.logicalBounds(), shape.bounds()) : shape.bounds();
-        UiClipSnapshot snapshot = new UiClipSnapshot(
-                allocateSnapshotId(), strategy, bounds, primitives, reference,
-                strategy == UiClipStrategy.MSAA_STENCIL ? MSAA_SAMPLES : 1
-        );
-        Layer layer = new Layer(shape, reference, parentReference, snapshot);
-        layers.push(layer);
-        return layer;
+        primitives.add(primitive);
+        UiRect bounds = parent.active() ? intersect(parent.logicalBounds(), primitive.bounds()) : primitive.bounds();
+        UiClipSnapshot snapshot = new UiClipSnapshot(allocateSnapshotId(), bounds, primitives);
+        layers.push(snapshot);
+        return snapshot;
     }
 
-    public Layer pop() {
+    public UiClipSnapshot pop() {
         return layers.poll();
     }
 
     public UiClipSnapshot current() {
-        Layer layer = layers.peek();
-        return layer != null ? layer.snapshot() : UiClipSnapshot.NONE;
+        UiClipSnapshot snapshot = layers.peek();
+        return snapshot != null ? snapshot : UiClipSnapshot.NONE;
     }
 
     public int depth() {
@@ -86,21 +60,10 @@ public final class UiClipStack {
         layers.clear();
     }
 
-    public int currentReference() {
-        return current().stencilReference();
-    }
-
     private long allocateSnapshotId() {
         long id = nextSnapshotId++;
         if (id == 0L) id = nextSnapshotId++;
         return id;
-    }
-
-    private static UiClipStrategy strategyFor(UiShape shape) {
-        return shape instanceof UiCircle || shape instanceof UiBoxShape box && box.supportsAnalyticClip()
-                || shape instanceof UiPolyline polygon && polygon.supportsAnalyticClip()
-                ? UiClipStrategy.ANALYTIC
-                : UiClipStrategy.MSAA_STENCIL;
     }
 
     private static UiRect intersect(UiRect a, UiRect b) {
@@ -111,6 +74,4 @@ public final class UiClipStack {
         return new UiRect(x1, y1, Math.max(0f, x2 - x1), Math.max(0f, y2 - y1));
     }
 
-    public record Layer(UiShape shape, int reference, int parentReference, UiClipSnapshot snapshot) {
-    }
 }

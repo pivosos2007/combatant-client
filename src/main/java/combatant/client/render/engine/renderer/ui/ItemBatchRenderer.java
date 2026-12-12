@@ -25,11 +25,9 @@ import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
@@ -550,11 +548,9 @@ public final class ItemBatchRenderer {
         }
 
         {
-            GpuTextureView uiUnderlayView = batch.clipSnapshot.usesMsaaStencil()
-                    ? null
-                    : (replayTargetView != null
+            GpuTextureView uiUnderlayView = replayTargetView != null
                     ? replayTargetView
-                    : UiBlurResources.activeUiUnderlayView());
+                    : UiBlurResources.activeUiUnderlayView();
             int drawCalls = 0;
             MeshBuilder itemMesh = null;
             GpuTextureView itemAtlasTextureView = null;
@@ -973,8 +969,7 @@ public final class ItemBatchRenderer {
         if (clip.usesAnalyticPipeline()) {
             pipeline = CombatantRenderPipelines.analyticClipTexturedPipeline(pipeline);
         }
-        GpuTextureView mainView = UiMsaaClipLayer.currentColorAttachment(
-                mc.gameRenderer.mainRenderTarget().getColorTextureView());
+        GpuTextureView mainView = mc.gameRenderer.mainRenderTarget().getColorTextureView();
         GpuBufferSlice uiBatch = itemBlitUiBatch(mc);
         MeshRenderer renderer = MeshRenderer.begin()
                 .attachments(mainView, null)
@@ -983,7 +978,7 @@ public final class ItemBatchRenderer {
                 .uniform("UIBatch", uiBatch)
                 .sampler("u_Texture", atlasTextureView, sampler);
         if (clip.usesAnalyticPipeline()) {
-            renderer.uniform("UIClip", UiClipUniforms.write(clip));
+            renderer.analyticClip(clip);
         }
         renderer.end();
         if (uiUnderlayView != null && uiUnderlayView != mainView) {
@@ -994,7 +989,7 @@ public final class ItemBatchRenderer {
                     .uniform("UIBatch", uiBatch)
                     .sampler("u_Texture", atlasTextureView, sampler);
             if (clip.usesAnalyticPipeline()) {
-                replay.uniform("UIClip", UiClipUniforms.write(clip));
+                replay.analyticClip(clip);
             }
             replay.end();
         }
@@ -1073,8 +1068,7 @@ public final class ItemBatchRenderer {
             return false;
         }
 
-        GpuTextureView mainView = UiMsaaClipLayer.currentColorAttachment(
-                mc.gameRenderer.mainRenderTarget().getColorTextureView());
+        GpuTextureView mainView = mc.gameRenderer.mainRenderTarget().getColorTextureView();
         GpuBufferSlice uiBatch = null;
         MeshRenderer renderer = MeshRenderer.begin()
                 .attachments(mainView, null)

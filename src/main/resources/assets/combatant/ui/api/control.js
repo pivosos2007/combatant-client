@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { ui } from './ui.js';
+import { ui, guardComponentRoot } from './ui.js';
 import { interaction } from './interaction.js';
 
 const DEFINITION_FIELDS = ['defaults', 'motions', 'present'];
@@ -61,17 +61,28 @@ function actionReference(value, name, optional = false) {
 
 // Native hit testing visits descendants even when their parent is passive.
 const MAX_DECORATION_DEPTH = 256;
+const NORMALIZED_FIELDS = new Set(['type', 'key', 'class', 'style', 'props', 'events', 'meta', 'children']);
 
-function passive(node, ancestors) {
+function normalizedFields(node) {
+  for (const key of Object.keys(node)) {
+    if (!NORMALIZED_FIELDS.has(key)) throw new TypeError('Control nodes must use normalized fields, not shorthand: ' + key);
+  }
+}
+
+function passive(node, ancestors, verifyOnly = false) {
   if (!node || !DECORATION_TYPES.has(node.type) || !Array.isArray(node.children)) {
     throw new TypeError('Control presentation must contain normalized decorative nodes.');
   }
   if (ancestors?.has(node)) throw new TypeError('Cyclic control decoration.');
+  normalizedFields(node);
   const props = record(node.props, 'Decoration props');
   const events = record(node.events, 'Decoration events');
   if (props.interactive === true) throw new TypeError('Control decoration cannot own input.');
   for (const event in events) {
     if (own(events, event) && events[event] != null) throw new TypeError('Control decoration cannot own actions.');
+  }
+  if (verifyOnly && (props.interactive !== false || props.pointerEvents !== 'none')) {
+    throw new TypeError('A modifier must preserve passive control decoration.');
   }
   let children = node.children;
   if (children.length) {
@@ -80,7 +91,7 @@ function passive(node, ancestors) {
     path.add(node);
     try {
       for (let i = 0; i < node.children.length; i++) {
-        const child = passive(node.children[i], path);
+        const child = passive(node.children[i], path, verifyOnly);
         if (child !== node.children[i]) {
           if (children === node.children) children = children.slice();
           children[i] = child;
@@ -93,6 +104,28 @@ function passive(node, ancestors) {
   const nextProps = props.interactive === false && props.pointerEvents === 'none'
     ? props : { ...props, interactive: false, pointerEvents: 'none' };
   return nextProps === props && children === node.children ? node : { ...node, props: nextProps, children };
+}
+
+function validateButtonRoot(node, expected) {
+  normalizedFields(node);
+  const props = node.props;
+  if (props.interactive !== true || props.disabled !== expected.state.disabled ||
+      (props.pointerEvents != null && props.pointerEvents !== 'auto') ||
+      (props.stateSource !== undefined && props.stateSource !== 'self') ||
+      props.stateMotions !== expected.motions || props.stateValues !== expected.state) {
+    throw new TypeError('A modifier must preserve button activation and controlled state.');
+  }
+  const events = node.events;
+  if (events.click !== expected.action || events.secondaryClick !== expected.secondary ||
+      events.auxiliaryClick !== expected.auxiliary) {
+    throw new TypeError('A modifier must preserve button action references.');
+  }
+  for (const event of Object.keys(events)) {
+    if (event !== 'click' && event !== 'secondaryClick' && event !== 'auxiliaryClick' && events[event] != null) {
+      throw new TypeError('A modifier cannot add button action references.');
+    }
+  }
+  for (const child of node.children) passive(child, undefined, true);
 }
 
 /**
@@ -134,7 +167,10 @@ function defineButton(id, kind, definition) {
       disabled, interactive: true, onClick: action, onSecondaryClick: secondary,
       onAuxiliaryClick: auxiliary, stateValues: state, children: view.children });
     for (let i = 0; i < root.children.length; i++) root.children[i] = passive(root.children[i]);
-    return ui.modify(root, motion(reduced));
+    const node = ui.modify(root, motion(reduced));
+    return guardComponentRoot(node, validateButtonRoot, {
+      state, motions: node.props.stateMotions, action, secondary, auxiliary,
+    });
   });
 }
 

@@ -39,7 +39,11 @@ export type UiButtonDefinition<K extends UiButtonKind, P extends object> = {
 export declare const control: Readonly<{
   /** Makes a normalized decorative subtree passive; rejects interactive controls and actions. */
   decoration(node: UiNode): UiNode;
-  /** Presentation and caller modifiers must preserve the root activation and controlled-state contract. */
+  /**
+   * The root owns the authored actions, controlled state and motion profile. The shared modifier
+   * pipeline rejects replacements of these fields and active decoration, including through nested
+   * semantic roots. Style changes and already-passive decoration are allowed.
+   */
   defineButton<K extends UiButtonKind, P extends object = Record<never, never>>(
     id: string, kind: K, definition: UiButtonDefinition<K, P>
   ): UiSemanticComponent<P & UiButtonProps<K>, UiButtonSlot>;

@@ -4,22 +4,23 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Consolidate color conversion, clamp and formatting with the existing common color contract; retain pure presentation helpers only where they are not duplicated.
-export const clampColor=(v,min,max)=>Math.max(min,Math.min(max,Number.isFinite(v)?v:min));
-export function hsvToRgb(h,s,v){
-  const hue=((h%360)+360)%360, sat=clampColor(s,0,100)/100, val=clampColor(v,0,100)/100;
-  const chroma=val*sat, x=chroma*(1-Math.abs((hue/60)%2-1)), m=val-chroma;
-  const rgb=hue<60?[chroma,x,0]:hue<120?[x,chroma,0]:hue<180?[0,chroma,x]:
-    hue<240?[0,x,chroma]:hue<300?[x,0,chroma]:[chroma,0,x];
-  return rgb.map(channel=>Math.round((channel+m)*255));
+import { color } from '../../../paint.js';
+
+// Existing presentation accepts out-of-range channel coordinates. Keep that policy
+// at this boundary; the shared value contract itself rejects invalid channels.
+export const clampColor = (value, min, max) => color.clamp(Number.isFinite(value) ? value : min, min, max);
+const finiteHue = value => Number.isFinite(value) ? value : 0;
+export function hsvToRgb(h, s, v) {
+  return color.hsvToRgb(finiteHue(h), clampColor(s, 0, 100), clampColor(v, 0, 100));
 }
-export function rgbHex(r,g,b){
-  return '#FF'+[r,g,b].map(v=>Math.round(clampColor(v,0,255)).toString(16).padStart(2,'0')).join('').toUpperCase();
+export function rgbHex(r, g, b) {
+  return color.fromRgb(clampColor(r, 0, 255), clampColor(g, 0, 255), clampColor(b, 0, 255));
 }
-export function hsvHex(h,s,v){return rgbHex(...hsvToRgb(h,s,v));}
-export function opacityHex(h,s,v,alpha){
-  const a=Math.round(clampColor(alpha,0,100)*255/100).toString(16).padStart(2,'0').toUpperCase();
-  return '#'+a+hsvHex(h,s,v).substring(3);
+export function hsvHex(h, s, v) {
+  return opacityHex(h, s, v, 100);
+}
+export function opacityHex(h, s, v, alpha) {
+  return color.fromHsv(finiteHue(h), clampColor(s, 0, 100), clampColor(v, 0, 100), clampColor(alpha, 0, 100));
 }
 export function colorHandle(key,x,y,fill,p,large=false){
   const d=large?28:20;
@@ -33,20 +34,14 @@ export function colorHandle(key,x,y,fill,p,large=false){
   ];
 }
 
-/** Convert ARGB/RGB configuration colors to the Spectrum HSV controls. */
-export function argbToHsv(value){
-  const raw=String(value||'').replace(/^0x/i,'').replace(/^#/,'');
-  const hex=/^[a-fA-F0-9]{6}([a-fA-F0-9]{2})?$/.test(raw)?raw:'FFFFFFFF';
-  const a=hex.length===8?parseInt(hex.slice(0,2),16):255;
-  const rgb=hex.slice(-6),r=parseInt(rgb.slice(0,2),16)/255;
-  const g=parseInt(rgb.slice(2,4),16)/255,b=parseInt(rgb.slice(4,6),16)/255;
-  const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;
-  let h=0;
-  if(d>0){
-    if(mx===r)h=((g-b)/d)%6;
-    else if(mx===g)h=(b-r)/d+2;
-    else h=(r-g)/d+4;
-    h=(h*60+360)%360;
+/** Config text can be an incomplete draft. White is the existing presentation fallback. */
+export function argbToHsv(value) {
+  if (typeof value !== 'string') return color.toHsv('#FFFFFFFF');
+  const hex = value.startsWith('#') ? value : /^0x/i.test(value) ? '#' + value.slice(2) : '#' + value;
+  try {
+    return color.toHsv(hex);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return color.toHsv('#FFFFFFFF');
   }
-  return {hue:h,saturation:mx===0?0:d/mx*100,brightness:mx*100,alpha:a/255*100};
 }

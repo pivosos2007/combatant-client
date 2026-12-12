@@ -8,8 +8,10 @@
 package combatant.client.render.engine.renderer.ui.runtime.layout;
 
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiEnvironment;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiVirtualViewport;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiPropLayoutDependency;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiAlign;
@@ -18,13 +20,15 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiFlexDirection;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiJustify;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiGridTemplate;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiGridTrack;
-import combatant.client.render.engine.renderer.ui.runtime.style.UiOverflow;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiSizingPolicy;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.text.TextRenderer;
 
 import java.util.ArrayList;
+
+import static combatant.client.render.engine.renderer.ui.runtime.layout.UiScrollRuntime.scrollsX;
+import static combatant.client.render.engine.renderer.ui.runtime.layout.UiScrollRuntime.scrollsY;
 
 /**
  * Measures and positions retained UI nodes in logical coordinates using their resolved styles.
@@ -34,6 +38,11 @@ public final class UiLayoutEngine {
     private final UiTextRenderer textRenderer;
     private final UiFlexAllocation flex = new UiFlexAllocation();
     private final UiGridAllocation grid = new UiGridAllocation();
+    private final UiGridPlacementArena gridPlacement = new UiGridPlacementArena();
+    // Reused during the pre-assignment measurement batch. No recursion into assignment
+    // occurs while these arrays are in use, including for nested virtual viewports.
+    private int[] virtualMeasurementItems;
+    private float[] virtualMeasurementExtents;
     private long previousRootId, previousFontGeneration = Long.MIN_VALUE;
     private TextRenderer previousTextRenderer;
     private boolean fullPass;
@@ -234,18 +243,19 @@ public final class UiLayoutEngine {
             }
         }
         long minimums = size(minW, minH);
-        if ((allocated || !fullPass) && node.hasMeasurementFor(limitW, limitH, minimums, axes)) {
+        boolean textNode = node.type() == UiNodeType.TEXT;
+        if ((allocated || !fullPass) && !(fullPass && textNode)
+                && node.hasMeasurementFor(limitW, limitH, minimums, axes)) {
             if (!allocated) skippedMeasures++;
             return size(node.measuredWidth(), node.measuredHeight());
         }
         Flow flow = containerFlow(node);
         if (allocated && node.hasIntrinsicMeasurement()) {
-            if (flow == null) {
-                // Current leaf metrics depend on intrinsic props and style, not the parent proposal.
-                // Width-dependent text shaping must replace this projection when the renderer accepts a width.
+            if (flow == null && !textNode) {
+                // Non-text intrinsic leaf metrics do not depend on allocation width.
                 return resolvedSize(style, node.measuredContentWidth(), node.measuredContentHeight(), limitW, limitH, minW, minH);
             }
-            long cached = node.allocationMeasurement(limitW, limitH, minimums, axes);
+            long cached = fullPass && textNode ? -1L : node.allocationMeasurement(limitW, limitH, minimums, axes);
             if (cached != -1L) return cached;
         } else if (allocated) {
             // A non-container parent can contain authored children; establish their initial basis if needed.
@@ -272,8 +282,7 @@ public final class UiLayoutEngine {
             }
             switch (node.type()) {
                 case TEXT -> {
-                    String text = node.props().string("text", "");
-                    var layout = textRenderer.layout(fallbackTextRenderer, text, style);
+                    var layout = node.measureText(textRenderer, fallbackTextRenderer, innerW, allocated).layout();
                     contentW = layout.width();
                     contentH = layout.height();
                 }
@@ -316,6 +325,8 @@ public final class UiLayoutEngine {
 
     private long measureChildren(UiNode node, TextRenderer fallbackTextRenderer, Flow flow,
                                  float innerW, float innerH, boolean allocated, int axes) {
+        UiVirtualViewport virtual = virtualLayout(node);
+        if (virtual != null) return measureVirtual(node, virtual, fallbackTextRenderer, innerW, innerH, allocated, axes);
         if (flow == Flow.GRID) return gridLayout(node, fallbackTextRenderer, 0, 0, innerW, innerH, allocated, axes, false);
         boolean scrollX = scrollsX(node), scrollY = scrollsY(node);
         float contentW = 0.0f;
@@ -330,6 +341,7 @@ public final class UiLayoutEngine {
             if (node.type() != UiNodeType.VECTOR) {
                 if (flow == Flow.ROW) {
                     w = mainBasis(style, true, innerW, axes, w);
+                    ratioChildren |= wrapsAllocatedText(child);
                     if (derivesCross(style, true, axes)) {
                         ratioChildren = true;
                         h = ratioLinearCross(style, true, w, innerH, scrollY, axes);
@@ -401,7 +413,9 @@ public final class UiLayoutEngine {
                 if (style.absolute()) continue;
                 float extent = derivesCross(style, row, axes)
                         ? ratioLinearCross(style, row, flex.size(slot), row ? innerH : innerW, row ? scrollY : scrollX, axes)
-                        : flex.crossSize(slot);
+                        : row && wrapsAllocatedText(child)
+                            ? textRowCross(child, fallback, flex.size(slot), innerH, axes)
+                            : flex.crossSize(slot);
                 cross = Math.max(cross, extent + (row ? style.marginY() : style.marginX()));
                 slot++;
             }
@@ -409,6 +423,17 @@ public final class UiLayoutEngine {
         } finally {
             flex.close(mark);
         }
+    }
+
+    private static boolean wrapsAllocatedText(UiNode node) {
+        return node.type() == UiNodeType.TEXT && node.style().wrapsText();
+    }
+
+    private float textRowCross(UiNode child, TextRenderer fallback, float main, float parentH, int axes) {
+        UiStyle style = child.style();
+        float content = Math.max(0.0f, main - style.paddingX());
+        float natural = child.measureText(textRenderer, fallback, content, true).layout().height() + style.paddingY();
+        return style.resolveHeight(natural, parentH, definite(axes, false));
     }
 
     private static int fitAxes(UiStyle style) {
@@ -448,18 +473,6 @@ public final class UiLayoutEngine {
     private static float insetLimit(float limit, Float start, Float end) {
         if (start == null || end == null || !Float.isFinite(limit)) return limit;
         return Math.max(0.0f, limit - start - end);
-    }
-
-    private static boolean scrollsX(UiNode node) {
-        UiOverflow overflow = node.style().overflow();
-        return overflow == UiOverflow.SCROLL_X || overflow == UiOverflow.SCROLL
-                || (node.type() == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_Y);
-    }
-
-    private static boolean scrollsY(UiNode node) {
-        UiOverflow overflow = node.style().overflow();
-        return overflow == UiOverflow.SCROLL_Y || overflow == UiOverflow.SCROLL
-                || (node.type() == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_X);
     }
 
     private static float ratioCross(float main, float ratio, boolean row) {
@@ -536,13 +549,20 @@ public final class UiLayoutEngine {
 
         float contentX = x + style.paddingLeft();
         float contentY = y + style.paddingTop();
-        float contentW = Math.max(0.0f, w - style.paddingX());
-        float contentH = Math.max(0.0f, h - style.paddingY());
-        if (style.overflow().clips() || node.type() == UiNodeType.SCROLL) {
-            contentX -= node.state().scrollX();
-            contentY -= node.state().scrollY();
+        float contentW = UiScrollRuntime.viewportWidth(node);
+        float contentH = UiScrollRuntime.viewportHeight(node);
+        if (node.type() == UiNodeType.TEXT) {
+            node.publishPreparedText(textRenderer, fallbackTextRenderer, contentW);
         }
+        if (scrollsX(node)) contentX -= node.state().scrollX();
+        if (scrollsY(node)) contentY -= node.state().scrollY();
 
+        UiVirtualViewport virtual = virtualLayout(node);
+        if (virtual != null) {
+            assignVirtual(node, virtual, fallbackTextRenderer, x + style.paddingLeft(), y + style.paddingTop(), contentW, contentH, axes);
+            node.finishAssignment(axes);
+            return;
+        }
         Flow flow = containerFlow(node);
         if (node.type() == UiNodeType.VECTOR) {
             long content = measureChildren(node, fallbackTextRenderer, flow, contentW, contentH, true, axes);
@@ -560,6 +580,145 @@ public final class UiLayoutEngine {
             assignStack(node, fallbackTextRenderer, contentX, contentY, contentW, contentH, flow != null, axes);
         }
         node.finishAssignment(axes);
+    }
+
+    private static UiVirtualViewport virtualLayout(UiNode node) {
+        UiVirtualViewport virtual = node.state().existingVirtualViewport();
+        if (virtual == null || !virtual.windowLayout()) return null;
+        if (node.type() != UiNodeType.SCROLL || scrollsX(node) != virtual.horizontal()
+                || scrollsY(node) == virtual.horizontal()) {
+            throw new IllegalStateException("Virtual layout requires a single-axis SCROLL viewport");
+        }
+        if (node.children().size() > UiVirtualViewport.MAX_WINDOW_ITEMS) {
+            throw new IllegalStateException("Materialized virtual window exceeds item limit");
+        }
+        return virtual;
+    }
+
+    private static int virtualItem(UiVirtualViewport virtual, UiNode child) {
+        int item = virtual.indexOf(child.key());
+        UiStyle style = child.style();
+        if (item < 0 || style.absolute() || style.marginLeft() != 0.0f || style.marginRight() != 0.0f
+                || style.marginTop() != 0.0f || style.marginBottom() != 0.0f) {
+            throw new IllegalStateException("Virtual item roots require a known key, flow position and zero outer margins");
+        }
+        return item;
+    }
+
+    private long measureVirtual(UiNode node, UiVirtualViewport virtual, TextRenderer fallback,
+                                float innerW, float innerH, boolean allocated, int axes) {
+        boolean horizontal = virtual.horizontal();
+        int slotAxes = axes | (horizontal ? DEFINITE_X : DEFINITE_Y);
+        float cross = 0.0f;
+        float crossLimit = horizontal ? innerH : innerW;
+        boolean natural = virtual.naturalMeasurement() && Float.isFinite(crossLimit) && definite(axes, !horizontal);
+        int previous = -1;
+        for (UiNode child : node.children()) {
+            int item = virtualItem(virtual, child);
+            if (item <= previous) throw new IllegalStateException("Virtual item roots must follow index order");
+            previous = item;
+            long measured;
+            if (natural) measured = measureNaturalVirtual(child, fallback, crossLimit, horizontal, allocated);
+            else {
+                float extent = virtual.extentAt(item);
+                float w = horizontal ? extent : innerW, h = horizontal ? innerH : extent;
+                measured = measure(child, fallback, w, h, allocated, slotAxes, w, h, slotAxes);
+            }
+            cross = Math.max(cross, horizontal ? height(measured) : width(measured));
+        }
+        float main = (float) virtual.contentExtent();
+        return horizontal ? size(main, cross) : size(cross, main);
+    }
+
+    private static void observeVirtualMeasurementEnvironment(UiNode node) {
+        node.environment(UiEnvironment.LOCALE);
+        node.environment(UiEnvironment.DENSITY);
+        node.environment(UiEnvironment.TYPOGRAPHY);
+        node.environment(UiEnvironment.PREVIEW);
+    }
+
+    /** Natural main axis is indefinite: percentages/fill on that axis use intrinsic sizing. */
+    private long measureNaturalVirtual(UiNode child, TextRenderer fallback, float cross,
+                                       boolean horizontal, boolean allocated) {
+        observeVirtualMeasurementEnvironment(child);
+        int crossAxis = horizontal ? DEFINITE_Y : DEFINITE_X;
+        float w = horizontal ? UiLayoutProposal.UNBOUNDED : cross;
+        float h = horizontal ? cross : UiLayoutProposal.UNBOUNDED;
+        return measure(child, fallback, w, h, allocated, crossAxis, w, h, crossAxis);
+    }
+
+    private void measureVirtualExtents(UiNode node, UiVirtualViewport virtual, TextRenderer fallback,
+                                       float viewportW, float viewportH) {
+        boolean horizontal = virtual.horizontal();
+        float cross = horizontal ? viewportH : viewportW;
+        float viewport = horizontal ? viewportW : viewportH;
+        observeVirtualMeasurementEnvironment(node);
+        boolean contextChanged = virtual.beginMeasurementContext(cross, Fonts.generation(), node.environmentRevision(), fallback);
+        int count = node.children().size();
+        if (count == 0) return;
+        if (virtualMeasurementItems == null || virtualMeasurementItems.length < count) {
+            int capacity = Math.max(16, Integer.highestOneBit(count - 1) << 1);
+            virtualMeasurementItems = new int[capacity];
+            virtualMeasurementExtents = new float[capacity];
+        }
+        // Validate the actual slot cross constraint before any extent update. Root aspect
+        // ratio and cross-size overrides that shrink/expand the slot are not supported.
+        for (int i = 0; i < count; i++) {
+            UiNode child = node.children().get(i);
+            if (!virtual.acceptsNaturalItemStyle(child.style())) {
+                throw new IllegalArgumentException("Natural virtual item root must accept the full cross-axis slot");
+            }
+        }
+        long generation = virtual.generation();
+        for (int i = 0; i < count; i++) {
+            UiNode child = node.children().get(i);
+            if (contextChanged) child.invalidateLayout();
+            // Intrinsic measurement is retained separately from any constrained allocation.
+            // A scroll-only pass can reuse the same proposal without measuring descendants.
+            long measured = measureNaturalVirtual(child, fallback, cross, horizontal, false);
+            virtualMeasurementItems[i] = virtual.indexOf(child.key());
+            virtualMeasurementExtents[i] = Math.max(UiVirtualViewport.MIN_ITEM_EXTENT,
+                    horizontal ? width(measured) : height(measured));
+        }
+        long previous = virtual.geometryRevision();
+        if (!virtual.measureBatch(generation, virtualMeasurementItems, virtualMeasurementExtents, count, viewport)) {
+            throw new IllegalStateException("Virtual collection changed during natural measurement");
+        }
+        if (virtual.geometryRevision() != previous) {
+            // The final slots are assigned now, but an ancestor's earlier intrinsic measure
+            // may have used estimates. Keep its invalidation past finishAssignment().
+            if (unstableInputs == null) unstableInputs = new ArrayList<>();
+            unstableInputs.add(node);
+        }
+    }
+
+    /** Item roots are allocated slots, not a second flex/grid flow. Their descendants
+     * use ordinary retained layout. Missing off-window slots never create nodes. */
+    private void assignVirtual(UiNode node, UiVirtualViewport virtual, TextRenderer fallback,
+                               float x, float y, float viewportW, float viewportH, int axes) {
+        boolean horizontal = virtual.horizontal();
+        boolean natural = virtual.naturalMeasurement();
+        int slotAxes = natural ? DEFINITE_X | DEFINITE_Y : axes | (horizontal ? DEFINITE_X : DEFINITE_Y);
+        // Validate the materialized order before publishing child geometry.
+        int previous = -1;
+        for (UiNode child : node.children()) {
+            int item = virtualItem(virtual, child);
+            if (item <= previous) throw new IllegalStateException("Virtual item roots must follow index order");
+            previous = item;
+        }
+        if (natural) measureVirtualExtents(node, virtual, fallback, viewportW, viewportH);
+        float scroll = horizontal ? node.state().scrollX() : node.state().scrollY();
+        for (UiNode child : node.children()) {
+            int item = virtual.indexOf(child.key());
+            float extent = virtual.extentAt(item);
+            // Subtract in double precision before narrowing to the local float offset.
+            float start = (float) (virtual.startOf(item) - scroll);
+            float w = horizontal ? extent : viewportW, h = horizontal ? viewportH : extent;
+            if (!natural) measure(child, fallback, w, h, true, slotAxes, w, h, slotAxes);
+            assign(child, fallback, horizontal ? x + start : x, horizontal ? y : y + start, w, h, slotAxes);
+        }
+        float main = (float) virtual.contentExtent();
+        node.state().setContentSize(horizontal ? main : viewportW, horizontal ? viewportH : main);
     }
 
     /** Vector children share the full viewport by default; authored coordinates come from viewBox props. */
@@ -600,15 +759,25 @@ public final class UiLayoutEngine {
         UiGridTemplate template = style.grid();
         int columns = template.columns().size();
         int count = 0;
-        for (UiNode child : node.children()) if (!child.style().absolute()) count++;
-        int rows = template.rowCount(count);
-        int mark = grid.open(columns + rows);
-        int rowStart = mark + columns;
+        boolean customPlacement = false, spans = false;
+        for (UiNode child : node.children()) {
+            UiStyle cs = child.style();
+            if (cs.absolute()) continue;
+            count++;
+            customPlacement |= !cs.gridPlacement().isAutomatic();
+            spans |= cs.gridPlacement().hasSpan();
+        }
+        int placementMark = customPlacement ? gridPlacement.open(count, spans) : -1;
+        int mark = -1;
         float gap = style.gap();
         boolean definiteW = definite(axes, true) && Float.isFinite(viewportW);
         boolean definiteH = definite(axes, false) && Float.isFinite(viewportH);
         boolean scrollX = scrollsX(node), scrollY = scrollsY(node);
         try {
+            int rows = customPlacement ? gridPlacement.place(placementMark, node.children(), columns, template.rows().size())
+                    : template.rowCount(count);
+            mark = grid.open(columns + rows);
+            int rowStart = mark + columns;
             int index = 0;
             for (UiNode child : node.children()) {
                 if (child.style().absolute()) {
@@ -616,32 +785,43 @@ public final class UiLayoutEngine {
                         measureChild(child, fallback, Flow.STACK, viewportW, viewportH, false, false, false, axes);
                     continue;
                 }
-                int column = index % columns, row = index++ / columns;
-                UiGridTrack ct = template.columns().get(column), rt = template.row(row);
-                if (!needsGridContribution(ct, definiteW, scrollX)) continue;
+                int cell = gridPlacement.cell(placementMark, index++, columns);
+                int column = UiGridPlacementArena.column(cell), row = UiGridPlacementArena.row(cell);
+                var placement = child.style().gridPlacement();
+                int cs = placement.columnSpan(), rs = placement.rowSpan();
+                if (!needsGridContribution(template, true, column, cs, definiteW, scrollX)) continue;
                 float w = Float.POSITIVE_INFINITY;
-                float h = rt.fixed() ? rt.min() : Float.POSITIVE_INFINITY;
-                int cellAxes = rt.fixed() ? DEFINITE_Y : 0;
+                float h = fixedGridSpan(template, false, row, rs, gap);
+                int cellAxes = Float.isFinite(h) ? DEFINITE_Y : 0;
                 long measured = measureGridChild(child, fallback, w, h, allocated, cellAxes, UiAlign.START);
-                grid.contribute(mark + column, width(measured) + child.style().marginX());
+                float contribution = width(measured) + child.style().marginX();
+                if (cs == 1) grid.contribute(mark + column, contribution);
+                else gridPlacement.storeContribution(placementMark, index - 1, contribution);
             }
             for (int c = 0; c < columns; c++) {
                 grid.prepare(mark + c, template.columns().get(c), definiteW, scrollX);
             }
+            if (spans) contributeGridSpans(node, placementMark, mark, columns, gap, true);
             float extentW = grid.solve(mark, columns, viewportW, gap, definiteW);
+            float free = (definiteW || arrange) && Float.isFinite(viewportW) ? Math.max(0.0f, viewportW - extentW) : 0.0f;
+            float extraGap = style.justify() == UiJustify.BETWEEN && columns > 1 ? free / (columns - 1) : 0.0f;
             index = 0;
             for (UiNode child : node.children()) {
                 UiStyle cs = child.style();
                 if (cs.absolute()) continue;
-                int column = index % columns, row = index++ / columns;
-                UiGridTrack ct = template.columns().get(column), rt = template.row(row);
-                boolean columnMeasured = needsGridContribution(ct, definiteW, scrollX);
-                boolean rowNeedsContent = needsGridContribution(rt, definiteH, scrollY);
+                int cell = gridPlacement.cell(placementMark, index++, columns);
+                int column = UiGridPlacementArena.column(cell), row = UiGridPlacementArena.row(cell);
+                var placement = cs.gridPlacement();
+                int columnSpan = placement.columnSpan(), rowSpan = placement.rowSpan();
+                boolean columnMeasured = needsGridContribution(template, true, column, columnSpan, definiteW, scrollX);
+                boolean rowNeedsContent = needsGridContribution(template, false, row, rowSpan, definiteH, scrollY);
                 // Mutable Java inputs must establish a fresh intrinsic baseline. Detached
                 // children in fully predetermined tracks can defer measurement to assignment.
                 if (!rowNeedsContent && (allocated || columnMeasured || child.hasDetachedAppliedSnapshot())) continue;
-                float w = grid.size(mark + column), h = rt.fixed() ? rt.min() : Float.POSITIVE_INFINITY;
-                int cellAxes = (definiteW || ct.fixed() ? DEFINITE_X : 0) | (rt.fixed() ? DEFINITE_Y : 0);
+                float w = grid.spanSize(mark + column, columnSpan, extraGap);
+                float h = fixedGridSpan(template, false, row, rowSpan, gap);
+                int cellAxes = (definiteW || fixedGridTracks(template, true, column, columnSpan) ? DEFINITE_X : 0)
+                        | (Float.isFinite(h) ? DEFINITE_Y : 0);
                 long measured = measureGridChild(child, fallback, w, h, allocated || columnMeasured, cellAxes, style.align());
                 if (!rowNeedsContent) continue;
                 float childH = height(measured);
@@ -653,16 +833,17 @@ public final class UiLayoutEngine {
                                 ratioCross(childW, cs.aspectRatio(), true)), h, definite(cellAxes, false));
                     }
                 }
-                grid.contribute(rowStart + row, childH + cs.marginY());
+                float contribution = childH + cs.marginY();
+                if (rowSpan == 1) grid.contribute(rowStart + row, contribution);
+                else gridPlacement.storeContribution(placementMark, index - 1, contribution);
             }
             for (int row = 0; row < rows; row++) grid.prepare(rowStart + row, template.row(row), definiteH, scrollY);
+            if (spans) contributeGridSpans(node, placementMark, rowStart, columns, gap, false);
             float extentH = grid.solve(rowStart, rows, viewportH, gap, definiteH);
             if (!arrange) return size(extentW, extentH);
             // Track coordinates are shared by every item. The grid's justify aligns the
             // track group horizontally; item align controls both cell axes.
-            float free = Math.max(0.0f, viewportW - extentW);
             float offset = justifyOffset(style.justify(), free);
-            float extraGap = style.justify() == UiJustify.BETWEEN && columns > 1 ? free / (columns - 1) : 0.0f;
             float actualW = extentW, actualH = extentH;
             index = 0;
             for (UiNode child : node.children()) {
@@ -672,10 +853,14 @@ public final class UiLayoutEngine {
                             measureChild(child, fallback, Flow.STACK, viewportW, viewportH, false, false, true, axes), axes);
                     continue;
                 }
-                int column = index % columns, row = index++ / columns;
-                float w = grid.size(mark + column), h = grid.size(rowStart + row);
-                int cellAxes = (definiteW || template.columns().get(column).fixed() ? DEFINITE_X : 0)
-                        | (definiteH || template.row(row).fixed() ? DEFINITE_Y : 0);
+                int cell = gridPlacement.cell(placementMark, index++, columns);
+                int column = UiGridPlacementArena.column(cell), row = UiGridPlacementArena.row(cell);
+                var placement = cs.gridPlacement();
+                int columnSpan = placement.columnSpan(), rowSpan = placement.rowSpan();
+                float w = grid.spanSize(mark + column, columnSpan, extraGap);
+                float h = grid.spanSize(rowStart + row, rowSpan, 0.0f);
+                int cellAxes = (definiteW || fixedGridTracks(template, true, column, columnSpan) ? DEFINITE_X : 0)
+                        | (definiteH || fixedGridTracks(template, false, row, rowSpan) ? DEFINITE_Y : 0);
                 long measured = measureGridChild(child, fallback, w, h, true, cellAxes, style.align());
                 float cw = childWidth(child, w, style.align(), width(measured), w, cellAxes);
                 float ch = childHeight(child, h, style.align(), height(measured), h, cellAxes);
@@ -697,12 +882,58 @@ public final class UiLayoutEngine {
             }
             return size(actualW, actualH);
         } finally {
-            grid.close(mark);
+            if (mark >= 0) grid.close(mark);
+            if (placementMark >= 0) gridPlacement.close(placementMark);
         }
     }
 
-    private static boolean needsGridContribution(UiGridTrack track, boolean definite, boolean scroll) {
-        return !track.fixed() && (track.fraction() == 0.0f || !definite || scroll);
+    private void contributeGridSpans(UiNode node, int placementMark, int trackMark,
+                                     int columns, float gap, boolean horizontal) {
+        int index = 0;
+        for (UiNode child : node.children()) {
+            UiStyle style = child.style();
+            if (style.absolute()) continue;
+            var placement = style.gridPlacement();
+            int span = horizontal ? placement.columnSpan() : placement.rowSpan();
+            int item = index++;
+            if (span == 1) continue;
+            float contribution = gridPlacement.takeContribution(placementMark, item);
+            if (contribution <= 0.0f) continue;
+            int cell = gridPlacement.cell(placementMark, item, columns);
+            int start = horizontal ? UiGridPlacementArena.column(cell) : UiGridPlacementArena.row(cell);
+            grid.contributeSpan(trackMark + start, span, contribution, gap);
+        }
+    }
+
+    private static UiGridTrack gridTrack(UiGridTemplate template, boolean horizontal, int index) {
+        return horizontal ? template.columns().get(index) : template.row(index);
+    }
+
+    private static boolean needsGridContribution(UiGridTemplate template, boolean horizontal, int start,
+                                                 int count, boolean definite, boolean scroll) {
+        for (int i = start; i < start + count; i++) {
+            UiGridTrack track = gridTrack(template, horizontal, i);
+            if (!track.fixed() && (track.fraction() == 0.0f || !definite || scroll)) return true;
+        }
+        return false;
+    }
+
+    private static boolean fixedGridTracks(UiGridTemplate template, boolean horizontal, int start, int count) {
+        for (int i = start; i < start + count; i++) {
+            if (!gridTrack(template, horizontal, i).fixed()) return false;
+        }
+        return true;
+    }
+
+    private static float fixedGridSpan(UiGridTemplate template, boolean horizontal, int start, int count, float gap) {
+        double extent = (double) gap * (count - 1);
+        for (int i = start; i < start + count; i++) {
+            UiGridTrack track = gridTrack(template, horizontal, i);
+            if (!track.fixed()) return Float.POSITIVE_INFINITY;
+            extent += track.min();
+        }
+        if (!(extent >= 0.0) || extent > Float.MAX_VALUE) throw new IllegalArgumentException("Invalid fixed grid span");
+        return (float) extent;
     }
 
     private long measureGridChild(UiNode child, TextRenderer fallback, float w, float h,
@@ -746,6 +977,7 @@ public final class UiLayoutEngine {
                 float main = mainBasis(style, row, row ? viewportW : viewportH, axes,
                         row ? width(measured) : height(measured));
                 float cross = row ? height(measured) : width(measured);
+                ratioChildren |= row && wrapsAllocatedText(child);
                 if (derivesCross(style, row, axes)) {
                     ratioChildren = true;
                     cross = ratioLinearCross(style, row, main, row ? viewportH : viewportW, row ? scrollY : scrollX, axes);
@@ -782,7 +1014,9 @@ public final class UiLayoutEngine {
                     if (style.absolute()) continue;
                     float cross = derivesCross(style, row, axes)
                             ? ratioLinearCross(style, row, flex.size(slot), row ? viewportH : viewportW, row ? scrollY : scrollX, axes)
-                            : flex.crossSize(slot);
+                            : row && wrapsAllocatedText(child)
+                                ? textRowCross(child, fallbackTextRenderer, flex.size(slot), viewportH, axes)
+                                : flex.crossSize(slot);
                     naturalCross = Math.max(naturalCross, cross + (row ? style.marginY() : style.marginX()));
                     slot++;
                 }
@@ -817,6 +1051,9 @@ public final class UiLayoutEngine {
                 int childAxes = linearChildAxes(style, row, axes, definiteAllocation, stretchCross && !ratioCross);
                 if (ratioCross && definite(childAxes, row)) childAxes = ratioAxes(style, childAxes);
                 if (row) {
+                    if (!ratioCross && wrapsAllocatedText(child)) {
+                        crossBasis = textRowCross(child, fallbackTextRenderer, main, viewportH, axes);
+                    }
                     float cross = ratioCross
                             ? ratioLinearCross(style, true, main, viewportH, scrollY, axes)
                             : childHeight(child, height, align, crossBasis, viewportH, axes);

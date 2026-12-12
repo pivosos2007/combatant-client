@@ -21,7 +21,6 @@ import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.ClipFunction;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.joml.Matrix4f;
@@ -79,7 +78,6 @@ public final class UiDeferredScheduler {
         // Extraction is a frame boundary: recover from any UI clip left active
         // by a previous frame's failed HUD element before recording new work.
         if (lifecycle != Lifecycle.RECORDING) {
-            combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer.abortAbandonedLayer();
             ClipFunction.resetForNewFrame();
             ScissorFunction.resetForNewFrame();
             GlobalScissorState.resetForNewFrame();
@@ -194,7 +192,7 @@ public final class UiDeferredScheduler {
                     }
 
                     applyViewport(command.viewport());
-                    int[] scissor = UiMsaaClipLayer.mapFramebufferScissor(command.framebufferScissor());
+                    int[] scissor = command.framebufferScissor();
                     boolean scissored = false;
                     try {
                         if (scissor != null && scissor.length == 4) {
@@ -231,7 +229,7 @@ public final class UiDeferredScheduler {
                                            int end,
                                            DeferredOrderedSubmit first) {
         applyViewport(first.viewport());
-        int[] scissor = UiMsaaClipLayer.mapFramebufferScissor(first.framebufferScissor());
+        int[] scissor = first.framebufferScissor();
         boolean scissored = false;
         try {
             if (scissor != null && scissor.length == 4) {
@@ -435,10 +433,9 @@ public final class UiDeferredScheduler {
 
     private static void applyViewport(ViewportContext viewport) {
         if (viewport == null) return;
-        ViewportContext targetViewport = UiMsaaClipLayer.viewportFor(viewport);
         // applyCaptured already uploads the projection, updates MeshRenderer and installs the
         // viewport. Previously this path uploaded the same matrix twice for every replay group.
-        ViewportContext.applyCaptured(targetViewport);
+        ViewportContext.applyCaptured(viewport);
         RenderState.rendering3D = false;
     }
 }

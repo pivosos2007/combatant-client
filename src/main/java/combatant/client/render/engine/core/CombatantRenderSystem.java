@@ -22,7 +22,6 @@ import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStatsSnapshot;
@@ -503,7 +502,6 @@ public enum CombatantRenderSystem {
         if (!initialized) return;
         try {
             TextRenderSystem.releaseShapingStorage();
-            UiMsaaClipLayer.shutdown();
             combatant.client.render.engine.renderer.ui.impl.UiClimateField.release();
             UiBlurResources.onBackendChanged();
             PostProcessManager.releaseBackendResources(rhi);

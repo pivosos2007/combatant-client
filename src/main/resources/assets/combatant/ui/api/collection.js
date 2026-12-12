@@ -272,11 +272,82 @@ function defineTree(id, keyOf, definition) {
   });
 }
 
+// A1's native viewport admits at most 8192 direct roots in a Window ticket.
+const MAX_VIRTUAL_WINDOW_ITEMS = 8192;
+const VIRTUAL_FIELDS = ["key", "items", "context", "class", "style", "scrollbar",
+  "wheelStep", "smoothScroll", "children", "slots", "modifiers"];
+const VIRTUAL_ROW_STYLE = Object.freeze({ display: "flex", flexDirection: "column",
+  alignItems: "stretch", justifyContent: "start" });
+
+function virtualPrefix(id) {
+  return NAMESPACE + "virtual:" + segment(id, "Virtual collection ID") + ":";
+}
+
+/** Exact direct-root key shared with native UiVirtualCollectionKeys. */
+function virtualKey(id, itemKey) {
+  return virtualPrefix(id) + encodeKey(itemKey);
+}
+
+/**
+ * Author the window supplied by the native virtual source, not a full collection.
+ * The native index owns extent, gaps, range, scroll and generation. No JS index.
+ */
+function defineVirtual(id, axis, keyOf, render) {
+  const prefix = virtualPrefix(id);
+  if ((axis !== "x" && axis !== "y") || typeof keyOf !== "function" || typeof render !== "function") {
+    throw new TypeError("collection.virtual expects an axis ('x' or 'y'), key and render functions.");
+  }
+  const locked = Object.freeze({ display: "flex", flexDirection: axis === "x" ? "row" : "column",
+    overflow: axis === "x" ? "scroll-x" : "scroll-y", clip: true, gap: 0 });
+  return ui.component(prefix + "owner", {}, (props, scope) => {
+    definitionFields(props, VIRTUAL_FIELDS, "virtual collection props");
+    if (!scope.localKey.trim()) throw new TypeError("Virtual collection requires a stable nonblank owner key.");
+    if (scope.children.length || Object.keys(scope.slots).length || props.modifiers != null) {
+      throw new TypeError("Virtual collection content and structural style cannot be replaced by slots, children or modifiers.");
+    }
+    const { items, context, scrollbar, wheelStep, smoothScroll } = props;
+    if (!Array.isArray(items)) throw new TypeError("Virtual collection items must be the projected array (empty for bootstrap).");
+    const size = items.length;
+    if (size > MAX_VIRTUAL_WINDOW_ITEMS) throw new RangeError("Virtual collection exceeds the native window item limit.");
+    if (props.style !== undefined && (props.style === null || typeof props.style !== "object" || Array.isArray(props.style))) {
+      throw new TypeError("Virtual collection style must be an object.");
+    }
+    if (scrollbar !== undefined && typeof scrollbar !== "boolean" ||
+        smoothScroll !== undefined && typeof smoothScroll !== "boolean") {
+      throw new TypeError("Virtual collection scroll flags must be boolean.");
+    }
+    if (wheelStep !== undefined) tableLength(wheelStep, "Virtual wheel step");
+    const seen = new Set();
+    const children = new Array(size);
+    for (let i = 0; i < size; i++) {
+      const item = items[i];
+      const itemKey = keyOf(item);
+      const key = prefix + claimKey(seen, itemKey, id);
+      // A fixed passive wrapper owns the indexed slot. Its key is never affected by
+      // the child's component chain; sizes/margins and interactive content stay inside.
+      children[i] = ui.column({ key, style: VIRTUAL_ROW_STYLE, interactive: false,
+        pointerEvents: "none", children: render(item, itemKey, context) });
+    }
+    const owner = ui.scroll({ key: scope.key, class: props.class, style: ui.style(props.style, locked),
+      interactive: true, pointerEvents: "auto", children,
+      ...(scrollbar === undefined ? {} : { scrollbar }),
+      ...(wheelStep === undefined ? {} : { wheelStep }),
+      ...(smoothScroll === undefined ? {} : { smoothScroll }) });
+    // Reject alias collisions in release too; the native owner contract must hold.
+    for (const name of Object.keys(locked)) {
+      if (owner.style[name] !== locked[name]) throw new TypeError("Conflicting virtual viewport style: " + name);
+    }
+    return owner;
+  });
+}
+
 export const collection = Object.freeze({
   isKey,
   project,
   /** Compiles a single-root item template. Render callbacks run once per item per evaluation. */
   keyed: defineKeyed,
+  virtualKey,
+  virtual: defineVirtual,
   /** Compiles alternatives for a keyed slot. Only the selected branch is evaluated; null omits it. */
   branch: defineBranch,
   table: defineTable,

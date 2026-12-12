@@ -11,7 +11,10 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -49,14 +52,20 @@ final class UiGlassShaderCompileTest {
                         String source = CombatantShaderSources.load(resources, id);
                         assertFalse(source.contains("#include"));
                         if (vulkan) source = source.replace("#version 330 core", "#version 450 core");
-                        long result = shaderc_compile_into_spv(compiler, source, shaderc_fragment_shader,
-                                id.toString(), "main", options);
-                        assertNotEquals(0L, result);
-                        try {
-                            assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result),
-                                    id + " (vulkan=" + vulkan + "): " + shaderc_result_get_error_message(result));
+                        // Expanded shader sources can exceed LWJGL's fixed-size thread-local stack.
+                        ByteBuffer sourceUtf8 = MemoryUtil.memUTF8(source, false);
+                        try (MemoryStack stack = MemoryStack.stackPush()) {
+                            long result = shaderc_compile_into_spv(compiler, sourceUtf8, shaderc_fragment_shader,
+                                    stack.UTF8(id.toString()), stack.UTF8("main"), options);
+                            assertNotEquals(0L, result);
+                            try {
+                                assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result),
+                                        id + " (vulkan=" + vulkan + "): " + shaderc_result_get_error_message(result));
+                            } finally {
+                                shaderc_result_release(result);
+                            }
                         } finally {
-                            shaderc_result_release(result);
+                            MemoryUtil.memFree(sourceUtf8);
                         }
                     }
                 }

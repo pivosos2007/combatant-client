@@ -847,12 +847,6 @@ public final class ModulesMenuScreen {
         ModuleSubcategoryDefinition subcategoryFilter = globalSearch ? null : panel.activeSubcategory();
         List<ModuleComponent.CardEntry> entries = ModulesMenuResolver.buildCards(panel.category, subcategoryFilter);
         boolean panelShapeClip = false;
-        if (ClipFunction.usesMsaaStencilByDefault()) {
-            // The selected fallback owns the complete panel subtree, including procedural hovers.
-            // This is one local MSAA layer per panel, never one layer per hovered module.
-            panelShapeClip = ClipFunction.pushRoundedRect(
-                    panel.x, panel.y, panel.w, panel.h, PANEL_RADIUS * scale);
-        }
         try {
             for (ModuleComponent.CardEntry entry : entries) {
                 if (!ClickGuiSearch.matches(entry.title(), entry.searchAliases())) continue;
@@ -873,12 +867,8 @@ public final class ModulesMenuScreen {
             }
 
             LayoutRender2D.flushRenderer();
-            if (!panelShapeClip) {
-                // In the normal analytic mode the material has no analytic permutation, so only
-                // text/shapes enter the analytic scope. MSAA mode above keeps everything together.
-                panelShapeClip = ClipFunction.pushRoundedRect(
-                        panel.x, panel.y, panel.w, panel.h, PANEL_RADIUS * scale);
-            }
+            panelShapeClip = ClipFunction.pushRoundedRectAnalyticRequired(
+                    panel.x, panel.y, panel.w, panel.h, PANEL_RADIUS * scale);
             // Every standalone TextRenderer.end() is an execution boundary. Without this scope,
             // each visible module label splits otherwise compatible shape/text work into another
             // tiny mesh upload, render pass and pipeline round-trip. The complete row list shares
@@ -1105,7 +1095,7 @@ public final class ModulesMenuScreen {
                 panel.y,
                 panel.w,
                 panel.h,
-                ClipFunction.usesMsaaStencilByDefault() ? 0.0f : PANEL_RADIUS * scale,
+                PANEL_RADIUS * scale,
                 categoryEffectMode(panel.category),
                 hoverAnim,
                 categoryEffectTime(),

@@ -8,7 +8,6 @@
 package combatant.client.render.engine.rhi;
 
 import combatant.client.render.engine.rhi.blit.TextureBlitter;
-import combatant.client.render.engine.rhi.clip.ShapeClipBackend;
 import combatant.client.render.engine.rhi.fullscreen.FullscreenBackend;
 import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
@@ -36,8 +35,6 @@ public interface CombatantRhi extends AutoCloseable {
     TextureBlitter textureBlitter();
 
     MsaaControl msaa();
-
-    ShapeClipBackend shapeClip();
 
     PipelineStateBackend pipelineState();
 

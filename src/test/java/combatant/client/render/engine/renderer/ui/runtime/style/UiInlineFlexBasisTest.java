@@ -11,7 +11,6 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
-import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
 import combatant.client.render.engine.renderer.ui.runtime.layout.UiLayoutEngine;
 import combatant.client.render.engine.renderer.ui.runtime.layout.UiLayoutProposal;
 import combatant.client.render.engine.renderer.ui.runtime.reconcile.UiReconciler;
@@ -27,10 +26,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class UiInlineFlexBasisTest {
     private static UiFlexBasis parse(Object value) { return UiFlexBasis.parseInline(value); }
-
-    private static boolean inlineAvailable() {
-        return !UiRuntimeValidation.enabled() || UiAuthoringContract.isKnownStyleKey("flexBasis");
-    }
 
     @Test void sparseNullAutoAndZeroAreDistinct() {
         assertNull(parse(null));
@@ -73,11 +68,7 @@ class UiInlineFlexBasisTest {
         UiStyle base = UiStyle.builder().flexBasis(UiFlexBasis.logical(27)).gap(6).build();
         assertSame(base, UiInlineStyle.EMPTY.apply(base));
         assertEquals(base.flexBasis(), new UiInlineStyle(Map.of("gap", 3)).apply(base).flexBasis());
-        if (!inlineAvailable()) {
-            // Until the coordinated A2 schema is regenerated, strict authoring rejects the unknown key.
-            assertThrows(IllegalArgumentException.class, () -> new UiInlineStyle(Map.of("flexBasis", "50%")));
-            return;
-        }
+        assertTrue(UiAuthoringContract.isKnownStyleKey("flexBasis"));
         Map<String, Object> absent = new LinkedHashMap<>();
         absent.put("flexBasis", null);
         assertEquals(base.flexBasis(), new UiInlineStyle(absent).apply(base).flexBasis());
@@ -112,10 +103,7 @@ class UiInlineFlexBasisTest {
     }
 
     private static UiStyle authored(Object value) {
-        // Exercise the same native parser before A2's schema is published; exercise the
-        // actual inline declaration once authoring validation permits the field.
-        return inlineAvailable() ? new UiInlineStyle(Map.of("flexBasis", value)).apply(UiStyle.DEFAULT)
-                : UiStyle.builder().flexBasis(parse(value)).build();
+        return new UiInlineStyle(Map.of("flexBasis", value)).apply(UiStyle.DEFAULT);
     }
 
     @Test void parsedPercentFollowsDefiniteViewportAndIntrinsicFallback() {

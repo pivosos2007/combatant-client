@@ -7,10 +7,10 @@
 
 import type { UiInlineStyle, UiModifier } from './ui.js';
 
-/** Explicit sizes in logical UI units and native nonnegative flex weights. Omit unspecified fields. */
+/** Logical/relative dimensions, native sizing policies, ratio and flex constraints. */
 export type UiFrameConstraints = Readonly<Pick<UiInlineStyle,
   'width' | 'height' | 'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight' |
-  'flexGrow' | 'flexShrink'
+  'flexGrow' | 'flexShrink' | 'flexBasis' | 'aspectRatio'
 >>;
 
 /**
@@ -42,6 +42,24 @@ export type UiFlowProfile = Readonly<{
   justify?: 'start' | 'center' | 'end' | 'between';
 }>;
 
+/** Native track token; use layout.track builders for validated fixed/auto/fr/minmax tokens. */
+export type UiGridTrack = string | number;
+/** Arrays are copied into an immutable native track string. Use 'none' for explicit reset. */
+export type UiGridTemplate = string | readonly UiGridTrack[];
+export type UiGridProfile = Readonly<{
+  columns?: UiGridTemplate | null;
+  rows?: UiGridTemplate | null;
+  gap?: number;
+  align?: 'start' | 'center' | 'end' | 'stretch';
+  justify?: 'start' | 'center' | 'end' | 'between';
+}>;
+export type UiGridItem = Readonly<{
+  row?: UiInlineStyle['gridRow'];
+  column?: UiInlineStyle['gridColumn'];
+  rowSpan?: UiInlineStyle['rowSpan'];
+  columnSpan?: UiInlineStyle['columnSpan'];
+}>;
+
 export type UiFlowBreakpoint = Readonly<{
   /** Inclusive lower bound in logical UI units. Thresholds must be positive and strictly increasing. */
   minWidth: number;
@@ -60,6 +78,8 @@ export type UiHeightFlowBreakpoint = Readonly<{
 export type UiLayoutProfile = Readonly<{
   frame?: UiFrameConstraints;
   flow?: UiFlowProfile;
+  grid?: UiGridProfile;
+  gridItem?: UiGridItem;
   spacing?: UiSpacingConstraints;
   position?: UiPositionProfile;
   viewport?: UiViewportMode;
@@ -90,8 +110,19 @@ export type UiAdaptiveLayoutRule = Readonly<{
 export declare const layout: Readonly<{
   /** Root-preserving modifier. Native measure/arrange remains authoritative for actual size. */
   frame(constraints: UiFrameConstraints): UiModifier;
-  /** Selects native row/column flow on an existing container, without replacing the node. */
+  /** Selects native row/column flow and clears any grid template on the existing container. */
   flow(profile: UiFlowProfile): UiModifier;
+  /** Native grid template override; null inherits and 'none' clears. */
+  grid(profile: UiGridProfile): UiModifier;
+  /** Sparse placement of this node in its parent grid; does not change its own container flow. */
+  gridItem(profile: UiGridItem): UiModifier;
+  readonly track: Readonly<{
+    fixed(size: number): string;
+    auto(): 'auto';
+    fr(weight: number): string;
+    minmax(min: number, max: number | 'auto'): string;
+    minmaxFr(min: number, weight: number): string;
+  }>;
   /** Sparse inset modifier using the shared canonical style precedence. */
   spacing(constraints: UiSpacingConstraints): UiModifier;
   /** Sets native positioning on the existing node, without introducing an overlay owner or wrapper. */
@@ -115,7 +146,7 @@ export declare const layout: Readonly<{
   responsiveFlow(base: UiFlowProfile, breakpoints: readonly UiHeightFlowBreakpoint[], axis: 'height'):
     (availableHeight: number) => UiModifier;
   /**
-   * Compiles cumulative frame, flow, spacing, position and viewport profiles into one modifier per interval. Select with a
+   * Compiles cumulative frame, flow/grid, grid item, spacing, position and viewport profiles into one modifier per interval. Select with a
    * caller-supplied available width (default) or height (axis: 'height') in logical units.
    * A selector uses only the chosen axis; width and height breakpoint fields cannot be mixed.
    * Apply the result to the original node,
@@ -125,7 +156,8 @@ export declare const layout: Readonly<{
    * For responsive anchor replacement, author the anchors only in the responsive profiles rather
    * than in independent node styles or classes. Viewport policy carries forward until replaced;
    * each selected policy must be compatible with the original node type. The first profile that
-   * introduces flow must supply its direction. Native layout owns geometry.
+   * introduces flow must supply its direction. Flow clears grid columns/rows; grid restores only authored tracks.
+   * A single profile cannot declare both flow and grid. Native layout owns geometry.
    */
   responsive(base: UiLayoutProfile, breakpoints: readonly UiLayoutBreakpoint[], axis?: 'width'):
     (availableWidth: number) => UiModifier;

@@ -14,7 +14,6 @@ import combatant.client.render.engine.command.UiSemanticCommandBuffer;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
@@ -25,7 +24,6 @@ import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.text.TextRenderSystem;
 import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.render.engine.uniform.impl.UiGlassFrameUniforms;
 import combatant.client.util.logging.DebugLog;
 import java.util.ArrayList;
@@ -177,7 +175,7 @@ public final class UiPassCompiler {
         if (mc == null) return captureAwarePass(batcher, finish, orderedBatchCount, "missing_minecraft");
         RenderTarget framebuffer = mc.gameRenderer.mainRenderTarget();
         if (framebuffer == null) return captureAwarePass(batcher, finish, orderedBatchCount, "missing_framebuffer");
-        GpuTextureView mainColorView = UiMsaaClipLayer.currentColorAttachment(framebuffer.getColorTextureView());
+        GpuTextureView mainColorView = framebuffer.getColorTextureView();
         if (mainColorView == null) return captureAwarePass(batcher, finish, orderedBatchCount, "missing_color");
         GpuTextureView uiUnderlayView = batcher.resolveUiUnderlayView(mc);
         GpuTextureView secondaryReplayView = batcher.hudBackdropContribution
@@ -222,7 +220,7 @@ public final class UiPassCompiler {
                             textBatch.clipSnapshot
                     );
                     OrderedUiBatcher.mirrorNewDraws(draws, mirrorStart,
-                            textBatch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                            secondaryReplayView);
                     collectOrdinaryDraws();
                     continue;
                 }
@@ -243,7 +241,6 @@ public final class UiPassCompiler {
                         ? UiPbrTextureSets.resolve(batch.materialMode) : null;
                 MeshRenderer builder = MeshRenderer.begin()
                         .attachments(mainColorView, null)
-                        .clearColor(UiMsaaClipLayer.consumePendingColorClear(mainColorView))
                         .pipeline(pipelineFor(batch))
                         .mesh(batch.mesh);
 
@@ -264,7 +261,7 @@ public final class UiPassCompiler {
                     }
                 }
                 if (batch.clipSnapshot.usesAnalyticPipeline()) {
-                    builder.uniform("UIClip", UiClipUniforms.write(batch.clipSnapshot));
+                    builder.analyticClip(batch.clipSnapshot);
                 }
                 if (batch.type.usesSampler) {
                     builder.sampler("u_Texture", batch.view, batch.sampler);
@@ -277,7 +274,7 @@ public final class UiPassCompiler {
                 int mirrorStart = draws.size();
                 builder.endTo(draws);
                 OrderedUiBatcher.mirrorNewDraws(draws, mirrorStart,
-                        batch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                        secondaryReplayView);
                 collectOrdinaryDraws();
             }
             int replayStart = primaryScratch.size();

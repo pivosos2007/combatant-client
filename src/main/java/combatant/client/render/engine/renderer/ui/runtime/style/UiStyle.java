@@ -39,6 +39,7 @@ public final class UiStyle {
     private final float aspectRatio;
     private final byte sizingPolicies;
     private final UiGridTemplate grid;
+    private final UiGridPlacement gridPlacement;
     private final UiDisplay display;
     private final UiFlexDirection flexDirection;
     private final boolean absolute;
@@ -106,6 +107,7 @@ public final class UiStyle {
         this.aspectRatio = builder.aspectRatio;
         this.sizingPolicies = builder.sizingPolicies;
         this.grid = builder.grid;
+        this.gridPlacement = builder.gridPlacement;
         this.display = builder.display;
         this.flexDirection = builder.flexDirection;
         this.absolute = builder.absolute;
@@ -263,6 +265,8 @@ public final class UiStyle {
 
     /** A non-null template selects grid flow for ordinary containers. */
     public UiGridTemplate grid() { return grid; }
+
+    public UiGridPlacement gridPlacement() { return gridPlacement; }
 
     public UiDisplay display() {
         return display;
@@ -528,6 +532,7 @@ public final class UiStyle {
         private float aspectRatio;
         private byte sizingPolicies;
         private UiGridTemplate grid;
+        private UiGridPlacement gridPlacement = UiGridPlacement.AUTO;
         private UiDisplay display;
         private UiFlexDirection flexDirection;
         private boolean absolute;
@@ -598,6 +603,7 @@ public final class UiStyle {
             this.aspectRatio = base.aspectRatio;
             this.sizingPolicies = base.sizingPolicies;
             this.grid = base.grid;
+            this.gridPlacement = base.gridPlacement;
             this.display = base.display;
             this.flexDirection = base.flexDirection;
             this.absolute = base.absolute;
@@ -762,6 +768,42 @@ public final class UiStyle {
             return this;
         }
 
+        /** Applies only authored dimensions; a replacement clears the corresponding alternate unit. */
+        Builder inlineDimensions(UiInlineDimensions dimensions) {
+            var w = dimensions.width();
+            var h = dimensions.height();
+            var minW = dimensions.minWidth();
+            var minH = dimensions.minHeight();
+            var maxW = dimensions.maxWidth();
+            var maxH = dimensions.maxHeight();
+            if (w != null) {
+                width = w.logical();
+                sizingPolicies = (byte) ((sizingPolicies & ~3) | w.policy().code());
+            }
+            if (h != null) {
+                height = h.logical();
+                sizingPolicies = (byte) ((sizingPolicies & ~(3 << 2)) | (h.policy().code() << 2));
+            }
+            if (minW != null) minWidth = minW.logical();
+            if (minH != null) minHeight = minH.logical();
+            if (maxW != null) maxWidth = maxW.logical();
+            if (maxH != null) maxHeight = maxH.logical();
+            if (w != null || h != null || minW != null || minH != null || maxW != null || maxH != null) {
+                UiRelativeSizing merged = new UiRelativeSizing(
+                        UiInlineDimensions.fraction(w, relativeSizing.width()),
+                        UiInlineDimensions.fraction(h, relativeSizing.height()),
+                        UiInlineDimensions.fraction(minW, relativeSizing.minWidth()),
+                        UiInlineDimensions.fraction(minH, relativeSizing.minHeight()),
+                        UiInlineDimensions.fraction(maxW, relativeSizing.maxWidth()),
+                        UiInlineDimensions.fraction(maxH, relativeSizing.maxHeight()));
+                if (!merged.equals(relativeSizing)) {
+                    relativeSizing = merged.equals(UiRelativeSizing.NONE) ? UiRelativeSizing.NONE : merged;
+                }
+            }
+            if (dimensions.aspectRatio() != null) aspectRatio(dimensions.aspectRatio());
+            return this;
+        }
+
         /** Replaces relative fields; specified fractions supersede earlier logical fields. */
         public Builder relativeSizing(UiRelativeSizing sizing) {
             this.relativeSizing = java.util.Objects.requireNonNull(sizing);
@@ -811,6 +853,11 @@ public final class UiStyle {
 
         public Builder grid(UiGridTemplate template) {
             this.grid = template;
+            return this;
+        }
+
+        public Builder gridPlacement(UiGridPlacement placement) {
+            this.gridPlacement = java.util.Objects.requireNonNull(placement);
             return this;
         }
 

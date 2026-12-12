@@ -10,6 +10,7 @@ package combatant.client.render.engine.renderer.ui.runtime.input;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
+import combatant.client.render.engine.renderer.ui.runtime.layout.UiScrollRuntime;
 
 /** Vertical scrollbar geometry shared by input and renderer. */
 // TODO: Use one scrollbar geometry contract for rendering, hit testing, dragging and style-dependent thumb dimensions.
@@ -22,11 +23,12 @@ public record UiScrollbarMetrics(float x,
                                  float maxScroll,
                                  float travel) {
     public static UiScrollbarMetrics resolve(UiNode node) {
-        if (node == null || node.type() != UiNodeType.SCROLL || !node.props().bool("scrollbar", false)) return null;
+        if (node == null || node.type() != UiNodeType.SCROLL || !UiScrollRuntime.scrollsY(node)
+                || !node.props().bool("scrollbar", false)) return null;
         UiBounds b = node.bounds();
         float content = node.state().contentHeight();
-        float viewport = b.height();
-        float maxScroll = Math.max(0.0f, content - viewport);
+        float viewport = UiScrollRuntime.viewportHeight(node);
+        float maxScroll = UiScrollRuntime.maxScrollY(node);
         if (maxScroll <= 0.5f || viewport <= 0.0f) return null;
 
         float width = Math.max(0.5f, node.props().number("scrollbarWidth", 2.0f));

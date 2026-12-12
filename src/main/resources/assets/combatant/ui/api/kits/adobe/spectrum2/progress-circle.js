@@ -6,14 +6,14 @@
  */
 // TODO: Style shared progress state through existing radial/path primitives and retained motion.
 import { SpectrumFoundation } from './foundation.js';
+import { range } from '../../../range.js';
 export class SpectrumProgressCircle {
   static render(props={}) {
     const key=ui.str(props.key,'s2:progress-circle'),p=SpectrumFoundation.colors(props.colors);
     const size=({S:24,M:40,L:64})[ui.str(props.size,'M')]||40;
     const thick=size===24?3:size===40?4:5;
-    const min=ui.num(props.minValue,0),max=ui.num(props.maxValue,100);
-    const value=ui.num(props.value,min);
-    const fraction=max>min?Math.max(0,Math.min(1,(value-min)/(max-min))):0;
+    const min=ui.num(props.minValue,0),max=Math.max(min,ui.num(props.maxValue,100));
+    const fraction=range.fraction(ui.num(props.value,min),min,max);
     const indeterminate=!!props.indeterminate;
     // The host owns time. No JS timers: the retained tree updates from the render model.
     const phase=((ui.num(props.phase,0)%1)+1)%1;

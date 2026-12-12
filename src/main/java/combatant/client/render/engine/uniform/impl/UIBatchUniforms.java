@@ -11,7 +11,6 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import combatant.client.render.engine.core.ViewportContext;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.rhi.uniform.CombatantUniformAllocator;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 
@@ -35,10 +34,6 @@ public enum UIBatchUniforms {
     private static float lastFramebufferH = Float.NaN;
     private static float lastLogicalW = Float.NaN;
     private static float lastLogicalH = Float.NaN;
-    private static float lastLayerX = Float.NaN;
-    private static float lastLayerY = Float.NaN;
-    private static float lastLayerW = Float.NaN;
-    private static float lastLayerH = Float.NaN;
 
     public static void update(float framebufferW, float framebufferH) {
         float safeW = framebufferW <= 0f ? 1f : framebufferW;
@@ -47,7 +42,6 @@ public enum UIBatchUniforms {
         ViewportContext viewport = ViewportContext.current();
         float logicalW = viewport != null ? Math.max(1.0f, viewport.width()) : safeW;
         float logicalH = viewport != null ? Math.max(1.0f, viewport.height()) : safeH;
-        float[] layer = UiMsaaClipLayer.uniformLayer();
 
         CombatantUniformAllocator allocator = CombatantRenderSystem.uniforms();
         long frameId = allocator.frameId();
@@ -56,16 +50,12 @@ public enum UIBatchUniforms {
                 && Float.compare(lastFramebufferW, safeW) == 0
                 && Float.compare(lastFramebufferH, safeH) == 0
                 && Float.compare(lastLogicalW, logicalW) == 0
-                && Float.compare(lastLogicalH, logicalH) == 0
-                && Float.compare(lastLayerX, layer[0]) == 0
-                && Float.compare(lastLayerY, layer[1]) == 0
-                && Float.compare(lastLayerW, layer[2]) == 0
-                && Float.compare(lastLayerH, layer[3]) == 0) {
+                && Float.compare(lastLogicalH, logicalH) == 0) {
             return;
         }
 
         DATA.vec4("uScreen", safeW, safeH, logicalW, logicalH)
-                .vec4("uLayer", layer[0], layer[1], layer[2], layer[3]);
+                .vec4("uLayer", 0f, 0f, logicalW, logicalH);
 
         allocator.write(UNIFORM_NAME, SIZE, EXPECTED_WRITES_PER_FRAME, DATA);
         lastFrameId = frameId;
@@ -73,10 +63,6 @@ public enum UIBatchUniforms {
         lastFramebufferH = safeH;
         lastLogicalW = logicalW;
         lastLogicalH = logicalH;
-        lastLayerX = layer[0];
-        lastLayerY = layer[1];
-        lastLayerW = layer[2];
-        lastLayerH = layer[3];
     }
 
     public static GpuBufferSlice get() {

@@ -19,6 +19,7 @@ import combatant.client.render.engine.ui.material.UiHoneycombMaterialSpec;
 import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
 import combatant.client.render.engine.ui.material.UiMaterialClimateSpec;
 import combatant.client.render.engine.ui.material.UiMaterialLightingSpec;
+import combatant.client.render.engine.ui.material.UiMaterialLoweringTarget;
 import combatant.client.render.engine.ui.material.UiMaterialSpec;
 import combatant.client.render.engine.ui.material.UiMaterialTextureSpec;
 import combatant.client.render.engine.ui.material.UiPaint;
@@ -30,6 +31,29 @@ import java.util.Arrays;
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.computeLinearGradientColors;
 
 public final class UiMaterialEncoder {
+    private static final Object BUILTIN_OWNER = new Object();
+    private static final UiMaterialLoweringTarget<UiMaterialEncoder, UiPrimitive, UiPaint, UiMaterialSpec.Content>
+            PRIMITIVE_TARGET = new UiMaterialLoweringTarget<>();
+
+    static {
+        PRIMITIVE_TARGET.register(BUILTIN_OWNER, UiIceMaterialSpec.class,
+                (encoder, primitive, paint, ice) -> encoder.surfacePrimitive(primitive, paint, ice.asSurface()));
+        PRIMITIVE_TARGET.register(BUILTIN_OWNER, UiSurfaceMaterialSpec.class, UiMaterialEncoder::surfacePrimitive);
+        PRIMITIVE_TARGET.register(BUILTIN_OWNER, UiHoneycombMaterialSpec.class, UiMaterialEncoder::honeycombPrimitive);
+    }
+
+    /** Registers a CPU lowering into the existing ordered UI command stream, not a new draw path. */
+    public static <T extends UiMaterialSpec.Content> void registerLowerer(Object owner, Class<T> type,
+            UiMaterialLoweringTarget.Lowerer<UiDrawContext, UiPrimitive, UiPaint, T> lowerer) {
+        java.util.Objects.requireNonNull(lowerer, "lowerer");
+        PRIMITIVE_TARGET.register(owner, type,
+                (encoder, primitive, paint, material) -> lowerer.lower(encoder.context, primitive, paint, material));
+    }
+
+    public static int unregisterLowerers(Object owner) {
+        return PRIMITIVE_TARGET.unregisterOwner(owner);
+    }
+
     private final UiDrawContext context;
     private combatant.client.render.engine.renderer.ui.primitive.UiGeometryComponent<UiPrimitive, UiPaint> materialFallback;
     private final int[] gradientTmp = new int[4];
@@ -45,11 +69,7 @@ public final class UiMaterialEncoder {
 
     public void materialPrimitive(UiPrimitive primitive, UiPaint paint, UiMaterialSpec.Content material) {
         if (primitive == null || paint == null || material == null) return;
-        switch (material) {
-            case UiIceMaterialSpec ice -> surfacePrimitive(primitive, paint, ice.asSurface());
-            case UiSurfaceMaterialSpec surface -> surfacePrimitive(primitive, paint, surface);
-            case UiHoneycombMaterialSpec honeycomb -> honeycombPrimitive(primitive, paint, honeycomb);
-        }
+        PRIMITIVE_TARGET.lower(this, primitive, paint, material);
     }
 
     private void honeycombPrimitive(UiPrimitive primitive, UiPaint paint, UiHoneycombMaterialSpec material) {

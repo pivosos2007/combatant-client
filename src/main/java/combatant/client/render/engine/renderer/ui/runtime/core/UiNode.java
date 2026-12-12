@@ -8,6 +8,9 @@
 package combatant.client.render.engine.renderer.ui.runtime.core;
 
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.util.logging.DebugLog;
@@ -89,6 +92,46 @@ public final class UiNode {
     private long measuredMinimums;
     private int measuredDefiniteAxes;
     private AllocationMeasurement allocationMeasurement;
+    private PreparedText intrinsicText, allocatedText, publishedText;
+
+    /** Immutable request/result pair. The request's renderer is borrowed on the UI owner thread. */
+    public record PreparedText(UiTextRenderer.LayoutRequest request, UiTextRenderer.TextLayout layout) { }
+
+    /** Layout owner only. A constrained probe never replaces the published paint result. */
+    public PreparedText measureText(UiTextRenderer renderer, TextRenderer fallback, float contentWidth,
+                                    boolean allocated) {
+        if (type != UiNodeType.TEXT) throw new IllegalStateException("Expected a text node");
+        UiStyle effective = style;
+        String backend = props.string("textBackend", props.string("backend", style.textBackend()));
+        if (!java.util.Objects.equals(backend, style.textBackend())) {
+            effective = UiStyle.builder(style).textBackend(backend).build();
+        }
+        var request = renderer.request(fallback, props.string("text", ""), effective, contentWidth,
+                environment(UiEnvironment.LOCALE), environment(UiEnvironment.TYPOGRAPHY));
+        PreparedText result = allocated ? allocatedText : intrinsicText;
+        if (result == null || !result.request().equals(request)) {
+            PreparedText other = allocated ? intrinsicText : allocatedText;
+            if (other != null && other.request().equals(request)) result = other;
+            else if (publishedText != null && publishedText.request().equals(request)) result = publishedText;
+            else result = new PreparedText(request, renderer.layout(request));
+        }
+        if (allocated) allocatedText = result;
+        else intrinsicText = result;
+        return result;
+    }
+
+    /** Publishes only the actual assigned content width, not an intrinsic or flex/grid probe. */
+    public void publishPreparedText(UiTextRenderer renderer, TextRenderer fallback, float contentWidth) {
+        publishedText = measureText(renderer, fallback, contentWidth, true);
+    }
+
+    /** Returns null while layout is dirty or the borrowed font generation is no longer current.
+     * Paint must use a separate request for morphing font sizes or vector text. */
+    public PreparedText preparedText() {
+        if (publishedText == null || measureDirty() || assignmentDirty()
+                || publishedText.request().fontGeneration() != Fonts.generation()) return null;
+        return publishedText;
+    }
 
     private static final class AllocationMeasurement {
         float width = Float.NaN, height;

@@ -8,6 +8,7 @@
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiEnvironment;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
@@ -42,13 +43,23 @@ final class UiTextNodeRenderer {
             style = UiStyle.builder(style).textBackend(textBackend).build();
         }
         String text = node.props().string("text", "");
-        UiTextRenderer.TextLayout textLayout = textRenderer.layout(context.textRenderer(), text, style);
+        // Vector coordinates and animated font sizes intentionally retain their authored constraint.
+        boolean ordinary = context.vectorSpace() == null && node.props().get("fontSizeMorphTo") == null;
+        UiTextRenderer.LayoutRequest request = ordinary
+                ? textRenderer.request(context.textRenderer(), text, style,
+                    Math.max(0.0f, bounds.width() - style.paddingX()),
+                    node.environment(UiEnvironment.LOCALE), node.environment(UiEnvironment.TYPOGRAPHY))
+                : textRenderer.request(context.textRenderer(), text, style,
+                    node.environment(UiEnvironment.LOCALE), node.environment(UiEnvironment.TYPOGRAPHY));
+        UiNode.PreparedText prepared = ordinary ? node.preparedText() : null;
+        UiTextRenderer.TextLayout textLayout = prepared != null && prepared.request().equals(request)
+                ? prepared.layout() : textRenderer.layout(request);
         if (textLayout.lines().isEmpty()) return;
         if (textLayout.multiline()) {
-            renderMultiline(node, bounds, style, context, textLayout);
+            renderMultiline(node, bounds, style, context, request, textLayout);
             return;
         }
-        text = textLayout.lines().getFirst().text();
+        UiTextRenderer.TextLine line = textLayout.lines().getFirst();
         float renderScale = context.transform().scale();
         UiVectorSpace vector = context.vectorSpace();
         String coordinateSpace = node.props().string("coordinateSpace", "viewBox").trim().toLowerCase();
@@ -90,7 +101,7 @@ final class UiTextNodeRenderer {
         // The layout's measured width is capped at the element width. A marquee
         // needs the *unclipped glyph advance* or its overflow is always zero.
         float marqueeOverflow = runtimeMarquee
-                ? Math.max(0.0f, textLayout.lines().getFirst().width()
+                ? Math.max(0.0f, line.width()
                     - Math.max(0.0f, bounds.width() - style.paddingX()))
                 : 0.0f;
         float runtimeMarqueeOffset = runtimeMarquee ? marqueeOffset(node, marqueeOverflow) : 0.0f;
@@ -109,26 +120,23 @@ final class UiTextNodeRenderer {
         float glowStrength = node.props().number("textGlowStrength", 0.0f);
         if (glowWidth > 0.0f && glowStrength > 0.0f) {
             int rawGlowColor = UiReactiveVisual.color(node, "textGlowColor", rawColor);
-            textRenderer.renderGlow(
-                    context.textRenderer(),
-                    text,
+            textRenderer.renderLineGlow(
+                    request,
+                    line,
                     context.renderX(textX + textOffsetX),
                     context.renderY(textY),
-                    style,
                     UiColor.multiplyAlpha(rawGlowColor, context.alpha()),
                     glowWidth,
                     glowStrength,
-                    textBackend,
                     renderScale
             );
         }
         if (textFade || fadeLeft > 0.0f || fadeRight > 0.0f || textOffsetX != 0.0f) {
-            textRenderer.renderHorizontalFadeClipped(
-                    context.textRenderer(),
-                    text,
+            textRenderer.renderLineFadeClipped(
+                    request,
+                    line,
                     context.renderX(textX + textOffsetX),
                     context.renderY(textY),
-                    style,
                     context.renderX(bounds.x()),
                     context.renderX(bounds.x() + bounds.width()),
                     context.renderLength(fadeLeft),
@@ -148,16 +156,14 @@ final class UiTextNodeRenderer {
                     UiColor.parse(node.props().string("gradientEndColor", ""), rawColor),
                     context.alpha());
             float gradientAngle = node.props().number("gradientAngle", 90.0f);
-            textRenderer.renderLinearGradient(
-                    context.textRenderer(),
-                    text,
+            textRenderer.renderLineGradient(
+                    request,
+                    line,
                     context.renderX(textX),
                     context.renderY(textY),
-                    style,
                     gradientStart,
                     gradientEnd,
                     gradientAngle,
-                    textBackend,
                     renderScale
             );
             return;
@@ -167,15 +173,13 @@ final class UiTextNodeRenderer {
         int effectSpeed = Math.max(1, (int) node.props().number("textEffectSpeed", style.textEffectSpeed()));
         float effectPhase = node.props().number("textEffectPhase", 0.0f);
         TextEffectSpec effectSpec = TextEffectSpec.of(effect, Math.max(0.1f, effectSpeed * 0.08f)).withPhase(effectPhase);
-        textRenderer.render(
-                context.textRenderer(),
-                text,
+        textRenderer.renderLine(
+                request,
+                line,
                 context.renderX(textX),
                 context.renderY(textY),
-                style,
                 color,
                 effectSpec,
-                textBackend,
                 renderScale
         );
     }
@@ -184,6 +188,7 @@ final class UiTextNodeRenderer {
                                  UiBounds bounds,
                                  UiStyle style,
                                  UiRenderContext context,
+                                 UiTextRenderer.LayoutRequest request,
                                  UiTextRenderer.TextLayout layout) {
         float renderScale = context.transform().scale();
         UiVectorSpace vector = context.vectorSpace();
@@ -218,7 +223,6 @@ final class UiTextNodeRenderer {
         int rawColor = UiReactiveVisual.color(
                 node, "color", style.textColor() != null ? style.textColor() : 0xFFFFFFFF);
         int color = UiColor.multiplyAlpha(rawColor, context.alpha());
-        String textBackend = style.textBackend();
         float glowWidth = node.props().number("textGlowWidth", 0.0f);
         float glowStrength = node.props().number("textGlowStrength", 0.0f);
         boolean textGradient = node.props().bool("textGradient", false);
@@ -234,28 +238,27 @@ final class UiTextNodeRenderer {
 
         for (int i = 0; i < layout.lines().size(); i++) {
             var measuredLine = layout.lines().get(i);
-            String line = measuredLine.text();
-            if (line.isEmpty()) continue;
+            if (measuredLine.text().isEmpty()) continue;
             float lineWidth = measuredLine.width();
             float lineX = alignedTextX(blockX, availableWidth, lineWidth, style.textAlign()) + textOffsetX;
             float lineY = blockY + layout.lineHeight() * i;
 
             if (glowWidth > 0.0f && glowStrength > 0.0f) {
                 int rawGlowColor = UiReactiveVisual.color(node, "textGlowColor", rawColor);
-                textRenderer.renderGlow(
-                        context.textRenderer(), line, context.renderX(lineX), context.renderY(lineY), style,
-                        UiColor.multiplyAlpha(rawGlowColor, context.alpha()), glowWidth, glowStrength, textBackend, renderScale
+                textRenderer.renderLineGlow(
+                        request, measuredLine, context.renderX(lineX), context.renderY(lineY),
+                        UiColor.multiplyAlpha(rawGlowColor, context.alpha()), glowWidth, glowStrength, renderScale
                 );
             }
             if (textGradient) {
-                textRenderer.renderLinearGradient(
-                        context.textRenderer(), line, context.renderX(lineX), context.renderY(lineY), style,
-                        gradientStart, gradientEnd, gradientAngle, textBackend, renderScale
+                textRenderer.renderLineGradient(
+                        request, measuredLine, context.renderX(lineX), context.renderY(lineY),
+                        gradientStart, gradientEnd, gradientAngle, renderScale
                 );
             } else {
-                textRenderer.render(
-                        context.textRenderer(), line, context.renderX(lineX), context.renderY(lineY), style,
-                        color, effectSpec, textBackend, renderScale
+                textRenderer.renderLine(
+                        request, measuredLine, context.renderX(lineX), context.renderY(lineY),
+                        color, effectSpec, renderScale
                 );
             }
         }

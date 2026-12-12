@@ -9,9 +9,7 @@ package combatant.client.render.engine.rhi.backend.gl.state;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import combatant.client.mixininterface.IRenderPipeline;
-import combatant.client.render.engine.rhi.clip.ShapeClipBackend;
 import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
-import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
 import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 
@@ -19,16 +17,14 @@ import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 /**
  * GL implementation for out-of-band RenderPipeline state.
  *
- * <p>GL_LINE_SMOOTH, MSAA and shape-clip render-pass state are applied through RHI. The command
+ * <p>GL_LINE_SMOOTH and MSAA state are applied through RHI. The command
  * encoder mixin owns only the hook points, not the GL policy.</p>
  */
 public final class GlPipelineStateBackend implements PipelineStateBackend {
     private final MsaaControl msaa;
-    private final ShapeClipBackend clip;
 
-    public GlPipelineStateBackend(MsaaControl msaa, ShapeClipBackend clip) {
+    public GlPipelineStateBackend(MsaaControl msaa) {
         this.msaa = msaa;
-        this.clip = clip;
     }
 
     private static void applyLineSmooth(RenderPipeline pipeline) {
@@ -54,12 +50,6 @@ public final class GlPipelineStateBackend implements PipelineStateBackend {
         applyLineSmooth(pipeline);
         msaa.applyPipelineState(pipeline);
 
-        ShapeClipRenderPassContract contract = ShapeClipRenderPassContract.NONE;
-        if (pipeline instanceof IRenderPipeline combatantPipeline) {
-            contract = combatantPipeline.combatant$getShapeClipContract();
-        }
-        clip.bindPipeline(pipeline, contract);
-        clip.applyNativeState();
     }
 
     @Override
@@ -71,6 +61,5 @@ public final class GlPipelineStateBackend implements PipelineStateBackend {
     public void resetRenderPassState() {
         resetLineSmooth();
         msaa.resetPipelineState();
-        clip.endRenderPass();
     }
 }

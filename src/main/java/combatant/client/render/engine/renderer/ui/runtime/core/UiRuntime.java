@@ -160,9 +160,27 @@ public final class UiRuntime {
     }
 
     public void setTree(UiNodeSpec spec) {
+        setTree(spec, null, null, 0.0f);
+    }
+
+    /**
+     * Publishes an indexed window through the existing tree transaction. A staged source
+     * replacement becomes visible only after provisional reconciliation and render-program
+     * construction succeed. Worker tickets never own the candidate index.
+     */
+    public void setVirtualTree(UiNode owner, UiVirtualViewport.Window ticket, UiNodeSpec spec, float overscan) {
+        requireOwnerThread();
+        if (liveVirtualViewport(owner) == null || ticket == null) throw new IllegalArgumentException("Invalid virtual owner or ticket");
+        setTree(spec, owner, ticket, overscan);
+    }
+
+    private void setTree(UiNodeSpec spec, UiNode virtualOwner, UiVirtualViewport.Window ticket, float overscan) {
         requireOwnerThread();
         if (released || releaseRequested) throw new IllegalStateException("UI document is released");
         if (updatingTree) throw new IllegalStateException("UI tree update is already active");
+        UiVirtualViewport virtual = virtualOwner == null ? null : liveVirtualViewport(virtualOwner);
+        if (virtualOwner != null && virtual == null) throw new IllegalArgumentException("Retired virtual owner");
+        float viewport = virtual == null ? 0.0f : virtualViewportExtent(virtualOwner, virtual);
         inputDispatcher.beginTreeUpdate();
         updatingTree = true;
         try {
@@ -177,6 +195,17 @@ public final class UiRuntime {
             boolean unchanged = root != null && root.hasAppliedSnapshot(resolved);
             try (var transaction = reconciler.begin(root, resolved)) {
                 UiNode next = transaction.root();
+                UiVirtualViewport.ReplacementCommit virtualCommit = null;
+                if (virtual != null) {
+                    if (!belongsToTree(virtualOwner, next) || virtualOwner.state().existingVirtualViewport() != virtual
+                            || !virtualOwner.style().clip()
+                            || UiScrollRuntime.scrollsX(virtualOwner) != virtual.horizontal()
+                            || UiScrollRuntime.scrollsY(virtualOwner) == virtual.horizontal()
+                            || virtualViewportExtent(virtualOwner, virtual) != viewport) {
+                        throw new IllegalArgumentException("Virtual owner changed during reconciliation");
+                    }
+                    virtualCommit = virtual.prepareWindowCommit(ticket, virtualOwner.children(), viewport, overscan);
+                }
                 Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> nextIndex = null;
                 int nodeCount = 0;
                 if (transaction.topologyChanged()) {
@@ -194,11 +223,15 @@ public final class UiRuntime {
                     nodesByKey = nextIndex;
                     diagnostics.counters().setNodeCount(nodeCount);
                 }
-                if (transaction.layoutChanged()) layoutRevision++;
+                // All fallible preparation has completed; publish the index before
+                // lifecycle callbacks can observe the committed row roots.
+                if (virtualCommit != null) virtualCommit.publish();
+                boolean layoutChanged = transaction.layoutChanged() || virtualCommit != null;
+                if (layoutChanged) layoutRevision++;
                 // Dynamic prop slots still rebind after authored changes, even with stable topology.
                 if (!unchanged) treeRevision++;
                 root = next;
-                applyEnvironmentEffects(transaction.commit(documentEnvironment), transaction.layoutChanged());
+                applyEnvironmentEffects(transaction.commit(documentEnvironment), layoutChanged);
             }
             if (!releaseRequested) inputDispatcher.commitTree(root);
             diagnostics.counters().setReconcileNanos(System.nanoTime() - reconcileStart);
@@ -233,6 +266,50 @@ public final class UiRuntime {
      */
     public UiNode root() {
         return root;
+    }
+
+    /** Samples an immutable materialization request after layout on the document owner. */
+    public UiVirtualViewport.Window requestVirtualWindow(UiNode node, float overscan) {
+        requireOwnerThread();
+        UiVirtualViewport virtual = liveVirtualViewport(node);
+        if (virtual == null) throw new IllegalStateException("Virtual viewport is not a live scroll owner");
+        return virtual.requestWindow(virtualViewportExtent(node, virtual), overscan);
+    }
+
+    /**
+     * Preflight for a detached worker response. A caller must commit the same validated
+     * children through setVirtualTree on this owner thread before another owner update.
+     * This method never waits on or invokes the script worker.
+     */
+    public boolean acceptsVirtualWindow(UiNode node, UiVirtualViewport.Window request,
+                                        java.util.List<UiNodeSpec> children, float overscan) {
+        requireOwnerThread();
+        UiVirtualViewport virtual = liveVirtualViewport(node);
+        return virtual != null && virtual.acceptsWindow(request, children,
+                virtualViewportExtent(node, virtual), overscan);
+    }
+
+    private static float virtualViewportExtent(UiNode node, UiVirtualViewport virtual) {
+        return virtual.horizontal() ? UiScrollRuntime.viewportWidth(node) : UiScrollRuntime.viewportHeight(node);
+    }
+
+    private UiVirtualViewport liveVirtualViewport(UiNode node) {
+        if (node == null || root == null || released || releaseRequested || updatingTree) return null;
+        UiVirtualViewport virtual = node.state().existingVirtualViewport();
+        if (virtual == null || node.type() != UiNodeType.SCROLL
+                || UiScrollRuntime.scrollsX(node) != virtual.horizontal()
+                || UiScrollRuntime.scrollsY(node) == virtual.horizontal()) return null;
+        return belongsToTree(node, root) ? virtual : null;
+    }
+
+    private static boolean belongsToTree(UiNode node, UiNode treeRoot) {
+        for (UiNode current = node; current != null; ) {
+            if (current == treeRoot) return true;
+            UiNode parent = current.parent();
+            if (parent == null || !parent.children().contains(current)) return false;
+            current = parent;
+        }
+        return false;
     }
 
     /**

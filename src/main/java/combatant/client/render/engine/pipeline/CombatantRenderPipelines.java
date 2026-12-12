@@ -18,11 +18,9 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.pipeline.UniformType;
-import combatant.client.mixininterface.IRenderPipeline;
 import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
-import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rig.shader.RigRenderMode;
 import combatant.client.render.engine.shader.CombatantShaderSources;
@@ -65,7 +63,8 @@ public enum CombatantRenderPipelines {
             .withUniform("UIBatch", UniformType.UNIFORM_BUFFER)
             .buildSnippet();
     private static final RenderPipeline.Snippet UI_ANALYTIC_CLIP_UNIFORMS = new ExtendedRenderPipelineBuilder()
-            .withUniform("UIClip", UniformType.UNIFORM_BUFFER)
+            .withUniform("UIClipTableRange", UniformType.UNIFORM_BUFFER)
+            .withSampler("uClipTable")
             .buildSnippet();
     private static final RenderPipeline.Snippet UI_BACKDROP_UNIFORMS = new ExtendedRenderPipelineBuilder()
             .withUniform(UI_BACKDROP_BLOCK, UniformType.UNIFORM_BUFFER)
@@ -291,23 +290,10 @@ public enum CombatantRenderPipelines {
         if (pipeline == null) throw new IllegalArgumentException("pipeline");
 
         if (REGISTERED_PIPELINES.add(pipeline)) {
-            declareDefaultShapeClipContract(pipeline);
             PIPELINES.add(pipeline);
             RenderPipelineRegistry.global().registerNative(pipeline);
         }
         return pipeline;
     }
 
-    private static void declareDefaultShapeClipContract(RenderPipeline pipeline) {
-        if (!(pipeline instanceof IRenderPipeline combatantPipeline) || pipeline.getLocation() == null) return;
-        ShapeClipRenderPassContract current = combatantPipeline.combatant$getShapeClipContract();
-        if (current != ShapeClipRenderPassContract.NONE) return;
-
-        String namespace = pipeline.getLocation().getNamespace();
-        String path = pipeline.getLocation().getPath();
-        if ("combatant".equals(namespace)
-                && (path.startsWith("pipeline/ui_") || path.equals("pipeline/gui_texture_lookup"))) {
-            combatantPipeline.combatant$setShapeClipContract(ShapeClipRenderPassContract.WHEN_ACTIVE);
-        }
-    }
 }

@@ -10,6 +10,8 @@ package combatant.client.render.engine.renderer.ui.runtime.script;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiDynamicPatchBuffer;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiVirtualViewport;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
@@ -303,7 +305,7 @@ public final class CachedUiScriptRuntime {
                                  RuntimePatchFactory patchFactory,
                                  BoundsPatchFactory boundsPatchFactory) {
         return bakeTrackedInternal(handle, module, key, scriptWidth, scriptHeight, textRenderer,
-                layoutX, layoutY, layoutW, layoutH, propsFactory, null, patchFactory, boundsPatchFactory);
+                layoutX, layoutY, layoutW, layoutH, propsFactory, null, null, 0.0f, null, null, patchFactory, boundsPatchFactory);
     }
 
     /** Binds a document to a typed source generation. The runtime must have a document owner.
@@ -326,7 +328,55 @@ public final class CachedUiScriptRuntime {
         if (ownerScope == null) throw new IllegalStateException("Typed UI source requires an owner-scoped runtime");
         if (source == null) throw new IllegalArgumentException("Typed UI source view required");
         return bakeTrackedInternal(handle, module, key, scriptWidth, scriptHeight, textRenderer,
-                layoutX, layoutY, layoutW, layoutH, null, source, patchFactory, boundsPatchFactory);
+                layoutX, layoutY, layoutW, layoutH, null, source, null, 0.0f, null, null, patchFactory, boundsPatchFactory);
+    }
+
+    /**
+     * Evaluates one indexed collection window using this document's ordinary worker mailbox.
+     * Bootstrap the stable scroll owner first; publish its index on the document owner.
+     * The projection supplies only the requested keys through an immutable typed snapshot.
+     * Window identity is checked independently of JS read dependencies.
+     */
+    public UiRuntime bakeTrackedVirtual(UiScriptModuleHandle handle,
+                                        UiScriptModule module,
+                                        String key,
+                                        float scriptWidth,
+                                        float scriptHeight,
+                                        TextRenderer textRenderer,
+                                        float layoutX,
+                                        float layoutY,
+                                        float layoutW,
+                                        float layoutH,
+                                        UiNode virtualOwner,
+                                        float overscan,
+                                        VirtualProjection projection) {
+        if (virtualOwner == null || projection == null) throw new IllegalArgumentException("Virtual owner and projection required");
+        return bakeTrackedInternal(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, null, null, virtualOwner, overscan, projection, null, null, null);
+    }
+
+    /**
+     * Binds the stable initialized virtual owner to an authoritative source. Source
+     * subscriptions, staged revisions and projected snapshots are owned by this cached
+     * document and retired on rebinding/reset. Keep the definition instance stable.
+     */
+    public UiRuntime bakeTrackedVirtualSource(UiScriptModuleHandle handle,
+                                              UiScriptModule module,
+                                              String key,
+                                              float scriptWidth,
+                                              float scriptHeight,
+                                              TextRenderer textRenderer,
+                                              float layoutX,
+                                              float layoutY,
+                                              float layoutW,
+                                              float layoutH,
+                                              UiNode virtualOwner,
+                                              float overscan,
+                                              UiVirtualCollectionSource definition) {
+        if (ownerScope == null) throw new IllegalStateException("Virtual source requires an owner-scoped runtime");
+        if (virtualOwner == null || definition == null) throw new IllegalArgumentException("Virtual owner and source required");
+        return bakeTrackedInternal(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, null, null, virtualOwner, overscan, null, definition, null, null);
     }
 
     private UiRuntime bakeTrackedInternal(UiScriptModuleHandle handle,
@@ -341,13 +391,19 @@ public final class CachedUiScriptRuntime {
                                           float layoutH,
                                           PropsFactory propsFactory,
                                           UiScriptSources.ReadView source,
+                                          UiNode virtualOwner,
+                                          float overscan,
+                                          VirtualProjection projection,
+                                          UiVirtualCollectionSource virtualSource,
                                           RuntimePatchFactory patchFactory,
                                           BoundsPatchFactory boundsPatchFactory) {
         FRAME_STATS.bakeCalls++;
         if (!ownerActive() || handle == null || module == null || textRenderer == null
-                || source == null && propsFactory == null) return null;
+                || source == null && propsFactory == null && projection == null && virtualSource == null) return null;
         State state = state(key);
         state.bindSource(source);
+        state.bindVirtual(virtualOwner, overscan);
+        state.bindVirtualSource(virtualSource, ownerScope);
         resetPatchCounters(state);
         if (handle.isRuntimeBlocked()) {
             FRAME_STATS.blockedCalls++;
@@ -357,7 +413,12 @@ public final class CachedUiScriptRuntime {
             ensureLayout(state, handle, key, textRenderer, layoutX, layoutY, layoutW, layoutH);
             return state.runtime;
         }
-        ensureTrackedTree(state, handle, module, key, scriptWidth, scriptHeight, propsFactory);
+        if (state.virtualBinding != null && state.treeReady) {
+            // Resize and index geometry must be established before sampling or accepting a window.
+            ensureLayout(state, handle, key, textRenderer, layoutX, layoutY, layoutW, layoutH);
+        }
+        ensureTrackedTree(state, handle, module, key, scriptWidth, scriptHeight, propsFactory,
+                state.virtualSource == null ? projection : state.virtualSource);
         if (!state.treeReady) return null;
         if (patchFactory != null) {
             applyPropPatches(state, handle, key, safePatches(patchFactory));
@@ -375,8 +436,31 @@ public final class CachedUiScriptRuntime {
                                    String key,
                                    float scriptWidth,
                                    float scriptHeight,
-                                   PropsFactory propsFactory) {
+                                   PropsFactory propsFactory,
+                                   VirtualProjection projection) {
         state.blocked = false;
+        if (state.virtualSource != null) {
+            try {
+                if (!state.virtualSource.synchronize()) {
+                    if (!state.virtualSourceSuspended) {
+                        state.invalidateBinding();
+                        state.virtualSourceSuspended = true;
+                    }
+                    acceptCompleted(state, handle, module, key);
+                    return;
+                }
+                state.virtualSourceSuspended = false;
+            } catch (RuntimeException failure) {
+                FailureBoundary.requireRecoverable(failure);
+                state.invalidateBinding();
+                acceptCompleted(state, handle, module, key);
+                FRAME_STATS.failedRenders++;
+                reportTreeError(state, handle, new UiScriptRuntimeError(module.getId(), "virtual-source", failure.getMessage(), failure));
+                if (UiRuntimeValidation.enabled()) throw failure;
+                return;
+            }
+        }
+        state.sampleVirtualWindow();
         UiScriptDataStore.Snapshot sourceSnapshot = state.source == null ? null : state.source.snapshot();
         if (state.source != null) {
             if (sourceSnapshot == null) {
@@ -388,11 +472,16 @@ public final class CachedUiScriptRuntime {
         }
         acceptCompleted(state, handle, module, key);
         if (state.disposed) return;
+        if (state.virtualSource != null) state.virtualSource.observePublication();
+        if (state.virtualBinding != null && state.virtualWindow == null) state.sampleVirtualWindow();
+        if (state.virtualSource != null && !state.virtualSource.hasSnapshot(state.virtualWindow)) return;
         if (state.memoryRetryDeferred(module, System.nanoTime())) return;
         try {
             // The typed source already owns an immutable snapshot. Ordinary factories
             // still run on the UI owner and are detached only on dispatch.
-            Map<String, ?> live = sourceSnapshot != null ? sourceSnapshot : propsFactory.create();
+            Map<String, ?> live = sourceSnapshot != null ? sourceSnapshot
+                    : projection != null ? projection.project(state.virtualWindow) : propsFactory.create();
+            if (projection != null && live == null) throw new IllegalStateException("Virtual projection must supply a typed snapshot");
             if (live == null) live = Map.of();
             long now = Util.getMillis();
             double delta = lastFrameMs > 0 ? Math.max(0.0, (now - lastFrameMs) / 1000.0) : 0.0;
@@ -405,6 +494,7 @@ public final class CachedUiScriptRuntime {
             boolean cleanSource = sourceSnapshot != null && state.sourceSubscription != null
                     && !state.sourceSubscription.isDirty() && state.trackedDependencies != null;
             boolean sameTree = state.treeReady && state.treeModule == module
+                    && state.committedWindow == state.virtualWindow
                     && UiScriptDependencies.equivalent(cleanSource ? state.sourceReadSet.context
                             : state.trackedDependencies, baseline, current);
             if (sameTree) {
@@ -427,6 +517,7 @@ public final class CachedUiScriptRuntime {
             }
 
             boolean pending = state.requestedGeneration == generation
+                    && state.requestedWindow == state.virtualWindow
                     && state.requestedTracked
                     && state.requestedModule == module && state.trackedRequestedContext != null
                     && state.requestedSignature != state.treeSignature
@@ -442,6 +533,7 @@ public final class CachedUiScriptRuntime {
                 }
             }
             if (state.failedModule == module && state.trackedFailedContext != null
+                    && state.failedWindow == state.virtualWindow
                     && UiScriptDependencies.samePayload(
                         UiScriptDependencies.Inputs.from(state.trackedFailedContext), current)) return;
 
@@ -451,7 +543,8 @@ public final class CachedUiScriptRuntime {
             long serial = ++state.nextTrackedSerial;
             UiScriptRenderContext ctx = new UiScriptRenderContext(current.frame(), current.time(),
                     current.delta(), scriptWidth, scriptHeight, UiProps.fromDetachedSnapshot(captured));
-            RenderRequest request = new RenderRequest(generation, state.bindingEpoch, module, serial, ctx, System.nanoTime(), true);
+            RenderRequest request = new RenderRequest(generation, state.bindingEpoch, module, serial, ctx, System.nanoTime(), true, state.virtualWindow);
+            state.requestedWindow = state.virtualWindow;
             state.trackedRequestedContext = ctx;
             state.requestedTracked = true;
             state.requestedSignature = serial;
@@ -626,6 +719,7 @@ public final class CachedUiScriptRuntime {
             if (completed != null && completed.generation == generation
                     && completed.bindingEpoch == state.bindingEpoch
                     && completed.tracked == state.requestedTracked
+                    && completed.window == state.virtualWindow
                     && (completed.signature == state.requestedSignature
                         || completed.result.success() && completed.tracked && state.trackedRequestedContext != null)
                     && completed.module == state.requestedModule
@@ -634,6 +728,17 @@ public final class CachedUiScriptRuntime {
                 FRAME_STATS.asyncRunNanos += completed.runNanos;
                 FRAME_STATS.asyncResults++;
                 UiScriptRenderResult result = completed.result;
+                if (state.source != null) {
+                    var observed = completed.context.props().values() instanceof UiScriptDataStore.Snapshot snapshot ? snapshot : null;
+                    if (!state.source.acceptsMountedPublication(observed, result.success() ? result.dependencies() : null)) {
+                        // Reject before tree mutation. The existing finally block sends the negative owner ACK.
+                        if (completed.signature == state.requestedSignature) {
+                            state.requestedModule = null;
+                            state.trackedRequestedContext = null;
+                        }
+                        return TreeUpdate.UNCHANGED;
+                    }
+                }
                 if (!result.success()) {
                     FRAME_STATS.failedRenders++;
                     if (result.error() != null && result.error().cause() instanceof UiScriptMemoryAdmission.Denied) {
@@ -646,6 +751,7 @@ public final class CachedUiScriptRuntime {
                         return TreeUpdate.UNCHANGED;
                     }
                     state.clearMemoryRetry();
+                    if (completed.window != null && state.virtualBinding.reject(completed.window)) state.virtualWindow = null;
                     reportTreeError(state, handle, result.error());
                     if (UiRuntimeValidation.enabled()) {
                         UiScriptRuntimeError error = result.error();
@@ -660,17 +766,20 @@ public final class CachedUiScriptRuntime {
                     // Don't retry a broken module every frame; keep the last successful tree.
                     state.failedSignature = completed.signature;
                     state.failedModule = completed.module;
+                    state.failedWindow = completed.window;
                     if (completed.tracked) state.trackedFailedContext = completed.context;
                 } else {
                     state.clearMemoryRetry();
                     try {
-                        state.runtime.setTree(result.root());
+                        if (completed.window != null) state.virtualBinding.publish(completed.window, result.root());
+                        else state.runtime.setTree(result.root());
                         if (state.disposed) return TreeUpdate.FAILED;
                         String reconcileError = state.runtime.diagnostics().counters().lastError();
                         if (reconcileError != null && !reconcileError.isBlank()) {
                             throw new IllegalStateException(reconcileError);
                         }
                         state.treeSignature = completed.signature;
+                        state.committedWindow = completed.window;
                         state.treeModule = completed.module;
                         state.treeReady = true;
                         FRAME_STATS.jsRenders++;
@@ -693,12 +802,14 @@ public final class CachedUiScriptRuntime {
                     } catch (RuntimeException error) {
                         FailureBoundary.requireRecoverable(error);
                         if (state.disposed) return TreeUpdate.FAILED;
+                        if (completed.window != null && state.virtualBinding.reject(completed.window)) state.virtualWindow = null;
                         FRAME_STATS.failedRenders++;
                         reportTreeError(state, handle, new UiScriptRuntimeError(
                                 module.getId(), "reconcile", error.getMessage(), error));
                         if (UiRuntimeValidation.enabled()) throw error;
                         state.failedSignature = completed.signature;
                         state.failedModule = completed.module;
+                        state.failedWindow = completed.window;
                         if (completed.tracked) state.trackedFailedContext = completed.context;
                     }
                 }
@@ -740,6 +851,7 @@ public final class CachedUiScriptRuntime {
                                   float scriptHeight,
                                   PropsFactory propsFactory) {
         state.blocked = false;
+        state.bindVirtual(null, 0.0f);
         state.bindSource(null);
         TreeUpdate accepted = acceptCompleted(state, handle, module, key);
         if (state.disposed) return TreeUpdate.FAILED;
@@ -763,7 +875,7 @@ public final class CachedUiScriptRuntime {
                 RenderRequest request = new RenderRequest(
                         generation, state.bindingEpoch, module, treeSignature,
                         new UiScriptRenderContext(frame++, now / 1000.0, delta,
-                                scriptWidth, scriptHeight, UiProps.fromDetachedSnapshot(props)), System.nanoTime(), false);
+                                scriptWidth, scriptHeight, UiProps.fromDetachedSnapshot(props)), System.nanoTime(), false, null);
                 state.requestedSignature = treeSignature;
                 state.requestedTracked = false;
                 state.requestedModule = module;
@@ -848,7 +960,7 @@ public final class CachedUiScriptRuntime {
                 try {
                     if (request.generation == generation && request.bindingEpoch == state.bindingEpoch) {
                         Completed completion = new Completed(request.generation, request.bindingEpoch, request.module,
-                                request.signature, result, request.context, request.tracked,
+                                request.signature, result, request.context, request.tracked, request.window,
                                 queueWaitNanos, System.nanoTime() - start);
                         delivered = task.tryCommit(() -> state.completed.set(completion));
                         // Binding invalidation may race with publication. Reclaim only a result
@@ -866,7 +978,7 @@ public final class CachedUiScriptRuntime {
                     task.tryCommit(() -> state.completed.set(new Completed(request.generation, request.bindingEpoch, request.module, request.signature,
                             UiScriptRenderResult.failed(new UiScriptRuntimeError(
                                     request.module.getId(), "render", error.getMessage(), error)),
-                            request.context, request.tracked, queueWaitNanos, System.nanoTime() - start)));
+                            request.context, request.tracked, request.window, queueWaitNanos, System.nanoTime() - start)));
                 }
             }
         } finally {
@@ -941,6 +1053,7 @@ public final class CachedUiScriptRuntime {
                                      float layoutH) {
         long fontGeneration = Fonts.generation();
         if (state.layoutReady
+                && (state.virtualBinding == null || state.runtime.root() == null || !state.runtime.root().assignmentDirty())
                 && state.layoutTreeRevision == state.runtime.layoutRevision()
                 && state.layoutFontGeneration == fontGeneration
                 && state.layoutTextRenderer == textRenderer
@@ -984,6 +1097,7 @@ public final class CachedUiScriptRuntime {
                         state.ownerDecision.set(null);
                         state.releaseSourceSubscription();
                         state.source = null;
+                        state.releaseVirtualBinding();
                     } finally {
                         state.runtime.releaseDocument();
                     }
@@ -1034,6 +1148,11 @@ public final class CachedUiScriptRuntime {
 
     public interface PropsFactory {
         Map<String, ?> create();
+    }
+
+    @FunctionalInterface
+    public interface VirtualProjection {
+        UiScriptDataStore.Snapshot project(UiVirtualViewport.Window window);
     }
 
     public interface RuntimePatchFactory {
@@ -1142,12 +1261,12 @@ public final class CachedUiScriptRuntime {
 
     private record RenderRequest(long generation, long bindingEpoch, UiScriptModule module,
                                  long signature, UiScriptRenderContext context,
-                                 long enqueuedNanos, boolean tracked) {
+                                 long enqueuedNanos, boolean tracked, UiVirtualViewport.Window window) {
     }
 
     private record Completed(long generation, long bindingEpoch, UiScriptModule module,
                              long signature, UiScriptRenderResult result, UiScriptRenderContext context,
-                             boolean tracked, long queueWaitNanos, long runNanos) {
+                             boolean tracked, UiVirtualViewport.Window window, long queueWaitNanos, long runNanos) {
     }
 
     private record OwnerDecision(UiScriptRenderResult result, boolean applied) { }
@@ -1204,8 +1323,56 @@ public final class CachedUiScriptRuntime {
         private UiScriptSources.Subscription sourceSubscription;
         private UiScriptDependencies.FieldReadSet sourceReadSet;
         private boolean sourceAvailable;
+        private UiVirtualWindowBinding virtualBinding;
+        private UiVirtualCollectionSource.Binding virtualSource;
+        private boolean virtualSourceSuspended;
+        private UiVirtualViewport.Window virtualWindow, requestedWindow, committedWindow, failedWindow;
         private boolean blocked;
         private volatile long bindingEpoch;
+
+        private void bindVirtual(UiNode owner, float overscan) {
+            if (virtualBinding != null && virtualBinding.owns(owner)) {
+                virtualBinding.setOverscan(overscan);
+                return;
+            }
+            if (owner == null && virtualBinding == null) return;
+            UiVirtualWindowBinding next = owner == null ? null : new UiVirtualWindowBinding(runtime, owner, overscan);
+            releaseVirtualBinding();
+            invalidateBinding();
+            virtualBinding = next;
+            layoutReady = false;
+        }
+
+        private void sampleVirtualWindow() {
+            UiVirtualViewport.Window next = virtualBinding == null ? null : virtualBinding.sample();
+            if (next == virtualWindow) return;
+            virtualWindow = next;
+            // Do not run a queued obsolete window while the owner projects its successor.
+            // A request already taken by the lane is retired at the publication boundary.
+            RenderRequest queued = mailbox.get();
+            if (queued != null && queued.window != next) mailbox.compareAndSet(queued, null);
+        }
+
+        private void bindVirtualSource(UiVirtualCollectionSource definition, OwnerScope owner) {
+            if (virtualSource != null && virtualSource.matches(definition)) return;
+            if (definition == null && virtualSource == null) return;
+            releaseVirtualSource();
+            invalidateBinding();
+            if (definition != null) virtualSource = definition.bind(owner, virtualBinding);
+        }
+
+        private void releaseVirtualSource() {
+            if (virtualSource != null) virtualSource.close();
+            virtualSource = null;
+            virtualSourceSuspended = false;
+        }
+
+        private void releaseVirtualBinding() {
+            releaseVirtualSource();
+            if (virtualBinding != null) virtualBinding.release();
+            virtualBinding = null;
+            virtualWindow = requestedWindow = committedWindow = failedWindow = null;
+        }
 
         private void bindSource(UiScriptSources.ReadView next) {
             if (source == next) return;
@@ -1220,6 +1387,7 @@ public final class CachedUiScriptRuntime {
         private void suspendBlocked() {
             if (blocked) return;
             blocked = true;
+            if (virtualSource != null) virtualSource.suspend();
             invalidateBinding();
         }
 
@@ -1233,6 +1401,7 @@ public final class CachedUiScriptRuntime {
             trackedCommittedContext = null;
             trackedFailedContext = null;
             trackedDependencies = null;
+            virtualWindow = requestedWindow = committedWindow = failedWindow = null;
             failedModule = null;
             failedSignature = Long.MIN_VALUE;
             treeModule = null;

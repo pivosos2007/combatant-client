@@ -5,11 +5,11 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { ui } from './ui.js';
+import { ui, normalizeFlexBasis, normalizeLayoutExtent, normalizeGridValue } from './ui.js';
 
 const ITEM_FIELDS = new Set([
   'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight',
-  'flexGrow', 'flexShrink',
+  'flexGrow', 'flexShrink', 'flexBasis', 'aspectRatio',
 ]);
 const FLOW_FIELDS = new Set(['direction', 'gap', 'align', 'justify']);
 const SPACING_FIELDS = new Set([
@@ -18,7 +18,9 @@ const SPACING_FIELDS = new Set([
 ]);
 const ANCHOR_FIELDS = ['left', 'top', 'right', 'bottom'];
 const POSITION_FIELDS = new Set(['mode', ...ANCHOR_FIELDS]);
-const LAYOUT_FIELDS = new Set(['frame', 'flow', 'spacing', 'position', 'viewport']);
+const LAYOUT_FIELDS = new Set(['frame', 'flow', 'grid', 'gridItem', 'spacing', 'position', 'viewport']);
+const GRID_FIELDS = new Set(['columns', 'rows', 'gap', 'align', 'justify']);
+const GRID_ITEM_KEYS = Object.freeze({ row: 'gridRow', column: 'gridColumn', rowSpan: 'rowSpan', columnSpan: 'columnSpan' });
 const ADAPTIVE_FIELDS = new Set(['minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'layout']);
 const FLOW_TYPES = new Set(['root', 'panel', 'row', 'column', 'stack', 'scroll']);
 const VIEWPORT_TYPES = new Set(['root', 'panel', 'row', 'column', 'stack', 'vector', 'button', 'canvas', 'scroll']);
@@ -42,9 +44,10 @@ function dimension(value, name) {
 
 function validateRange(style, min, max) {
   const lower = style[min], upper = style[max];
-  if (lower !== undefined && lower !== null && upper !== undefined && upper !== null &&
-      dimension(lower, min) > dimension(upper, max)) {
-    throw new RangeError(`${min} must not exceed ${max}.`);
+  if (lower == null || upper == null || typeof lower !== typeof upper) return;
+  const comparable = value => typeof value === 'number' ? value : Number(value.slice(0, -1)) / 100;
+  if (comparable(lower) > comparable(upper)) {
+    throw new RangeError(`${min} must not exceed ${max} in the same unit.`);
   }
 }
 
@@ -57,7 +60,15 @@ function readFrame(constraints, style) {
   for (const key of Object.keys(record(constraints, 'Frame constraints'))) {
     if (!ITEM_FIELDS.has(key)) throw new TypeError(`Unknown frame constraint: ${key}`);
     const value = constraints[key];
-    if (value !== undefined) style[key] = dimension(value, key);
+    if (key === 'flexBasis') {
+      const basis = normalizeFlexBasis(value);
+      if (basis != null) style[key] = basis;
+    } else if (key === 'flexGrow' || key === 'flexShrink') {
+      if (value !== undefined) style[key] = dimension(value, key);
+    } else {
+      const extent = normalizeLayoutExtent(key, value);
+      if (extent != null) style[key] = extent;
+    }
   }
   return style;
 }
@@ -124,14 +135,14 @@ function viewport(mode) {
   return layoutModifier(readViewport(mode, {}), false, false);
 }
 
-function layoutModifier(style, checkFrame, checkFlow) {
+function layoutModifier(style, checkFrame, checkFlow, checkGrid = false) {
   if (checkFrame) validateBounds(style);
   if (checkFlow && style.flexDirection === undefined) throw new TypeError('A base flow direction is required.');
   const overflow = style.overflow;
   const checkViewport = overflow !== undefined;
   const scrollViewport = checkViewport && overflow !== 'visible' && overflow !== 'hidden';
   const modifier = ui.styleModifier(style);
-  if (!checkFrame && !checkFlow && !checkViewport) return modifier;
+  if (!checkFrame && !checkFlow && !checkGrid && !checkViewport) return modifier;
   return node => {
     if (checkViewport) {
       if (!VIEWPORT_TYPES.has(node.type)) throw new TypeError(`Viewport is not supported on ${node.type}.`);
@@ -139,7 +150,7 @@ function layoutModifier(style, checkFrame, checkFlow) {
         throw new TypeError('Scrolling overflow requires a scroll node; scroll nodes require scrolling overflow.');
       }
     }
-    if (checkFlow && !FLOW_TYPES.has(node.type)) throw new TypeError(`Flow is not supported on ${node.type}.`);
+    if ((checkFlow || checkGrid) && !FLOW_TYPES.has(node.type)) throw new TypeError(`Container flow is not supported on ${node.type}.`);
     const result = modifier(node);
     if (checkFrame) validateBounds(result.style);
     return result;
@@ -152,6 +163,8 @@ function frame(constraints) {
 }
 
 function readFlow(source, target) {
+  target.gridTemplateColumns = 'none';
+  target.gridTemplateRows = 'none';
   for (const key of Object.keys(record(source, 'Flow profile'))) {
     if (!FLOW_FIELDS.has(key)) throw new TypeError(`Unknown flow field: ${key}`);
     const value = source[key];
@@ -181,6 +194,84 @@ function flowModifier(style) {
 
 function flow(profile) {
   return flowModifier(readFlow(profile, { display: 'flex' }));
+}
+
+// Helpers serialize only the scalar wire grammar accepted by the native parser.
+function gridNumber(value, label) {
+  if (typeof value !== 'number' || value < 0 || !Number.isFinite(value)) throw new TypeError(label + ' must be a nonnegative number.');
+  return String(value === 0 ? 0 : value);
+}
+
+function gridToken(token) {
+  const value = normalizeGridValue('gridTemplateColumns', token);
+  if (value === 'none' || value.includes(' ')) throw new TypeError('Expected exactly one Grid track.');
+  return value;
+}
+
+const track = Object.freeze({
+  fixed: size => gridToken(gridNumber(size, 'Fixed track')),
+  auto: () => 'auto',
+  fr: weight => gridToken(gridNumber(weight, 'Fractional weight') + 'fr'),
+  minmax: (min, max) => gridToken('minmax(' + gridNumber(min, 'Minimum') + ',' +
+    (max === 'auto' ? max : gridNumber(max, 'Maximum')) + ')'),
+  minmaxFr: (min, weight) => gridToken('minmax(' + gridNumber(min, 'Minimum') + ',' +
+    gridNumber(weight, 'Fractional weight') + 'fr)'),
+});
+
+function gridTemplate(value, key) {
+  if (!Array.isArray(value)) return normalizeGridValue(key, value);
+  if (!value.length || value.length > 65536) throw new TypeError('Grid template requires 1–65536 tracks; use none to clear.');
+  const tokens = new Array(value.length);
+  for (let i = 0; i < value.length; i++) {
+    const token = value[i];
+    if (typeof token !== 'number' && typeof token !== 'string') throw new TypeError('Grid tracks must be numbers or track tokens.');
+    tokens[i] = typeof token === 'number' ? track.fixed(token) : gridToken(token);
+  }
+  return normalizeGridValue(key, tokens.join(' '));
+}
+
+function readGrid(profile, style) {
+  const layer = {};
+  for (const key of Object.keys(record(profile, 'Grid profile'))) {
+    if (!GRID_FIELDS.has(key)) throw new TypeError('Unknown Grid field: ' + key);
+    const value = profile[key];
+    if (value == null) continue;
+    switch (key) {
+      case 'columns': layer.gridTemplateColumns = gridTemplate(value, 'gridTemplateColumns'); break;
+      case 'rows': layer.gridTemplateRows = gridTemplate(value, 'gridTemplateRows'); break;
+      case 'gap': layer.gap = dimension(value, 'gap'); break;
+      case 'align':
+        if (!ALIGNMENTS.has(value)) throw new TypeError('Unsupported cross-axis alignment.');
+        layer.alignItems = value;
+        break;
+      case 'justify':
+        if (!JUSTIFICATIONS.has(value)) throw new TypeError('Unsupported main-axis justification.');
+        layer.justifyContent = value;
+        break;
+    }
+  }
+  Object.assign(style, ui.style(style, layer));
+  return style;
+}
+
+function readGridItem(profile, style) {
+  const layer = {};
+  for (const key of Object.keys(record(profile, 'Grid item profile'))) {
+    if (!Object.prototype.hasOwnProperty.call(GRID_ITEM_KEYS, key)) throw new TypeError('Unknown Grid item field: ' + key);
+    const field = GRID_ITEM_KEYS[key];
+    const value = normalizeGridValue(field, profile[key]);
+    if (value != null) layer[field] = value;
+  }
+  Object.assign(style, ui.style(style, layer));
+  return style;
+}
+
+function grid(profile) {
+  return layoutModifier(readGrid(profile, {}), false, false, true);
+}
+
+function gridItem(profile) {
+  return ui.styleModifier(readGridItem(profile, {}));
 }
 
 function compileResponsive(base, breakpoints, axis, profileKey, readProfile, compileProfile, style) {
@@ -223,11 +314,15 @@ function responsiveFlow(base, breakpoints, axis = 'width') {
 }
 
 function readLayout(profile, style) {
-  for (const key of Object.keys(record(profile, 'Layout profile'))) {
+  record(profile, 'Layout profile');
+  if (profile.flow !== undefined && profile.grid !== undefined) throw new TypeError('A profile cannot declare both flow and grid.');
+  for (const key of Object.keys(profile)) {
     if (!LAYOUT_FIELDS.has(key)) throw new TypeError(`Unknown layout field: ${key}`);
     const value = profile[key];
     if (value === undefined) continue;
     if (key === 'frame') readFrame(value, style);
+    else if (key === 'grid') readGrid(value, style);
+    else if (key === 'gridItem') readGridItem(value, style);
     else if (key === 'position') readPosition(value, style);
     else if (key === 'viewport') readViewport(value, style);
     else if (key === 'spacing') {
@@ -242,7 +337,10 @@ function readLayout(profile, style) {
 }
 
 function compileLayoutProfile(style) {
-  return layoutModifier(style, Object.keys(style).some(key => ITEM_FIELDS.has(key)), style.display === 'flex');
+  const gridActive = style.gridTemplateColumns != null && style.gridTemplateColumns !== 'none';
+  const gridFields = style.gridTemplateColumns !== undefined || style.gridTemplateRows !== undefined;
+  return layoutModifier(style, Object.keys(style).some(key => ITEM_FIELDS.has(key)),
+    style.display === 'flex' && !gridActive, gridFields);
 }
 
 function profile(source) {
@@ -295,4 +393,4 @@ function adaptive(base, rules) {
 }
 
 /** Layout authoring lowered through the shared UI modifier and native style contracts. */
-export const layout = Object.freeze({ frame, flow, spacing, position, viewport, profile, responsiveFlow, responsive, adaptive });
+export const layout = Object.freeze({ frame, flow, grid, gridItem, track, spacing, position, viewport, profile, responsiveFlow, responsive, adaptive });

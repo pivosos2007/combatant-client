@@ -16,7 +16,6 @@ import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.*;
-import combatant.client.render.engine.rhi.backend.vulkan.clip.VulkanShapeClipBackend;
 import combatant.client.render.engine.rhi.backend.vulkan.msaa.VulkanMsaaControl;
 import combatant.client.render.engine.rhi.backend.vulkan.state.VulkanPipelineStateBackend;
 import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanRenderStateBridge;
@@ -64,8 +63,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     private final Blaze3dFullscreenBackend fullscreen = new Blaze3dFullscreenBackend();
     private final Blaze3dTextureBlitter blitter = new Blaze3dTextureBlitter(stats);
     private final VulkanMsaaControl msaa = new VulkanMsaaControl();
-    private final VulkanShapeClipBackend shapeClip = new VulkanShapeClipBackend();
-    private final VulkanPipelineStateBackend pipelineState = new VulkanPipelineStateBackend(msaa, shapeClip);
+    private final VulkanPipelineStateBackend pipelineState = new VulkanPipelineStateBackend(msaa);
     private final RenderPipelineRegistry pipelines = RenderPipelineRegistry.global();
     private final RenderResourceManager resources = new RenderResourceManager();
     private final VulkanAdvancedShaderBackend advancedShaders = new VulkanAdvancedShaderBackend(stats);
@@ -129,11 +127,6 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     }
 
     @Override
-    public VulkanShapeClipBackend shapeClip() {
-        return shapeClip;
-    }
-
-    @Override
     public PipelineStateBackend pipelineState() {
         return pipelineState;
     }
@@ -189,8 +182,6 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                 if (next == null) { cursor++; continue; }
                 if (next instanceof PatchDrawCommand nativeDraw) {
                     nativeDraw.requireOrderedDirect();
-                    if (shapeClip.isActive())
-                        throw new IllegalStateException("Native ordered draw inside legacy shape clip");
                     if (nativeDraw.mesh().indexCount() > 0) {
                         advancedShaders.barrier(NATIVE_BOUNDARY);
                         try {
@@ -456,7 +447,6 @@ public final class CombatantVulkanBackend implements CombatantRhi {
             persistentMeshes.close();
         dynamicMeshes.close();
             fullscreen.close();
-            shapeClip.close();
             resources.close();
         } finally {
             VulkanRenderStateBridge.setVulkanBackendActive(false);

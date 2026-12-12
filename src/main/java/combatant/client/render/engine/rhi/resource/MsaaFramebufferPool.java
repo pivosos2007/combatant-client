@@ -178,8 +178,6 @@ public final class MsaaFramebufferPool implements AutoCloseable {
         long pixels = (long) descriptor.width() * descriptor.height() * descriptor.samples();
         long color = pixels * Math.max(1, descriptor.colorFormat().blockSize());
         long depth = descriptor.depth() ? pixels * 4L : 0L;
-        // Stencil attachments used by complex UI clipping are owned by the backend stencil layer,
-        // not by this color/depth target pool, so do not double-count them here.
         return color + depth;
     }
 

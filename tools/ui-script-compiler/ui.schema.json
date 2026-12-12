@@ -105,10 +105,18 @@
     "minHeight": "minHeight",
     "maxWidth": "maxWidth",
     "maxHeight": "maxHeight",
+    "aspectRatio": "aspectRatio",
+    "gridTemplateColumns": "gridTemplateColumns",
+    "gridTemplateRows": "gridTemplateRows",
+    "gridRow": "gridRow",
+    "gridColumn": "gridColumn",
+    "rowSpan": "rowSpan",
+    "columnSpan": "columnSpan",
     "grow": "flexGrow",
     "flexGrow": "flexGrow",
     "shrink": "flexShrink",
     "flexShrink": "flexShrink",
+    "flexBasis": "flexBasis",
     "display": "display",
     "flexDirection": "flexDirection",
     "padding": "padding",
@@ -323,51 +331,110 @@
   "styles": [
     {
       "key": "width",
-      "type": "number",
+      "type": "number | `${number}%` | \"auto\" | \"fill\" | \"fit\" | null",
       "layout": true,
       "layoutDoc": [
-        "Explicit width in logical UI units."
+        "Logical or relative width, or native auto/fill/fit policy. Null inherits."
       ]
     },
     {
       "key": "height",
-      "type": "number",
+      "type": "number | `${number}%` | \"auto\" | \"fill\" | \"fit\" | null",
       "layout": true,
       "layoutDoc": [
-        "Explicit height in logical UI units."
+        "Logical or relative height, or native auto/fill/fit policy. Null inherits."
       ]
     },
     {
       "key": "minWidth",
-      "type": "number",
+      "type": "number | `${number}%` | null",
       "layout": true,
       "layoutDoc": [
-        "Minimum resolved width."
+        "Minimum width in logical units or percent of the definite parent inner viewport. Null inherits."
       ]
     },
     {
       "key": "minHeight",
-      "type": "number",
+      "type": "number | `${number}%` | null",
       "layout": true,
       "layoutDoc": [
-        "Minimum resolved height."
+        "Minimum height in logical units or percent of the definite parent inner viewport. Null inherits."
       ]
     },
     {
       "key": "maxWidth",
-      "type": "number",
+      "type": "number | `${number}%` | null",
       "layout": true,
       "layoutDoc": [
-        "Maximum resolved width."
+        "Maximum width in logical units or percent of the definite parent inner viewport. Null inherits."
       ]
     },
     {
       "key": "maxHeight",
-      "type": "number",
+      "type": "number | `${number}%` | null",
       "layout": true,
       "layoutDoc": [
-        "Maximum resolved height."
+        "Maximum height in logical units or percent of the definite parent inner viewport. Null inherits."
       ]
+    },
+    {
+      "key": "aspectRatio",
+      "type": "number | null",
+      "doc": [
+        "Positive border-box width/height ratio; zero disables and null inherits."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "Preferred border-box aspect ratio. Independent explicit sizes retain native precedence."
+      ]
+    },
+    {
+      "key": "gridTemplateColumns",
+      "type": "string | null",
+      "doc": [
+        "Native whitespace-separated tracks; none clears columns and inherited rows; null inherits."
+      ],
+      "layout": true
+    },
+    {
+      "key": "gridTemplateRows",
+      "type": "string | null",
+      "doc": [
+        "Native explicit row tracks; none clears explicit rows; omitted rows are implicit auto."
+      ],
+      "layout": true
+    },
+    {
+      "key": "gridRow",
+      "type": "number | \"auto\" | null",
+      "doc": [
+        "Zero-based grid row (0–65535); auto resets the coordinate; null inherits."
+      ],
+      "layout": true
+    },
+    {
+      "key": "gridColumn",
+      "type": "number | \"auto\" | null",
+      "doc": [
+        "Zero-based grid column (0–65535); auto resets the coordinate; null inherits."
+      ],
+      "layout": true
+    },
+    {
+      "key": "rowSpan",
+      "type": "number | null",
+      "doc": [
+        "Grid row span (integer 1–65536); 1 resets the span; null inherits."
+      ],
+      "layout": true
+    },
+    {
+      "key": "columnSpan",
+      "type": "number | null",
+      "doc": [
+        "Grid column span (integer 1–65536); 1 resets the span; null inherits."
+      ],
+      "layout": true
     },
     {
       "key": "padding",
@@ -516,6 +583,17 @@
       "layout": true,
       "layoutDoc": [
         "Explicit main-axis shrink weight."
+      ]
+    },
+    {
+      "key": "flexBasis",
+      "type": "number | \"auto\" | `${number}%` | null",
+      "doc": [
+        "Preferred flex main-axis border-box size in logical units or unsigned decimal percent. Null inherits; auto explicitly resets."
+      ],
+      "layout": true,
+      "layoutDoc": [
+        "Preferred flex main-axis basis; percentages resolve against the definite parent inner viewport."
       ]
     },
     {

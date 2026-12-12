@@ -43,10 +43,6 @@ public enum DebugLog {
         return mode == DebugMode.SERVERDEBUG;
     }
 
-    public static boolean isStencilDebugEnabled() {
-        return branchEnabled(Branch.STENCIL);
-    }
-
     public static boolean isRenderThreadDebugEnabled() {
         return branchEnabled(Branch.RENDER_THREAD);
     }
@@ -77,10 +73,6 @@ public enum DebugLog {
 
     public static void renderThread(String message, Object... args) {
         logInfo(LogLevel.INFO, Branch.RENDER_THREAD, "[RENDER] ", message, args);
-    }
-
-    public static void stencil(String message, Object... args) {
-        logInfo(LogLevel.INFO, Branch.STENCIL, "[STENCIL] ", message, args);
     }
 
     public static void server(String message, Object... args) {
@@ -123,10 +115,6 @@ public enum DebugLog {
         if (once(key)) renderThread(message, args);
     }
 
-    public static void stencilOnce(String key, String message, Object... args) {
-        if (once(key)) stencil(message, args);
-    }
-
     public static void warnOnce(String key, String message, Object... args) {
         if (once(key)) warn(message, args);
     }
@@ -149,10 +137,6 @@ public enum DebugLog {
 
     public static void renderThreadOnChange(String key, Object state, String message, Object... args) {
         if (changed(key, state)) renderThread(message, args);
-    }
-
-    public static void stencilOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) stencil(message, args);
     }
 
     public static void warnOnChange(String key, Object state, String message, Object... args) {
@@ -178,7 +162,6 @@ public enum DebugLog {
             case INFO -> branch == Branch.GENERAL;
             case CONFIG -> branch == Branch.CONFIG;
             case RENDER_THREAD -> branch == Branch.RENDER_THREAD;
-            case STENCIL -> branch == Branch.STENCIL;
             case SERVERDEBUG -> branch == Branch.SERVER;
             case ALL -> true;
         };
@@ -302,7 +285,6 @@ public enum DebugLog {
         GENERAL,
         CONFIG,
         RENDER_THREAD,
-        STENCIL,
         SERVER
     }
 

@@ -154,7 +154,6 @@ public final class HdrPipelineVariants {
                 to.combatant$setMetadata(from.combatant$getMetadata());
                 to.combatant$setContract(from.combatant$getContract());
                 to.combatant$setLineSmooth(from.combatant$getLineSmooth());
-                to.combatant$setShapeClipContract(from.combatant$getShapeClipContract());
             }
             RenderPipelineRegistry.global().registerNative(this);
         }

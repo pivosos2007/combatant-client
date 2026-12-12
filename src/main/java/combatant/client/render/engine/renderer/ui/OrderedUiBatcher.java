@@ -31,7 +31,6 @@ import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.batch.UiRenderDescriptor;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
@@ -51,7 +50,6 @@ import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.render.engine.uniform.impl.UiGlassFrameUniforms;
 import combatant.client.render.engine.uniform.impl.UiGlassStackUniforms;
 import combatant.client.render.engine.uniform.impl.UiGlassVisualUniforms;
@@ -516,7 +514,7 @@ public final class OrderedUiBatcher {
                 }
                 return;
             }
-            GpuTextureView mainColorView = UiMsaaClipLayer.currentColorAttachment(fb.getColorTextureView());
+            GpuTextureView mainColorView = fb.getColorTextureView();
             if (mainColorView == null) {
                 stats.noteFailure("framebuffer color view null");
                 resetOrder();
@@ -738,7 +736,7 @@ public final class OrderedUiBatcher {
                                         );
                                     }
                                     mirrorNewDraws(pendingDraws, mirrorStart,
-                                            textBatch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                                            secondaryReplayView);
                                     continue;
                                 }
                             }
@@ -755,7 +753,7 @@ public final class OrderedUiBatcher {
                                     textBatch.clipSnapshot
                             );
                             mirrorNewDraws(pendingDraws, mirrorStart,
-                                    textBatch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                                    secondaryReplayView);
                             continue;
                         }
                         drawCalls++;
@@ -763,7 +761,7 @@ public final class OrderedUiBatcher {
                         TextRenderSystem.appendGlyphMeshCommand(pendingDraws, textBatch.label, textBatch.font,
                                 textBatch.mesh, textBatch.pipeline, textBatch.placement, textBatch.clipSnapshot);
                         mirrorNewDraws(pendingDraws, mirrorStart,
-                                textBatch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                                secondaryReplayView);
                     }
                     continue;
                 }
@@ -798,8 +796,7 @@ public final class OrderedUiBatcher {
                     MeshBuilder materialComposite = UiBlurResources.ensureCompositeMesh(compositeW, compositeH);
                     if (readView != null && readSampler != null && materialWrite != null
                             && materialSampler != null && materialComposite != null && readView != mainColorView
-                            && readView != materialWrite && materialWrite != mainColorView
-                            && !batch.clipSnapshot.usesMsaaStencil()) {
+                            && readView != materialWrite && materialWrite != mainColorView) {
                         if (uiBatch == null) {
                             UIBatchUniforms.update(screenW, screenH);
                             uiBatch = UIBatchUniforms.get();
@@ -827,7 +824,7 @@ public final class OrderedUiBatcher {
                                 .sampler("u_Texture", materialWrite, materialSampler)
                                 .endTo(pendingDraws);
                         mirrorNewDraws(pendingDraws, mirrorStart,
-                                batch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                                secondaryReplayView);
                         drawCalls++;
                     } else {
                         // Preserve the texture and all PBR controls when the scene snapshot is
@@ -1022,7 +1019,7 @@ public final class OrderedUiBatcher {
                     // transparent draw. Both share the exact same mesh, SDF and clip pipeline.
                     // No extra blur/copy is performed for non-stacked surfaces.
                     int targets = overlayContributors.contains(batch)
-                            && glassOverlayView != null && !batch.clipSnapshot.usesMsaaStencil() ? 2 : 1;
+                            && glassOverlayView != null ? 2 : 1;
                     for (int targetIndex = 0; targetIndex < targets; ++targetIndex) {
                         boolean overlayDraw = targetIndex == 1;
                         MeshRenderer glassBuilder = MeshRenderer.begin()
@@ -1060,8 +1057,7 @@ public final class OrderedUiBatcher {
                     // Register only submitted glass. Upper lenses must never see themselves,
                     // and unrelated generic blur/text/HUD geometry is not a lower lens.
                     if (batch.type.usesPreparedGlass()) {
-                        if (overlayContributors.contains(batch) && glassOverlayView != null
-                                && !batch.clipSnapshot.usesMsaaStencil()) {
+                        if (overlayContributors.contains(batch) && glassOverlayView != null) {
                             for (UiRect bound : batch.glassRegions) {
                                 drawnGlassRegions.add(bound);
                             }
@@ -1209,7 +1205,7 @@ public final class OrderedUiBatcher {
                 int mirrorStart = pendingDraws.size();
                 builder.endTo(pendingDraws);
                 mirrorNewDraws(pendingDraws, mirrorStart,
-                        batch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                        secondaryReplayView);
                 if (batch.type.usesClimate()) {
                     flushPendingDraws(pendingDraws);
                 }
@@ -1251,8 +1247,7 @@ public final class OrderedUiBatcher {
                 return;
             }
             RenderTarget framebuffer = mc.gameRenderer.mainRenderTarget();
-            GpuTextureView mainColorView = UiMsaaClipLayer.currentColorAttachment(
-                    framebuffer != null ? framebuffer.getColorTextureView() : null);
+            GpuTextureView mainColorView = framebuffer != null ? framebuffer.getColorTextureView() : null;
             if (mainColorView == null) {
                 stats.noteFailure("mixed item pass: framebuffer color view null");
                 return;
@@ -1311,7 +1306,7 @@ public final class OrderedUiBatcher {
                                 textBatch.clipSnapshot
                         );
                         mirrorNewDraws(pendingDraws, mirrorStart,
-                                textBatch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                                secondaryReplayView);
                     }
                     continue;
                 }
@@ -1331,7 +1326,6 @@ public final class OrderedUiBatcher {
                         ? UiPbrTextureSets.resolve(batch.materialMode) : null;
                 MeshRenderer builder = MeshRenderer.begin()
                         .attachments(mainColorView, null)
-                        .clearColor(UiMsaaClipLayer.consumePendingColorClear(mainColorView))
                         .pipeline(pipelineFor(batch))
                         .mesh(batch.mesh);
 
@@ -1366,7 +1360,7 @@ public final class OrderedUiBatcher {
                 int mirrorStart = pendingDraws.size();
                 builder.endTo(pendingDraws);
                 mirrorNewDraws(pendingDraws, mirrorStart,
-                        batch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                        secondaryReplayView);
             }
 
             flushPendingDraws(pendingDraws);
@@ -1591,7 +1585,7 @@ public final class OrderedUiBatcher {
 
     private static void bindAnalyticClip(MeshRenderer builder, DrawBatch batch) {
         if (builder != null && batch.clipSnapshot.usesAnalyticPipeline()) {
-            builder.uniform("UIClip", UiClipUniforms.write(batch.clipSnapshot));
+            builder.analyticClip(batch.clipSnapshot);
         }
     }
 
@@ -1752,14 +1746,6 @@ public final class OrderedUiBatcher {
                           UiBlurQuality blurQuality,
                           float offsetPx,
                           @Nullable UiRect blurBounds) {
-        if (CombatantRenderSystem.rhi().shapeClip().isActive()
-                && !UiBlurResources.isUiUnderlaySource(sourceView)) {
-            adoptFrameBlurCache(sourceView, sourceSampler, screenW, screenH, uiScale,
-                    blurQuality, offsetPx, blurBounds);
-            // Offscreen blur passes must not be created from inside an active shape-clip target.
-            // Clip users prewarm the exact requested region before the clip becomes active.
-            return 0;
-        }
         return prepareSharedBlurInternal(mc, sourceView, sourceSampler, screenW, screenH, uiScale,
                 blurQuality, offsetPx, blurBounds, true);
     }
@@ -1770,9 +1756,6 @@ public final class OrderedUiBatcher {
                                          float screenW, float screenH, float uiScale,
                                          UiBlurQuality quality, float offsetPx, @Nullable UiRect bounds) {
         resetSharedBlur();
-        // An active shape-clip target forbids starting offscreen passes. A prewarmed
-        // image of an earlier target revision cannot substitute for this ordered read.
-        if (CombatantRenderSystem.rhi().shapeClip().isActive()) return 0;
         // The first downsample writes to a separate attachment. No full-size copy is needed.
         return prepareSharedBlurInternal(mc, sourceView, sourceSampler, screenW, screenH, uiScale,
                 quality, offsetPx, bounds, false);

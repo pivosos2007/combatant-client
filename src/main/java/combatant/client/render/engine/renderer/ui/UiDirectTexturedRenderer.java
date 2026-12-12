@@ -17,13 +17,11 @@ import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.uniform.MeshBuilder;
-import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.render.helpers.ClipFunction;
 import combatant.client.render.helpers.ScissorFunction;
 import java.util.ArrayList;
@@ -119,7 +117,7 @@ public final class UiDirectTexturedRenderer {
         boolean analyticClip = pipeline == UiTexturePipelines.UI_TEXTURED
                 && resolvedClip.usesAnalyticPipeline();
         if (analyticClip) {
-            if ("u_Texture".equals(samplerName) && !UiMsaaClipLayer.active()) {
+            if ("u_Texture".equals(samplerName)) {
                 GpuTextureView underlayView = null;
                 if (layer != null && UiBlurResources.isUiUnderlayRequested(layer)) {
                     TextureTarget underlay = UiBlurResources.uiUnderlayTarget(minecraft, layer);
@@ -131,17 +129,17 @@ public final class UiDirectTexturedRenderer {
             pipeline = CombatantRenderPipelines.analyticClipTexturedPipeline(pipeline);
         }
         MeshRenderer draw = MeshRenderer.begin()
-                .attachments(UiMsaaClipLayer.currentColorAttachment(framebuffer.getColorTextureView()), null)
+                .attachments(framebuffer.getColorTextureView(), null)
                 .pipeline(pipeline)
                 .mesh(mesh)
                 .sampler(samplerName, samplerView, sampler);
         if (analyticClip) {
-            draw.uniform("UIClip", UiClipUniforms.write(resolvedClip));
+            draw.analyticClip(resolvedClip);
         }
 
         List<RhiDrawCommand> commands = new ArrayList<>(2);
         draw.endTo(commands);
-        appendUiUnderlayReplay(commands, minecraft, layer, resolvedClip);
+        appendUiUnderlayReplay(commands, minecraft, layer);
         try {
             if (!commands.isEmpty()) rhi.drawMeshes(commands);
         } finally {
@@ -155,10 +153,8 @@ public final class UiDirectTexturedRenderer {
 
     private static void appendUiUnderlayReplay(List<RhiDrawCommand> commands,
                                                 Minecraft minecraft,
-                                                UiLayer layer,
-                                                UiClipSnapshot clip) {
+                                                UiLayer layer) {
         if (commands == null || commands.isEmpty() || minecraft == null || layer == null) return;
-        if (clip != null && clip.usesMsaaStencil()) return;
         if (!UiBlurResources.isUiUnderlayRequested(layer)) return;
 
         TextureTarget underlay = UiBlurResources.uiUnderlayTarget(minecraft, layer);

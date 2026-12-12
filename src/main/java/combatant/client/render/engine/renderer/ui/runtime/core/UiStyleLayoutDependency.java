@@ -30,7 +30,7 @@ public final class UiStyleLayoutDependency {
                 || !a.flexBasis().equals(b.flexBasis()) || !a.relativeSizing().equals(b.relativeSizing())
                 || different(a.aspectRatio(), b.aspectRatio())
                 || a.widthPolicy() != b.widthPolicy() || a.heightPolicy() != b.heightPolicy()
-                || !Objects.equals(a.grid(), b.grid())
+                || !Objects.equals(a.grid(), b.grid()) || !a.gridPlacement().equals(b.gridPlacement())
                 || a.display() != b.display() || a.flexDirection() != b.flexDirection()
                 || a.absolute() != b.absolute() || !Objects.equals(a.offsetX(), b.offsetX())
                 || !Objects.equals(a.offsetY(), b.offsetY()) || !Objects.equals(a.offsetRight(), b.offsetRight())

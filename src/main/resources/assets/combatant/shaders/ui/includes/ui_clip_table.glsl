@@ -16,21 +16,42 @@ const int COMBATANT_CLIP_RECORD_WORDS = 21;
 int combatantClipCount() {
     return combatantReadTableWords.length() / COMBATANT_CLIP_RECORD_WORDS;
 }
-float combatantClipWord(int index) {
-    return uintBitsToFloat(combatantReadTableWord(index));
+uint combatantClipBits(int index) {
+    return combatantReadTableWord(index);
 }
 #else
+// Native variants supply explicit slots; RenderPearl resolves the ordinary named bindings.
+#ifdef COMBATANT_CLIP_READ_TABLE
 layout(binding = COMBATANT_READ_TABLE_BINDING) uniform sampler2D uClipTable;
 layout(std140, binding = COMBATANT_CLIP_RANGE_BINDING) uniform UIClipTableRange {
-    ivec4 uClipTableRange; // first texel, record count, reserved, reserved
+    ivec4 uClipTableRange; // first texel, physical record count, reserved, reserved
 };
+#else
+uniform sampler2D uClipTable;
+layout(std140) uniform UIClipTableRange {
+    ivec4 uClipTableRange;
+};
+#endif
 int combatantClipCount() {
     return uClipTableRange.y;
 }
-float combatantClipWord(int index) {
-    return uintBitsToFloat(combatantReadTableWord(uClipTable, uClipTableRange.x, index));
+uint combatantClipBits(int index) {
+    return combatantReadTableWord(uClipTable, uClipTableRange.x, index);
 }
 #endif
+
+float combatantClipWord(int index) {
+    return uintBitsToFloat(combatantClipBits(index));
+}
+
+int combatantClipExtendedVertexCount(int record) {
+    return int(combatantClipBits(record * COMBATANT_CLIP_RECORD_WORDS + 5));
+}
+
+vec2 combatantClipExtendedPoint(int record, int vertex) {
+    int word = (record + 1) * COMBATANT_CLIP_RECORD_WORDS + vertex * 2;
+    return vec2(combatantClipWord(word), combatantClipWord(word + 1));
+}
 
 vec4 combatantClipVector(int record, int word) {
     int offset = record * COMBATANT_CLIP_RECORD_WORDS + word;

@@ -11,7 +11,6 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import combatant.client.mixininterface.IRenderPipeline;
-import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
 import net.minecraft.resources.Identifier;
 import java.util.Collection;
 import java.util.IdentityHashMap;
@@ -44,14 +43,11 @@ public final class RenderPipelineRegistry {
                 : pipeline instanceof IRenderPipeline combatantPipeline
                 ? combatantPipeline.combatant$getMetadata() : null;
         if (metadata == null) metadata = PipelineMetadata.builder(PipelineDomain.UNKNOWN).build();
-        boolean clipSupport = pipeline instanceof IRenderPipeline combatantPipeline
-                && combatantPipeline.combatant$getShapeClipContract() != ShapeClipRenderPassContract.NONE;
         DepthPolicy depth = metadata.depthPolicy() != DepthPolicy.NONE
                 ? metadata.depthPolicy()
                 : inferDepthPolicy(key.path(), pipeline);
         metadata = metadata.toBuilder()
                 .lineMode(lineMode)
-                .clipSupport(metadata.clipSupport() || clipSupport)
                 .depthPolicy(depth)
                 .build();
 

@@ -17,7 +17,6 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import combatant.client.mixininterface.IRenderPipeline;
-import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
 import combatant.client.render.engine.pipeline.RenderPipelineContract;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
 import combatant.client.render.engine.rhi.pipeline.PipelineMetadata;
@@ -26,9 +25,6 @@ import combatant.client.render.engine.rhi.pipeline.PipelineMetadata;
 public abstract class RenderPipelineMixin implements IRenderPipeline {
     @Unique
     private boolean combatant$lineSmooth;
-
-    @Unique
-    private ShapeClipRenderPassContract combatant$shapeClipContract = ShapeClipRenderPassContract.NONE;
 
     @Unique
     private RenderPipelineContract combatant$contract = RenderPipelineContract.EXTENDED;
@@ -44,16 +40,6 @@ public abstract class RenderPipelineMixin implements IRenderPipeline {
     @Override
     public boolean combatant$getLineSmooth() {
         return combatant$lineSmooth;
-    }
-
-    @Override
-    public void combatant$setShapeClipContract(ShapeClipRenderPassContract contract) {
-        this.combatant$shapeClipContract = contract == null ? ShapeClipRenderPassContract.NONE : contract;
-    }
-
-    @Override
-    public ShapeClipRenderPassContract combatant$getShapeClipContract() {
-        return combatant$shapeClipContract;
     }
 
     @Override

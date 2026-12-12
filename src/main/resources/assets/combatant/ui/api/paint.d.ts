@@ -21,6 +21,12 @@ export type UiCornerFill = Readonly<{
   bottomLeftColor: UiResolvedColor;
 }>;
 export type UiFillPaint = UiSolidFill | UiLinearFill | UiCornerFill;
+/** Straight RGB bytes (not premultiplied), in red/green/blue order. */
+export type UiRgb = [red: number, green: number, blue: number];
+/** Straight RGBA bytes, with alpha last in this tuple only. */
+export type UiRgba = [red: number, green: number, blue: number, alpha: number];
+/** HSV coordinates in degrees and percentages, including straight alpha. */
+export type UiHsva = { hue: number; saturation: number; brightness: number; alpha: number };
 
 export declare const color: Readonly<{
   /** Returns canonical uppercase #AARRGGBB. Six-digit input has alpha FF. */
@@ -32,6 +38,20 @@ export declare const color: Readonly<{
   alphaByte(value: UiResolvedColor): number;
   /** Replaces, rather than multiplies, the alpha byte. RGB bits are preserved. */
   withAlphaByte(value: UiResolvedColor, alpha: number): UiResolvedColor;
+  /** Explicitly clip finite input to finite ordered bounds. Nonfinite values are rejected. */
+  clamp(value: number, min: number, max: number): number;
+  /** Wrap finite degrees to [0, 360). */
+  wrapHue(value: number): number;
+  /** Finite channels in [0, 255], rounded to nearest byte; alpha defaults to 255. */
+  fromRgb(red: number, green: number, blue: number, alpha?: number): UiResolvedColor;
+  /** Decode straight, unpremultiplied RGBA bytes; six-digit input has alpha 255. */
+  toRgba(value: UiResolvedColor): UiRgba;
+  /** Hue in degrees; saturation and brightness in [0, 100]. Returns RGB bytes. */
+  hsvToRgb(hue: number, saturation: number, brightness: number): UiRgb;
+  /** HSV as above, alpha percent in [0, 100] (default 100); output is alpha-first. */
+  fromHsv(hue: number, saturation: number, brightness: number, alpha?: number): UiResolvedColor;
+  /** Decode HSV/alpha. Achromatic input uses the caller's hue hint (default 0); no state is retained. */
+  toHsv(value: UiResolvedColor, achromaticHue?: number): UiHsva;
 }>;
 
 /** Spread exactly one complete fill fragment into a fresh native ui.box init. */

@@ -64,6 +64,37 @@ final class UiClipRecordsTest {
     }
 
     @Test
+    void longPolygonPayloadDoesNotConsumeFollowingHeader() {
+        int vertices = 33;
+        double[] xy = new double[vertices * 2];
+        for (int i = 0; i < vertices; i++) {
+            double theta = 2 * Math.PI * i / vertices;
+            xy[i * 2] = 50 + 40 * Math.cos(theta);
+            xy[i * 2 + 1] = 50 + 40 * Math.sin(theta);
+        }
+        UiShape polygon = UiShape.polyline(xy, vertices, true);
+        List<UiShape> shapes = List.of(UiShape.rect(0, 0, 100, 100), polygon, UiShape.circle(50, 50, 20));
+        int payloadRecords = (vertices * 2 + WORDS - 1) / WORDS;
+        ByteBuffer data = buffer(3 + payloadRecords);
+        assertEquals(data.capacity(), byteSize(shapes));
+        write(shapes, data);
+        assertEquals(data.capacity(), data.position());
+        assertEquals(EXTENDED_POLYGON, get(data, 1, KIND));
+        assertEquals(vertices, data.getInt(BYTES + PARAMS0 * 4));
+        int payload = 2 * BYTES;
+        for (int i = 0; i < vertices; i++) {
+            assertEquals((float) (xy[i * 2] - polygon.bounds().x()), data.getFloat(payload + i * 8));
+            assertEquals((float) (xy[i * 2 + 1] - polygon.bounds().y()), data.getFloat(payload + i * 8 + 4));
+        }
+        int next = 2 + payloadRecords;
+        assertEquals(3f, get(data, next, KIND));
+        assertEquals(30f, get(data, next, BOUNDS));
+        ByteBuffer shortBuffer = buffer(3);
+        assertThrows(IllegalArgumentException.class, () -> write(shapes, shortBuffer));
+        assertEquals(0, shortBuffer.position());
+    }
+
+    @Test
     void scratchReuseClearsInactiveWordsAndPreservesNeighborRanges() {
         ByteBuffer data = buffer(3);
         for (int i = 0; i < data.capacity(); i++) data.put(i, (byte) 0x7f);

@@ -6,7 +6,11 @@
  */
 package combatant.client.render.engine.ui.material;
 
+import net.minecraft.resources.Identifier;
+
+import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 public final class UiMaterialCatalog {
     private static final UiGlassOpticsSpec REACTIVE_SMOKED = UiGlassOpticsSpec.LIQUID
@@ -27,39 +31,81 @@ public final class UiMaterialCatalog {
             .withSurfaceRoughness(0.67f).withFrost(0.78f)
             .withOpticalThickness(0.88f);
 
+    private static final Object BUILTIN_OWNER = new Object();
+    private static final UiMaterialRegistry REGISTRY = new UiMaterialRegistry();
+
+    static {
+        solid("ice", UiSurfaceMaterialSpec.ICE, "light-ice");
+        solid("graphite", UiSurfaceMaterialSpec.GRAPHITE);
+        solid("ceramic", UiSurfaceMaterialSpec.CERAMIC);
+        solid("brushed-metal", UiSurfaceMaterialSpec.BRUSHED_METAL, "brushed", "brushedmetal");
+        solid("satin-titanium", UiSurfaceMaterialSpec.SATIN_TITANIUM, "satin", "titanium", "satin-metal");
+        solid("soft-touch", UiSurfaceMaterialSpec.SOFT_TOUCH, "softtouch", "polymer");
+        solid("phosphor-led", UiSurfaceMaterialSpec.PHOSPHOR_LED, "led", "dot-matrix", "dotmatrix");
+
+        glass("liquid", UiGlassOpticsSpec.LIQUID);
+        glass("reactive-smoked", REACTIVE_SMOKED, "smoked-glass");
+        glass("soft-lens", SOFT_LENS);
+        glass("etched-glass", ETCHED_GLASS);
+
+        honeycomb("hex-path", UiHoneycombMaterialSpec.HEX_PATH);
+        honeycomb("subtle", UiHoneycombMaterialSpec.SUBTLE, "low");
+        honeycomb("emissive", UiHoneycombMaterialSpec.EMISSIVE, "bright");
+    }
+
     private UiMaterialCatalog() {}
 
+    public static UiMaterialRegistry registry() { return REGISTRY; }
+
     public static UiSurfaceMaterialSpec solid(String name) {
-        return switch (normalize(name)) {
-            case "ice", "light-ice" -> UiSurfaceMaterialSpec.ICE;
-            case "graphite" -> UiSurfaceMaterialSpec.GRAPHITE;
-            case "ceramic" -> UiSurfaceMaterialSpec.CERAMIC;
-            case "brushed-metal", "brushed", "brushedmetal" -> UiSurfaceMaterialSpec.BRUSHED_METAL;
-            case "satin-titanium", "satin", "titanium", "satin-metal" -> UiSurfaceMaterialSpec.SATIN_TITANIUM;
-            case "soft-touch", "softtouch", "polymer" -> UiSurfaceMaterialSpec.SOFT_TOUCH;
-            case "phosphor-led", "led", "dot-matrix", "dotmatrix" -> UiSurfaceMaterialSpec.PHOSPHOR_LED;
-            default -> null;
-        };
+        return lookup("solid", name, UiSurfaceMaterialSpec.class, null);
     }
 
     public static UiGlassOpticsSpec glass(String name) {
-        return switch (normalize(name)) {
-            case "reactive-smoked", "smoked-glass" -> REACTIVE_SMOKED;
-            case "soft-lens" -> SOFT_LENS;
-            case "etched-glass" -> ETCHED_GLASS;
-            default -> UiGlassOpticsSpec.LIQUID;
-        };
+        return lookup("glass", name, UiGlassOpticsSpec.class, UiGlassOpticsSpec.LIQUID);
     }
 
     public static UiHoneycombMaterialSpec honeycomb(String name) {
-        return switch (normalize(name)) {
-            case "subtle", "low" -> UiHoneycombMaterialSpec.SUBTLE;
-            case "emissive", "bright" -> UiHoneycombMaterialSpec.EMISSIVE;
-            default -> UiHoneycombMaterialSpec.HEX_PATH;
-        };
+        return lookup("honeycomb", name, UiHoneycombMaterialSpec.class, UiHoneycombMaterialSpec.HEX_PATH);
     }
 
-    private static String normalize(String value) {
-        return value == null ? "" : value.strip().toLowerCase(Locale.ROOT).replace('_', '-');
+    private static <T> T lookup(String category, String name, Class<T> type, T fallback) {
+        String normalized = name == null ? "" : name.strip();
+        // Explicit namespaced IDs are not rewritten; normalize only the existing shorthand names.
+        Identifier id = normalized.indexOf(':') >= 0 ? Identifier.tryParse(normalized)
+                : Identifier.tryParse("combatant:material/" + category + "/"
+                        + normalized.toLowerCase(Locale.ROOT).replace('_', '-'));
+        var definition = REGISTRY.find(id, type);
+        return definition == null ? fallback : definition.defaults();
+    }
+
+    private static void solid(String name, UiSurfaceMaterialSpec preset, String... aliases) {
+        register("solid", name, UiSurfaceMaterialSpec.class, preset, UiMaterialSchemas.SURFACE,
+                material -> new UiMaterialRegistry.Inputs(
+                        material.samplesBackdrop() ? material.lighting().source() : UiMaterialLightingSpec.Source.NONE,
+                        false, material.usesMaterialTexture()), aliases);
+    }
+
+    private static void glass(String name, UiGlassOpticsSpec preset, String... aliases) {
+        register("glass", name, UiGlassOpticsSpec.class, preset, UiMaterialSchemas.OPTICS,
+                optics -> UiMaterialRegistry.Inputs.BACKDROP, aliases);
+    }
+
+    private static void honeycomb(String name, UiHoneycombMaterialSpec preset, String... aliases) {
+        register("honeycomb", name, UiHoneycombMaterialSpec.class, preset, UiMaterialSchemas.HONEYCOMB,
+                material -> UiMaterialRegistry.Inputs.NONE, aliases);
+    }
+
+    private static <T> void register(String category, String name, Class<T> type, T preset,
+                                     List<UiMaterialRegistry.Parameter<T, ?>> parameters,
+                                     Function<T, UiMaterialRegistry.Inputs> inputs, String... aliases) {
+        var key = new UiMaterialRegistry.Key<>(id(category, name), type);
+        var ids = new Identifier[aliases.length];
+        for (int i = 0; i < aliases.length; i++) ids[i] = id(category, aliases[i]);
+        REGISTRY.register(BUILTIN_OWNER, new UiMaterialRegistry.Definition<>(key, preset, parameters, inputs), ids);
+    }
+
+    private static Identifier id(String category, String name) {
+        return Identifier.fromNamespaceAndPath("combatant", "material/" + category + "/" + name);
     }
 }

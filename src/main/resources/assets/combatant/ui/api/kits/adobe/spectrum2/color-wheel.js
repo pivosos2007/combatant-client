@@ -6,12 +6,13 @@
  */
 // TODO: Style UiColorWheel using shared color state and input mapping; retain existing wheel assets and appearance.
 import { SpectrumFoundation } from './foundation.js';
-import { clampColor,hsvHex,colorHandle } from './color-utils.js';
+import { color } from '../../../paint.js';
+import { hsvHex,colorHandle } from './color-utils.js';
 export class SpectrumColorWheel {
   static render(props={}){
     const key=ui.str(props.key,'s2:color-wheel'),p=SpectrumFoundation.colors(props.colors);
     const size=Math.max(144,ui.num(props.size,224)),disabled=!!props.disabled;
-    const hue=((ui.num(props.hue,265)%360)+360)%360;
+    const hue=color.wrapHue(ui.num(props.hue,265));
     const r=size*.416,theta=hue*Math.PI/180-Math.PI/2;
     const x=size/2+r*Math.cos(theta),y=size/2+r*Math.sin(theta);
     const children=[ui.image({key:`${key}:hue-map`,assetType:'texture',
