@@ -115,6 +115,22 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
         return copy.build();
     }
 
+    /** Specializes a single-color draw without changing its mesh ownership or borrowed table ranges. */
+    public RhiDrawCommand withPipelineAndBindings(RenderPipeline replacement,
+            java.util.function.Consumer<Builder> configure) {
+        if (colorAttachments.size() != 1 || colorAttachment == null || depthAttachment != null
+                || clearsAnyColorAttachment() || clearDepth.isPresent())
+            throw new IllegalStateException("Expected a load-only single-color draw");
+        Builder copy = builder(label).pipeline(replacement).colorAttachment(colorAttachment)
+                .mesh(mesh).instanceCount(instanceCount).transform(transform).lineWidth(lineWidth)
+                .uiUnderlayReplay(uiUnderlayReplay);
+        for (RhiUniformBinding uniform : uniforms) copy.uniform(uniform.name(), uniform.slice());
+        for (RhiSamplerBinding sampler : samplers) copy.sampler(sampler.name(), sampler.view(), sampler.sampler());
+        if (!tableLeases.isEmpty()) copy.tableLeases = new ArrayList<>(tableLeases);
+        configure.accept(copy);
+        return copy.build();
+    }
+
     public static final class Builder {
         private final String label;
         private List<RhiUniformBinding> uniforms;

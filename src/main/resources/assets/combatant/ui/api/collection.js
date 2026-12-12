@@ -144,20 +144,8 @@ const TABLE_FIELDS = ["columnGap", "rowGap"];
 const COLUMN_FIELDS = ["id", "width", "cell", "header"];
 const EMPTY_TABLE_OPTIONS = Object.freeze({});
 
-/**
- * Fixed tracks shared by header and body, lowered to native rows and columns.
- * Supply sufficient assigned content width; overflow is not a responsive track solver.
- * Row keys remain parent-local; cell widths do not depend on measured content.
- */
-function defineTable(id, keyOf, columns, options = EMPTY_TABLE_OPTIONS) {
-  const type = NAMESPACE + "table:" + segment(id, "Table ID");
-  if (typeof keyOf !== "function" || !Array.isArray(columns) || !columns.length) {
-    throw new TypeError("collection.table expects a key function and nonempty columns.");
-  }
-  definitionFields(options, TABLE_FIELDS, "table options");
-  const { columnGap = 0, rowGap = 0 } = options;
-  tableLength(columnGap, "Column gap");
-  tableLength(rowGap, "Row gap");
+/** Compile fixed cell tracks once for ordinary and virtual tables. */
+function compileTableColumns(columns, columnGap) {
   const seen = new Set();
   const tracks = new Array(columns.length);
   let hasHeader = false, measuredWidth = 0;
@@ -183,8 +171,6 @@ function defineTable(id, keyOf, columns, options = EMPTY_TABLE_OPTIONS) {
   if (!Number.isFinite(measuredWidth)) throw new RangeError("Table tracks exceed the native float range.");
   const rowStyle = Object.freeze({ display: "flex", flexDirection: "row", alignItems: "stretch",
     justifyContent: "start", gap: columnGap, flexGrow: 0, flexShrink: 0 });
-  const rootStyle = Object.freeze({ display: "flex", flexDirection: "column", alignItems: "stretch",
-    justifyContent: "start", gap: rowGap });
 
   function renderRow(item, key, context, header) {
     const cells = new Array(tracks.length);
@@ -198,6 +184,26 @@ function defineTable(id, keyOf, columns, options = EMPTY_TABLE_OPTIONS) {
     return ui.row({ key: header ? "header" : undefined, style: rowStyle, interactive: false,
       pointerEvents: "none", children: cells });
   }
+  return { hasHeader, contentWidth: measuredWidth, renderRow };
+}
+
+/**
+ * Fixed tracks shared by header and body, lowered to native rows and columns.
+ * Supply sufficient assigned content width; overflow is not a responsive track solver.
+ * Row keys remain parent-local; cell widths do not depend on measured content.
+ */
+function defineTable(id, keyOf, columns, options = EMPTY_TABLE_OPTIONS) {
+  const type = NAMESPACE + "table:" + segment(id, "Table ID");
+  if (typeof keyOf !== "function" || !Array.isArray(columns) || !columns.length) {
+    throw new TypeError("collection.table expects a key function and nonempty columns.");
+  }
+  definitionFields(options, TABLE_FIELDS, "table options");
+  const { columnGap = 0, rowGap = 0 } = options;
+  tableLength(columnGap, "Column gap");
+  tableLength(rowGap, "Row gap");
+  const { hasHeader, renderRow } = compileTableColumns(columns, columnGap);
+  const rootStyle = Object.freeze({ display: "flex", flexDirection: "column", alignItems: "stretch",
+    justifyContent: "start", gap: rowGap });
   const rows = defineKeyed(type, keyOf, (item, key, context) => renderRow(item, key, context, false));
   return ui.component(type, {}, (props, scope) => {
     if (scope.children.length || Object.keys(scope.slots).length) {
@@ -341,6 +347,61 @@ function defineVirtual(id, axis, keyOf, render) {
   });
 }
 
+const VIRTUAL_TABLE_FIELDS = ["columnGap"];
+const VIRTUAL_HEADER_FIELDS = ["key", "context"];
+
+/**
+ * Compile one track plan for a separately mounted header and a native-window body.
+ * The caller allocates both at the same content origin and sufficient width; the
+ * header is never a direct child of the indexed viewport. Native index owns row gap.
+ */
+function defineVirtualTable(id, keyOf, columns, options = EMPTY_TABLE_OPTIONS) {
+  const prefix = virtualPrefix(id);
+  if (typeof keyOf !== "function" || !Array.isArray(columns) || !columns.length) {
+    throw new TypeError("collection.virtualTable expects a key function and nonempty columns.");
+  }
+  definitionFields(options, VIRTUAL_TABLE_FIELDS, "virtual table options");
+  const { columnGap = 0 } = options;
+  tableLength(columnGap, "Column gap");
+  const { hasHeader, contentWidth, renderRow } = compileTableColumns(columns, columnGap);
+  const Body = defineVirtual(id, "y", keyOf, (item, key, context) => renderRow(item, key, context, false));
+  const Header = hasHeader ? ui.component(prefix + "header", {}, (props, scope) => {
+    definitionFields(props, VIRTUAL_HEADER_FIELDS, "virtual table header props");
+    if (!scope.localKey.trim()) throw new TypeError("Virtual table header requires a stable nonblank key.");
+    return renderRow(undefined, undefined, props.context, true);
+  }) : null;
+  return Object.freeze({ Body, Header, contentWidth });
+}
+
+const VIRTUAL_TREE_FIELDS = ["stateOf", "render"];
+
+/**
+ * The native source projects a flattened visible preorder, including each row's
+ * depth and expansion state. A window may start or end inside any branch.
+ * Expansion changes must publish a new authoritative source snapshot.
+ */
+function defineVirtualTree(id, keyOf, definition) {
+  definitionFields(definition, VIRTUAL_TREE_FIELDS, "virtual tree definition");
+  const { stateOf, render } = definition;
+  if (typeof keyOf !== "function" || typeof stateOf !== "function" || typeof render !== "function") {
+    throw new TypeError("collection.virtualTree expects key, stateOf and render functions.");
+  }
+  return defineVirtual(id, "y", keyOf, (item, key, context) => {
+    const state = stateOf(item, key, context);
+    if (state === null || typeof state !== "object" || Array.isArray(state)) {
+      throw new TypeError("Virtual tree row state must be an object.");
+    }
+    const { depth, expandable, expanded } = state;
+    if (!Number.isInteger(depth) || depth < 0 || depth >= MAX_TREE_DEPTH) {
+      throw new RangeError("Virtual tree depth must be an integer from 0 to 255.");
+    }
+    if (typeof expandable !== "boolean" || typeof expanded !== "boolean" || (expanded && !expandable)) {
+      throw new TypeError("Invalid virtual tree expansion state.");
+    }
+    return render(item, key, { depth: depth === 0 ? 0 : depth, expandable, expanded }, context);
+  });
+}
+
 export const collection = Object.freeze({
   isKey,
   project,
@@ -351,5 +412,7 @@ export const collection = Object.freeze({
   /** Compiles alternatives for a keyed slot. Only the selected branch is evaluated; null omits it. */
   branch: defineBranch,
   table: defineTable,
+  virtualTable: defineVirtualTable,
   tree: defineTree,
+  virtualTree: defineVirtualTree,
 });

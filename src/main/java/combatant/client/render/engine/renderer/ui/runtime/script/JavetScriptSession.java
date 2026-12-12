@@ -17,6 +17,7 @@ import com.caoccao.javet.values.reference.V8ValueArrayBuffer;
 import com.caoccao.javet.values.reference.V8ValueFunction;
 import com.caoccao.javet.values.reference.V8ValueGlobalObject;
 import com.caoccao.javet.values.reference.V8ValueTypedArray;
+import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
 import combatant.client.util.logging.DebugLog;
 
 import java.nio.ByteBuffer;
@@ -265,6 +266,41 @@ public final class JavetScriptSession implements AutoCloseable {
             } catch (JavetTerminatedException failure) {
                 terminated = true;
                 throw failure;
+            }
+        }
+
+        /** Invokes only the private bound edit callback. Its full-context request and
+         * bounded response share the already admitted native input backing. */
+        UiSettingEditCommand invokeSettingEdit(UiScriptPacket input) throws JavetException {
+            requireUsable();
+            if (released || inputState != InputState.FREE || input.baseRevision() != 0) {
+                throw new IllegalStateException("Setting edit input is busy, retained or released");
+            }
+            if (codecOwner == null) codecOwner = Thread.currentThread();
+            else if (codecOwner != Thread.currentThread()) throw new IllegalStateException("UI codec accessed outside its lane");
+            inputState = InputState.WRITING;
+            try (var guard = runtime.getGuard()) {
+                int size = Math.max(input.size(), UiScriptEditCodec.MAX_RESPONSE_BYTES);
+                ensureNativeInput(size);
+                ByteBuffer bytes = nativeInput.getByteBuffer();
+                if (bytes == null || !bytes.isDirect() || bytes.isReadOnly()
+                        || bytes.limit() != nativeInputCapacity || bytes.limit() < size) {
+                    throw new IllegalStateException("V8 native input has no writable direct view");
+                }
+                input.write(bytes);
+                inputState = InputState.READING;
+                try (V8Value result = handle.callExtended(global, true, nativeInput)) {
+                    if (result instanceof com.caoccao.javet.values.reference.V8ValuePromise promise) {
+                        promise.markAsHandled();
+                        throw new IllegalStateException("Asynchronous setting edits are not supported");
+                    }
+                    return UiScriptEditCodec.read(bytes, input.generation(), input.instance(), input.revision());
+                }
+            } catch (JavetTerminatedException failure) {
+                terminated = true;
+                throw failure;
+            } finally {
+                inputState = InputState.FREE;
             }
         }
 

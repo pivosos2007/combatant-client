@@ -17,6 +17,7 @@ import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectLowering;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.RhiGraphicsCommand;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
@@ -206,7 +207,7 @@ public final class UiPassCompiler {
                     vertices += textBatch.mesh.getVertexCount();
                     indices += textBatch.mesh.getIndicesCount();
                     logicalDraws++;
-                    if (textBatch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(textBatch.scissorSnapshot, appliedScissor)
+                    if (!textBatch.effectChain.active() && textBatch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(textBatch.scissorSnapshot, appliedScissor)
                             && UiNativeClip.appendText(CombatantRenderSystem.rhi(), textBatch, mainColorView,
                                     secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
                     int mirrorStart = draws.size();
@@ -219,6 +220,7 @@ public final class UiPassCompiler {
                             textBatch.placement,
                             textBatch.clipSnapshot
                     );
+                    if (textBatch.effectChain.active()) UiSurfaceEffectLowering.apply(draws, mirrorStart, textBatch.effectChain, screenW, screenH);
                     OrderedUiBatcher.mirrorNewDraws(draws, mirrorStart,
                             secondaryReplayView);
                     collectOrdinaryDraws();
@@ -233,7 +235,7 @@ public final class UiPassCompiler {
                 vertices += batch.mesh.getVertexCount();
                 indices += batch.mesh.getIndicesCount();
 
-                if (batch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(batch.scissorSnapshot, appliedScissor)
+                if (!batch.effectChain.active() && batch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(batch.scissorSnapshot, appliedScissor)
                         && UiNativeClip.appendBatch(CombatantRenderSystem.rhi(), batch, mainColorView,
                                 secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
 
@@ -273,6 +275,7 @@ public final class UiPassCompiler {
 
                 int mirrorStart = draws.size();
                 builder.endTo(draws);
+                if (batch.effectChain.active()) UiSurfaceEffectLowering.apply(draws, mirrorStart, batch.effectChain, screenW, screenH);
                 OrderedUiBatcher.mirrorNewDraws(draws, mirrorStart,
                         secondaryReplayView);
                 collectOrdinaryDraws();
@@ -368,7 +371,7 @@ public final class UiPassCompiler {
         for (int i = pass.replayStart(); i < draws.size(); i++) replays.add(draws.get(i));
     }
 
-    private static boolean matchesScissor(UiScissorSnapshot recorded, GlobalScissorState.Snapshot applied) {
+    static boolean matchesScissor(UiScissorSnapshot recorded, GlobalScissorState.Snapshot applied) {
         if (recorded == null || !recorded.active()) return applied == null;
         return applied != null && recorded.x() == applied.x() && recorded.y() == applied.y()
                 && recorded.width() == applied.width() && recorded.height() == applied.height();
@@ -474,6 +477,7 @@ public final class UiPassCompiler {
                 needsUiUnderlay |= request.requiresUiUnderlayCapture();
                 needsCurrentTargetSnapshot |= request.sceneSource() == UiBackdropRequest.SceneSource.CURRENT_TARGET;
                 transientPlan.requireTextSceneBlur(request);
+                transientPlan.requireTextReplaySnapshot(request);
                 continue;
             }
             if (!(entry instanceof DrawBatch batch)) continue;

@@ -467,6 +467,9 @@ public final class CombatantMainMenuScreen extends Screen {
 
         if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
         int stripTop = HudRenderUtil.mixColor(accent, 0xFFFFFFFF, .16f + hover * .28f);
+        // TODO: Fix the reported clipping regression after the hover animation settles:
+        // the left accent strip extends across the button and shrinks to roughly one-third height.
+        // The cause is unconfirmed; trace the clip state through deferred submission and native lowering.
         try {
             commands.submit(polygonComponent.set(g.housing(), UiPaint.linear(
                             withAlpha(stripTop, Math.round(opacity * (193f + hover * 62f))),

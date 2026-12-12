@@ -1,0 +1,160 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+package combatant.client.render.engine.renderer.ui;
+
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.rhi.CombatantRhi;
+import combatant.client.render.engine.rhi.RhiDrawCommand;
+import combatant.client.render.engine.rhi.RhiGraphicsCommand;
+import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Owns one capture-aware submission stream on the render thread. A barrier submits both
+ * primary and replay ranges before the caller reads a mutable target. Commands cannot cross
+ * barriers, and native admission must not submit or reorder an already recorded draw.
+ */
+final class UiCaptureDrawStream implements AutoCloseable {
+    private final ArrayList<RhiDrawCommand> ordinary;
+    private ArrayList<RhiGraphicsCommand> primary;
+    private ArrayList<RhiGraphicsCommand> replays;
+    private ArrayList<RhiGraphicsCommand> stagedPrimary;
+    private ArrayList<RhiGraphicsCommand> stagedReplays;
+
+    UiCaptureDrawStream(int expectedBatches) {
+        ordinary = new ArrayList<>(expectedBatches);
+    }
+
+    List<RhiDrawCommand> ordinary() { return ordinary; }
+
+    boolean appendBatch(DrawBatch batch, GpuTextureView color, GpuTextureView underlay) {
+        if (batch.type.usesClimate() || !batch.clipSnapshot.usesAnalyticPipeline()) return false;
+        var scissor = GlobalScissorState.snapshot();
+        if (!UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
+        prepareStaging();
+        if (!UiNativeClip.appendBatch(CombatantRenderSystem.rhi(), batch, color, underlay,
+                scissor, stagedPrimary, stagedReplays)) return false;
+        commitNative();
+        return true;
+    }
+
+    /** Climate inputs have already been prepared at the caller's capture barrier. */
+    boolean appendClimate(DrawBatch batch, GpuTextureView color, GpuTextureView underlay,
+                          GpuTextureView field, GpuTextureView backdrop, GpuSampler sampler) {
+        if (!batch.clipSnapshot.usesAnalyticPipeline()) return false;
+        var scissor = GlobalScissorState.snapshot();
+        if (!UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
+        prepareStaging();
+        if (!UiNativeClip.appendClimate(CombatantRenderSystem.rhi(), batch, color, underlay,
+                field, backdrop, sampler, scissor, stagedPrimary, stagedReplays)) return false;
+        commitNative();
+        return true;
+    }
+
+    boolean appendText(TextBatch batch, GpuTextureView color, GpuTextureView underlay) {
+        if (batch.liquidGlass || !batch.clipSnapshot.usesAnalyticPipeline()) return false;
+        var scissor = GlobalScissorState.snapshot();
+        if (!UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
+        prepareStaging();
+        if (!UiNativeClip.appendText(CombatantRenderSystem.rhi(), batch, color, underlay,
+                scissor, stagedPrimary, stagedReplays)) return false;
+        commitNative();
+        return true;
+    }
+
+    private void prepareStaging() {
+        if (stagedPrimary == null) {
+            stagedPrimary = new ArrayList<>(1);
+            stagedReplays = new ArrayList<>(1);
+        }
+        if (!stagedPrimary.isEmpty() || !stagedReplays.isEmpty()) {
+            throw new IllegalStateException("Uncommitted native UI commands");
+        }
+    }
+
+    private void commitNative() {
+        prepareNative();
+        primary().addAll(stagedPrimary);
+        stagedPrimary.clear();
+        replays().addAll(stagedReplays);
+        stagedReplays.clear();
+    }
+
+    void prepareNative() {
+        if (primary == null) {
+            primary = new ArrayList<>();
+            replays = new ArrayList<>();
+        }
+        collectOrdinary();
+    }
+
+    private void collectOrdinary() {
+        for (int i = 0; i < ordinary.size(); i++) {
+            RhiDrawCommand command = ordinary.get(i);
+            (command != null && command.uiUnderlayReplay ? replays : primary).add(command);
+        }
+        ordinary.clear();
+    }
+
+    List<RhiGraphicsCommand> primary() { return primary; }
+    List<RhiGraphicsCommand> replays() { return replays; }
+
+    void flush() {
+        if (primary == null || (primary.isEmpty() && replays.isEmpty())) {
+            OrderedUiBatcher.flushPendingDraws(ordinary);
+            return;
+        }
+        flushMixed(CombatantRenderSystem.rhi());
+    }
+
+    void flushMixed(CombatantRhi rhi) {
+        Objects.requireNonNull(rhi, "rhi");
+        collectOrdinary();
+        primary.addAll(replays);
+        replays.clear();
+        if (primary.isEmpty()) return;
+        // Invalidate before submission: a failed draw may already have modified the backdrop.
+        UiPassExecutor.invalidateCapturedWrites(primary);
+        try {
+            // As in UiPassExecutor, the backend owns the handles from submission entry.
+            rhi.drawMeshes(primary);
+        } finally {
+            primary.clear();
+        }
+    }
+
+    @Override public void close() {
+        Throwable failure = release(ordinary, null);
+        failure = release(primary, failure);
+        failure = release(replays, failure);
+        failure = release(stagedPrimary, failure);
+        failure = release(stagedReplays, failure);
+        if (failure instanceof RuntimeException exception) throw exception;
+        if (failure instanceof Error error) throw error;
+    }
+
+    private static Throwable release(List<? extends RhiGraphicsCommand> commands, Throwable failure) {
+        if (commands == null) return failure;
+        for (int i = 0; i < commands.size(); i++) {
+            RhiGraphicsCommand command = commands.get(i);
+            try {
+                if (command != null && command.mesh() != null) command.mesh().close();
+            } catch (RuntimeException | Error closeFailure) {
+                if (failure == null) failure = closeFailure;
+                else if (failure != closeFailure) failure.addSuppressed(closeFailure);
+            }
+        }
+        commands.clear();
+        return failure;
+    }
+}

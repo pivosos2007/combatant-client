@@ -13,7 +13,11 @@
  * submerged-water GPU history. This work must retain the upstream credit.
  */
 #ifdef COMBATANT_CLIMATE_FIELD
+#ifdef COMBATANT_CLIMATE_FIELD_BINDING
+layout(binding = COMBATANT_CLIMATE_FIELD_BINDING) uniform sampler2D u_ClimateField;
+#else
 uniform sampler2D u_ClimateField;
+#endif
 
 // Original BigWings droplet shaping functions (namespaced for UI shader use).
 float climateDriveSawTooth(float t) {

@@ -70,6 +70,14 @@ final class UiTransientTargetPlan {
         if (domain != null) requireBlur(domain, request.sceneBlur().quality().iterations);
     }
 
+    /** Potential read isolation for captured-scene or underlay text replay. Actual allocation
+     * remains on demand and is performed only when the resolved texture aliases an output. */
+    void requireTextReplaySnapshot(UiBackdropRequest request) {
+        if (!request.requiresCapturedScene() && !request.usesUiUnderlayAsScene()) return;
+        require(Attachment.CURRENT_TARGET_SNAPSHOT);
+        if (request.sceneBlur().enabled()) requireBlur(Domain.CURRENT_TARGET, request.sceneBlur().quality().iterations);
+    }
+
     void require(Attachment attachment) {
         requireSlot(BLUR_SLOTS + attachment.ordinal());
     }

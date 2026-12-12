@@ -19,6 +19,9 @@ import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectLowering;
+import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectPipelines;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.uniform.MeshBuilder;
@@ -52,6 +55,8 @@ public final class UiDirectTexturedRenderer {
             if (mesh.isBuilding()) mesh.end();
             if (mesh.getIndicesCount() <= 0) return;
 
+            UiEffectChain effects = CombatantRenderSystem.ui().drawContext().effects().snapshot();
+            if (effects.active()) UiSurfaceEffectPipelines.requireSupported(pipeline);
             if (UiDeferredScheduler.shouldDefer()) {
                 OrderedUiBatcher batcher = CombatantRenderSystem.ui().batcher();
                 if (batcher.isActive() && (batcher.hasPendingWork() || UiRenderDispatcher.hasPendingCommands())) {
@@ -69,7 +74,8 @@ public final class UiDirectTexturedRenderer {
                             samplerView,
                             sampler,
                             pipeline,
-                            copy
+                            copy,
+                            effects
                     ));
                 }
                 return;
@@ -90,7 +96,7 @@ public final class UiDirectTexturedRenderer {
                     "CombatantRenderSystem.ui().directTextureBatch()",
                     1,
                     (context, rhi) -> draw(
-                            mesh, pipeline, resolvedSamplerName, samplerView, sampler, clip, layer, rhi)
+                            mesh, pipeline, resolvedSamplerName, samplerView, sampler, clip, layer, rhi, effects)
             );
         } finally {
             UiRenderDispatcher.flushLayer();
@@ -104,7 +110,7 @@ public final class UiDirectTexturedRenderer {
                      GpuSampler sampler,
                      UiClipSnapshot clip,
                      UiLayer layer,
-                     CombatantRhi rhi) {
+                     CombatantRhi rhi, UiEffectChain effects) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.gameRenderer == null || rhi == null) return;
         RenderTarget framebuffer = minecraft.gameRenderer.mainRenderTarget();
@@ -117,7 +123,7 @@ public final class UiDirectTexturedRenderer {
         boolean analyticClip = pipeline == UiTexturePipelines.UI_TEXTURED
                 && resolvedClip.usesAnalyticPipeline();
         if (analyticClip) {
-            if ("u_Texture".equals(samplerName)) {
+            if (!effects.active() && "u_Texture".equals(samplerName)) {
                 GpuTextureView underlayView = null;
                 if (layer != null && UiBlurResources.isUiUnderlayRequested(layer)) {
                     TextureTarget underlay = UiBlurResources.uiUnderlayTarget(minecraft, layer);
@@ -138,9 +144,11 @@ public final class UiDirectTexturedRenderer {
         }
 
         List<RhiDrawCommand> commands = new ArrayList<>(2);
-        draw.endTo(commands);
-        appendUiUnderlayReplay(commands, minecraft, layer);
         try {
+            draw.endTo(commands);
+            if (effects.active()) UiSurfaceEffectLowering.apply(commands, 0, effects,
+                    minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight());
+            appendUiUnderlayReplay(commands, minecraft, layer);
             if (!commands.isEmpty()) rhi.drawMeshes(commands);
         } finally {
             // Mirrors OrderedUiBatcher's exceptional-range cleanup. Backends normally release

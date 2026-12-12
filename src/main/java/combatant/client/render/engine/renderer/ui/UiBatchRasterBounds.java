@@ -72,7 +72,7 @@ final class UiBatchRasterBounds {
         for (int i = order.size() - 1; i >= floor; i--) {
             checks++;
             if (!(order.get(i) instanceof DrawBatch batch) || !supports(batch.type)
-                    || !batch.rasterBounds.known || !batch.mesh.isBuilding()
+                    || batch.effectChain.active() || !batch.rasterBounds.known || !batch.mesh.isBuilding()
                     || batch.scissorSnapshot.id() != 0L || batch.clipSnapshot.id() != 0L) {
                 return searchResult(metrics, checks, GeometrySearchResult.BARRIER, null);
             }

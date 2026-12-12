@@ -12,6 +12,7 @@ import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.batch.UiRenderDescriptor;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
@@ -41,6 +42,7 @@ public final class DrawBatch {
     public combatant.client.render.engine.ui.geometry.UiRect glassBounds;
     /** Exact submitted primitive bounds, preserved even when adjacent glass quads are batched. */
     public final List<combatant.client.render.engine.ui.geometry.UiRect> glassRegions = new ArrayList<>();
+    public UiEffectChain effectChain = UiEffectChain.NONE;
     public UiClipSnapshot clipSnapshot = UiClipSnapshot.NONE;
     public UiScissorSnapshot scissorSnapshot = UiScissorSnapshot.NONE;
 
@@ -54,6 +56,7 @@ public final class DrawBatch {
     public void begin(GpuTextureView view, GpuSampler sampler,
                       UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
         rasterBounds.clear();
+        effectChain = UiEffectChain.NONE;
         this.materialMode = null;
         this.glassVisual = UiGlassVisual.DEFAULT;
         this.materialLightingSource = combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.NONE;

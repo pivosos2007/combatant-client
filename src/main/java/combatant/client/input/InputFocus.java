@@ -27,6 +27,16 @@ public final class InputFocus {
         textOwner = null;
     }
 
+    /** Identity checks for retained input hosts; the capability itself is never exported. */
+    public boolean ownsText(Object candidate) {
+        return candidate != null && textOwner == candidate;
+    }
+
+    public boolean hasForeignTextOwner(Object candidate) {
+        Object current = textOwner;
+        return current != null && current != candidate;
+    }
+
     public Snapshot snapshot() {
         return new Snapshot(screenOwner != null, textOwner != null);
     }

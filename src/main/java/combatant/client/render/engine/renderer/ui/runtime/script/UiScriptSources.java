@@ -167,6 +167,13 @@ public final class UiScriptSources implements ClientServiceProvider {
             return source.available() ? source.store.snapshot() : null;
         }
 
+        /** Validates an already sampled publication without invoking its refresh callback again. */
+        boolean isPublished(UiScriptDataStore.Snapshot observed) {
+            source.checkThread();
+            return observed != null && source.available() && source.store != null
+                    && source.store.snapshot() == observed;
+        }
+
         /** Mounted projections must not publish work for retired identities or obsolete read fields. */
         boolean acceptsMountedPublication(UiScriptDataStore.Snapshot observed,
                                           List<UiScriptDependencies.Dependency> dependencies) {

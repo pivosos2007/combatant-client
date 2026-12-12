@@ -14,6 +14,7 @@ import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.text.backend.TextPlacementMode;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -46,8 +47,8 @@ public final class TextCommandBuffer {
     public void append(List<Object> order, String label, GlyphFont font, MeshBuilder source,
                        RenderPipeline pipeline, TextPlacementMode placement,
                        UiRect bounds, UiBackdropBlendSpec blend, UiBackdropRequest backdrop,
-                       UiScissorSnapshot scissor, UiClipSnapshot clip) {
-        TextBatch batch = adjacent(order, font, pipeline, placement, bounds, blend, backdrop, scissor, clip);
+                       UiScissorSnapshot scissor, UiClipSnapshot clip, UiEffectChain effects) {
+        TextBatch batch = adjacent(order, font, pipeline, placement, bounds, blend, backdrop, scissor, clip, effects);
         boolean fresh = batch == null;
         if (fresh) {
             batch = obtain();
@@ -58,6 +59,7 @@ public final class TextCommandBuffer {
             }
         }
         batch.append(source);
+        batch.effectChain = effects;
         if (fresh) {
             order.add(batch);
         } else if (bounds != null) {
@@ -68,8 +70,9 @@ public final class TextCommandBuffer {
     static TextBatch adjacent(List<Object> order, GlyphFont font, RenderPipeline pipeline,
                               TextPlacementMode placement, UiRect bounds,
                               UiBackdropBlendSpec blend, UiBackdropRequest backdrop,
-                              UiScissorSnapshot scissor, UiClipSnapshot clip) {
+                              UiScissorSnapshot scissor, UiClipSnapshot clip, UiEffectChain effects) {
         if (order.isEmpty() || !(order.get(order.size() - 1) instanceof TextBatch last)) return null;
+        if (last.effectChain != effects) return null;
         boolean compatible = bounds == null
                 ? last.canMerge(font, pipeline, placement, scissor, clip)
                 : last.canMergeLiquidGlass(font, pipeline, placement, blend, backdrop, scissor, clip);

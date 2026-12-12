@@ -347,6 +347,14 @@ public final class UiRuntime {
         return inputDispatcher;
     }
 
+    /** Installs an owner-side retained surface effect policy. Null restores the inactive path.
+     * The resolver receives transformed bounds; it must return only declarations supported
+     * by the node's draw families. Neither layout nor input ownership is changed. */
+    public void setEffectResolver(UiRenderer.EffectResolver resolver) {
+        requireEnvironmentMutation();
+        renderer.setEffectResolver(resolver);
+    }
+
     /** Retires input and action ownership without destroying the retained tree. */
     public void releaseInput() {
         inputDispatcher.commitTree(null);
@@ -384,7 +392,8 @@ public final class UiRuntime {
             layoutRevision++;
             diagnostics.counters().setNodeCount(0);
             try {
-                releaseInput();
+                try { releaseInput(); }
+                finally { inputDispatcher.releaseCombatantInput(); }
             } finally {
                 transaction.commit();
             }
@@ -396,6 +405,7 @@ public final class UiRuntime {
                     try {
                         assetRegistry.clear();
                     } finally {
+                        renderer.setEffectResolver(null);
                         renderer.compile(null);
                         renderProgramRevision++;
                     }
@@ -598,6 +608,10 @@ public final class UiRuntime {
      * This callback must not reconcile the tree or trigger another layout pass.
      */
     public void render(UiRenderContext context, Runnable afterScrollLayout) {
+        if (released || releaseRequested) return;
+        // Deliver asynchronous control receipts before layout or draw submission. A model
+        // observer may release or replace this document synchronously during the owner pump.
+        inputDispatcher.pumpControls();
         if (released || releaseRequested) return;
         long start = System.nanoTime();
         if (hasLayout) {

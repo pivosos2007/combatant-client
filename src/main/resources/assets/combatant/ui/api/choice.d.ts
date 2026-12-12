@@ -5,9 +5,9 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import type { UiCollectionKey } from './collection.js';
+import type { UiCollectionKey, UiVirtualCollectionProps } from './collection.js';
 import type { UiButtonActions, UiButtonDefinition, UiButtonSignal } from './control.js';
-import type { UiInlineStyle, UiSemanticComponent } from './ui.js';
+import type { UiInlineStyle, UiSemanticComponent, UiNode } from './ui.js';
 import type { UiMotionDeclaration } from './interaction.js';
 
 export type UiChoiceMode = 'single' | 'multiple';
@@ -26,9 +26,16 @@ export type UiChoiceDefinition<T extends UiChoiceItem> = {
   motions?: Readonly<Partial<Record<UiButtonSignal<'radio'>, UiMotionDeclaration>>>;
   present: UiButtonDefinition<'radio', { item: Readonly<T> }>['present'];
 };
+/** Native window only; selection may include keys outside the window. */
+export type UiVirtualChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> =
+  Omit<UiVirtualCollectionProps<T>, 'context'> & Pick<UiChoiceProps<M, T>, 'selected' | 'disabled' | 'reducedMotion'>;
 export declare const choice: Readonly<{
   /** Each item's action requests a change from the external value owner. No JS selection store. */
   define<M extends UiChoiceMode, T extends UiChoiceItem = UiChoiceItem>(
     id: string, mode: M, definition: UiChoiceDefinition<T>
   ): UiSemanticComponent<UiChoiceProps<M, T>, never>;
+  /** id must match the native index definition. Only the projected array is rendered. */
+  virtual<M extends UiChoiceMode, T extends UiChoiceItem = UiChoiceItem>(
+    id: string, mode: M, definition: UiChoiceDefinition<T>
+  ): (props: UiVirtualChoiceProps<M, T>) => UiNode;
 }>;

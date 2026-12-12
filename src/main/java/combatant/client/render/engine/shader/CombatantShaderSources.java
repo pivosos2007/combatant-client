@@ -118,6 +118,43 @@ public enum CombatantShaderSources {
         return variantId.withPath(variantId.getPath().replace(UI_UNDERLAY_SUFFIX, ""));
     }
 
+    /** Explicit single-color output contract for the independent surface-response permutation. */
+    public enum SurfaceOutput {
+        COLOR("color", "__surface_effect_color"),
+        FRAG_COLOR("fragColor", "__surface_effect_frag_color");
+
+        private final String variable;
+        private final String suffix;
+        SurfaceOutput(String variable, String suffix) {
+            this.variable = variable;
+            this.suffix = suffix;
+        }
+    }
+
+    private static final Identifier SURFACE_EFFECT_INCLUDE = Identifier.fromNamespaceAndPath(
+            "combatant", "shaders/ui/includes/ui_surface_effect.glsl");
+
+    public static Identifier surfaceEffectVariantId(Identifier base, SurfaceOutput output) {
+        String path = base.getPath();
+        int extension = shaderExtensionStart(path);
+        if (surfaceOutput(base) != null) throw new IllegalArgumentException("Already specialized surface shader");
+        return base.withPath(extension >= 0
+                ? path.substring(0, extension) + output.suffix + path.substring(extension)
+                : path + output.suffix);
+    }
+
+    private static SurfaceOutput surfaceOutput(Identifier id) {
+        for (SurfaceOutput output : SurfaceOutput.values()) {
+            if (id.getPath().contains(output.suffix)) return output;
+        }
+        return null;
+    }
+
+    private static Identifier surfaceEffectBaseId(Identifier id) {
+        SurfaceOutput output = surfaceOutput(id);
+        return output == null ? id : id.withPath(id.getPath().replace(output.suffix, ""));
+    }
+
     public static Identifier extendedResourceId(Identifier id, ShaderType type) {
         String path = id.getPath();
         if (!path.startsWith(SHADER_PREFIX)) {
@@ -188,7 +225,7 @@ public enum CombatantShaderSources {
     public static String load(ResourceManager resourceManager, Identifier id, ShaderType type) {
         boolean analyticClip = isAnalyticClipVariant(id);
         boolean uiUnderlay = isUiUnderlayVariant(id);
-        Identifier sourceId = uiUnderlayBaseId(analyticClipBaseId(id));
+        Identifier sourceId = surfaceEffectBaseId(uiUnderlayBaseId(analyticClipBaseId(id)));
         Optional<Resource> direct = resourceManager.getResource(sourceId);
         if (direct.isPresent()) {
             return load(resourceManager, id, sourceId, direct.get(), analyticClip, uiUnderlay);
@@ -226,7 +263,22 @@ public enum CombatantShaderSources {
             }
             if (analyticClip) raw = injectDefineAfterVersion(raw, ANALYTIC_CLIP_DEFINE);
             if (uiUnderlay) raw = injectDefineAfterVersion(raw, UI_UNDERLAY_DEFINE);
-            return expandIncludes(resourceManager, sourceId, raw, new HashSet<>());
+            SurfaceOutput surface = surfaceOutput(requestedId);
+            if (surface == null) return expandIncludes(resourceManager, sourceId, raw, new HashSet<>());
+            // Wrap the original entry point so early returns and all shape/glyph coverage survive.
+            // Expand the response as a separate guarded include root: an earlier conditional clip
+            // include must not consume the read-table helper when the clip define is absent.
+            raw = injectDefineAfterVersion(raw, "#define main combatantSurfaceBaseMain\n");
+            String original = expandIncludes(resourceManager, sourceId, raw, new HashSet<>());
+            Resource response = resourceManager.getResource(SURFACE_EFFECT_INCLUDE)
+                    .orElseThrow(() -> new IOException("Missing surface effect include"));
+            try (Reader effectReader = response.openAsReader()) {
+                String effect = expandIncludes(resourceManager, SURFACE_EFFECT_INCLUDE,
+                        IOUtils.toString(effectReader), new HashSet<>());
+                return original + "\n#undef main\n" + effect
+                        + "\nvoid main() { combatantSurfaceBaseMain(); " + surface.variable
+                        + " = combatantApplySurfaceEffect(" + surface.variable + "); }\n";
+            }
         } catch (Exception e) {
             DebugLog.error("[ShaderSource] failed to read shader source: " + requestedId + " (base " + sourceId + ")", e);
             throw new RuntimeException("Failed to read shader source: " + requestedId + " (base " + sourceId + ")", e);

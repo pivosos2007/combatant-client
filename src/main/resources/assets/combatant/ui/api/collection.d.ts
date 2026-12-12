@@ -70,6 +70,31 @@ export type UiVirtualCollectionProps<T, C = undefined> = Readonly<{
 } & ([C] extends [undefined] ? { context?: C } : { context: C })>;
 export type UiVirtualCollection<T, C = undefined> = (props: UiVirtualCollectionProps<T, C>) => UiNode;
 
+/** Row state comes from the same authoritative visible-preorder snapshot as the native index. */
+export type UiVirtualTreeDefinition<T, K extends UiCollectionKey, C = undefined> = Readonly<{
+  /** Depth is an integer in [0, 255]; expanded is false for leaves. */
+  stateOf: (item: T, key: K, context: C) => UiTreeItemState;
+  render: (item: T, key: K, state: UiTreeItemState, context: C) => UiChildInput;
+}>;
+export type UiVirtualTree<T, C = undefined> = UiVirtualCollection<T, C>;
+
+/** Row gap belongs to the native index, not the table presentation. */
+export type UiVirtualTableOptions = Readonly<{ columnGap?: number; rowGap?: never }>;
+export type UiVirtualTableHeaderProps<C = undefined> = Readonly<{
+  key: string;
+  children?: never;
+  slots?: never;
+  modifiers?: never;
+} & ([C] extends [undefined] ? { context?: C } : { context: C })>;
+export type UiVirtualTable<T, C = undefined> = Readonly<{
+  /** A non-indexed sibling of Body, or null when no column supplies a header. */
+  Header: ((props: UiVirtualTableHeaderProps<C>) => UiNode) | null;
+  /** The vertically scrolling native-window owner. */
+  Body: UiVirtualCollection<T, C>;
+  /** Sum of fixed tracks and column gaps in logical units (native float precision). */
+  contentWidth: number;
+}>;
+
 export declare const collection: Readonly<{
   isKey(value: unknown): value is UiCollectionKey;
   /**
@@ -105,10 +130,26 @@ export declare const collection: Readonly<{
   table<T, K extends UiCollectionKey, C = undefined>(
     id: string, keyOf: (item: T) => K, columns: readonly UiTableColumn<T, K, C>[], options?: UiTableOptions
   ): UiTable<T, C>;
+  /**
+   * Shares one fixed column plan between the separate header and native-window body.
+   * Allocate both at the same content origin and at least contentWidth usable width.
+   * Mount Header outside Body; the native index owns row gap and projects the items.
+   */
+  virtualTable<T, K extends UiCollectionKey, C = undefined>(
+    id: string, keyOf: (item: T) => K, columns: readonly UiTableColumn<T, K, C>[], options?: UiVirtualTableOptions
+  ): UiVirtualTable<T, C>;
   /** Visible preorder; data keys must be globally unique (visible duplicates are checked). Expansion is host-owned. */
   tree<T, K extends UiCollectionKey, C = undefined>(
     id: string, keyOf: (item: T) => K, definition: UiTreeDefinition<T, K, C>
   ): UiTree<T, K, C>;
+  /**
+   * Renders only the native window of an authoritative flattened visible preorder.
+   * Use virtualKey(id, key) for the native index. No parent or offscreen rows are required.
+   * Expansion is published by the host; row actions do not mutate a JS expansion store.
+   */
+  virtualTree<T, K extends UiCollectionKey, C = undefined>(
+    id: string, keyOf: (item: T) => K, definition: UiVirtualTreeDefinition<T, K, C>
+  ): UiVirtualTree<T, C>;
   /**
    * Branch changes replace the selected subtree; null removes it. Reordering active slots
    * preserves their authored identity. No branch state is stored in this authoring API.

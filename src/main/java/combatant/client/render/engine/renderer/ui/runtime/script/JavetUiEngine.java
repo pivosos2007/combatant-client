@@ -12,6 +12,7 @@ import com.caoccao.javet.interop.V8Runtime;
 import com.caoccao.javet.values.V8Value;
 import com.caoccao.javet.values.reference.V8ValueFunction;
 import com.caoccao.javet.values.reference.V8ValueObject;
+import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,6 +26,7 @@ final class JavetUiEngine implements UiScriptEngine {
             """;
 
     private static final String RESOLVE_RENDER_SOURCE = "(() => {\n" + UiScriptPacket.INTRINSICS_SOURCE
+            + UiScriptEditCodec.BINDER_SOURCE
             + UiScriptResultPacket.ENCODER_SOURCE
             + "return function(namespace, track, expectedGeneration, expectedInstance) {\n"
             + UiScriptPacket.DECODER_SOURCE + """
@@ -40,7 +42,9 @@ final class JavetUiEngine implements UiScriptEngine {
               throw new Error("Incompatible UI dependency tracker");
             }
             const templates = newResultTemplates();
-            return { render: (packet, memory) => {
+            const settingEdit = typeof namespace.settingEdit === "function"
+                    ? bindSettingEdit(namespace.settingEdit, expectedGeneration, expectedInstance) : null;
+            return { settingEdit, render: (packet, memory) => {
                        const result = render(decodeContext(packet));
                        return encodeResult(result, false, expectedGeneration, expectedInstance, packetRevision, acknowledgedResultRevision, templates, memory);
                      }, tracked: (packet, memory) => {
@@ -96,6 +100,7 @@ final class JavetUiEngine implements UiScriptEngine {
         JavetUiModuleGraph graph = new JavetUiModuleGraph(target, sources, sharedCore.graph);
         JavetScriptSession.Function render = null;
         JavetScriptSession.Function tracked = null;
+        JavetScriptSession.Function settingEdit = null;
         boolean published = false;
         sharedCore.activate();
         runtime.setV8ModuleResolver(graph);
@@ -108,19 +113,23 @@ final class JavetUiEngine implements UiScriptEngine {
              V8ValueObject bound = binder.call(runtime.getGlobalObject(), namespace, track, expectedGeneration, expectedInstance)) {
             render = target.retainFunction(bound.get("render"), "render");
             tracked = target.retainFunction(bound.get("tracked"), "tracked render");
+            V8Value edit = bound.get("settingEdit");
+            if (edit instanceof V8ValueFunction) settingEdit = target.retainFunction(edit, "setting edit");
+            else if (edit != null) edit.close();
             var imports = new java.util.HashSet<>(graph.imports());
             imports.addAll(sharedCore.graph.imports());
             if (!module.recordImports(sources, imports)) {
                 throw new IllegalStateException("Resource generation changed during UI linking: " + module.id());
             }
             graph.seal();
-            Prepared result = new Prepared(module, sources.generation(), graph, sharedCore, render, tracked, new UiScriptResultPacket.Templates(), new UiScriptPacket.InputBase());
+            Prepared result = new Prepared(module, sources.generation(), graph, sharedCore, render, tracked, settingEdit, new UiScriptResultPacket.Templates(), new UiScriptPacket.InputBase());
             sharedCore.references++;
             published = true;
             return result;
         } finally {
             runtime.setV8ModuleResolver(null);
             if (!published) {
+                if (settingEdit != null) settingEdit.close();
                 if (tracked != null) tracked.close();
                 if (render != null) render.close();
                 graph.close();
@@ -216,7 +225,8 @@ final class JavetUiEngine implements UiScriptEngine {
 
     private final class InstanceImpl implements Instance {
         private final long instanceId = ++nextInstanceId;
-        private long requestRevision;
+        private long requestRevision, editRevision;
+        private long editOwnerRevision;
         private Prepared prepared;
         private PendingOwner pendingOwner;
         private long acknowledgedOwnerRevision;
@@ -249,6 +259,7 @@ final class JavetUiEngine implements UiScriptEngine {
                 if (applied) {
                     if (pending.candidate) publish(pending.active);
                     acknowledgedOwnerRevision = result.publication().revision();
+                    editOwnerRevision = acknowledgedOwnerRevision;
                 } else if (pending.candidate) {
                     pending.active.close();
                 } else {
@@ -265,6 +276,7 @@ final class JavetUiEngine implements UiScriptEngine {
 
         private void publish(Prepared candidate) {
             Prepared previous = prepared;
+            editOwnerRevision = 0L;
             prepared = candidate;
             warmCore = candidate.core;
             if (previous != null) previous.close();
@@ -276,11 +288,47 @@ final class JavetUiEngine implements UiScriptEngine {
             if (pending != null && pending.candidate) pending.active.close();
         }
 
+        @Override public UiSettingEditCommand settingEditForOwner(UiScriptModule module,
+                                                                 UiScriptRenderContext context,
+                                                                 long expectedOwnerRevision) {
+            checkOwner();
+            if (released || closed || pendingOwner != null || prepared == null || prepared.module != module
+                    || expectedOwnerRevision <= 0 || expectedOwnerRevision != editOwnerRevision
+                    || session == null || !session.isUsable()
+                    || prepared.sourceGeneration != module.sources().generation()) {
+                throw new IllegalStateException("Setting edit requires the acknowledged live script instance");
+            }
+            Prepared active = prepared;
+            if (active.settingEdit == null) throw new IllegalStateException("Script does not export settingEdit(ctx)");
+            java.util.Objects.requireNonNull(context);
+            try {
+                editRevision = Math.incrementExact(editRevision);
+                requestPacket.prepare(context, active.sourceGeneration, instanceId, editRevision);
+                active.core.activate();
+                return active.settingEdit.invokeSettingEdit(requestPacket);
+            } catch (JavetException failure) {
+                if (failure instanceof com.caoccao.javet.exceptions.JavetTerminatedException
+                        || !session.isUsable()) closeRuntime();
+                throw new IllegalStateException("UI setting edit callback failed: " + message(failure), failure);
+            } catch (RuntimeException | Error failure) {
+                if (session != null && !session.isUsable()) closeRuntime();
+                throw failure;
+            } finally {
+                requestPacket.clear();
+                if (session != null && session.isUsable()) {
+                    try { session.runtime().getGlobalObject().delete("ui"); }
+                    catch (JavetException failure) { closeRuntime(); }
+                }
+                pruneCores();
+            }
+        }
+
         private UiScriptRenderResult evaluate(UiScriptModule module, UiScriptRenderContext context, boolean tracked, boolean deferOwner) {
             checkOwner();
             if (released || closed) throw new IllegalStateException("UI instance is closed");
             if (pendingOwner != null) throw new IllegalStateException("UI result is awaiting owner decision");
             if (module == null) return UiScriptRenderResult.failed(new UiScriptRuntimeError(null, "load", "Script module is null", null));
+            if (!deferOwner) editOwnerRevision = 0L;
             String phase = "prepare";
             long linkedGeneration = -1L;
             try {
@@ -353,6 +401,7 @@ final class JavetUiEngine implements UiScriptEngine {
             discardPendingOnClose();
             if (prepared != null) prepared.close();
             prepared = null;
+            editOwnerRevision = 0L;
             instances.remove(this);
             pruneCores();
         }
@@ -362,11 +411,13 @@ final class JavetUiEngine implements UiScriptEngine {
 
     private record Prepared(UiScriptModule module, long sourceGeneration, JavetUiModuleGraph graph, Core core,
                             JavetScriptSession.Function render, JavetScriptSession.Function tracked,
+                            JavetScriptSession.Function settingEdit,
                             UiScriptResultPacket.Templates templates,
                             UiScriptPacket.InputBase inputBase) implements AutoCloseable {
         @Override public void close() {
             inputBase.clear();
             templates.clear();
+            if (settingEdit != null) settingEdit.close();
             tracked.close();
             render.close();
             graph.close();
@@ -379,6 +430,7 @@ final class JavetUiEngine implements UiScriptEngine {
             instance.discardPendingOnClose();
             if (instance.prepared != null) instance.prepared.close();
             instance.prepared = null;
+            instance.editOwnerRevision = 0L;
         }
         for (Core core : cores) core.close();
         cores.clear();

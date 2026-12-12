@@ -12,6 +12,7 @@ import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.OrderedUiBatcher;
 import combatant.client.render.engine.renderer.ui.UiRendererSubsystem;
 import combatant.client.render.engine.renderer.ui.encoder.UiEncoderRegistry;
+import combatant.client.render.engine.renderer.ui.effect.UiEffectStack;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiBackdropState;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiBlurEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiBoxEncoder;
@@ -43,6 +44,8 @@ public final class UiDrawContext {
     private final UiRendererSubsystem owner;
     private final UiEncoderRegistry encoders = new UiEncoderRegistry();
     private double opacity = 1;
+    private final UiEffectStack effects = new UiEffectStack();
+    public UiEffectStack effects() { return effects; }
 
     private final UiBackdropState backdrop = new UiBackdropState();
     public UiBackdropState backdrop() { return backdrop; }

@@ -70,6 +70,11 @@ final class ContainerContract {
     }
 
     static void validateShell(UiNodeSpec shell, String key, UiNodeType type) {
+        validatePassiveShell(shell, key, type);
+        if (!shell.children().isEmpty()) throw new UiRuntimeException("Container presentation must return an empty shell");
+    }
+
+    static void validatePassiveShell(UiNodeSpec shell, String key, UiNodeType type) {
         UiProps props = shell.props();
         Object disabled = props.get("disabled");
         Object values = props.get("stateValues");
@@ -77,10 +82,10 @@ final class ContainerContract {
                 || values != null && (!(values instanceof Map<?, ?> state)
                 || state.containsKey("disabled") && !Boolean.FALSE.equals(state.get("disabled")));
         if (shell.type() != type || !UiComponentRoots.localKey(shell.key()).equals(key)
-                || !shell.children().isEmpty() || !shell.events().isEmpty()
+                || !shell.events().isEmpty()
                 || !Boolean.FALSE.equals(props.get("interactive"))
                 || !"none".equals(props.get("pointerEvents")) || blocked) {
-            throw new UiRuntimeException("Container presentation must preserve type, key and passive empty shell");
+            throw new UiRuntimeException("Container presentation must preserve type, key and passive shell");
         }
     }
 }

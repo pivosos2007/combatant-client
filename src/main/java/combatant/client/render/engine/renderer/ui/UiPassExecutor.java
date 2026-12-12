@@ -60,7 +60,7 @@ public final class UiPassExecutor {
         return lastPlan;
     }
 
-    private static void invalidateCapturedWrites(List<? extends RhiGraphicsCommand> commands) {
+    static void invalidateCapturedWrites(List<? extends RhiGraphicsCommand> commands) {
         for (int i = 0; i < commands.size(); i++) {
             RhiGraphicsCommand command = commands.get(i);
             if ((command instanceof RhiDrawCommand ordinary

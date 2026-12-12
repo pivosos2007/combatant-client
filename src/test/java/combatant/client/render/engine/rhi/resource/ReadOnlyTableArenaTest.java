@@ -95,6 +95,34 @@ class ReadOnlyTableArenaTest {
         }
     }
 
+    @Test
+    void immutableSizeContractAppliesAcrossTransportPreferences() {
+        AtomicInteger uploads = new AtomicInteger();
+        AtomicInteger encodes = new AtomicInteger();
+        AdvancedShaderBackend backend = storageBackend(uploads);
+        Object source = new Object();
+        ReadOnlyTableArena.TableEncoder<Object> encoder = (key, destination) -> {
+            encodes.incrementAndGet();
+            destination.putInt(42);
+        };
+        try (ReadOnlyTableArena arena = new ReadOnlyTableArena()) {
+            var storage = arena.uploadImmutable(backend, ReadOnlyTableArena.Preference.AUTO, source, 4, encoder);
+            assertEquals(ReadOnlyTableArena.Transport.STORAGE_BUFFER, storage.transport());
+            var mismatch = assertThrows(IllegalArgumentException.class, () -> arena.uploadImmutable(
+                    backend, ReadOnlyTableArena.Preference.SAMPLED_TEXTURE, source, 8, encoder));
+            assertEquals("Immutable table source changed size within a frame", mismatch.getMessage());
+            // A storage slice cannot satisfy a sampled-only consumer, even at the same size.
+            var unavailable = assertThrows(IllegalArgumentException.class, () -> arena.uploadImmutable(
+                    backend, ReadOnlyTableArena.Preference.SAMPLED_TEXTURE, source, 4, encoder));
+            assertEquals("Immutable table exceeds available transport capacity", unavailable.getMessage());
+            assertSame(storage, arena.uploadImmutable(backend, ReadOnlyTableArena.Preference.AUTO, source, 4, encoder));
+            assertEquals(1, encodes.get());
+            assertEquals(1, uploads.get());
+            assertEquals(4L, arena.storageUploadedBytes());
+            assertEquals(0L, arena.sampledUploadedBytes());
+        }
+    }
+
     private static AdvancedShaderBackend storageBackend(AtomicInteger uploads) {
         return (AdvancedShaderBackend) Proxy.newProxyInstance(AdvancedShaderBackend.class.getClassLoader(),
                 new Class<?>[]{AdvancedShaderBackend.class}, (proxy, method, args) -> switch (method.getName()) {

@@ -16,6 +16,7 @@ import combatant.client.render.engine.rhi.resource.GlyphAtlasPage;
 import combatant.client.render.engine.text.backend.TextPlacementMode;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
@@ -27,6 +28,7 @@ public final class TextBatch {
     private GlyphAtlasPage atlasLease;
     public RenderPipeline pipeline;
     public TextPlacementMode placement;
+    public UiEffectChain effectChain = UiEffectChain.NONE;
     public UiClipSnapshot clipSnapshot = UiClipSnapshot.NONE;
     public UiScissorSnapshot scissorSnapshot = UiScissorSnapshot.NONE;
     public MeshBuilder mesh;
@@ -40,6 +42,7 @@ public final class TextBatch {
     public void begin(String label, GlyphFont font, RenderPipeline pipeline,
                TextPlacementMode placement, UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
         releaseAtlas();
+        effectChain = UiEffectChain.NONE;
         this.label = label != null ? label : "Combatant UI Text Batch";
         this.font = font;
         this.pipeline = pipeline;
@@ -182,6 +185,7 @@ public final class TextBatch {
         font = null;
         pipeline = null;
         placement = null;
+        effectChain = UiEffectChain.NONE;
         clipSnapshot = UiClipSnapshot.NONE;
         scissorSnapshot = UiScissorSnapshot.NONE;
         liquidGlass = false;

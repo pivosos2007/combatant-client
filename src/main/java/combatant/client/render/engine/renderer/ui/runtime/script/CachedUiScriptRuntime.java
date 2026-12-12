@@ -8,6 +8,9 @@
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
 import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.renderer.ui.runtime.action.UiActionRegistry;
+import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingBinding;
+import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiDynamicPatchBuffer;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
@@ -50,6 +53,7 @@ public final class CachedUiScriptRuntime {
     private final Reporter reporter;
     private final int workerLane;
     private final OwnerScope ownerScope;
+    private final Object editTicketIdentity = new Object();
     private volatile Thread documentThread;
     private volatile long generation;
     private long frame;
@@ -82,6 +86,38 @@ public final class CachedUiScriptRuntime {
         if (!ownerScope.isActive()) return false;
         ownerScope.requireOpen();
         return true;
+    }
+
+    void attachSettingControls(String key, UiScriptSettingControls catalog) {
+        if (!ownerActive()) throw new IllegalStateException("UI document owner inactive");
+        State state = state(key);
+        if (state.settingControls != null) throw new IllegalStateException("Setting catalog already attached");
+        state.settingControls = catalog;
+    }
+
+    void detachSettingControls(String key, UiScriptSettingControls catalog) {
+        requireDocumentThread();
+        State state = states.get(key != null && !key.isEmpty() ? key : "default");
+        if (state != null && state.settingControls == catalog) state.settingControls = null;
+    }
+
+    /** Bakes a document whose props are the authorized scalar catalog, using the existing tracked source path. */
+    public UiRuntime bakeSettingControls(UiScriptModuleHandle handle, UiScriptModule module, String key,
+            float scriptWidth, float scriptHeight, TextRenderer textRenderer,
+            float layoutX, float layoutY, float layoutW, float layoutH,
+            RuntimePatchFactory patchFactory, BoundsPatchFactory boundsPatchFactory) {
+        requireDocumentThread();
+        if (!ownerActive()) return null;
+        if (ownerScope == null) throw new IllegalStateException("Setting render source requires an owner-scoped runtime");
+        State state = states.get(key != null && !key.isEmpty() ? key : "default");
+        if (state == null || state.settingControls == null) throw new IllegalStateException("No attached setting catalog");
+        var catalog = state.settingControls;
+        if (!catalog.matches(handle, module)) {
+            catalog.sync(null);
+            return null;
+        }
+        return bakeTrackedSource(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, catalog.renderSource(), patchFactory, boundsPatchFactory);
     }
 
     private static String runtimeLabel(UiScriptModuleHandle handle, String key) {
@@ -461,8 +497,9 @@ public final class CachedUiScriptRuntime {
             }
         }
         state.sampleVirtualWindow();
-        UiScriptDataStore.Snapshot sourceSnapshot = state.source == null ? null : state.source.snapshot();
-        if (state.source != null) {
+        boolean catalogSource = state.settingControls != null && state.settingControls.ownsRenderSource(state.source);
+        UiScriptDataStore.Snapshot sourceSnapshot = catalogSource || state.source == null ? null : state.source.snapshot();
+        if (state.source != null && !catalogSource) {
             if (sourceSnapshot == null) {
                 state.suspendSource();
                 acceptCompleted(state, handle, module, key);
@@ -472,6 +509,17 @@ public final class CachedUiScriptRuntime {
         }
         acceptCompleted(state, handle, module, key);
         if (state.disposed) return;
+        // Publication can mount a new catalog slot or consume an edit receipt. Read the
+        // combined source after that boundary, instead of dispatching a pre-commit snapshot.
+        if (catalogSource) {
+            sourceSnapshot = state.source == null ? null : state.source.snapshot();
+            if (state.disposed) return;
+            if (sourceSnapshot == null) {
+                state.suspendSource();
+                return;
+            }
+            state.sourceAvailable = true;
+        }
         if (state.virtualSource != null) state.virtualSource.observePublication();
         if (state.virtualBinding != null && state.virtualWindow == null) state.sampleVirtualWindow();
         if (state.virtualSource != null && !state.virtualSource.hasSnapshot(state.virtualWindow)) return;
@@ -712,6 +760,30 @@ public final class CachedUiScriptRuntime {
      * The previous successful runtime remains renderable while a new result is pending.
      */
     private TreeUpdate acceptCompleted(State state, UiScriptModuleHandle handle, UiScriptModule module, String key) {
+        TreeUpdate update = acceptCompletedInternal(state, handle, module, key);
+        var catalog = state.settingControls;
+        if (catalog != null && !state.disposed) {
+            try {
+                catalog.sync(state.treeReady && !state.blocked && state.treeModule == module
+                        && catalog.matches(handle, module) ? state.runtime : null);
+            } catch (RuntimeException failure) {
+                FailureBoundary.requireRecoverable(failure);
+                catalog.sync(null);
+                DebugLog.errorOnce("ui-setting-catalog:" + runtimeLabel(handle, key),
+                        "[UI Scripts] Setting catalog synchronization failed: %s", failure.getMessage(), failure);
+                if (UiRuntimeValidation.enabled()) throw failure;
+            }
+        }
+        return state.disposed ? TreeUpdate.FAILED : update;
+    }
+
+    private TreeUpdate acceptCompletedInternal(State state, UiScriptModuleHandle handle, UiScriptModule module, String key) {
+        SettingEditTicket edit = state.pendingSettingEdit;
+        if (edit != null && !edit.delivering) {
+            if (edit.pending.request.module != module) finishSettingEdit(edit, SettingEditStatus.STALE, null);
+            else pollSettingEdit(edit);
+            if (state.disposed) return TreeUpdate.FAILED;
+        }
         if (state.ownerDecision.get() != null) schedule(state);
         Completed completed = state.completed.getAndSet(null);
         boolean applied = false;
@@ -913,8 +985,223 @@ public final class CachedUiScriptRuntime {
                 id, phase, message, error != null ? error.cause() : null);
     }
 
+    public enum SettingEditStatus {
+        PENDING, DELIVERED, NO_COMMAND, BUSY, BACKPRESSURE, STALE, UNAVAILABLE, FAILED, RETIRED
+    }
+
+    public record SettingEditSubmission(SettingEditStatus status, SettingEditTicket ticket) { }
+    public record SettingEditReceipt(SettingEditStatus status, UiSettingEditCommand.Reply reply) { }
+
+    /** Owner-only ticket. The worker receives only its detached request and completion slot. */
+    public static final class SettingEditTicket {
+        private final Object runtimeIdentity;
+        private PendingSettingEdit pending;
+        private boolean delivering;
+        private SettingEditReceipt receipt = new SettingEditReceipt(SettingEditStatus.PENDING, null);
+
+        private SettingEditTicket(Object runtimeIdentity, PendingSettingEdit pending) {
+            this.runtimeIdentity = runtimeIdentity;
+            this.pending = pending;
+        }
+    }
+
+    /**
+     * Submit one explicit setting callback for the committed module and mounted registration.
+     * A state admits one request until its owner receipt is consumed; no visual coalescing or
+     * automatic retry. Authoritative correlation and value fields replace same-named caller
+     * props and originate from one admitted read, not an earlier visual snapshot.
+     */
+    public SettingEditSubmission submitSettingEdit(String key, UiScriptModuleHandle handle, UiNode origin,
+            String action, UiSettingBinding<?> binding, UiScriptRenderContext event) {
+        requireDocumentThread();
+        State state = states.get(key != null && !key.isEmpty() ? key : "default");
+        if (state == null || state.disposed || !ownerActive()) return rejectedEdit(SettingEditStatus.RETIRED);
+        if (state.pendingSettingEdit != null) return rejectedEdit(SettingEditStatus.BUSY);
+        if (handle == null || origin == null || binding == null || event == null
+                || action == null || !action.startsWith("@mounted.")) return rejectedEdit(SettingEditStatus.UNAVAILABLE);
+        UiScriptModule module = handle.module();
+        var publication = state.appliedPublication;
+        long epoch = state.bindingEpoch;
+        long documentGeneration = generation;
+        if (!editPublicationCurrent(state, handle, module, publication)) return rejectedEdit(SettingEditStatus.STALE);
+        var capture = state.runtime.actions().capture(action, origin);
+        if (capture == null) return rejectedEdit(SettingEditStatus.STALE);
+        var view = binding.readCommands();
+        if (view == null || !view.value().writable() || view.acceptedThrough() == Long.MAX_VALUE) {
+            return rejectedEdit(SettingEditStatus.UNAVAILABLE);
+        }
+        UiScriptRenderContext detached;
+        try {
+            var props = new LinkedHashMap<String, Object>(event.props().values());
+            props.put("bindingId", view.bindingId());
+            props.put("sequence", view.acceptedThrough() + 1L);
+            props.put("revision", view.value().revision());
+            props.put("editId", view.editId());
+            props.put("committed", view.value().committed());
+            props.put("display", view.value().display());
+            props.put("editing", view.value().editing());
+            props.put("writable", view.value().writable());
+            detached = new UiScriptRenderContext(event.frame(), event.time(), event.delta(),
+                    event.width(), event.height(), UiProps.fromDetachedSnapshot(UiScriptSnapshot.capture(props)));
+        } catch (RuntimeException failure) {
+            FailureBoundary.requireRecoverable(failure);
+            return rejectedEdit(SettingEditStatus.FAILED);
+        }
+        if (state.pendingSettingEdit != null) return rejectedEdit(SettingEditStatus.BUSY);
+        if (generation != documentGeneration || state.bindingEpoch != epoch
+                || !editPublicationCurrent(state, handle, module, publication)
+                || !state.runtime.actions().isCurrent(capture, origin)) return rejectedEdit(SettingEditStatus.STALE);
+        var request = new SettingEditRequest(documentGeneration, epoch, module, module.sources().generation(),
+                publication, view.bindingId(), view.acceptedThrough() + 1L, view.value().revision(), view.editId(), detached);
+        var completion = new AtomicReference<SettingEditCompletion>();
+        var ticket = new SettingEditTicket(editTicketIdentity,
+                new PendingSettingEdit(state, handle, origin, capture, binding, request, completion));
+        state.pendingSettingEdit = ticket;
+        state.settingEditInFlight = true;
+        if (!UiScriptWorkerPool.submit(workerLane, state.tasks, task -> evaluateSettingEdit(state, request, completion, task))) {
+            state.pendingSettingEdit = null;
+            state.settingEditInFlight = false;
+            if (state.ownerDecision.get() != null || state.mailbox.get() != null) schedule(state);
+            return rejectedEdit(SettingEditStatus.BACKPRESSURE);
+        }
+        return new SettingEditSubmission(SettingEditStatus.PENDING, ticket);
+    }
+
+    private static SettingEditSubmission rejectedEdit(SettingEditStatus status) {
+        return new SettingEditSubmission(status, null);
+    }
+
+    private static boolean editPublicationCurrent(State state, UiScriptModuleHandle handle, UiScriptModule module,
+            UiScriptRenderResult.Publication publication) {
+        return !state.disposed && !state.blocked && state.treeReady && !state.awaitingOwner
+                && module != null && handle.module() == module && !handle.isRuntimeBlocked()
+                && state.treeModule == module && publication != null && publication.revision() > 0
+                && publication.equals(state.appliedPublication) && publication.equals(state.acknowledgedPublication);
+    }
+
+    private void evaluateSettingEdit(State state, SettingEditRequest request,
+            AtomicReference<SettingEditCompletion> completion, TaskScope.Task task) {
+        SettingEditCompletion result = new SettingEditCompletion(SettingEditStatus.STALE, null);
+        try {
+            if (task.isCurrent() && !state.disposed && generation == request.generation
+                    && state.bindingEpoch == request.bindingEpoch && !state.awaitingOwner
+                    && request.publication.equals(state.acknowledgedPublication)
+                    && request.sourceGeneration == request.module.sources().generation()
+                    && state.workerInstance != null) {
+                var command = state.workerInstance.settingEditForOwner(request.module, request.context,
+                        request.publication.revision());
+                result = command == null ? new SettingEditCompletion(SettingEditStatus.NO_COMMAND, null)
+                        : new SettingEditCompletion(SettingEditStatus.DELIVERED, command);
+            }
+        } catch (RuntimeException failure) {
+            result = new SettingEditCompletion(SettingEditStatus.FAILED, null);
+            DebugLog.error("[UI Scripts] Setting edit callback failed", failure);
+        } catch (Error failure) {
+            task.tryCommit(() -> completion.set(new SettingEditCompletion(SettingEditStatus.FAILED, null)));
+            throw failure;
+        }
+        SettingEditCompletion detached = result;
+        task.tryCommit(() -> completion.set(detached));
+    }
+
+    /** Poll on the document owner. Repeated polls return the same receipt and never redispatch. */
+    public SettingEditReceipt pollSettingEdit(SettingEditTicket ticket) {
+        requireDocumentThread();
+        if (ticket == null || ticket.runtimeIdentity != editTicketIdentity) {
+            throw new IllegalArgumentException("Foreign setting edit ticket");
+        }
+        PendingSettingEdit pending = ticket.pending;
+        if (pending == null || ticket.delivering) return ticket.receipt;
+        State state = pending.state;
+        SettingEditRequest request = pending.request;
+        if (state.disposed || !ownerActive() || generation != request.generation) {
+            return finishSettingEdit(ticket, SettingEditStatus.RETIRED, null);
+        }
+        if (!currentSettingEdit(pending)) return finishSettingEdit(ticket, SettingEditStatus.STALE, null);
+        SettingEditCompletion completion = pending.completion.get();
+        if (completion == null) return ticket.receipt;
+        if (completion.status != SettingEditStatus.DELIVERED) return finishSettingEdit(ticket, completion.status, null);
+        ticket.delivering = true;
+        try {
+            var view = pending.binding.readCommands();
+            if (view == null || !view.value().writable()) return finishSettingEdit(ticket, SettingEditStatus.UNAVAILABLE, null);
+            var command = completion.command;
+            if (view.bindingId() != request.bindingId || view.acceptedThrough() != request.sequence - 1L
+                    || view.editId() != request.editId || view.value().revision() != request.revision
+                    || !matchesSettingEdit(request, command) || !currentSettingEdit(pending)) {
+                return finishSettingEdit(ticket, SettingEditStatus.STALE, null);
+            }
+            var reply = pending.binding.dispatchMountedCommand(state.runtime.actions(), pending.capture, pending.origin, command);
+            if (state.disposed || !ownerActive()) return finishSettingEdit(ticket, SettingEditStatus.RETIRED, null);
+            if (reply == null) {
+                abandonUncertainEdit(pending);
+                return finishSettingEdit(ticket, SettingEditStatus.FAILED, null);
+            }
+            return finishSettingEdit(ticket, SettingEditStatus.DELIVERED, reply);
+        } catch (RuntimeException failure) {
+            FailureBoundary.requireRecoverable(failure);
+            abandonUncertainEdit(pending);
+            DebugLog.error("[UI Scripts] Setting edit owner delivery failed", failure);
+            return finishSettingEdit(ticket, SettingEditStatus.FAILED, null);
+        } finally {
+            ticket.delivering = false;
+        }
+    }
+
+    private boolean currentSettingEdit(PendingSettingEdit pending) {
+        var request = pending.request;
+        var state = pending.state;
+        return generation == request.generation && state.bindingEpoch == request.bindingEpoch
+                && request.sourceGeneration == request.module.sources().generation()
+                && editPublicationCurrent(state, pending.handle, request.module, request.publication)
+                && state.runtime.actions().isCurrent(pending.capture, pending.origin);
+    }
+
+    private static boolean matchesSettingEdit(SettingEditRequest request, UiSettingEditCommand command) {
+        if (command == null || command.bindingId() != request.bindingId || command.sequence() != request.sequence) return false;
+        return switch (command) {
+            case UiSettingEditCommand.Begin begin -> begin.expectedRevision() == request.revision;
+            case UiSettingEditCommand.Apply apply -> request.editId == 0L && apply.expectedRevision() == request.revision;
+            case UiSettingEditCommand.Preview preview -> request.editId > 0 && preview.editId() == request.editId;
+            case UiSettingEditCommand.Commit commit -> request.editId > 0 && commit.editId() == request.editId;
+            case UiSettingEditCommand.Cancel cancel -> request.editId > 0 && cancel.editId() == request.editId;
+        };
+    }
+
+    private static void abandonUncertainEdit(PendingSettingEdit pending) {
+        var request = pending.request;
+        pending.binding.abandonCommands(request.sequence, request.editId);
+        pending.binding.abandonCommands(request.sequence, request.sequence);
+    }
+
+    private SettingEditReceipt finishSettingEdit(SettingEditTicket ticket, SettingEditStatus status,
+            UiSettingEditCommand.Reply reply) {
+        PendingSettingEdit pending = ticket.pending;
+        if (pending == null) return ticket.receipt;
+        if (status != SettingEditStatus.DELIVERED && status != SettingEditStatus.NO_COMMAND) {
+            pending.binding.abandonCommands(pending.request.sequence - 1L, pending.request.editId);
+        }
+        ticket.receipt = new SettingEditReceipt(status, reply);
+        ticket.pending = null;
+        State state = pending.state;
+        if (state.pendingSettingEdit == ticket) {
+            state.pendingSettingEdit = null;
+            state.settingEditInFlight = false;
+            if (!state.disposed && (state.ownerDecision.get() != null || state.mailbox.get() != null)) schedule(state);
+        }
+        return ticket.receipt;
+    }
+
+    private record SettingEditRequest(long generation, long bindingEpoch, UiScriptModule module, long sourceGeneration,
+            UiScriptRenderResult.Publication publication, long bindingId, long sequence, long revision,
+            long editId, UiScriptRenderContext context) { }
+    private record SettingEditCompletion(SettingEditStatus status, UiSettingEditCommand command) { }
+    private record PendingSettingEdit(State state, UiScriptModuleHandle handle, UiNode origin,
+            UiActionRegistry.CapturedAction capture, UiSettingBinding<?> binding, SettingEditRequest request,
+            AtomicReference<SettingEditCompletion> completion) { }
+
     private void schedule(State state) {
-        if (state.disposed || state.awaitingOwner && state.ownerDecision.get() == null) return;
+        if (state.disposed || (state.awaitingOwner || state.settingEditInFlight) && state.ownerDecision.get() == null) return;
         if (!state.scheduled.compareAndSet(false, true)) return;
         boolean accepted = state.ownerDecision.get() != null
                 ? UiScriptWorkerPool.submitOwnerDecision(workerLane, state.tasks, task -> evaluate(state, task))
@@ -937,7 +1224,7 @@ public final class CachedUiScriptRuntime {
                 // Yield the lane after ACK; a new visual evaluation takes its own FIFO turn.
                 return;
             }
-            if (state.awaitingOwner) return;
+            if (state.awaitingOwner || state.settingEditInFlight) return;
             RenderRequest request = state.mailbox.getAndSet(null);
             if (request == null || state.disposed || request.generation != generation
                     || request.bindingEpoch != state.bindingEpoch) return;
@@ -983,7 +1270,8 @@ public final class CachedUiScriptRuntime {
             }
         } finally {
             state.scheduled.set(false);
-            if (state.ownerDecision.get() != null || !state.awaitingOwner && state.mailbox.get() != null) schedule(state);
+            if (state.ownerDecision.get() != null
+                    || !state.awaitingOwner && !state.settingEditInFlight && state.mailbox.get() != null) schedule(state);
         }
     }
 
@@ -1000,6 +1288,7 @@ public final class CachedUiScriptRuntime {
             // ACK or reuse its instance; the last detached Java tree remains valid.
             UiScriptEngine.Instance retired = state.workerInstance;
             state.workerInstance = null;
+            state.acknowledgedPublication = null;
             if (retired != null) UiScriptWorkerPool.retireInstance(workerLane, retired);
             DebugLog.errorOnce("ui-owner-decision:" + failure.getClass().getName(),
                     "[UI Scripts] Owner decision failed; retired the script instance: %s", failure.getMessage(), failure);
@@ -1092,6 +1381,9 @@ public final class CachedUiScriptRuntime {
                 try {
                     try {
                         state.tasks.close();
+                        if (state.pendingSettingEdit != null && !state.pendingSettingEdit.delivering) {
+                            finishSettingEdit(state.pendingSettingEdit, SettingEditStatus.RETIRED, null);
+                        }
                         state.mailbox.set(null);
                         state.completed.set(null);
                         state.ownerDecision.set(null);
@@ -1099,7 +1391,13 @@ public final class CachedUiScriptRuntime {
                         state.source = null;
                         state.releaseVirtualBinding();
                     } finally {
-                        state.runtime.releaseDocument();
+                        try {
+                            var catalog = state.settingControls;
+                            state.settingControls = null;
+                            if (catalog != null) catalog.close();
+                        } finally {
+                            state.runtime.releaseDocument();
+                        }
                     }
                 } catch (RuntimeException error) {
                     FailureBoundary.requireRecoverable(error);
@@ -1283,6 +1581,8 @@ public final class CachedUiScriptRuntime {
     private static final class State {
         private volatile boolean disposed;
         private volatile boolean awaitingOwner;
+        private volatile boolean settingEditInFlight;
+        private SettingEditTicket pendingSettingEdit;
         private final AtomicReference<OwnerDecision> ownerDecision = new AtomicReference<>();
         private volatile UiScriptRenderResult.Publication decodedPublication, acknowledgedPublication;
         private UiScriptRenderResult.Publication appliedPublication;
@@ -1290,6 +1590,7 @@ public final class CachedUiScriptRuntime {
         private final TaskScope tasks = new TaskScope(2, () -> !disposed);
         private UiScriptEngine.Instance workerInstance;
         private final UiRuntime runtime = new UiRuntime();
+        private UiScriptSettingControls settingControls;
         private final UiDynamicPatchBuffer dynamicPatches = new UiDynamicPatchBuffer();
         private final AtomicReference<RenderRequest> mailbox = new AtomicReference<>();
         private final AtomicReference<Completed> completed = new AtomicReference<>();

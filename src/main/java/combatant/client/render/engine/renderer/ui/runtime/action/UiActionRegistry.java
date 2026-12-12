@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui.runtime.action;
 
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.input.UiControlLifecycle;
 import combatant.client.runtime.OwnerScope;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 
@@ -122,6 +123,14 @@ public final class UiActionRegistry {
         return entry != null && entry.id == captured.id && active(entry);
     }
 
+    /** Resolves optional input lifecycle only through the exact current mounted capture. */
+    public UiControlLifecycle controlLifecycle(CapturedAction captured, UiNode origin) {
+        if (dispatchSuspended || captured == null || captured.registry != captureIdentity
+                || captured.mountedKey == null || origin == null) return null;
+        Entry entry = resolve(captured.raw, captured.ref, origin);
+        return entry != null && entry.id == captured.id && active(entry) ? entry.control : null;
+    }
+
     public boolean dispatchCaptured(CapturedAction captured, UiActionContext baseContext) {
         if (captured == null || captured.registry != captureIdentity) return false;
         UiNode origin = baseContext != null ? baseContext.node() : null;
@@ -233,6 +242,7 @@ public final class UiActionRegistry {
         final Predicate<UiActionRef> validator;
         final String mountedKey;
         UiAction action;
+        UiControlLifecycle control;
 
         Entry(long id, RegistrationScope scope, Class<?> eventType, Predicate<UiActionRef> validator, UiAction action,
               String mountedKey) {
@@ -312,6 +322,36 @@ public final class UiActionRegistry {
             Objects.requireNonNull(action);
             registry.actions.put(key, new Entry(++registry.nextRegistration, this, eventType, validator,
                     context -> action.run(context, eventType.cast(context.event())), key));
+        }
+
+        /** Attach once to this existing registration; replacement creates a new capture identity. */
+        public void attachMountedControl(UiComponentIdentity component, String name, UiControlLifecycle control) {
+            String key = requireMountedKey(component, name);
+            Entry entry = registry.actions.get(key);
+            if (entry == null || entry.scope != this || entry.control != null) {
+                throw new IllegalStateException("Control lifecycle requires an unattached mounted action");
+            }
+            entry.control = Objects.requireNonNull(control);
+        }
+
+        /** Owner-side lookup does not depend on hit testing or origin visibility. */
+        public boolean hasMounted(UiComponentIdentity component, String name) {
+            return registry.actions.containsKey(requireMountedKey(component, name));
+        }
+
+        public boolean ownsMountedControl(UiComponentIdentity component, String name, UiControlLifecycle control) {
+            String key = requireMountedKey(component, name);
+            Entry entry = registry.actions.get(key);
+            return control != null && entry != null && entry.scope == this && entry.control == control;
+        }
+
+        /** A retiring control must never unregister a newer or foreign replacement. */
+        public void removeMountedControl(UiComponentIdentity component, String name, UiControlLifecycle control) {
+            String key = requireMountedKey(component, name);
+            Entry entry = registry.actions.get(key);
+            if (control != null && entry != null && entry.scope == this && entry.control == control) {
+                registry.actions.remove(key);
+            }
         }
 
         public void unregisterMounted(UiComponentIdentity component, String name) {

@@ -36,6 +36,9 @@ import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.draw.impl.UiGlassStackRegions;
+import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectLowering;
+import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectPipelines;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.renderer.ui.impl.UiClimateField;
 import combatant.client.render.engine.renderer.ui.impl.UiComputeBlurBackend;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
@@ -122,6 +125,7 @@ public final class OrderedUiBatcher {
     UiLayer replayLayer;
     boolean hudBackdropContribution;
 
+    private boolean hasEffectBatches;
     private final UiRendererSubsystem owner;
     private final UiBatchStats stats;
 
@@ -209,6 +213,19 @@ public final class OrderedUiBatcher {
         return !order.isEmpty();
     }
 
+    private UiEffectChain currentEffects() {
+        return owner == null ? UiEffectChain.NONE : owner.drawContext().effects().snapshot();
+    }
+
+    private UiEffectChain captureEffects(UiRenderDescriptor type, UiClipSnapshot clip) {
+        UiEffectChain effects = currentEffects();
+        if (effects.active()) {
+            UiSurfaceEffectPipelines.requireSupported(type.pipelineFor(clip));
+            hasEffectBatches = true;
+        }
+        return effects;
+    }
+
     public DrawBatch getOrCreateMaterial(UiRenderDescriptor type,
             combatant.client.render.engine.ui.material.UiSurfaceMaterialSpec.Mode mode,
             combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source source,
@@ -216,8 +233,9 @@ public final class OrderedUiBatcher {
         if (!active) return null;
         UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
+        UiEffectChain effects = captureEffects(type, clip);
         if (!order.isEmpty() && order.get(order.size() - 1) instanceof DrawBatch last
-                && last.type == type && (!type.usesMaterialTexture() || last.materialMode == mode)
+                && last.effectChain == effects && last.type == type && (!type.usesMaterialTexture() || last.materialMode == mode)
                 && last.materialLightingSource == source
                 && java.util.Objects.equals(last.scissorSnapshot, scissor)
                 && java.util.Objects.equals(last.clipSnapshot, clip)
@@ -228,6 +246,7 @@ public final class OrderedUiBatcher {
 
         DrawBatch batch = obtain(type);
         batch.begin(null, null, scissor, clip);
+        batch.effectChain = effects;
         batch.materialMode = mode;
         batch.materialLightingSource = source;
         batch.includeGlassBounds(bounds);
@@ -245,14 +264,15 @@ public final class OrderedUiBatcher {
         if (!active) return null;
         UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
+        UiEffectChain effects = captureEffects(type, clip);
         if (!order.isEmpty()) {
             Object last = order.get(order.size() - 1);
-            if (last instanceof DrawBatch drawBatch && drawBatch.canMerge(type, view, sampler, scissor, clip)) {
+            if (last instanceof DrawBatch drawBatch && drawBatch.effectChain == effects && drawBatch.canMerge(type, view, sampler, scissor, clip)) {
                 drawBatch.rasterBounds.clear();
                 return drawBatch;
             }
         }
-        return beginDrawBatch(type, view, sampler, scissor, clip);
+        return beginDrawBatch(type, view, sampler, scissor, clip, effects);
     }
 
     /**
@@ -268,7 +288,7 @@ public final class OrderedUiBatcher {
             metrics = owner.semanticCommands().stats();
         }
         float x0 = (float) left, y0 = (float) top, x1 = (float) right, y1 = (float) bottom;
-        if (hudBackdropContribution || RenderState.rendering3D || RenderWarpStack.active()
+        if (currentEffects().active() || hudBackdropContribution || RenderState.rendering3D || RenderWarpStack.active()
                 || !UiBatchRasterBounds.supports(type) || !UiBatchRasterBounds.valid(x0, y0, x1, y1)) {
             return geometryFallback(type, metrics);
         }
@@ -277,7 +297,7 @@ public final class OrderedUiBatcher {
         if (scissor.id() != 0L || clip.id() != 0L) return geometryFallback(type, metrics);
         if (!order.isEmpty()) {
             Object last = order.get(order.size() - 1);
-            if (last instanceof DrawBatch batch && batch.canMerge(type, null, null, scissor, clip)) {
+            if (last instanceof DrawBatch batch && !batch.effectChain.active() && batch.canMerge(type, null, null, scissor, clip)) {
                 batch.rasterBounds.include(x0, y0, x1, y1);
                 if (metrics != null) metrics.recordGeometryAdjacent(false);
                 return batch;
@@ -289,7 +309,7 @@ public final class OrderedUiBatcher {
                 return earlier;
             }
         }
-        DrawBatch batch = beginDrawBatch(type, null, null, scissor, clip);
+        DrawBatch batch = beginDrawBatch(type, null, null, scissor, clip, UiEffectChain.NONE);
         batch.rasterBounds.set(x0, y0, x1, y1);
         if (metrics != null) metrics.recordGeometryCreated(false);
         return batch;
@@ -306,9 +326,10 @@ public final class OrderedUiBatcher {
     }
 
     private DrawBatch beginDrawBatch(UiRenderDescriptor type, GpuTextureView view, GpuSampler sampler,
-                                     UiScissorSnapshot scissor, UiClipSnapshot clip) {
+                                     UiScissorSnapshot scissor, UiClipSnapshot clip, UiEffectChain effects) {
         DrawBatch batch = obtain(type);
         batch.begin(view, sampler, scissor, clip);
+        batch.effectChain = effects;
         order.add(batch);
         return batch;
     }
@@ -341,6 +362,7 @@ public final class OrderedUiBatcher {
                                      UiBackdropRequest backdropRequest,
                                      UiBackdropBlendSpec backdropBlend, UiGlassVisual visual) {
         if (!active) return null;
+        if (currentEffects().active()) throw new IllegalStateException("Surface effects on blur/glass shapes require capture lowering");
         UiGlassVisual normalizedVisual = visual != null ? visual : UiGlassVisual.DEFAULT;
         if (type != UiBatchDescriptors.LIQUID_GLASS && normalizedVisual.custom()) {
             throw new IllegalArgumentException("Custom glass visuals require LIQUID_GLASS geometry");
@@ -384,15 +406,17 @@ public final class OrderedUiBatcher {
         if (!active) return null;
         UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
+        UiEffectChain effects = captureEffects(UiBatchDescriptors.SVG_MSDF, clip);
         if (!order.isEmpty()) {
             Object last = order.get(order.size() - 1);
-            if (last instanceof DrawBatch drawBatch && drawBatch.canMergeMsdf(view, sampler, pxRange, atlasWidth, atlasHeight, scissor, clip)) {
+            if (last instanceof DrawBatch drawBatch && drawBatch.effectChain == effects && drawBatch.canMergeMsdf(view, sampler, pxRange, atlasWidth, atlasHeight, scissor, clip)) {
                 return drawBatch;
             }
 
         }
         DrawBatch batch = obtain(UiBatchDescriptors.SVG_MSDF);
         batch.beginMsdf(view, sampler, pxRange, atlasWidth, atlasHeight, scissor, clip);
+        batch.effectChain = effects;
         order.add(batch);
         return batch;
     }
@@ -400,6 +424,7 @@ public final class OrderedUiBatcher {
     public ItemBatch getOrCreateItemBatch(@Nullable GuiGraphicsExtractor context,
                                    ItemStack stack) {
         if (!active) return null;
+        if (currentEffects().active()) throw new IllegalStateException("Surface effects on item draws require item lowering");
         ScreenRectangle scissor = context != null ? context.scissorStack.peek() : null;
         UiClipSnapshot clip = ClipFunction.currentSnapshot();
         if (!order.isEmpty()) {
@@ -417,10 +442,20 @@ public final class OrderedUiBatcher {
     boolean appendTextMesh(String label, GlyphFont font, MeshBuilder source,
                            RenderPipeline pipeline, TextPlacementMode placement, UiRect bounds,
                            UiBackdropBlendSpec blend, UiBackdropRequest backdrop) {
-        if (!active || flushing || font == null || source == null || pipeline == null) return false;
+        if (flushing || font == null || source == null || pipeline == null) return false;
+        UiEffectChain effects = currentEffects();
+        if (!active) {
+            if (effects.active()) throw new IllegalStateException("Surface effect text requires an ordered UI recording");
+            return false;
+        }
         if (source.isBuilding()) source.end();
         if (source.getIndicesCount() <= 0) return true;
         TextPlacementMode normalizedPlacement = placement != null ? placement : TextPlacementMode.UI;
+        if (effects.active()) {
+            if (normalizedPlacement.world()) throw new IllegalStateException("Surface effects require logical UI text placement");
+            UiSurfaceEffectPipelines.requireSupported(blend != null ? UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST : pipeline);
+            hasEffectBatches = true;
+        }
         UiBackdropRequest normalizedBackdrop = null;
         if (bounds != null) {
             normalizedBackdrop = backdrop != null ? backdrop.withCaptureBounds(bounds)
@@ -432,7 +467,7 @@ public final class OrderedUiBatcher {
             }
         }
         textCommands.append(order, label, font, source, pipeline, normalizedPlacement, bounds,
-                blend, normalizedBackdrop, ScissorFunction.currentSnapshot(), ClipFunction.currentSnapshot());
+                blend, normalizedBackdrop, ScissorFunction.currentSnapshot(), ClipFunction.currentSnapshot(), effects);
         return true;
     }
 
@@ -480,7 +515,8 @@ public final class OrderedUiBatcher {
     void executeCaptureAware(boolean finish) {
         if (!active) return;
         flushing = true;
-        List<RhiDrawCommand> pendingDraws = new ArrayList<>(order.size());
+        UiCaptureDrawStream stream = new UiCaptureDrawStream(order.size());
+        List<RhiDrawCommand> pendingDraws = stream.ordinary();
         try {
             if (order.isEmpty()) {
                 stats.noteEmpty(active, poolTotal());
@@ -627,7 +663,7 @@ public final class OrderedUiBatcher {
 
             for (Object entry : order) {
                 if (entry instanceof ItemBatch itemBatch) {
-                    flushPendingDraws(pendingDraws);
+                    stream.flush();
                     if (itemBatch.isEmpty()) {
                         continue;
                     }
@@ -656,8 +692,9 @@ public final class OrderedUiBatcher {
 
                             if (capturedScene || currentTargetScene || uiUnderlayScene) {
                                 // Mutable destinations must be materialized at this exact painter-order boundary.
-                                if (currentTargetScene || uiUnderlayScene) {
-                                    flushPendingDraws(pendingDraws);
+                                if (currentTargetScene || uiUnderlayScene
+                                        || (capturedScene && UiBlurResources.isCapturedWorldSource(secondaryReplayView))) {
+                                    stream.flush();
                                 }
 
                                 GpuSampler backdropSampler = PostProcessManager.getSampler();
@@ -675,11 +712,25 @@ public final class OrderedUiBatcher {
                                         ? backdropSampler
                                         : capturedScene ? liquidSourceSampler : null;
 
-                                if (sourceView != null && sourceSampler != null) {
+                                // A replay can write the same texture through a different view. Resolve
+                                // an immutable read before recording either destination. Do not copy for
+                                // the ordinary captured-scene path with a disjoint replay target.
+                                if (UiSceneResources.sharesTexture(sourceView, mainColorView)
+                                        || UiSceneResources.sharesTexture(sourceView, secondaryReplayView)) {
+                                    stream.flush();
+                                    sourceView = UiBlurResources.captureCurrentTarget(mc, sourceView);
+                                    resetSharedBlur();
+                                }
+                                if (sourceView != null && sourceSampler != null
+                                        && !UiSceneResources.sharesTexture(sourceView, mainColorView)
+                                        && !UiSceneResources.sharesTexture(sourceView, secondaryReplayView)) {
                                     UiBackdropRequest.BlurParameters blur = textBackdrop.sceneBlur();
                                     GpuTextureView blurView = sourceView;
                                     GpuSampler blurSampler = sourceSampler;
                                     if (blur.enabled()) {
+                                        // Shared blur levels may be overwritten by the next preparation.
+                                        // Finish readers of the previous result before that write.
+                                        stream.flush();
                                         if (uiUnderlayScene || currentTargetScene) resetSharedBlur();
                                         drawCalls += prepareSharedBlur(
                                                 mc,
@@ -694,7 +745,9 @@ public final class OrderedUiBatcher {
                                         );
                                         GpuTextureView preparedView = matchingSharedBlurView(sourceView, sourceSampler);
                                         GpuSampler preparedSampler = matchingSharedBlurSampler(sourceView, sourceSampler);
-                                        if (preparedView != null && preparedSampler != null) {
+                                        if (preparedView != null && preparedSampler != null
+                                                && !UiSceneResources.sharesTexture(preparedView, mainColorView)
+                                                && !UiSceneResources.sharesTexture(preparedView, secondaryReplayView)) {
                                             blurView = preparedView;
                                             blurSampler = preparedSampler;
                                         }
@@ -735,6 +788,7 @@ public final class OrderedUiBatcher {
                                                 screenH
                                         );
                                     }
+                                    if (textBatch.effectChain.active()) UiSurfaceEffectLowering.apply(pendingDraws, mirrorStart, textBatch.effectChain, screenW, screenH);
                                     mirrorNewDraws(pendingDraws, mirrorStart,
                                             secondaryReplayView);
                                     continue;
@@ -752,14 +806,17 @@ public final class OrderedUiBatcher {
                                     textBatch.placement,
                                     textBatch.clipSnapshot
                             );
+                            if (textBatch.effectChain.active()) UiSurfaceEffectLowering.apply(pendingDraws, mirrorStart, textBatch.effectChain, screenW, screenH);
                             mirrorNewDraws(pendingDraws, mirrorStart,
                                     secondaryReplayView);
                             continue;
                         }
                         drawCalls++;
+                        if (!textBatch.effectChain.active() && stream.appendText(textBatch, mainColorView, secondaryReplayView)) continue;
                         int mirrorStart = pendingDraws.size();
                         TextRenderSystem.appendGlyphMeshCommand(pendingDraws, textBatch.label, textBatch.font,
                                 textBatch.mesh, textBatch.pipeline, textBatch.placement, textBatch.clipSnapshot);
+                        if (textBatch.effectChain.active()) UiSurfaceEffectLowering.apply(pendingDraws, mirrorStart, textBatch.effectChain, screenW, screenH);
                         mirrorNewDraws(pendingDraws, mirrorStart,
                                 secondaryReplayView);
                     }
@@ -774,10 +831,12 @@ public final class OrderedUiBatcher {
                 vertices += batch.mesh.getVertexCount();
                 indices += batch.mesh.getIndicesCount();
 
+                if (!batch.effectChain.active() && stream.appendBatch(batch, mainColorView, secondaryReplayView)) continue;
+
                 if (batch.type.requiresMaterialScene()) {
                     // Ordered scene sampling: flush all earlier draws before capturing them.
                     // Rendering samples ONLY the read snapshot; its output uses a separate transient.
-                    flushPendingDraws(pendingDraws);
+                    stream.flush();
                     boolean current = batch.materialLightingSource ==
                             combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.CURRENT_TARGET;
                     GpuTextureView readView = current
@@ -847,13 +906,15 @@ public final class OrderedUiBatcher {
                                         UiGlassFrameUniforms.update(mc, screenW, screenH));
                         if (fallbackTextures != null) fallbackTextures.bind(fallback);
                         bindAnalyticClip(fallback, batch);
-                        fallback.end();
+                        int mirrorStart = pendingDraws.size();
+                        fallback.endTo(pendingDraws);
+                        mirrorNewDraws(pendingDraws, mirrorStart, secondaryReplayView);
                     }
                     continue;
                 }
 
                 if (batch.type.usesBlur()) {
-                    flushPendingDraws(pendingDraws);
+                    stream.flush();
                     boolean capturedScene = batch.backdropRequest.requiresCapturedScene();
                     boolean uiUnderlayScene = batch.backdropRequest.usesUiUnderlayAsScene();
                     boolean currentTargetScene =
@@ -898,7 +959,7 @@ public final class OrderedUiBatcher {
                 }
 
                 if (batch.type.usesPreparedGlass()) {
-                    flushPendingDraws(pendingDraws);
+                    stream.flush();
                     boolean capturedScene = batch.backdropRequest.requiresCapturedScene();
                     boolean uiUnderlayScene = batch.backdropRequest.usesUiUnderlayAsScene();
                     boolean currentTargetScene =
@@ -1079,7 +1140,7 @@ public final class OrderedUiBatcher {
                         }
                     }
                     if (fxBuffer != null && fxView != null && fxSampler != null && fxCompositeMesh != null) {
-                        flushPendingDraws(pendingDraws);
+                        stream.flush();
                         MeshRenderer fxBuilder = MeshRenderer.begin()
                                 .attachments(fxBuffer)
                                 .clearColor(0x00000000)
@@ -1145,11 +1206,26 @@ public final class OrderedUiBatcher {
                 // them. Capture at this painter-order boundary, never sample the
                 // currently bound main attachment while writing into it.
                 GpuTextureView climateBackdrop = null;
+                GpuSampler climateSampler = null;
                 if (batch.type.usesClimate()) {
-                    flushPendingDraws(pendingDraws);
+                    stream.flush();
+                    GpuTextureView field = requireClimateField(climateFieldView);
+                    climateSampler = PostProcessManager.getSampler();
+                    if (climateSampler == null || UiSceneResources.sharesTexture(field, mainColorView)
+                            || UiSceneResources.sharesTexture(field, secondaryReplayView)) {
+                        throw new IllegalStateException("Climate refraction requires a non-aliased field and sampler");
+                    }
                     climateBackdrop = UiBlurResources.captureCurrentTarget(mc, mainColorView, false);
-                    if (climateBackdrop == null || climateBackdrop == mainColorView) {
-                        throw new IllegalStateException("Climate refraction requires a current-target snapshot");
+                    if (climateBackdrop == null || UiSceneResources.sharesTexture(climateBackdrop, mainColorView)
+                            || UiSceneResources.sharesTexture(climateBackdrop, secondaryReplayView)
+                            || UiSceneResources.sharesTexture(climateBackdrop, field)) {
+                        throw new IllegalStateException("Climate refraction requires a non-aliased current-target snapshot");
+                    }
+                    // The snapshot is borrowed until this ordered draw and its replay are submitted.
+                    // Ordinary fallback uses the same inputs and the same barrier.
+                    if (!batch.effectChain.active() && stream.appendClimate(batch, mainColorView, secondaryReplayView, field, climateBackdrop, climateSampler)) {
+                        stream.flush();
+                        continue;
                     }
                     // Existing world/glass blur cache is still valid: this is
                     // only a copy of the current UI destination.
@@ -1174,8 +1250,8 @@ public final class OrderedUiBatcher {
                     builder.uniform(UiGlassFrameUniforms.BLOCK_NAME,
                             UiGlassFrameUniforms.update(mc, screenW, screenH));
                     if (batch.type.usesClimate()) {
-                        builder.sampler("u_ClimateField", requireClimateField(climateFieldView), PostProcessManager.getSampler());
-                        builder.sampler("u_ClimateBackdrop", climateBackdrop, PostProcessManager.getSampler());
+                        builder.sampler("u_ClimateField", requireClimateField(climateFieldView), climateSampler);
+                        builder.sampler("u_ClimateBackdrop", climateBackdrop, climateSampler);
                     }
                     if (batch.type.usesMaterialTexture()) {
                         if (materialMicro != null)
@@ -1204,14 +1280,15 @@ public final class OrderedUiBatcher {
 
                 int mirrorStart = pendingDraws.size();
                 builder.endTo(pendingDraws);
+                if (batch.effectChain.active()) UiSurfaceEffectLowering.apply(pendingDraws, mirrorStart, batch.effectChain, screenW, screenH);
                 mirrorNewDraws(pendingDraws, mirrorStart,
                         secondaryReplayView);
                 if (batch.type.usesClimate()) {
-                    flushPendingDraws(pendingDraws);
+                    stream.flush();
                 }
             }
 
-            flushPendingDraws(pendingDraws);
+            stream.flush();
             if (hudBackdropContribution && secondaryReplayView != null) {
                 UiBlurResources.backdropContributionsSubmitted();
             }
@@ -1227,11 +1304,11 @@ public final class OrderedUiBatcher {
                 stats.setActive(false);
             }
         } finally {
-            for (RhiDrawCommand command : pendingDraws) {
-                if (command != null && command.mesh != null) command.mesh.close();
+            try {
+                stream.close();
+            } finally {
+                flushing = false;
             }
-            pendingDraws.clear();
-            flushing = false;
         }
     }
 
@@ -1305,6 +1382,7 @@ public final class OrderedUiBatcher {
                                 textBatch.placement,
                                 textBatch.clipSnapshot
                         );
+                        if (textBatch.effectChain.active()) UiSurfaceEffectLowering.apply(pendingDraws, mirrorStart, textBatch.effectChain, screenW, screenH);
                         mirrorNewDraws(pendingDraws, mirrorStart,
                                 secondaryReplayView);
                     }
@@ -1359,6 +1437,7 @@ public final class OrderedUiBatcher {
                 }
                 int mirrorStart = pendingDraws.size();
                 builder.endTo(pendingDraws);
+                if (batch.effectChain.active()) UiSurfaceEffectLowering.apply(pendingDraws, mirrorStart, batch.effectChain, screenW, screenH);
                 mirrorNewDraws(pendingDraws, mirrorStart,
                         secondaryReplayView);
             }
@@ -1450,7 +1529,7 @@ public final class OrderedUiBatcher {
         }
     }
 
-    private static void flushPendingDraws(List<RhiDrawCommand> pendingDraws) {
+    static void flushPendingDraws(List<RhiDrawCommand> pendingDraws) {
         if (pendingDraws == null || pendingDraws.isEmpty()) return;
         try {
             invalidateCapturedWrites(pendingDraws);
@@ -1466,13 +1545,7 @@ public final class OrderedUiBatcher {
 
     /** Invalidates before submission, which may partially write the captured backdrop and then fail. */
     static void invalidateCapturedWrites(List<RhiDrawCommand> draws) {
-        for (int i = 0; i < draws.size(); i++) {
-            RhiDrawCommand command = draws.get(i);
-            if (command != null && UiBlurResources.isCapturedWorldSource(command.colorAttachment)) {
-                UiBlurResources.backdropContributionsSubmitted();
-                return;
-            }
-        }
+        UiPassExecutor.invalidateCapturedWrites(draws);
     }
 
     static List<RhiDrawCommand> groupUiUnderlayReplays(List<RhiDrawCommand> draws) {
@@ -1523,7 +1596,7 @@ public final class OrderedUiBatcher {
         if (start < 0 || start >= end) return;
         for (int i = start; i < end; i++) {
             RhiDrawCommand command = draws.get(i);
-            if (command == null || command.colorAttachment == uiUnderlayView) continue;
+            if (command == null || UiSceneResources.sharesTexture(command.colorAttachment, uiUnderlayView)) continue;
             draws.add(command.retargetColor(" [UI underlay]", uiUnderlayView));
         }
     }
@@ -2038,6 +2111,12 @@ public final class OrderedUiBatcher {
     void resetOrder() {
         if (localBlurPlan != null) localBlurPlan.clear();
         localBlurPlanReady = false;
+        if (hasEffectBatches) {
+            for (int i = 0; i < order.size(); i++) {
+                if (order.get(i) instanceof DrawBatch batch) batch.effectChain = UiEffectChain.NONE;
+            }
+            hasEffectBatches = false;
+        }
         order.clear();
         for (int i = 0; i < pools.size(); i++) pools.get(i).cursor = 0;
         itemPoolCursor = 0;

@@ -464,18 +464,22 @@ public final class Itemizer extends DraggableHudElement {
         }
 
         void sync(Set<String> ids) {
-            getAll().keySet().retainAll(ids);
-            for (String id : ids) getAll().putIfAbsent(id, true);
+            if (getAll().keySet().equals(ids)) return;
+            var next = new java.util.LinkedHashMap<>(getAll());
+            next.keySet().retainAll(ids);
+            for (String id : ids) next.putIfAbsent(id, true);
+            set(next);
         }
 
         @Override public void fromJson(Object json) {
-            getAll().clear();
+            var next = new java.util.LinkedHashMap<String, Boolean>();
             if (json instanceof Map<?, ?> map) {
                 for (var item : map.entrySet()) {
                     if (item.getKey() instanceof String key && key.length() < 160 && key.indexOf(':') > 0
-                            && item.getValue() instanceof Boolean enabled) getAll().put(key, enabled);
+                            && item.getValue() instanceof Boolean enabled) next.put(key, enabled);
                 }
             }
+            set(next);
         }
     }
 

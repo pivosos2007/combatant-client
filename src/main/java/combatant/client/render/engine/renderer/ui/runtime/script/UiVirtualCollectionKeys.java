@@ -6,6 +6,7 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
+import combatant.client.render.engine.renderer.ui.runtime.core.UiCollectionKeys;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiVirtualViewport;
 
 import java.math.BigInteger;
@@ -20,47 +21,22 @@ public final class UiVirtualCollectionKeys {
     private final String prefix;
 
     public UiVirtualCollectionKeys(String collectionId) {
-        requireNonblank(collectionId, "Virtual collection ID");
-        prefix = "@collection:virtual:" + collectionId.length() + ':' + collectionId + ':';
+        prefix = UiCollectionKeys.virtualPrefix(collectionId);
     }
 
-    public String key(String value) {
-        requireNonblank(value, "Virtual string key");
-        return prefix + "s:" + value;
-    }
+    public String key(String value) { return UiCollectionKeys.prefixed(prefix, value); }
 
     /** I64 is decoded as Number only inside the transport's safe-integer range. */
-    public String key(long value) {
-        return prefix + (UiScriptPacket.safeInteger(value) ? "n:" : "b:") + value;
-    }
+    public String key(long value) { return UiCollectionKeys.prefixed(prefix, value); }
 
     /** FLOAT/DOUBLE are always JS Numbers; an unsafe or fractional key is invalid. */
-    public String key(double value) {
-        if (!Double.isFinite(value) || value != Math.rint(value)
-                || value < -UiScriptPacket.MAX_SAFE_INTEGER || value > UiScriptPacket.MAX_SAFE_INTEGER) {
-            throw new IllegalArgumentException("Virtual number key must be a safe integer");
-        }
-        return key((long) value); // Includes canonicalizing -0 to 0.
-    }
+    public String key(double value) { return UiCollectionKeys.prefixed(prefix, value); }
 
     /** The BIGINT transport tag stays BigInt even inside the safe Number range. */
-    public String key(BigInteger value) {
-        if (value == null || value.bitLength() > UiScriptPacket.MAX_BIGINT_BITS) {
-            throw new IllegalArgumentException("Invalid virtual BigInt key");
-        }
-        return prefix + "b:" + value;
-    }
+    public String key(BigInteger value) { return UiCollectionKeys.prefixed(prefix, value); }
 
     /** For detached VALUE records and packed lists; never coerce arbitrary objects. */
-    public String key(Object value) {
-        if (value instanceof String text) return key(text);
-        if (value instanceof BigInteger integer) return key(integer);
-        if (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long) {
-            return key(((Number) value).longValue());
-        }
-        if (value instanceof Float || value instanceof Double) return key(((Number) value).doubleValue());
-        throw new IllegalArgumentException("Virtual key must be a string, safe Number or transported BigInt");
-    }
+    public String key(Object value) { return UiCollectionKeys.prefixed(prefix, value); }
 
     /** Pure owner-side callbacks; read only fields declared to UiVirtualCollectionSource. */
     @FunctionalInterface
@@ -100,16 +76,4 @@ public final class UiVirtualCollectionKeys {
         };
     }
 
-    private static void requireNonblank(String value, String label) {
-        if (value != null) {
-            for (int i = 0; i < value.length(); i++) {
-                char c = value.charAt(i);
-                // ECMAScript String.trim whitespace (not Java String.isBlank).
-                if (!(c >= 0x0009 && c <= 0x000D || c == 0x0020 || c == 0x00A0 || c == 0x1680
-                        || c >= 0x2000 && c <= 0x200A || c == 0x2028 || c == 0x2029
-                        || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF)) return;
-            }
-        }
-        throw new IllegalArgumentException(label + " must be nonblank");
-    }
 }

@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
+import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
+
 /** Lane-owned execution context. Instances isolate ESM state and close before the engine. */
 public interface UiScriptEngine extends AutoCloseable {
     Instance openInstance();
@@ -23,6 +25,13 @@ public interface UiScriptEngine extends AutoCloseable {
 
         /** Last successful deferred owner acknowledgement, not the current codec base. */
         long acknowledgedOwnerRevision();
+
+        /** Runs an explicit settingEdit(ctx) callback for the acknowledged module on this lane.
+         * Null means no command. Stale/unprepared instances, missing callbacks and failures throw.
+         * The detached result is a proposal; only an owner-side ordered delivery may execute it.
+         * Never retry a failed callback implicitly. */
+        UiSettingEditCommand settingEditForOwner(UiScriptModule module, UiScriptRenderContext context,
+                                                long expectedOwnerRevision);
 
         @Override void close();
     }

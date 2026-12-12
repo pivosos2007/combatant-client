@@ -39,7 +39,7 @@ function selection(value, multiple) {
  * Defines a controlled, eager choice group. Each option has its own registered native
  * activation action; the caller owns selection, including keys outside the visible items.
  */
-function define(id, mode, definition) {
+function compileOptions(id, mode, definition) {
   if (typeof id !== 'string' || !id.trim()) throw new TypeError('Choice ID must be nonblank.');
   if (mode !== 'single' && mode !== 'multiple') throw new TypeError('Unknown choice mode.');
   if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
@@ -52,17 +52,24 @@ function define(id, mode, definition) {
   const Option = control.defineButton('@choice:option:' + id, multiple ? 'toggle' : 'radio', {
     present: definition.present, motions: definition.motions,
   });
-  const options = collection.keyed('@choice:items:' + id, item => {
+  function keyOf(item) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new TypeError('Invalid choice item.');
     return item.id;
-  }, (item, key, context) => {
+  }
+  function render(item, key, context) {
     const optionDisabled = item.disabled;
     const disabled = optionDisabled === undefined ? false : flag(optionDisabled, 'Option disabled');
     return Option({ item, onClick: item.onClick, onSecondaryClick: item.onSecondaryClick,
       onAuxiliaryClick: item.onAuxiliaryClick, disabled: context.disabled || disabled,
       selected: multiple ? context.selected.has(key) : context.selected === key,
       reducedMotion: context.reducedMotion });
-  });
+  }
+  return { multiple, keyOf, render };
+}
+
+function define(id, mode, definition) {
+  const { multiple, keyOf, render } = compileOptions(id, mode, definition);
+  const options = collection.keyed('@choice:items:' + id, keyOf, render);
   return ui.component(id, { disabled: false, reducedMotion: false, direction: 'column' }, (props, scope) => {
     if (!Array.isArray(props.items)) throw new TypeError('Choice items must be an array.');
     if (scope.children.length || Object.keys(scope.slots).length) throw new TypeError('Choice children come from items.');
@@ -77,4 +84,19 @@ function define(id, mode, definition) {
   });
 }
 
-export const choice = Object.freeze({ define });
+/** The ID is the native index ID, not a local key or action capability. */
+function defineVirtual(id, mode, definition) {
+  const { multiple, keyOf, render } = compileOptions(id, mode, definition);
+  const Window = collection.virtual(id, 'y', keyOf, render);
+  return function virtualChoice(props) {
+    if (!props || typeof props !== 'object' || Array.isArray(props)) throw new TypeError('Invalid virtual choice props.');
+    if (Object.hasOwn(props, 'context')) throw new TypeError('Virtual choice owns its context.');
+    const { selected, disabled = false, reducedMotion = false, ...window } = props;
+    return Window({ ...window, context: {
+      disabled: flag(disabled, 'Choice disabled'), reducedMotion: flag(reducedMotion, 'Choice reducedMotion'),
+      selected: selection(selected, multiple),
+    } });
+  };
+}
+
+export const choice = Object.freeze({ define, virtual: defineVirtual });

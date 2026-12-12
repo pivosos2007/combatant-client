@@ -8,6 +8,9 @@
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.render.engine.renderer.ui.effect.UiEffectStack;
+import combatant.client.render.engine.ui.effect.UiEffectScope;
+import combatant.client.render.engine.ui.effect.UiSurfaceRole;
 import combatant.client.render.engine.renderer.ui.runtime.animation.UiAnimationState;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRef;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
@@ -29,6 +32,18 @@ public final class UiRenderer {
     private final UiTextNodeRenderer textNodeRenderer;
     private final UiScrollbarRenderer scrollbarRenderer = new UiScrollbarRenderer();
     private UiRenderProgram program;
+    private EffectResolver effectResolver;
+    private UiEffectStack.Scope[] effectScopes;
+
+    /** Optional authoring hook; bounds are already transformed into the shared render space. */
+    @FunctionalInterface
+    public interface EffectResolver {
+        UiEffectScope.Declaration resolve(UiNode node, UiBounds renderBounds);
+    }
+
+    public void setEffectResolver(EffectResolver resolver) {
+        this.effectResolver = resolver;
+    }
 
     public UiRenderer(UiTextRenderer textRenderer) {
         this(textRenderer, null);
@@ -59,6 +74,14 @@ public final class UiRenderer {
     }
 
     private void execute(UiRenderProgram tape, UiRenderContext context) {
+        UiEffectStack effects = context.commands().effects();
+        EffectResolver resolver = effectResolver;
+        UiEffectStack.Scope[] scopes = null;
+        if (resolver != null) {
+            if (effectScopes == null || effectScopes.length < tape.nodeContexts.length)
+                effectScopes = new UiEffectStack.Scope[tape.nodeContexts.length];
+            scopes = effectScopes;
+        }
         int depth = 0;
         try {
             for (int pc = 0; pc < tape.length; pc++) {
@@ -67,13 +90,12 @@ public final class UiRenderer {
                     --depth;
                     try {
                         if ((tape.flags[pc] & UiRenderProgram.SCROLL) != 0) {
-                            scrollbarRenderer.render(node, tape.nodeContexts[depth]);
+                            try (var role = effects.active() ? effects.role(UiSurfaceRole.DECORATION) : null) {
+                                scrollbarRenderer.render(node, tape.nodeContexts[depth]);
+                            }
                         }
                     } finally {
-                        if (tape.pushedClips[depth]) {
-                            clipStack.pop();
-                            tape.pushedClips[depth] = false;
-                        }
+                        leave(tape, scopes, depth);
                     }
                     continue;
                 }
@@ -96,6 +118,9 @@ public final class UiRenderer {
                     pc = tape.jump[pc] - 1;
                     continue;
                 }
+                int nodeDepth = depth++;
+                tape.pushedClips[nodeDepth] = false;
+                if (scopes != null) scopes[nodeDepth] = effects.push(resolver.resolve(node, nodeContext.renderBounds(bounds)));
                 boxRenderer.render(node, style, bounds, nodeContext);
 
                 UiRenderContext childContext = nodeContext;
@@ -109,25 +134,26 @@ public final class UiRenderer {
                     childContext = nodeContext.withVectorSpace(UiVectorSpace.from(node.props(), viewport));
                 }
 
-                tape.nodeContexts[depth] = nodeContext;
-                tape.childContexts[depth] = childContext;
-                tape.pushedClips[depth] = clipped;
+                tape.nodeContexts[nodeDepth] = nodeContext;
+                tape.childContexts[nodeDepth] = childContext;
                 if (clipped) {
                     clipStack.push(bounds, nodeContext);
+                    tape.pushedClips[nodeDepth] = true;
                 }
-                depth++;
 
-                switch (tape.drawCode[pc]) {
-                    case UiRenderProgram.DRAW_TEXT -> textNodeRenderer.render(node, bounds, style, nodeContext);
-                    case UiRenderProgram.DRAW_ASSET -> {
-                        UiAssetRef asset = assetResolver.resolve(node.props());
-                        imageRenderer.render(node, asset, bounds, nodeContext);
+                try (var role = effects.active() ? effects.role(UiSurfaceRole.CONTENT) : null) {
+                    switch (tape.drawCode[pc]) {
+                        case UiRenderProgram.DRAW_TEXT -> textNodeRenderer.render(node, bounds, style, nodeContext);
+                        case UiRenderProgram.DRAW_ASSET -> {
+                            UiAssetRef asset = assetResolver.resolve(node.props());
+                            imageRenderer.render(node, asset, bounds, nodeContext);
+                        }
+                        case UiRenderProgram.DRAW_SHAPE -> shapeRenderer.render(node, bounds, nodeContext);
+                        case UiRenderProgram.DRAW_CONNECTOR -> connectorRenderer.render(node, bounds, nodeContext);
+                        case UiRenderProgram.DRAW_PATH -> pathNodeRenderer.render(node, bounds, nodeContext);
+                        case UiRenderProgram.DRAW_ITEM -> itemRenderer.render(node, bounds, nodeContext);
+                        default -> { }
                     }
-                    case UiRenderProgram.DRAW_SHAPE -> shapeRenderer.render(node, bounds, nodeContext);
-                    case UiRenderProgram.DRAW_CONNECTOR -> connectorRenderer.render(node, bounds, nodeContext);
-                    case UiRenderProgram.DRAW_PATH -> pathNodeRenderer.render(node, bounds, nodeContext);
-                    case UiRenderProgram.DRAW_ITEM -> itemRenderer.render(node, bounds, nodeContext);
-                    default -> { }
                 }
             }
         } finally {
@@ -135,10 +161,22 @@ public final class UiRenderer {
             // Normal frames finish with depth == 0 and perform no cleanup walk.
             while (depth > 0) {
                 --depth;
-                if (tape.pushedClips[depth]) {
-                    clipStack.pop();
-                    tape.pushedClips[depth] = false;
-                }
+                leave(tape, scopes, depth);
+            }
+        }
+    }
+
+    private void leave(UiRenderProgram tape, UiEffectStack.Scope[] scopes, int depth) {
+        try {
+            if (tape.pushedClips[depth]) {
+                tape.pushedClips[depth] = false;
+                clipStack.pop();
+            }
+        } finally {
+            if (scopes != null) {
+                var scope = scopes[depth];
+                scopes[depth] = null;
+                if (scope != null) scope.close();
             }
         }
     }

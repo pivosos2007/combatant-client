@@ -15,11 +15,12 @@ import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
 
 public record DeferredTexturedSubmit(UiLayer layer, ViewportContext viewport,
                                      UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot, String samplerName,
                                      GpuTextureView samplerView, GpuSampler sampler, RenderPipeline pipeline,
-                                     MeshBuilder mesh) implements Deferred2DSubmit {
+                                     MeshBuilder mesh, UiEffectChain effects) implements Deferred2DSubmit {
     @Override
     public void submit() {
         if (mesh == null || samplerView == null || sampler == null) return;
@@ -29,7 +30,7 @@ public record DeferredTexturedSubmit(UiLayer layer, ViewportContext viewport,
                 "ui.directTexture.deferred",
                 1,
                 (context, rhi) -> UiDirectTexturedRenderer.draw(
-                        mesh, pipeline, resolvedSamplerName, samplerView, sampler, clip, layer, rhi)
+                        mesh, pipeline, resolvedSamplerName, samplerView, sampler, clip, layer, rhi, effects)
         );
         UiRenderDispatcher.flushLayer();
     }

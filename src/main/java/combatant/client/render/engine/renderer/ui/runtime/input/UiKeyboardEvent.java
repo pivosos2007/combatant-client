@@ -7,6 +7,10 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.input;
 
-// TODO: Integrate keyboard events into runtime dispatch with focus ownership, modifiers, repeat and text-input separation.
-public record UiKeyboardEvent(int keyCode, int scanCode, int modifiers) {
+/** Combatant-normalized physical key and layout shortcut key; neither is a platform scan code. */
+public record UiKeyboardEvent(int physicalKey, int shortcutKey, int modifiers, boolean repeat) implements UiControlEvent {
+    /** A non-repeated physical press. */
+    public UiKeyboardEvent(int physicalKey, int shortcutKey, int modifiers) {
+        this(physicalKey, shortcutKey, modifiers, false);
+    }
 }

@@ -7,8 +7,10 @@
 
 package combatant.client.config.values;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 
 public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
@@ -17,9 +19,8 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
     private Map<String, String> legacyKeys = Map.of();
 
     public BooleanMapValue(String name, Map<String, Boolean> defaults) {
-        super(name, new LinkedHashMap<>());
-        this.defaults.putAll(defaults);
-        value.putAll(defaults);
+        super(name, immutableCopy(defaults));
+        this.defaults.putAll(value);
     }
 
     public BooleanMapValue legacyKeys(Map<String, String> keys) {
@@ -43,6 +44,7 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
         return migrated.isEmpty() ? null : migrated;
     }
 
+    /** Immutable ordered snapshot. All writes go through set/fromJson. */
     public Map<String, Boolean> getAll() {
         return value;
     }
@@ -52,7 +54,67 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
     }
 
     public void set(String key, boolean val) {
-        value.put(key, val);
+        Objects.requireNonNull(key, "Group option");
+        if (Boolean.valueOf(val).equals(value.get(key))) return;
+        var next = new LinkedHashMap<>(value);
+        next.put(key, val);
+        publish(normalizeOwned(next));
+    }
+
+    /** All group fields become visible together, before the single revision notification. */
+    @Override public void set(Map<String, Boolean> candidate) {
+        if (candidate == value) return;
+        publish(normalizeValue(candidate));
+    }
+
+    /** Unknown subclasses must explicitly opt in to the atomic UI model contract. */
+    public boolean supportsAtomicUiEdits() {
+        return getClass() == BooleanMapValue.class;
+    }
+
+    /** Model-level constraint, independent of host permissions. Called only on the owner thread. */
+    public boolean isOptionWritable(String key) {
+        return value.containsKey(key);
+    }
+
+    @Override protected final Map<String, Boolean> normalizeValue(Map<String, Boolean> candidate) {
+        return normalizeOwned(new LinkedHashMap<>(Objects.requireNonNull(candidate)));
+    }
+
+    private Map<String, Boolean> normalizeOwned(Map<String, Boolean> candidate) {
+        normalizeOptions(candidate);
+        validateOptions(candidate);
+        return Collections.unmodifiableMap(candidate);
+    }
+
+    /** Pure whole-value normalization, before publication. Do not retain the owned candidate. */
+    protected void normalizeOptions(Map<String, Boolean> candidate) { }
+
+    private static Map<String, Boolean> immutableCopy(Map<String, Boolean> candidate) {
+        var copy = new LinkedHashMap<>(Objects.requireNonNull(candidate));
+        validateOptions(copy);
+        return Collections.unmodifiableMap(copy);
+    }
+
+    private static void validateOptions(Map<String, Boolean> candidate) {
+        for (var entry : candidate.entrySet()) {
+            Objects.requireNonNull(entry.getKey());
+            Objects.requireNonNull(entry.getValue());
+        }
+    }
+
+    private void publish(Map<String, Boolean> next) {
+        if (value.equals(next)) {
+            var before = value.keySet().iterator();
+            var after = next.keySet().iterator();
+            boolean sameOrder = true;
+            while (before.hasNext()) {
+                if (!before.next().equals(after.next())) { sameOrder = false; break; }
+            }
+            if (sameOrder) return;
+        }
+        value = next;
+        changed();
     }
 
     @Override
@@ -62,18 +124,18 @@ public class BooleanMapValue extends ConfigValue<Map<String, Boolean>> {
 
     @Override
     public void fromJson(Object json) {
-        value.clear();
-        // start with defaults so new keys always exist
-        value.putAll(defaults);
+        // Build the full replacement before exposing any field.
+        var next = new LinkedHashMap<>(defaults);
         if (json instanceof Map<?, ?> map) {
             for (var entry : map.entrySet()) {
                 if (entry.getKey() instanceof String key &&
                         entry.getValue() instanceof Boolean b &&
                         defaults.containsKey(key)) {
-                    value.put(key, b);
+                    next.put(key, b);
                 }
             }
         }
+        publish(normalizeOwned(next));
     }
 
     @Override

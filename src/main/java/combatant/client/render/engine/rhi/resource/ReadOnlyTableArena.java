@@ -70,8 +70,10 @@ public final class ReadOnlyTableArena implements AutoCloseable {
     }
 
     /**
-     * Interns an immutable source by identity, encoder identity and transport preference for this
-     * frame. The encoder must advance the destination by exactly {@code bytes} and may not retain it.
+     * Interns an immutable source by source and encoder identity for this frame, with at most one
+     * range per actual transport. The byte size must be identical across transport requests.
+     * AUTO prefers storage and reuses a sampled range when storage is unavailable.
+     * The encoder must advance the destination by exactly {@code bytes} and may not retain it.
      * A failed encoding or upload is never published. The returned slice is owned by this arena.
      */
     public <T> Slice uploadImmutable(AdvancedShaderBackend backend, Preference preference,
@@ -84,17 +86,17 @@ public final class ReadOnlyTableArena implements AutoCloseable {
             throw new IllegalArgumentException("Table arena belongs to another RHI generation");
         if (encoding) throw new IllegalStateException("Reentrant immutable table encoding");
         CachedEncoding cache = encoded.get(encoder);
-        Slice existing = cache != null ? cache.find(preference, source) : null;
-        if (existing != null) {
-            if (existing.wordCount() != bytes / 4)
-                throw new IllegalArgumentException("Immutable table source changed size within a frame");
-            existing.requireBackend(backend);
-            return existing;
-        }
+        boolean automatic = preference == Preference.AUTO;
+        Slice preferred = cache == null ? null : (automatic ? cache.storage : cache.sampled).get(source);
+        if (preferred != null) return requireCached(preferred, backend, bytes);
+        Slice alternate = cache == null ? null : (automatic ? cache.sampled : cache.storage).get(source);
+        if (alternate != null) requireCached(alternate, backend, bytes);
+        Slice sampled = automatic ? alternate : null;
         ReadOnlyTableLimits available = limits != null ? limits : backend.readOnlyTableLimits();
+        boolean tryStorage = automatic && !storageUnavailable && available.supportsStorage(bytes);
+        if (!tryStorage && sampled != null) return sampled;
         long maxDimension = available.maxTextureDimension();
-        if (!(preference == Preference.AUTO && !storageUnavailable && available.supportsStorage(bytes))
-                && (long) bytes / 4 > maxDimension * maxDimension)
+        if (!tryStorage && (long) bytes / 4 > maxDimension * maxDimension)
             throw new IllegalArgumentException("Immutable table exceeds available transport capacity");
         ensureEncodingScratch(bytes);
         try {
@@ -108,17 +110,24 @@ public final class ReadOnlyTableArena implements AutoCloseable {
             if (encodingScratch.position() != bytes || encodingScratch.limit() != bytes)
                 throw new IllegalStateException("Immutable table encoder wrote an incorrect range");
             encodingScratch.flip();
-            Slice uploaded = upload(backend, preference, encodingScratch);
+            Slice uploaded = upload(backend, preference, encodingScratch, sampled);
             if (cache == null) {
                 cache = new CachedEncoding();
                 encoded.put(encoder, cache);
             }
-            cache.map(preference).put(source, uploaded);
+            cache.map(uploaded.transport()).put(source, uploaded);
             return uploaded;
         } catch (RuntimeException | Error failure) {
             if (encodingScratch != null && encodingScratch.capacity() > MAX_RETAINED_SCRATCH) releaseEncodingScratch();
             throw failure;
         }
+    }
+
+    private static Slice requireCached(Slice slice, AdvancedShaderBackend backend, int bytes) {
+        if (slice.wordCount() != bytes / 4)
+            throw new IllegalArgumentException("Immutable table source changed size within a frame");
+        slice.requireBackend(backend);
+        return slice;
     }
 
     private void ensureEncodingScratch(int bytes) {
@@ -137,25 +146,20 @@ public final class ReadOnlyTableArena implements AutoCloseable {
     }
 
     private static final class CachedEncoding {
-        final IdentityHashMap<Object, Slice> automatic = new IdentityHashMap<>();
+        final IdentityHashMap<Object, Slice> storage = new IdentityHashMap<>();
         final IdentityHashMap<Object, Slice> sampled = new IdentityHashMap<>();
 
-        IdentityHashMap<Object, Slice> map(Preference preference) {
-            return preference == Preference.AUTO ? automatic : sampled;
-        }
-
-        Slice find(Preference preference, Object source) {
-            Slice existing = map(preference).get(source);
-            if (existing == null && preference == Preference.SAMPLED_TEXTURE) {
-                Slice candidate = automatic.get(source);
-                if (candidate != null && candidate.transport() == Transport.SAMPLED_TEXTURE) existing = candidate;
-            }
-            return existing;
+        IdentityHashMap<Object, Slice> map(Transport transport) {
+            return transport == Transport.STORAGE_BUFFER ? storage : sampled;
         }
     }
 
     /** Source is a direct, native little-endian word stream; its position is not modified. */
     public Slice upload(AdvancedShaderBackend backend, Preference preference, ByteBuffer source) {
+        return upload(backend, preference, source, null);
+    }
+
+    private Slice upload(AdvancedShaderBackend backend, Preference preference, ByteBuffer source, Slice sampledFallback) {
         if (closed) throw new IllegalStateException("Table arena is closed");
         if (encoding) throw new IllegalStateException("Upload during immutable table encoding");
         if (backend == null || preference == null || source == null || !source.isDirect()
@@ -186,6 +190,10 @@ public final class ReadOnlyTableArena implements AutoCloseable {
                 storageUploadedBytes += bytes;
                 return new Slice(this, page, epoch, offset, bytes / 4);
             }
+        }
+        if (sampledFallback != null) {
+            sampledFallback.requireBackend(backend);
+            return sampledFallback;
         }
         int words = bytes / 4;
         Page page = acquireTexture(words);

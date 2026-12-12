@@ -21,22 +21,25 @@ function flag(value, name) {
  * Availability is authoritative input; each action must revalidate it at dispatch time.
  * Arrangement is fixed per definition so neither activation owner changes parent on update.
  */
-function define(id, definition) {
+function defineFamily(id, definition, editable) {
   if (typeof id !== 'string' || !id.trim()) throw new TypeError('Stepper ID must be nonblank.');
   if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
     throw new TypeError('Stepper definition must be an object.');
   }
   for (const key of Object.keys(definition)) {
-    if (!DEFINITION_FIELDS.has(key)) throw new TypeError(`Unknown stepper definition field: ${key}`);
+    if (!DEFINITION_FIELDS.has(key) && !(editable && key === 'focusMotions')) throw new TypeError(`Unknown stepper definition field: ${key}`);
   }
-  const { arrangement = 'inline', motions, presentValue, presentStep } = definition;
+  const { arrangement = 'inline', motions, presentValue, presentStep, focusMotions } = definition;
   if (arrangement !== 'inline' && arrangement !== 'stacked') throw new TypeError('Unknown stepper arrangement.');
   if (typeof presentValue !== 'function' || typeof presentStep !== 'function') {
     throw new TypeError('Stepper requires value and step presentations.');
   }
   const Step = control.defineButton('@stepper:step:' + id, 'action', { motions, present: presentStep });
-  const Value = ui.component('@stepper:value:' + id, {}, (props, scope) =>
-    control.decoration(presentValue(props.snapshot, scope)));
+  const Value = editable
+    ? control.defineButton('@number-field:value:' + id, 'action', { motions: focusMotions,
+        present: (props, scope) => presentValue(props.snapshot, scope) })
+    : ui.component('@stepper:value:' + id, {}, (props, scope) =>
+        control.decoration(presentValue(props.snapshot, scope)));
   const stacked = arrangement === 'stacked';
   return ui.component(id, { disabled: false, readOnly: false, reducedMotion: false }, (props, scope) => {
     if (props.value !== null && !Number.isFinite(props.value)) throw new TypeError('Stepper value must be finite or null.');
@@ -55,11 +58,17 @@ function define(id, definition) {
       if (!SLOTS.has(name)) throw new TypeError(`Unknown stepper slot: ${name}`);
     }
     const blocked = disabled || readOnly;
+    if (editable && (typeof props.text !== 'string' || typeof props.onFocus !== 'string' || !props.onFocus.trim())) {
+      throw new TypeError('Number field requires host text and a focus action reference.');
+    }
     const decrement = Step({ key: 'decrement', direction: 'decrement', stepper: props,
       onClick: onDecrement, disabled: blocked || !canDecrement, reducedMotion });
     const increment = Step({ key: 'increment', direction: 'increment', stepper: props,
       onClick: onIncrement, disabled: blocked || !canIncrement, reducedMotion });
-    const value = Value({ snapshot: props, children: scope.children, slots: scope.slots });
+    const value = editable
+      ? Value({ snapshot: props, onClick: props.onFocus, disabled: blocked, reducedMotion,
+          children: scope.children, slots: scope.slots })
+      : Value({ snapshot: props, children: scope.children, slots: scope.slots });
     const children = stacked ? [value, ui.column({ key: 'steps', style: props.stepGroupStyle,
       interactive: false, pointerEvents: 'none', children: [increment, decrement] })]
       : [decrement, value, increment];
@@ -68,4 +77,7 @@ function define(id, definition) {
   });
 }
 
-export const stepper = Object.freeze({ define });
+export const stepper = Object.freeze({ define: (id, definition) => defineFamily(id, definition, false) });
+
+/** The host supplies the exact draft text and owns all focus/edit/commit policy. */
+export const numberField = Object.freeze({ define: (id, definition) => defineFamily(id, definition, true) });

@@ -27,10 +27,16 @@ layout(location = 13) in vec4 v_Params10;
 
 layout(location = 0) out vec4 fragColor;
 
+#ifndef COMBATANT_CLIP_NATIVE_COORDS
 layout (std140) uniform UIBatch {
     vec4 uScreen;
     vec4 uLayer;
 };
+#endif
+
+#ifdef COMBATANT_ANALYTIC_CLIP
+#include <combatant:shaders/ui/includes/ui_clip.glsl>
+#endif
 
 #include <combatant:shaders/ui/includes/ui_climate_droplets.glsl>
 
@@ -38,19 +44,36 @@ layout (std140) uniform UIBatch {
 // Immutable snapshot of the actual UI target, taken after the underlying panel
 // was rendered. Unlike an unblurred world capture, this preserves any existing
 // panel blur, Liquid Glass, tint, PBR finish and lower UI layers.
+#ifdef COMBATANT_CLIMATE_BACKDROP_BINDING
+layout(binding = COMBATANT_CLIMATE_BACKDROP_BINDING) uniform sampler2D u_ClimateBackdrop;
+#else
 uniform sampler2D u_ClimateBackdrop;
+#endif
 #endif
 
 // Pointer/time uniforms are independent from optional scene lighting.
+#ifdef COMBATANT_CLIP_NATIVE_COORDS
+layout (std140, binding = 4) uniform UIGlassFrame {
+    vec4 uGlassPointer;
+    vec4 uGlassMotion;
+    vec4 uGlassClock;
+};
+#else
 layout (std140) uniform UIGlassFrame {
     vec4 uGlassPointer;
     vec4 uGlassMotion;
     vec4 uGlassClock;
 };
+#endif
 
 #ifdef COMBATANT_MATERIAL_MICROTEXTURE
+#ifdef COMBATANT_CLIP_NATIVE_COORDS
+layout(binding = 5) uniform sampler2D u_MaterialMicro;
+layout(binding = 6) uniform sampler2D u_MaterialColor;
+#else
 uniform sampler2D u_MaterialMicro;
 uniform sampler2D u_MaterialColor;
+#endif
 #include <combatant:shaders/ui/includes/ui_ice_material.glsl>
 #endif
 
@@ -129,7 +152,13 @@ void main() {
                     normalizeRadii(v_Params3, v_Rect.zw))
             : primitiveSdf(local, count, max(v_Params5.y, 0.0));
     float alpha = coverage(d, analyticAa(d, logicalScale));
+#ifdef COMBATANT_ANALYTIC_CLIP
+    float clipAlpha = combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), logicalScale);
+#endif
     if (alpha <= 0.001) discard;
+#ifdef COMBATANT_ANALYTIC_CLIP
+    alpha *= clipAlpha;
+#endif
 
     int mode = int(floor(v_Params6.x + 0.5));
     float detailScale = max(v_Params6.y, 0.01);

@@ -83,6 +83,31 @@ final class UiTransientTargetPlanTest {
     }
 
     @Test
+    void textReplayDeclaresSnapshotOnlyForPotentiallyAliasedSources() {
+        var plan = new UiTransientTargetPlan();
+        for (var source : UiBackdropRequest.SceneSource.values()) {
+            for (boolean blur : new boolean[]{false, true}) {
+                plan.begin(128, 64);
+                var request = new UiBackdropRequest(source, UiBackdropRequest.UiUnderlayMode.NONE,
+                        blur ? UiBackdropRequest.BlurParameters.of(UiBlurQuality.MEDIUM, 1f)
+                                : UiBackdropRequest.BlurParameters.NONE,
+                        UiBackdropRequest.BlurParameters.NONE, 1f, 0f, null);
+                plan.requireTextReplaySnapshot(request);
+                plan.requireTextReplaySnapshot(request);
+                var targets = plan.finish();
+                boolean possibleAlias = request.requiresCapturedScene() || request.usesUiUnderlayAsScene();
+                assertEquals(possibleAlias ? 1 + (blur ? UiBlurQuality.MEDIUM.iterations : 0) : 0, targets.size());
+                if (possibleAlias) {
+                    assertEquals("UI.currentTargetSnapshot|combatant-ui-current-target-snapshot", targets.getFirst().logicalKey());
+                    for (int i = 1; i < targets.size(); i++) {
+                        assertEquals("UiPassCompiler.blur|ui-blur-current-target-level-" + (i - 1), targets.get(i).logicalKey());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void countersAreFrameScoped() {
         var stats = new UiCommandStats();
         stats.beginFrame(1);

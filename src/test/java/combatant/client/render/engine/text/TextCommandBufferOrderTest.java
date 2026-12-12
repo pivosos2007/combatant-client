@@ -14,6 +14,10 @@ import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.text.backend.TextPlacementMode;
 import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
+import combatant.client.render.engine.ui.effect.UiCoverageField;
+import combatant.client.render.engine.ui.effect.UiCoverageProgram;
+import combatant.client.render.engine.ui.effect.UiSurfaceResponse;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -34,7 +38,7 @@ class TextCommandBufferOrderTest {
     private static TextBatch adjacent(List<Object> order, UiBackdropRequest request) {
         return TextCommandBuffer.adjacent(order, null, null, TextPlacementMode.UI,
                 request != null ? BOUNDS : null, null, request,
-                UiScissorSnapshot.NONE, UiClipSnapshot.NONE);
+                UiScissorSnapshot.NONE, UiClipSnapshot.NONE, UiEffectChain.NONE);
     }
 
     @Test
@@ -43,6 +47,19 @@ class TextCommandBufferOrderTest {
         assertSame(batch, adjacent(List.of(batch), null));
         assertNull(adjacent(List.of(batch, new Object()), null));
         assertNull(adjacent(List.of(), null));
+    }
+
+    @Test
+    void differentSurfaceResponsesNeverMerge() {
+        TextBatch batch = text(null);
+        var field = UiCoverageProgram.of(UiCoverageField.radialWave(0, 0, 8, 2, UiCoverageField.Curve.SMOOTH));
+        var chain = UiEffectChain.of(new UiEffectChain.Step(field, new UiSurfaceResponse.ColorMix(0, 1f)));
+        batch.effectChain = chain;
+        assertNull(adjacent(List.of(batch), null));
+        assertSame(batch, TextCommandBuffer.adjacent(List.of(batch), null, null, TextPlacementMode.UI,
+                null, null, null, UiScissorSnapshot.NONE, UiClipSnapshot.NONE, chain));
+        batch.releaseSubmission();
+        assertSame(UiEffectChain.NONE, batch.effectChain);
     }
 
     @Test

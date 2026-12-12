@@ -8,6 +8,14 @@
 import type { UiActionRef, UiChildInput, UiInlineStyle, UiNode, UiSemanticComponent, UiSemanticOptions, UiSemanticScope } from './ui.js';
 import type { UiInteractionSignal, UiMotionDeclaration } from './interaction.js';
 
+/** Controlled display value and host-owned input policy. Nullability belongs to the family. */
+export type UiValueControlProps<T> = {
+  value: T;
+  disabled?: boolean;
+  readOnly?: boolean;
+  reducedMotion?: boolean;
+};
+
 export type UiButtonKind = 'action' | 'icon' | 'toggle' | 'checkbox' | 'radio';
 type UiSelectableButtonKind = 'toggle' | 'checkbox' | 'radio';
 export type UiButtonSlot = 'leading' | 'label' | 'trailing';

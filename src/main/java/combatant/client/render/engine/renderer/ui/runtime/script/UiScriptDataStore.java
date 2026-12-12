@@ -220,6 +220,18 @@ public final class UiScriptDataStore implements AutoCloseable {
             put(field, REFERENCE, 0, detached, (int) (measured >>> 32), (int) measured);
         }
 
+        /** Reuses an existing immutable typed source record without reboxing its fields or
+         * recapturing a generic Map. The packet measurement enforces the aggregate wire budget. */
+        void setProjectedSnapshot(int field, Snapshot value) {
+            checkKind(field, Kind.VALUE);
+            Objects.requireNonNull(value);
+            int page = field >>> PAGE_SHIFT, offset = field & PAGE_MASK, ref = schema.referenceOrdinal[field];
+            Page previous = pages[page];
+            if (previous.tags[offset] == REFERENCE && previous.references[ref] == value) return;
+            long measured = measurement.measureDetachedField(value);
+            put(field, REFERENCE, 0, value, (int) (measured >>> 32), (int) measured);
+        }
+
         /** Copies a field from an immutable snapshot with the same schema; no generic scalar read or recapture. */
         void copyProjectedField(Snapshot source, int field) {
             checkActive();

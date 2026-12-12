@@ -148,7 +148,7 @@ final class ButtonContract {
         }
     }
 
-    private static void validateDecoration(UiNodeSpec node, int depth) {
+    static void validateDecoration(UiNodeSpec node, int depth) {
         if (depth >= MAX_DECORATION_DEPTH || node == null || !DECORATION_TYPES.contains(node.type())
                 || !node.events().isEmpty() || !Boolean.FALSE.equals(node.props().get("interactive"))
                 || !"none".equals(node.props().get("pointerEvents"))) {
