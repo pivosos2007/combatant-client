@@ -27,6 +27,10 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+//todo UiScriptSettingControlsTest > cachedBakeMountsCatalogAndRendersExactStateWithoutManualSynchronization() FAILED
+//    java.lang.NullPointerException at UiScriptSettingControlsTest.java:283 > Test process encountered an unexpected problem.
+//   > Could not complete execution for Gradle Test Executor 2.
+//      > Out of stack space.
 class UiScriptSettingControlsTest {
     private static final String ACTION = "@mounted.settingEdit";
     private static final String KEY = "size";
