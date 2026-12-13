@@ -351,6 +351,58 @@ final class GlStencilFramebufferSupport {
         }
     }
 
+    boolean hasActiveAttachments() {
+        if (attachments.isEmpty()) return false;
+        for (Attachment attachment : attachments.values()) {
+            if (attachment != null && !attachment.deleted && attachment.attached) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void close() {
+        if (attachments.isEmpty()) {
+            warnedUnsupported = false;
+            lastFailure = "none";
+            return;
+        }
+        int previousReadFramebuffer = GlStateManager.getFrameBuffer(GlConst.GL_READ_FRAMEBUFFER);
+        int previousDrawFramebuffer = GlStateManager.getFrameBuffer(GlConst.GL_DRAW_FRAMEBUFFER);
+        try {
+            for (Map.Entry<Integer, Attachment> entry : attachments.entrySet()) {
+                int framebuffer = entry.getKey();
+                Attachment attachment = entry.getValue();
+                if (attachment == null || attachment.deleted) continue;
+                try {
+                    boolean colorClosed = attachment.colorView == null || attachment.colorView.isClosed();
+                    boolean depthClosed = attachment.depthView != null && attachment.depthView.isClosed();
+                    if (colorClosed || depthClosed) {
+                        attachment.abandonAfterOwnerFramebufferClosed();
+                    } else {
+                        GlStateManager._glBindFramebuffer(GlConst.GL_FRAMEBUFFER, framebuffer);
+                        attachment.restoreOriginalAttachments();
+                        attachment.delete();
+                    }
+                } catch (Throwable t) {
+                    DebugLog.warnOnChange(
+                            "shapeclip.attachment.close.failed",
+                            framebuffer + "|" + t.getClass().getSimpleName(),
+                            "[ShapeClip/GL] failed to close cached stencil attachment fbo={}: {}: {}",
+                            framebuffer,
+                            t.getClass().getSimpleName(),
+                            t.getMessage()
+                    );
+                }
+            }
+        } finally {
+            attachments.clear();
+            warnedUnsupported = false;
+            lastFailure = "none";
+            restoreFramebufferBindings(previousReadFramebuffer, previousDrawFramebuffer);
+        }
+    }
+
     boolean hasWarnedUnsupported() {
         return warnedUnsupported;
     }

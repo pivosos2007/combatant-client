@@ -38,6 +38,7 @@ import combatant.client.render.engine.rhi.upload.PersistentMeshBackend;
 import combatant.client.render.engine.uniform.impl.MeshUniforms;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -64,6 +65,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     private final VulkanAdvancedShaderBackend advancedShaders = new VulkanAdvancedShaderBackend(stats);
     private final Matrix4f projectionScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
+    private final IdentityHashMap<com.mojang.renderpearl.api.pipeline.RenderPipeline, Boolean> dynamicTransformsUse = new IdentityHashMap<>();
 
     public CombatantVulkanBackend() {
         VulkanRenderStateBridge.setVulkanBackendActive(true);
@@ -221,7 +223,9 @@ public final class CombatantVulkanBackend implements CombatantRhi {
         command.mesh.validateForDraw(command.label);
         {
             boolean pushMv = command.transform != null;
+            float previousLineWidth = RenderState.lineWidth;
             try {
+                RenderState.lineWidth = command.lineWidth > 0.0f ? command.lineWidth : previousLineWidth;
                 if (pushMv) RenderSystem.getModelViewStack().pushMatrix();
                 if (command.transform != null) RenderSystem.getModelViewStack().mul(command.transform);
 
@@ -241,6 +245,10 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                             viewport != null ? viewport.framebufferHeight() : command.colorAttachment.getHeight(0));
                     uiBatch = UIBatchUniforms.get();
                 }
+                GpuBufferSlice dynamicTransforms = RhiDrawSupport.pipelineUsesDynamicTransforms(dynamicTransformsUse, command.pipeline)
+                        && !command.hasUniform("DynamicTransforms")
+                        ? RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy())
+                        : null;
 
                 // Pipeline spec was resolved before uniform setup above.
                 if (bindPipeline) pass.setPipeline(RenderSystem.getCompiledPipeline(command.pipeline));
@@ -248,6 +256,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                 int samplerBinds = 0;
                 if (meshData != null && bindings.bindUniform(pass, "MeshData", meshData)) uniformBinds++;
                 if (uiBatch != null && bindings.bindUniform(pass, "UIBatch", uiBatch)) uniformBinds++;
+                if (dynamicTransforms != null && bindings.bindUniform(pass, "DynamicTransforms", dynamicTransforms)) uniformBinds++;
                 for (RhiUniformBinding uniform : command.uniforms) {
                     if (bindings.bindUniform(pass, uniform.name(), uniform.slice())) uniformBinds++;
                 }
@@ -265,6 +274,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                 command.mesh.drawIndexed(pass, command.label, command.instanceCount);
                 stats.drawCall();
             } finally {
+                RenderState.lineWidth = previousLineWidth;
                 if (pushMv) RenderSystem.getModelViewStack().popMatrix();
             }
         }
@@ -426,13 +436,15 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
     @Override
     public void close() {
-        advancedShaders.close();
         try {
-            persistentMeshes.close();
-        dynamicMeshes.close();
-            fullscreen.close();
-            shapeClip.close();
-            resources.close();
+            RhiDrawSupport.runAllIsolated("vulkan-backend",
+                    RhiDrawSupport.step("advancedShaders", advancedShaders::close),
+                    RhiDrawSupport.step("persistentMeshes", persistentMeshes::close),
+                    RhiDrawSupport.step("dynamicMeshes", dynamicMeshes::close),
+                    RhiDrawSupport.step("fullscreen", fullscreen::close),
+                    RhiDrawSupport.step("shapeClip", shapeClip::close),
+                    RhiDrawSupport.step("resources", resources::close)
+            );
         } finally {
             VulkanRenderStateBridge.setVulkanBackendActive(false);
         }

@@ -108,6 +108,8 @@ final class DeferredGbufferShaderCompileTest {
 
     @Test
     void compilesRuntimeSourcesOnNativeOpenGl() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Boolean.getBoolean("combatant.test.nativeGl"),
+                "Native OpenGL driver validation requires -Dcombatant.test.nativeGl=true on a host with an OpenGL 4.6 display/driver");
         assertTrue(SDL_InitSubSystem(SDL_INIT_VIDEO), SDL_GetError());
         long window = 0;
         long context = 0;
@@ -115,6 +117,7 @@ final class DeferredGbufferShaderCompileTest {
             SDL_GL_ResetAttributes();
             assertTrue(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4), SDL_GetError());
             assertTrue(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6), SDL_GetError());
+            assertTrue(SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE), SDL_GetError());
             window = SDL_CreateWindow("Deferred shader validation", 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
             assertNotEquals(0L, window, SDL_GetError());
             context = SDL_GL_CreateContext(window);
@@ -123,7 +126,7 @@ final class DeferredGbufferShaderCompileTest {
             org.lwjgl.opengl.GL.createCapabilities();
             System.out.println("Native shader validation: " + org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_RENDERER));
             try (var files = Files.walk(Path.of("src/dev/resources/assets/combatant/shaders"))) {
-                for (Path path : files.filter(p -> p.toString().endsWith(".comp") || p.toString().endsWith(".frag")).toList()) {
+                for (Path path : files.filter(p -> p.toString().endsWith(".comp") || p.toString().endsWith(".frag")).sorted().toList()) {
                     boolean compute = path.toString().endsWith(".comp");
                     int shader = org.lwjgl.opengl.GL20.glCreateShader(compute
                             ? org.lwjgl.opengl.GL43.GL_COMPUTE_SHADER : org.lwjgl.opengl.GL20.GL_FRAGMENT_SHADER);

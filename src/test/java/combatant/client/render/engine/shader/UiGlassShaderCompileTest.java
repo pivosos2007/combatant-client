@@ -11,7 +11,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.system.MemoryUtil;
 import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -49,14 +51,22 @@ final class UiGlassShaderCompileTest {
                         String source = CombatantShaderSources.load(resources, id);
                         assertFalse(source.contains("#include"));
                         if (vulkan) source = source.replace("#version 330 core", "#version 450 core");
-                        long result = shaderc_compile_into_spv(compiler, source, shaderc_fragment_shader,
-                                id.toString(), "main", options);
-                        assertNotEquals(0L, result);
+                        // Expanded UI glass sources exceed LWJGL's 64 KiB MemoryStack used by CharSequence overloads.
+                        ByteBuffer sourceUtf8 = MemoryUtil.memUTF8(source, false);
+                        ByteBuffer nameUtf8 = MemoryUtil.memUTF8(id.toString());
+                        ByteBuffer entryUtf8 = MemoryUtil.memUTF8("main");
+                        long result = 0L;
                         try {
+                            result = shaderc_compile_into_spv(compiler, sourceUtf8, shaderc_fragment_shader,
+                                    nameUtf8, entryUtf8, options);
+                            assertNotEquals(0L, result);
                             assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result),
                                     id + " (vulkan=" + vulkan + "): " + shaderc_result_get_error_message(result));
                         } finally {
-                            shaderc_result_release(result);
+                            if (result != 0L) shaderc_result_release(result);
+                            MemoryUtil.memFree(entryUtf8);
+                            MemoryUtil.memFree(nameUtf8);
+                            MemoryUtil.memFree(sourceUtf8);
                         }
                     }
                 }

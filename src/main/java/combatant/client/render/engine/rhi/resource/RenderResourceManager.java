@@ -212,12 +212,14 @@ public final class RenderResourceManager implements AutoCloseable {
 
     @Override
     public void close() {
-        frameGraphResources.close();
-        retirementQueue.drainAll();
-        framebufferPool.close();
-        msaaFramebufferPool.close();
-        texturePool.close();
-        glyphAtlasManager.clear();
-        leakTracker.clear();
+        combatant.client.render.engine.rhi.RhiDrawSupport.runAllIsolated("resource-manager",
+                combatant.client.render.engine.rhi.RhiDrawSupport.step("frameGraphResources", frameGraphResources::close),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step("retirementQueue", retirementQueue::drainAll),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step("framebufferPool", framebufferPool::close),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step("msaaFramebufferPool", msaaFramebufferPool::close),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step("texturePool", texturePool::close),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step("glyphAtlasManager", glyphAtlasManager::clear),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step("leakTracker", leakTracker::clear)
+        );
     }
 }

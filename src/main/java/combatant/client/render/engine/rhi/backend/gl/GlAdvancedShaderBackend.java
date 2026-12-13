@@ -33,6 +33,7 @@ import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntConsumer;
 import java.util.function.ToIntFunction;
 
 /**
@@ -243,22 +244,24 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         validateResourceLayout(descriptor.resources(), "OpenGL patch");
 
         var rm = Minecraft.getInstance().getResourceManager();
-        int vs = compileStage(GL20C.GL_VERTEX_SHADER,
-                CombatantShaderSources.load(rm, descriptor.vertexShader(), com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX),
-                descriptor.vertexShader());
-        int tcs = 0, tes = 0;
-        if (descriptor.controlPoints() > 0) {
-            tcs = compileStage(GL40C.GL_TESS_CONTROL_SHADER,
-                    CombatantShaderSources.loadNativeStage(rm, descriptor.tessControlShader(), CombatantShaderSources.TESS_CONTROL_EXTENSION),
-                    descriptor.tessControlShader());
-            tes = compileStage(GL40C.GL_TESS_EVALUATION_SHADER,
-                    CombatantShaderSources.loadNativeStage(rm, descriptor.tessEvaluationShader(), CombatantShaderSources.TESS_EVALUATION_EXTENSION),
-                    descriptor.tessEvaluationShader());
-        }
+        int vs = 0;
+        int tcs = 0;
+        int tes = 0;
         int gs = 0;
         int fs = 0;
         int program = 0;
         try {
+            vs = compileStage(GL20C.GL_VERTEX_SHADER,
+                    CombatantShaderSources.load(rm, descriptor.vertexShader(), com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX),
+                    descriptor.vertexShader());
+            if (descriptor.controlPoints() > 0) {
+                tcs = compileStage(GL40C.GL_TESS_CONTROL_SHADER,
+                        CombatantShaderSources.loadNativeStage(rm, descriptor.tessControlShader(), CombatantShaderSources.TESS_CONTROL_EXTENSION),
+                        descriptor.tessControlShader());
+                tes = compileStage(GL40C.GL_TESS_EVALUATION_SHADER,
+                        CombatantShaderSources.loadNativeStage(rm, descriptor.tessEvaluationShader(), CombatantShaderSources.TESS_EVALUATION_EXTENSION),
+                        descriptor.tessEvaluationShader());
+            }
             if (descriptor.geometryShader() != null) {
                 gs = compileStage(GL32C.GL_GEOMETRY_SHADER,
                         CombatantShaderSources.loadNativeStage(rm, descriptor.geometryShader(), CombatantShaderSources.GEOMETRY_EXTENSION),
@@ -273,11 +276,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             if (program != 0) GL20C.glDeleteProgram(program);
             throw t;
         } finally {
-            GL20C.glDeleteShader(vs);
-            if (tcs != 0) GL20C.glDeleteShader(tcs);
-            if (tes != 0) GL20C.glDeleteShader(tes);
-            if (gs != 0) GL20C.glDeleteShader(gs);
-            if (fs != 0) GL20C.glDeleteShader(fs);
+            deleteCompiledStages(vs, tcs, tes, gs, fs, GL20C::glDeleteShader);
         }
     }
 
@@ -424,6 +423,11 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         SampledVolumeState sampledVolumeState = captureSampledVolumeState(command.sampledVolumes());
         List<ImageUnitState> imageUnitState = captureImageUnitState(command.storageImages(), List.of());
 
+        int previousReadFbo = GlStateManager.getFrameBuffer(GlConst.GL_READ_FRAMEBUFFER);
+        int previousDrawFbo = GlStateManager.getFrameBuffer(GlConst.GL_DRAW_FRAMEBUFFER);
+        int previousCullFace = pipeline.descriptor.cullMode() != AdvancedCullMode.NONE
+                ? GL11C.glGetInteger(GL11C.GL_CULL_FACE_MODE)
+                : 0;
         boolean scissorWasEnabled = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
         try {
             GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, fbo);
@@ -508,9 +512,34 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             restoreSampledVolumeState(sampledVolumeState);
             restoreSampledTextureState(sampledTextureState);
             restoreImageUnitState(imageUnitState);
+            if (previousCullFace != 0) GL11C.glCullFace(previousCullFace);
             if (scissorWasEnabled) GlStateManager._enableScissorTest();
             GlNativeStateTracker.restoreBlaze3dProgram();
+            restoreFramebufferBindings(previousReadFbo, previousDrawFbo, GlStateManager::_glBindFramebuffer);
         }
+    }
+
+    @FunctionalInterface
+    interface IntBiConsumer {
+        void accept(int first, int second);
+    }
+
+    static void deleteCompiledStages(int vs, int tcs, int tes, int gs, int fs, IntConsumer deleteShader) {
+        int[] handles = {vs, tcs, tes, gs, fs};
+        for (int handle : handles) {
+            if (handle != 0) {
+                deleteShader.accept(handle);
+            }
+        }
+    }
+
+    static void restoreFramebufferBindings(int previousReadFbo, int previousDrawFbo, IntBiConsumer binder) {
+        if (previousReadFbo == previousDrawFbo) {
+            binder.accept(GlConst.GL_FRAMEBUFFER, previousReadFbo);
+            return;
+        }
+        binder.accept(GlConst.GL_READ_FRAMEBUFFER, previousReadFbo);
+        binder.accept(GlConst.GL_DRAW_FRAMEBUFFER, previousDrawFbo);
     }
 
     @Override

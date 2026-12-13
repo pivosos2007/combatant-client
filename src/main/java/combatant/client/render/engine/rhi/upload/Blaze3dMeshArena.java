@@ -9,6 +9,7 @@ package combatant.client.render.engine.rhi.upload;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import combatant.client.render.engine.rhi.RhiDrawSupport;
 import combatant.client.render.engine.rhi.RhiStats;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -23,7 +24,7 @@ import java.util.function.Supplier;
  * A frame can use several arenas. Persistent arenas are reused after their frame fence completes. Spill arenas
  * are allocated only when persistent arenas are exhausted or a single mesh is larger than the configured ring.
  */
-final class Blaze3dMeshArena implements AutoCloseable {
+final class Blaze3dMeshArena implements PendingMeshFlushTarget, AutoCloseable {
     private final String name;
     private final RhiStats stats;
     private final boolean persistent;
@@ -58,10 +59,32 @@ final class Blaze3dMeshArena implements AutoCloseable {
         // Without persistent mapping (Sodium 0.9.2 turns ARB_buffer_storage off on NVIDIA and old
         // Intel) uploads go through CommandEncoder.writeToBuffer, which demands USAGE_COPY_DST.
         int writeUsage = persistentMappedWrites ? GpuBuffer.USAGE_MAP_WRITE : GpuBuffer.USAGE_COPY_DST;
-        this.vertexBuffer = RenderSystem.getDevice().createBuffer(named(name, " vertices"),
+        GpuBuffer createdVertexBuffer = RenderSystem.getDevice().createBuffer(named(name, " vertices"),
                 writeUsage | GpuBuffer.USAGE_VERTEX, vertexCapacity);
-        this.indexBuffer = RenderSystem.getDevice().createBuffer(named(name, " indices"),
-                writeUsage | GpuBuffer.USAGE_INDEX, indexCapacity);
+        try {
+            this.indexBuffer = RenderSystem.getDevice().createBuffer(named(name, " indices"),
+                    writeUsage | GpuBuffer.USAGE_INDEX, indexCapacity);
+        } catch (Throwable t) {
+            if (!createdVertexBuffer.isClosed()) {
+                try {
+                    createdVertexBuffer.close();
+                } catch (Throwable suppressed) {
+                    t.addSuppressed(suppressed);
+                }
+            }
+            throw t;
+        }
+        this.vertexBuffer = createdVertexBuffer;
+    }
+
+    @Override
+    public boolean isTrackedForFlush() {
+        return trackedForFlush;
+    }
+
+    @Override
+    public void setTrackedForFlush(boolean tracked) {
+        this.trackedForFlush = tracked;
     }
 
     private static Supplier<String> named(String name, String suffix) {
@@ -239,15 +262,25 @@ final class Blaze3dMeshArena implements AutoCloseable {
             throw new IllegalStateException(name + " index upload: source byte count mismatch: expected="
                     + indexBytes + ", actual=" + mesh.getIndexBytes());
         }
-        if (vertexMapping == null) vertexMapping = vertexBuffer.slice().map(false, true);
-        if (indexMapping == null) indexMapping = indexBuffer.slice().map(false, true);
-        mesh.copyVerticesTo(vertexMapping.data(), vertexOffsetBytes);
-        mesh.copyIndicesTo(indexMapping.data(), indexOffsetBytes);
+        try {
+            if (vertexMapping == null) vertexMapping = vertexBuffer.slice().map(false, true);
+            if (indexMapping == null) indexMapping = indexBuffer.slice().map(false, true);
+            mesh.copyVerticesTo(vertexMapping.data(), vertexOffsetBytes);
+            mesh.copyIndicesTo(indexMapping.data(), indexOffsetBytes);
+        } catch (RuntimeException | Error t) {
+            try {
+                closeMappings();
+            } catch (Throwable suppressed) {
+                t.addSuppressed(suppressed);
+            }
+            throw t;
+        }
         DynamicMeshWrites.track(this);
     }
 
     /** Publishes staged BufferSubData ranges before a draw can consume this arena. */
-    void flushStagedUploads() {
+    @Override
+    public void flushStagedUploads() {
         if ((stagedVertices == null || !stagedVertices.hasPending())
                 && (stagedIndices == null || !stagedIndices.hasPending())) return;
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
@@ -268,7 +301,8 @@ final class Blaze3dMeshArena implements AutoCloseable {
     }
 
     /** Flushes and unmaps the open write mappings, if any. */
-    void closeMappings() {
+    @Override
+    public void closeMappings() {
         GpuBufferSlice.MappedView vertices = vertexMapping;
         GpuBufferSlice.MappedView indices = indexMapping;
         vertexMapping = null;
@@ -308,20 +342,39 @@ final class Blaze3dMeshArena implements AutoCloseable {
     }
 
     void retire(Blaze3dFrameFence frameFence) {
-        closeMappings();
+        DynamicMeshWrites.untrack(this);
+        try {
+            closeMappings();
+        } finally {
+            clearStagedUploads();
+        }
         if (!usedThisFrame) return;
         if (fence != null) fence.release();
         fence = frameFence;
     }
 
+    private void clearStagedUploads() {
+        if (stagedVertices != null) stagedVertices.clear();
+        if (stagedIndices != null) stagedIndices.clear();
+    }
+
     @Override
     public void close() {
-        closeMappings();
-        if (fence != null) {
-            fence.release();
-            fence = null;
-        }
-        if (!vertexBuffer.isClosed()) vertexBuffer.close();
-        if (!indexBuffer.isClosed()) indexBuffer.close();
+        DynamicMeshWrites.untrack(this);
+        clearStagedUploads();
+        RhiDrawSupport.runAllIsolated("mesh-arena",
+                RhiDrawSupport.step("closeMappings", this::closeMappings),
+                RhiDrawSupport.step("fence", () -> {
+                    Blaze3dFrameFence activeFence = fence;
+                    fence = null;
+                    if (activeFence != null) activeFence.release();
+                }),
+                RhiDrawSupport.step("vertexBuffer", () -> {
+                    if (!vertexBuffer.isClosed()) vertexBuffer.close();
+                }),
+                RhiDrawSupport.step("indexBuffer", () -> {
+                    if (!indexBuffer.isClosed()) indexBuffer.close();
+                })
+        );
     }
 }

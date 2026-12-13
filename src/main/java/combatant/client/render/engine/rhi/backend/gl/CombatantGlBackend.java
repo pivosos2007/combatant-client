@@ -477,21 +477,7 @@ public final class CombatantGlBackend implements CombatantRhi {
      * layouts allocates a fresh uniform list, which used to happen once per draw command.
      */
     private boolean pipelineUsesDynamicTransforms(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline) {
-        if (pipeline == null) return false;
-        Boolean cached = dynamicTransformsUse.get(pipeline);
-        if (cached != null) return cached;
-        boolean uses = pipelineUsesUniform(pipeline, "DynamicTransforms");
-        dynamicTransformsUse.put(pipeline, uses);
-        return uses;
-    }
-
-    private static boolean pipelineUsesUniform(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline, String name) {
-        if (pipeline == null || name == null) return false;
-        for (com.mojang.renderpearl.api.pipeline.BindGroupLayout.UniformDescription uniform :
-                com.mojang.renderpearl.api.pipeline.BindGroupLayout.flattenUniforms(pipeline.getBindGroupLayouts())) {
-            if (name.equals(uniform.name())) return true;
-        }
-        return false;
+        return RhiDrawSupport.pipelineUsesDynamicTransforms(dynamicTransformsUse, pipeline);
     }
 
     private static boolean requiresMeshData(RenderPipelineSpec pipeline) {
@@ -601,11 +587,14 @@ public final class CombatantGlBackend implements CombatantRhi {
 
     @Override
     public void close() {
-        advancedShaders.close();
-        msaa.close();
-        persistentMeshes.close();
-        dynamicMeshes.close();
-        fullscreen.close();
-        resources.close();
+        RhiDrawSupport.runAllIsolated("gl-backend",
+                RhiDrawSupport.step("advancedShaders", advancedShaders::close),
+                RhiDrawSupport.step("msaa", msaa::close),
+                RhiDrawSupport.step("shapeClip", shapeClip::close),
+                RhiDrawSupport.step("persistentMeshes", persistentMeshes::close),
+                RhiDrawSupport.step("dynamicMeshes", dynamicMeshes::close),
+                RhiDrawSupport.step("fullscreen", fullscreen::close),
+                RhiDrawSupport.step("resources", resources::close)
+        );
     }
 }

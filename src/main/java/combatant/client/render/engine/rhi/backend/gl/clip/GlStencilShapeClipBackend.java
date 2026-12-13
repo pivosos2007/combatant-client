@@ -21,7 +21,7 @@ import combatant.client.util.logging.DebugLog;
 /**
  * GL implementation of shape clipping using a render-pass-bound stencil attachment.
  */
-public final class GlStencilShapeClipBackend implements ShapeClipBackend {
+public final class GlStencilShapeClipBackend implements ShapeClipBackend, AutoCloseable {
     private final GlStencilFramebufferSupport framebuffers = new GlStencilFramebufferSupport(this);
     private Mode mode = Mode.DISABLED;
     private int reference;
@@ -343,6 +343,41 @@ public final class GlStencilShapeClipBackend implements ShapeClipBackend {
     public String lastFailureReason() {
         if (!"none".equals(lastFailure)) return lastFailure;
         return framebuffers.lastFailure();
+    }
+
+    @Override
+    public void close() {
+        try {
+            if (mode != Mode.DISABLED || framebuffers.hasActiveAttachments()) {
+                disable();
+            } else {
+                mode = Mode.DISABLED;
+                reference = 0;
+                compareReference = 0;
+                stencilAvailable = false;
+                renderPassAttachmentRequired = false;
+                clearRequested = false;
+                attachmentReason = "none";
+                clearReason = "none";
+                currentColorView = null;
+                currentDepthView = null;
+                currentPassLabel = "<no-pass>";
+                currentPassPrepared = false;
+                currentPipelineContract = ShapeClipRenderPassContract.NONE;
+                currentPipeline = null;
+                currentPipelineName = "<no-pipeline>";
+            }
+        } catch (Throwable t) {
+            DebugLog.warnOnChange(
+                    "shapeclip.gl.close.disable.failed",
+                    t.getClass().getSimpleName() + "|" + t.getMessage(),
+                    "[ShapeClip/GL] failed to disable stencil state during close: {}: {}",
+                    t.getClass().getSimpleName(),
+                    t.getMessage()
+            );
+        } finally {
+            framebuffers.close();
+        }
     }
 
     @Override

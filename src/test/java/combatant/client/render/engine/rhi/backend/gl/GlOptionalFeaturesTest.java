@@ -5,11 +5,13 @@
  */
 package combatant.client.render.engine.rhi.backend.gl;
 
+import com.mojang.renderpearl.backend.opengl.GlConst;
 import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL42C;
 import org.lwjgl.opengl.GL43C;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -74,6 +76,31 @@ class GlOptionalFeaturesTest {
                 GlTestCapabilities.create(extensions, Set.of("glGetInternalformativ"))).supported());
         assertTrue(GlStorageVolume.allocationSupport(
                 GlTestCapabilities.create(Set.of("OpenGL43"), Set.of())).supported());
+    }
+
+    @Test
+    void deletesOnlyCompiledShaderStagesOnPartialStageFailure() {
+        List<Integer> deleted = new ArrayList<>();
+        GlAdvancedShaderBackend.deleteCompiledStages(11, 22, 0, 0, 0, deleted::add);
+        assertEquals(List.of(11, 22), deleted);
+
+        deleted.clear();
+        GlAdvancedShaderBackend.deleteCompiledStages(1, 0, 3, 4, 5, deleted::add);
+        assertEquals(List.of(1, 3, 4, 5), deleted);
+    }
+
+    @Test
+    void restoresSymmetricAndAsymmetricFramebufferBindingsCorrectly() {
+        List<int[]> calls = new ArrayList<>();
+        GlAdvancedShaderBackend.restoreFramebufferBindings(7, 7, (target, fbo) -> calls.add(new int[] {target, fbo}));
+        assertEquals(1, calls.size());
+        assertArrayEquals(new int[] {GlConst.GL_FRAMEBUFFER, 7}, calls.get(0));
+
+        calls.clear();
+        GlAdvancedShaderBackend.restoreFramebufferBindings(4, 9, (target, fbo) -> calls.add(new int[] {target, fbo}));
+        assertEquals(2, calls.size());
+        assertArrayEquals(new int[] {GlConst.GL_READ_FRAMEBUFFER, 4}, calls.get(0));
+        assertArrayEquals(new int[] {GlConst.GL_DRAW_FRAMEBUFFER, 9}, calls.get(1));
     }
 
     private static RhiResourceBarrier barrier(RhiResourceBarrier.Stage source, RhiResourceBarrier.Stage destination) {

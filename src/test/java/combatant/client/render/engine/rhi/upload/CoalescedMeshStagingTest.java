@@ -61,4 +61,34 @@ class CoalescedMeshStagingTest {
             assertEquals(2, bytes.get(90_015));
         });
     }
+
+    @Test
+    void drainResetsPendingStateEvenWhenUploadThrows() {
+        CoalescedMeshStaging staging = new CoalescedMeshStaging();
+        staging.append(128, 16, data(16, 5));
+        assertTrue(staging.hasPending());
+
+        assertThrows(IllegalStateException.class, () -> staging.drain((offset, bytes) -> {
+            throw new IllegalStateException("upload failed");
+        }));
+
+        assertFalse(staging.hasPending());
+        assertEquals(0, staging.drain((offset, bytes) -> fail("Cleared staging must not replay after failure")));
+        staging.append(0, 4, data(4, 9));
+        assertEquals(1, staging.drain((offset, bytes) -> {
+            assertEquals(0, offset.intValue());
+            assertEquals(4, bytes.remaining());
+        }));
+    }
+
+    @Test
+    void clearResetsPendingAndRejectedAppendLeavesStateClean() {
+        CoalescedMeshStaging staging = new CoalescedMeshStaging();
+        staging.append(64, 8, data(8, 2));
+        staging.clear();
+        assertFalse(staging.hasPending());
+
+        assertThrows(IllegalArgumentException.class, () -> staging.append(Integer.MAX_VALUE - 4, 8, data(8, 1)));
+        assertFalse(staging.hasPending());
+    }
 }

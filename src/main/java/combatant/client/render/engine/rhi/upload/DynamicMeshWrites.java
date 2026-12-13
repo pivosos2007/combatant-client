@@ -18,36 +18,78 @@ import java.util.ArrayList;
  * this class closes them once, right before the first draw that could read the data.</p>
  */
 public final class DynamicMeshWrites {
-    private static final ArrayList<Blaze3dMeshArena> PENDING = new ArrayList<>(4);
+    private static final ArrayList<PendingMeshFlushTarget> PENDING = new ArrayList<>(4);
     private static volatile boolean pending;
 
     private DynamicMeshWrites() {
     }
 
-    static void track(Blaze3dMeshArena arena) {
+    static void track(PendingMeshFlushTarget target) {
+        if (target == null) return;
         synchronized (PENDING) {
-            if (arena.trackedForFlush) return;
-            arena.trackedForFlush = true;
-            PENDING.add(arena);
+            if (target.isTrackedForFlush()) return;
+            target.setTrackedForFlush(true);
+            PENDING.add(target);
             pending = true;
+        }
+    }
+
+    static void untrack(PendingMeshFlushTarget target) {
+        if (target == null) return;
+        synchronized (PENDING) {
+            for (int i = PENDING.size() - 1; i >= 0; i--) {
+                if (PENDING.get(i) == target) {
+                    PENDING.remove(i);
+                }
+            }
+            target.setTrackedForFlush(false);
+            pending = !PENDING.isEmpty();
         }
     }
 
     /** Flushes and unmaps every arena buffer that received writes since the last call. Cheap when idle. */
     public static void flushPending() {
         if (!pending) return;
+        final ArrayList<PendingMeshFlushTarget> snapshot;
         synchronized (PENDING) {
-            try {
-                for (int i = 0, size = PENDING.size(); i < size; i++) {
-                    Blaze3dMeshArena arena = PENDING.get(i);
-                    arena.trackedForFlush = false;
-                    arena.closeMappings();
-                    arena.flushStagedUploads();
-                }
-            } finally {
-                PENDING.clear();
+            if (PENDING.isEmpty()) {
                 pending = false;
+                return;
             }
+            snapshot = new ArrayList<>(PENDING);
+            for (int i = 0, size = snapshot.size(); i < size; i++) {
+                snapshot.get(i).setTrackedForFlush(false);
+            }
+            PENDING.clear();
+            pending = false;
+        }
+
+        Throwable firstFailure = null;
+        for (int i = 0, size = snapshot.size(); i < size; i++) {
+            PendingMeshFlushTarget target = snapshot.get(i);
+            try {
+                target.closeMappings();
+            } catch (Throwable t) {
+                if (firstFailure == null) {
+                    firstFailure = t;
+                } else {
+                    firstFailure.addSuppressed(t);
+                }
+            }
+            try {
+                target.flushStagedUploads();
+            } catch (Throwable t) {
+                if (firstFailure == null) {
+                    firstFailure = t;
+                } else {
+                    firstFailure.addSuppressed(t);
+                }
+            }
+        }
+        if (firstFailure != null) {
+            if (firstFailure instanceof RuntimeException runtime) throw runtime;
+            if (firstFailure instanceof Error error) throw error;
+            throw new RuntimeException(firstFailure);
         }
     }
 }

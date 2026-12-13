@@ -31,6 +31,7 @@ public final class CombatantUniformAllocator implements AutoCloseable {
     private static final int GPU_BUFFER_USAGE_MAP_WRITE = 130;
     private static final boolean DEBUG_UNIFORMS = Boolean.getBoolean("combatant.render.debug.uniforms");
     private static final int DEFAULT_CAPACITY_BYTES = 1024 * 1024;
+    static final int MAX_RING_CAPACITY_BYTES = 1 << 30;
     private static final boolean STRICT_UNIFORM_READS = Boolean.getBoolean("combatant.rhi.strictUniforms");
 
     private final Map<String, UniformStream> streams = new HashMap<>();
@@ -43,19 +44,95 @@ public final class CombatantUniformAllocator implements AutoCloseable {
     private int alignment;
     private long frameId;
     private boolean usedThisFrame;
+    private boolean ringUsedThisFrame;
 
     public CombatantUniformAllocator() {
     }
 
-    private static int align(int value, int alignment) {
-        return Mth.roundToward(value, alignment);
+    static int alignUp(int value, int alignment) {
+        if (value <= 0) {
+            throw new IllegalArgumentException("value must be > 0: " + value);
+        }
+        if (alignment <= 0) {
+            throw new IllegalArgumentException("alignment must be > 0: " + alignment);
+        }
+        long aligned = alignLong(value, alignment);
+        if (aligned <= 0L || aligned > MAX_RING_CAPACITY_BYTES) {
+            throw new IllegalStateException("Aligned size exceeds maximum ring capacity: value="
+                    + value + ", alignment=" + alignment + ", aligned=" + aligned);
+        }
+        return (int) aligned;
+    }
+
+    private static long alignLong(long value, int alignment) {
+        return ((value + alignment - 1L) / alignment) * alignment;
+    }
+
+    static int computeInitialCapacity(int alignedBlockSize, int expectedWritesPerFrame, int alignment) {
+        if (alignedBlockSize <= 0) {
+            throw new IllegalArgumentException("alignedBlockSize must be > 0: " + alignedBlockSize);
+        }
+        if (alignment <= 0) {
+            throw new IllegalArgumentException("alignment must be > 0: " + alignment);
+        }
+        long writes = Math.max(1L, expectedWritesPerFrame);
+        long requested;
+        try {
+            requested = Math.multiplyExact((long) alignedBlockSize, writes);
+        } catch (ArithmeticException overflow) {
+            throw new IllegalStateException("Uniform ring initial capacity overflowed: alignedBlockSize="
+                    + alignedBlockSize + ", expectedWritesPerFrame=" + expectedWritesPerFrame, overflow);
+        }
+        long target = Math.max(DEFAULT_CAPACITY_BYTES, requested);
+        long aligned = alignLong(target, alignment);
+        return smallestPowerOfTwoBounded(aligned);
+    }
+
+    static int computeGrownCapacity(int currentCapacity, int cursorBytes, int blockSize, int alignment) {
+        if (currentCapacity <= 0 || cursorBytes < 0 || blockSize <= 0 || alignment <= 0) {
+            throw new IllegalArgumentException("Invalid ring growth parameters: currentCapacity=" + currentCapacity
+                    + ", cursorBytes=" + cursorBytes + ", blockSize=" + blockSize + ", alignment=" + alignment);
+        }
+        long required = (long) cursorBytes + (long) blockSize;
+        if (required <= 0L || required > MAX_RING_CAPACITY_BYTES) {
+            throw new IllegalStateException("Uniform ring required capacity exceeds maximum: cursorBytes="
+                    + cursorBytes + ", blockSize=" + blockSize);
+        }
+        long doubled = (long) currentCapacity * 2L;
+        long target = Math.min(MAX_RING_CAPACITY_BYTES, Math.max(doubled, required));
+        long aligned = alignLong(target, alignment);
+        if (aligned > MAX_RING_CAPACITY_BYTES) {
+            aligned = alignLong(required, alignment);
+        }
+        return smallestPowerOfTwoBounded(aligned);
+    }
+
+    private static int smallestPowerOfTwoBounded(long bytes) {
+        if (bytes <= 0L || bytes > MAX_RING_CAPACITY_BYTES) {
+            throw new IllegalStateException("Uniform ring capacity exceeds maximum ("
+                    + MAX_RING_CAPACITY_BYTES + " bytes): requested=" + bytes);
+        }
+        return Mth.smallestEncompassingPowerOfTwo((int) bytes);
+    }
+
+    private static void validateWriteInputs(String name, int std140Size, UniformWriter writer) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Uniform name must be non-blank");
+        }
+        if (std140Size <= 0) {
+            throw new IllegalArgumentException("std140Size must be > 0 for uniform '" + name + "': " + std140Size);
+        }
+        if (writer == null) {
+            throw new IllegalArgumentException("writer must not be null for uniform '" + name + "'");
+        }
     }
 
     public GpuBufferSlice write(String name, int std140Size, int expectedWritesPerFrame, UniformWriter writer) {
-        ensureRing(Math.max(DEFAULT_CAPACITY_BYTES, aligned(std140Size) * Math.max(1, expectedWritesPerFrame)));
+        validateWriteInputs(name, std140Size, writer);
+        ensureRing(std140Size, expectedWritesPerFrame);
 
-        UniformStream stream = streams.computeIfAbsent(name, key -> new UniformStream(key, aligned(std140Size)));
         int blockSize = aligned(std140Size);
+        UniformStream stream = streams.computeIfAbsent(name, key -> new UniformStream(key, blockSize));
         if (stream.cachedBuffer != null) {
             stream.cachedBuffer.close();
             stream.cachedBuffer = null;
@@ -79,6 +156,7 @@ public final class CombatantUniformAllocator implements AutoCloseable {
 
         cursorBytes += blockSize;
         usedThisFrame = true;
+        ringUsedThisFrame = true;
         stream.usedThisFrame = true;
         stream.current = slice;
 
@@ -102,6 +180,7 @@ public final class CombatantUniformAllocator implements AutoCloseable {
                                       int updateEveryFrames,
                                       boolean force,
                                       UniformWriter writer) {
+        validateWriteInputs(name, std140Size, writer);
         int interval = Math.max(1, updateEveryFrames);
         if (interval <= 1) {
             return write(name, std140Size, expectedWritesPerFrame, writer);
@@ -202,19 +281,34 @@ public final class CombatantUniformAllocator implements AutoCloseable {
         stats.ringCapacityBytes(capacityBytes);
         stats.ringCursorBytes(cursorBytes);
 
-        if (ring != null && usedThisFrame) {
+        if (ring != null && ringUsedThisFrame) {
             ring.rotate();
             stats.ringRotation();
         }
 
         cursorBytes = 0;
         usedThisFrame = false;
+        ringUsedThisFrame = false;
 
         if (!oldRings.isEmpty()) {
-            for (MappableRingBuffer oldRing : oldRings) {
-                oldRing.close();
+            try {
+                for (MappableRingBuffer oldRing : oldRings) {
+                    if (oldRing == null) continue;
+                    try {
+                        oldRing.close();
+                    } catch (RuntimeException t) {
+                        DebugLog.warnOnChange(
+                                "combatant.uniform.oldring.present.close.failed",
+                                t.getClass().getSimpleName(),
+                                "[CombatantRHI] failed to close retired uniform ring on present: {}: {}",
+                                t.getClass().getSimpleName(),
+                                t.getMessage()
+                        );
+                    }
+                }
+            } finally {
+                oldRings.clear();
             }
-            oldRings.clear();
         }
     }
 
@@ -226,27 +320,34 @@ public final class CombatantUniformAllocator implements AutoCloseable {
         return stats.snapshot();
     }
 
-    private void ensureRing(int requiredCapacityBytes) {
+    private void ensureRing(int std140Size, int expectedWritesPerFrame) {
         if (ring != null) return;
-        alignment = resolveUniformOffsetAlignment();
-        capacityBytes = Mth.smallestEncompassingPowerOfTwo(align(requiredCapacityBytes, alignment));
+        int resolvedAlignment = resolveUniformOffsetAlignment();
+        int alignedBlockSize = alignUp(std140Size, resolvedAlignment);
+        int initialCapacity = computeInitialCapacity(alignedBlockSize, expectedWritesPerFrame, resolvedAlignment);
         if (DEBUG_UNIFORMS) {
-            DebugLog.error("[CombatantRHI] uniform ring alignment=" + alignment + " capacity=" + capacityBytes
+            DebugLog.error("[CombatantRHI] uniform ring alignment=" + resolvedAlignment + " capacity=" + initialCapacity
                     + " backend=" + RenderSystem.getDevice().getDeviceInfo().backendName());
         }
-        ring = new MappableRingBuffer(() -> "Combatant - Unified Uniform Ring", GPU_BUFFER_USAGE_MAP_WRITE, capacityBytes);
+        MappableRingBuffer nextRing = new MappableRingBuffer(
+                () -> "Combatant - Unified Uniform Ring", GPU_BUFFER_USAGE_MAP_WRITE, initialCapacity);
+        alignment = resolvedAlignment;
+        capacityBytes = initialCapacity;
+        ring = nextRing;
         stats.ringCapacityBytes(capacityBytes);
     }
 
     private void ensureCapacityFor(int blockSize) {
-        if (cursorBytes + blockSize <= capacityBytes) return;
+        if ((long) cursorBytes + blockSize <= capacityBytes) return;
 
-        int required = cursorBytes + blockSize;
-        int newCapacity = Mth.smallestEncompassingPowerOfTwo(Math.max(capacityBytes * 2, required));
+        ensureAlignment();
+        int newCapacity = computeGrownCapacity(capacityBytes, cursorBytes, blockSize, alignment);
+        MappableRingBuffer nextRing = new MappableRingBuffer(
+                () -> "Combatant - Unified Uniform Ring", GPU_BUFFER_USAGE_MAP_WRITE, newCapacity);
         oldRings.add(ring);
         capacityBytes = newCapacity;
         cursorBytes = 0;
-        ring = new MappableRingBuffer(() -> "Combatant - Unified Uniform Ring", GPU_BUFFER_USAGE_MAP_WRITE, capacityBytes);
+        ring = nextRing;
         stats.ringGrow();
         stats.ringCapacityBytes(capacityBytes);
     }
@@ -258,7 +359,7 @@ public final class CombatantUniformAllocator implements AutoCloseable {
 
     private int aligned(int size) {
         ensureAlignment();
-        return align(size, alignment);
+        return alignUp(size, alignment);
     }
 
     private void ensureAlignment() {
@@ -294,25 +395,64 @@ public final class CombatantUniformAllocator implements AutoCloseable {
 
     @Override
     public void close() {
-        for (UniformStream stream : streams.values()) {
-            if (stream.cachedBuffer != null) {
-                stream.cachedBuffer.close();
-                stream.cachedBuffer = null;
-                stream.cachedSlice = null;
+        try {
+            for (UniformStream stream : streams.values()) {
+                if (stream.cachedBuffer != null) {
+                    try {
+                        stream.cachedBuffer.close();
+                    } catch (RuntimeException t) {
+                        DebugLog.warnOnChange(
+                                "combatant.uniform.cached.close.failed",
+                                stream.name + "|" + t.getClass().getSimpleName(),
+                                "[CombatantRHI] failed to close cached uniform buffer '{}': {}: {}",
+                                stream.name,
+                                t.getClass().getSimpleName(),
+                                t.getMessage()
+                        );
+                    } finally {
+                        stream.cachedBuffer = null;
+                        stream.cachedSlice = null;
+                    }
+                }
             }
+            streams.clear();
+            if (ring != null) {
+                try {
+                    ring.close();
+                } catch (RuntimeException t) {
+                    DebugLog.warnOnChange(
+                            "combatant.uniform.ring.close.failed",
+                            t.getClass().getSimpleName(),
+                            "[CombatantRHI] failed to close uniform ring: {}: {}",
+                            t.getClass().getSimpleName(),
+                            t.getMessage()
+                    );
+                } finally {
+                    ring = null;
+                }
+            }
+            for (MappableRingBuffer oldRing : oldRings) {
+                if (oldRing == null) continue;
+                try {
+                    oldRing.close();
+                } catch (RuntimeException t) {
+                    DebugLog.warnOnChange(
+                            "combatant.uniform.oldring.close.failed",
+                            t.getClass().getSimpleName(),
+                            "[CombatantRHI] failed to close retired uniform ring: {}: {}",
+                            t.getClass().getSimpleName(),
+                            t.getMessage()
+                    );
+                }
+            }
+            oldRings.clear();
+        } finally {
+            cursorBytes = 0;
+            capacityBytes = 0;
+            alignment = 0;
+            usedThisFrame = false;
+            ringUsedThisFrame = false;
         }
-        streams.clear();
-        if (ring != null) {
-            ring.close();
-            ring = null;
-        }
-        for (MappableRingBuffer oldRing : oldRings) {
-            oldRing.close();
-        }
-        oldRings.clear();
-        cursorBytes = 0;
-        capacityBytes = 0;
-        usedThisFrame = false;
     }
 
     public interface UniformWriter {
