@@ -46,6 +46,12 @@ for (const arrangement of ['inline','stacked']) {
   eq(withSlot.children[arrangement==='inline'?1:0].children[1].props.text,'slot');
   for (const patch of [{text:null},{text:1},{onFocus:''},{onFocus:null},{value:NaN},{value:1n},{disabled:1}])
     bad(()=>Field({...base,...patch}));
+  for (const Component of [Field, Display]) {
+    for (const name of ['onClick','onSecondaryClick','onAuxiliaryClick']) {
+      for (const action of ['native.other',null]) bad(()=>Component({...base,[name]:action}));
+      eq(Component({...base,[name]:undefined}).key,Component(base).key);
+    }
+  }
   // Composite modifiers must preserve both lexical owners and the passive layout shell.
   const owners = root => arrangement === 'inline' ? root.children :
     [root.children[1].children[1],root.children[0],root.children[1].children[0]];

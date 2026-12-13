@@ -136,6 +136,77 @@ class UiFocusScopeTest {
         } finally { runtime.releaseDocument(); }
     }
 
+    @Test void scopeRestoresCompatibleComponentAfterNativeRootReplacement() {
+        var runtime = new UiRuntime();
+        String key = "@component:6:Editor:1:a:";
+        try (var owner = owner()) {
+            runtime.setTree(root(button(key, "click"), modal()));
+            runtime.actions().register("click", ctx -> true);
+            var input = runtime.input();
+            var old = runtime.root().children().getFirst();
+            var identity = old.componentIdentities().getFirst();
+            input.focus(old);
+            old.state().setFocusVisible(false);
+            try (var scope = input.openFocusScope(owner, runtime.root().children().getLast())) {
+                runtime.setTree(root(new UiNodeSpec(key, UiNodeType.ROW, UiProps.EMPTY,
+                        UiStyle.DEFAULT, "", Map.of("click", "click"), Map.of(), List.of()), modal()));
+                var replacement = runtime.root().children().getFirst();
+                assertNotSame(old, replacement);
+                assertSame(identity, replacement.componentIdentities().getFirst());
+                assertFalse(scope.isClosed());
+                assertNotSame(replacement, input.state().focusedNode());
+            }
+            var replacement = runtime.root().children().getFirst();
+            assertSame(replacement, input.state().focusedNode());
+            assertFalse(replacement.state().focusVisible());
+            assertFalse(old.state().focused());
+            assertNull(input.state().pressedNode());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void scopeDoesNotRestoreToReplacementInnerComponent() {
+        var runtime = new UiRuntime();
+        String outer = "@component:5:Outer:1:a:";
+        String inner = "@component:5:Inner:1:b:";
+        String other = "@component:5:Other:1:b:";
+        try (var owner = owner()) {
+            runtime.setTree(root(button(outer + inner, "click"), modal()));
+            runtime.actions().register("click", ctx -> true);
+            var input = runtime.input();
+            var old = runtime.root().children().getFirst();
+            var outerIdentity = old.componentIdentities().getFirst();
+            var innerIdentity = old.componentIdentities().getLast();
+            input.focus(old);
+            try (var scope = input.openFocusScope(owner, runtime.root().children().getLast())) {
+                runtime.setTree(root(button(outer + other, "click"), modal()));
+                var replacement = runtime.root().children().getFirst();
+                assertSame(outerIdentity, replacement.componentIdentities().getFirst());
+                assertNotSame(innerIdentity, replacement.componentIdentities().getLast());
+                assertFalse(scope.isClosed());
+            }
+            assertNull(input.state().focusedNode());
+            assertFalse(runtime.root().children().getFirst().state().focused());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void scopeDoesNotRestoreToDisabledCompatibleReplacement() {
+        var runtime = new UiRuntime();
+        String key = "@component:6:Editor:1:a:";
+        try (var owner = owner()) {
+            runtime.setTree(root(button(key, "click"), modal()));
+            runtime.actions().register("click", ctx -> true);
+            var input = runtime.input();
+            input.focus(runtime.root().children().getFirst());
+            try (var scope = input.openFocusScope(owner, runtime.root().children().getLast())) {
+                runtime.setTree(root(new UiNodeSpec(key, UiNodeType.ROW, UiProps.EMPTY,
+                        UiStyle.DEFAULT, "", Map.of("click", "click"), Map.of(), List.of()), modal()));
+                runtime.root().children().getFirst().state().setDisabled(true);
+                assertFalse(scope.isClosed());
+            }
+            assertNull(input.state().focusedNode());
+        } finally { runtime.releaseDocument(); }
+    }
+
     @Test void closedDuringProvisionalTreeRestoresOnNextOwnerPumpEvenWithoutControls() {
         var runtime = new UiRuntime();
         try (var owner = owner()) {

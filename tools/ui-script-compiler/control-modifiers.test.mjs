@@ -278,11 +278,33 @@ verifyComposition(Search, searchProps, n=>n.children[1], [
   n=>{n.children[1].props.disabled=true;return n;},
 ]);
 // Presentations receive a snapshot for display, not permission to change subsequent actions.
+let focusSnapshot;
 const MutatingSearch = SharedSearch.define('mutating-search', {
-  present:p=>{p.onClear='injected';p.canClear=false;return {children:p.text};}, presentClear:()=>({children:'clear'})});
+  present:p=>{
+    focusSnapshot=p;
+    compositionEq(Object.isFrozen(p),true);
+    for(const [key,value] of [['onFocus','injected'],['onClear','injected'],['canClear',false],
+      ['text','injected'],['value','injected'],['disabled',true],['modifiers',[]]]) {
+      compositionBad(()=>{p[key]=value;});
+    }
+    return {children:p.text};
+  },
+  presentClear:p=>{
+    compositionEq(p,focusSnapshot);
+    compositionEq(p.text,'draft');
+    compositionEq(p.canClear,true);
+    return {children:'clear'};
+  },
+});
 const search = MutatingSearch(searchProps);
+compositionEq(Object.isFrozen(searchProps),false);
+compositionEq(search.children[0].events.click,'focus');
+compositionEq(search.children[0].children[0].props.text,'draft');
 compositionEq(search.children[1].events.click,'clear');
 compositionEq(search.children[1].props.disabled,false);
+compositionBad(()=>MutatingSearch({...searchProps,modifiers:[n=>{
+  n.children[1].events.click='injected';return n;
+}]}));
 const moveItems = [1,1n].map((id,i)=>({id,onMoveEarlier:'earlier:'+i,onMoveLater:'later:'+i,
   canMoveEarlier:true,canMoveLater:true}));
 const reorderDefinition = {presentItem:item=>ui.text(String(item.id)), presentMove:p=>({children:p.direction})};

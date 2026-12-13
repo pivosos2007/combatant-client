@@ -180,6 +180,127 @@ class UiVirtualWindowTest {
         }
     }
 
+    private static UiNode focusFixture(UiRuntime runtime) {
+        runtime.setTree(root(false, List.of()));
+        runtime.layout(null, 0, 0, 100, 100);
+        var owner = runtime.root();
+        publish(owner.state().virtualViewport(false), 100, 20, 0, 80);
+        commitWindow(runtime, owner);
+        return owner;
+    }
+
+    private static void commitWindow(UiRuntime runtime, UiNode owner) {
+        var ticket = runtime.requestVirtualWindow(owner, 0);
+        runtime.setVirtualTree(owner, ticket, root(false, rows(ticket)), 0);
+        runtime.layout(null, 0, 0, 100, 100);
+    }
+
+    @Test void explicitOffWindowFocusTransfersOnlyAfterCommittedWindow() {
+        var runtime = new UiRuntime();
+        try {
+            var owner = focusFixture(runtime);
+            runtime.input().focus(owner.children().getFirst());
+            assertTrue(runtime.requestVirtualFocus(owner, "row:40"));
+            assertSame(owner, runtime.input().state().focusedNode());
+            assertTrue(owner.state().focusVisible());
+            assertTrue(owner.children().stream().noneMatch(n -> n.key().equals("row:40")));
+            commitWindow(runtime, owner);
+            var focused = runtime.input().state().focusedNode();
+            assertNotNull(focused);
+            assertEquals("row:40", focused.key());
+            assertSame(owner, focused.parent());
+            assertTrue(focused.state().focusVisible());
+            assertNull(runtime.input().state().pressedNode());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void laterNavigationSupersedesAndOrdinaryScrollDoesNotRestoreOldIntent() {
+        var runtime = new UiRuntime();
+        try {
+            var owner = focusFixture(runtime);
+            assertTrue(runtime.requestVirtualFocus(owner, "row:40"));
+            assertTrue(runtime.requestVirtualFocus(owner, "row:60"));
+            commitWindow(runtime, owner);
+            assertEquals("row:60", runtime.input().state().focusedNode().key());
+            var index = owner.state().existingVirtualViewport();
+            assertTrue(index.scrollToKey("row:40", UiVirtualViewport.Alignment.START, 80, true));
+            commitWindow(runtime, owner);
+            assertNull(runtime.input().state().focusedNode());
+            assertTrue(index.scrollToKey("row:60", UiVirtualViewport.Alignment.START, 80, true));
+            commitWindow(runtime, owner);
+            assertNull(runtime.input().state().focusedNode());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void explicitCancellationAndNewFocusPreventDeferredTransfer() {
+        var runtime = new UiRuntime();
+        try {
+            var owner = focusFixture(runtime);
+            assertTrue(runtime.requestVirtualFocus(owner, "row:40"));
+            runtime.cancelVirtualFocus();
+            commitWindow(runtime, owner);
+            assertSame(owner, runtime.input().state().focusedNode());
+            assertTrue(runtime.requestVirtualFocus(owner, "row:60"));
+            runtime.input().focus(null);
+            commitWindow(runtime, owner);
+            assertNull(runtime.input().state().focusedNode());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void changedSourceGenerationCannotCompleteOldFocusRequest() {
+        var runtime = new UiRuntime();
+        try {
+            var owner = focusFixture(runtime);
+            var index = owner.state().existingVirtualViewport();
+            assertTrue(runtime.requestVirtualFocus(owner, "row:40"));
+            String[] keys = new String[100];
+            float[] sizes = new float[100];
+            Arrays.fill(sizes, 20);
+            for (int i = 0; i < keys.length; i++) keys[i] = "row:" + i;
+            long generation = index.stageReplacement(keys, sizes, 0, false);
+            assertFalse(runtime.requestVirtualFocus(owner, "row:40"));
+            // Make a fresh request after the candidate has retired, then replace again.
+            assertTrue(index.cancelReplacement(generation));
+            assertTrue(runtime.requestVirtualFocus(owner, "row:40"));
+            long next = index.stageReplacement(keys, sizes, 0, false);
+            commitWindow(runtime, owner);
+            assertEquals(next, index.generation());
+            assertSame(owner, runtime.input().state().focusedNode());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void directRowFocusAndForeignOwnerAdmission() {
+        var runtime = new UiRuntime();
+        var foreign = new UiRuntime();
+        try {
+            var owner = focusFixture(runtime);
+            var other = focusFixture(foreign);
+            assertFalse(runtime.requestVirtualFocus(other, "row:0"));
+            assertFalse(runtime.requestVirtualFocus(owner, "unknown"));
+            assertTrue(runtime.requestVirtualFocus(owner, "row:1"));
+            assertSame(owner.children().get(1), runtime.input().state().focusedNode());
+            assertTrue(runtime.input().state().focusedNode().state().focusVisible());
+            owner.children().getFirst().state().setDisabled(true);
+            assertFalse(runtime.requestVirtualFocus(owner, "row:0"));
+            assertSame(owner.children().get(1), runtime.input().state().focusedNode());
+        } finally {
+            runtime.releaseDocument();
+            foreign.releaseDocument();
+        }
+    }
+
+    @Test void releaseInputRetiresPendingVirtualFocus() {
+        var runtime = new UiRuntime();
+        try {
+            var owner = focusFixture(runtime);
+            assertTrue(runtime.requestVirtualFocus(owner, "row:40"));
+            runtime.releaseInput();
+            assertFalse(runtime.requestVirtualFocus(owner, "row:40"));
+            commitWindow(runtime, owner);
+            assertNull(runtime.input().state().focusedNode());
+        } finally { runtime.releaseDocument(); }
+    }
+
     @Test void clearingIndexRetiresRequestsAndRestoresOrdinaryLayout() {
         var state = new UiState();
         var index = state.virtualViewport(false);

@@ -6,7 +6,40 @@
  */
 
 import type { UiButtonDefinition, UiButtonPresentation, UiButtonSlot, UiValueControlProps } from './control.js';
-import type { UiActionRef, UiInlineStyle, UiSemanticComponent, UiSemanticOptions, UiSemanticScope } from './ui.js';
+import type { UiActionRef, UiInlineStyle, UiInt64, UiSemanticComponent, UiSemanticOptions, UiSemanticScope } from './ui.js';
+import type { UiSettingEditResult } from './setting-control.js';
+
+type UiNativeTextEditorActiveFields = Readonly<{
+  textRevision: UiInt64;
+  shapeRevision: UiInt64;
+  compositionRevision: UiInt64;
+  sourceRevision: UiInt64;
+  /** Logical UTF-16 offsets; never pixel positions or grapheme indices. */
+  anchor: number;
+  caret: number;
+  composing: boolean;
+  dirty: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  leadingAffinity: boolean;
+}>;
+type UiNativeTextEditorRedactedFields = {
+  readonly [K in keyof UiNativeTextEditorActiveFields]?: never;
+};
+/**
+ * Exact text-free projection from UiScriptTextEditorState.mount(...). Read from the
+ * current tracked source; available refers to the editor lease, not model permissions.
+ * A retired source publishes no snapshot. An absent lease has no generation or result;
+ * a terminal lease has no selection/revision fields. Text, preedit and glyph geometry
+ * stay on the native owner thread. These fields confer no input or write capability.
+ */
+export type UiNativeTextEditorState =
+  | (Readonly<{ available: false; editing: false; generation?: never; result?: never }>
+      & UiNativeTextEditorRedactedFields)
+  | (Readonly<{ available: true; editing: false; generation: UiInt64; result?: UiSettingEditResult }>
+      & UiNativeTextEditorRedactedFields)
+  | (Readonly<{ available: true; editing: true; generation: UiInt64; result?: UiSettingEditResult }>
+      & UiNativeTextEditorActiveFields);
 
 export type UiTextControlProps<T> = UiValueControlProps<T> & {
   /** Exact host draft, independent of the authoritative value. */

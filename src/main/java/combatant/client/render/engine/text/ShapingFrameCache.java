@@ -46,7 +46,9 @@ final class ShapingFrameCache {
     }
 
     static OpenTypeShaper.ShapedRun shape(OpenTypeShaper face, String text) {
-        if (frameOwner != Thread.currentThread()) {
+        if (frameOwner != Thread.currentThread() || !TextCacheScope.sharedCachesAllowed()) {
+            var session = TextCacheScope.privateShaping();
+            if (session != null && session.isOwner()) return session.acquire(face, text).borrow();
             Arena scope = Arena.ofConfined();
             try {
                 return new OpenTypeShaper.ShapedRun(face.layout(text, bytes -> scope.allocate(bytes, 8)), scope::close);
@@ -59,7 +61,7 @@ final class ShapingFrameCache {
     }
 
     static int glyphId(OpenTypeShaper face, int codePoint, IntSupplier resolve) {
-        if (frameOwner != Thread.currentThread()) return resolve.getAsInt();
+        if (frameOwner != Thread.currentThread() || !TextCacheScope.sharedCachesAllowed()) return resolve.getAsInt();
         var map = storage.currentGlyphIds.computeIfAbsent(face, ignored -> {
             var ids = new Int2IntOpenHashMap();
             ids.defaultReturnValue(Integer.MIN_VALUE);

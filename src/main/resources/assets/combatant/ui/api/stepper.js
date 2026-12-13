@@ -85,6 +85,9 @@ function defineFamily(id, definition, editable) {
     const reducedMotion = flag(props.reducedMotion, 'Stepper reducedMotion');
     const canIncrement = flag(props.canIncrement, 'Stepper canIncrement');
     const canDecrement = flag(props.canDecrement, 'Stepper canDecrement');
+    for (const name of ['onClick', 'onSecondaryClick', 'onAuxiliaryClick']) {
+      if (props[name] !== undefined) throw new TypeError('Reserved numeric control action: ' + name);
+    }
     const onIncrement = props.onIncrement, onDecrement = props.onDecrement;
     if (typeof onIncrement !== 'string' || !onIncrement.trim() ||
         typeof onDecrement !== 'string' || !onDecrement.trim()) {

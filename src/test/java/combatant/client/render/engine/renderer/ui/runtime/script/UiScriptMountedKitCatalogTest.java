@@ -85,6 +85,14 @@ class UiScriptMountedKitCatalogTest {
     private static TextRenderer text() {
         return (TextRenderer) Proxy.newProxyInstance(TextRenderer.class.getClassLoader(),
                 new Class<?>[]{TextRenderer.class}, (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        return switch (method.getName()) {
+                            case "hashCode" -> System.identityHashCode(proxy);
+                            case "equals" -> proxy == args[0];
+                            case "toString" -> "TestTextRenderer";
+                            default -> throw new AssertionError(method);
+                        };
+                    }
                     if (method.getReturnType() == double.class) return 10.0;
                     if (method.getReturnType() == boolean.class) return false;
                     return null;
@@ -159,7 +167,8 @@ class UiScriptMountedKitCatalogTest {
         var handle = handle();
         var text = text();
         try (var services = new OwnerScope(UiScriptSources.class, OwnerScope.Lifetime.CLIENT, () -> true);
-             var owner = new OwnerScope(getClass(), OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+             var owner = new OwnerScope(getClass(), OwnerScope.Lifetime.DOCUMENT, () -> true);
+             var otherSourceOwner = new OwnerScope(String.class, OwnerScope.Lifetime.DOCUMENT, () -> true)) {
             new UiScriptSources().start(services);
             var cached = new CachedUiScriptRuntime(CachedUiScriptRuntime.Reporter.NOOP, true, owner);
             try {
@@ -171,7 +180,7 @@ class UiScriptMountedKitCatalogTest {
                 var groupReplies = new ArrayList<UiSettingEditCommand.Reply>();
                 var app = UiScriptSources.register(owner, new UiScriptDataStore.Schema(
                         new UiScriptDataStore.Field("show", UiScriptDataStore.Kind.BOOLEAN)));
-                var otherApp = UiScriptSources.register(owner, new UiScriptDataStore.Schema(
+                var otherApp = UiScriptSources.register(otherSourceOwner, new UiScriptDataStore.Schema(
                         new UiScriptDataStore.Field("show", UiScriptDataStore.Kind.BOOLEAN)));
                 try (var update = app.begin(app.view().snapshot().revision())) {
                     update.setBoolean(0, true); update.commit();

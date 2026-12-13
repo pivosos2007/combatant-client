@@ -47,7 +47,8 @@ public record ViewportContext(
     // Cache one immutable snapshot per standard mode so each return to SCALED does not
     // allocate another Projection + Matrix4f. CUSTOM depends on the caller's current size.
     private static final ViewportContext[] STANDARD_CAPTURE_CACHE = new ViewportContext[ProjectionMode.values().length];
-    private static volatile ViewportContext current = fallback(ProjectionMode.SCALED);
+    // Detached viewport snapshots may be constructed before a render device exists.
+    private static volatile ViewportContext current;
     private static float activeUiScale = 1.0f;
     private static GuiGraphicsExtractor currentContext;
     private static ProjectionMode activeMode = ProjectionMode.SCALED;
@@ -113,8 +114,8 @@ public record ViewportContext(
             }
             case CUSTOM -> {
                 ViewportContext previous = current;
-                width = previous != null ? previous.width : fbw;
-                height = previous != null ? previous.height : fbh;
+                width = previous != null ? previous.width : 1.0f;
+                height = previous != null ? previous.height : 1.0f;
                 uiScale = previous != null ? previous.uiScale : 1.0f;
             }
             case SCALED -> {
@@ -145,8 +146,13 @@ public record ViewportContext(
         return snapshot;
     }
 
+    /**
+     * Returns the applied viewport, or a 1x1 scaled projection before the first apply.
+     * Creating the initial projection requires an initialized render device.
+     */
     public static ViewportContext current() {
-        return current;
+        ViewportContext snapshot = current;
+        return snapshot != null ? snapshot : fallback(ProjectionMode.SCALED);
     }
 
     public static GuiGraphicsExtractor getCurrentContext() {

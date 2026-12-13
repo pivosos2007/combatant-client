@@ -473,6 +473,98 @@ public class CustomTextRenderer implements TextRenderer {
         return width;
     }
 
+    /**
+     * Synchronous owner-local single-face editor draw. Selects a stable atlas source once,
+     * then uses the same source and private shaping session for carets and foreground glyphs.
+     * Carets and line height are logical units; the one-shot glyph callback accepts render-space
+     * coordinates. False denotes a declined or unsupported run, never an approximate fallback.
+     */
+    public boolean paintEditorLine(String text, float logicalFontSize, float renderScale, EditorLinePainter painter) {
+        java.util.Objects.requireNonNull(text);
+        java.util.Objects.requireNonNull(painter);
+        float renderedSize = logicalFontSize * renderScale;
+        if (!RenderSystem.isOnRenderThread() || building || RenderWarpStack.active()
+                || !Float.isFinite(renderScale) || renderScale <= 0f
+                || !Float.isFinite(renderedSize) || renderedSize <= 0f) return false;
+        return TextCacheScope.withoutSharedCaches(() -> {
+            // The first native editor path cannot map rewritten display text or split font runs.
+            if (!text.equals(RuntimeTextLayout.singleLine(text)) || text.indexOf('\u200d') >= 0
+                    || !text.equals(combatant.client.features.module.modules.misc.NameProtect.applyMeasure(text))
+                    || !text.equals(combatant.client.features.module.modules.misc.NameProtect.applyDisplay(text))) return false;
+            double previousAlpha = mesh.alpha;
+            double previousOutlineAlpha = outlineMesh.alpha;
+            // Phase-dependent mask preparation at a second origin cannot guarantee source parity.
+            // MSDF preference keeps the stable atlas route, including the physical bitmap fallback.
+            begin(TextSizing.scaleForSize(renderedSize), false, false, TextBackendPreference.MSDF);
+            try {
+                GlyphFont source = atlasSourceFor(baseFont, text, false);
+                if (!(source instanceof Font || source instanceof MsdfFont) || !source.isReady()
+                        || source.atlasPage() == null || !source.atlasPage().isLive()
+                        || (!text.isEmpty() && !source.canShape(text))) return false;
+                font = source;
+                fontScale = source.height() / 27.0;
+                scale = requestedScale / fontScale;
+                double paintScale = scale / 1.5;
+                var carets = text.isEmpty() ? new RuntimeTextLayout.CaretBuilder(text).build()
+                        : source.caretLayout(text, paintScale / renderScale);
+                float glyphHeight = (float) (getHeight(false) / renderScale);
+                if (!Float.isFinite(carets.width()) || carets.width() < 0f
+                        || !Float.isFinite(glyphHeight) || glyphHeight <= 0f) return false;
+
+                mesh.alpha = 1.0;
+                outlineMesh.alpha = 1.0;
+                Thread owner = Thread.currentThread();
+                long generation = Fonts.generation();
+                boolean[] gate = {true, false}; // open, consumed
+                boolean painted;
+                try {
+                    painted = painter.paint(carets, glyphHeight, (x, y, color) -> {
+                        if (Thread.currentThread() != owner || !gate[0] || gate[1])
+                            throw new IllegalStateException("Editor glyph draw is not an active one-shot callback");
+                        if (Fonts.generation() != generation || font != source || !source.isReady()
+                                || source.atlasPage() == null || !source.atlasPage().isLive())
+                            throw new IllegalStateException("Editor glyph source changed during layout");
+                        if (!Float.isFinite(x) || !Float.isFinite(y))
+                            throw new IllegalArgumentException("Invalid editor glyph origin");
+                        gate[1] = true;
+                        if (text.isEmpty() || (color >>> 24) == 0) return;
+                        ensureMeshStarted();
+                        try {
+                            source.render(mesh, text, x, y, new RenderColor(color), paintScale);
+                        } catch (RuntimeException | Error failure) {
+                            // Do not submit a partly written glyph mesh from end() after a failed producer.
+                            if (mesh.isBuilding()) mesh.close();
+                            meshStarted = false;
+                            throw failure;
+                        }
+                        flushActiveMesh(); // Foreground must precede composition underline and caret.
+                    });
+                } finally {
+                    gate[0] = false;
+                }
+                if (painted != gate[1]) throw new IllegalStateException("Editor painter did not honor draw admission");
+                return painted;
+            } finally {
+                try { end(); }
+                finally {
+                    mesh.alpha = previousAlpha;
+                    outlineMesh.alpha = previousOutlineAlpha;
+                }
+            }
+        });
+    }
+
+    /** The caller publishes the exact caret layout, submits decorations and consumes draw once. */
+    @FunctionalInterface
+    public interface EditorLinePainter {
+        boolean paint(RuntimeTextLayout.CaretLayout carets, float logicalGlyphHeight, EditorGlyphDraw draw);
+    }
+
+    @FunctionalInterface
+    public interface EditorGlyphDraw {
+        void paint(float renderX, float renderY, int argb);
+    }
+
     @Override
     public double renderGlow(String text, double x, double y, RenderColor color, float radius, float strength) {
         if (text == null || text.isEmpty()) return x;

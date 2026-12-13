@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.core;
 
+import combatant.client.input.InputKeys;
 import combatant.client.render.engine.text.Fonts;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -16,6 +17,7 @@ import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeDiagnos
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
 import combatant.client.render.engine.renderer.ui.runtime.error.UiErrorPolicy;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiInputDispatcher;
+import combatant.client.render.engine.renderer.ui.runtime.input.UiKeyboardEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiPortalLayer;
 import combatant.client.render.engine.renderer.ui.runtime.layout.UiLayoutEngine;
 import combatant.client.render.engine.renderer.ui.runtime.layout.UiScrollRuntime;
@@ -61,6 +63,17 @@ public final class UiRuntime {
     private UiDocument document;
     private UiNode root;
     private UiPortalLayer portalLayer;
+    private VirtualFocusRequest pendingVirtualFocus;
+    private VirtualRepeat virtualRepeat;
+    private long virtualFocusSerial;
+
+    private record VirtualRepeat(VirtualFocusRequest request, long serial, int physicalKey) { }
+
+    // One explicit navigation intent, never a retained row or worker-owned state.
+    private record VirtualFocusRequest(long rootId, long ownerId, String key,
+                                       UiVirtualViewport.FocusTarget target,
+                                       java.lang.ref.WeakReference<UiVirtualViewport> viewport,
+                                       long generation, long focusEpoch, long ownershipEpoch) { }
     private TextRenderer lastLayoutTextRenderer;
     private long lastLayoutFontGeneration = Long.MIN_VALUE;
     private float lastLayoutX;
@@ -138,7 +151,7 @@ public final class UiRuntime {
         this.renderer = new UiRenderer(textRenderer, assetRegistry);
         this.reconciler = new UiReconciler();
         this.actionRegistry = new UiActionRegistry();
-        this.inputDispatcher = new UiInputDispatcher(actionRegistry, diagnostics.counters());
+        this.inputDispatcher = new UiInputDispatcher(actionRegistry, diagnostics.counters(), this::navigateVirtualCollection);
         this.styleCache = new UiStyleCache();
         this.styleResolver = new UiStyleResolver(styleCache);
     }
@@ -183,6 +196,8 @@ public final class UiRuntime {
         UiVirtualViewport virtual = virtualOwner == null ? null : liveVirtualViewport(virtualOwner);
         if (virtualOwner != null && virtual == null) throw new IllegalArgumentException("Retired virtual owner");
         float viewport = virtual == null ? 0.0f : virtualViewportExtent(virtualOwner, virtual);
+        var focusRequest = pendingVirtualFocus;
+        boolean published = false;
         inputDispatcher.beginTreeUpdate();
         updatingTree = true;
         try {
@@ -235,7 +250,10 @@ public final class UiRuntime {
                 root = next;
                 applyEnvironmentEffects(transaction.commit(documentEnvironment), layoutChanged);
             }
-            if (!releaseRequested) inputDispatcher.commitTree(root);
+            if (!releaseRequested) {
+                inputDispatcher.commitTree(root);
+                published = true;
+            }
             diagnostics.counters().setReconcileNanos(System.nanoTime() - reconcileStart);
             diagnostics.counters().setLastError("");
             lastAuthoredSnapshot = spec != null && spec.isDetachedSnapshot() ? spec : null;
@@ -253,6 +271,7 @@ public final class UiRuntime {
             } finally {
                 inputDispatcher.endTreeUpdate();
                 if (portalLayer != null) portalLayer.prune();
+                if (published) completeVirtualFocus(focusRequest, virtualOwner, ticket);
             }
         }
     }
@@ -290,6 +309,190 @@ public final class UiRuntime {
         UiVirtualViewport virtual = liveVirtualViewport(node);
         return virtual != null && virtual.acceptsWindow(request, children,
                 virtualViewportExtent(node, virtual), overscan);
+    }
+
+    /** Preserve the direct-row opt-in for existing native callers. */
+    public boolean setVirtualKeyboardNavigation(UiNode owner, boolean enabled) {
+        return setVirtualKeyboardNavigation(owner, enabled ? UiVirtualViewport.FocusTarget.ROW_ROOT : null);
+    }
+
+    /**
+     * Opt into axis-aware navigation for an exact row-relative focus path. Null disables it.
+     * Only the scroll owner or the declared target may originate collection navigation;
+     * unrelated descendants, explicit keyboard routes and native editors retain their input.
+     */
+    public boolean setVirtualKeyboardNavigation(UiNode owner, UiVirtualViewport.FocusTarget target) {
+        requireOwnerThread();
+        var virtual = liveVirtualViewport(owner);
+        if (virtual == null || !owner.style().clip() || !virtual.windowLayout()
+                || !inputDispatcher.hasCommittedRoot(root)) return false;
+        if (java.util.Objects.equals(virtual.keyboardTarget(), target)) return true;
+        virtual.setKeyboardTarget(target);
+        virtualFocusSerial++;
+        virtualRepeat = null;
+        if (pendingVirtualFocus != null && pendingVirtualFocus.viewport().get() == virtual) {
+            pendingVirtualFocus = null;
+        }
+        return true;
+    }
+
+    private boolean navigateVirtualCollection(UiNode focused, UiKeyboardEvent event) {
+        requireOwnerThread();
+        UiNode owner = focused, row = null;
+        UiVirtualViewport virtual = null;
+        // Walk only the bounded declared row path. The nearest opted-in viewport owns
+        // admission; an unrelated descendant must not fall through to an outer collection.
+        for (int depth = 0; owner != null && depth <= UiVirtualViewport.FocusTarget.MAX_DEPTH + 1; depth++) {
+            virtual = liveVirtualViewport(owner);
+            if (virtual != null && virtual.keyboardTarget() != null) break;
+            row = owner;
+            owner = owner.parent();
+            virtual = null;
+        }
+        if (virtual == null || !owner.style().clip() || !virtual.windowLayout()) return false;
+        var target = virtual.keyboardTarget();
+        if (focused != owner && (row == null || virtualRow(owner, row.key()) != row
+                || virtual.indexOf(row.key()) < 0 || target.resolve(row) != focused)) return false;
+        var direction = switch (event.physicalKey()) {
+            case InputKeys.HOME -> UiVirtualViewport.Navigation.FIRST;
+            case InputKeys.END -> UiVirtualViewport.Navigation.LAST;
+            case InputKeys.LEFT -> virtual.horizontal() ? UiVirtualViewport.Navigation.PREVIOUS : null;
+            case InputKeys.RIGHT -> virtual.horizontal() ? UiVirtualViewport.Navigation.NEXT : null;
+            case InputKeys.UP -> !virtual.horizontal() ? UiVirtualViewport.Navigation.PREVIOUS : null;
+            case InputKeys.DOWN -> !virtual.horizontal() ? UiVirtualViewport.Navigation.NEXT : null;
+            default -> null;
+        };
+        if (direction == null) return false;
+        String cursor = focused == owner ? null : row.key();
+        var pending = pendingVirtualFocus;
+        if (focused == owner && pending != null && target.equals(pending.target()) && pending.viewport().get() == virtual
+                && pending.rootId() == root.runtimeId() && pending.ownerId() == owner.runtimeId()
+                && pending.generation() == virtual.generation()
+                && pending.focusEpoch() == inputDispatcher.controlFocusEpoch()
+                && pending.ownershipEpoch() == inputDispatcher.controlOwnershipEpoch()) cursor = pending.key();
+        var repeat = virtualRepeat;
+        if (event.repeat()) {
+            if (repeat == null || repeat.physicalKey() != event.physicalKey()
+                    || repeat.serial() != virtualFocusSerial) return false;
+            var admitted = repeat.request();
+            if (root == null || admitted.rootId() != root.runtimeId() || admitted.ownerId() != owner.runtimeId()
+                    || admitted.viewport().get() != virtual || !target.equals(admitted.target())
+                    || admitted.generation() != virtual.generation() || virtual.pendingGeneration() != 0
+                    || admitted.focusEpoch() != inputDispatcher.controlFocusEpoch()
+                    || admitted.ownershipEpoch() != inputDispatcher.controlOwnershipEpoch()
+                    || !admitted.key().equals(cursor) || !virtual.itemEnabled(cursor)) return false;
+            // Do not race a worker publication or issue an unbounded queue of window requests.
+            if (focused == owner) return pending == admitted;
+            if (pending != null) return false;
+        } else {
+            virtualRepeat = null;
+        }
+        var candidate = virtual.navigationKey(virtual.selection(), cursor, direction);
+        if (candidate == null) return !event.repeat();
+        if (event.repeat() && candidate.equals(cursor)) return true;
+        long serial = virtualFocusSerial, beforeFocus = inputDispatcher.controlFocusEpoch();
+        long ownership = inputDispatcher.controlOwnershipEpoch(), generation = virtual.generation();
+        var documentRoot = root;
+        if (!requestVirtualFocus(owner, candidate, target)) return !event.repeat();
+        long afterFocus = inputDispatcher.controlFocusEpoch();
+        if (virtualFocusSerial != serial + 1 || root != documentRoot || liveVirtualViewport(owner) != virtual
+                || virtual.generation() != generation || virtual.pendingGeneration() != 0
+                || inputDispatcher.controlOwnershipEpoch() != ownership || afterFocus - beforeFocus > 1
+                || !target.equals(virtual.keyboardTarget())) return !event.repeat();
+        var request = pendingVirtualFocus;
+        if (request == null) {
+            request = new VirtualFocusRequest(root.runtimeId(), owner.runtimeId(), candidate, target,
+                    new java.lang.ref.WeakReference<>(virtual), generation, afterFocus, ownership);
+        }
+        virtualRepeat = new VirtualRepeat(request, virtualFocusSerial, event.physicalKey());
+        return true;
+    }
+
+    /** Existing native callers target the direct row root. */
+    public boolean requestVirtualFocus(UiNode owner, String key) {
+        return requestVirtualFocus(owner, key, UiVirtualViewport.FocusTarget.ROW_ROOT);
+    }
+
+    /**
+     * Explicit owner-turn navigation to a row-relative focus target. An off-window
+     * request parks keyboard focus on the scroll owner until matching publication.
+     * Missing or ambiguous paths never fall back to another control or the row root.
+     */
+    public boolean requestVirtualFocus(UiNode owner, String key, UiVirtualViewport.FocusTarget path) {
+        requireOwnerThread();
+        java.util.Objects.requireNonNull(path, "focus target");
+        if (updatingTree || released || releaseRequested) return false;
+        pendingVirtualFocus = null;
+        virtualRepeat = null;
+        long serial = ++virtualFocusSerial;
+        var virtual = liveVirtualViewport(owner);
+        if (virtual == null || !owner.style().clip() || !virtual.windowLayout()
+                || virtual.pendingGeneration() != 0 || !virtual.itemEnabled(key)) return false;
+        float extent = virtualViewportExtent(owner, virtual);
+        if (!Float.isFinite(extent) || extent <= 0.0f) return false;
+        var documentRoot = root;
+        long generation = virtual.generation();
+        var row = virtualRow(owner, key);
+        var target = row == null ? owner : path.resolve(row);
+        if (target == null || !inputDispatcher.focusNavigationTarget(documentRoot, target)
+                || virtualFocusSerial != serial || root != documentRoot || liveVirtualViewport(owner) != virtual
+                || virtual.generation() != generation || virtual.pendingGeneration() != 0 || !virtual.itemEnabled(key)
+                || virtualViewportExtent(owner, virtual) != extent || virtualRow(owner, key) != row
+                || row != null && path.resolve(row) != target) return false;
+        if (!virtual.scrollToKey(key, UiVirtualViewport.Alignment.NEAREST, extent, true)) return false;
+        if (row == null) {
+            pendingVirtualFocus = new VirtualFocusRequest(root.runtimeId(), owner.runtimeId(), key, path,
+                    new java.lang.ref.WeakReference<>(virtual), generation,
+                    inputDispatcher.controlFocusEpoch(), inputDispatcher.controlOwnershipEpoch());
+        }
+        return true;
+    }
+
+    /** Explicit cancellation does not change scroll offsets or the current keyboard focus. */
+    public void cancelVirtualFocus() {
+        requireOwnerThread();
+        pendingVirtualFocus = null;
+        virtualRepeat = null;
+        virtualFocusSerial++;
+    }
+
+    private static UiNode virtualRow(UiNode owner, String key) {
+        for (var child : owner.children()) {
+            if (key.equals(child.key())) return child;
+        }
+        return null;
+    }
+
+    private void completeVirtualFocus(VirtualFocusRequest request, UiNode owner, UiVirtualViewport.Window ticket) {
+        // A callback may have published another tree or requested a new navigation intent.
+        if (request == null || pendingVirtualFocus != request) return;
+        pendingVirtualFocus = null;
+        var repeat = virtualRepeat;
+        boolean carriesRepeat = repeat != null && repeat.request() == request && repeat.serial() == virtualFocusSerial;
+        if (carriesRepeat) virtualRepeat = null;
+        if (root == null || owner == null || ticket == null || root.runtimeId() != request.rootId()
+                || owner.runtimeId() != request.ownerId() || ticket.generation() != request.generation()
+                || inputDispatcher.controlFocusEpoch() != request.focusEpoch()
+                || inputDispatcher.controlOwnershipEpoch() != request.ownershipEpoch()
+                || inputDispatcher.state().focusedNode() != owner || !owner.state().focusVisible()) return;
+        var virtual = liveVirtualViewport(owner);
+        if (virtual == null || virtual != request.viewport().get() || virtual.generation() != request.generation()
+                || virtual.pendingGeneration() != 0 || !virtual.itemEnabled(request.key())) return;
+        var row = virtualRow(owner, request.key());
+        var target = request.target().resolve(row);
+        if (target == null || !inputDispatcher.focusNavigationTarget(root, target)) return;
+        // Renew only the exact pending lease which just transferred to its declared target.
+        if (carriesRepeat && virtualRepeat == null && virtualFocusSerial == repeat.serial()
+                && root != null && root.runtimeId() == request.rootId() && liveVirtualViewport(owner) == virtual
+                && virtual.generation() == request.generation() && virtual.pendingGeneration() == 0
+                && request.target().equals(virtual.keyboardTarget())
+                && inputDispatcher.controlOwnershipEpoch() == request.ownershipEpoch()
+                && inputDispatcher.controlFocusEpoch() == request.focusEpoch() + 1
+                && request.target().resolve(virtualRow(owner, request.key())) == target) {
+            var moved = new VirtualFocusRequest(request.rootId(), request.ownerId(), request.key(), request.target(),
+                    request.viewport(), request.generation(), inputDispatcher.controlFocusEpoch(), request.ownershipEpoch());
+            virtualRepeat = new VirtualRepeat(moved, repeat.serial(), repeat.physicalKey());
+        }
     }
 
     private static float virtualViewportExtent(UiNode node, UiVirtualViewport virtual) {
@@ -368,6 +571,9 @@ public final class UiRuntime {
 
     /** Retires input and action ownership without destroying the retained tree. */
     public void releaseInput() {
+        pendingVirtualFocus = null;
+        virtualRepeat = null;
+        virtualFocusSerial++;
         try {
             inputDispatcher.commitTree(null);
         } finally {

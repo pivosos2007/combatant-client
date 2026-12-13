@@ -88,6 +88,8 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
 
     private record EditorKeyCapture(UiTextEditorSession session, boolean repeatable) { }
     private boolean closed, suspended, synchronizing, tabCaptured, escapeCaptured;
+    private int collectionKeys, collectionRepeatBit;
+    private long collectionRepeatEpoch;
 
     UiRuntimeInputHost(UiInputDispatcher dispatcher, OwnerScope owner, BooleanSupplier activeScreen) {
         this.dispatcher = Objects.requireNonNull(dispatcher);
@@ -338,7 +340,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
 
     /** Keep a repeat/release bound to the exact press target. A retired capture is consumed
      * but never redirected to the new focused control. Plain Tab owns one navigation press;
-     * Escape owns a press only when a live interaction was cancelled. */
+     * Outside the native editor, Escape owns a press when an interaction is cancelled or a portal dismissed. */
     @EventHandler(priority = 100)
     void onKeyboard(KeyboardInputEvent event) {
         if (Thread.currentThread() != thread || closed) return;
@@ -347,7 +349,13 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
                 || event.focus().textFocused() && !CombatantTextInputBridge.owns(this)) return;
         if (event.key() == null || event.key().device() != InputDevice.KEYBOARD) return;
         int key = event.key().physicalKey();
+        int collectionBit = UiInputDispatcher.collectionNavigationBit(key);
         if (event.action() == InputAction.RELEASE) {
+            if ((collectionKeys & collectionBit) != 0) {
+                collectionKeys &= ~collectionBit;
+                if (collectionRepeatBit == collectionBit) collectionRepeatBit = 0;
+                event.cancel();
+            }
             if (key == InputKeys.TAB && tabCaptured) {
                 tabCaptured = false;
                 event.cancel();
@@ -364,6 +372,16 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
                 || key == InputKeys.UNKNOWN
                 || InputKeys.isModifier(event.key())) return;
         // Preserve the physical press owner across a change of focus or editor session.
+        if ((collectionKeys & collectionBit) != 0) {
+            event.cancel();
+            if (event.action() == InputAction.REPEAT && collectionRepeatBit == collectionBit) {
+                // The runtime lease, not the current focused control, owns repeat.
+                long epoch = collectionRepeatEpoch;
+                if (!dispatcher.repeatCollectionNavigation(normalized(event, true), epoch)
+                        && collectionRepeatEpoch == epoch) collectionRepeatBit = 0;
+            }
+            return;
+        }
         if (key == InputKeys.TAB && tabCaptured || key == InputKeys.ESCAPE && escapeCaptured) {
             event.cancel();
             return;
@@ -426,7 +444,17 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         }
         if (event.action() == InputAction.REPEAT) return;
         if (keyCaptureCount() >= MAX_KEY_CAPTURES) return;
-        var target = dispatcher.pressFocusedKey(normalized(event, false));
+        var press = normalized(event, false);
+        if (collectionBit != 0 && dispatcher.pressCollectionNavigation(press)) {
+            event.cancel();
+            if (allowsControl()) {
+                collectionKeys |= collectionBit;
+                collectionRepeatBit = collectionBit;
+                collectionRepeatEpoch = dispatcher.collectionPressEpoch();
+            }
+            return;
+        }
+        var target = dispatcher.pressFocusedKey(press);
         if (target != null) {
             event.cancel();
             if (!allowsControl()) return;
@@ -436,7 +464,8 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     }
 
     private int keyCaptureCount() {
-        return (keys == null ? 0 : keys.size()) + (editorKeys == null ? 0 : editorKeys.size());
+        return (keys == null ? 0 : keys.size()) + (editorKeys == null ? 0 : editorKeys.size())
+                + Integer.bitCount(collectionKeys);
     }
 
     private void deliverEditorKey(UiTextEditorSession session, UiKeyboardEvent event) {
@@ -821,6 +850,8 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
 
     private void clearKeys() {
         tabCaptured = escapeCaptured = false;
+        collectionKeys = collectionRepeatBit = 0;
+        collectionRepeatEpoch = 0;
         if (keys != null) keys.clear();
         if (editorKeys != null) editorKeys.clear();
     }

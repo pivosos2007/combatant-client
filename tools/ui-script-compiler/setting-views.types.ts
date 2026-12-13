@@ -94,6 +94,12 @@ settingControl.defineSlider('long',1,{},()=>ui.button({}));
 settingControl.defineSlider('double',1,{min:0},()=>ui.button({}));
 // @ts-expect-error missing host maximum
 BoundSlider({key:'range',min:0,state:null});
+// @ts-expect-error controlled value is not a presentation default
+settingControl.defineSlider('double',1,{value:0},()=>ui.button({}));
+// @ts-expect-error native activation is not a presentation default
+settingControl.defineSlider('double',1,{onClick:'fake'},()=>ui.button({}));
+// @ts-expect-error read-only policy is not a presentation default
+settingControl.defineSlider('float',1,{readOnly:false},()=>ui.button({}));
 // @ts-expect-error boolean state is not a numeric slider snapshot
 BoundSlider({key:'range',min:0,max:10,state:{...booleanView,available:true}});
 
@@ -153,3 +159,30 @@ settingControl.previewComposite(gradientInput,'gradient',{enabled:true,angleDegr
 // @ts-expect-error wire gradient is a tuple, not the read snapshot
 const badGradient: UiSettingEditCommand = ['apply',1,2,3,'gradient',gradientInput.committed];
 void colorsApply; void rulesApply; void gradientPreview; void badGradient;
+
+import type { UiBooleanSettingState, UiCatalogSliderState, UiCatalogTextState,
+  UiSettingCatalogReceipt, UiScalarCatalogState } from '../../src/main/resources/assets/combatant/ui/api/setting-control.js';
+const scalarReceipt = {receiptSequence:9007199254740993n,receiptResult:'COMMITTED',receiptEditId:0} as const;
+const scalarFlags = {available:true,revision:0,editing:false,writable:true} as const;
+const receivedBoolean: UiBooleanSettingState = {...scalarFlags,committed:true,display:true,...scalarReceipt};
+const receivedSlider: UiCatalogSliderState<'double'> = {...scalarFlags,committed:2,display:2,...scalarReceipt};
+const receivedText: UiCatalogTextState = {...scalarFlags,committed:'name',display:'name',...scalarReceipt};
+const receiptOnly = (state: UiScalarCatalogState<'boolean' | 'double' | 'string'>): UiSettingCatalogReceipt | null =>
+  state?.available === true ? state : null;
+receiptOnly(receivedBoolean); receiptOnly(receivedSlider); receiptOnly(receivedText);
+const ReceiptSlider = settingControl.defineSlider('double',1,{},(props,_scope,c)=>{
+  const result: UiSettingCatalogReceipt['receiptResult'] = props.state?.receiptResult;
+  void result;
+  return RangeKit({key:'range',...c});
+});
+ReceiptSlider({key:'range',min:0,max:10,state:receivedSlider});
+BoundText({key:'name',state:receivedText});
+// @ts-expect-error receipt fields are published as a complete triplet
+const partialReceipt: UiCatalogSliderState<'double'> = {...scalarFlags,committed:2,display:2,receiptResult:'COMMITTED'};
+// @ts-expect-error busy commands do not replace the admitted receipt
+const busyReceipt: UiCatalogTextState = {...receivedText,receiptResult:'BUSY'};
+// @ts-expect-error unavailable state must not expose a receipt
+const redactedReceipt: UiBooleanSettingState = {available:false,editing:false,writable:false,...scalarReceipt};
+// @ts-expect-error a detached presentation is not an edit capability
+settingControl.applyScalar(receivedSlider,'f64',2);
+void partialReceipt; void busyReceipt; void redactedReceipt;

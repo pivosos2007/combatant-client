@@ -36,6 +36,9 @@ public final class UiInputDispatcher {
     private final UiInputState state = new UiInputState();
     private final UiActionRegistry actions;
     private final UiPerfCounters counters;
+    private final java.util.function.BiPredicate<UiNode, UiKeyboardEvent> collectionNavigation;
+    private long collectionPressEpoch;
+    private boolean routingCollection;
     private UiRenderTransform coordinateTransform = UiRenderTransform.IDENTITY;
     private UiNode committedRoot;
     private boolean treeBound;
@@ -45,6 +48,8 @@ public final class UiInputDispatcher {
     private boolean traversingFocus, changingFocusScope;
     private FocusScope focusScope;
     private UiRuntimeInputHost inputHost;
+    private UiPortalLayer portalLayer;
+    private boolean dismissingPortal;
 
     /**
      * Owner-scoped trap over an exact committed retained subtree. Closing an ancestor
@@ -55,6 +60,7 @@ public final class UiInputDispatcher {
         private UiInputDispatcher dispatcher;
         private OwnerScope owner;
         private UiNode anchor, restore;
+        private UiComponentIdentity restoreComponent;
         private final boolean restoreVisible;
         private FocusScope parent;
         private boolean closing;
@@ -65,6 +71,7 @@ public final class UiInputDispatcher {
             this.owner = owner;
             this.anchor = anchor;
             this.restore = restore;
+            this.restoreComponent = innermostComponent(restore);
             this.restoreVisible = restore != null && restore.state().focusVisible();
             this.parent = parent;
         }
@@ -89,6 +96,7 @@ public final class UiInputDispatcher {
             dispatcher = null;
             owner = null;
             anchor = restore = null;
+            restoreComponent = null;
             parent = null;
         }
     }
@@ -152,7 +160,7 @@ public final class UiInputDispatcher {
     private ArrayList<ControlSession> controls;
     private ControlSession drag;
     private boolean pumpingControls, dispatchingControl;
-    private boolean resolvingGesturePress, releasingGesture, gestureReleasePending;
+    private boolean resolvingGesturePress, releasingGesture, primaryReleasePending;
 
     private static final class ControlSession {
         final UiNode origin;
@@ -183,8 +191,15 @@ public final class UiInputDispatcher {
     }
 
     public UiInputDispatcher(UiActionRegistry actions, UiPerfCounters counters) {
+        this(actions, counters, null);
+    }
+
+    /** The document supplies its native collection route; standalone dispatchers need none. */
+    public UiInputDispatcher(UiActionRegistry actions, UiPerfCounters counters,
+                             java.util.function.BiPredicate<UiNode, UiKeyboardEvent> collectionNavigation) {
         this.actions = actions != null ? actions : new UiActionRegistry();
         this.counters = counters;
+        this.collectionNavigation = collectionNavigation;
     }
 
     public UiInputState state() {
@@ -258,9 +273,34 @@ public final class UiInputDispatcher {
         return treeBound && !updatingTree && root != null && committedRoot == root;
     }
 
+    void attachPortalLayer(UiPortalLayer layer) {
+        portalLayer = layer;
+    }
+
+    void detachPortalLayer(UiPortalLayer layer) {
+        if (portalLayer == layer) portalLayer = null;
+    }
+
+    boolean allowsPortalDismissal(UiNode root, UiNode surface) {
+        return hasCommittedRoot(root) && scopeAllows(surface);
+    }
+
+    private boolean dismissPortal(UiNode root, UiPointerEvent outside) {
+        var layer = portalLayer;
+        if (layer == null) return false;
+        long publication = treePublicationEpoch, ownership = controlOwnershipEpoch, focus = focusEpoch;
+        dismissingPortal = true;
+        try {
+            boolean dismissed = outside == null ? layer.dismissEscape(root)
+                    : layer.dismissOutsidePrimary(root, outside.x(), outside.y());
+            return dismissed || treePublicationEpoch != publication || controlOwnershipEpoch != ownership
+                    || focusEpoch != focus;
+        } finally { dismissingPortal = false; }
+    }
+
     private boolean acceptsRoot(UiNode root) {
         return !updatingTree && !pumpingControls && !dispatchingControl && !traversingFocus
-                && !changingFocusScope && !resolvingGesturePress && !releasingGesture
+                && !changingFocusScope && !resolvingGesturePress && !releasingGesture && !dismissingPortal
                 && (!treeBound || committedRoot == root);
     }
 
@@ -384,11 +424,16 @@ public final class UiInputDispatcher {
             }
             if (invalid == null) return;
             var restore = invalid.restore;
+            var restoreComponent = invalid.restoreComponent;
             boolean visible = invalid.restoreVisible;
             var parent = invalid.parent;
             retireFocusScopes(parent);
             resetScopeInteraction();
             if (focusScope != parent || committedRoot != root || treePublicationEpoch != publication) return;
+            if (restoreComponent != null) {
+                // A compatible component may replace its native root while the trap is open.
+                restore = findFocusedComponent(root, restoreComponent);
+            }
             boolean eligible = restore != null && pointerEligible(restore, root);
             if (focusScope == parent && committedRoot == root && treePublicationEpoch == publication) {
                 applyFocus(eligible ? restore : null, eligible && visible);
@@ -615,7 +660,7 @@ public final class UiInputDispatcher {
     /** Owner-turn pump. Unattached idle documents do not allocate or call a host predicate. */
     public void pumpControls() {
         if (updatingTree || pumpingControls || dispatchingControl || changingFocusScope || traversingFocus
-                || inputHost == null && focusScope == null && (controls == null || controls.isEmpty())) return;
+                || dismissingPortal || inputHost == null && focusScope == null && (controls == null || controls.isEmpty())) return;
         pumpingControls = true;
         try {
             if (inputHost != null) inputHost.synchronize();
@@ -709,6 +754,20 @@ public final class UiInputDispatcher {
     private boolean traversalCurrent(UiNode root, long publication, long epoch, long ownership) {
         return hasCommittedRoot(root) && treePublicationEpoch == publication
                 && focusEpoch == epoch && controlOwnershipEpoch == ownership;
+    }
+
+    /** Explicit collection navigation on an idle committed input turn, never a pointer activation.
+     * A focus scope or an active capture cannot be bypassed by an off-window focus request. */
+    public boolean focusNavigationTarget(UiNode root, UiNode target) {
+        if (root == null || target == null || !hasCommittedRoot(root) || !acceptsRoot(root)) return false;
+        long publication = treePublicationEpoch, epoch = focusEpoch, ownership = controlOwnershipEpoch;
+        if (state.pressedNode() != null || state.scrollbarPressed() || drag != null
+                || !controlInputActive() || !pointerEligible(target, root)
+                || !traversalCurrent(root, publication, epoch, ownership) || !acceptsRoot(root)) return false;
+        applyFocus(target, true);
+        return hasCommittedRoot(root) && treePublicationEpoch == publication
+                && controlOwnershipEpoch == ownership && state.focusedNode() == target
+                && target.state().focusVisible();
     }
 
     /** Programmatic focus for popup dismissal and keyboard-driven controls. */
@@ -862,8 +921,12 @@ public final class UiInputDispatcher {
         pruneInactive(root);
         if (state.pressedNode() != null || state.scrollbarPressed() || drag != null) return false;
         // A new physical edge recovers from a lost release (e.g. after a window switch).
-        if (event.button() == 0) gestureReleasePending = false;
+        if (event.button() == 0) primaryReleasePending = false;
         UiPointerEvent logicalEvent = new UiPointerEvent(logicalX(event.x()), logicalY(event.y()), event.button());
+        if (event.button() == 0 && dismissPortal(root, logicalEvent)) {
+            primaryReleasePending = true;
+            return true;
+        }
         UiNode scrollbar = UiScrollSupport.scrollbarAt(root, logicalEvent.x(), logicalEvent.y());
         if (scrollbar != null && scopeAllows(scrollbar) && scrollbar.isInputEligible(root) && logicalEvent.button() == 0) {
             UiScrollbarMetrics metrics = UiScrollbarMetrics.resolve(scrollbar);
@@ -900,7 +963,7 @@ public final class UiInputDispatcher {
             String action = target.action();
             var registration = target.capture();
             var policy = target.policy();
-            if (policy != null) gestureReleasePending = true;
+            if (policy != null) primaryReleasePending = true;
             if (target.origin() != hit.node()) {
                 var bounds = target.origin().bounds();
                 hit = new UiHitResult(target.origin(), logicalEvent.x() - bounds.x(), logicalEvent.y() - bounds.y());
@@ -992,10 +1055,10 @@ public final class UiInputDispatcher {
     }
 
     public boolean pointerUp(UiNode root, UiPointerEvent event) {
-        // Cancellation leaves only a primitive primary-release fence, never a retired node.
-        if (event.button() == 0 && (gestureReleasePending || releasingGesture)) {
+        // Gesture cancellation and outside dismissal retain only the physical release fence.
+        if (event.button() == 0 && (primaryReleasePending || releasingGesture)) {
             if (releasingGesture || !acceptsRoot(root)) return true;
-            gestureReleasePending = false;
+            primaryReleasePending = false;
             releasingGesture = true;
             try {
                 pruneInactive(root);
@@ -1083,7 +1146,8 @@ public final class UiInputDispatcher {
 
     boolean cancelInteraction() { return cancelInteraction(committedRoot); }
 
-    /** Escape cancels only live interaction; idle Escape remains available to screen navigation. */
+    /** Escape cancels live interaction before dismissing an opted-in portal.
+     * With neither, it remains available to screen navigation. */
     public boolean cancelInteraction(UiNode root) {
         if (root == null || !hasCommittedRoot(root) || !acceptsRoot(root) || !controlInputActive()) return false;
         pruneInactive(root);
@@ -1094,7 +1158,7 @@ public final class UiInputDispatcher {
                 if (!controls.get(i).cancelled) { pending = true; break; }
             }
         }
-        if (!pending) return false;
+        if (!pending) return dismissPortal(root, null);
         controlOwnershipEpoch++;
         dispatchingControl = true;
         try {
@@ -1106,6 +1170,56 @@ public final class UiInputDispatcher {
             if (inputHost != null) inputHost.focusChanged();
             return true;
         } finally { dispatchingControl = false; }
+    }
+
+    /** Six physical navigation keys, represented by a primitive host capture mask. */
+    static int collectionNavigationBit(int key) {
+        return switch (key) {
+            case InputKeys.LEFT -> 1;
+            case InputKeys.RIGHT -> 2;
+            case InputKeys.UP -> 4;
+            case InputKeys.DOWN -> 8;
+            case InputKeys.HOME -> 16;
+            case InputKeys.END -> 32;
+            default -> 0;
+        };
+    }
+
+    boolean pressCollectionNavigation(UiKeyboardEvent event) {
+        return event != null && !event.repeat() && pressCollectionNavigation(committedRoot, event);
+    }
+
+    long collectionPressEpoch() { return collectionPressEpoch; }
+
+    /** Only the original physically captured admission may issue a repeat. */
+    boolean repeatCollectionNavigation(UiKeyboardEvent event, long expectedEpoch) {
+        return event != null && event.repeat() && collectionPressEpoch == expectedEpoch
+                && pressCollectionNavigation(committedRoot, event);
+    }
+
+    private boolean pressCollectionNavigation(UiNode root, UiKeyboardEvent event) {
+        if (routingCollection || collectionNavigation == null || event == null
+                || collectionNavigationBit(event.physicalKey()) == 0 || !unmodifiedKey(event)
+                || !hasCommittedRoot(root) || !acceptsRoot(root)) return false;
+        if (!event.repeat()) collectionPressEpoch++;
+        routingCollection = true;
+        try {
+            pruneInactive(root);
+            var focused = state.focusedNode();
+            long publication = treePublicationEpoch, epoch = focusEpoch, ownership = controlOwnershipEpoch;
+            if (focused == null || state.pressedNode() != null || state.scrollbarPressed() || drag != null
+                    || !controlInputActive() || !controlScriptInputActive(focused) || !pointerEligible(focused, root)
+                    || !traversalCurrent(root, publication, epoch, ownership) || !acceptsRoot(root)) return false;
+            // An explicit keyboard route remains authoritative even if it rejects this particular key.
+            if (captureFocusedTarget(root, false, false) != null) return false;
+            if (!traversalCurrent(root, publication, epoch, ownership) || !acceptsRoot(root)
+                    || state.focusedNode() != focused) return !event.repeat();
+            if (controls != null) {
+                for (var session : controls) if (!session.cancelled) return false;
+            }
+            boolean handled = collectionNavigation.test(focused, event);
+            return handled || !event.repeat() && !traversalCurrent(root, publication, epoch, ownership);
+        } finally { routingCollection = false; }
     }
 
     FocusedTarget pressFocusedKey(UiKeyboardEvent event) {
@@ -1130,7 +1244,7 @@ public final class UiInputDispatcher {
                 && traverseFocus(root, InputModifierMask.has(event.modifiers(), InputModifierMask.SHIFT));
         if (event.physicalKey() == InputKeys.ESCAPE) return !event.repeat() && unmodifiedKey(event)
                 && cancelInteraction(root);
-        if (!event.repeat()) return pressFocusedKey(root, event) != null;
+        if (!event.repeat()) return pressCollectionNavigation(root, event) || pressFocusedKey(root, event) != null;
         // Repeat requires the original host capture, not the current focused node.
         return false;
     }

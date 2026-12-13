@@ -265,6 +265,14 @@ class UiScriptSettingControlsTest {
                 """))));
         TextRenderer text = (TextRenderer) Proxy.newProxyInstance(TextRenderer.class.getClassLoader(),
                 new Class<?>[]{TextRenderer.class}, (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        return switch (method.getName()) {
+                            case "hashCode" -> System.identityHashCode(proxy);
+                            case "equals" -> proxy == args[0];
+                            case "toString" -> "TestTextRenderer";
+                            default -> throw new AssertionError(method);
+                        };
+                    }
                     if (method.getReturnType() == double.class) return 10.0;
                     if (method.getReturnType() == boolean.class) return false;
                     return null;

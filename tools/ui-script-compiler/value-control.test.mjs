@@ -176,4 +176,51 @@ const EffectButton = surfaceEffects.define({},()=>Button({key:'button',onClick:'
 const actionRoot = EffectButton({key:'effect',modifiers:[ui.styleModifier({width:90})]});
 eq(actionRoot.events.click,'activate'); eq(actionRoot.style.width,90);
 assert.throws(()=>ui.modify(actionRoot,n=>({...n,events:{...n.events,click:'foreign'}})),TypeError);
+// Navigation preserves borrowed snapshots and the content root's own guard.
+const GuardedContent = control.defineButton('NavigationBody','action',{
+  present:()=>({children:'body'}),
+});
+let headerSnapshot;
+const GuardedDisclosure = navigation.defineDisclosure('GuardedDisclosure',{
+  presentHeader: ({disclosure}) => {
+    headerSnapshot = disclosure;
+    eq(Object.isFrozen(disclosure),true);
+    assert.throws(()=>{disclosure.contentAction='foreign';},TypeError);
+    assert.throws(()=>{disclosure.modifiers=[];},TypeError);
+    return {children:'header'};
+  },
+  presentContent: snapshot => {
+    eq(snapshot,headerSnapshot);
+    assert.throws(()=>{snapshot.open=false;},TypeError);
+    return GuardedContent({key:'body',onClick:snapshot.contentAction});
+  },
+});
+const disclosureInput = {...disclosure,open:true,readOnly:true};
+const guardedDisclosure = GuardedDisclosure(disclosureInput);
+eq(Object.isFrozen(disclosureInput),false);
+eq(guardedDisclosure.children[0].props.disabled,true);
+eq(guardedDisclosure.children[1].props.disabled,false);
+eq(guardedDisclosure.children[1].events.click,'body');
+const mutateContentRoute = node => {
+  node.children[1].events.click='foreign';
+  return node;
+};
+assert.throws(()=>ui.modify(GuardedDisclosure(disclosureInput),mutateContentRoute),TypeError);
+assert.throws(()=>GuardedDisclosure({...disclosureInput,modifiers:[mutateContentRoute]}),TypeError);
+const GuardedTabs = navigation.defineTabs('GuardedTabs',{
+  presentTab: props => ({children:String(props.item.id)}),
+  presentPanel: (item,snapshot) => {
+    eq(Object.isFrozen(snapshot),true);
+    assert.throws(()=>{snapshot.selected=null;},TypeError);
+    assert.throws(()=>{snapshot.modifiers=[];},TypeError);
+    return GuardedContent({key:'body',onClick:item.onClick});
+  },
+});
+const guardedTabs = GuardedTabs(tabs);
+eq(Object.isFrozen(tabs),false);
+eq(guardedTabs.children[1].events.click,'wide');
+eq(guardedTabs.children[1].props.disabled,false);
+assert.throws(()=>ui.modify(GuardedTabs(tabs),mutateContentRoute),TypeError);
+assert.throws(()=>GuardedTabs({...tabs,modifiers:[mutateContentRoute]}),TypeError);
+eq(ui.modify(GuardedTabs(tabs),ui.styleModifier({width:140})).children[1].events.click,'wide');
 console.log(`Value control contract: ${checks} assertions`);

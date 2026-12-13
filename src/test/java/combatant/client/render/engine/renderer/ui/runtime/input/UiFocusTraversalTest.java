@@ -14,8 +14,12 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiVirtualViewport;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiOverflow;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -34,6 +38,151 @@ class UiFocusTraversalTest {
 
     private static UiKeyboardEvent tab(int modifiers, boolean repeat) {
         return new UiKeyboardEvent(InputKeys.TAB, InputKeys.TAB, modifiers, repeat);
+    }
+
+    private static final UiVirtualViewport.FocusTarget OPTION_TARGET = new UiVirtualViewport.FocusTarget(List.of(
+            new UiVirtualViewport.FocusSegment("body", UiNodeType.PANEL),
+            new UiVirtualViewport.FocusSegment("", UiNodeType.BUTTON)));
+
+    private static UiNodeSpec nestedButton(String key) {
+        return UiNodeSpec.fromDetachedSnapshot(key, UiNodeType.BUTTON, UiProps.EMPTY, UiStyle.DEFAULT,
+                "", null, Map.of("click", "row.action"), Map.of(), List.of());
+    }
+
+    private static UiNodeSpec nestedRow(String key, int shape) {
+        List<UiNodeSpec> bodyChildren = switch (shape) {
+            case 1 -> List.of(nestedButton("different"));
+            case 2 -> List.of(nestedButton(""), nestedButton(""));
+            default -> List.of(nestedButton(""));
+        };
+        var body = UiNodeSpec.fromDetachedSnapshot("body", UiNodeType.PANEL, UiProps.EMPTY, UiStyle.DEFAULT,
+                "", null, Map.of(), Map.of(), bodyChildren);
+        return UiNodeSpec.fromDetachedSnapshot(key, UiNodeType.PANEL,
+                UiProps.fromDetachedSnapshot(Map.of("interactive", false)), UiStyle.DEFAULT,
+                "", null, Map.of(), Map.of(), List.of(body, nestedButton("other")));
+    }
+
+    private static UiNodeSpec nestedList(List<UiNodeSpec> rows) {
+        return UiNodeSpec.fromDetachedSnapshot("list", UiNodeType.SCROLL, UiProps.EMPTY,
+                UiStyle.builder().overflow(UiOverflow.SCROLL_Y).build(), "", null, Map.of(), Map.of(), rows);
+    }
+
+    private static UiNode nestedFixture(UiRuntime runtime, int shape) {
+        runtime.setTree(nestedList(List.of()));
+        runtime.layout(null, 0, 0, 100, 40);
+        var owner = runtime.root();
+        owner.state().virtualViewport(false).replace(new String[]{"a", "b", "c", "d", "e"},
+                new float[]{20, 20, 20, 20, 20}, 0, false, 40);
+        runtime.actions().register("row.action", ctx -> true);
+        publishNested(runtime, owner, "b", shape);
+        return owner;
+    }
+
+    private static void publishNested(UiRuntime runtime, UiNode owner, String malformed, int shape) {
+        var ticket = runtime.requestVirtualWindow(owner, 0);
+        var rows = new ArrayList<UiNodeSpec>();
+        for (int i = 0; i < ticket.size(); i++) {
+            String key = ticket.keyAt(i);
+            rows.add(nestedRow(key, key.equals(malformed) ? shape : 0));
+        }
+        runtime.setVirtualTree(owner, ticket, nestedList(rows), 0);
+        assertEquals("", runtime.diagnostics().counters().lastError());
+        runtime.layout(null, 0, 0, 100, 40);
+    }
+
+    private static UiNode option(UiNode owner, String key) {
+        for (var row : owner.children()) {
+            if (row.key().equals(key)) return row.children().getFirst().children().getFirst();
+        }
+        throw new AssertionError("Missing row: " + key);
+    }
+
+    private static UiKeyboardEvent press(int physical) {
+        return new UiKeyboardEvent(physical, physical, 0);
+    }
+
+    @Test void declaredNestedTargetReceivesFocusAcrossVirtualWindowPublication() {
+        var runtime = new UiRuntime();
+        try {
+            var owner = nestedFixture(runtime, 0);
+            var input = runtime.input();
+            assertTrue(runtime.requestVirtualFocus(owner, "a", OPTION_TARGET));
+            assertSame(option(owner, "a"), input.state().focusedNode());
+            assertFalse(runtime.requestVirtualFocus(owner, "b")); // passive wrapper
+            assertSame(option(owner, "a"), input.state().focusedNode());
+            assertTrue(runtime.requestVirtualFocus(owner, "e", OPTION_TARGET));
+            assertSame(owner, input.state().focusedNode());
+            publishNested(runtime, owner, "", 0);
+            assertSame(option(owner, "e"), input.state().focusedNode());
+            assertTrue(input.state().focusedNode().state().focusVisible());
+            assertNull(input.state().pressedNode());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void nestedKeyboardNavigationOnlyAdmitsDeclaredTarget() {
+        var runtime = new UiRuntime();
+        try {
+            var owner = nestedFixture(runtime, 0);
+            var input = runtime.input();
+            assertTrue(runtime.setVirtualKeyboardNavigation(owner, OPTION_TARGET));
+            var other = owner.children().getFirst().children().getLast();
+            input.focus(other);
+            assertFalse(input.keyDown(owner, press(InputKeys.DOWN)));
+            assertSame(other, input.state().focusedNode());
+            input.focus(option(owner, "a"));
+            assertTrue(input.keyDown(owner, press(InputKeys.DOWN)));
+            assertSame(option(owner, "b"), input.state().focusedNode());
+            assertTrue(input.keyDown(owner, press(InputKeys.END)));
+            assertSame(owner, input.state().focusedNode());
+            assertTrue(input.keyDown(owner, press(InputKeys.UP)));
+            publishNested(runtime, owner, "", 0);
+            assertSame(option(owner, "d"), input.state().focusedNode());
+            assertNull(owner.state().existingVirtualViewport().selection().key());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void missingAmbiguousAndWrongTypePathsNeverFallBackToAnotherControl() {
+        var runtime = new UiRuntime();
+        try {
+            var owner = nestedFixture(runtime, 2);
+            var input = runtime.input();
+            assertTrue(runtime.requestVirtualFocus(owner, "a", OPTION_TARGET));
+            var prior = input.state().focusedNode();
+            assertFalse(runtime.requestVirtualFocus(owner, "b", OPTION_TARGET));
+            var wrongType = new UiVirtualViewport.FocusTarget(List.of(
+                    new UiVirtualViewport.FocusSegment("body", UiNodeType.BUTTON)));
+            assertFalse(runtime.requestVirtualFocus(owner, "a", wrongType));
+            assertSame(prior, input.state().focusedNode());
+            assertEquals(0f, owner.state().scrollY());
+
+            assertTrue(runtime.requestVirtualFocus(owner, "e", OPTION_TARGET));
+            publishNested(runtime, owner, "e", 1);
+            assertSame(owner, input.state().focusedNode());
+            publishNested(runtime, owner, "", 0);
+            assertSame(owner, input.state().focusedNode());
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void navigationTargetChangeRetiresPendingFocusAndPathIsImmutable() {
+        var runtime = new UiRuntime();
+        try {
+            var owner = nestedFixture(runtime, 0);
+            var mutable = new ArrayList<>(OPTION_TARGET.path());
+            var target = new UiVirtualViewport.FocusTarget(mutable);
+            mutable.clear();
+            assertEquals(OPTION_TARGET, target);
+            assertThrows(UnsupportedOperationException.class, () -> target.path().clear());
+            assertThrows(IllegalArgumentException.class, () -> new UiVirtualViewport.FocusTarget(
+                    java.util.Collections.nCopies(33, new UiVirtualViewport.FocusSegment("x", UiNodeType.PANEL))));
+            assertTrue(runtime.setVirtualKeyboardNavigation(owner, target));
+            assertTrue(runtime.requestVirtualFocus(owner, "a", target));
+            assertTrue(runtime.input().keyDown(owner, press(InputKeys.END)));
+            assertSame(owner, runtime.input().state().focusedNode());
+            assertTrue(runtime.setVirtualKeyboardNavigation(owner, false));
+            publishNested(runtime, owner, "", 0);
+            assertSame(owner, runtime.input().state().focusedNode());
+            assertFalse(runtime.input().keyDown(owner, press(InputKeys.HOME)));
+        } finally { runtime.releaseDocument(); }
     }
 
     @Test void documentOrderWrapsInBothDirectionsWithoutInvokingActions() {

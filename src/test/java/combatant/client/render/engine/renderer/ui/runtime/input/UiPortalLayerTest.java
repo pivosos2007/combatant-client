@@ -6,6 +6,7 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.input;
 
+import combatant.client.input.InputKeys;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -67,9 +69,13 @@ class UiPortalLayerTest {
         }
 
         UiPortalLayer.Portal open(UiPortalLayer.Mode mode) {
+            return open(mode, UiPortalLayer.Dismissal.EXPLICIT);
+        }
+
+        UiPortalLayer.Portal open(UiPortalLayer.Mode mode, UiPortalLayer.Dismissal dismissal) {
             var lease = slot.open(anchor, POLICY);
             assertNotNull(lease);
-            var portal = layer.open(lease, surface, mode, 60, 30);
+            var portal = layer.open(lease, surface, mode, 60, 30, dismissal);
             assertNotNull(portal);
             return portal;
         }
@@ -139,6 +145,168 @@ class UiPortalLayerTest {
             f.layer.refresh(null);
             assertTrue(second.presented());
             assertTrue(first.isClosed());
+        }
+    }
+
+    @Test void nonModalCloseClearsCaptureBeforeReopeningSameSurface() {
+        try (var f = new Fixture()) {
+            var calls = new AtomicInteger();
+            f.runtime.actions().register("test.button", ctx -> { calls.incrementAndGet(); return true; });
+            var first = f.open(UiPortalLayer.Mode.NON_MODAL);
+            f.layer.refresh(null);
+            var input = f.runtime.input();
+            var event = new UiPointerEvent(f.content.bounds().x() + 1, f.content.bounds().y() + 1, 0);
+            assertTrue(input.pointerDown(f.root, event));
+            assertSame(f.content, input.state().pressedNode());
+            assertSame(f.content, input.state().focusedNode());
+            first.close();
+            assertNull(input.state().pressedNode());
+            assertNull(input.state().focusedNode());
+            assertNull(input.state().hoveredNode());
+            assertFalse(f.content.state().active());
+            assertFalse(f.content.state().focused());
+            var second = f.open(UiPortalLayer.Mode.NON_MODAL);
+            f.layer.refresh(null);
+            assertTrue(second.presented());
+            input.pointerUp(f.root, event);
+            assertEquals(0, calls.get());
+            assertTrue(input.pointerDown(f.root, event));
+            assertTrue(input.pointerUp(f.root, event));
+            assertEquals(1, calls.get());
+        }
+    }
+
+    @Test void nonModalReopeningPrunesCaptureDeferredByProvisionalPublication() {
+        try (var f = new Fixture()) {
+            var calls = new AtomicInteger();
+            f.runtime.actions().register("test.button", ctx -> { calls.incrementAndGet(); return true; });
+            var first = f.open(UiPortalLayer.Mode.NON_MODAL);
+            f.layer.refresh(null);
+            var input = f.runtime.input();
+            var event = new UiPointerEvent(f.content.bounds().x() + 1, f.content.bounds().y() + 1, 0);
+            assertTrue(input.pointerDown(f.root, event));
+            input.beginTreeUpdate();
+            try {
+                first.close();
+                assertSame(f.content, input.state().pressedNode());
+                assertFalse(f.surface.state().visible());
+            } finally { input.endTreeUpdate(); }
+            var second = f.open(UiPortalLayer.Mode.NON_MODAL);
+            assertNull(input.state().pressedNode());
+            assertNull(input.state().focusedNode());
+            f.layer.refresh(null);
+            assertTrue(second.presented());
+            input.pointerUp(f.root, event);
+            assertEquals(0, calls.get());
+        }
+    }
+
+    @Test void nonModalClosePreservesOutsideFocus() {
+        try (var f = new Fixture()) {
+            var portal = f.open(UiPortalLayer.Mode.NON_MODAL);
+            f.layer.refresh(null);
+            var input = f.runtime.input();
+            input.focus(f.outside);
+            input.updateHover(f.root, f.content.bounds().x() + 1, f.content.bounds().y() + 1);
+            assertSame(f.content, input.state().hoveredNode());
+            portal.close();
+            assertSame(f.outside, input.state().focusedNode());
+            assertNull(input.state().hoveredNode());
+            assertFalse(f.content.state().hovered());
+        }
+    }
+
+    @Test void escapeCancelsLivePressBeforeDismissingModalAndRestoresFocus() {
+        try (var f = new Fixture()) {
+            var calls = new AtomicInteger();
+            f.runtime.actions().register("test.button", ctx -> { calls.incrementAndGet(); return true; });
+            var input = f.runtime.input();
+            input.focus(f.anchor);
+            var portal = f.open(UiPortalLayer.Mode.MODAL, new UiPortalLayer.Dismissal(true, false));
+            f.layer.refresh(null);
+            var press = new UiPointerEvent(f.content.bounds().x() + 1, f.content.bounds().y() + 1, 0);
+            var escape = new UiKeyboardEvent(InputKeys.ESCAPE, InputKeys.ESCAPE, 0);
+            assertTrue(input.pointerDown(f.root, press));
+            assertTrue(input.keyDown(f.root, escape));
+            assertTrue(portal.presented());
+            assertNull(input.state().pressedNode());
+            input.pointerUp(f.root, press);
+            assertEquals(0, calls.get());
+            assertTrue(input.keyDown(f.root, escape));
+            assertTrue(portal.isClosed());
+            assertSame(f.anchor, input.state().focusedNode());
+            assertFalse(input.keyDown(f.root, escape));
+        }
+    }
+
+    @Test void outsidePrimaryConsumesBothEdgesAndDoesNotDismissInsidePress() {
+        try (var f = new Fixture()) {
+            var calls = new AtomicInteger();
+            f.runtime.actions().register("test.button", ctx -> { calls.incrementAndGet(); return true; });
+            var input = f.runtime.input();
+            var policy = new UiPortalLayer.Dismissal(false, true);
+            var portal = f.open(UiPortalLayer.Mode.NON_MODAL, policy);
+            f.layer.refresh(null);
+            var inside = new UiPointerEvent(f.content.bounds().x() + 1, f.content.bounds().y() + 1, 0);
+            assertTrue(input.pointerDown(f.root, inside));
+            assertTrue(input.pointerUp(f.root, inside));
+            assertEquals(1, calls.get());
+            assertTrue(portal.presented());
+            var outside = new UiPointerEvent(130, 15, 0);
+            assertTrue(input.pointerDown(f.root, outside));
+            assertTrue(portal.isClosed());
+            assertNull(input.state().pressedNode());
+            var reopened = f.open(UiPortalLayer.Mode.NON_MODAL, policy);
+            f.layer.refresh(null);
+            assertTrue(input.pointerUp(f.root, inside));
+            assertTrue(reopened.presented());
+            assertEquals(1, calls.get());
+            assertTrue(input.pointerDown(f.root, inside));
+            assertTrue(input.pointerUp(f.root, inside));
+            assertEquals(2, calls.get());
+        }
+    }
+
+    @Test void outsideDismissalConsumesEdgeWhenAnchorInvalidatesBeforeRefresh() {
+        try (var f = new Fixture()) {
+            var portal = f.open(UiPortalLayer.Mode.NON_MODAL, new UiPortalLayer.Dismissal(false, true));
+            f.layer.refresh(null);
+            f.anchor.state().setVisible(false);
+            var outside = new UiPointerEvent(130, 15, 0);
+            var input = f.runtime.input();
+            assertTrue(input.pointerDown(f.root, outside));
+            assertTrue(portal.isClosed());
+            assertNull(input.state().pressedNode());
+            assertTrue(input.pointerUp(f.root, outside));
+        }
+    }
+
+    @Test void defaultPolicyDoesNotDismissModalOnEscapeOrOutsidePress() {
+        try (var f = new Fixture()) {
+            var portal = f.open(UiPortalLayer.Mode.MODAL);
+            f.layer.refresh(null);
+            var input = f.runtime.input();
+            assertFalse(input.keyDown(f.root, new UiKeyboardEvent(InputKeys.ESCAPE, InputKeys.ESCAPE, 0)));
+            var outside = new UiPointerEvent(130, 15, 0);
+            assertTrue(input.pointerDown(f.root, outside));
+            assertTrue(input.pointerUp(f.root, outside));
+            assertTrue(portal.presented());
+        }
+    }
+
+    @Test void escapeDoesNotDismissNonModalPortalBehindIndependentFocusScope() {
+        try (var f = new Fixture()) {
+            var portal = f.open(UiPortalLayer.Mode.NON_MODAL, new UiPortalLayer.Dismissal(true, true));
+            f.layer.refresh(null);
+            var input = f.runtime.input();
+            var owner = f.container.componentIdentities().getFirst().owner();
+            try (var scope = input.openFocusScope(owner, f.container)) {
+                assertFalse(input.keyDown(f.root, new UiKeyboardEvent(InputKeys.ESCAPE, InputKeys.ESCAPE, 0)));
+                assertTrue(portal.presented());
+                assertFalse(scope.isClosed());
+            }
+            assertTrue(input.keyDown(f.root, new UiKeyboardEvent(InputKeys.ESCAPE, InputKeys.ESCAPE, 0)));
+            assertTrue(portal.isClosed());
         }
     }
 

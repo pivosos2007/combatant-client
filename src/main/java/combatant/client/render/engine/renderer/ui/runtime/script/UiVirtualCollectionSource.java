@@ -10,6 +10,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiVirtualViewport
 import combatant.client.runtime.OwnerScope;
 
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Objects;
 
 /**
@@ -63,8 +64,13 @@ public final class UiVirtualCollectionSource {
         Index describe(UiScriptDataStore.Snapshot source);
     }
 
-    /** Arrays are consumed synchronously and detached by the extent index, not retained here. */
-    public record Index(String[] keys, float[] estimates, float gap, boolean retainMeasurements) { }
+    /** Transient descriptor. Arrays and disabled bits are consumed synchronously and
+     * detached by the native index. Null disabled means all items are enabled. */
+    public record Index(String[] keys, float[] estimates, float gap, boolean retainMeasurements, BitSet disabled) {
+        public Index(String[] keys, float[] estimates, float gap, boolean retainMeasurements) {
+            this(keys, estimates, gap, retainMeasurements, null);
+        }
+    }
 
     Binding bind(OwnerScope owner, UiVirtualWindowBinding window) {
         return new Binding(owner, window);
@@ -127,7 +133,7 @@ public final class UiVirtualCollectionSource {
                 }
                 if (!viewport.windowLayout()) window.sample();
                 long generation = viewport.stageReplacement(next.keys(), next.estimates(), next.gap(),
-                        committed != null && next.retainMeasurements());
+                        committed != null && next.retainMeasurements(), next.disabled());
                 candidate = observed;
                 candidateGeneration = generation;
                 // Reject impossible visible ranges before the worker receives the candidate.

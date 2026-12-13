@@ -133,6 +133,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
     @Override
     public double getWidth(String text, int length, boolean shadow) {
         if (text == null || text.isEmpty() || length <= 0) return 0.0;
+        if (!TextCacheScope.sharedCachesAllowed()) return measureWidth(text, length, shadow);
         CustomTextRenderer custom = widthCacheablePrimary();
         if (custom == null) return measureWidth(text, length, shadow);
 

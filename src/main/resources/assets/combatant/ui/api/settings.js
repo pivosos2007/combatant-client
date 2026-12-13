@@ -70,9 +70,11 @@ function stepper(kind, view, incrementName, decrementName, hops = 0) {
 /** Read-only presentation decision for a single option. Missing or unknown projections fail closed.
  * These stable codes may be translated by the kit/application; they grant no native write access. */
 export function optionAccess(state, key) {
-  if (state?.available !== true || typeof key !== 'string' || state.optionAccess == null ||
-      !Object.hasOwn(state.optionAccess, key)) return 'UNAVAILABLE';
-  const status = state.optionAccess[key];
+  if (!record(state) || state.available !== true || typeof key !== 'string' ||
+      typeof state.writable !== 'boolean') return 'UNAVAILABLE';
+  const access = state.optionAccess;
+  if (!record(access) || !Object.hasOwn(access, key)) return 'UNAVAILABLE';
+  const status = access[key];
   switch (status) {
     case 'WRITABLE': return state.writable === true ? status : 'GROUP_READ_ONLY';
     case 'MODEL_READ_ONLY': case 'HOST_READ_ONLY': case 'GROUP_READ_ONLY': return status;
@@ -90,10 +92,12 @@ function catalogToggle(view, action) {
 
 function groupOption(state, key, action) {
   const access = optionAccess(state, key);
-  if (access === 'UNAVAILABLE' || !state.display || !Object.hasOwn(state.display, key) ||
-      typeof state.display[key] !== 'boolean') return null;
+  if (access === 'UNAVAILABLE') return null;
+  const {editing, writable, display} = state;
+  if (typeof editing !== 'boolean' || (editing && !writable) || !record(display) ||
+      !Object.hasOwn(display, key) || typeof display[key] !== 'boolean') return null;
   if (typeof action !== 'string' || !action) throw new TypeError('Missing catalog activation.');
-  return { selected: state.display[key], disabled: state.editing || access !== 'WRITABLE', onClick: action, access };
+  return { selected: display[key], disabled: editing || access !== 'WRITABLE', onClick: action, access };
 }
 
 function record(value) {

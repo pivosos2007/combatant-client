@@ -233,14 +233,16 @@ function defineSingleOwner(hops, defaults, project, present) {
  * draft does not disable the drag owner. The unavailable root contains no value or kit. */
 function defineSlider(kind, hops, defaults, present) {
   if (!SLIDER_KINDS.has(kind)) throw new TypeError('Unsupported catalog slider kind.');
-  for (const name of ['min', 'max']) {
-    if (Object.hasOwn(defaults, name)) throw new TypeError('Slider ' + name + ' cannot be a presentation default.');
-  }
+  rejectDefaults(defaults, ['min', 'max', 'value', 'editing', 'readOnly', 'disabled', 'onClick',
+    'onSecondaryClick', 'onAuxiliaryClick']);
   return defineSingleOwner(hops, defaults, (props, reference) => {
     const current = settings.read(kind, props.state);
     const {min, max} = props;
-    if (!Number.isFinite(min) || !Number.isFinite(max) || min > max) {
-      throw new TypeError('Setting slider requires finite ordered host bounds.');
+    // NumberValue bounds have the declared native scalar type, not arbitrary binary64 values.
+    const wireKind = kind === 'int' ? 'i32' : kind === 'float' ? 'f32' : 'f64';
+    if (!scalarValue(wireKind, min) || !scalarValue(wireKind, max) || min > max ||
+        (kind === 'float' && (Math.fround(min) !== min || Math.fround(max) !== max))) {
+      throw new TypeError('Setting slider requires ordered host bounds of kind ' + kind + '.');
     }
     const readOnly = !current.writable;
     return {value: current.display, min, max, readOnly,
@@ -312,6 +314,91 @@ function requireCompositeActions(kind, hops, defaults, present, reserved) {
   if (!Number.isInteger(hops) || hops < 1 || hops > 255) throw new RangeError('Invalid setting kit depth.');
   if (typeof present !== 'function') throw new TypeError('Composite action presentation must be a function.');
   rejectDefaults(defaults, [...COMPOSITE_RESERVED, 'members', 'intent', 'selected', ...reserved]);
+}
+
+function requireGradientStopId(stopId) {
+  if (typeof stopId !== 'string' || BLANK_ENTRY.test(stopId) || stopId.length > 64) {
+    throw new TypeError('Invalid gradient stop ID.');
+  }
+}
+
+function projectedGradientStop(display, stopId) {
+  const stop = display.stops.find(entry => entry?.id === stopId);
+  if (stop === undefined) return null;
+  if (!Number.isFinite(stop.position) || stop.position < 0 || stop.position > 1 ||
+      !colorValue(stop) || (!display.supportsAlpha && (stop.argb >>> 24) !== 255) ||
+      (!display.supportsRainbow && stop.rainbow)) {
+    throw new TypeError('Invalid projected gradient stop.');
+  }
+  return stop;
+}
+
+/** One fixed stop ID per DRAG catalog declaration, using the existing scalar slider kit.
+ * Missing stops retain the inert bootstrap owner; a new stop ID requires a new owner.
+ * The native gradient proposal validates endpoint coverage and the complete ordered source. */
+function defineGradientStopPosition(stopId, hops, defaults, present) {
+  requireGradientStopId(stopId);
+  rejectDefaults(defaults, [...COMPOSITE_RESERVED, 'stopId', 'min', 'max', 'argb', 'rainbow']);
+  return defineSingleOwner(hops, defaults, (props, reference) => {
+    const current = readCompositePresentation('gradient', props.state);
+    const stop = projectedGradientStop(current.display, stopId);
+    if (stop === null) return null;
+    const readOnly = !current.writable;
+    return {stopId, value: stop.position, min: 0, max: 1, argb: stop.argb, rainbow: stop.rainbow,
+      editing: current.editing, readOnly, disabled: readOnly, onClick: reference};
+  }, present);
+}
+
+/** Fixed stop and channel for one native gradient DRAG owner. No local color draft. */
+function defineGradientStopColorChannel(stopId, channel, hops, defaults, present) {
+  requireGradientStopId(stopId);
+  if (channel !== 'hue' && channel !== 'alpha' && channel !== 'area') {
+    throw new TypeError('Unsupported gradient stop color channel.');
+  }
+  rejectDefaults(defaults, [...COMPOSITE_RESERVED, 'stopId', 'channel', 'hueHint', 'supportsAlpha', 'rainbow']);
+  return defineSingleOwner(hops, defaults, (props, reference) => {
+    const current = readCompositePresentation('gradient', props.state);
+    const stop = projectedGradientStop(current.display, stopId);
+    if (stop === null) return null;
+    if (!Number.isFinite(props.hueHint)) throw new TypeError('Invalid gradient stop hue hint.');
+    const {supportsAlpha} = current.display;
+    const readOnly = !current.writable;
+    return {stopId, value: stop.argb, rainbow: stop.rainbow, supportsAlpha, channel,
+      hueHint: props.hueHint, editing: current.editing, readOnly,
+      disabled: readOnly || (channel === 'alpha' && !supportsAlpha), onClick: reference};
+  }, present);
+}
+
+/** One fixed entry and channel per native ColorListDeclaration DRAG owner.
+ * Inherited rows present the current semantic fallback without materializing an override. */
+function defineColorListEntryChannel(entryId, channel, hops, defaults, present) {
+  if (typeof entryId !== 'string' || BLANK_ENTRY.test(entryId) || entryId.length > 256) {
+    throw new TypeError('Invalid color-list entry ID.');
+  }
+  if (channel !== 'hue' && channel !== 'alpha' && channel !== 'area') {
+    throw new TypeError('Unsupported color-list entry channel.');
+  }
+  rejectDefaults(defaults, [...COMPOSITE_RESERVED, 'entryId', 'inherited', 'channel', 'hueHint',
+    'supportsAlpha', 'rainbow']);
+  return defineSingleOwner(hops, defaults, (props, reference) => {
+    const current = readCompositePresentation('color-list', props.state);
+    const {entries, fallback, supportsAlpha} = current.display;
+    const entry = entries.find(row => row?.id === entryId);
+    if (entry === undefined) return null;
+    if (!Object.hasOwn(entry, 'override') || (entry.override !== null && !colorValue(entry.override))) {
+      throw new TypeError('Invalid projected color-list entry.');
+    }
+    const inherited = entry.override === null;
+    const value = inherited ? fallback : entry.override;
+    if (!colorValue(value) || (!supportsAlpha && (value.argb >>> 24) !== 255) ||
+        !Number.isFinite(props.hueHint)) {
+      throw new TypeError('Invalid projected color-list color or hue hint.');
+    }
+    const readOnly = !current.writable;
+    return {entryId, inherited, value: value.argb, rainbow: value.rainbow, supportsAlpha, channel,
+      hueHint: props.hueHint, editing: current.editing, readOnly,
+      disabled: readOnly || (channel === 'alpha' && !supportsAlpha), onClick: reference};
+  }, present);
 }
 
 // Keys are local to the physical parent. Intents are unique throughout the setting owner.
@@ -880,5 +967,5 @@ function toggleGroupOption(props) {
 
 export const settingControl = Object.freeze({ define, defineKit, defineActions, defineToggle, defineGroup, defineSlider, defineTextField,
   action, optionAccess, toggleBoolean, toggleOption, toggleGroupOption, applyScalar, beginEdit, previewScalar,
-  defineComposite, defineColorChannel, defineCompositeActions, defineCompositeRows, defineCompositeVirtualRows, primaryIntent, applyCollectionIntent, applyComposite, previewComposite,
+  defineComposite, defineColorChannel, defineGradientStopPosition, defineGradientStopColorChannel, defineColorListEntryChannel, defineCompositeActions, defineCompositeRows, defineCompositeVirtualRows, primaryIntent, applyCollectionIntent, applyComposite, previewComposite,
   dragScalar, dragComposite, focusedScalar, focusedComposite, commitEdit: props => finishEdit(props, 'commit'), cancelEdit: props => finishEdit(props, 'cancel') });

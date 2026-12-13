@@ -577,7 +577,10 @@ bad(()=>InvalidProjector({key:'invalid',access,rows:virtualRows}));
 bad(()=>windowOf([],access,{state:catalog(all)}));
 eq(scrollOf(windowOf([],access,{viewportStyle:{overflow:'hidden'}})).style.overflow,'scroll-y');
 bad(()=>windowOf([],catalog(all)));
-bad(()=>settingControl.defineCompositeVirtualRows('string-list','list-index',1,{},()=>[],()=>null,()=>null));
+for (const hops of [0,1,1.5,256,NaN,Infinity]) {
+  assert.throws(()=>settingControl.defineCompositeVirtualRows('string-list','list-index',hops,{},
+    ()=>[],()=>null,()=>null),RangeError); checks++;
+}
 bad(()=>settingControl.defineCompositeVirtualRows('gradient','list-index',2,{},()=>[],()=>null,()=>null));
 eq(ui.modify(windowOf(virtualRows),ui.styleModifier({width:200})).style.width,200);
 for(const modifier of [

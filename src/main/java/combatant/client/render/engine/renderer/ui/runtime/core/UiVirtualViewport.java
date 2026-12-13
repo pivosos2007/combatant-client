@@ -12,6 +12,7 @@ import combatant.client.render.engine.text.TextRenderer;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Objects;
 import java.util.List;
 
@@ -27,6 +28,64 @@ public final class UiVirtualViewport {
     public static final float MIN_ITEM_EXTENT = 1.0f / 1024.0f;
 
     public enum Alignment { START, CENTER, END, NEAREST }
+    public enum Navigation { FIRST, PREVIOUS, NEXT, LAST }
+    public enum SelectionResult { APPLIED, UNCHANGED, STALE, UNKNOWN_KEY, DISABLED }
+
+    /** Detached, exact owner-side receipt for optional ephemeral single selection.
+     * It carries no node, viewport, index or persisted model authority. */
+    public static final class Selection {
+        private final long generation, revision;
+        private final String key;
+
+        private Selection(long generation, long revision, String key) {
+            this.generation = generation;
+            this.revision = revision;
+            this.key = key;
+        }
+
+        public long generation() { return generation; }
+        public long revision() { return revision; }
+        public String key() { return key; }
+    }
+
+    /** A direct child in a row-local path. An empty key is allowed only when unambiguous. */
+    public record FocusSegment(String key, UiNodeType type) {
+        public FocusSegment {
+            Objects.requireNonNull(key, "focus key");
+            Objects.requireNonNull(type, "focus type");
+        }
+    }
+
+    /**
+     * Detached row-relative focus identity, independent of the current materialization.
+     * Each segment resolves exactly one sibling key and native type; never use child ordinals,
+     * arbitrary descendant search, action IDs or a live UiNode as a deferred target.
+     */
+    public record FocusTarget(List<FocusSegment> path) {
+        static final int MAX_DEPTH = 32;
+        public static final FocusTarget ROW_ROOT = new FocusTarget(List.of());
+
+        public FocusTarget {
+            Objects.requireNonNull(path, "focus path");
+            if (path.size() > MAX_DEPTH) throw new IllegalArgumentException("Virtual focus path too deep");
+            path = List.copyOf(path);
+        }
+
+        UiNode resolve(UiNode row) {
+            UiNode current = row;
+            for (var segment : path) {
+                if (current == null) return null;
+                UiNode match = null;
+                for (var child : current.children()) {
+                    if (!segment.key().equals(child.key())) continue;
+                    if (match != null || child.parent() != current || child.type() != segment.type()) return null;
+                    match = child;
+                }
+                current = match;
+            }
+            return current;
+        }
+    }
 
     private static final Index EMPTY = new Index(new String[0], new float[0], 0.0f, null);
     private UiState owner;
@@ -37,6 +96,10 @@ public final class UiVirtualViewport {
     private long geometryRevision;
     private boolean windowLayout;
     private Window requestedWindow;
+    private String selectedKey;
+    private long selectionRevision;
+    private Selection selectionSnapshot;
+    private FocusTarget keyboardTarget;
     private boolean naturalMeasurement;
     private boolean measurementContextKnown;
     private float measurementCross;
@@ -52,9 +115,23 @@ public final class UiVirtualViewport {
     public long generation() { return generation; }
     public long geometryRevision() { return geometryRevision; }
     public boolean windowLayout() { return windowLayout; }
+
+    /** Runtime-owned opt-in, scoped to this exact viewport lifetime. Null disables navigation. */
+    FocusTarget keyboardTarget() { return keyboardTarget; }
+    void setKeyboardTarget(FocusTarget target) {
+        requireOwner();
+        keyboardTarget = target;
+    }
     public int size() { return index.keys.length; }
     public String keyAt(int item) { return index.keys[Objects.checkIndex(item, size())]; }
     public int indexOf(String key) { return index.positions.getInt(key); }
+
+    /** Availability in the committed source, independent of geometry or mounted row roots. */
+    public boolean itemEnabled(String key) {
+        if (owner == null || key == null) return false;
+        int item = indexOf(key);
+        return item >= 0 && index.enabled(item);
+    }
     public float extentAt(int item) { return index.extents[Objects.checkIndex(item, size())]; }
     public boolean measuredAt(int item) { return index.isMeasured(Objects.checkIndex(item, size())); }
     public double startOf(int item) {
@@ -62,6 +139,68 @@ public final class UiVirtualViewport {
         return index.startOf(item);
     }
     public double contentExtent() { return index.total(); }
+
+    /** Owner-turn read. No snapshot allocation until a consumer opts into this state. */
+    public Selection selection() {
+        requireOwner();
+        if (generation == 0) throw new IllegalStateException("Virtual collection snapshot not published");
+        if (selectionSnapshot == null) selectionSnapshot = new Selection(generation, selectionRevision, selectedKey);
+        return selectionSnapshot;
+    }
+
+    /**
+     * Explicit local UI selection, not a model commit. Null clears the selection.
+     * A pending source replacement, foreign receipt or superseded receipt cannot mutate it.
+     * Use the full committed item-root key, not a window ordinal or decoded option ID.
+     */
+    public SelectionResult select(Selection expected, String key) {
+        if (!currentSelection(expected)) return SelectionResult.STALE;
+        if (key != null && indexOf(key) < 0) return SelectionResult.UNKNOWN_KEY;
+        if (Objects.equals(selectedKey, key)) return SelectionResult.UNCHANGED;
+        if (key != null && !itemEnabled(key)) return SelectionResult.DISABLED;
+        selectedKey = key;
+        selectionRevision++;
+        selectionSnapshot = null;
+        return SelectionResult.APPLIED;
+    }
+
+    /**
+     * Resolve a navigation candidate against the entire committed order, without scrolling,
+     * selecting or focusing. Skip disabled source items, including unmaterialized rows.
+     * Null means stale receipt, unknown cursor or no eligible candidate. The owner
+     * supplies the cursor independently of selection and still checks live input admission.
+     * Previous/next do not wrap; at an edge an enabled cursor is retained.
+     */
+    public String navigationKey(Selection expected, String cursor, Navigation direction) {
+        Objects.requireNonNull(direction, "navigation");
+        if (!currentSelection(expected) || size() == 0) return null;
+        int from = cursor == null ? -1 : indexOf(cursor);
+        if (cursor != null && from < 0) return null;
+        int target = switch (direction) {
+            case FIRST -> index.nextEnabled(0);
+            case LAST -> index.previousEnabled(size() - 1);
+            case PREVIOUS -> index.previousEnabled(from < 0 ? size() - 1 : from - 1);
+            case NEXT -> index.nextEnabled(from + 1);
+        };
+        if (target < 0 && from >= 0 && index.enabled(from)
+                && (direction == Navigation.PREVIOUS || direction == Navigation.NEXT)) target = from;
+        return target < 0 ? null : keyAt(target);
+    }
+
+    private boolean currentSelection(Selection expected) {
+        return owner != null && generation != 0 && pending == null
+                && expected != null && expected == selectionSnapshot;
+    }
+
+    /** Only a committed index can change membership. No fallback to a neighboring item. */
+    private void selectionIndexPublished() {
+        if (selectedKey != null && indexOf(selectedKey) < 0) {
+            selectedKey = null;
+            selectionRevision++;
+        }
+        // Invalidate even when the key survives: ordering/source generation may have changed.
+        selectionSnapshot = null;
+    }
 
     /** Fixed slots are the default. Natural mode uses intrinsic main-axis sizes of materialized roots. */
     public boolean naturalMeasurement() { return naturalMeasurement; }
@@ -127,11 +266,17 @@ public final class UiVirtualViewport {
      * @return generation required by subsequent measurements
      */
     public long replace(String[] keys, float[] estimates, float gap, boolean retainMeasurements, float viewport) {
+        return replace(keys, estimates, gap, retainMeasurements, viewport, null);
+    }
+
+    /** Disabled bits address this exact input order; null means all enabled. The mask is detached. */
+    public long replace(String[] keys, float[] estimates, float gap, boolean retainMeasurements, float viewport,
+                        BitSet disabled) {
         UiState state = requireOwner();
         if (windowLayout) throw new IllegalStateException("Use stageReplacement for an active virtual window");
         validateViewport(viewport);
         Index old = index;
-        Index next = new Index(keys, estimates, gap, retainMeasurements ? old : null);
+        Index next = new Index(keys, estimates, gap, retainMeasurements ? old : null, disabled);
         boolean firstSnapshot = generation == 0;
         double current = firstSnapshot ? current(state) : old.clamp(current(state), viewport);
         double target = firstSnapshot ? target(state) : old.clamp(target(state), viewport);
@@ -141,6 +286,7 @@ public final class UiVirtualViewport {
                 || !Arrays.equals(old.extents, next.extents);
         index = next;
         generation = ++generationSerial;
+        selectionIndexPublished();
         pending = null;
         requestedWindow = null;
         if (changed) geometryChanged(state);
@@ -158,9 +304,15 @@ public final class UiVirtualViewport {
      * it is never reused even if a candidate is canceled. Owner thread only.
      */
     public long stageReplacement(String[] keys, float[] estimates, float gap, boolean retainMeasurements) {
+        return stageReplacement(keys, estimates, gap, retainMeasurements, null);
+    }
+
+    /** Stages availability with the same immutable order as keys and extents. */
+    public long stageReplacement(String[] keys, float[] estimates, float gap, boolean retainMeasurements,
+                                 BitSet disabled) {
         requireOwner();
         if (!windowLayout || generation == 0) throw new IllegalStateException("Virtual window is not active");
-        Index next = new Index(keys, estimates, gap, retainMeasurements ? index : null);
+        Index next = new Index(keys, estimates, gap, retainMeasurements ? index : null, disabled);
         Candidate replacement = new Candidate(index, next, ++generationSerial, geometryRevision);
         pending = replacement;
         requestedWindow = null;
@@ -243,6 +395,7 @@ public final class UiVirtualViewport {
             if (invalidateMeasurements) candidate.index.invalidateMeasurements();
             viewport.index = candidate.index;
             viewport.generation = candidate.generation;
+            viewport.selectionIndexPublished();
             viewport.requestedWindow = candidate.window;
             viewport.pending = null;
             viewport.geometryChanged(state);
@@ -499,6 +652,9 @@ public final class UiVirtualViewport {
     }
 
     void release() {
+        keyboardTarget = null;
+        selectedKey = null;
+        selectionSnapshot = null;
         pending = null;
         requestedWindow = null;
         windowLayout = false;
@@ -567,6 +723,7 @@ public final class UiVirtualViewport {
         private final String[] keys;
         private final Object2IntOpenHashMap<String> positions;
         private final float[] extents;
+        private final BitSet disabled;
         private final int[] measurementStamps;
         private int measurementEpoch = 1;
         private final double[] tree;
@@ -574,11 +731,19 @@ public final class UiVirtualViewport {
         private final float gap;
 
         private Index(String[] keys, float[] estimates, float gap, Index old) {
+            this(keys, estimates, gap, old, null);
+        }
+
+        private Index(String[] keys, float[] estimates, float gap, Index old, BitSet disabled) {
             Objects.requireNonNull(keys);
             Objects.requireNonNull(estimates);
             if (keys.length != estimates.length || keys.length > MAX_ITEMS || !Float.isFinite(gap)
                     || gap < 0.0f || gap > MAX_CONTENT_EXTENT) throw new IllegalArgumentException("Invalid virtual snapshot");
             this.gap = gap == 0.0f ? 0.0f : gap;
+            if (disabled != null && disabled.length() > keys.length) {
+                throw new IllegalArgumentException("Disabled virtual item outside index");
+            }
+            this.disabled = disabled == null || disabled.isEmpty() ? null : (BitSet) disabled.clone();
             this.keys = keys.clone();
             this.extents = estimates.clone();
             this.measurementStamps = new int[keys.length];
@@ -603,6 +768,18 @@ public final class UiVirtualViewport {
             }
             for (int i = base - 1; i > 0; i--) tree[i] = tree[i << 1] + tree[(i << 1) | 1];
             validateTotal(total());
+        }
+
+        private boolean enabled(int item) { return disabled == null || !disabled.get(item); }
+
+        private int nextEnabled(int from) {
+            int item = disabled == null ? from : disabled.nextClearBit(from);
+            return item < keys.length ? item : -1;
+        }
+
+        private int previousEnabled(int from) {
+            if (from < 0) return -1;
+            return disabled == null ? from : disabled.previousClearBit(from);
         }
 
         private double blockExtent(int item, float extent) {

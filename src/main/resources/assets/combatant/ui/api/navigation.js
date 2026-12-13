@@ -39,6 +39,7 @@ function guardNavigationShell(node, expected) {
   // Header or Choice strip owns its activation. Choice in turn validates its
   // options. The open content/panel keeps an independent input contract.
   revalidateOwnedComponent(node.children[0]);
+  if (node.children.length === 2) revalidateOwnedComponent(node.children[1]);
 }
 
 function guardedNavigation(root, children) {
@@ -61,6 +62,7 @@ function defineDisclosure(id, definition) {
     const disabled = flag(props.disabled, 'Disclosure disabled');
     const readOnly = flag(props.readOnly, 'Disclosure readOnly');
     const reducedMotion = flag(props.reducedMotion, 'Disclosure reducedMotion');
+    Object.freeze(props);
     const header = Header({ key: 'header', selected: open, onClick: props.onToggle,
       onSecondaryClick: props.onSecondaryClick, onAuxiliaryClick: props.onAuxiliaryClick,
       disabled: disabled || readOnly, reducedMotion, disclosure: props });
@@ -89,6 +91,7 @@ function defineTabs(id, definition) {
   return ui.component(id, { disabled: false, readOnly: false, reducedMotion: false }, (props, scope) => {
     requireLazyContent(scope);
     const { items, selected, disabled, readOnly, reducedMotion } = props;
+    Object.freeze(props);
     const strip = Strip({ key: 'strip', items, selected,
       disabled, readOnly, reducedMotion,
       direction: leading ? 'column' : 'row', style: props.stripStyle });

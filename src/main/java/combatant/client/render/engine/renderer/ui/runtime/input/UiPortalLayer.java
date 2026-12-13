@@ -24,6 +24,11 @@ import java.util.Objects;
 public final class UiPortalLayer implements AutoCloseable {
     public enum Mode { NON_MODAL, MODAL }
 
+    /** Input dismissal is opt-in. Outside-primary consumes the press and its release. */
+    public record Dismissal(boolean escape, boolean outsidePrimary) {
+        public static final Dismissal EXPLICIT = new Dismissal(false, false);
+    }
+
     private final Thread thread = Thread.currentThread();
     private UiRuntime document;
     private UiLayoutEngine layout;
@@ -44,18 +49,20 @@ public final class UiPortalLayer implements AutoCloseable {
         private UiNode root, surface;
         private List<UiComponentIdentity> identities;
         private final Mode mode;
+        private final Dismissal dismissal;
         private float width, height;
         private UiInputDispatcher.FocusScope focus;
         private UiOverlayPlacement.Placement placement;
 
         private Portal(UiPortalLayer layer, UiAnchoredOverlay.Lease anchor, UiNode root, UiNode surface,
-                       Mode mode, float width, float height) {
+                       Mode mode, Dismissal dismissal, float width, float height) {
             this.layer = layer;
             this.anchor = anchor;
             this.root = root;
             this.surface = surface;
             this.identities = List.copyOf(surface.componentIdentities());
             this.mode = mode;
+            this.dismissal = dismissal;
             this.width = width;
             this.height = height;
         }
@@ -91,23 +98,62 @@ public final class UiPortalLayer implements AutoCloseable {
      * has a valid placement and (for modal surfaces) an admitted focus scope. Caller owns
      * the authored surface lifecycle; no implicit node creation or visibility toggle at mount. */
     public Portal open(UiAnchoredOverlay.Lease anchor, UiNode surface, Mode mode, float width, float height) {
+        return open(anchor, surface, mode, width, height, Dismissal.EXPLICIT);
+    }
+
+    /** The dismissal policy belongs to this opening, not to the retained surface or its next mount. */
+    public Portal open(UiAnchoredOverlay.Lease anchor, UiNode surface, Mode mode, float width, float height,
+                       Dismissal dismissal) {
         checkThread();
         Objects.requireNonNull(anchor);
         Objects.requireNonNull(surface);
         Objects.requireNonNull(mode);
+        Objects.requireNonNull(dismissal);
         requireSize(width, height);
         if (document == null || active != null || changing || document.portalLayer() != this) return null;
         changing = true;
         try {
             var runtime = document;
             var root = runtime.root();
-            if (surface.state().visible() || !structural(runtime, root, surface)
-                    || !anchor.refreshPortal(runtime) || document != runtime || active != null
+            if (surface.state().visible() || !structural(runtime, root, surface)) return null;
+            // A close during provisional publication may have deferred input pruning.
+            // Drain the hidden surface before its next opening can make old captures eligible.
+            runtime.input().pruneInactive();
+            if (document != runtime || active != null || surface.state().visible()
+                    || !structural(runtime, root, surface) || !anchor.refreshPortal(runtime)
+                    || document != runtime || active != null
                     || surface.state().visible() || !structural(runtime, root, surface)) return null;
-            var portal = new Portal(this, anchor, root, surface, mode, width, height);
+            var portal = new Portal(this, anchor, root, surface, mode, dismissal, width, height);
             if (!anchor.attachPortal(portal)) return null;
             active = portal;
+            runtime.input().attachPortalLayer(this);
             return portal;
+        } finally { changing = false; }
+    }
+
+    boolean dismissEscape(UiNode root) {
+        return dismiss(root, false, 0, 0);
+    }
+
+    boolean dismissOutsidePrimary(UiNode root, float x, float y) {
+        return dismiss(root, true, x, y);
+    }
+
+    private boolean dismiss(UiNode root, boolean outside, float x, float y) {
+        checkThread();
+        var portal = active;
+        if (changing || portal == null || portal.root != root || !portal.presented()
+                || !(outside ? portal.dismissal.outsidePrimary() : portal.dismissal.escape())) return false;
+        if (outside && (!Float.isFinite(x) || !Float.isFinite(y)
+                || UiOverlayPlacement.contains(portal.surface.bounds(), x, y))) return false;
+        changing = true;
+        try {
+            // A qualifying input edge must not reach the background if validation retires its opening.
+            if (!current(portal)) { retire(portal); return true; }
+            if (!portal.presented() || !document.input().allowsPortalDismissal(root, portal.surface)
+                    || outside && UiOverlayPlacement.contains(portal.surface.bounds(), x, y)) return false;
+            retire(portal);
+            return true;
         } finally { changing = false; }
     }
 
@@ -214,6 +260,8 @@ public final class UiPortalLayer implements AutoCloseable {
         changing = true;
         try {
             active = null;
+            var runtime = document;
+            if (runtime != null) runtime.input().detachPortalLayer(this);
             var surface = portal.surface;
             var anchor = portal.anchor;
             var focus = portal.focus;
@@ -228,7 +276,10 @@ public final class UiPortalLayer implements AutoCloseable {
             if (surface.componentIdentities().equals(identities)) surface.state().setVisible(false);
             anchor.detachPortal(portal);
             try { anchor.close(); }
-            finally { if (focus != null) focus.close(); }
+            finally {
+                if (focus != null) focus.close();
+                else if (runtime != null) runtime.input().pruneInactive();
+            }
         } finally { changing = prior; }
     }
 
@@ -244,6 +295,7 @@ public final class UiPortalLayer implements AutoCloseable {
 
     @Override public void close() {
         checkThread();
+        if (document != null) document.input().detachPortalLayer(this);
         document = null;
         layout = null;
         if (active != null) retire(active);

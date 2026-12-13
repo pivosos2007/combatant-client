@@ -61,6 +61,8 @@ function defineFamily(id, definition, combo) {
     const readOnly = flag(props.readOnly, 'readOnly');
     const blocked = disabled || readOnly;
     const reducedMotion = flag(props.reducedMotion, 'reducedMotion');
+    // ui.component owns this shallow props object; both kit callbacks borrow it read-only.
+    Object.freeze(props);
     const trigger = Trigger({ key: 'trigger', snapshot: props, selected: open, onClick: props.onToggle,
       disabled: blocked, reducedMotion });
     let header = trigger;

@@ -41,6 +41,19 @@ assert.equal(group.children[0].events.click,'@mounted.1.settingEdit:a');
 assert.equal(group.children[0].props.disabled,false);
 assert.equal(group.children[1].props.disabled,true);
 assert.equal(settings.groupOption(state,'unknown','@mounted.1.settingEdit:unknown'),null);
+const groupAction = '@mounted.1.settingEdit:a';
+for (const invalid of [{writable:undefined},{writable:1},{editing:undefined},{editing:0},
+  {editing:true,writable:false},{display:[true]},{optionAccess:['WRITABLE']},
+  {display:Object.create({a:true})},{optionAccess:Object.create({a:'WRITABLE'})}]) {
+  assert.equal(settings.groupOption({...state,...invalid},'a',groupAction),null);
+}
+assert.equal(settings.groupOption({...state,display:[true],optionAccess:{0:'WRITABLE'}},'0',groupAction),null);
+assert.equal(settings.groupOption({...state,display:{0:true},optionAccess:['WRITABLE']},'0',groupAction),null);
+assert.equal(settingControl.optionAccess({...state,writable:undefined},'a'),'UNAVAILABLE');
+assert.deepEqual(settings.groupOption({...state,editing:true},'a',groupAction),
+  {selected:true,disabled:true,onClick:groupAction,access:'WRITABLE'});
+assert.deepEqual(settings.groupOption({...state,writable:false},'a',groupAction),
+  {selected:true,disabled:true,onClick:groupAction,access:'GROUP_READ_ONLY'});
 assert.equal(settings.read('boolean',{available:false,writable:false,editing:false}),null);
 const proposal = settingControl.toggleOption({writable:true,editing:false,committed:{a:true,b:false},
   bindingId:9007199254740993n,sequence:2,revision:1,editId:0,event:{type:'pointerClick',button:0,action:'@mounted.1.settingEdit:a'}},'a');

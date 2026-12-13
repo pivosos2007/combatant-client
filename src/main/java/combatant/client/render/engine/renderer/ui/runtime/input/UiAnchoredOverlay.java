@@ -26,6 +26,7 @@ public final class UiAnchoredOverlay implements AutoCloseable {
     private UiComponentIdentity component;
     private OwnerScope owner;
     private Lease active;
+    private OpeningEdge pendingOpening;
     private boolean checking;
 
     private UiAnchoredOverlay(UiRuntime runtime, UiComponentIdentity component, OwnerScope owner) {
@@ -113,6 +114,110 @@ public final class UiAnchoredOverlay implements AutoCloseable {
         }
     }
 
+    /** Detached parameters for a single rectangular opening. No node or owner authority is carried. */
+    public record Opening(UiOverlayPlacement.Policy placement, UiPortalLayer.Mode mode,
+                          float width, float height, UiPortalLayer.Dismissal dismissal) {
+        public Opening {
+            Objects.requireNonNull(placement);
+            Objects.requireNonNull(mode);
+            Objects.requireNonNull(dismissal);
+            if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0 || height <= 0) {
+                throw new IllegalArgumentException("Invalid portal preferred size");
+            }
+        }
+    }
+
+    /** Host-local, single-use intent. It carries no node, runtime, owner or V8 reference.
+     * Only the exact pending object of its mounted slot can authorize completion. */
+    public static final class OpeningEdge {
+        private final long rootId, anchorId, surfaceId, treeRevision, ownershipEpoch;
+
+        private OpeningEdge(UiRuntime runtime, UiNode root, UiNode anchor, UiNode surface) {
+            this.rootId = root.runtimeId();
+            this.anchorId = anchor.runtimeId();
+            this.surfaceId = surface.runtimeId();
+            this.treeRevision = runtime.treeRevision();
+            this.ownershipEpoch = runtime.input().controlOwnershipEpoch();
+        }
+    }
+
+    /** Capture one explicit host opening edge before a detached declaration is requested.
+     * This does not acquire an anchor lease, call authoring code or make the surface visible.
+     * A newer valid edge supersedes the pending one. The eventual native admission still
+     * validates live owner activity, exact membership, placement and portal availability. */
+    public OpeningEdge preparePortal(UiNode anchor, UiNode surface) {
+        checkThread();
+        Objects.requireNonNull(anchor);
+        Objects.requireNonNull(surface);
+        var document = runtime;
+        if (checking || active != null || document == null || owner.isClosed()) return null;
+        var root = document.root();
+        if (!currentDocument(document, root) || !currentTreePath(anchor, root, component)
+                || surface.state().visible() || surface.parent() != root || root.children().isEmpty()
+                || root.children().getLast() != surface || !surface.style().absolute()) return null;
+        pendingOpening = new OpeningEdge(document, root, anchor, surface);
+        return pendingOpening;
+    }
+
+    /** Cancel only the exact pending edge. An old or foreign token cannot affect a newer one. */
+    public boolean cancelOpening(OpeningEdge edge) {
+        checkThread();
+        if (edge == null || pendingOpening != edge) return false;
+        pendingOpening = null;
+        return true;
+    }
+
+    /** Complete once, even on rejection. No retry or key-based retargeting is permitted after
+     * tree revision, input ownership, root or exact native node identity has changed. */
+    public UiPortalLayer.Portal completePortal(OpeningEdge edge, UiNode anchor, UiNode surface, Opening opening) {
+        checkThread();
+        if (!cancelOpening(edge)) return null;
+        Objects.requireNonNull(anchor);
+        Objects.requireNonNull(surface);
+        Objects.requireNonNull(opening);
+        var document = runtime;
+        if (document == null || checking || active != null) return null;
+        if (!currentOpeningEdge(document, edge, anchor, surface)) return null;
+        var portal = openPortal(anchor, surface, opening);
+        // Native admission can synchronously invoke input cancellation/owner callbacks.
+        // The newly admitted surface is still hidden; revoke it before any presentation
+        // if those callbacks changed the captured document or input ownership.
+        if (portal != null && (portal.isClosed() || !currentOpeningEdge(document, edge, anchor, surface))) {
+            portal.close();
+            return null;
+        }
+        return portal;
+    }
+
+    private boolean currentOpeningEdge(UiRuntime document, OpeningEdge edge, UiNode anchor, UiNode surface) {
+        var root = document.root();
+        return runtime == document && currentDocument(document, root) && root.runtimeId() == edge.rootId
+                && anchor.runtimeId() == edge.anchorId && surface.runtimeId() == edge.surfaceId
+                && document.treeRevision() == edge.treeRevision
+                && document.input().controlOwnershipEpoch() == edge.ownershipEpoch;
+    }
+
+    /** One owner-turn admission. A rejected surface must not strand the provisional anchor lease.
+     * The caller supplies exact committed nodes; the declaration grants no authority to look them up.
+     * A successful portal owns the lease until retirement, including dismissal by input. */
+    public UiPortalLayer.Portal openPortal(UiNode anchor, UiNode surface, Opening opening) {
+        checkThread();
+        Objects.requireNonNull(surface);
+        Objects.requireNonNull(opening);
+        var document = runtime;
+        var lease = open(anchor, opening.placement());
+        if (lease == null) return null;
+        UiPortalLayer.Portal portal = null;
+        try {
+            if (runtime != document || lease.isClosed()) return null;
+            portal = document.portalLayer().open(lease, surface, opening.mode(), opening.width(),
+                    opening.height(), opening.dismissal());
+            return portal;
+        } finally {
+            if (portal == null) lease.close();
+        }
+    }
+
     public Lease open(UiNode anchor, UiOverlayPlacement.Policy policy) {
         return open(anchor, policy, false, 0, 0);
     }
@@ -139,6 +244,9 @@ public final class UiAnchoredOverlay implements AutoCloseable {
             if (!scope.isActive() || !currentDocument(document, root) || !anchor.isInputEligible(root)
                     || !currentTreePath(anchor, root, identity) || !currentDocument(document, root)
                     || owner != scope || component != identity || scope.isClosed() || !identity.isMounted()) return null;
+            // An intervening native acquisition invalidates any older detached intent, even
+            // if that lease or its portal retires before the old declaration returns.
+            pendingOpening = null;
             active = new Lease(this, root, anchor, policy, point, x, y);
             return active;
         } finally { checking = false; }
@@ -250,9 +358,12 @@ public final class UiAnchoredOverlay implements AutoCloseable {
 
     @Override public void close() {
         checkThread();
-        if (active != null) retire(active);
+        // Revoke admission before retirement callbacks (including focus restoration).
+        // Synchronous cleanup must not reopen an explicitly closed slot.
+        pendingOpening = null;
         runtime = null;
         component = null;
         owner = null;
+        if (active != null) retire(active);
     }
 }

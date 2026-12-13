@@ -19,6 +19,7 @@ import java.util.Objects;
 public final class FrameResourceRetirementQueue {
     private ArrayDeque<AutoCloseable> pending = new ArrayDeque<>();
     private final ArrayDeque<RetiredFrame> sealed = new ArrayDeque<>();
+    private BorrowGroup pendingBorrows;
     private long queued;
     private long closed;
     private long peakBacklog;
@@ -42,6 +43,44 @@ public final class FrameResourceRetirementQueue {
         peakBacklog = Math.max(peakBacklog, queued - closed);
     }
 
+    /**
+     * Releases an independent, nonblocking borrow after the current frame fence. Borrows share
+     * one cleanup work item per seal; queue budgets and pressure count the group, not its pins.
+     * A borrow release must not depend on the ordering of other retirements within the frame.
+     */
+    public void retainFrameBorrow(AutoCloseable borrow) {
+        Objects.requireNonNull(borrow, "borrow");
+        if (pendingBorrows == null) {
+            var group = new BorrowGroup();
+            group.borrows.addLast(borrow);
+            retire(group);
+            pendingBorrows = group;
+        } else {
+            pendingBorrows.borrows.addLast(borrow);
+        }
+    }
+
+    private static final class BorrowGroup implements AutoCloseable {
+        private final ArrayDeque<AutoCloseable> borrows = new ArrayDeque<>();
+
+        @Override public void close() throws Exception {
+            Throwable failure = null;
+            while (!borrows.isEmpty()) {
+                try {
+                    borrows.removeFirst().close();
+                } catch (Exception | Error next) {
+                    if (failure == null) failure = next;
+                    else if (next instanceof Error && !(failure instanceof Error)) {
+                        next.addSuppressed(failure);
+                        failure = next;
+                    } else if (failure != next) failure.addSuppressed(next);
+                }
+            }
+            if (failure instanceof Error error) throw error;
+            if (failure instanceof Exception exception) throw exception;
+        }
+    }
+
     /** Whether the next presentation must seal newly retired resources. */
     public boolean hasPendingRetirements() {
         return !pending.isEmpty();
@@ -54,6 +93,7 @@ public final class FrameResourceRetirementQueue {
         var next = new ArrayDeque<AutoCloseable>();
         sealed.addLast(new RetiredFrame(fence.retain(), pending));
         pending = next;
+        pendingBorrows = null;
     }
 
     /** Reclaims completed resources in submission order, without waiting on the GPU. */
@@ -100,7 +140,11 @@ public final class FrameResourceRetirementQueue {
     /** Backend teardown only: caller must have stopped GPU use of these resources. */
     public void drainAll() {
         drainSealed(Integer.MAX_VALUE, false);
-        while (!pending.isEmpty()) closeOne(pending.removeFirst());
+        while (!pending.isEmpty()) {
+            AutoCloseable resource = pending.removeFirst();
+            if (resource == pendingBorrows) pendingBorrows = null;
+            closeOne(resource);
+        }
     }
 
     public long queued() {

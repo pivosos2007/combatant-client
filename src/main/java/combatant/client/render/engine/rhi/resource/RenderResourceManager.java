@@ -36,6 +36,11 @@ public final class RenderResourceManager implements AutoCloseable {
         retirementQueue.retire(resource);
     }
 
+    /** Transfers a render-thread resource pin to the shared frame completion fence. */
+    public void retainFrameBorrow(AutoCloseable borrow) {
+        retirementQueue.retainFrameBorrow(borrow);
+    }
+
     public void retireTexture(GpuTexture texture) {
         texturePool.retire(texture);
     }

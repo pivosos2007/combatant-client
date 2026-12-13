@@ -84,6 +84,7 @@ function defineSearch(id, definition) {
     const blocked = disabled || readOnly;
     const reducedMotion = flag(props.reducedMotion, 'reducedMotion');
     const onFocus = props.onFocus, onClear = props.onClear, canClear = props.canClear;
+    Object.freeze(props);
     const focus = Focus({ key: 'focus', snapshot: props, disabled: blocked, reducedMotion,
       onClick: onFocus, children: scope.children, slots: scope.slots });
     const clear = Clear({ key: 'clear', snapshot: props, disabled: blocked || !canClear,

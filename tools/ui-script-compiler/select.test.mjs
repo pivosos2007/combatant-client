@@ -96,6 +96,39 @@ for(const virtual of [false,true]) for(const combo of [false,true]) {
     eq(Select({...p,modifiers:[n=>({...n,style:{...n.style,width:120}})]}).style.width,120);
   }
   if(combo)bad(()=>Select({...p,query:null}));
+  let triggerSnapshot;
+  const Guarded = factory.define('Guarded', {...common,...(virtual?{virtualId:id}:{}),
+    presentTrigger: snapshot => {
+      triggerSnapshot = snapshot;
+      eq(Object.isFrozen(snapshot),true);
+      bad(()=>{snapshot.selected = 1n;});
+      bad(()=>{snapshot.items = [];});
+      bad(()=>{snapshot.onToggle = 'foreign.toggle';});
+      bad(()=>{snapshot.modifiers = [];});
+      if (combo) {
+        bad(()=>{snapshot.onFocus = 'foreign.focus';});
+        bad(()=>{snapshot.query = 'foreign draft';});
+        bad(()=>{snapshot.selectedText = 'foreign selection';});
+      }
+      return {children:String(snapshot.selected)};
+    }, ...(combo?{presentQuery: snapshot => {
+      eq(snapshot,triggerSnapshot);
+      bad(()=>{snapshot.onFocus = 'foreign.focus';});
+      eq(snapshot.selectedText,p.selectedText);
+      return {children:snapshot.query};
+    }}:{})});
+  const guarded = Guarded(p);
+  const header = guarded.children[0];
+  eq(Object.isFrozen(p),false);
+  eq((combo?header.children[1]:header).events.click,p.onToggle);
+  if (combo) {
+    eq(header.children[0].events.click,p.onFocus);
+    eq(header.children[0].children[0].props.text,p.query);
+  }
+  eq(guarded.children[1].children.length,p.items.length);
+  for (const row of guarded.children[1].children) {
+    eq((virtual?row.children[0]:row).props.stateValues.selected,false);
+  }
 }
 // Java UiCollectionKeys and UiScriptPacket both use BigInteger.bitLength() <= 4096.
 const limit=1n<<4096n;

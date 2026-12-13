@@ -10,6 +10,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiCollectionKeys;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiVirtualViewport;
 
 import java.math.BigInteger;
+import java.util.BitSet;
 import java.util.Objects;
 
 /**
@@ -49,6 +50,12 @@ public final class UiVirtualCollectionKeys {
         float extent(Object row, UiScriptDataStore.Snapshot snapshot);
     }
 
+    /** Source-level availability, not a predicate evaluated against mounted row nodes. */
+    @FunctionalInterface
+    public interface RowEnabled {
+        boolean enabled(Object row, UiScriptDataStore.Snapshot snapshot);
+    }
+
     /**
      * Build the exact ordered keys/estimates on relevant authoritative source revisions.
      * The native source/viewport remains responsible for uniqueness, finite positive
@@ -58,6 +65,13 @@ public final class UiVirtualCollectionKeys {
     public UiVirtualCollectionSource.IndexFactory indexFactory(int collectionField, RowKey keyOf,
                                                                 RowEstimate estimateOf, float gap,
                                                                 boolean retainMeasurements) {
+        return indexFactory(collectionField, keyOf, estimateOf, gap, retainMeasurements, null);
+    }
+
+    /** Optional availability uses the same authoritative ordered snapshot and declared dependencies. */
+    public UiVirtualCollectionSource.IndexFactory indexFactory(int collectionField, RowKey keyOf,
+                                                                RowEstimate estimateOf, float gap,
+                                                                boolean retainMeasurements, RowEnabled enabled) {
         if (collectionField < 0) throw new IllegalArgumentException("Invalid virtual collection field");
         Objects.requireNonNull(keyOf, "row key");
         Objects.requireNonNull(estimateOf, "row estimate");
@@ -67,12 +81,17 @@ public final class UiVirtualCollectionKeys {
             if (size > UiVirtualViewport.MAX_ITEMS) throw new IllegalArgumentException("Virtual source exceeds item limit");
             String[] keys = new String[size];
             float[] estimates = new float[size];
+            BitSet disabled = null;
             for (int i = 0; i < size; i++) {
                 Object row = rows.get(i);
                 keys[i] = key(keyOf.key(row, snapshot));
                 estimates[i] = estimateOf.extent(row, snapshot);
+                if (enabled != null && !enabled.enabled(row, snapshot)) {
+                    if (disabled == null) disabled = new BitSet();
+                    disabled.set(i);
+                }
             }
-            return new UiVirtualCollectionSource.Index(keys, estimates, gap, retainMeasurements);
+            return new UiVirtualCollectionSource.Index(keys, estimates, gap, retainMeasurements, disabled);
         };
     }
 

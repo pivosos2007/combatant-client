@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 import type { UiInt64, UiNode, UiSemanticOptions, UiSemanticScope } from './ui.js';
-import type { UiSettingView, UiSettingUnavailable, UiCompositeCatalogState, UiCatalogColorChannelProps, UiCollectionSettingKind } from './settings.js';
+import type { UiSettingView, UiSettingUnavailable, UiSettingScalarKind, UiCompositeCatalogState, UiCatalogColorChannelProps, UiCollectionSettingKind } from './settings.js';
 import type { UiColorChannel } from './color-control.js';
 import type { UiVirtualCollectionProps } from './collection.js';
 
@@ -179,23 +179,31 @@ export type UiBooleanGroupState = Readonly<{
   optionAccess: Readonly<Record<string, UiSettingOptionAccess>>;
 }> & UiSettingCatalogReceipt | UiSettingUnavailable | null;
 
-/** Scalar catalog projection; null is the unmounted bootstrap/retirement state. */
-export type UiBooleanSettingState = (UiSettingView<'boolean'> & Readonly<{ available: true }>) | UiSettingUnavailable | null;
+/** Scalar catalog presentation facet. Correlation is not needed to render; the native
+ * producer publishes the three receipt fields together when an admitted reply exists.
+ * Bootstrap and redaction expose no receipt. */
+export type UiScalarCatalogState<K extends UiSettingScalarKind> =
+  (UiSettingView<K> & Readonly<{ available: true }> & UiSettingCatalogReceipt) |
+  (UiSettingUnavailable & Readonly<{receiptSequence?: never; receiptResult?: never; receiptEditId?: never}>) | null;
+export type UiBooleanSettingState = UiScalarCatalogState<'boolean'>;
 export type UiCatalogTogglePresentation = Readonly<{ selected: boolean; disabled: boolean; onClick: string }>;
 
 /** Shared slider uses a finite binary64 display; exact i64 is not admitted. */
 export type UiCatalogSliderKind = 'int' | 'float' | 'double';
-export type UiCatalogSliderState<K extends UiCatalogSliderKind> =
-  (UiSettingView<K> & Readonly<{ available: true }>) | UiSettingUnavailable | null;
+export type UiCatalogSliderState<K extends UiCatalogSliderKind> = UiScalarCatalogState<K>;
 export type UiCatalogSliderProps<K extends UiCatalogSliderKind> = Readonly<{
-  state: UiCatalogSliderState<K>; min: number; max: number;
+  state: UiCatalogSliderState<K>;
+  /** Ordered native bounds: signed i32, exact finite f32, or finite f64 for the declared kind. */
+  min: number; max: number;
 }>;
 export type UiCatalogSliderPresentation = Readonly<{
   value: number; min: number; max: number; readOnly: boolean; disabled: boolean;
   editing: boolean; onClick: string;
 }>;
+type UiCatalogSliderReserved = { [K in 'state' | keyof UiCatalogSliderPresentation |
+  'onSecondaryClick' | 'onAuxiliaryClick']?: never };
 
-export type UiCatalogTextState = (UiSettingView<'string'> & Readonly<{ available: true }>) | UiSettingUnavailable | null;
+export type UiCatalogTextState = UiScalarCatalogState<'string'>;
 export type UiCatalogTextPresentation = Readonly<{
   /** Committed model value, not the current draft. */
   value: string; text: string; editing: boolean; readOnly: boolean; disabled: boolean; onFocus: string;
@@ -213,6 +221,17 @@ type UiCompositeReserved = { [K in 'state' | keyof UiCatalogCompositePresentatio
 export type UiCatalogColorPresentation<C extends UiColorChannel> =
   Omit<UiCatalogColorChannelProps, 'channel'> & Readonly<{channel: C}>;
 type UiCatalogColorReserved = UiCompositeReserved & { [K in keyof UiCatalogColorChannelProps]?: never };
+export type UiCatalogGradientStopPosition = UiCatalogSliderPresentation & Readonly<{
+  stopId: string; min: 0; max: 1; argb: number; rainbow: boolean;
+}>;
+type UiCatalogGradientStopReserved = UiCompositeReserved & UiCatalogSliderReserved &
+  { [K in keyof UiCatalogGradientStopPosition]?: never };
+export type UiCatalogGradientStopColorPresentation<C extends UiColorChannel> =
+  UiCatalogColorPresentation<C> & Readonly<{stopId: string}>;
+type UiCatalogGradientStopColorReserved = UiCatalogColorReserved & {stopId?: never};
+export type UiCatalogColorListEntryPresentation<C extends UiColorChannel> =
+  UiCatalogColorPresentation<C> & Readonly<{entryId: string; inherited: boolean}>;
+type UiCatalogColorListEntryReserved = UiCatalogColorReserved & {entryId?: never; inherited?: never};
 
 /** Explicit ordered presentation intents, not model permissions. Member keys and intents are unique. */
 export type UiCompositeActionMember = Readonly<{
@@ -287,7 +306,7 @@ export declare const settingControl: Readonly<{
    * declares its input mode. Unavailable state mounts an inert root without calling the kit.
    * Active editing preserves activation; native capture and model normalization remain authoritative. */
   defineSlider<K extends UiCatalogSliderKind, P extends object, S extends string = string>(kind: K, hops: number,
-    defaults: Partial<P> & { state?: never; min?: never; max?: never },
+    defaults: Partial<P> & UiCatalogSliderReserved,
     present: (props: Readonly<P & UiSemanticOptions<S> & { key: string } & UiCatalogSliderProps<K>>,
               scope: UiSemanticScope<S>, controlled: UiCatalogSliderPresentation) => UiNode
   ): (props: P & UiSemanticOptions<S> & { key: string } & UiCatalogSliderProps<K>) => UiNode;
@@ -312,6 +331,30 @@ export declare const settingControl: Readonly<{
     present: (props: Readonly<P & UiSemanticOptions<S> & {key: string; state: UiCompositeCatalogState<'color'>; hueHint: number}>,
       scope: UiSemanticScope<S>, controlled: UiCatalogColorPresentation<C>) => UiNode
   ): (props: P & UiSemanticOptions<S> & {key: string; state: UiCompositeCatalogState<'color'>; hueHint: number}) => UiNode;
+  /** Fixed stop ID for one native GradientDeclaration / DRAG owner. Missing ID is inert;
+   * changing the edited stop requires replacing the owner. Use dragComposite and
+   * settings.gradientProposal with the same declared ID on fresh callback state. */
+  defineGradientStopPosition<P extends object, S extends string = string>(
+    stopId: string, hops: number, defaults: Partial<P> & UiCatalogGradientStopReserved,
+    present: (props: Readonly<P & UiSemanticOptions<S> & {key: string; state: UiCompositeCatalogState<'gradient'>}>,
+      scope: UiSemanticScope<S>, controlled: UiCatalogGradientStopPosition) => UiNode
+  ): (props: P & UiSemanticOptions<S> & {key: string; state: UiCompositeCatalogState<'gradient'>}) => UiNode;
+  /** Fixed stop and channel for one native GradientDeclaration / DRAG owner.
+   * Hue hint is host data. Changing target/channel requires retiring the old owner.
+   * Use colorControl.pointerProposal and settings.gradientProposal on fresh callback state. */
+  defineGradientStopColorChannel<C extends UiColorChannel, P extends object, S extends string = string>(
+    stopId: string, channel: C, hops: number, defaults: Partial<P> & UiCatalogGradientStopColorReserved,
+    present: (props: Readonly<P & UiSemanticOptions<S> & {key: string; state: UiCompositeCatalogState<'gradient'>; hueHint: number}>,
+      scope: UiSemanticScope<S>, controlled: UiCatalogGradientStopColorPresentation<C>) => UiNode
+  ): (props: P & UiSemanticOptions<S> & {key: string; state: UiCompositeCatalogState<'gradient'>; hueHint: number}) => UiNode;
+  /** Fixed entry and channel for one native ColorListDeclaration / DRAG owner.
+   * Inherited rows show the current fallback without creating an override. The
+   * callback builds a complete replacement from fresh committed state. */
+  defineColorListEntryChannel<C extends UiColorChannel, P extends object, S extends string = string>(
+    entryId: string, channel: C, hops: number, defaults: Partial<P> & UiCatalogColorListEntryReserved,
+    present: (props: Readonly<P & UiSemanticOptions<S> & {key: string; state: UiCompositeCatalogState<'color-list'>; hueHint: number}>,
+      scope: UiSemanticScope<S>, controlled: UiCatalogColorListEntryPresentation<C>) => UiNode
+  ): (props: P & UiSemanticOptions<S> & {key: string; state: UiCompositeCatalogState<'color-list'>; hueHint: number}) => UiNode;
   /** Passive CLICK-only catalog owner for direct semantic button kits in supplied order.
    * Omit all members on bootstrap/redaction; disable them while read-only or editing.
    * The returned kit uses controlled.key as its outer key and preserves its action and selection. */

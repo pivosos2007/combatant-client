@@ -141,11 +141,15 @@ public final class MsdfFont implements GlyphFont {
         if (string == null || string.isEmpty() || length <= 0) return 0.0;
         int safeLength = RuntimeTextLayout.safeUtf16End(string, length);
         if (safeLength == 0) return 0.0;
-        int hash = string.hashCode();
-        int slot = ((hash ^ (hash >>> 16)) + safeLength * 0x9E3779B1) & (WIDTH_CACHE_SLOTS - 1);
-        WidthEntry cached = widthCache[slot];
-        if (cached != null && cached.length == safeLength && (cached.text == string || cached.text.equals(string))) {
-            return cached.width;
+        boolean shared = TextCacheScope.sharedCachesAllowed();
+        int slot = 0;
+        if (shared) {
+            int hash = string.hashCode();
+            slot = ((hash ^ (hash >>> 16)) + safeLength * 0x9E3779B1) & (WIDTH_CACHE_SLOTS - 1);
+            WidthEntry cached = widthCache[slot];
+            if (cached != null && cached.length == safeLength && (cached.text == string || cached.text.equals(string))) {
+                return cached.width;
+            }
         }
 
         // Use GSUB/GPOS advances only if every positioned glyph exists in this
@@ -153,13 +157,13 @@ public final class MsdfFont implements GlyphFont {
         try (OpenTypeShaper.ShapedRun run = shaped(string.substring(0, safeLength))) {
             if (run != null) {
                 double width = run.advance() * pixelScale;
-                widthCache[slot] = new WidthEntry(string, safeLength, width);
+                if (shared) widthCache[slot] = new WidthEntry(string, safeLength, width);
                 return width;
             }
         }
         double width = unshapedWidth(string, safeLength, null);
         // An unavailable shaped glyph may become resident later on the render thread.
-        if (atlas.shaper == null) widthCache[slot] = new WidthEntry(string, safeLength, width);
+        if (shared && atlas.shaper == null) widthCache[slot] = new WidthEntry(string, safeLength, width);
         return width;
     }
 

@@ -24,9 +24,10 @@ final class UiSurfaceEffectExtentTest {
     }
 
     @Test
-    void explicitViewportPreservesLogicalCoordinateDomain() {
+    void detachedViewportPreservesLogicalCoordinateDomainWithoutDevice() {
         var viewport = new ViewportContext(1920, 1080, 2f, 960.5f, 540.25f,
                 1f, ViewportContext.ProjectionMode.CUSTOM, null);
+        assertNull(viewport.projectionMatrix());
         assertEquals(new UiSurfaceEffectExtent(1920, 1080, 960.5f, 540.25f),
                 UiSurfaceEffectExtent.capture(1920, 1080, viewport));
         assertEquals(new UiSurfaceEffectExtent(1920, 1080, 1920f, 1080f),

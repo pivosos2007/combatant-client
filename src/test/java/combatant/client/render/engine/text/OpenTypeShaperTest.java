@@ -140,6 +140,55 @@ class OpenTypeShaperTest {
     }
 
     @Test
+    void privateTextDoesNotEnterOrReadSharedShapingCaches() {
+        ShapingFrameCache.beginFrame();
+        try {
+            String publicText = "public text";
+            String privateText = "private editor draft";
+            try (var run = SHAPER.shape(publicText)) {
+                assertTrue(run.advance() > 0);
+            }
+            var before = ShapingFrameCache.snapshot();
+            TextCacheScope.runWithoutSharedCaches(() -> {
+                assertFalse(TextCacheScope.sharedCachesAllowed());
+                try (var first = SHAPER.shape(privateText);
+                     var second = SHAPER.shape(privateText);
+                     var alreadyCached = SHAPER.shape(publicText)) {
+                    assertEquals(first.advance(), second.advance());
+                    assertTrue(alreadyCached.advance() > 0);
+                }
+                assertEquals(before, ShapingFrameCache.snapshot());
+            });
+            assertTrue(TextCacheScope.sharedCachesAllowed());
+            assertEquals(before, ShapingFrameCache.snapshot());
+            try (var run = SHAPER.shape(publicText)) {
+                assertEquals(before.hits() + 1, ShapingFrameCache.snapshot().hits());
+            }
+            try (var run = SHAPER.shape(privateText)) {
+                assertEquals(before.misses() + 1, ShapingFrameCache.snapshot().misses());
+            }
+        } finally {
+            ShapingFrameCache.release();
+        }
+    }
+
+    @Test
+    void privateCacheScopeRestoresAdmissionAfterNestedFailure() {
+        assertTrue(TextCacheScope.sharedCachesAllowed());
+        TextCacheScope.runWithoutSharedCaches(() -> {
+            assertFalse(TextCacheScope.sharedCachesAllowed());
+            assertThrows(IllegalStateException.class, () ->
+                    TextCacheScope.runWithoutSharedCaches(() -> {
+                        assertFalse(TextCacheScope.sharedCachesAllowed());
+                        throw new IllegalStateException("test failure");
+                    }));
+            assertFalse(TextCacheScope.sharedCachesAllowed());
+            assertEquals(42, TextCacheScope.withoutSharedCaches(() -> 42).intValue());
+        });
+        assertTrue(TextCacheScope.sharedCachesAllowed());
+    }
+
+    @Test
     void liveLeaseSurvivesGenerationRetirementAndRejectsUseAfterClose() {
         ShapingFrameCache.beginFrame();
         var held = SHAPER.shape("held run");
