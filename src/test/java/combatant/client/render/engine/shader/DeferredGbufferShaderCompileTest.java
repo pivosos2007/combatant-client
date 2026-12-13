@@ -24,6 +24,13 @@ final class DeferredGbufferShaderCompileTest {
 
     @Test
     void compilesOpaqueAndCutoutCaptureForBothBackends() throws Exception {
+        String rawVsh = Files.readString(Path.of(
+                "src/main/resources/assets/combatant/shaders/sodium/block_layer_opaque.vsh"));
+        assertTrue(rawVsh.contains("(_vert_position + translation) - u_CameraOffset"),
+                "block_layer_opaque.vsh must subtract u_CameraOffset for Sodium 0.9.4 camera-relative coordinates");
+        assertFalse(rawVsh.contains("USE_FOG"),
+                "block_layer_opaque.vsh must not gate fog/fade on removed Sodium USE_FOG macro");
+
         long compiler = shaderc_compiler_initialize();
         long options = shaderc_compile_options_initialize();
         assertNotEquals(0L, compiler);
@@ -36,27 +43,31 @@ final class DeferredGbufferShaderCompileTest {
                 shaderc_compile_options_set_target_env(options,
                         vulkan ? shaderc_target_env_vulkan : shaderc_target_env_opengl,
                         vulkan ? shaderc_env_version_vulkan_1_2 : shaderc_env_version_opengl_4_5);
-                for (boolean capture : new boolean[] {false, true}) {
-                    for (boolean cutout : new boolean[] {false, true}) {
-                        for (String extension : new String[] {"vsh", "fsh"}) {
-                            String source = expand(Files.readString(Path.of(
-                                    "src/main/resources/assets/combatant/shaders/sodium/block_layer_opaque." + extension)));
-                            source = source.replace("#version 330 core", "#version 460 core");
-                            int headerEnd = source.indexOf('\n') + 1;
-                            String defines = "#define USE_FOG\n#define USE_VERTEX_COMPRESSION\n";
-                            if (capture) defines += "#define COMBATANT_DEFERRED_GBUFFER\n";
-                            if (cutout) defines += "#define ALPHA_CUTOUT 0.1\n";
-                            source = source.substring(0, headerEnd) + defines + source.substring(headerEnd);
-                            String label = extension + ": vulkan=" + vulkan + ", capture=" + capture + ", cutout=" + cutout;
-                            long result = shaderc_compile_into_spv(compiler, source,
-                                    extension.equals("vsh") ? shaderc_vertex_shader : shaderc_fragment_shader,
-                                    label, "main", options);
-                            assertNotEquals(0L, result);
-                            try {
-                                assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result),
-                                        label + ": " + shaderc_result_get_error_message(result));
-                            } finally {
-                                shaderc_result_release(result);
+                for (boolean sphericalFog : new boolean[] {false, true}) {
+                    for (boolean capture : new boolean[] {false, true}) {
+                        for (boolean cutout : new boolean[] {false, true}) {
+                            for (String extension : new String[] {"vsh", "fsh"}) {
+                                String source = expand(Files.readString(Path.of(
+                                        "src/main/resources/assets/combatant/shaders/sodium/block_layer_opaque." + extension)));
+                                source = source.replace("#version 330 core", "#version 460 core");
+                                int headerEnd = source.indexOf('\n') + 1;
+                                String defines = "#define USE_VERTEX_COMPRESSION\n";
+                                if (sphericalFog) defines += "#define USE_SPHERICAL_FOG\n";
+                                if (capture) defines += "#define COMBATANT_DEFERRED_GBUFFER\n";
+                                if (cutout) defines += "#define ALPHA_CUTOUT 0.1\n";
+                                source = source.substring(0, headerEnd) + defines + source.substring(headerEnd);
+                                String label = extension + ": vulkan=" + vulkan + ", sphericalFog=" + sphericalFog
+                                        + ", capture=" + capture + ", cutout=" + cutout;
+                                long result = shaderc_compile_into_spv(compiler, source,
+                                        extension.equals("vsh") ? shaderc_vertex_shader : shaderc_fragment_shader,
+                                        label, "main", options);
+                                assertNotEquals(0L, result);
+                                try {
+                                    assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result),
+                                            label + ": " + shaderc_result_get_error_message(result));
+                                } finally {
+                                    shaderc_result_release(result);
+                                }
                             }
                         }
                     }
