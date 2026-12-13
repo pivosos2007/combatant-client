@@ -17,6 +17,7 @@ import combatant.client.events.impl.SprintControlEvent;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.movement.Sprint;
 import combatant.client.mixins.accessors.LocalPlayerAccessor;
+import combatant.client.runtime.RuntimeGate;
 
 /**
  * Shared sprint state/controller layer.
@@ -32,14 +33,67 @@ public final class SprintController {
     private boolean serverSprinting;
     private int blockSprintUntilAge = Integer.MIN_VALUE;
     private int requestedSprintInputUntilAge = Integer.MIN_VALUE;
+    private Object trackedPlayer;
+    private int lastObservedTick = Integer.MIN_VALUE;
 
     private SprintController() {
+    }
+
+    void reset() {
+        serverSprinting = false;
+        blockSprintUntilAge = Integer.MIN_VALUE;
+        requestedSprintInputUntilAge = Integer.MIN_VALUE;
+        trackedPlayer = null;
+        lastObservedTick = Integer.MIN_VALUE;
+    }
+
+    void syncPlayerSession(Object playerIdentity, int tickCount) {
+        if (playerIdentity == null) {
+            reset();
+            return;
+        }
+        if (playerIdentity != trackedPlayer || tickCount < lastObservedTick) {
+            reset();
+        }
+        trackedPlayer = playerIdentity;
+        lastObservedTick = tickCount;
+    }
+
+    void seedSprintBlockForTest(Object player, int tickCount, int blockTicks) {
+        if (player == null) return;
+        syncPlayerSession(player, tickCount);
+        int safeBlockTicks = Math.max(1, Math.min(MAX_LEGIT_BLOCK_TICKS, blockTicks));
+        serverSprinting = true;
+        blockSprintUntilAge = Math.max(blockSprintUntilAge, tickCount + safeBlockTicks);
+        requestedSprintInputUntilAge = tickCount + 1;
+    }
+
+    boolean isBlockActiveForSession(Object player, int tickCount) {
+        syncPlayerSession(player, tickCount);
+        return player != null && tickCount < blockSprintUntilAge;
+    }
+
+    boolean isInputRequestedForSession(Object player, int tickCount) {
+        syncPlayerSession(player, tickCount);
+        if (player == null || requestedSprintInputUntilAge == Integer.MIN_VALUE) {
+            return false;
+        }
+        if (tickCount > requestedSprintInputUntilAge) {
+            requestedSprintInputUntilAge = Integer.MIN_VALUE;
+            return false;
+        }
+        return true;
+    }
+
+    boolean isServerSprintingFlag() {
+        return serverSprinting;
     }
 
     public void requestLegitStop(Minecraft mc, LocalPlayer player, int blockTicks) {
         if (mc == null || player == null) {
             return;
         }
+        syncPlayerSession(player, player.tickCount);
 
         int safeBlockTicks = Math.max(1, Math.min(MAX_LEGIT_BLOCK_TICKS, blockTicks));
 
@@ -68,8 +122,11 @@ public final class SprintController {
     }
 
     public boolean isServerSprinting(LocalPlayer player) {
-        return player != null
-                && serverSprinting
+        if (player == null) {
+            return false;
+        }
+        syncPlayerSession(player, player.tickCount);
+        return serverSprinting
                 && !player.isFallFlying()
                 && !player.isInWater();
     }
@@ -107,6 +164,7 @@ public final class SprintController {
         if (mc == null || player == null || !hasForwardMotion) {
             return false;
         }
+        syncPlayerSession(player, player.tickCount);
 
         if (shouldBlockSprint()) {
             return false;
@@ -131,6 +189,7 @@ public final class SprintController {
         if (mc == null || player == null || !hasForwardMotion) {
             return false;
         }
+        syncPlayerSession(player, player.tickCount);
 
         if (shouldBlockSprint() || shouldStopSprintingForControl(player)) {
             return false;
@@ -147,6 +206,9 @@ public final class SprintController {
 
     @EventHandler
     private void onSprintControl(SprintControlEvent event) {
+        if (!RuntimeGate.canRunClientLogic()) {
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
 
@@ -196,17 +258,7 @@ public final class SprintController {
             requestedSprintInputUntilAge = Integer.MIN_VALUE;
             return false;
         }
-
-        if (requestedSprintInputUntilAge == Integer.MIN_VALUE) {
-            return false;
-        }
-
-        if (player.tickCount > requestedSprintInputUntilAge) {
-            requestedSprintInputUntilAge = Integer.MIN_VALUE;
-            return false;
-        }
-
-        return true;
+        return isInputRequestedForSession(player, player.tickCount);
     }
 
     public boolean shouldStopSprintingForControl(LocalPlayer player) {
@@ -236,6 +288,9 @@ public final class SprintController {
 
     @EventHandler(priority = 3000)
     private void onPacketSend(PacketEvent.Send event) {
+        if (!RuntimeGate.canRunClientLogic()) {
+            return;
+        }
         if (!(event.getPacket() instanceof ServerboundPlayerCommandPacket command)) {
             return;
         }
@@ -251,6 +306,14 @@ public final class SprintController {
             return;
         }
 
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null) {
+            reset();
+            return;
+        }
+        syncPlayerSession(player, player.tickCount);
+
         switch (command.getAction()) {
             case START_SPRINTING -> {
                 serverSprinting = true;
@@ -265,24 +328,26 @@ public final class SprintController {
     @EventHandler
     private void onGameTick(GameTickEvent event) {
         Minecraft mc = Minecraft.getInstance();
-
-        if (mc.player != null && mc.level != null) {
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null || mc.level == null) {
+            reset();
             return;
         }
-
-        serverSprinting = false;
-        clearSprintBlock();
-        requestedSprintInputUntilAge = Integer.MIN_VALUE;
+        syncPlayerSession(player, player.tickCount);
     }
 
     private boolean shouldBlockSprint() {
+        if (!RuntimeGate.canRunClientLogic()) {
+            return false;
+        }
         Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
 
         if (player == null) {
+            syncPlayerSession(null, Integer.MIN_VALUE);
             return true;
         }
 
-        return player.tickCount < blockSprintUntilAge;
+        return isBlockActiveForSession(player, player.tickCount);
     }
 }

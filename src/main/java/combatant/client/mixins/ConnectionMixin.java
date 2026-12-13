@@ -46,6 +46,7 @@ public class ConnectionMixin {
         // This hook runs for both the client connection and the integrated server.
         // Client packet events must never be dispatched for server-side listeners.
         if (!RuntimeGate.shouldInterceptClientPackets(listener instanceof ClientPacketListener, BlinkManager.isSilentlyHandlingPackets())) {
+            combatant$drainBlinkQueueWhileInactive(listener instanceof ClientPacketListener);
             return;
         }
 
@@ -91,6 +92,23 @@ public class ConnectionMixin {
         }
     }
 
+    /**
+     * While the runtime is inactive no packet events fire, so queued Blink packets
+     * would strand and be overtaken by newer vanilla traffic. Drain them here,
+     * before the current packet is handled or sent.
+     */
+    @Unique
+    private static void combatant$drainBlinkQueueWhileInactive(boolean clientPacketContext) {
+        if (!clientPacketContext || RuntimeGate.canRunClientLogic() || BlinkManager.isSilentlyHandlingPackets()) {
+            return;
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || !client.isSameThread() || !BlinkManager.INSTANCE.isLagging()) {
+            return;
+        }
+        BlinkManager.INSTANCE.flush(snapshot -> true);
+    }
+
     @Unique
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void combatant$handlePacketUnchecked(Packet<?> packet, PacketListener listener) {
@@ -124,6 +142,7 @@ public class ConnectionMixin {
         if (!RuntimeGate.shouldInterceptClientPackets(
                 ((Connection) (Object) this).getReceiving() == PacketFlow.CLIENTBOUND,
                 BlinkManager.isSilentlyHandlingPackets())) {
+            combatant$drainBlinkQueueWhileInactive(((Connection) (Object) this).getReceiving() == PacketFlow.CLIENTBOUND);
             return;
         }
         if (!Events.BUS.hasListeners(PacketEvent.Send.class)) return;

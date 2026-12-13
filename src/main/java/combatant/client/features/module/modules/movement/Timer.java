@@ -28,6 +28,7 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
 import combatant.client.util.player.MovementUtil;
+import combatant.client.runtime.RuntimeGate;
 
 @ModuleInfo(
         id = "timer",
@@ -81,10 +82,17 @@ public class Timer extends Module {
         return Mth.clamp(energy, 0f, 1f);
     }
 
+    public static float sanitizeTimerSpeed(float speed) {
+        return Float.isFinite(speed) ? Mth.clamp(speed, 0.1f, 20.0f) : 1.0f;
+    }
+
     public static float getTickTimer() {
-        float controllerTimer = TimerController.getTimerSpeed();
-        if (tickTimer != 1f) return tickTimer;
-        return externalTickTimer == 1f ? controllerTimer : externalTickTimer;
+        if (!RuntimeGate.canRunClientLogic()) {
+            return 1f;
+        }
+        float controllerTimer = sanitizeTimerSpeed(TimerController.getTimerSpeed());
+        if (tickTimer != 1f) return sanitizeTimerSpeed(tickTimer);
+        return externalTickTimer == 1f ? controllerTimer : sanitizeTimerSpeed(externalTickTimer);
     }
 
     public static void setExternalTickTimer(float timer) {
@@ -129,6 +137,9 @@ public class Timer extends Module {
     @Override
     public void onDisable() {
         GaugeRegistry.removeOwner("timer");
+        CombatantInput.bindings().unbind(boostBindingName());
+        lastBoostCombo = "NONE";
+        cancelTime = 0L;
         lastGaugeFill = Float.NaN;
         lastGaugeMode = null;
         lastGaugeChangeNanos = 0L;
@@ -200,14 +211,14 @@ public class Timer extends Module {
         ensureBoostBind();
 
         switch (mode.get()) {
-            case NORMAL -> tickTimer = speed.get().floatValue();
+            case NORMAL -> tickTimer = sanitizeTimerSpeed(speed.get().floatValue());
             case MATRIX -> {
                 if (!MovementUtil.isMoving()) {
                     tickTimer = 1f;
                     return;
                 }
 
-                tickTimer = Math.max(speed.get().floatValue(), 1f);
+                tickTimer = sanitizeTimerSpeed(Math.max(speed.get().floatValue(), 1f));
 
                 float drain = timerEnergyCost(Mode.MATRIX);
                 if (energy > 0f && energy >= drain) {
@@ -223,7 +234,7 @@ public class Timer extends Module {
                     return;
                 }
 
-                tickTimer = Math.max(speed.get().floatValue(), 1f);
+                tickTimer = sanitizeTimerSpeed(Math.max(speed.get().floatValue(), 1f));
                 energy = Mth.clamp(energy - drain, 0f, 1f);
             }
             case SHIFT -> tickTimer = 1f;
@@ -239,7 +250,7 @@ public class Timer extends Module {
                 boolean canBoost = held && !setbackRecent && kMax > 0 && vulcanFastCount < kMax;
 
                 if (canBoost) {
-                    tickTimer = Math.max(s, 1f);
+                    tickTimer = sanitizeTimerSpeed(Math.max(s, 1f));
                     vulcanEvalWindow(true);
                 } else {
                     tickTimer = 1f;

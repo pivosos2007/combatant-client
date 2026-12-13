@@ -33,17 +33,29 @@ public record Rotation(float yaw, float pitch, boolean isNormalized) {
     }
 
     public static Rotation lookingAt(Vec3 point, Vec3 from) {
+        if (point == null || from == null) {
+            return Rotation.ZERO;
+        }
         return fromRotationVec(point.subtract(from));
     }
 
     public static Rotation fromRotationVec(Vec3 lookVec) {
+        if (lookVec == null) {
+            return Rotation.ZERO;
+        }
         return fromRotationVec(lookVec.x, lookVec.y, lookVec.z);
     }
 
     public static Rotation fromRotationVec(double diffX, double diffY, double diffZ) {
+        if (!Double.isFinite(diffX) || !Double.isFinite(diffY) || !Double.isFinite(diffZ)) {
+            return Rotation.ZERO;
+        }
         float yaw = Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(diffZ, diffX)) - 90.0f);
         float pitch = Mth.wrapDegrees((float) -Math.toDegrees(Math.atan2(diffY, Math.hypot(diffX, diffZ))));
-        return new Rotation(yaw, pitch, false);
+        if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) {
+            return Rotation.ZERO;
+        }
+        return new Rotation(yaw, Mth.clamp(pitch, -90.0f, 90.0f), false);
     }
 
     private static float clamp(float v, float low, float high) {
@@ -76,13 +88,9 @@ public record Rotation(float yaw, float pitch, boolean isNormalized) {
      * Fixes GCD and modulo 360 at yaw.
      */
     public Rotation normalize() {
-        if (isNormalized) return this;
-
-        double gcd = RotationUtil.gcd();
-        if (gcd <= 0.0) {
-            float ny = yaw;
-            float np = pitch;
-            return new Rotation(ny, Mth.clamp(np, -90.0f, 90.0f), true);
+        if (isNormalized && Float.isFinite(yaw) && Float.isFinite(pitch)
+                && pitch >= -90.0f && pitch <= 90.0f) {
+            return this;
         }
 
         Rotation base = RotationManager.INSTANCE.getServerRotation();
@@ -94,20 +102,33 @@ public record Rotation(float yaw, float pitch, boolean isNormalized) {
                 base = Rotation.ZERO;
             }
         }
+        float baseYaw = Float.isFinite(base.yaw) ? base.yaw : 0.0f;
+        float basePitch = Float.isFinite(base.pitch) ? Mth.clamp(base.pitch, -90.0f, 90.0f) : 0.0f;
+        Rotation safeBase = (baseYaw == base.yaw && basePitch == base.pitch)
+                ? base : new Rotation(baseYaw, basePitch, true);
 
-        RotationDelta diff = base.rotationDeltaTo(this);
+        float targetYaw = Float.isFinite(yaw) ? yaw : baseYaw;
+        float targetPitch = Float.isFinite(pitch) ? Mth.clamp(pitch, -90.0f, 90.0f) : basePitch;
+
+        double gcd = RotationUtil.gcd();
+        if (gcd <= 0.0 || !Double.isFinite(gcd)) {
+            return new Rotation(targetYaw, targetPitch, true);
+        }
+
+        RotationDelta diff = safeBase.rotationDeltaTo(new Rotation(targetYaw, targetPitch, false));
         float g1 = quantizeDelta(diff.deltaYaw(), (float) gcd);
         float g2 = quantizeDelta(diff.deltaPitch(), (float) gcd);
         // Avoid exact 0-pitch delta during large horizontal snaps (Vulcan Aim D / G) while staying on the GCD grid.
-        if (Math.abs(g1) > 2.75f && g2 == 0.0f && Math.abs(base.pitch) < 85.0f) {
+        if (Math.abs(g1) > 2.75f && g2 == 0.0f && Math.abs(safeBase.pitch) < 85.0f) {
             g2 = (diff.deltaPitch() >= 0.0f ? 1.0f : -1.0f) * (float) gcd;
         }
         // Vulcan Aim B: yaw delta that is a multiple of 0.5 (mod 0.25 and mod 0.1 both zero) is flagged; nudge one gcd step.
         if (Math.abs(g1) > 0.0f && Math.abs(Math.IEEEremainder(g1, 0.5f)) < 1.0e-4f) {
             g1 += (g1 >= 0.0f ? 1.0f : -1.0f) * (float) gcd;
         }
-        float ny = base.yaw + g1;
-        float np = Mth.clamp(base.pitch + g2, -90.0f, 90.0f);
+        float ny = Float.isFinite(safeBase.yaw + g1) ? safeBase.yaw + g1 : targetYaw;
+        float rawPitch = safeBase.pitch + g2;
+        float np = Float.isFinite(rawPitch) ? Mth.clamp(rawPitch, -90.0f, 90.0f) : targetPitch;
         return new Rotation(ny, np, true);
     }
 
@@ -123,14 +144,21 @@ public record Rotation(float yaw, float pitch, boolean isNormalized) {
     }
 
     public Rotation towardsLinear(Rotation other, float horizontalFactor, float verticalFactor) {
+        if (other == null || !Float.isFinite(this.yaw) || !Float.isFinite(this.pitch)
+                || !Float.isFinite(other.yaw) || !Float.isFinite(other.pitch)) {
+            return this;
+        }
+        float safeHorizontal = Float.isNaN(horizontalFactor) ? 0.0f : Math.max(0.0f, Math.min(horizontalFactor, Float.MAX_VALUE));
+        float safeVertical = Float.isNaN(verticalFactor) ? 0.0f : Math.max(0.0f, Math.min(verticalFactor, Float.MAX_VALUE));
+
         RotationDelta diff = rotationDeltaTo(other);
         float rotationDifference = diff.length();
-        if (rotationDifference <= 0.0f) {
+        if (!Float.isFinite(rotationDifference) || rotationDifference <= 0.0f) {
             return this;
         }
 
-        float straightLineYaw = Math.abs(diff.deltaYaw() / rotationDifference) * horizontalFactor;
-        float straightLinePitch = Math.abs(diff.deltaPitch() / rotationDifference) * verticalFactor;
+        float straightLineYaw = Math.abs(diff.deltaYaw() / rotationDifference) * safeHorizontal;
+        float straightLinePitch = Math.abs(diff.deltaPitch() / rotationDifference) * safeVertical;
 
         return new Rotation(
                 this.yaw + clamp(diff.deltaYaw(), -straightLineYaw, straightLineYaw),
@@ -143,7 +171,11 @@ public record Rotation(float yaw, float pitch, boolean isNormalized) {
     }
 
     public boolean approximatelyEquals(Rotation other, float tolerance) {
-        if (other == null) return false;
+        if (other == null || !Float.isFinite(tolerance)
+                || !Float.isFinite(yaw) || !Float.isFinite(pitch)
+                || !Float.isFinite(other.yaw) || !Float.isFinite(other.pitch)) {
+            return false;
+        }
         return angleTo(other) <= tolerance;
     }
 }

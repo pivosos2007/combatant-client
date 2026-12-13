@@ -103,10 +103,27 @@ public enum MovementUtil {
      * the existing vertical velocity is retained. Rotation uses the supplied yaw
      * rather than the player's visible camera yaw.
      */
+    private static boolean isFiniteHorizontal(Vec3 v) {
+        return v != null && Double.isFinite(v.x) && Double.isFinite(v.z);
+    }
+
+    private static Vec3 sanitizeVelocity(Vec3 v) {
+        if (v == null) return Vec3.ZERO;
+        return new Vec3(
+                Double.isFinite(v.x) ? v.x : 0.0,
+                Double.isFinite(v.y) ? v.y : 0.0,
+                Double.isFinite(v.z) ? v.z : 0.0
+        );
+    }
+
     public static Vec3 withStrafe(Vec3 currentVelocity, Vec3 movementInput, float yaw, double speed, double strength) {
-        if (currentVelocity == null) currentVelocity = Vec3.ZERO;
-        if (movementInput == null || movementInput.lengthSqr() < 1.0E-7) {
-            return new Vec3(0.0, currentVelocity.y, 0.0);
+        Vec3 safeVel = sanitizeVelocity(currentVelocity);
+        if (!isFiniteHorizontal(movementInput)
+                || !Float.isFinite(yaw)
+                || !Double.isFinite(speed)
+                || !Double.isFinite(strength)
+                || movementInput.lengthSqr() < 1.0E-7) {
+            return new Vec3(0.0, safeVel.y, 0.0);
         }
 
         if (strength < 0.0) strength = 0.0;
@@ -118,8 +135,8 @@ public enum MovementUtil {
             input = input.normalize();
         }
 
-        double prevX = currentVelocity.x * (1.0 - strength);
-        double prevZ = currentVelocity.z * (1.0 - strength);
+        double prevX = safeVel.x * (1.0 - strength);
+        double prevZ = safeVel.z * (1.0 - strength);
         double useSpeed = speed * strength;
 
         double rad = Math.toRadians(yaw);
@@ -128,36 +145,10 @@ public enum MovementUtil {
         double x = (input.x * cos - input.z * sin) * useSpeed + prevX;
         double z = (input.z * cos + input.x * sin) * useSpeed + prevZ;
 
-        return new Vec3(x, currentVelocity.y, z);
+        if (!Double.isFinite(x) || !Double.isFinite(z)) {
+            return new Vec3(0.0, safeVel.y, 0.0);
+        }
+        return new Vec3(x, safeVel.y, z);
     }
 
-    /**
-     * Blends current horizontal motion toward a world-space direction.
-     * Null or near-zero directions clear horizontal motion; vertical
-     * velocity is preserved.
-     */
-    public static Vec3 withStrafeDirection(Vec3 currentVelocity, Vec3 direction, double speed, double strength) {
-        if (currentVelocity == null) currentVelocity = Vec3.ZERO;
-        if (direction == null) {
-            return new Vec3(0.0, currentVelocity.y, 0.0);
-        }
-        double dirLen = Math.hypot(direction.x, direction.z);
-        if (dirLen < 1.0E-7) {
-            return new Vec3(0.0, currentVelocity.y, 0.0);
-        }
-
-        if (strength < 0.0) strength = 0.0;
-        if (strength > 1.0) strength = 1.0;
-
-        double dirX = direction.x / dirLen;
-        double dirZ = direction.z / dirLen;
-
-        double prevX = currentVelocity.x * (1.0 - strength);
-        double prevZ = currentVelocity.z * (1.0 - strength);
-        double useSpeed = speed * strength;
-
-        double x = dirX * useSpeed + prevX;
-        double z = dirZ * useSpeed + prevZ;
-        return new Vec3(x, currentVelocity.y, z);
-    }
 }

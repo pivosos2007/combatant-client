@@ -31,24 +31,37 @@ public enum RotationUtil {
      */
     public static double gcd() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null) return 0.0;
+        if (mc == null || mc.options == null || mc.options.sensitivity() == null) return 0.0;
         double sens = mc.options.sensitivity().get();
+        if (!Double.isFinite(sens)) return 0.0;
         double f = sens * 0.6 + 0.2;
         return f * f * f * 8.0 * 0.15;
     }
 
     public static float[] getRotations(Vec3 from, Vec3 to) {
+        if (from == null || to == null
+                || !Double.isFinite(from.x) || !Double.isFinite(from.y) || !Double.isFinite(from.z)
+                || !Double.isFinite(to.x) || !Double.isFinite(to.y) || !Double.isFinite(to.z)) {
+            return new float[]{0.0f, 0.0f};
+        }
         double dx = to.x - from.x;
         double dy = to.y - from.y;
         double dz = to.z - from.z;
-        double distXZ = Math.sqrt(dx * dx + dz * dz);
+        if (!Double.isFinite(dx) || !Double.isFinite(dy) || !Double.isFinite(dz)) {
+            return new float[]{0.0f, 0.0f};
+        }
+        double distXZ = Math.hypot(dx, dz);
 
         float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
         float pitch = (float) (-Math.toDegrees(Math.atan2(dy, distXZ)));
+        if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) {
+            return new float[]{0.0f, 0.0f};
+        }
         return new float[]{wrapDegrees(yaw), Mth.clamp(wrapDegrees(pitch), -90.0f, 90.0f)};
     }
 
     public static float[] getRotationsToEntity(Entity from, Entity target) {
+        if (from == null || target == null) return new float[]{0.0f, 0.0f};
         Vec3 src = from.getEyePosition();
         Vec3 dst = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0);
         if (target instanceof LivingEntity living) {
@@ -73,11 +86,25 @@ public enum RotationUtil {
     public static int estimateTicksToReach(float currentYaw, float currentPitch,
                                            float targetYaw, float targetPitch,
                                            float maxTurnPerTick) {
-        if (maxTurnPerTick <= 0.0f) return 1;
+        if (!Float.isFinite(currentYaw) || !Float.isFinite(currentPitch)
+                || !Float.isFinite(targetYaw) || !Float.isFinite(targetPitch)
+                || Float.isNaN(maxTurnPerTick)) {
+            return Integer.MAX_VALUE;
+        }
+        if (maxTurnPerTick <= 0.0f) {
+            return 1;
+        }
         float yawDiff = Math.abs(angleDifference(currentYaw, targetYaw));
         float pitchDiff = Math.abs(angleDifference(currentPitch, targetPitch));
         float maxDiff = Math.max(yawDiff, pitchDiff);
-        return Math.max(1, (int) Math.ceil(maxDiff / maxTurnPerTick));
+        if (!Float.isFinite(maxDiff)) {
+            return 1;
+        }
+        double ticks = Math.ceil(maxDiff / maxTurnPerTick);
+        if (!Double.isFinite(ticks) || ticks >= Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        return Math.max(1, (int) ticks);
     }
 
     public static Vec3 getRotationVector(float pitch, float yaw) {

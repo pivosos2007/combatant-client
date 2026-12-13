@@ -72,7 +72,7 @@ public enum ExplosionDamageUtil {
                                                  Vec3 explosionPos,
                                                  int predictedTicks,
                                                  boolean ignoreTerrain) {
-        return calculateExplosionDamage(entity, explosionPos, CRYSTAL_POWER, predictedTicks, ignoreTerrain, null);
+        return calculateExplosionDamage(entity, explosionPos, CRYSTAL_POWER, predictedTicks, ignoreTerrain, null, null);
     }
 
     public static DamageDebug debugCrystalDamage(LivingEntity entity,
@@ -80,7 +80,7 @@ public enum ExplosionDamageUtil {
                                                  int predictedTicks,
                                                  boolean ignoreTerrain,
                                                  BlockPos ghostObsidianPos) {
-        return calculateExplosionDamage(entity, explosionPos, CRYSTAL_POWER, predictedTicks, ignoreTerrain, ghostObsidianPos);
+        return calculateExplosionDamage(entity, explosionPos, CRYSTAL_POWER, predictedTicks, ignoreTerrain, ghostObsidianPos, null);
     }
 
     public static float getExplosionDamage(LivingEntity entity,
@@ -88,7 +88,7 @@ public enum ExplosionDamageUtil {
                                            float power,
                                            int predictedTicks,
                                            boolean ignoreTerrain) {
-        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, ignoreTerrain, null).finalDamage();
+        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, ignoreTerrain, null, null).finalDamage();
     }
 
     public static float getExplosionDamage(LivingEntity entity,
@@ -97,7 +97,7 @@ public enum ExplosionDamageUtil {
                                            int predictedTicks,
                                            boolean ignoreTerrain,
                                            BlockPos ghostObsidianPos) {
-        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, ignoreTerrain, ghostObsidianPos).finalDamage();
+        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, ignoreTerrain, ghostObsidianPos, null).finalDamage();
     }
 
     /** Client-thread batch for one observation; do not retain across ticks or entity mutations. */
@@ -118,9 +118,9 @@ public enum ExplosionDamageUtil {
         public float damageWithCutoff(Vec3 explosionPos, double minimumDamage) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null || entity.level() != mc.level || entity.isInvulnerable()
-                    || explosionPos == null) return 0.0f;
+                    || explosionPos == null || !isFiniteVec3(explosionPos)) return 0.0f;
             return calculatePreparedDamage(entity, explosionPos, CRYSTAL_POWER, box,
-                    distanceOrigin.distanceToSqr(explosionPos), ignoreTerrain, null, minimumDamage, false).finalDamage();
+                    distanceOrigin.distanceToSqr(explosionPos), ignoreTerrain, null, null, minimumDamage, false).finalDamage();
         }
     }
 
@@ -133,22 +133,32 @@ public enum ExplosionDamageUtil {
                                                         float power,
                                                         int predictedTicks,
                                                         boolean ignoreTerrain,
-                                                        BlockPos ghostObsidianPos) {
+                                                        BlockPos ghostObsidianPos,
+                                                        BlockPos clearedCell) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null || entity == null || explosionPos == null)
             return emptyDebug("null", null, 0.0);
         if (entity.isInvulnerable()) return emptyDebug("invulnerable", entity.getBoundingBox(), 0.0);
+        if (!Float.isFinite(power) || power <= 0.0f || !isFiniteVec3(explosionPos)) {
+            return emptyDebug("invalid", entity.getBoundingBox(), 0.0);
+        }
 
         AABB box = getPredictedBox(entity, predictedTicks);
         return calculatePreparedDamage(entity, explosionPos, power, box,
                 getExposureDistanceSq(entity, box, explosionPos, predictedTicks), ignoreTerrain,
-                ghostObsidianPos, 0.0, true);
+                ghostObsidianPos, clearedCell, 0.0, true);
     }
 
     private static DamageDebug calculatePreparedDamage(LivingEntity entity, Vec3 explosionPos,
                                                         float power, AABB box, double distanceToExplosionSq,
                                                         boolean ignoreTerrain, BlockPos ghostObsidianPos,
+                                                        BlockPos clearedCell,
                                                         double minimumDamage, boolean debug) {
+        if (!Float.isFinite(power) || power <= 0.0f
+                || !isFiniteVec3(explosionPos) || !isFiniteBox(box)
+                || !Double.isFinite(distanceToExplosionSq) || distanceToExplosionSq < 0.0) {
+            return emptyDebug("invalid", box, Double.isFinite(distanceToExplosionSq) ? distanceToExplosionSq : 0.0);
+        }
         if (!intersectsExplosionRange(explosionPos, box, power)) {
             return emptyDebug("range_box", box, entity.distanceToSqr(explosionPos));
         }
@@ -159,6 +169,9 @@ public enum ExplosionDamageUtil {
         }
 
         double distanceDecay = 1.0 - (Math.sqrt(distanceToExplosionSq) / explosionDiameter);
+        if (!Double.isFinite(distanceDecay) || distanceDecay <= 0.0) {
+            return emptyDebug("distance", box, distanceToExplosionSq);
+        }
         if (minimumDamage > 0.0) {
             // The cutoff must remain an upper bound even for nonstandard effect amplifiers.
             var resistance = StatusEffectAccess.get(entity, MobEffects.RESISTANCE);
@@ -168,10 +181,10 @@ public enum ExplosionDamageUtil {
                 return emptyDebug("below_threshold", box, distanceToExplosionSq);
             }
         }
-        ExposureDebug exposureDebug = getExposure(entity, explosionPos, box, ignoreTerrain, ghostObsidianPos, debug);
+        ExposureDebug exposureDebug = getExposure(entity, explosionPos, box, ignoreTerrain, ghostObsidianPos, clearedCell, debug);
         float exposure = exposureDebug.exposure();
         double impact = exposure * distanceDecay;
-        if (impact <= 0.0) {
+        if (!Double.isFinite(impact) || impact <= 0.0) {
             return new DamageDebug(
                     "impact",
                     exposure,
@@ -219,11 +232,28 @@ public enum ExplosionDamageUtil {
         );
     }
 
-    private static float rawDamage(double impact, double diameter) {
-        return impact <= 0.0 ? 0.0f : (float) (((impact * impact + impact) / 2.0) * 7.0 * diameter + 1.0);
+    static float rawDamage(double impact, double diameter) {
+        if (!Double.isFinite(impact) || !Double.isFinite(diameter) || impact <= 0.0 || diameter <= 0.0) {
+            return 0.0f;
+        }
+        double raw = ((impact * impact + impact) / 2.0) * 7.0 * diameter + 1.0;
+        return Double.isFinite(raw) ? (float) raw : 0.0f;
+    }
+
+    private static boolean isFiniteVec3(Vec3 v) {
+        return v != null && Double.isFinite(v.x) && Double.isFinite(v.y) && Double.isFinite(v.z);
+    }
+
+    private static boolean isFiniteBox(AABB box) {
+        return box != null
+                && Double.isFinite(box.minX) && Double.isFinite(box.minY) && Double.isFinite(box.minZ)
+                && Double.isFinite(box.maxX) && Double.isFinite(box.maxY) && Double.isFinite(box.maxZ);
     }
 
     private static boolean intersectsExplosionRange(Vec3 explosionPos, AABB box, float power) {
+        if (!isFiniteVec3(explosionPos) || !isFiniteBox(box) || !Float.isFinite(power) || power <= 0.0f) {
+            return false;
+        }
         double maxDist = power * 2.0;
         return new AABB(
                 Mth.floor(explosionPos.x - maxDist - 1.0),
@@ -275,28 +305,36 @@ public enum ExplosionDamageUtil {
         return new DamageDebug(reason, 0.0f, 0.0, 0.0, 0.0f, 0.0f, 0.0f, 0.0f, distanceSq, box, 0, 0, null, null, null, false, false);
     }
 
-    private static ExposureDebug getExposure(LivingEntity entity, Vec3 source, AABB box, boolean ignoreTerrain, BlockPos ghostObsidianPos, boolean debug) {
-        return getExposureToExplosion(entity, source, box, ignoreTerrain ? 600.0f : null, ghostObsidianPos, debug);
+    private static ExposureDebug getExposure(LivingEntity entity, Vec3 source, AABB box, boolean ignoreTerrain, BlockPos ghostObsidianPos, BlockPos clearedCell, boolean debug) {
+        return getExposureToExplosion(entity, source, box, ignoreTerrain ? 600.0f : null, ghostObsidianPos, clearedCell, debug);
     }
 
-    private static ExposureDebug getExposureToExplosion(LivingEntity entity, Vec3 source, AABB box, Float maxBlastResistance, BlockPos ghostObsidianPos, boolean debug) {
+    private static ExposureDebug getExposureToExplosion(LivingEntity entity, Vec3 source, AABB box, Float maxBlastResistance, BlockPos ghostObsidianPos, BlockPos clearedCell, boolean debug) {
+        if (!isFiniteVec3(source) || !isFiniteBox(box)) {
+            return new ExposureDebug(0.0f, 0, 0, null, null, null, false, false);
+        }
         double sizeX = box.maxX - box.minX;
         double sizeY = box.maxY - box.minY;
         double sizeZ = box.maxZ - box.minZ;
+        if (!Double.isFinite(sizeX) || !Double.isFinite(sizeY) || !Double.isFinite(sizeZ)
+                || sizeX < 0.0 || sizeY < 0.0 || sizeZ < 0.0) {
+            return new ExposureDebug(0.0f, 0, 0, null, null, null, false, false);
+        }
         double stepX = 1.0 / (sizeX * 2.0 + 1.0);
         double stepY = 1.0 / (sizeY * 2.0 + 1.0);
         double stepZ = 1.0 / (sizeZ * 2.0 + 1.0);
         double offsetX = (1.0 - Math.floor(1.0 / stepX) * stepX) / 2.0;
         double offsetZ = (1.0 - Math.floor(1.0 / stepZ) * stepZ) / 2.0;
 
-        if (stepX < 0.0 || stepY < 0.0 || stepZ < 0.0) {
+        if (!Double.isFinite(stepX) || !Double.isFinite(stepY) || !Double.isFinite(stepZ)
+                || stepX <= 0.0 || stepY <= 0.0 || stepZ <= 0.0) {
             return new ExposureDebug(0.0f, 0, 0, null, null, null, false, false);
         }
 
         int sampleCountX = estimateSampleCount(sizeX);
         int sampleCountY = estimateSampleCount(sizeY);
         int sampleCountZ = estimateSampleCount(sizeZ);
-        long estimatedTotalSamples = (long) sampleCountX * sampleCountY * sampleCountZ;
+        long estimatedTotalSamples = estimateTotalSamples(sampleCountX, sampleCountY, sampleCountZ);
 
         if (estimatedTotalSamples > MAX_EXPOSURE_TOTAL_SAMPLES) {
             return getExposureToExplosionCapped(
@@ -308,7 +346,7 @@ public enum ExplosionDamageUtil {
                     sampleCountY,
                     sampleCountZ,
                     estimatedTotalSamples,
-                    ghostObsidianPos, debug
+                    ghostObsidianPos, clearedCell, debug
             );
         }
 
@@ -334,7 +372,7 @@ public enum ExplosionDamageUtil {
                             ClipContext.Block.COLLIDER,
                             ClipContext.Fluid.NONE,
                             shapeContext
-                    ), maxBlastResistance, ghostObsidianPos);
+                    ), maxBlastResistance, ghostObsidianPos, clearedCell);
                     if (hitResult.getType() == HitResult.Type.MISS) {
                         hits++;
                     } else if (debug && firstBlockedPos == null) {
@@ -369,17 +407,23 @@ public enum ExplosionDamageUtil {
                                                               int baseCountY,
                                                               int baseCountZ,
                                                               long estimatedTotalSamples,
-                                                              BlockPos ghostObsidianPos, boolean debug) {
+                                                              BlockPos ghostObsidianPos, BlockPos clearedCell, boolean debug) {
         int sampleCountX = baseCountX;
         int sampleCountY = baseCountY;
         int sampleCountZ = baseCountZ;
 
-        double scale = Math.cbrt((double) MAX_EXPOSURE_TOTAL_SAMPLES / (double) estimatedTotalSamples);
+        double scale = Math.cbrt((double) MAX_EXPOSURE_TOTAL_SAMPLES / (double) Math.max(1L, estimatedTotalSamples));
         sampleCountX = clampSampleCount((int) Math.round(sampleCountX * scale), baseCountX);
         sampleCountY = clampSampleCount((int) Math.round(sampleCountY * scale), baseCountY);
         sampleCountZ = clampSampleCount((int) Math.round(sampleCountZ * scale), baseCountZ);
 
-        while ((long) sampleCountX * sampleCountY * sampleCountZ > MAX_EXPOSURE_TOTAL_SAMPLES) {
+        // Jump each axis straight to its cap; decrementing one step per iteration
+        // takes millions of passes for extreme base counts.
+        sampleCountX = capAxisCount(sampleCountX, sampleCountY, sampleCountZ);
+        sampleCountY = capAxisCount(sampleCountY, sampleCountX, sampleCountZ);
+        sampleCountZ = capAxisCount(sampleCountZ, sampleCountX, sampleCountY);
+
+        while (estimateTotalSamples(sampleCountX, sampleCountY, sampleCountZ) > MAX_EXPOSURE_TOTAL_SAMPLES) {
             if (sampleCountX >= sampleCountY && sampleCountX >= sampleCountZ && sampleCountX > MIN_CAPPED_SAMPLES_PER_AXIS) {
                 sampleCountX--;
             } else if (sampleCountY >= sampleCountZ && sampleCountY > MIN_CAPPED_SAMPLES_PER_AXIS) {
@@ -415,7 +459,7 @@ public enum ExplosionDamageUtil {
                             ClipContext.Block.COLLIDER,
                             ClipContext.Fluid.NONE,
                             shapeContext
-                    ), maxBlastResistance, ghostObsidianPos);
+                    ), maxBlastResistance, ghostObsidianPos, clearedCell);
                     if (hitResult.getType() == HitResult.Type.MISS) {
                         hits++;
                     } else if (debug && firstBlockedPos == null) {
@@ -442,24 +486,54 @@ public enum ExplosionDamageUtil {
         );
     }
 
-    private static int estimateSampleCount(double size) {
-        return Math.max(2, (int) Math.floor(size * 2.0 + 1.0) + 1);
+    static int estimateSampleCount(double size) {
+        if (!Double.isFinite(size) || size <= 0.0) {
+            return 2;
+        }
+        double samples = Math.floor(size * 2.0 + 1.0) + 1.0;
+        if (!Double.isFinite(samples) || samples >= Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        return Math.max(2, (int) samples);
+    }
+
+    static long estimateTotalSamples(int countX, int countY, int countZ) {
+        if (countX <= 0 || countY <= 0 || countZ <= 0) {
+            return 0L;
+        }
+        if (countX > Long.MAX_VALUE / countY) {
+            return Long.MAX_VALUE;
+        }
+        long xy = (long) countX * countY;
+        if (xy > Long.MAX_VALUE / countZ) {
+            return Long.MAX_VALUE;
+        }
+        return xy * countZ;
     }
 
     private static int clampSampleCount(int proposed, int original) {
         return Math.max(MIN_CAPPED_SAMPLES_PER_AXIS, Math.min(original, proposed));
     }
 
+    private static int capAxisCount(int axisCount, int otherCountA, int otherCountB) {
+        long otherProduct = estimateTotalSamples(1, otherCountA, otherCountB);
+        if (otherProduct <= 0L) {
+            return axisCount;
+        }
+        long allowed = MAX_EXPOSURE_TOTAL_SAMPLES / otherProduct;
+        if (allowed >= axisCount) {
+            return axisCount;
+        }
+        return (int) Math.max(MIN_CAPPED_SAMPLES_PER_AXIS, allowed);
+    }
+
     private static double sampleCoordinate(double min, double max, int index, int total) {
         if (total <= 1) {
-            return (min + max) * 0.5;
+            return min * 0.5 + max * 0.5;
         }
         double t = (index + 0.5) / total;
         return Mth.lerp(t, min, max);
     }
-
-    /** Cell treated as air by {@link #raycast}; set only around {@link #getExplosionDamageThroughClearedCell}. */
-    private static BlockPos clearedCell;
 
     /**
      * Explosion damage as if the block at {@code clearedCell} were already gone (a respawn anchor removes itself
@@ -470,15 +544,10 @@ public enum ExplosionDamageUtil {
                                                              float power,
                                                              int predictedTicks,
                                                              BlockPos cleared) {
-        clearedCell = cleared;
-        try {
-            return getExplosionDamage(entity, explosionPos, power, predictedTicks, false);
-        } finally {
-            clearedCell = null;
-        }
+        return calculateExplosionDamage(entity, explosionPos, power, predictedTicks, false, null, cleared).finalDamage();
     }
 
-    private static BlockHitResult raycast(ClipContext context, Float maxBlastResistance, BlockPos ghostObsidianPos) {
+    private static BlockHitResult raycast(ClipContext context, Float maxBlastResistance, BlockPos ghostObsidianPos, BlockPos clearedCell) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null) {
             return BlockHitResult.miss(context.getTo(), Direction.getApproximateNearest(0.0, 0.0, 1.0), BlockPos.containing(context.getTo()));
