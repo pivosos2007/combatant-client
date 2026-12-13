@@ -24,7 +24,8 @@ import combatant.client.input.InputDevice;
 import combatant.client.input.InputKey;
 import combatant.client.input.InputKeys;
 import combatant.client.input.InputModifiers;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
@@ -167,8 +168,8 @@ public final class CombatProtocolHeuristicsEditorState {
     }
 
     public void render(int width, int height) {
-        float dt = AnimationUtility.deltaTime();
-        openAnim = AnimationUtility.snap(AnimationUtility.approach(openAnim, 1f, dt, 8.5f), 1f, 0.008f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        openAnim = ScalarInterpolation.snapWithinIeee(ScalarInterpolation.stepByRateIeee(openAnim, 1f, dt, 8.5f), 1f, 0.008f);
         float eased = easeOutCubic(openAnim);
         windowX = (width - WINDOW_W) * 0.5f;
         windowY = (height - WINDOW_H) * 0.5f + (1f - eased) * 10f * SCALE;
@@ -429,9 +430,9 @@ public final class CombatProtocolHeuristicsEditorState {
             boolean hovered = bounds.contains(mx, my);
             focusAnim = animate(focusAnim, focused, 13f);
             hoverAnim = animate(hoverAnim, hovered, 13f);
-            blink += AnimationUtility.deltaTime();
-            scrollY = AnimationUtility.approach(scrollY, targetScrollY, 0.28f);
-            scrollX = AnimationUtility.approach(scrollX, targetScrollX, 0.28f);
+            blink += FastFps.frameTiming().frameDeltaSeconds();
+            scrollY = ScalarInterpolation.lerpClampedNativePrecision(scrollY, targetScrollY, 0.28f);
+            scrollX = ScalarInterpolation.lerpClampedNativePrecision(scrollX, targetScrollX, 0.28f);
 
             int baseA = SettingsGuiPalette.mix(palette.moduleCardTop(), palette.panelBgLeft(), 0.30f);
             int baseB = SettingsGuiPalette.mix(palette.moduleCardBottom(), palette.panelBgRight(), 0.28f);
@@ -845,8 +846,8 @@ public final class CombatProtocolHeuristicsEditorState {
 
     private static float animate(float value, boolean active, float speed) {
         float target = active ? 1f : 0f;
-        return AnimationUtility.snap(
-                AnimationUtility.approach(value, target, AnimationUtility.deltaTime(), speed),
+        return ScalarInterpolation.snapWithinIeee(
+                ScalarInterpolation.stepByRateIeee(value, target, FastFps.frameTiming().frameDeltaSeconds(), speed),
                 target,
                 0.01f
         );

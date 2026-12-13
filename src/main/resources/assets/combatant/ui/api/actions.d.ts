@@ -5,19 +5,37 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-/** String reference dispatched through UiActionRegistry. */
-export type UiActionRef = string;
+import type { UiEvents } from "./ui.js";
 
-/** Event name stored in UiNode.events. */
-// TODO: Define scoped typed action references and control event payloads aligned with Java action dispatch.
-export type UiActionEvent =
-  | "click"
-  | "change"
-  | "input"
-  | "scroll"
-  | "focus"
-  | "blur"
-  | string;
+export type { UiActionRef } from "./ui.js";
 
-/** Convenience map for node event bindings. */
-export type UiActionMap = Partial<Record<UiActionEvent, UiActionRef>>;
+/** Canonical node event names; refs identify actions, not capabilities or callbacks. */
+export type UiActionEvent = keyof UiEvents;
+
+/** Same sparse event map accepted by every canonical node factory. */
+export type UiActionMap = UiEvents;
+
+/** Native lexical reference. The name is resolved against a committed component identity at dispatch. */
+export type UiMountedActionRef<N extends string = string> =
+  | `@mounted.${N}`
+  | `@mounted.${N}:${string}`
+  | `@mounted.${number}.${N}`
+  | `@mounted.${number}.${N}:${string}`;
+
+export type UiMountedActionOptions = Readonly<{
+  /** Logical component identities outward from the innermost origin, 0–255. Default: 0. */
+  hops?: number;
+  /** Opaque native argument, validated by the registered handler. No trailing U+0000–U+0020. */
+  argument?: string;
+}>;
+
+export declare const actions: Readonly<{
+  /**
+   * Builds a canonical lexical reference usable in any existing node event or control action.
+   * The local name has 1–64 ASCII characters: [A-Za-z_][A-Za-z0-9_-]*.
+   * The host must register the action on the selected mounted component with the appropriate
+   * event type and argument validator. Missing registrations do not fall back to outer owners.
+   * A reference neither registers a handler nor grants authority to invoke it.
+   */
+  mounted<N extends string>(name: N, options?: UiMountedActionOptions): UiMountedActionRef<N>;
+}>;

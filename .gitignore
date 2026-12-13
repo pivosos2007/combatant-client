@@ -50,3 +50,4 @@ export_cache/
 /fabric.mod.json
 /.codex/
 /task-ext.md
+/.cppls/

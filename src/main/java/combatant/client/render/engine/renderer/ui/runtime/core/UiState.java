@@ -8,15 +8,22 @@
 package combatant.client.render.engine.renderer.ui.runtime.core;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
-import combatant.client.render.engine.renderer.ui.runtime.animation.UiAnimationState;
+import combatant.client.runtime.animation.easing.EasingCurve;
 import combatant.client.render.engine.renderer.ui.runtime.animation.UiEasing;
-import combatant.client.render.engine.renderer.ui.runtime.animation.UiMotionSignal;
 
 import java.util.Map;
 // TODO: Support retained component-local state and binding subscriptions. Centralize hover, focus, selection, editing and animation ownership without storing domain configuration values as independent writable copies.
 public final class UiState {
-    private final Map<String, UiAnimationState> animations = new Object2ObjectOpenHashMap<>();
-    private final Map<String, UiMotionSignal> motionSignals = new Object2ObjectOpenHashMap<>();
+    private final UiNode layoutOwner;
+
+    public UiState() { this(null); }
+
+    UiState(UiNode layoutOwner) { this.layoutOwner = layoutOwner; }
+
+    private UiMotionScope.Binding[] typedMotionSignals;
+    private Map<String, UiMotionScope.Binding> motionSignals;
+    private UiMotionScope motionScope;
+    private boolean motionRetired;
     private final UiMaterialInteractionState materialInteraction = new UiMaterialInteractionState();
     public UiMaterialInteractionState materialInteraction() { return materialInteraction; }
 
@@ -54,6 +61,8 @@ public final class UiState {
     private float scrollY;
     private float targetScrollX;
     private float targetScrollY;
+    private Object directScrollOwner;
+    private boolean directScrollPending;
     private long lastScrollInteractionNanos;
     private long lastScrollTickNanos;
     private boolean scrollbarHovered;
@@ -66,6 +75,7 @@ public final class UiState {
     private long marqueeLastNanos;
     private float contentWidth;
     private float contentHeight;
+    private UiVirtualViewport virtualViewport;
 
     public boolean hovered() {
         return hovered;
@@ -100,21 +110,130 @@ public final class UiState {
     }
 
     public float contentWidth() {
-        return contentWidth;
+        return virtualViewport != null && virtualViewport.generation() != 0 && virtualViewport.horizontal()
+                ? (float) virtualViewport.contentExtent() : contentWidth;
     }
 
     public float contentHeight() {
-        return contentHeight;
+        return virtualViewport != null && virtualViewport.generation() != 0 && !virtualViewport.horizontal()
+                ? (float) virtualViewport.contentExtent() : contentHeight;
     }
 
-    public Map<String, UiAnimationState> animations() {
-        return animations;
+    /**
+     * Lazily attaches a virtual collection to this retained node. The index represents
+     * the entire content extent on its axis once a snapshot is published; ordinary
+     * layout continues to supply the cross-axis extent. Owner thread only.
+     * Clear the existing index before changing axes or replacing the collection identity.
+     */
+    public UiVirtualViewport virtualViewport(boolean horizontal) {
+        if (virtualViewport == null) virtualViewport = new UiVirtualViewport(this, horizontal);
+        else if (virtualViewport.horizontal() != horizontal) throw new IllegalStateException("Virtual viewport axis changed");
+        return virtualViewport;
+    }
+
+    public UiVirtualViewport existingVirtualViewport() { return virtualViewport; }
+
+    /** Releases retained keys and measurements without resetting unrelated scroll state. */
+    public void clearVirtualViewport() {
+        if (virtualViewport == null) return;
+        interruptDirectScroll();
+        virtualViewport.release();
+        virtualViewport = null;
+        virtualGeometryChanged();
+    }
+
+    void virtualGeometryChanged() {
+        if (layoutOwner != null) layoutOwner.invalidateLayout();
     }
 
     public float motion(String name, float target, long durationMs, UiEasing easing, long nowNanos) {
         if (name == null || name.isBlank()) return target;
-        UiMotionSignal signal = motionSignals.computeIfAbsent(name, ignored -> new UiMotionSignal());
-        return signal.sample(target, durationMs, easing, nowNanos);
+        var curve = (easing == null ? UiEasing.EASE_OUT_CUBIC : easing).curve();
+        return sampleMotion(UiMotionSlot.forName(name), name, target, durationMs, curve, nowNanos);
+    }
+
+    /** Native paint-only target; the supplied easing is shared with non-UI consumers. */
+    public float motion(UiMotionSlot slot, float target, long durationMs, EasingCurve curve, long nowNanos) {
+        return sampleMotion(java.util.Objects.requireNonNull(slot), null, target, durationMs,
+                java.util.Objects.requireNonNull(curve), nowNanos);
+    }
+
+    private float sampleMotion(UiMotionSlot slot, String name, float target, long durationMs,
+                               EasingCurve curve, long nowNanos) {
+        float safeTarget = Float.isFinite(target) ? target : 0f;
+        if (motionRetired) return safeTarget;
+        UiMotionScope scope = motionScope;
+        if (scope == null) {
+            UiNode root = layoutOwner;
+            while (root != null && root.parent() != null) root = root.parent();
+            UiState rootState = root == null ? this : root.state();
+            if (rootState.motionRetired) return safeTarget;
+            motionScope = scope = rootState.ensureMotionScope(nowNanos);
+        }
+        if (scope.isClosed()) return safeTarget;
+        long duration = UiMotionScope.durationNanos(durationMs);
+        UiMotionScope.Binding binding;
+        if (slot != null) {
+            if (typedMotionSignals == null) typedMotionSignals = new UiMotionScope.Binding[UiMotionSlot.COUNT];
+            binding = typedMotionSignals[slot.ordinal()];
+        } else {
+            if (motionSignals == null) motionSignals = new Object2ObjectOpenHashMap<>();
+            binding = motionSignals.get(name);
+        }
+        if (binding == null) {
+            scope.observe(nowNanos);
+            binding = new UiMotionScope.Binding(safeTarget, duration, curve);
+            if (slot != null) typedMotionSignals[slot.ordinal()] = binding;
+            else motionSignals.put(name, binding);
+            return safeTarget;
+        }
+        return scope.sample(binding, safeTarget, duration, curve, nowNanos);
+    }
+
+    UiMotionScope ensureMotionScope(long nowNanos) {
+        if (motionScope == null) motionScope = new UiMotionScope(this, nowNanos);
+        else if (!motionScope.owns(this)) throw new IllegalStateException("Motion root identity changed");
+        return motionScope;
+    }
+
+    /** Opens the common animation boundary for one synchronous native document paint. */
+    public void beginMotionFrame(long nowNanos) {
+        if (motionRetired) return;
+        if (layoutOwner != null && layoutOwner.parent() != null)
+            throw new IllegalStateException("Motion frame requires a document root");
+        ensureMotionScope(nowNanos).beginFrame(nowNanos);
+    }
+
+    /** Ends the paint boundary; safe when the root was retired during paint. */
+    public void endMotionFrame() {
+        if (motionScope != null && motionScope.owns(this)) motionScope.endFrame();
+    }
+
+    /** Reconciliation commit only. Revokes native-node motion even without a component identity. */
+    public void retireMotion() {
+        if (motionRetired) return;
+        motionRetired = true;
+        var scope = motionScope;
+        motionScope = null;
+        try {
+            if (scope != null) {
+                if (scope.owns(this)) scope.close();
+                else {
+                    if (typedMotionSignals != null) {
+                        for (var binding : typedMotionSignals) {
+                            if (binding != null) scope.release(binding);
+                        }
+                    }
+                    if (motionSignals != null) {
+                        for (var binding : motionSignals.values()) scope.release(binding);
+                    }
+                }
+            }
+        } finally {
+            if (motionSignals != null) motionSignals.clear();
+            motionSignals = null;
+            typedMotionSignals = null;
+        }
     }
 
     public float targetScrollX() { return targetScrollX; }
@@ -153,20 +272,82 @@ public final class UiState {
 
     /** Immediate scroll assignment used by layout/runtime correction paths. */
     public void setScroll(float scrollX, float scrollY) {
-        this.scrollX = scrollX;
-        this.scrollY = scrollY;
+        directScrollOwner = null;
+        directScrollPending = false;
+        setCurrentScroll(scrollX, scrollY);
         this.targetScrollX = scrollX;
         this.targetScrollY = scrollY;
     }
 
     public void setCurrentScroll(float scrollX, float scrollY) {
+        if (Float.compare(this.scrollX, scrollX) == 0 && Float.compare(this.scrollY, scrollY) == 0) return;
         this.scrollX = scrollX;
         this.scrollY = scrollY;
+        if (layoutOwner != null) layoutOwner.invalidateAssignment();
     }
 
     public void setTargetScroll(float scrollX, float scrollY) {
+        directScrollOwner = null;
+        directScrollPending = false;
         this.targetScrollX = scrollX;
         this.targetScrollY = scrollY;
+    }
+
+    /** Internal anchor correction on one virtual axis. Unlike an authored scroll command,
+     * this preserves the direct lease and any accepted target awaiting the scroll tick. */
+    void rebaseVirtualScroll(boolean horizontal, float current, float target) {
+        if (horizontal) {
+            setCurrentScroll(current, scrollY);
+            targetScrollX = target;
+        } else {
+            setCurrentScroll(scrollX, current);
+            targetScrollY = target;
+        }
+        if (directScrollOwner != null) directScrollPending = true;
+    }
+
+    /** Geometry-only target clamp by the normal scroll tick. Returns whether the active
+     * direct writer should apply the corrected target without smoothing. */
+    public boolean clampScrollTarget(float x, float y) {
+        targetScrollX = x;
+        targetScrollY = y;
+        return directScrollOwner != null;
+    }
+
+    /** Owner-thread direct manipulation; the token is not a second source of scroll offsets. */
+    public boolean claimDirectScroll(Object token) {
+        if (token == null || directScrollOwner != null || scrollbarDragging) return false;
+        directScrollOwner = token;
+        return true;
+    }
+
+    public boolean ownsDirectScroll(Object token) {
+        return token != null && directScrollOwner == token;
+    }
+
+    /** Publishes an immediate target, not a current offset: the normal scroll tick must still
+     * observe and report the change so UiRuntime performs its normal assignment/layout pass. */
+    public boolean setDirectScrollTarget(Object token, float x, float y, long nowNanos) {
+        if (!ownsDirectScroll(token) || !Float.isFinite(x) || !Float.isFinite(y) || x < 0 || y < 0) return false;
+        targetScrollX = x;
+        targetScrollY = y;
+        directScrollPending = true;
+        markScrollInteraction(nowNanos);
+        return true;
+    }
+
+    public void releaseDirectScroll(Object token) {
+        if (ownsDirectScroll(token)) directScrollOwner = null;
+    }
+
+    /** External wheel/scrollbar takeover also stops a fling at an exhausted edge. Keep an
+     * already accepted direct target pending unless the new writer replaces it. */
+    public void interruptDirectScroll() { directScrollOwner = null; }
+
+    public boolean consumeDirectScrollTarget() {
+        boolean pending = directScrollPending;
+        directScrollPending = false;
+        return pending;
     }
 
     public void markScrollInteraction(long nowNanos) {
@@ -176,7 +357,10 @@ public final class UiState {
     public void setLastScrollTickNanos(long value) { this.lastScrollTickNanos = value; }
 
     public void setScrollbarHovered(boolean value) { this.scrollbarHovered = value; }
-    public void setScrollbarDragging(boolean value) { this.scrollbarDragging = value; }
+    public void setScrollbarDragging(boolean value) {
+        if (value) interruptDirectScroll();
+        this.scrollbarDragging = value;
+    }
     public void setScrollbarDragGrab(float value) { this.scrollbarDragGrab = value; }
 
     public void setMarqueeOffset(float value) { this.marqueeOffset = Math.max(0.0f, value); }
@@ -187,6 +371,19 @@ public final class UiState {
     public void setContentSize(float contentWidth, float contentHeight) {
         this.contentWidth = Math.max(0.0f, contentWidth);
         this.contentHeight = Math.max(0.0f, contentHeight);
+    }
+
+    int reconcileFlags() {
+        return (hovered ? 1 : 0) | (active ? 2 : 0) | (focused ? 4 : 0)
+                | (focusVisible ? 8 : 0) | (disabled ? 16 : 0);
+    }
+
+    void restoreReconcileFlags(int flags) {
+        hovered = (flags & 1) != 0;
+        active = (flags & 2) != 0;
+        focused = (flags & 4) != 0;
+        focusVisible = (flags & 8) != 0;
+        disabled = (flags & 16) != 0;
     }
 
     public int flags() {

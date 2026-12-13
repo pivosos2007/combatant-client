@@ -1,0 +1,86 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+#ifndef COMBATANT_UI_SURFACE_EFFECT_GLSL
+#define COMBATANT_UI_SURFACE_EFFECT_GLSL
+
+// The response owns a different range and binding from the analytic clip table.
+#ifdef COMBATANT_SURFACE_EFFECT_SSBO
+#define COMBATANT_COVERAGE_READ_STORAGE 1
+#define COMBATANT_COVERAGE_TABLE_BINDING 8
+#endif
+#include <combatant:shaders/ui/includes/ui_coverage_table.glsl>
+
+#ifdef COMBATANT_CLIP_NATIVE_COORDS
+#ifndef COMBATANT_SURFACE_EFFECT_SSBO
+layout(binding = 8) uniform sampler2D uEffectTable;
+#endif
+layout(std140, binding = 9) uniform UIEffectState {
+    ivec4 uEffectRange; // first texel, response count, reserved, reserved
+    vec4 uEffectScreen; // framebuffer size, logical viewport size
+};
+#else
+uniform sampler2D uEffectTable;
+layout(std140) uniform UIEffectState {
+    ivec4 uEffectRange; // first texel, response count, reserved, reserved
+    vec4 uEffectScreen; // framebuffer size, logical viewport size
+};
+#endif
+
+#ifdef COMBATANT_SURFACE_EFFECT_SSBO
+#define COMBATANT_RESPONSE_WORD(word, index) combatantCoverageWords[(word) + (index)]
+#define COMBATANT_RESPONSE_COVERAGE(word, terms, pos) combatantCoverageProgram((word), (terms), (pos))
+#else
+#define COMBATANT_RESPONSE_WORD(word, index) combatantReadTableWord(uEffectTable, (word), (index))
+#define COMBATANT_RESPONSE_COVERAGE(word, terms, pos) combatantCoverageProgram(uEffectTable, (word), (terms), (pos))
+#endif
+
+// The ordinary UI graphics path uses the same top-left mapping as analytic clipping.
+// The descriptor explicitly selects straight or premultiplied display-space color.
+vec4 combatantApplySurfaceEffect(vec4 source) {
+#ifdef COMBATANT_CLIP_NATIVE_COORDS
+    // Native logical coordinates already account for the Vulkan origin and layer extent.
+    vec2 logicalPosition = combatantLogicalFragCoord();
+#else
+    vec2 scale = max(uEffectScreen.zw, vec2(1.0)) / max(uEffectScreen.xy, vec2(1.0));
+    vec2 logicalPosition = vec2(gl_FragCoord.x * scale.x,
+                              uEffectScreen.w - gl_FragCoord.y * scale.y);
+#endif
+    int word = uEffectRange.x;
+    for (int i = 0; i < uEffectRange.y; ++i) {
+        uint op = COMBATANT_RESPONSE_WORD(word, 0);
+        int terms = int(COMBATANT_RESPONSE_WORD(word, 1));
+        uint rgb = COMBATANT_RESPONSE_WORD(word, 2);
+        float value = uintBitsToFloat(COMBATANT_RESPONSE_WORD(word, 3));
+        float coverage = COMBATANT_RESPONSE_COVERAGE(word + 4, terms, logicalPosition);
+        if (op == 1u) {
+            vec3 target = vec3(float((rgb >> 16u) & 255u), float((rgb >> 8u) & 255u), float(rgb & 255u)) / 255.0;
+#ifdef COMBATANT_SURFACE_EFFECT_PREMULTIPLIED
+            // The target color is straight RGB; convert with the current source alpha.
+            // No unpremultiply/division, including zero-alpha pixels and clipped edges.
+            source.rgb = mix(source.rgb, target * source.a, coverage * value);
+#else
+            source.rgb = mix(source.rgb, target, coverage * value);
+#endif
+        } else if (op == 2u) {
+            float opacity = mix(1.0, value, coverage);
+#ifdef COMBATANT_SURFACE_EFFECT_PREMULTIPLIED
+            source *= opacity;
+#else
+            source.a *= opacity;
+#endif
+        }
+        word += 4 + terms * COMBATANT_FIELD_RECORD_WORDS;
+    }
+    return source;
+}
+#undef COMBATANT_RESPONSE_WORD
+#undef COMBATANT_RESPONSE_COVERAGE
+#ifdef COMBATANT_SURFACE_EFFECT_SSBO
+#undef COMBATANT_COVERAGE_READ_STORAGE
+#undef COMBATANT_COVERAGE_TABLE_BINDING
+#endif
+#endif

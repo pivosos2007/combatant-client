@@ -21,18 +21,21 @@ public enum UiBoxPathBuilder {
         UiRect r = box.bounds();
         double x = r.x();
         double y = r.y();
-        double w = Math.max(0.0, r.width());
-        double h = Math.max(0.0, r.height());
-        if (w <= 0.0 || h <= 0.0) return 0;
+        double w = r.width();
+        double h = r.height();
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(w) || !Double.isFinite(h)
+                || w <= 0.0 || h <= 0.0) return 0;
+        maxPoints = Math.min(maxPoints, out.length / 2);
+        if (maxPoints == 0) return 0;
         if (box.isSquircle()) {
             return writeSquircle(r, box.squircleExponent(), out, maxPoints);
         }
         double x2 = x + w;
         double y2 = y + h;
-        UiCornerSpec tl = clampCorner(box.topLeft(), w, h);
-        UiCornerSpec tr = clampCorner(box.topRight(), w, h);
-        UiCornerSpec br = clampCorner(box.bottomRight(), w, h);
-        UiCornerSpec bl = clampCorner(box.bottomLeft(), w, h);
+        UiCornerSpec tl = box.topLeft();
+        UiCornerSpec tr = box.topRight();
+        UiCornerSpec br = box.bottomRight();
+        UiCornerSpec bl = box.bottomLeft();
         int[] count = {0};
 
         add(out, maxPoints, count, x + tl.extentX(), y);
@@ -116,14 +119,6 @@ public enum UiBoxPathBuilder {
         if (len2 <= 1.0e-12) return Math.hypot(px - x0, py - y0);
         double t = Math.max(0.0, Math.min(1.0, ((px - x0) * dx + (py - y0) * dy) / len2));
         return Math.hypot(px - (x0 + dx * t), py - (y0 + dy * t));
-    }
-
-    private static UiCornerSpec clampCorner(UiCornerSpec c, double width, double height) {
-        if (c == null) return UiCornerSpec.SQUARE;
-        float maxX = (float) Math.max(0.0, width * 0.5);
-        float maxY = (float) Math.max(0.0, height * 0.5);
-        return new UiCornerSpec(c.kind(), Math.min(c.radiusX(), maxX), Math.min(c.radiusY(), maxY),
-                Math.min(c.cutX(), maxX), Math.min(c.cutY(), maxY));
     }
 
     private static void addCorner(double[] out, int max, int[] count, UiCornerSpec c, double x, double y, Corner corner) {

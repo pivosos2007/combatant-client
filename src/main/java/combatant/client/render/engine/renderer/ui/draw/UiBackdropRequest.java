@@ -57,18 +57,18 @@ public record UiBackdropRequest(SceneSource sceneSource,
         }
     }
 
-    /** Existing rectangular/squircle blur semantics: blur the accumulated target at this point. */
+    /** Blurs the accumulated color at the ordered draw boundary, including earlier UI. */
     public static UiBackdropRequest currentTargetBlur(@Nullable UiRect bounds,
                                                       UiBlurQuality quality,
                                                       float offsetPx) {
         BlurParameters blur = BlurParameters.of(quality, offsetPx);
         return new UiBackdropRequest(
                 SceneSource.CURRENT_TARGET,
-                UiUnderlayMode.BLUR,
+                UiUnderlayMode.NONE,
                 blur,
-                blur,
+                BlurParameters.NONE,
                 1.0f,
-                1.0f,
+                0.0f,
                 bounds
         );
     }
@@ -170,6 +170,11 @@ public record UiBackdropRequest(SceneSource sceneSource,
         );
     }
 
+    /** Requests that depend on preceding target writes cannot share an arbitrary draw boundary. */
+    public boolean requiresOrderedTargetRead() {
+        return sceneSource == SceneSource.CURRENT_TARGET || sceneSource == SceneSource.STACKED_LENSES;
+    }
+
     public boolean requiresCapturedScene() {
         return sceneSource == SceneSource.CAPTURED_SCENE || sceneSource == SceneSource.STACKED_LENSES;
     }
@@ -180,6 +185,12 @@ public record UiBackdropRequest(SceneSource sceneSource,
 
     public boolean usesUiUnderlayAsScene() {
         return sceneSource == SceneSource.UI_UNDERLAY;
+    }
+
+    /** The scene and UI-mix chains need simultaneously readable results in distinct scratch domains. */
+    public boolean requiresIndependentUnderlayBlur() {
+        return usesUiUnderlayAsScene() && sceneBlur.enabled()
+                && uiUnderlayMode == UiUnderlayMode.BLUR;
     }
 
     /** Compatibility key for sharing one capture/blur preparation across adjacent effects. */

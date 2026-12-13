@@ -18,7 +18,6 @@ import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.pipeline.DepthTestFunction;
 import combatant.client.render.engine.pipeline.ExtendedRenderPipelineBuilder;
 import combatant.client.render.engine.pipeline.RenderPipelineContract;
-import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
 import combatant.client.render.engine.rhi.pipeline.TransformPolicy;
 import net.minecraft.resources.Identifier;
@@ -148,16 +147,6 @@ public final class CombatantRenderPipelineBuilder {
 
     public CombatantRenderPipelineBuilder lineSmooth() {
         delegate.withLineSmooth();
-        return this;
-    }
-
-    public CombatantRenderPipelineBuilder shapeClipSupport() {
-        delegate.withShapeClipSupport();
-        return this;
-    }
-
-    public CombatantRenderPipelineBuilder shapeClipContract(ShapeClipRenderPassContract contract) {
-        delegate.withShapeClipContract(contract);
         return this;
     }
 

@@ -15,7 +15,8 @@ import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.theme.Theme;
 import combatant.client.input.InputKeys;
 import combatant.client.input.InputModifierMask;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiActionContext;
@@ -103,8 +104,8 @@ public final class ConfigBindingsComponent {
     }
 
     public void render(float x, float y, float w, float h, float mx, float my) {
-        reveal = AnimationUtility.snap(AnimationUtility.approach(reveal, open ? 1f : 0f,
-                AnimationUtility.deltaTime(), 14f), open ? 1f : 0f, 0.005f);
+        reveal = ScalarInterpolation.snapWithinIeee(ScalarInterpolation.stepByRateIeee(reveal, open ? 1f : 0f,
+                FastFps.frameTiming().frameDeltaSeconds(), 14f), open ? 1f : 0f, 0.005f);
         if (!isActive()) {
             runtime = null;
             return;

@@ -16,7 +16,10 @@ import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.theme.Theme;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -199,7 +202,7 @@ public final class BrewViewer extends Module implements WorldRenderContributions
     @Override
     public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (renderer == null || !syncContext()) return;
-        float dt = Math.max(0f, Math.min(0.1f, AnimationUtility.deltaTime(AnimationUtility.Mode.NANOS)));
+        float dt = Math.max(0f, Math.min(0.1f, FastFps.frameTiming().visualDeltaSeconds(VisualSource.MONOTONIC)));
         BlockPos wanted = liveMenu() ? menuPos : mc.gui.screen() == null ? aimedStand() : null;
         if (wanted != null && Vec3.atCenterOf(wanted).distanceToSqr(mc.gameRenderer.mainCamera().position())
                 > (double) maxDistance.get() * maxDistance.get()) wanted = null;
@@ -217,10 +220,10 @@ public final class BrewViewer extends Module implements WorldRenderContributions
             if (displayedOwner != null) hold = 0.25f;
         }
         boolean active = displayed != null && (displayed.equals(wanted) || (wanted == null && hold > 0f));
-        visibility = AnimationUtility.clamp01(visibility + dt / (active ? 0.24f : -0.18f));
+        visibility = ScalarInterpolation.clampUnitIeee(visibility + dt / (active ? 0.24f : -0.18f));
         if (displayed == null || visibility <= 0f) return;
         orbit = (orbit + dt * 0.7) % TAU;
-        draw(renderer, displayed, AnimationUtility.smoothstep(visibility), tickDelta);
+        draw(renderer, displayed, Easing.SMOOTHSTEP.applyClampedIeee(visibility), tickDelta);
     }
 
     private void draw(Renderer3D renderer, BlockPos pos, float alpha, float tickDelta) {
@@ -361,7 +364,7 @@ public final class BrewViewer extends Module implements WorldRenderContributions
     }
 
     private static int color(int rgb, float opacity) {
-        return Math.round(AnimationUtility.clamp01(opacity) * 255) << 24 | rgb & 0xFFFFFF;
+        return Math.round(ScalarInterpolation.clampUnitIeee(opacity) * 255) << 24 | rgb & 0xFFFFFF;
     }
 
     private BlockPos aimedStand() {

@@ -22,16 +22,16 @@ class UiV8StartupSnapshotTest {
             firstSession = firstPrepared.session();
             V8Runtime first = firstSession.runtime();
             if (!firstPrepared.hasUiCore()) JavetUiEngine.installCore(first);
-            assertTrue(first.getExecutor("typeof ui.root === 'function'").executeBoolean());
-            assertTrue(first.getExecutor("typeof __combatant_render_tracked === 'function'").executeBoolean());
+            assertTrue(first.getExecutor("typeof __combatant_ui_contract === 'object'").executeBoolean());
+            assertTrue(first.getExecutor("typeof ui === 'undefined'").executeBoolean());
             first.getExecutor("globalThis.__snapshot_test_marker = 17").executeVoid();
 
             var secondPrepared = UiV8StartupSnapshot.createRuntime(secondOwner);
             secondSession = secondPrepared.session();
             V8Runtime second = secondSession.runtime();
             if (!secondPrepared.hasUiCore()) JavetUiEngine.installCore(second);
-            assertTrue(second.getExecutor("typeof ui.root === 'function'").executeBoolean());
-            assertTrue(second.getExecutor("typeof __combatant_render_tracked === 'function'").executeBoolean());
+            assertTrue(second.getExecutor("typeof __combatant_ui_contract === 'object'").executeBoolean());
+            assertTrue(second.getExecutor("typeof ui === 'undefined'").executeBoolean());
             assertTrue(second.getExecutor("typeof globalThis.__snapshot_test_marker === 'undefined'").executeBoolean());
         } finally {
             if (firstSession != null) firstSession.close();

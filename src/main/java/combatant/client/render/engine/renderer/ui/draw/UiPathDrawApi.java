@@ -11,10 +11,13 @@ import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.OrderedUiBatcher;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiMeshPaint;
 import combatant.client.render.engine.renderer.ui.draw.impl.UiPathRenderer;
-import combatant.client.render.engine.ui.geometry.UiPathCap;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiPathCoveragePayload;
 import combatant.client.render.engine.ui.geometry.UiPathCurve;
-import combatant.client.render.engine.ui.geometry.UiPathJoin;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.material.UiPaint;
+import combatant.client.render.engine.ui.material.UiStroke;
 import combatant.client.render.engine.ui.material.UiPathAreaFill;
 import combatant.client.render.engine.ui.material.UiPathStrokeLayer;
 import combatant.client.render.engine.uniform.MeshBuilder;
@@ -28,6 +31,14 @@ import combatant.client.render.engine.uniform.MeshBuilder;
  */
 public final class UiPathDrawApi {
     private final UiPathRenderer renderer = new UiPathRenderer();
+    private final UiMeshPaint meshPaint = new UiMeshPaint();
+    private UiPathCoveragePayload pathCoverage;
+
+    /** Render-thread scratch for one prepare/emit pair; shares the ordinary path compiler. */
+    public UiPathCoveragePayload pathCoverage() {
+        if (pathCoverage == null) pathCoverage = new UiPathCoveragePayload(renderer);
+        return pathCoverage;
+    }
 
     public void draw(OrderedUiBatcher batcher,
                      double alpha,
@@ -59,35 +70,38 @@ public final class UiPathDrawApi {
         appendResolved(batcher, alpha, count, false, null, null, stroke);
     }
 
-    public void drawLinearGradientStroke(OrderedUiBatcher batcher,
-                                         double alpha,
-                                         double[] points,
-                                         int pointCount,
-                                         boolean closed,
-                                         double thickness,
-                                         UiPathCap cap,
-                                         UiPathJoin join,
-                                         double originX,
-                                         double originY,
-                                         double width,
-                                         double height,
-                                         int startArgb,
-                                         int endArgb,
-                                         float angleDeg,
-                                         float offsetPx) {
-        if (batcher == null || points == null || pointCount < 2 || thickness <= 0.0) return;
+    public void drawPaintStroke(OrderedUiBatcher batcher, double alpha, double[] points,
+                                int pointCount, boolean closed, UiStroke stroke, UiRect bounds, UiPaint paint) {
+        UiMeshPaint.requireColorPaint(paint);
+        if (batcher == null || points == null || pointCount < 2 || stroke == null || !stroke.enabled()) return;
+        boolean styled = stroke.hasCustomStyle();
+        if (styled && (pointCount > renderer.resolvedPoints().length / 2 || pointCount > points.length / 2))
+            throw new IllegalArgumentException("Styled path exceeds compiler capacity or source length");
+        boolean solid = paint.isSolid();
+        if (!solid) meshPaint.set(bounds, paint);
         int count = renderer.resolvePolyline(points, pointCount, closed);
         if (count < 2) return;
+        if (styled) {
+            renderer.preparePaintStrokeBounds(count, closed, stroke);
+            if (!renderer.hasPreparedStrokeCoverage()) return;
+        }
         boolean auto = UiRenderDispatcher.beginAutoBatch();
         try {
-            DrawBatch batch = batcher.getOrCreate(UiBatchDescriptors.PATH, null, null);
+            DrawBatch batch = paint.gradient() != null
+                    ? batcher.getOrCreateGradient(paint.gradient().stops())
+                    : batcher.getOrCreate(solid ? UiBatchDescriptors.PATH : UiBatchDescriptors.PRIMITIVE, null, null);
             if (batch == null) return;
             MeshBuilder mesh = batch.mesh;
             mesh.alpha = alpha;
-            renderer.appendStrokeLinearGradient(mesh, count, closed, thickness,
-                    cap != null ? cap : UiPathCap.BUTT,
-                    join != null ? join : UiPathJoin.MITER,
-                    originX, originY, width, height, startArgb, endArgb, angleDeg, offsetPx);
+            if (styled) {
+                if (solid) renderer.appendPreparedSolidStroke(mesh, paint.solidColor());
+                else renderer.appendPreparedPaintStroke(mesh, meshPaint);
+            } else if (solid) {
+                renderer.appendStroke(mesh, count, closed, stroke.thickness(), stroke.cap(), stroke.join(),
+                        paint.solidColor(), paint.solidColor());
+            } else {
+                renderer.appendPaintStroke(mesh, count, closed, stroke.thickness(), stroke.cap(), stroke.join(), meshPaint);
+            }
         } finally {
             UiRenderDispatcher.endAutoBatch(auto);
         }

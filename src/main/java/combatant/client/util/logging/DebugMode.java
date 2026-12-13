@@ -14,7 +14,6 @@ public enum DebugMode {
     INFO,
     CONFIG,
     RENDER_THREAD,
-    STENCIL,
     SERVERDEBUG,
     ALL
 }

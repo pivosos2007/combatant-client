@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { HudPanelLayout } from "./panel_base.js";
+import { HudPanelLayout, abs, arr, c, n, prop } from "./panel_base.js";
 
 class HudInventoryPanelLayout extends HudPanelLayout {
   constructor(ctx) {

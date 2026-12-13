@@ -7,16 +7,39 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
-/**
- * Evaluates loaded UI script modules against a render context.
- * Engines that do not track dependencies fall back to ordinary evaluation.
- */
-public interface UiScriptEngine extends AutoCloseable {
-    UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context);
+import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
 
-    /** Optional dependency-aware execution; other engines use conservative invalidation. */
-    default UiScriptRenderResult renderTracked(UiScriptModule module, UiScriptRenderContext context) {
-        return render(module, context);
+/** Lane-owned execution context. Instances isolate ESM state and close before the engine. */
+public interface UiScriptEngine extends AutoCloseable {
+    Instance openInstance();
+
+    /** All methods, including disposal, run on the engine's owning thread. */
+    interface Instance extends AutoCloseable {
+        UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context);
+        UiScriptRenderResult renderTracked(UiScriptModule module, UiScriptRenderContext context);
+        /** Leaves one decoded result pending until the lane receives the owner's decision. */
+        UiScriptRenderResult renderForOwner(UiScriptModule module, UiScriptRenderContext context, boolean tracked);
+
+        /** Resolves the exact pending result; true only for an applied, live publication. */
+        boolean completeOwnerRender(UiScriptRenderResult result, boolean applied);
+
+        /** Last successful deferred owner acknowledgement, not the current codec base. */
+        long acknowledgedOwnerRevision();
+
+        /** Runs an explicit settingEdit(ctx) callback for the acknowledged module on this lane.
+         * Null means no command. Stale/unprepared instances, missing callbacks and failures throw.
+         * The detached result is a proposal; only an owner-side ordered delivery may execute it.
+         * Never retry a failed callback implicitly. */
+        UiSettingEditCommand settingEditForOwner(UiScriptModule module, UiScriptRenderContext context,
+                                                long expectedOwnerRevision);
+
+        /** Lane-only exchange for the exact acknowledged publication; no native target access. */
+        default void exchangeAnimations(UiScriptModule module, UiScriptRenderResult.Publication publication,
+                                        UiScriptAnimationSession.Endpoint endpoint) {
+            throw new IllegalStateException("Script engine does not support animation exchange");
+        }
+
+        @Override void close();
     }
 
     @Override

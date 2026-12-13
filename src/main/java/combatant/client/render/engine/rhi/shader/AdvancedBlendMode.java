@@ -10,5 +10,7 @@ public enum AdvancedBlendMode {
     OPAQUE,
     ALPHA,
     PREMULTIPLIED_ALPHA,
-    ADDITIVE
+    ADDITIVE,
+    /** Source-alpha weighted additive color and alpha (SRC_ALPHA, ONE). */
+    ALPHA_ADDITIVE
 }

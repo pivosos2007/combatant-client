@@ -8,14 +8,14 @@
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.other;
 
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 
 // TODO: Compose status text/icon presentation with shared status and text components; keep status calculation in the owning model.
 public final class StatusRender {
     private float stateAnim;
 
     public void render(float x, float y, float targetState) {
-        stateAnim = AnimationUtility.approach(stateAnim, targetState, 0.22f);
+        stateAnim = ScalarInterpolation.lerpClampedNativePrecision(stateAnim, targetState, 0.22f);
 
         float w = 32f;
         float h = 16f;

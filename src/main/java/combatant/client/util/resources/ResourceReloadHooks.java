@@ -7,6 +7,7 @@
 
 package combatant.client.util.resources;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.features.module.Modules;
 import combatant.client.features.gui.clickgui.settings.I18nDuplicateScanner;
 import combatant.client.features.gui.clickgui.settings.I18nPreflightManager;
@@ -14,6 +15,11 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import combatant.client.features.module.modules.visuals.NameTags;
 import combatant.client.util.resources.asset.AssetAutoLoader;
 import combatant.client.render.engine.prewarm.RenderPrewarmManager;
+import combatant.client.render.engine.renderer.ui.UiShaderMaterialReload;
+import combatant.client.render.engine.depth.EntityDepthLayer;
+import combatant.client.render.engine.depth.PreTranslucentDepth;
+import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
+import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.material.MaterialRegistry;
 import combatant.client.render.iris.IrisRuntime;
 import combatant.client.util.logging.DebugLog;
@@ -24,6 +30,12 @@ public enum ResourceReloadHooks {
 
     public static void onReload(ResourceManager manager) {
         if (manager == null) return;
+        if (RenderSystem.isOnRenderThread()) {
+            SeeInvisiblesVisualDepth.releaseResources();
+            EntityDepthLayer.releaseResources();
+            PreTranslucentDepth.releaseResources();
+            WorldSceneDepth.reset();
+        }
 
         IrisRuntime.invalidateIntegration("resource_reload");
 
@@ -53,6 +65,7 @@ public enum ResourceReloadHooks {
 
             // Shader compilation is a discovered post-reload asset hook.
             AssetAutoLoader.postReload(manager);
+            UiShaderMaterialReload.prepare(manager);
             shaderResourcesPublished = true;
 
             try {

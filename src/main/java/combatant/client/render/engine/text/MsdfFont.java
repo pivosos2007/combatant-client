@@ -23,6 +23,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import org.lwjgl.system.MemoryUtil;
 import combatant.client.render.engine.Texture;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.rhi.resource.GlyphAtlasPage;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.util.logging.DebugLog;
 
@@ -139,8 +140,11 @@ public final class MsdfFont implements GlyphFont {
     }
 
     @Override
+    public GlyphAtlasPage atlasPage() { return atlas.page; }
+
+    @Override
     public boolean isReady() {
-        return !atlas.released && atlas.texture != null && atlas.texture.isReady();
+        return !closed && !atlas.released && atlas.page.isLive() && atlas.texture.isReady();
     }
 
     private OpenTypeShaper.ShapedRun shaped(String text) {
@@ -170,11 +174,15 @@ public final class MsdfFont implements GlyphFont {
         if (string == null || string.isEmpty() || length <= 0) return 0.0;
         int safeLength = RuntimeTextLayout.safeUtf16End(string, length);
         if (safeLength == 0) return 0.0;
-        int hash = string.hashCode();
-        int slot = ((hash ^ (hash >>> 16)) + safeLength * 0x9E3779B1) & (WIDTH_CACHE_SLOTS - 1);
-        WidthEntry cached = widthCache[slot];
-        if (cached != null && cached.length == safeLength && (cached.text == string || cached.text.equals(string))) {
-            return cached.width;
+        boolean shared = TextCacheScope.sharedCachesAllowed();
+        int slot = 0;
+        if (shared) {
+            int hash = string.hashCode();
+            slot = ((hash ^ (hash >>> 16)) + safeLength * 0x9E3779B1) & (WIDTH_CACHE_SLOTS - 1);
+            WidthEntry cached = widthCache[slot];
+            if (cached != null && cached.length == safeLength && (cached.text == string || cached.text.equals(string))) {
+                return cached.width;
+            }
         }
 
         // Use GSUB/GPOS advances only if every positioned glyph exists in this
@@ -182,13 +190,13 @@ public final class MsdfFont implements GlyphFont {
         try (OpenTypeShaper.ShapedRun run = shaped(string.substring(0, safeLength))) {
             if (run != null) {
                 double width = run.advance() * pixelScale;
-                widthCache[slot] = new WidthEntry(string, safeLength, width);
+                if (shared) widthCache[slot] = new WidthEntry(string, safeLength, width);
                 return width;
             }
         }
         double width = unshapedWidth(string, safeLength, null);
         // An unavailable shaped glyph may become resident later on the render thread.
-        if (atlas.shaper == null) widthCache[slot] = new WidthEntry(string, safeLength, width);
+        if (shared && atlas.shaper == null) widthCache[slot] = new WidthEntry(string, safeLength, width);
         return width;
     }
 
@@ -543,6 +551,7 @@ public final class MsdfFont implements GlyphFont {
 
     private static final class MsdfAtlas {
         private final Texture texture;
+        private final GlyphAtlasPage page;
         private final float distanceRange;
         private final int width;
         private final int height;
@@ -566,7 +575,7 @@ public final class MsdfFont implements GlyphFont {
         private boolean staleWarned;
         private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("Combatant/MsdfFont");
 
-        private MsdfAtlas(Texture texture,
+        private MsdfAtlas(GlyphAtlasPage page,
                           float distanceRange,
                           int width,
                           int height,
@@ -580,7 +589,8 @@ public final class MsdfFont implements GlyphFont {
                           STBTTFontinfo nativeFont, ByteBuffer nativeFontData,
                           ByteBuffer uploadPixels, float sdfEmScale, float sdfAtlasSize,
                           int dynamicStartY) {
-            this.texture = texture;
+            this.page = page;
+            this.texture = page.texture();
             this.distanceRange = distanceRange;
             this.width = width;
             this.height = height;
@@ -625,7 +635,7 @@ public final class MsdfFont implements GlyphFont {
                 // Measure uses OpenType metrics without requiring a render context.
                 // Upload new glyphs only from the actual render thread, and never into a released atlas: a font still
                 // held after a resource reload would otherwise write into freed native pixels and corrupt the heap.
-                if (released) {
+                if (released || !page.isLive()) {
                     if (RenderSystem.isOnRenderThread()) warnStaleUse();
                     return null;
                 }
@@ -653,7 +663,7 @@ public final class MsdfFont implements GlyphFont {
                 if (region != null) {
                     texture.uploadAtlasRegion(uploadPixels, 4, width, dynamicStartY,
                             region.x(), region.y(), region.width(), region.height());
-                    TextRenderSystem.glyphAtlases().onDirtyRectUpload(glyphIds.size() - previousGlyphs,
+                    page.recordUpload(glyphIds.size() - previousGlyphs,
                             region.width() * region.height() * 4);
                 }
                 accepted = complete;
@@ -671,7 +681,7 @@ public final class MsdfFont implements GlyphFont {
         }
 
         private boolean packGlyphById(int id) {
-            if (released) {
+            if (released || !page.isLive()) {
                 warnStaleUse();
                 return false;
             }
@@ -940,9 +950,9 @@ public final class MsdfFont implements GlyphFont {
 
                 int totalBytes = checkedRgbaBufferBytes(atlasWidth, outputHeight);
                 setLastError("");
-                TextRenderSystem.glyphAtlases().registerPage(texture, true);
+                GlyphAtlasPage page = TextRenderSystem.glyphAtlases().registerPage(texture, true);
                 TextRenderSystem.glyphAtlases().onDirtyRectUpload(glyphs.size(), totalBytes);
-                MsdfAtlas result = new MsdfAtlas(texture, distanceRange, atlasWidth, outputHeight, lineHeight, ascender,
+                MsdfAtlas result = new MsdfAtlas(page, distanceRange, atlasWidth, outputHeight, lineHeight, ascender,
                         glyphs, glyphIds, shaper, kerningPairs, fallback,
                         nativeFont, nativeFontData, uploadBacking[0], sdfEmScale, sdfAtlasSize, atlasHeight);
                 ownershipTransferred = true;
@@ -1152,20 +1162,11 @@ public final class MsdfFont implements GlyphFont {
             refs--;
             if (refs <= 0 && !released) {
                 released = true;
-                try {
-                    if (texture != null) {
-                        try {
-                            TextRenderSystem.glyphAtlases().unregisterPage(texture);
-                        } finally {
-                            texture.close();
-                        }
-                    }
-                } finally {
-                    if (uploadPixels != null) MemoryUtil.memFree(uploadPixels);
-                    // nativeFont comes from STBTTFontinfo.create(): a GC-owned buffer. Calling free() on it hands a
-                    // pointer jemalloc never allocated to je_free and corrupts the native heap.
-                    if (nativeFontData != null) MemoryUtil.memFree(nativeFontData);
-                }
+                page.retire();
+                if (uploadPixels != null) MemoryUtil.memFree(uploadPixels);
+                // nativeFont comes from STBTTFontinfo.create(): a GC-owned buffer. Calling free() on it hands a
+                // pointer jemalloc never allocated to je_free and corrupts the native heap.
+                if (nativeFontData != null) MemoryUtil.memFree(nativeFontData);
             }
         }
     }

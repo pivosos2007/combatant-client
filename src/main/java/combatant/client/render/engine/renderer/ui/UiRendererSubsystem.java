@@ -100,6 +100,7 @@ public final class UiRendererSubsystem {
 
     void recycle(OrderedUiBatcher submitted) {
         if (submitted == batcher) throw new IllegalStateException("Cannot recycle the recording queue");
+        compiler.cancelOrdered(submitted);
         submitted.releaseAfterDeferred();
         if (availableBatchers.size() < MAX_RETAINED_BATCHERS) availableBatchers.add(submitted);
         else submitted.closeRetainedBuffers();
@@ -122,7 +123,6 @@ public final class UiRendererSubsystem {
     private final UiSemanticCommandBuffer semanticCommands = new UiSemanticCommandBuffer();
     private final UiPassCompiler compiler = new UiPassCompiler();
     private final UiPassExecutor executor = new UiPassExecutor();
-    private UiBatchPlan lastPlan = UiBatchPlan.EMPTY;
     private boolean executing;
 
     public UiSemanticCommandBuffer semanticCommands() {
@@ -169,15 +169,32 @@ public final class UiRendererSubsystem {
                         executed.rhiDrawCommandCount(),
                         executed.backendDrawCallCount()
                 );
-                lastPlan = executed;
             }
+        } catch (RuntimeException | Error failure) {
+            // A failed pass must not replay its old recording after the transferred pins retire.
+            compiler.cancelOrdered(batcher);
+            semanticCommands.clear();
+            try {
+                batcher.releaseAfterDeferred();
+            } catch (RuntimeException | Error cleanup) {
+                if (cleanup != failure) failure.addSuppressed(cleanup);
+            }
+            throw failure;
         } finally {
             executing = false;
         }
     }
 
+    /** Cancels CPU-side recordings at a backend boundary; submitted pins remain fence-owned. */
+    public void discardPending() {
+        if (executing) throw new IllegalStateException("Cannot discard executing UI work");
+        compiler.discardPending();
+        semanticCommands.clear();
+        batcher.releaseAfterDeferred();
+    }
+
     public UiBatchPlan lastPlan() {
-        return lastPlan;
+        return executor.lastPlan();
     }
 
     public UiStatsSnapshot statsSnapshot() {

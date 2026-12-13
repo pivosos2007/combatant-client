@@ -21,9 +21,8 @@ public final class UiItemEncoder {
     public static void encode(UiDrawContext context, UiItemComponent component) {
         GuiGraphicsExtractor graphics = ViewportContext.getCurrentContext();
         context.record(UiCommandKind.ITEM);
-        ItemBatch batch = context.batches().getOrCreateItemBatch(graphics, component.stack());
-        if (batch == null) return;
-        batch.add(new ItemDrawCommand(
+        if (!context.batches().isActive()) return;
+        ItemDrawCommand command = new ItemDrawCommand(
                 graphics,
                 component.player(),
                 component.stack(),
@@ -41,6 +40,8 @@ public final class UiItemEncoder {
                 component.durabilityThreshold(),
                 component.durabilityColorThreshold(),
                 (float) (context.effectiveOpacity())
-        ));
+        );
+        ItemBatch batch = context.batches().getOrCreateItemBatch(graphics);
+        if (batch != null) batch.add(command);
     }
 }

@@ -5,9 +5,10 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-/** Node kinds understood by the runtime layout/render/input layers. */
-// TODO: Declare typed props, events, slots, bindings and modifiers for all shared controls; keep declarations synchronized with UiAuthoringContract and runtime validation.
-/** Runtime authoring contract loaded from ui.contract.json. Useful for tooling/diagnostics. */
+// BEGIN GENERATED UI CONTRACT
+// Generated from tools/ui-script-compiler/ui.schema.json; run generateUiApiContract to update.
+
+/** Runtime authoring contract exposed by ui.contract. */
 export type UiAuthoringContract = {
   readonly version: number;
   readonly nodeTypes: readonly UiNodeType[];
@@ -16,18 +17,19 @@ export type UiAuthoringContract = {
   readonly styleAliases: Readonly<Record<string, keyof UiInlineStyle>>;
 };
 
+/** Node kinds understood by the runtime layout/render/input layers. */
 export type UiNodeType =
   | "root"
   | "panel"
   | "row"
   | "column"
   | "stack"
-  | "vector"
   | "text"
   | "image"
   | "svg"
   | "shape"
   | "connector"
+  | "vector"
   | "path"
   | "item"
   | "button"
@@ -47,6 +49,10 @@ export type UiActionRef = string;
 export type UiEvents = {
   /** Fired by pointer release on the same pressed node. */
   click?: UiActionRef;
+  /** Fired by secondary pointer release on the same pressed node. */
+  secondaryClick?: UiActionRef;
+  /** Fired by auxiliary pointer release on the same pressed node. */
+  auxiliaryClick?: UiActionRef;
   /** Value change event for host-backed controls. */
   change?: UiActionRef;
   /** Text/input event for host-backed controls. */
@@ -55,31 +61,46 @@ export type UiEvents = {
   scroll?: UiActionRef;
 };
 
-/** Asset kind name passed to UiAssetResolver and UiAssetRegistry. */
-export type UiAssetKind =
-  | "texture"
-  | "gui-sprite"
-  | "svg"
-  | "player-head"
-  | "media-artwork"
-  | "item"
-  | string;
+/** Convenience event aliases normalized into events. */
+export type UiEventAliases = {
+  onClick?: UiActionRef;
+  onSecondaryClick?: UiActionRef;
+  onAuxiliaryClick?: UiActionRef;
+  onChange?: UiActionRef;
+  onInput?: UiActionRef;
+  onScroll?: UiActionRef;
+};
 
 /** Cross-axis alignment used by row/column/stack assignment. */
 export type UiAlign = "start" | "center" | "end" | "stretch";
+
 /** Main-axis free-space placement used by row/column/stack assignment. */
 export type UiJustify = "start" | "center" | "end" | "between";
+
 /** Overflow mode. Non-visible modes clip and may use scroll state. */
 export type UiOverflow = "visible" | "hidden" | "scroll-x" | "scroll-y" | "scroll";
 
 export type UiInlineStyle = {
-  width?: number;
-  height?: number;
-  minWidth?: number;
-  minHeight?: number;
-  maxWidth?: number;
-  maxHeight?: number;
-
+  width?: number | `${number}%` | "auto" | "fill" | "fit" | null;
+  height?: number | `${number}%` | "auto" | "fill" | "fit" | null;
+  minWidth?: number | `${number}%` | null;
+  minHeight?: number | `${number}%` | null;
+  maxWidth?: number | `${number}%` | null;
+  maxHeight?: number | `${number}%` | null;
+  /** Positive border-box width/height ratio; zero disables and null inherits. */
+  aspectRatio?: number | null;
+  /** Native whitespace-separated tracks; none clears columns and inherited rows; null inherits. */
+  gridTemplateColumns?: string | null;
+  /** Native explicit row tracks; none clears explicit rows; omitted rows are implicit auto. */
+  gridTemplateRows?: string | null;
+  /** Zero-based grid row (0–65535); auto resets the coordinate; null inherits. */
+  gridRow?: number | "auto" | null;
+  /** Zero-based grid column (0–65535); auto resets the coordinate; null inherits. */
+  gridColumn?: number | "auto" | null;
+  /** Grid row span (integer 1–65536); 1 resets the span; null inherits. */
+  rowSpan?: number | null;
+  /** Grid column span (integer 1–65536); 1 resets the span; null inherits. */
+  columnSpan?: number | null;
   padding?: number;
   paddingX?: number;
   /** @deprecated Prefer paddingX. */
@@ -91,7 +112,6 @@ export type UiInlineStyle = {
   paddingTop?: number;
   paddingRight?: number;
   paddingBottom?: number;
-
   margin?: number;
   marginX?: number;
   /** @deprecated Prefer marginX. */
@@ -103,7 +123,6 @@ export type UiInlineStyle = {
   marginTop?: number;
   marginRight?: number;
   marginBottom?: number;
-
   gap?: number;
   /** @deprecated Prefer flexGrow. */
   grow?: number;
@@ -112,10 +131,11 @@ export type UiInlineStyle = {
   /** @deprecated Prefer flexShrink. */
   shrink?: number;
   flexShrink?: number;
+  /** Preferred flex main-axis border-box size in logical units or unsigned decimal percent. Null inherits; auto explicitly resets. */
+  flexBasis?: number | "auto" | `${number}%` | null;
   /** Browser-like container flow. display:flex defaults to row; block maps to vertical flow. */
   display?: "flex" | "block";
-  flexDirection?: "row" | "column";
-
+  flexDirection?: "row" | "column" | "horizontal" | "vertical" | "x" | "y" | "col";
   position?: "absolute" | "relative" | "static" | "flow";
   /** @deprecated Prefer position: "absolute" or "relative". */
   absolute?: boolean;
@@ -127,15 +147,13 @@ export type UiInlineStyle = {
   x?: number;
   /** @deprecated Prefer top. */
   y?: number;
-
   /** @deprecated Prefer alignItems. */
-  align?: UiAlign;
-  alignItems?: UiAlign;
+  align?: "start" | "center" | "end" | "stretch" | "left" | "right" | "top" | "bottom" | "middle" | "fill";
+  alignItems?: "start" | "center" | "end" | "stretch" | "left" | "right" | "top" | "bottom" | "middle" | "fill";
   /** @deprecated Prefer justifyContent. */
-  justify?: UiJustify;
-  justifyContent?: UiJustify;
-  overflow?: UiOverflow;
-
+  justify?: "start" | "center" | "end" | "between" | "left" | "right" | "top" | "bottom" | "middle" | "space-between";
+  justifyContent?: "start" | "center" | "end" | "between" | "left" | "right" | "top" | "bottom" | "middle" | "space-between";
+  overflow?: "visible" | "hidden" | "clip" | "scroll-x" | "scroll-y" | "scroll" | "x" | "y" | "auto";
   /** @deprecated Prefer borderRadius for ordinary layout boxes. */
   radius?: number;
   borderRadius?: number;
@@ -148,14 +166,12 @@ export type UiInlineStyle = {
   borderWidth?: number;
   /** @deprecated Prefer borderWidth. */
   strokeWidth?: number;
-
   /** @deprecated Prefer boxShadow. */
   shadow?: false | { color?: string | number; blur?: number; innerAlpha?: number };
   boxShadow?: false | { color?: string | number; blur?: number; innerAlpha?: number };
   shadowColor?: string | number;
   shadowBlur?: number;
   shadowInnerAlpha?: number;
-
   blur?: boolean;
   blurQuality?: number;
   blurBrightness?: number;
@@ -246,7 +262,6 @@ export type UiInlineStyle = {
   glassCleanReveal?: number;
   clip?: boolean;
   marquee?: boolean;
-
   color?: string | number;
   /** @deprecated Prefer color. */
   textColor?: string | number;
@@ -286,84 +301,80 @@ export type UiInlineStyle = {
 
 /** Layout fields that can be placed inline on node init objects. */
 export type UiLayoutProps = {
-  /** Explicit width in logical UI units. */
-  width?: number;
-  /** Explicit height in logical UI units. */
-  height?: number;
-  /** Minimum resolved width. */
-  minWidth?: number;
-  /** Minimum resolved height. */
-  minHeight?: number;
-  /** Maximum resolved width. */
-  maxWidth?: number;
-  /** Maximum resolved height. */
-  maxHeight?: number;
-  /** @deprecated Prefer style.flexGrow (or flexGrow while using legacy promoted props). */
-  grow?: number;
-  /** Main-axis grow weight inside row/column layout. */
-  flexGrow?: number;
-  /** @deprecated Prefer style.flexShrink (or flexShrink while using legacy promoted props). */
-  shrink?: number;
-  /** Explicit main-axis shrink weight. */
-  flexShrink?: number;
-  /** Browser-style flow aliases promoted into inline style. */
-  display?: "flex" | "block";
-  flexDirection?: "row" | "column";
+  /** Logical or relative width, or native auto/fill/fit policy. Null inherits. */
+  width?: UiInlineStyle["width"];
+  /** Logical or relative height, or native auto/fill/fit policy. Null inherits. */
+  height?: UiInlineStyle["height"];
+  /** Minimum width in logical units or percent of the definite parent inner viewport. Null inherits. */
+  minWidth?: UiInlineStyle["minWidth"];
+  /** Minimum height in logical units or percent of the definite parent inner viewport. Null inherits. */
+  minHeight?: UiInlineStyle["minHeight"];
+  /** Maximum width in logical units or percent of the definite parent inner viewport. Null inherits. */
+  maxWidth?: UiInlineStyle["maxWidth"];
+  /** Maximum height in logical units or percent of the definite parent inner viewport. Null inherits. */
+  maxHeight?: UiInlineStyle["maxHeight"];
+  /** Preferred border-box aspect ratio. Independent explicit sizes retain native precedence. */
+  aspectRatio?: UiInlineStyle["aspectRatio"];
+  gridTemplateColumns?: UiInlineStyle["gridTemplateColumns"];
+  gridTemplateRows?: UiInlineStyle["gridTemplateRows"];
+  gridRow?: UiInlineStyle["gridRow"];
+  gridColumn?: UiInlineStyle["gridColumn"];
+  rowSpan?: UiInlineStyle["rowSpan"];
+  columnSpan?: UiInlineStyle["columnSpan"];
   /** Spacing fields use canonical logical UI units and are scaled once at paint time. */
-  padding?: number;
-  paddingX?: number;
-  paddingHorizontal?: number;
-  paddingY?: number;
-  paddingVertical?: number;
-  paddingLeft?: number;
-  paddingTop?: number;
-  paddingRight?: number;
-  paddingBottom?: number;
-  margin?: number;
-  marginX?: number;
-  marginHorizontal?: number;
-  marginY?: number;
-  marginVertical?: number;
-  marginLeft?: number;
-  marginTop?: number;
-  marginRight?: number;
-  marginBottom?: number;
-  gap?: number;
+  padding?: UiInlineStyle["padding"];
+  paddingX?: UiInlineStyle["paddingX"];
+  paddingHorizontal?: UiInlineStyle["paddingHorizontal"];
+  paddingY?: UiInlineStyle["paddingY"];
+  paddingVertical?: UiInlineStyle["paddingVertical"];
+  paddingLeft?: UiInlineStyle["paddingLeft"];
+  paddingTop?: UiInlineStyle["paddingTop"];
+  paddingRight?: UiInlineStyle["paddingRight"];
+  paddingBottom?: UiInlineStyle["paddingBottom"];
+  margin?: UiInlineStyle["margin"];
+  marginX?: UiInlineStyle["marginX"];
+  marginHorizontal?: UiInlineStyle["marginHorizontal"];
+  marginY?: UiInlineStyle["marginY"];
+  marginVertical?: UiInlineStyle["marginVertical"];
+  marginLeft?: UiInlineStyle["marginLeft"];
+  marginTop?: UiInlineStyle["marginTop"];
+  marginRight?: UiInlineStyle["marginRight"];
+  marginBottom?: UiInlineStyle["marginBottom"];
+  gap?: UiInlineStyle["gap"];
+  /** @deprecated Prefer style.flexGrow (or flexGrow while using legacy promoted props). */
+  grow?: UiInlineStyle["grow"];
+  /** Main-axis grow weight inside row/column layout. */
+  flexGrow?: UiInlineStyle["flexGrow"];
+  /** @deprecated Prefer style.flexShrink (or flexShrink while using legacy promoted props). */
+  shrink?: UiInlineStyle["shrink"];
+  /** Explicit main-axis shrink weight. */
+  flexShrink?: UiInlineStyle["flexShrink"];
+  /** Preferred flex main-axis basis; percentages resolve against the definite parent inner viewport. */
+  flexBasis?: UiInlineStyle["flexBasis"];
+  /** Browser-style flow aliases promoted into inline style. */
+  display?: UiInlineStyle["display"];
+  flexDirection?: UiInlineStyle["flexDirection"];
   /** Browser-style position. Canonical values are absolute or relative; static/flow remain legacy aliases. */
-  position?: "absolute" | "relative" | "static" | "flow";
+  position?: UiInlineStyle["position"];
   /** Removes the node from normal parent flow and uses x/y offsets. */
-  absolute?: boolean;
-  /** @deprecated Legacy absolute x alias. Prefer left. */
-  x?: number;
-  /** @deprecated Legacy absolute y alias. Prefer top. */
-  y?: number;
+  absolute?: UiInlineStyle["absolute"];
   /** Canonical inset aliases. left/top override x/y when both are supplied. */
-  left?: number;
-  top?: number;
-  right?: number;
-  bottom?: number;
+  left?: UiInlineStyle["left"];
+  top?: UiInlineStyle["top"];
+  right?: UiInlineStyle["right"];
+  bottom?: UiInlineStyle["bottom"];
+  /** @deprecated Legacy absolute x alias. Prefer left. */
+  x?: UiInlineStyle["x"];
+  /** @deprecated Legacy absolute y alias. Prefer top. */
+  y?: UiInlineStyle["y"];
   /** Parent-controlled cross-axis alignment. left/right/top/bottom are web-style aliases. */
-  align?: UiAlign | "left" | "right" | "top" | "bottom";
-  alignItems?: UiAlign | "left" | "right" | "top" | "bottom";
+  align?: UiInlineStyle["align"];
+  alignItems?: UiInlineStyle["alignItems"];
   /** Parent-controlled main-axis placement. */
-  justify?: UiJustify;
-  justifyContent?: UiJustify | "left" | "right" | "top" | "bottom" | "space-between";
+  justify?: UiInlineStyle["justify"];
+  justifyContent?: UiInlineStyle["justifyContent"];
   /** Overflow and scroll behavior. */
-  overflow?: UiOverflow;
-};
-
-/** Common asset fields copied into node props. */
-export type UiAsset = {
-  /** Asset kind. Alias: kind. */
-  assetType?: UiAssetKind;
-  /** Asset id, usually a Minecraft identifier string. Alias: id. */
-  asset?: string;
-  /** Asset id alias. */
-  id?: string;
-  /** Intrinsic width used by layout when explicit width is absent. */
-  intrinsicWidth?: number;
-  /** Intrinsic height used by layout when explicit height is absent. */
-  intrinsicHeight?: number;
+  overflow?: UiInlineStyle["overflow"];
 };
 
 /** Plain object shape returned by script render functions. */
@@ -378,11 +389,6 @@ export type UiNode = {
   className?: string;
   /** Sparse inline style applied after class tokens. */
   style?: UiInlineStyle;
-  /** Convenience event aliases normalized into events. */
-  onClick?: UiActionRef;
-  onChange?: UiActionRef;
-  onInput?: UiActionRef;
-  onScroll?: UiActionRef;
   /** Raw data props visible to renderers, input, and asset providers. */
   props?: Record<string, unknown>;
   /** Event bindings by event name. */
@@ -391,7 +397,66 @@ export type UiNode = {
   meta?: Record<string, unknown>;
   /** Child nodes. */
   children?: UiNode[];
-} & UiLayoutProps;
+} & UiLayoutProps & UiEventAliases;
+
+/** Complete detached opening declaration consumed by native portal admission. */
+export type UiPortalOpening = Readonly<{
+  mode: "non-modal" | "modal";
+  side: "top" | "bottom" | "left" | "right";
+  alignment: "start" | "center" | "end";
+  width: number;
+  height: number;
+  gap: number;
+  viewportInset: number;
+  flip: boolean;
+  minAnchorWidth: boolean;
+  minWidth: number;
+  minHeight: number;
+  escape: boolean;
+  outsidePrimary: boolean;
+}>;
+
+/** Portal authoring options; omitted fields use the generated policy defaults. */
+export type UiPortalOptions = Readonly<{
+  mode?: UiPortalOpening["mode"];
+  side?: UiPortalOpening["side"];
+  alignment?: UiPortalOpening["alignment"];
+  width: UiPortalOpening["width"];
+  height: UiPortalOpening["height"];
+  gap?: UiPortalOpening["gap"];
+  viewportInset?: UiPortalOpening["viewportInset"];
+  flip?: UiPortalOpening["flip"];
+  minAnchorWidth?: UiPortalOpening["minAnchorWidth"];
+  minWidth?: UiPortalOpening["minWidth"];
+  minHeight?: UiPortalOpening["minHeight"];
+  escape?: UiPortalOpening["escape"];
+  outsidePrimary?: UiPortalOpening["outsidePrimary"];
+}>;
+// END GENERATED UI CONTRACT
+
+/** Asset kind name passed to UiAssetResolver and UiAssetRegistry. */
+export type UiAssetKind =
+  | "texture"
+  | "gui-sprite"
+  | "svg"
+  | "player-head"
+  | "media-artwork"
+  | "item"
+  | string;
+
+/** Common asset fields copied into node props. */
+export type UiAsset = {
+  /** Asset kind. Alias: kind. */
+  assetType?: UiAssetKind;
+  /** Asset id, usually a Minecraft identifier string. Alias: id. */
+  asset?: string;
+  /** Asset id alias. */
+  id?: string;
+  /** Intrinsic width used by layout when explicit width is absent. */
+  intrinsicWidth?: number;
+  /** Intrinsic height used by layout when explicit height is absent. */
+  intrinsicHeight?: number;
+};
 
 
 export type UiViewBox =
@@ -942,21 +1007,103 @@ export type UiFragment = Readonly<{ __combatantUiFragment: true }>;
 /** Lightweight function component. Components return the same declarative nodes as render(ctx). */
 export type UiComponent<P = Record<string, unknown>> = (props: P & { children?: UiNode[] }) => UiChildInput;
 export type UiElementType<P = Record<string, unknown>> = UiNodeType | UiComponent<P> | UiFragment;
-/** Root render output. A fragment/iterable is wrapped by the runtime in a transparent ROOT node. */
-export type UiRenderOutput = UiNode | readonly UiChildInput[] | (Iterable<UiChildInput> & object);
 
-export type NodeInit = Omit<UiNode, "type" | "children"> & { children?: UiChildInput };
-export type TextInit = (Omit<UiTextNode, "type" | "children"> & { children?: UiChildInput }) | string;
-export type ImageInit = (Omit<UiImageNode, "type" | "children"> & { children?: UiChildInput }) | string;
-export type ShapeInit = Omit<UiShapeNode, "type" | "children"> & { children?: UiChildInput };
-export type VectorInit = Omit<UiVectorNode, "type" | "children"> & { children?: UiChildInput };
+/** Static style variants; axis order and compound declaration order determine precedence. */
+export type UiStyleVariants = Readonly<Record<string, Readonly<Record<string, UiInlineStyle>>>>;
+export type UiStyleSelection<V extends UiStyleVariants> = {
+  readonly [K in keyof V]?: Extract<keyof V[K], string>;
+};
+export type UiStyleRecipeDefinition<V extends UiStyleVariants> = {
+  base?: UiInlineStyle;
+  variants?: V;
+  defaults?: UiStyleSelection<NoInfer<V>>;
+  compound?: readonly { when: UiStyleSelection<NoInfer<V>>; style: UiInlineStyle }[];
+};
+export type UiStyleRecipe<V extends UiStyleVariants> = (
+  selection?: UiStyleSelection<V>,
+  layers?: { theme?: UiInlineStyle; override?: UiInlineStyle }
+) => UiInlineStyle;
+
+/** Returns a normalized node without changing its native type or identity or mutating the input. */
+export type UiModifier = (node: UiNode) => UiNode;
+export type UiSemanticOptions<S extends string = string> = {
+  key?: string;
+  children?: UiChildInput;
+  slots?: [S] extends [never] ? never : Partial<Record<S, UiChildInput>>;
+  modifiers?: readonly UiModifier[];
+};
+export type UiSemanticScope<S extends string = string> = {
+  readonly key: string;
+  readonly localKey: string;
+  readonly children: readonly UiNode[];
+  readonly slots: Readonly<Partial<Record<S, readonly UiNode[]>>>;
+};
+export type UiSemanticComponent<P extends object, S extends string = string> =
+  (props: P & UiSemanticOptions<S>) => UiNode;
+/** Values allowed inside an array returned directly from render; iterables must be lowered with ui.fragment. */
+export type UiRenderChild = UiNode | string | number | boolean | null | undefined | readonly UiRenderChild[];
+/** Packet root: a node or array of children. The runtime wraps arrays in a transparent ROOT node. */
+export type UiRenderOutput = UiNode | readonly UiRenderChild[];
+
+/** Native shorthand properties lowered into node.props by both direct factories and JSX. */
+export type UiNodeInputProps = {
+  interactive?: boolean;
+  disabled?: boolean;
+  pointerEvents?: "auto" | "none";
+  intrinsicWidth?: number;
+  intrinsicHeight?: number;
+};
+type UiNodeInit<N extends object> = Omit<N, "type" | "children"> & UiNodeInputProps & { children?: UiChildInput };
+export type NodeInit = UiNodeInit<UiNode>;
+export type TextInit = UiNodeInit<UiTextNode> | string;
+export type ImageInit = UiNodeInit<UiImageNode> | string;
+export type ShapeInit = UiNodeInit<UiShapeNode>;
+/** Vector helpers consume top-level width/height as geometry, not layout constraints. */
+export type VectorShapeInit = Omit<ShapeInit, "width" | "height"> & { width?: number; height?: number };
+export type VectorInit = UiNodeInit<UiVectorNode>;
 export type PlotInit = Omit<VectorInit, "viewBox" | "yAxis" | "coordinateSystem"> & {
   viewBox?: UiViewBox;
   xDomain?: readonly [number, number];
   yDomain?: readonly [number, number];
 };
-export type PathInit = Omit<UiPathNode, "type" | "children"> & { children?: UiChildInput };
+export type PathInit = UiNodeInit<UiPathNode>;
+export type ConnectorInit = UiNodeInit<UiConnectorNode>;
 export type LineInit = PathInit & { x1?: number; y1?: number; x2?: number; y2?: number };
+
+/** Canonical native kinds and their existing authoring fields. Custom data belongs in props. */
+export type UiIntrinsicElements = {
+  [K in UiNodeType]: (
+    K extends "text" ? Exclude<TextInit, string>
+    : K extends "image" | "svg" ? Exclude<ImageInit, string>
+    : K extends "shape" ? ShapeInit
+    : K extends "vector" ? VectorInit
+    : K extends "path" ? PathInit
+    : K extends "connector" ? ConnectorInit
+    : K extends "item" ? NodeInit & { alpha?: number }
+    : NodeInit);
+};
+
+type UiCallable = (props: never) => UiChildInput;
+/** Function components receive normalized child arrays; authoring accepts raw child input. */
+type UiElementProps<P> = P extends object ? {
+  [K in keyof P]: K extends "children"
+    ? [NonNullable<P[K]>] extends [never] ? P[K]
+    : NonNullable<P[K]> extends readonly UiNode[] ? UiChildInput : P[K]
+    : P[K];
+} : Record<never, never>;
+type UiElementChildren<P> = "children" extends keyof P
+  ? UiChildInput[] extends P["children"] ? UiChildInput[] : []
+  : UiChildInput[];
+type UiElementArgsFor<P> = ({} extends P
+  ? [init?: P | null, ...children: UiElementChildren<P>]
+  : [init: P, ...children: UiElementChildren<P>])
+  | ("children" extends keyof P
+    ? UiChildInput[] extends P["children"]
+      ? [init: {} extends Omit<P, "children"> ? Omit<P, "children"> | null : Omit<P, "children">,
+        child: UiChildInput, ...children: UiChildInput[]]
+      : never
+    : never);
+type UiElementArgs<P> = P extends unknown ? UiElementArgsFor<UiElementProps<P>> : never;
 
 /** Host snapshot used by compact HUD stat widgets before Java rendering is replaced. */
 export type CompactHudStatProps = {
@@ -1031,16 +1178,28 @@ export type CompactHudStatProps = {
 export interface UiFactory {
   /** Canonical runtime contract; mirrors ui.contract.json. */
   readonly contract: UiAuthoringContract;
-  /** React-like element construction without a second runtime: everything normalizes to UiNode. */
-  h<P = Record<string, unknown>>(type: UiElementType<P>, init?: P | null, ...children: UiChildInput[]): UiChildInput;
-  createElement<P = Record<string, unknown>>(type: UiElementType<P>, init?: P | null, ...children: UiChildInput[]): UiChildInput;
+  /** Constructs native nodes, normalized fragments or function component results. */
+  h<K extends UiNodeType>(type: K, init?: UiIntrinsicElements[NoInfer<K>] | null, ...children: UiChildInput[]): UiNode;
+  h(type: UiFragment, init?: { children?: UiChildInput } | null, ...children: UiChildInput[]): UiNode[];
+  h<C extends UiCallable>(type: C, ...args: UiElementArgs<Parameters<NoInfer<C>>[0]>): ReturnType<C>;
+  createElement<K extends UiNodeType>(type: K, init?: UiIntrinsicElements[NoInfer<K>] | null, ...children: UiChildInput[]): UiNode;
+  createElement(type: UiFragment, init?: { children?: UiChildInput } | null, ...children: UiChildInput[]): UiNode[];
+  createElement<C extends UiCallable>(type: C, ...args: UiElementArgs<Parameters<NoInfer<C>>[0]>): ReturnType<C>;
+  /**
+   * Defines a single-root authoring component lowered to existing native node kinds.
+   * Declare default-valued inputs optional in P. Default objects are shared values.
+   */
+  component<P extends object, S extends string = string>(
+    id: string, defaults: Partial<P>,
+    render: (props: Readonly<P & UiSemanticOptions<S>>, scope: UiSemanticScope<S>) => UiNode
+  ): UiSemanticComponent<P, S>;
   /** Fragment token for ui.h/ui.createElement. */
   readonly Fragment: UiFragment;
   /** Flattens children and returns a fragment array. */
   fragment(...children: UiChildInput[]): UiNode[];
   /** Returns child when condition is truthy, otherwise null. */
   when(condition: unknown, child: UiChildInput): UiChildInput;
-  node(type: UiNodeType, init?: NodeInit, ...children: UiChildInput[]): UiNode;
+  node<K extends UiNodeType>(type: K, init?: UiIntrinsicElements[NoInfer<K>], ...children: UiChildInput[]): UiNode;
   root(init?: NodeInit, ...children: UiChildInput[]): UiNode;
   panel(init?: NodeInit, ...children: UiChildInput[]): UiNode;
   row(init?: NodeInit, ...children: UiChildInput[]): UiNode;
@@ -1055,14 +1214,14 @@ export interface UiFactory {
   shape(init?: ShapeInit): UiShapeNode;
   box(init?: ShapeInit): UiShapeNode;
   /** ViewBox/data-space rectangle. x/y/width/height are geometry, never layout; use style.left/top for layout. */
-  rect(init?: ShapeInit): UiShapeNode;
+  rect(init?: VectorShapeInit): UiShapeNode;
   circle(init?: ShapeInit): UiShapeNode;
   /** Chart/scatter point. x/y are viewBox coordinates inside ui.vector/ui.plot; radius is a logical UI size. */
   point(init?: ShapeInit & { x?: number; y?: number; r?: number; radius?: number }): UiShapeNode;
   /** ViewBox/data-space rectangle helper for bars and ranges. */
-  bar(init?: ShapeInit & { x?: number; y?: number; w?: number; h?: number; width?: number; height?: number }): UiShapeNode;
+  bar(init?: VectorShapeInit & { x?: number; y?: number; w?: number; h?: number }): UiShapeNode;
   /** ViewBox/data-space rounded rectangle. x/y/width/height are geometry, never layout. */
-  rounded(init?: ShapeInit & { radius?: number; r?: number }): UiShapeNode;
+  rounded(init?: VectorShapeInit & { radius?: number; r?: number }): UiShapeNode;
   chamfered(init?: ShapeInit & { cut?: number; chamfer?: number }): UiShapeNode;
   squircle(init?: ShapeInit & { x?: number; y?: number; w?: number; h?: number; profile?: "soft" | "standard" | "tight"; power?: number; exponent?: number }): UiShapeNode;
   /** Absolute-layout rounded surface helper. x/y/w/h are logical UI layout coordinates; prefer style for new reusable components. */
@@ -1085,6 +1244,12 @@ export interface UiFactory {
   fmt(value: number, digits?: number, fallback?: string): string;
   cls(...parts: Array<string | false | null | undefined>): string;
   style(...parts: Array<UiInlineStyle | false | null | undefined>): UiInlineStyle;
+  /** Static sparse layers: base, explicit theme, selected variants, compounds, override. */
+  styleRecipe<const V extends UiStyleVariants = {}>(definition: UiStyleRecipeDefinition<V>): UiStyleRecipe<V>;
+  /** Compiles a sparse root-style overlay. Does not create a layout/paint wrapper. */
+  styleModifier(style: UiInlineStyle): UiModifier;
+  /** Applies root-preserving modifiers in order to any normalized node. */
+  modify(node: UiNode, ...modifiers: UiModifier[]): UiNode;
   children(...parts: UiChildInput[]): UiNode[];
   absolute(x?: number, y?: number, w?: number, h?: number, extra?: UiInlineStyle): UiInlineStyle;
   /** Absolute inset helper using canonical left/top/right/bottom style names. */
@@ -1101,7 +1266,7 @@ export interface UiFactory {
     alpha(hex: string, alpha?: number, fallback?: string): string;
     opacity(hex: string, fallback?: number): number;
   };
-  connector(init?: Omit<UiConnectorNode, "type">): UiConnectorNode;
+  connector(init?: ConnectorInit): UiConnectorNode;
   path(init?: PathInit): UiPathNode;
   line(init?: LineInit): UiPathNode;
   polyline(init?: PathInit): UiPathNode;
@@ -1133,10 +1298,31 @@ export interface UiFactory {
 
 export declare const ui: UiFactory;
 
-/** Data passed to script render(ctx). */
-export type UiRenderContext = {
-  /** Host frame counter. */
-  frame: number;
+/** JSX types for the compiler's ui.h / ui.Fragment factory, scoped to this module. */
+export declare namespace ui {
+  namespace JSX {
+    /** Use ui.h with a native kind for a statically single-node result. */
+    type Element = UiChildInput;
+    type ElementType = UiNodeType | UiCallable;
+    type IntrinsicElements = UiIntrinsicElements;
+    interface ElementChildrenAttribute { children: unknown }
+    type LibraryManagedAttributes<C, P> = UiElementProps<P>;
+  }
+}
+
+/** An exact host i64: safe integer values decode to number, larger values to bigint. */
+export type UiInt64 = number | bigint;
+/** Plain values the host can expose in a render snapshot; not live native objects. */
+export type UiSnapshotValue = null | undefined | boolean | number | bigint | string
+  | readonly UiSnapshotValue[] | { readonly [key: string]: UiSnapshotValue };
+/** A readonly view of authored snapshot fields, retaining tuple/union/optional information. */
+export type UiSnapshot<T> = T extends (...args: never[]) => unknown ? never
+  : T extends object ? { readonly [K in keyof T]: UiSnapshot<T[K]> } : T;
+
+/** Per-render host inputs. Snapshot mutation is not a host state write or a mounted subscription. */
+export type UiRenderContext<P extends object = Record<string, unknown>> = Readonly<{
+  /** Exact host frame counter (i64). */
+  frame: UiInt64;
   /** Host time value in seconds. */
   time: number;
   /** Delta time in seconds. */
@@ -1145,14 +1331,17 @@ export type UiRenderContext = {
   width: number;
   /** Host surface height in logical UI units. */
   height: number;
-  /** Host-provided snapshot props, recursively converted to ordinary JS objects/arrays. */
-  props: Record<string, unknown>;
-};
+  /** Detached plain snapshot props; treat recursively as read-only. */
+  props: UiSnapshot<P>;
+}>;
 
-/** Module shape accepted by the script runtime. */
-export type UiComponentModule = {
+/** Synchronous script render function. Use ui.fragment to lower non-array iterables. */
+export type UiRenderFunction<P extends object = Record<string, unknown>> =
+  (ctx: UiRenderContext<P>) => UiRenderOutput;
+
+/** Named render or default-object render entry. No JavaScript lifecycle hook is invoked by this binder. */
+export type UiComponentModule<P extends object = Record<string, unknown>> = {
   /** Optional metadata for tooling. */
   meta?: Record<string, unknown>;
-  /** Produces one root node or a fragment/iterable of nodes. */
-  render(ctx: UiRenderContext): UiRenderOutput;
+  render: UiRenderFunction<P>;
 };

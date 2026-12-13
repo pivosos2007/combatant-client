@@ -50,7 +50,7 @@ public final class UniformCodegen {
             "^(?:(?:highp|mediump|lowp|precise)\\s+)*([A-Za-z_]\\w*)\\s+(.+)$", Pattern.DOTALL);
     private static final Pattern MEMBER_DECLARATOR = Pattern.compile(
             "^([A-Za-z_]\\w*)\\s*(?:\\[\\s*([^\\[\\]]*)\\s*])?$");
-    private static final Pattern DEFINE = Pattern.compile("(?m)^\\s*#define\\s+(\\w+)\\s+([^\\r\\n]+)");
+    private static final Pattern DEFINE = Pattern.compile("(?m)^[ \\t]*#define[ \\t]+(\\w+)[ \\t]+([^\\r\\n]+)");
     private static final Pattern INTEGER_CONSTANT = Pattern.compile("\\bconst\\s+int\\s+(\\w+)\\s*=\\s*([^;]+);");
     private static final Pattern LOCAL_IMPORT = Pattern.compile("(?m)^\\s*#include\\s+<combatant:([A-Za-z0-9_./-]+)>[ \t]*$");
     private static final Pattern CLASS_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]*");
@@ -898,24 +898,21 @@ public final class UniformCodegen {
     }
 
     private static Binding parse(String source, String file, String requestedBlock) {
-        Map<String, String> defines = new HashMap<>();
-        Matcher defineMatcher = DEFINE.matcher(source);
+        Map<String, Constant> defines = new HashMap<>();
+        String withoutComments = stripComments(source);
+        Matcher defineMatcher = DEFINE.matcher(withoutComments);
         while (defineMatcher.find()) {
             String value = defineMatcher.group(2).replaceAll("//.*$", "").trim();
-            if (!value.isEmpty() && defines.putIfAbsent(defineMatcher.group(1), value) != null
-                    && !defines.get(defineMatcher.group(1)).equals(value)) {
-                throw new IllegalArgumentException(file + ": conflicting definitions for #define " + defineMatcher.group(1));
+            if (!value.isEmpty()) {
+                addConstant(defines, defineMatcher.group(1), value,
+                        file + ": conflicting definitions for #define " + defineMatcher.group(1));
             }
         }
-        String withoutComments = stripComments(source);
         Matcher integerMatcher = INTEGER_CONSTANT.matcher(withoutComments);
         while (integerMatcher.find()) {
             String name = integerMatcher.group(1);
             String value = integerMatcher.group(2).trim();
-            if (defines.containsKey(name) && !defines.get(name).equals(value)) {
-                throw new IllegalArgumentException(file + ": conflicting GLSL integer constant " + name);
-            }
-            defines.put(name, value);
+            addConstant(defines, name, value, file + ": conflicting GLSL integer constant " + name);
         }
         Map<String, List<Member>> structs = new LinkedHashMap<>();
         Matcher structMatcher = STRUCT.matcher(withoutComments);
@@ -981,7 +978,15 @@ public final class UniformCodegen {
         return input.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?m)//[^\\r\\n]*", " ");
     }
 
-    private static List<Member> parseMembers(String body, Map<String, String> defines, String context) {
+    private record Constant(String expression, String conflict) { }
+
+    private static void addConstant(Map<String, Constant> defines, String name, String value, String conflict) {
+        defines.merge(name, new Constant(value, null), (previous, next) ->
+                previous.conflict != null || previous.expression.equals(next.expression)
+                        ? previous : new Constant(previous.expression, conflict));
+    }
+
+    private static List<Member> parseMembers(String body, Map<String, Constant> defines, String context) {
         List<Member> members = new ArrayList<>();
         Set<String> names = new HashSet<>();
         for (String raw : body.split(";", -1)) {
@@ -1053,7 +1058,7 @@ public final class UniformCodegen {
         }
     }
 
-    private static int evaluate(String expression, Map<String, String> defines, Set<String> seen) {
+    private static int evaluate(String expression, Map<String, Constant> defines, Set<String> seen) {
         class Expression {
             int pos;
             final String s;
@@ -1090,10 +1095,12 @@ public final class UniformCodegen {
                 if (start == pos) throw new IllegalArgumentException("Unexpected token in GLSL constant expression: " + s);
                 String token = s.substring(start, pos);
                 if (Character.isDigit(token.charAt(0))) return Integer.parseInt(token);
-                String replacement = defines.get(token);
-                if (replacement == null) throw new IllegalArgumentException("Unknown GLSL array constant " + token + " in " + s);
+                Constant constant = defines.get(token);
+                if (constant == null) throw new IllegalArgumentException("Unknown GLSL array constant " + token + " in " + s);
+                // Variant-specific binding slots do not affect packing; array dimensions must be unambiguous.
+                if (constant.conflict != null) throw new IllegalArgumentException(constant.conflict);
                 if (!seen.add(token)) throw new IllegalArgumentException("Recursive GLSL #define: " + token);
-                try { return evaluate(replacement, defines, seen); }
+                try { return evaluate(constant.expression, defines, seen); }
                 finally { seen.remove(token); }
             }
         }
@@ -1401,6 +1408,52 @@ public final class UniformCodegen {
         if (!emit(b).contains("setChildUv(int index0, float v0, float v1)")) throw new AssertionError("nested setters missing");
         String defines = "#define A 4\n#define B (A * 3)\nlayout(std140) uniform Test { vec4 a[B]; };";
         assertEq(192, parse(defines, "test.frag", null).layout.size, "macro expression");
+        String conditionalMacros = """
+                #ifndef COVERAGE_TABLE
+                #define COVERAGE_TABLE
+                #ifdef STORAGE
+                #define DATA_PARAM
+                #define DATA_ARG
+                #define BITS(i) words[i]
+                #else
+                #define DATA_PARAM sampler2D fieldData,
+                #define DATA_ARG fieldData,
+                #define BITS(i) readWord(fieldData, i)
+                #endif
+                #define COUNT (2 + 1)
+                layout(std140) uniform Test { vec4 values[COUNT]; };
+                #undef DATA_PARAM
+                #undef DATA_ARG
+                #undef BITS
+                #endif
+                """;
+        for (String newline : List.of("\n", "\r\n")) {
+            assertEq(48, parse(conditionalMacros.replace("\n", newline), "coverage.glsl", null).layout.size,
+                    "empty conditional macros preserve following directives");
+            assertEq(48, parse(("#define EMPTY\t \n#define COUNT 3\n"
+                    + "layout(std140) uniform Test { vec4 values[COUNT]; };").replace("\n", newline),
+                    "empty.glsl", null).layout.size, "empty macro with trailing whitespace");
+        }
+        mustFail("#define COUNT 3\n#define COUNT 4\nlayout(std140) uniform Bad { vec4 values[COUNT]; };",
+                null, "conflicting definitions for #define COUNT");
+        String conditionalSlot = """
+                #ifdef COMBINED
+                #define SLOT 7
+                #else
+                #define SLOT 5
+                #endif
+                """;
+        assertEq(16, parse(conditionalSlot + "layout(std140, binding = SLOT) uniform Range { ivec4 range; };",
+                "material.glsl", null).layout.size, "conditional binding slot does not affect packing");
+        mustFail(conditionalSlot + "#define COUNT (SLOT + 1)\n"
+                + "layout(std140) uniform Bad { vec4 values[COUNT]; };", null,
+                "conflicting definitions for #define SLOT");
+        mustFail(conditionalSlot + "#define SLOT 7\n"
+                + "struct Child { vec4 values[SLOT]; }; layout(std140) uniform Bad { Child child; };", null,
+                "conflicting definitions for #define SLOT");
+        assertEq(32, parse("/*\n#define COUNT 9\n*/\n#define COUNT 2\n"
+                + "layout(std140) uniform Test { vec4 values[COUNT]; };", "comment.glsl", null).layout.size,
+                "commented definitions do not affect packing");
         Binding selected = parse("layout(std140) uniform First { float a; };\n"
                 + "layout(std430) buffer Second { float b; };", "multi.glsl", "Second");
         if (!selected.className.equals("SecondBinding")) throw new AssertionError("automatic class name");

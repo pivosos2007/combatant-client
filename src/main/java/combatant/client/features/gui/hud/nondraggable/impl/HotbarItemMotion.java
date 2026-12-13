@@ -7,7 +7,7 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 
 final class HotbarItemMotion {
     private static final float STEP = 20f;
@@ -60,11 +60,11 @@ final class HotbarItemMotion {
             track += Math.copySign(Math.min(Math.abs(distance), speed * slice), distance);
             remaining -= slice;
         }
-        track = AnimationUtility.snap(track, target, 0.001f);
+        track = ScalarInterpolation.snapWithinIeee(track, target, 0.001f);
         if (actionResponse) {
             if (use != using) excite(use ? 0.18f : 0.14f);
             if (swing && (!swinging || phase + 0.001f < swingPhase)) excite(-0.10f);
-            pressure = AnimationUtility.lerp(pressure, use ? 1f : 0f,
+            pressure = ScalarInterpolation.lerpClampedNativePrecision(pressure, use ? 1f : 0f,
                     (float) -Math.expm1(-dt * (use ? 24f : 11f)));
             age += dt;
             response = age >= 0.65f ? 0f : (float) (impulse * Math.exp(-9.5f * age) * Math.sin(33f * age));

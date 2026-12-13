@@ -33,10 +33,16 @@ public final class UiInlineStyle {
     private static final Set<String> KNOWN_KEYS = UiAuthoringContract.normalizedStyleKeys();
 
     private final Map<String, Object> values;
+    private final UiFlexBasis flexBasis;
+    private final UiInlineDimensions dimensions;
+    private final UiGridInline grid;
 
     public UiInlineStyle(Map<String, ?> source) {
         if (source == null || source.isEmpty()) {
             this.values = Map.of();
+            this.flexBasis = null;
+            this.dimensions = null;
+            this.grid = null;
             return;
         }
         LinkedHashMap<String, Object> normalized = new LinkedHashMap<>(source.size());
@@ -53,6 +59,9 @@ public final class UiInlineStyle {
         }
         this.values = normalized.isEmpty() ? Map.of() : Collections.unmodifiableMap(normalized);
         validateKnownKeys();
+        this.flexBasis = UiFlexBasis.parseInline(values.get("flexbasis"));
+        this.dimensions = UiInlineDimensions.parse(values);
+        this.grid = UiGridInline.parse(values);
     }
 
     public boolean isEmpty() {
@@ -69,12 +78,7 @@ public final class UiInlineStyle {
         UiStyle resolvedBase = base != null ? base : UiStyle.DEFAULT;
         UiStyle.Builder builder = UiStyle.builder(resolvedBase);
 
-        applyNumber(builder::width, "width");
-        applyNumber(builder::height, "height");
-        applyNumber(builder::minWidth, "minwidth");
-        applyNumber(builder::minHeight, "minheight");
-        applyNumber(builder::maxWidth, "maxwidth");
-        applyNumber(builder::maxHeight, "maxheight");
+        if (dimensions != null) builder.inlineDimensions(dimensions);
 
         Float padding = number("padding");
         if (padding != null) builder.padding(padding);
@@ -89,6 +93,8 @@ public final class UiInlineStyle {
         if (grow != null) builder.grow(grow);
         Float shrink = firstNumber("flexshrink", "shrink");
         if (shrink != null) builder.shrink(shrink);
+        if (flexBasis != null) builder.flexBasis(flexBasis);
+        if (grid != null) grid.apply(builder, resolvedBase);
 
         String display = text("display");
         if (display != null) {

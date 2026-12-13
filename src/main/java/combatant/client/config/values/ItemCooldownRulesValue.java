@@ -12,40 +12,88 @@ import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
 
 import java.util.*;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * Object-shaped per-item PvP cooldown rules.
- * <p>
- * JSON shape:
- * {
- * "minecraft:golden_apple": {
- * "enabled": false,
- * "seconds": 30,
- * "uses": 2,
- * "window_seconds": 10,
- * "scope": "pvp_grace",
- * "trigger": "consume_finish",
- * "block_use": false,
- * "block_mode": "none"
- * }
- * }
+ * Ordered, revisioned per-item PvP cooldown rules. All fields of a rule are immutable.
+ * The persisted object is keyed by item ID; its iteration order is the editor order.
+ * Membership, order and field changes publish one complete snapshot before notifying observers.
  */
-public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldownRulesValue.Rule>> {
+public final class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldownRulesValue.Rule>> {
 
-    private final Map<String, Rule> defaults = new LinkedHashMap<>();
+    private final Map<String, Rule> defaults;
 
     public ItemCooldownRulesValue(String name, Map<String, Rule> defaults) {
-        super(name, new LinkedHashMap<>());
+        super(name, Collections.emptyMap());
+        var initial = new LinkedHashMap<String, Rule>();
         if (defaults != null) {
             for (var entry : defaults.entrySet()) {
                 String id = normalizeItemId(entry.getKey());
                 Rule rule = entry.getValue();
-                if (id != null && rule != null) {
-                    this.defaults.put(id, rule.normalized());
-                }
+                if (id != null && rule != null) initial.put(id, rule.normalized());
             }
         }
-        value.putAll(this.defaults);
+        this.defaults = Collections.unmodifiableMap(initial);
+        value = this.defaults;
+    }
+
+    /** Strict whole-proposal preparation for the native editor. Returns null on invalid IDs,
+     * canonical collisions, missing fields or out-of-range values. No model mutation. */
+    public static Map<String, Rule> prepareRules(Map<?, ?> proposal) {
+        var next = validatedRules(proposal);
+        return next == null ? null : Collections.unmodifiableMap(next);
+    }
+
+    private static LinkedHashMap<String, Rule> validatedRules(Map<?, ?> proposal) {
+        if (proposal == null) return null;
+        var next = new LinkedHashMap<String, Rule>();
+        for (var entry : proposal.entrySet()) {
+            if (!(entry.getKey() instanceof String raw) || !(entry.getValue() instanceof Rule rule)
+                    || !rule.isValid()) return null;
+            String id = ItemIdSetValue.canonicalId(raw);
+            if (id == null || next.putIfAbsent(id, rule) != null) return null;
+        }
+        return next;
+    }
+
+    /** The authoritative strict write boundary. An empty map intentionally removes every rule. */
+    @Override
+    public MutationResult set(Map proposal) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
+        if (proposal == value) return MutationResult.unchanged();
+        var next = validatedRules(proposal);
+        if (next == null) return MutationResult.invalid(Reason.of("value.invalid", getName(), "proposal"));
+        long before = revision();
+        publish(next);
+        return revision() != before ? MutationResult.applied() : MutationResult.unchanged();
+    }
+
+    /** Restores the constructor defaults as one ordered replacement. */
+    public void resetToDefaults() {
+        if (value == defaults) return;
+        publish(new LinkedHashMap<>(defaults));
+    }
+
+    private void publish(LinkedHashMap<String, Rule> next) {
+        if (sameOrderAndRules(value, next)) return;
+        value = Collections.unmodifiableMap(next);
+        changed();
+    }
+
+    private static boolean sameOrderAndRules(Map<String, Rule> before, Map<String, Rule> after) {
+        if (before.size() != after.size()) return false;
+        var left = before.entrySet().iterator();
+        var right = after.entrySet().iterator();
+        while (left.hasNext()) {
+            if (!left.next().equals(right.next())) return false;
+        }
+        return true;
     }
 
     public static String normalizeItemId(String id) {
@@ -77,8 +125,9 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
         Rule existing = value.get(normalized);
         if (existing != null) return existing;
         Rule created = getDefaultRule(normalized).normalized();
-        value.put(normalized, created);
-        changed();
+        var next = new LinkedHashMap(value);
+        next.put(normalized, created);
+        publish(next);
         return created;
     }
 
@@ -89,13 +138,12 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
         if (normalized == null || rule == null) {
             return MutationResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(itemId)));
         }
-        Rule normalizedRule = rule.normalized();
-        Rule previous = value.put(normalized, normalizedRule);
-        if (!Objects.equals(previous, normalizedRule)) {
-            changed();
-            return MutationResult.applied();
-        }
-        return MutationResult.unchanged();
+        Rule candidate = rule.normalized();
+        if (candidate.equals(value.get(normalized))) return MutationResult.unchanged();
+        var next = new LinkedHashMap(value);
+        next.put(normalized, candidate);
+        publish(next);
+        return MutationResult.applied();
     }
 
     public MutationResult removeRule(String itemId) {
@@ -103,11 +151,11 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
         if (gate != null) return gate;
         String normalized = normalizeItemId(itemId);
         if (normalized == null) return MutationResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(itemId)));
-        if (value.remove(normalized) != null) {
-            changed();
-            return MutationResult.applied();
-        }
-        return MutationResult.unchanged();
+        if (!value.containsKey(normalized)) return MutationResult.unchanged();
+        var next = new LinkedHashMap(value);
+        next.remove(normalized);
+        publish(next);
+        return MutationResult.applied();
     }
 
     public boolean containsRule(String itemId) {
@@ -115,10 +163,28 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
         return normalized != null && value.containsKey(normalized);
     }
 
+    /** Replaces picker membership in its supplied order, retaining every surviving rule and
+     * using the configured default for new IDs. Legacy picker normalization is retained here;
+     * typed UI proposals must use the strict whole-rule write boundary instead. */
+    public void replaceItemIds(Set<String> ids) {
+        var next = new LinkedHashMap<String, Rule>();
+        if (ids != null) {
+            for (String raw : ids) {
+                String id = normalizeItemId(raw);
+                if (id == null || next.containsKey(id)) continue;
+                Rule existing = value.get(id);
+                next.put(id, existing != null ? existing : getDefaultRule(id));
+            }
+        }
+        publish(next);
+    }
+
+    /** The same immutable ordered snapshot as get(); safe to retain across later edits. */
     public Map<String, Rule> getRules() {
         return value;
     }
 
+    /** Detached mutable picker selection; modifications cannot bypass model publication. */
     public Set<String> getItemIds() {
         return new LinkedHashSet<>(value.keySet());
     }
@@ -135,25 +201,26 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
 
     @Override
     public LoadResult fromJson(Object json) {
-        if (!(json instanceof Map<?, ?> map)) return LoadResult.ignored();
+        if (!(json instanceof Map map)) return LoadResult.ignored();
 
-        LinkedHashMap<String, Rule> next = new LinkedHashMap<>(defaults);
-        for (var entry : map.entrySet()) {
+        // A persisted map is an authoritative ordered membership snapshot, not an overlay.
+        // Missing fields of a present entry still inherit its configured default. Do not
+        // resurrect removed default IDs or reorder the saved entries on reload.
+        var next = new LinkedHashMap();
+        for (var rawEntry : map.entrySet()) {
+            if (!(rawEntry instanceof Map.Entry)) continue;
+            var entry = (Map.Entry) rawEntry;
             if (!(entry.getKey() instanceof String rawKey)) continue;
             String itemId = normalizeItemId(rawKey);
             if (itemId == null) continue;
 
-            Rule base = next.getOrDefault(itemId, Rule.DEFAULT);
+            Rule base = (Rule) next.getOrDefault(itemId, defaults.getOrDefault(itemId, Rule.DEFAULT));
             Rule parsed = Rule.fromJson(entry.getValue(), base);
-            if (parsed != null) {
-                next.put(itemId, parsed.normalized());
-            }
+            if (parsed != null) next.put(itemId, parsed.normalized());
         }
-        if (value.equals(next)) return LoadResult.unchanged();
-        value.clear();
-        value.putAll(next);
-        changed();
-        return LoadResult.applied();
+        boolean changed = !sameOrderAndRules(value, next);
+        publish(next);
+        return changed ? LoadResult.applied() : LoadResult.unchanged();
     }
 
     @Override
@@ -285,7 +352,9 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
             Trigger trigger = Trigger.parse(map.get("trigger"), base.trigger);
             UseBlockMode blockMode = UseBlockMode.parse(map.get("block_mode"), null);
             if (blockMode == null) {
-                blockMode = readBoolean(map, "block_use", base.blockUse()) ? UseBlockMode.COOLDOWN : UseBlockMode.NONE;
+                blockMode = map.containsKey("block_use")
+                        ? (readBoolean(map, "block_use", base.blockUse()) ? UseBlockMode.COOLDOWN : UseBlockMode.NONE)
+                        : base.blockMode;
             }
 
             return new Rule(enabled, seconds, uses, windowSeconds, scope, trigger, blockMode);
@@ -311,7 +380,15 @@ public class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCooldown
             return fallback;
         }
 
+        /** Native whole-rule proposals must already satisfy every persisted field bound. */
+        public boolean isValid() {
+            return seconds >= 0 && seconds <= 3600 && uses >= 1 && uses <= 64
+                    && windowSeconds >= 0 && windowSeconds <= 3600
+                    && scope != null && trigger != null && blockMode != null;
+        }
+
         public Rule normalized() {
+            if (isValid()) return this;
             int safeSeconds = Math.max(0, Math.min(3600, seconds));
             int safeUses = Math.max(1, Math.min(64, uses));
             int safeWindow = Math.max(0, Math.min(3600, windowSeconds));

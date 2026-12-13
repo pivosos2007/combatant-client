@@ -36,7 +36,9 @@ import java.util.Map;
 import java.util.UUID;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
@@ -287,7 +289,7 @@ public final class HudNotifier extends DraggableHudElement {
         Themes.Theme theme = Theme.theme();
         int off = theme != null ? HudRenderUtil.mixColor(theme.textMuted(), theme.textPrimary(), 0.18f) : 0xFFC6D2CD;
         int on = theme != null ? theme.accent() : 0xFF5CC8E7;
-        int color = HudRenderUtil.mixColor(off, on, AnimationUtility.clamp01(progress));
+        int color = HudRenderUtil.mixColor(off, on, ScalarInterpolation.clampUnitIeee(progress));
         return applyAlpha(color, anim);
     }
 
@@ -331,14 +333,14 @@ public final class HudNotifier extends DraggableHudElement {
     }
 
     private static int scaleAlpha(int argb, float factor) {
-        factor = AnimationUtility.clamp01(factor);
+        factor = ScalarInterpolation.clampUnitIeee(factor);
         int a = (argb >>> 24) & 0xFF;
         int scaledA = Math.round(a * factor);
         return (argb & 0x00FFFFFF) | ((scaledA & 0xFF) << 24);
     }
 
     private static int darken(int argb, float factor) {
-        factor = AnimationUtility.clamp(factor, 0f, 1f);
+        factor = ScalarInterpolation.clampUnitIeee(factor);
         int a = (argb >>> 24) & 0xFF;
         int r = (argb >>> 16) & 0xFF;
         int g = (argb >>> 8) & 0xFF;
@@ -527,11 +529,11 @@ public final class HudNotifier extends DraggableHudElement {
             return new LayoutSize(targetW, targetH);
         }
 
-        float dt = AnimationUtility.deltaTime();
-        stackWidthAnim = AnimationUtility.approach(stackWidthAnim, targetW, dt, LAYOUT_SMOOTH_SPEED);
-        stackHeightAnim = AnimationUtility.approach(stackHeightAnim, targetH, dt, LAYOUT_SMOOTH_SPEED);
-        stackWidthAnim = AnimationUtility.snap(stackWidthAnim, targetW, LAYOUT_SNAP_EPS);
-        stackHeightAnim = AnimationUtility.snap(stackHeightAnim, targetH, LAYOUT_SNAP_EPS);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        stackWidthAnim = ScalarInterpolation.stepByRateIeee(stackWidthAnim, targetW, dt, LAYOUT_SMOOTH_SPEED);
+        stackHeightAnim = ScalarInterpolation.stepByRateIeee(stackHeightAnim, targetH, dt, LAYOUT_SMOOTH_SPEED);
+        stackWidthAnim = ScalarInterpolation.snapWithinIeee(stackWidthAnim, targetW, LAYOUT_SNAP_EPS);
+        stackHeightAnim = ScalarInterpolation.snapWithinIeee(stackHeightAnim, targetH, LAYOUT_SNAP_EPS);
         return new LayoutSize(stackWidthAnim, stackHeightAnim);
     }
 
@@ -547,12 +549,12 @@ public final class HudNotifier extends DraggableHudElement {
             return new ToastPosition(targetX, targetY);
         }
 
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         float eps = Math.max(0.05f, LAYOUT_SNAP_EPS * baseScale);
-        toast.layoutX = AnimationUtility.approach(toast.layoutX, targetX, dt, LAYOUT_SMOOTH_SPEED);
-        toast.layoutY = AnimationUtility.approach(toast.layoutY, targetY, dt, LAYOUT_SMOOTH_SPEED);
-        toast.layoutX = AnimationUtility.snap(toast.layoutX, targetX, eps);
-        toast.layoutY = AnimationUtility.snap(toast.layoutY, targetY, eps);
+        toast.layoutX = ScalarInterpolation.stepByRateIeee(toast.layoutX, targetX, dt, LAYOUT_SMOOTH_SPEED);
+        toast.layoutY = ScalarInterpolation.stepByRateIeee(toast.layoutY, targetY, dt, LAYOUT_SMOOTH_SPEED);
+        toast.layoutX = ScalarInterpolation.snapWithinIeee(toast.layoutX, targetX, eps);
+        toast.layoutY = ScalarInterpolation.snapWithinIeee(toast.layoutY, targetY, eps);
         return new ToastPosition(toast.layoutX, toast.layoutY);
     }
 
@@ -753,7 +755,7 @@ public final class HudNotifier extends DraggableHudElement {
         int bgRight = applyAlpha(palette.bgRight, anim);
         long now = presentationMillis();
         float wave = 0.5f + 0.5f * (float) Math.sin(now / 1000.0f * TEXT_ANIM_SPEED);
-        float darkenFactor = AnimationUtility.lerp(TEXT_DARKEN_MIN, TEXT_DARKEN_MAX, wave);
+        float darkenFactor = ScalarInterpolation.lerpClampedNativePrecision(TEXT_DARKEN_MIN, TEXT_DARKEN_MAX, wave);
 
         int text = scaleAlpha(applyAlpha(palette.text, anim), TEXT_ALPHA_FACTOR);
         text = darken(text, darkenFactor);
@@ -904,7 +906,7 @@ public final class HudNotifier extends DraggableHudElement {
         CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("toggle-track", x, svgY, w, w, options));
 
         float thumbTravel = w * (3f / 24f);
-        float thumbX = x + AnimationUtility.lerp(-thumbTravel, thumbTravel, progress);
+        float thumbX = x + ScalarInterpolation.lerpClampedNativePrecision(-thumbTravel, thumbTravel, progress);
         CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("toggle-thumb", thumbX, svgY, w, w, options));
     }
 
@@ -1110,7 +1112,7 @@ public final class HudNotifier extends DraggableHudElement {
 
         float anim(long now, int duration, int fade) {
             if (exitStartMs != Long.MIN_VALUE) {
-                return exitInitialAlpha * AnimationUtility.easeInOutCubic(
+                return exitInitialAlpha * Easing.IN_OUT_CUBIC.applyClampedIeee(
                         clamp01(1f - (float) (now - exitStartMs) / exitDurationMs));
             }
             long age = Math.max(0L, now - startMs);
@@ -1122,7 +1124,7 @@ public final class HudNotifier extends DraggableHudElement {
             int outMs = Math.max(1, fade > 0 ? fade : DEFAULT_EXIT_MS);
             float out = 1f;
             if (!persistent && age > duration - outMs) {
-                out = AnimationUtility.easeInOutCubic(clamp01((float) (duration - age) / (float) outMs));
+                out = Easing.IN_OUT_CUBIC.applyClampedIeee(clamp01((float) (duration - age) / (float) outMs));
             }
 
             return clamp01(enter * out);
@@ -1131,7 +1133,7 @@ public final class HudNotifier extends DraggableHudElement {
         float toggleProgress(long now) {
             boolean enabled = stateEnabled != null ? stateEnabled : type == NotifyType.YES;
             long age = Math.max(0L, now - startMs);
-            float t = AnimationUtility.easeInOutCubic((float) age / (float) TOGGLE_TRANSITION_MS);
+            float t = Easing.IN_OUT_CUBIC.applyClampedIeee((float) age / (float) TOGGLE_TRANSITION_MS);
             return enabled ? t : 1f - t;
         }
     }

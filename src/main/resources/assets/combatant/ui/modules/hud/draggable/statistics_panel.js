@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { HudPanelLayout } from "./panel_base.js";
+import { HudPanelLayout, alpha, c, color, n, withAlpha } from "./panel_base.js";
 
 class StatisticsPanelLayout extends HudPanelLayout {
   totalH() {

@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.animation;
 
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+
 final class AnimatedGlyphSlot {
     private char current;
     private char previous;
@@ -40,7 +42,7 @@ final class AnimatedGlyphSlot {
 
     float progress(long nowMs, AnimatedTextStyle style) {
         if (!animating || style == null) return 1.0f;
-        return AnimationUtility.clamp01((nowMs - animationStartMs) / (float) style.durationMs());
+        return ScalarInterpolation.clampUnitIeee((nowMs - animationStartMs) / (float) style.durationMs());
     }
 
     void set(char next, long nowMs, AnimatedTextStyle style) {

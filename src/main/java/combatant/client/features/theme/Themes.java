@@ -11,7 +11,7 @@ import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.config.subsystem.VisualConfig;
 import net.minecraft.util.Util;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -1113,7 +1113,7 @@ public enum Themes {
     }
 
     private static int mixArgb(int from, int to, float t) {
-        t = AnimationUtility.clamp01(t);
+        t = ScalarInterpolation.clampUnitIeee(t);
         int fa = (from >>> 24) & 0xFF;
         int fr = (from >>> 16) & 0xFF;
         int fg = (from >>> 8) & 0xFF;
@@ -1133,7 +1133,7 @@ public enum Themes {
         float start = normalizeAngle(from);
         float end = normalizeAngle(to);
         float delta = ((end - start + 540.0f) % 360.0f) - 180.0f;
-        float out = start + delta * AnimationUtility.clamp01(t);
+        float out = start + delta * ScalarInterpolation.clampUnitIeee(t);
         return normalizeAngle(out);
     }
 

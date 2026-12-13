@@ -9,7 +9,9 @@ package combatant.client.compat.iris.gui;
 import combatant.client.config.subsystem.VisualConfig;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.theme.Theme;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
@@ -370,9 +372,9 @@ public final class IrisGraphicsGuiRenderer {
             return;
         }
         if (popup == null) return;
-        float dt = Math.max(0.001f, AnimationUtility.deltaTime());
-        popup.reveal = AnimationUtility.approach(popup.reveal, popup.closing ? 0f : 1f, dt, 13f);
-        popup.scrollCurrent = AnimationUtility.approach(popup.scrollCurrent, popup.scrollTarget, dt, 12f);
+        float dt = Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds());
+        popup.reveal = ScalarInterpolation.stepByRateIeee(popup.reveal, popup.closing ? 0f : 1f, dt, 13f);
+        popup.scrollCurrent = ScalarInterpolation.stepByRateIeee(popup.scrollCurrent, popup.scrollTarget, dt, 12f);
         popup.clampScroll();
         if (popup.closing && popup.reveal <= 0.012f) state.selectPopup = null;
     }
@@ -459,7 +461,7 @@ public final class IrisGraphicsGuiRenderer {
             return true;
         }
 
-        float reveal = AnimationUtility.easeInOutCubic(popup.reveal);
+        float reveal = Easing.IN_OUT_CUBIC.applyClampedIeee(popup.reveal);
         float slide = (1f - reveal) * (popup.opensUp ? 10f : -10f);
         for (int i = 0; i < popup.choices.size(); i++) {
             Rect row = popup.rowRect(i, slide);
@@ -480,7 +482,7 @@ public final class IrisGraphicsGuiRenderer {
         SelectPopup popup = state.selectPopup;
         if (popup == null) return;
 
-        float reveal = AnimationUtility.easeInOutCubic(popup.reveal);
+        float reveal = Easing.IN_OUT_CUBIC.applyClampedIeee(popup.reveal);
         Rect r = popup.animatedBounds();
         if (r.h <= 1f) return;
 
@@ -508,8 +510,8 @@ public final class IrisGraphicsGuiRenderer {
                 }
 
                 Motion motion = popup.motion(choice, hover, choice.selected);
-                float h = AnimationUtility.easeOutCubic(motion.hover);
-                float a = AnimationUtility.easeOutCubic(motion.active);
+                float h = Easing.OUT_CUBIC.applyClampedIeee(motion.hover);
+                float a = Easing.OUT_CUBIC.applyClampedIeee(motion.active);
                 int bg = mix(s.control, s.controlHover, h * 0.72f + a * 0.16f);
                 CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(row.x + 6f, row.y, row.w - 12f, row.h - 2f,
                         withAlpha(bg, Math.round((102f + h * 48f + a * 18f) * reveal))));
@@ -721,8 +723,8 @@ public final class IrisGraphicsGuiRenderer {
                 boolean hover = f.shaderToggle.contains(f.canvas.mouseX, f.canvas.mouseY);
                 if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
                 Motion m = motion(top, hover, enabled);
-                float h = AnimationUtility.easeOutCubic(m.hover);
-                float a = AnimationUtility.easeOutCubic(m.active);
+                float h = Easing.OUT_CUBIC.applyClampedIeee(m.hover);
+                float a = Easing.OUT_CUBIC.applyClampedIeee(m.active);
                 int bg = mix(s.control, s.controlHover, h * 0.58f + a * 0.17f + m.press * 0.20f);
                 CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.shaderToggle.x, f.shaderToggle.y, f.shaderToggle.w, f.shaderToggle.h,
                         withAlpha(bg, 178), withAlpha(bg, 172), withAlpha(bg, 160), withAlpha(bg, 164)));
@@ -774,9 +776,9 @@ public final class IrisGraphicsGuiRenderer {
 
     private static void drawPackCard(PackSlot slot, boolean hover, boolean grid, Style s) {
         Motion m = motion(slot.entry, hover, slot.entry.isSelected());
-        float h = AnimationUtility.easeOutCubic(m.hover);
-        float a = AnimationUtility.easeOutCubic(m.active);
-        float click = AnimationUtility.easeOutCubic(m.press);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(m.hover);
+        float a = Easing.OUT_CUBIC.applyClampedIeee(m.active);
+        float click = Easing.OUT_CUBIC.applyClampedIeee(m.press);
         Rect r = slot.rect;
         int bgA = mix(s.cardTop, s.cardHover, h * 0.64f + a * 0.13f);
         int bgB = mix(s.cardBottom, s.cardHover, h * 0.44f + a * 0.10f);
@@ -996,7 +998,7 @@ public final class IrisGraphicsGuiRenderer {
         boolean hover = interactive && action.rect.contains(f.canvas.mouseX, f.canvas.mouseY);
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
         Motion m = motion(action.listener, hover, false);
-        float h = AnimationUtility.easeOutCubic(m.hover);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(m.hover);
         int bg = mix(s.control, s.controlHover, h * 0.68f + m.press * 0.28f);
         CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(action.rect.x, action.rect.y, action.rect.w, action.rect.h,
                 withAlpha(bg, 152), withAlpha(bg, 148), withAlpha(bg, 138), withAlpha(bg, 140)));
@@ -1015,10 +1017,10 @@ public final class IrisGraphicsGuiRenderer {
         boolean booleanControl = slot.widget instanceof BooleanElementWidget;
         boolean booleanOn = booleanControl && "true".equalsIgnoreCase(((BooleanElementWidget) slot.widget).getValue());
         Motion m = motion(slot.widget, hover, (booleanControl && booleanOn) || popupForSlot);
-        float h = AnimationUtility.easeOutCubic(m.hover);
-        float a = AnimationUtility.easeInOutCubic(m.active);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(m.hover);
+        float a = Easing.IN_OUT_CUBIC.applyClampedIeee(m.active);
         updateValueMotion(m, slot.value);
-        float pulse = AnimationUtility.easeOutCubic(Math.max(m.press, m.change * 0.55f));
+        float pulse = Easing.OUT_CUBIC.applyClampedIeee(Math.max(m.press, m.change * 0.55f));
         Rect r = slot.rect;
         int top = mix(s.cardTop, s.cardHover, h * 0.58f + a * 0.08f);
         int bottom = mix(s.cardBottom, s.cardHover, h * 0.42f + a * 0.06f);
@@ -1044,8 +1046,8 @@ public final class IrisGraphicsGuiRenderer {
             float controlW = Math.min(238f, r.w * 0.42f);
             Rect control = new Rect(r.x + r.w - controlW - 14f, r.y + 11f, controlW, 46f);
             Motion cm = motion(controlKey(slot.widget), hover || popupForSlot, popupForSlot);
-            float ch = AnimationUtility.easeOutCubic(cm.hover);
-            float ca = AnimationUtility.easeOutCubic(cm.active);
+            float ch = Easing.OUT_CUBIC.applyClampedIeee(cm.hover);
+            float ca = Easing.OUT_CUBIC.applyClampedIeee(cm.active);
             int cbg = mix(s.control, s.controlHover, ch * 0.72f + ca * 0.16f);
             CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(control.x, control.y, control.w, control.h,
                     withAlpha(cbg, 168), withAlpha(cbg, 164), withAlpha(cbg, 150), withAlpha(cbg, 154)));
@@ -1075,7 +1077,7 @@ public final class IrisGraphicsGuiRenderer {
             int count = Math.max(1, slider.combatant$getValueCount());
             float ratio = count <= 1 ? 0f : slider.combatant$getValueIndex() / (float) (count - 1);
             if (!m.progressInitialized) { m.progress = ratio; m.progressInitialized = true; }
-            m.progress = AnimationUtility.approach(m.progress, ratio, Math.max(0.001f, AnimationUtility.deltaTime()), 16f);
+            m.progress = ScalarInterpolation.stepByRateIeee(m.progress, ratio, Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds()), 16f);
             float easedRatio = clamp01(m.progress);
             CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(trackX, trackY, trackW, 3f, withAlpha(s.strokeBright, 62)));
             CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(trackX, trackY, trackW * easedRatio, 3f,
@@ -1090,9 +1092,9 @@ public final class IrisGraphicsGuiRenderer {
     }
 
     private static void drawBooleanToggle(float sx, float sy, float sw, float sh, Motion m, Style s) {
-        float h = AnimationUtility.easeOutCubic(m.hover);
-        float a = AnimationUtility.easeInOutCubic(m.active);
-        float pulse = AnimationUtility.easeOutCubic(m.press);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(m.hover);
+        float a = Easing.IN_OUT_CUBIC.applyClampedIeee(m.active);
+        float pulse = Easing.OUT_CUBIC.applyClampedIeee(m.press);
         int off = mix(s.control, s.controlHover, h * 0.45f);
         int track = mix(off, s.accent, a * 0.78f);
         CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRect(sx, sy, sw, sh, sh * 0.5f,
@@ -1149,7 +1151,7 @@ public final class IrisGraphicsGuiRenderer {
         boolean hover = r.contains(f.canvas.mouseX, f.canvas.mouseY);
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
         Motion m = motion(id, hover, accent);
-        float h = AnimationUtility.easeOutCubic(m.hover);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(m.hover);
         int bg = mix(s.control, accent ? s.accentSoft : s.controlHover,
                 accent ? 0.18f + h * 0.25f + m.press * 0.20f : h * 0.66f + m.press * 0.28f);
         CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
@@ -1167,8 +1169,8 @@ public final class IrisGraphicsGuiRenderer {
         boolean hover = r.contains(f.canvas.mouseX, f.canvas.mouseY);
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
         Motion m = motion(id, hover, active);
-        float h = AnimationUtility.easeOutCubic(m.hover);
-        float a = AnimationUtility.easeOutCubic(m.active);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(m.hover);
+        float a = Easing.OUT_CUBIC.applyClampedIeee(m.active);
         int bg = mix(s.control, s.controlHover, h * 0.62f + a * 0.14f + m.press * 0.35f);
         CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                 withAlpha(bg, 166), withAlpha(bg, 160), withAlpha(bg, 150), withAlpha(bg, 154)));
@@ -1181,7 +1183,7 @@ public final class IrisGraphicsGuiRenderer {
         boolean hover = r.contains(f.canvas.mouseX, f.canvas.mouseY);
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
         Motion m = motion(id, hover, false);
-        float h = AnimationUtility.easeOutCubic(m.hover);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(m.hover);
         int bg = mix(s.control, s.controlHover, h * 0.65f + m.press * 0.28f);
         CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(r.x, r.y, r.w, r.h,
                 withAlpha(bg, 154), withAlpha(bg, 150), withAlpha(bg, 140), withAlpha(bg, 142)));
@@ -1195,7 +1197,7 @@ public final class IrisGraphicsGuiRenderer {
         boolean hover = f.hideButton.contains(f.canvas.mouseX, f.canvas.mouseY);
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
         Motion m = motion(ControlId.HIDE, hover, false);
-        float h = AnimationUtility.easeOutCubic(m.hover);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(m.hover);
         CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(f.hideButton.x, f.hideButton.y, f.hideButton.w, f.hideButton.h,
                 withAlpha(mix(s.control, s.controlHover, h * 0.70f), 176)));
         CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("eye", f.hideButton.x + 12f, f.hideButton.y + 12f, 24f, 24f,
@@ -1577,10 +1579,10 @@ public final class IrisGraphicsGuiRenderer {
         synchronized (MOTIONS) {
             m = MOTIONS.computeIfAbsent(key, unused -> new Motion());
         }
-        float dt = Math.max(0.001f, AnimationUtility.deltaTime());
-        m.hover = AnimationUtility.approach(m.hover, hover ? 1f : 0f, dt, 11f);
-        m.active = AnimationUtility.approach(m.active, active ? 1f : 0f, dt, 13f);
-        m.press = AnimationUtility.approach(m.press, 0f, dt, 10f);
+        float dt = Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds());
+        m.hover = ScalarInterpolation.stepByRateIeee(m.hover, hover ? 1f : 0f, dt, 11f);
+        m.active = ScalarInterpolation.stepByRateIeee(m.active, active ? 1f : 0f, dt, 13f);
+        m.press = ScalarInterpolation.stepByRateIeee(m.press, 0f, dt, 10f);
         return m;
     }
 
@@ -1597,8 +1599,8 @@ public final class IrisGraphicsGuiRenderer {
             m.lastValue = value;
             m.change = 1f;
         }
-        m.change = AnimationUtility.approach(m.change, 0f,
-                Math.max(0.001f, AnimationUtility.deltaTime()), 8f);
+        m.change = ScalarInterpolation.stepByRateIeee(m.change, 0f,
+                Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds()), 8f);
     }
 
     private static TextRenderer fontRegular() {
@@ -1653,9 +1655,9 @@ public final class IrisGraphicsGuiRenderer {
         }
 
         void tick() {
-            float dt = Math.max(0.001f, AnimationUtility.deltaTime());
-            current = AnimationUtility.approach(current, target, dt, 10.5f);
-            current = AnimationUtility.snap(current, target, 0.08f);
+            float dt = Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds());
+            current = ScalarInterpolation.stepByRateIeee(current, target, dt, 10.5f);
+            current = ScalarInterpolation.snapWithinIeee(current, target, 0.08f);
         }
     }
 
@@ -1698,7 +1700,7 @@ public final class IrisGraphicsGuiRenderer {
         }
 
         Rect animatedBounds() {
-            float eased = AnimationUtility.easeInOutCubic(reveal);
+            float eased = Easing.IN_OUT_CUBIC.applyClampedIeee(reveal);
             float h = bounds.h * eased;
             float y = opensUp ? bounds.y + bounds.h - h : bounds.y;
             return new Rect(bounds.x, y, bounds.w, h);
@@ -1725,9 +1727,9 @@ public final class IrisGraphicsGuiRenderer {
 
         Motion motion(SelectChoice choice, boolean hover, boolean active) {
             Motion motion = motions.computeIfAbsent(choice, unused -> new Motion());
-            float dt = Math.max(0.001f, AnimationUtility.deltaTime());
-            motion.hover = AnimationUtility.approach(motion.hover, hover ? 1f : 0f, dt, 12f);
-            motion.active = AnimationUtility.approach(motion.active, active ? 1f : 0f, dt, 10f);
+            float dt = Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds());
+            motion.hover = ScalarInterpolation.stepByRateIeee(motion.hover, hover ? 1f : 0f, dt, 12f);
+            motion.active = ScalarInterpolation.stepByRateIeee(motion.active, active ? 1f : 0f, dt, 10f);
             return motion;
         }
 

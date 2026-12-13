@@ -210,7 +210,9 @@ public enum WorldSceneDepth {
         }
 
         private boolean hasDepth() {
-            return captured && depthCopy != null && depthCopy.getDepthTextureView() != null;
+            if (!captured || depthCopy == null) return false;
+            GpuTextureView view = depthCopy.getDepthTextureView();
+            return view != null && !view.isClosed() && !view.texture().isClosed();
         }
 
         private GpuTextureView depthView() {
@@ -219,6 +221,7 @@ public enum WorldSceneDepth {
 
         private void reset() {
             captured = false;
+            depthCopy = null;
         }
     }
 }

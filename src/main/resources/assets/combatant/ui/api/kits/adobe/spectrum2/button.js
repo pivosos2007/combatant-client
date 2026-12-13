@@ -8,8 +8,11 @@
 /* Spectrum 2-inspired implementation; not Adobe source code. */
 // TODO: Implement Spectrum button presentation over UiButton, retaining variants, outline, size, disabled and interaction visuals; delegate activation and focus to shared behavior.
 import { SpectrumFoundation } from './foundation.js';
-export class SpectrumButton {
-  static render(props={}) {
+import { ui } from '../../../ui.js';
+import { control } from '../../../control.js';
+
+// Both the legacy entry point and semantic button share exactly the same skin.
+function buttonPresentation(props) {
     const key=ui.str(props.key,'s2:button');
     const p=SpectrumFoundation.colors(props.colors);
     const variant=ui.str(props.variant,'primary');
@@ -36,7 +39,24 @@ export class SpectrumButton {
       SpectrumFoundation.text(`${key}:label`,props.label||'Button',12,0,width-24,height,{strong:true,
         align:'center',size:16,color:textColor})
     ];
-    return ui.button({key,class:ui.abs(0,0,width,height,SpectrumFoundation.cursor(disabled)),
+    return { key, width, height, cursor: SpectrumFoundation.cursor(disabled), disabled, children };
+}
+
+/** Shared action root for new compositions; input and motion ownership are in control. */
+export const SpectrumSemanticButton = control.defineButton('spectrum2:button', 'action', {
+  motions: { hover: { durationMs: 130, easing: 'ease-out-cubic' },
+    press: { durationMs: 90, easing: 'ease-out-cubic' } },
+  present(props) {
+    const view = buttonPresentation(props);
+    return { class: view.cursor, style: { width: view.width, height: view.height, flexShrink: 0 },
+      children: view.children };
+  },
+});
+
+export class SpectrumButton {
+  static render(props={}) {
+    const { key, width, height, cursor, disabled, children } = buttonPresentation(props);
+    return ui.button({key,class:ui.abs(0,0,width,height,cursor),
       stateValues:{disabled},stateMotions:{hover:{durationMs:130,easing:'out-cubic'},
         press:{durationMs:90,easing:'out-cubic'}},
       ...(disabled?{}:{onClick:props.onClick}),children});

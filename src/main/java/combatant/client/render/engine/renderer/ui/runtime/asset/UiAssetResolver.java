@@ -9,8 +9,6 @@ package combatant.client.render.engine.renderer.ui.runtime.asset;
 
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 
-import java.util.Locale;
-
 /**
  * Resolves UI assets from node properties, consulting registered providers before built-in kinds.
  * Missing asset IDs return {@code null}; unspecified intrinsic dimensions default to 16 units.
@@ -27,17 +25,25 @@ public final class UiAssetResolver {
     }
 
     private static float number(Object value, float fallback) {
-        if (value instanceof Number n) return n.floatValue();
+        float parsed = fallback;
+        if (value instanceof Number n) parsed = n.floatValue();
         if (value instanceof String s) {
             try {
-                return Float.parseFloat(s);
+                parsed = Float.parseFloat(s);
             } catch (NumberFormatException ignored) {
             }
         }
-        return fallback;
+        return UiAssetRegistry.validDimension(parsed) ? parsed : fallback;
     }
 
+    /** Drawable reference for the existing renderer; unavailable resources emit no draw. */
     public UiAssetRef resolve(UiProps props) {
+        UiAssetRef ref = resolveReference(props);
+        return ref != null && ref.isReady() ? ref : null;
+    }
+
+    /** Includes pending/absent/failed metadata for layout and resource invalidation consumers. */
+    public UiAssetRef resolveReference(UiProps props) {
         if (props == null) return null;
         String type = props.string("assetType", props.string("kind", "texture"));
         String id = props.string("asset", props.string("id", ""));
@@ -48,11 +54,11 @@ public final class UiAssetResolver {
             UiAssetRef dynamic = registry.resolve(props, type, id, width, height);
             if (dynamic != null) return dynamic;
         }
-        UiAssetKind kind = switch (type.toLowerCase(Locale.ROOT)) {
-            case "gui-sprite", "gui_sprite", "sprite" -> UiAssetKind.GUI_SPRITE;
+        UiAssetKind kind = switch (UiAssetRegistry.normalize(type)) {
+            case "gui-sprite", "sprite" -> UiAssetKind.GUI_SPRITE;
             case "svg" -> UiAssetKind.SVG;
-            case "player-head", "player_head", "head" -> UiAssetKind.PLAYER_HEAD;
-            case "media", "media-artwork", "media_artwork" -> UiAssetKind.MEDIA_ARTWORK;
+            case "player-head", "head" -> UiAssetKind.PLAYER_HEAD;
+            case "media", "media-artwork" -> UiAssetKind.MEDIA_ARTWORK;
             case "item" -> UiAssetKind.ITEM;
             default -> UiAssetKind.TEXTURE;
         };

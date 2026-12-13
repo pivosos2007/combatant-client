@@ -1,0 +1,563 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+package combatant.client.render.engine.rhi.resource;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.textures.AddressMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.rhi.RhiSamplerBinding;
+import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
+import combatant.client.render.engine.rhi.shader.ReadOnlyTableLimits;
+import combatant.client.render.engine.rhi.shader.RhiStorageBuffer;
+import combatant.client.render.engine.rhi.shader.SampledTextureBinding;
+import combatant.client.render.engine.rhi.shader.Std430StructLayout;
+import combatant.client.render.engine.rhi.shader.Std430Type;
+import combatant.client.render.engine.rhi.shader.StorageAccess;
+import combatant.client.render.engine.rhi.shader.StorageBinding;
+import combatant.client.render.engine.rhi.shader.StorageBufferDescriptor;
+import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
+import combatant.client.util.logging.DebugLog;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import org.lwjgl.system.MemoryUtil;
+
+/**
+ * Frame-scoped, immutable uint32 table ranges shared by graphics consumers. The native path
+ * binds a byte range of a read-only SSBO; the fallback exposes the same words in RGBA8 texels.
+ * Pages grow on demand and are never overwritten before their submission fence completes.
+ * Render-thread only. Uploads must occur outside an active render pass. The arena owns all
+ * GPU resources; slices and their extracted bindings must not survive frame presentation.
+ */
+public final class ReadOnlyTableArena implements AutoCloseable {
+    public enum Preference { AUTO, SAMPLED_TEXTURE }
+    public enum Transport { STORAGE_BUFFER, SAMPLED_TEXTURE }
+
+    private static final Std430StructLayout WORD_LAYOUT = Std430StructLayout.builder()
+            .member("word", Std430Type.UINT).build();
+    private static final int INITIAL_BYTES = 64 * 1024;
+    private static final long IDLE_BUDGET = 8L * 1024 * 1024;
+    private static final int MAX_RETAINED_SCRATCH = 1024 * 1024;
+    private final IdentityHashMap<TableEncoder<?>, CachedEncoding> encoded = new IdentityHashMap<>();
+    private ByteBuffer encodingScratch;
+    private boolean encoding;
+    private final ArrayList<Page> active = new ArrayList<>();
+    private final ArrayList<Page> idle = new ArrayList<>();
+    private final ArrayDeque<Page> retired = new ArrayDeque<>();
+    private AdvancedShaderBackend backend;
+    private ReadOnlyTableLimits limits;
+    private boolean storageUnavailable;
+    private String storageUnavailableReason;
+    private boolean closed;
+    private long epoch;
+    private long idleBytes;
+    private long reservedGpuBytes;
+    private long peakReservedGpuBytes;
+    private long storageUploadedBytes;
+    private long sampledUploadedBytes;
+
+    @FunctionalInterface
+    public interface TableEncoder<T> {
+        void encode(T source, ByteBuffer destination);
+    }
+
+    /**
+     * Interns an immutable source by source and encoder identity for this frame, with at most one
+     * range per actual transport. The byte size must be identical across transport requests.
+     * AUTO prefers storage and reuses a sampled range when storage is unavailable.
+     * The encoder must advance the destination by exactly {@code bytes} and may not retain it.
+     * A failed encoding or upload is never published. The returned slice is owned by this arena.
+     */
+    public <T> Slice uploadImmutable(AdvancedShaderBackend backend, Preference preference,
+                                     T source, int bytes, TableEncoder<T> encoder) {
+        if (closed) throw new IllegalStateException("Table arena is closed");
+        if (backend == null || preference == null || source == null || encoder == null
+                || bytes <= 0 || (bytes & 3) != 0 || ByteOrder.nativeOrder() != ByteOrder.LITTLE_ENDIAN)
+            throw new IllegalArgumentException("Invalid immutable table source");
+        if (this.backend != null && this.backend != backend)
+            throw new IllegalArgumentException("Table arena belongs to another RHI generation");
+        if (encoding) throw new IllegalStateException("Reentrant immutable table encoding");
+        CachedEncoding cache = encoded.get(encoder);
+        boolean automatic = preference == Preference.AUTO;
+        Slice preferred = cache == null ? null : (automatic ? cache.storage : cache.sampled).get(source);
+        if (preferred != null) return requireCached(preferred, backend, bytes);
+        Slice alternate = cache == null ? null : (automatic ? cache.sampled : cache.storage).get(source);
+        if (alternate != null) requireCached(alternate, backend, bytes);
+        Slice sampled = automatic ? alternate : null;
+        ReadOnlyTableLimits available = limits != null ? limits : backend.readOnlyTableLimits();
+        boolean tryStorage = automatic && !storageUnavailable && available.supportsStorage(bytes);
+        if (!tryStorage && sampled != null) {
+            warnStorageFallback(backend, available, bytes);
+            return sampled;
+        }
+        long maxDimension = available.maxTextureDimension();
+        if (!tryStorage && (long) bytes / 4 > maxDimension * maxDimension)
+            throw new IllegalArgumentException("Immutable table exceeds available transport capacity");
+        ensureEncodingScratch(bytes);
+        try {
+            encodingScratch.clear().limit(bytes);
+            encodingScratch.order(ByteOrder.LITTLE_ENDIAN);
+            encoding = true;
+            try {
+                encoder.encode(source, encodingScratch);
+            } finally {
+                encoding = false;
+            }
+            if (encodingScratch.position() != bytes || encodingScratch.limit() != bytes)
+                throw new IllegalStateException("Immutable table encoder wrote an incorrect range");
+            encodingScratch.flip();
+            Slice uploaded = upload(backend, preference, encodingScratch, sampled);
+            if (cache == null) {
+                cache = new CachedEncoding();
+                encoded.put(encoder, cache);
+            }
+            cache.map(uploaded.transport()).put(source, uploaded);
+            return uploaded;
+        } catch (RuntimeException | Error failure) {
+            if (encodingScratch != null && encodingScratch.capacity() > MAX_RETAINED_SCRATCH) releaseEncodingScratch();
+            throw failure;
+        }
+    }
+
+    /** AUTO only: explicit sampled consumers do not represent a degraded transport. */
+    private void warnStorageFallback(AdvancedShaderBackend backend, ReadOnlyTableLimits available, int bytes) {
+        String key = "rhi.read-only-table." + backend.getClass().getName();
+        if (storageUnavailable) {
+            DebugLog.warnOnce(key + ".storage-unavailable",
+                    "[RHI] Read-only table AUTO -> sampled texture: storage page unsupported ({})",
+                    storageUnavailableReason != null ? storageUnavailableReason : "backend supplied no reason");
+        } else if (available.maxStorageRange() == 0) {
+            DebugLog.warnOnce(key + ".no-storage",
+                    "[RHI] Read-only table AUTO -> sampled texture: backend exposes no graphics storage range");
+        } else if (!available.supportsStorage(bytes)) {
+            DebugLog.warnOnce(key + ".range-limit",
+                    "[RHI] Read-only table AUTO -> sampled texture: requested {} bytes exceeds storage range limit {} bytes",
+                    bytes, available.maxStorageRange());
+        }
+    }
+
+    private static Slice requireCached(Slice slice, AdvancedShaderBackend backend, int bytes) {
+        if (slice.wordCount() != bytes / 4)
+            throw new IllegalArgumentException("Immutable table source changed size within a frame");
+        slice.requireBackend(backend);
+        return slice;
+    }
+
+    private void ensureEncodingScratch(int bytes) {
+        if (encodingScratch != null && encodingScratch.capacity() >= bytes) return;
+        int capacity = Math.toIntExact(grow(bytes, 256, Integer.MAX_VALUE & ~3L));
+        ByteBuffer replacement = MemoryUtil.memAlloc(capacity).order(ByteOrder.LITTLE_ENDIAN);
+        releaseEncodingScratch();
+        encodingScratch = replacement;
+    }
+
+    private void releaseEncodingScratch() {
+        if (encodingScratch != null) {
+            MemoryUtil.memFree(encodingScratch);
+            encodingScratch = null;
+        }
+    }
+
+    private static final class CachedEncoding {
+        final IdentityHashMap<Object, Slice> storage = new IdentityHashMap<>();
+        final IdentityHashMap<Object, Slice> sampled = new IdentityHashMap<>();
+
+        IdentityHashMap<Object, Slice> map(Transport transport) {
+            return transport == Transport.STORAGE_BUFFER ? storage : sampled;
+        }
+    }
+
+    /** Source is a direct, native little-endian word stream; its position is not modified. */
+    public Slice upload(AdvancedShaderBackend backend, Preference preference, ByteBuffer source) {
+        return upload(backend, preference, source, null);
+    }
+
+    private Slice upload(AdvancedShaderBackend backend, Preference preference, ByteBuffer source, Slice sampledFallback) {
+        if (closed) throw new IllegalStateException("Table arena is closed");
+        if (encoding) throw new IllegalStateException("Upload during immutable table encoding");
+        if (backend == null || preference == null || source == null || !source.isDirect()
+                || ByteOrder.nativeOrder() != ByteOrder.LITTLE_ENDIAN
+                || source.order() != ByteOrder.LITTLE_ENDIAN
+                || source.remaining() == 0 || (source.remaining() & 3) != 0)
+            throw new IllegalArgumentException("Expected a nonempty direct little-endian uint32 stream");
+        if (this.backend != null && this.backend != backend)
+            throw new IllegalArgumentException("Table arena belongs to another RHI generation");
+        if (limits == null) {
+            limits = backend.readOnlyTableLimits();
+            this.backend = backend;
+        }
+        int bytes = source.remaining();
+        if (preference == Preference.AUTO && !storageUnavailable && limits.supportsStorage(bytes)) {
+            Page page;
+            try {
+                page = acquireStorage(bytes);
+            } catch (UnsupportedOperationException unsupported) {
+                // A missing feature is a valid fallback; allocation/device failures must propagate.
+                storageUnavailable = true;
+                storageUnavailableReason = unsupported.getMessage();
+                page = null;
+            }
+            if (page != null) {
+                long offset = align(page.cursor, limits.storageOffsetAlignment());
+                page.cursor = Math.addExact(offset, bytes);
+                page.storage.upload(source.duplicate(), offset);
+                page.payloadBytes += bytes;
+                storageUploadedBytes += bytes;
+                return new Slice(this, page, epoch, offset, bytes / 4);
+            }
+        }
+        if (preference == Preference.AUTO) warnStorageFallback(backend, limits, bytes);
+        if (sampledFallback != null) {
+            sampledFallback.requireBackend(backend);
+            return sampledFallback;
+        }
+        int words = bytes / 4;
+        Page page = acquireTexture(words);
+        int row = Math.toIntExact(page.cursor);
+        int rows = ceilDiv(words, page.width);
+        page.cursor += rows;
+        uploadTexture(page, row, words, source.duplicate());
+        page.payloadBytes += bytes;
+        sampledUploadedBytes += bytes;
+        return new Slice(this, page, epoch, (long) row * page.width, words);
+    }
+
+    private Page acquireStorage(int bytes) {
+        for (int i = active.size() - 1; i >= 0; i--) {
+            Page page = active.get(i);
+            if (page.storage != null && align(page.cursor, limits.storageOffsetAlignment()) <= page.capacityBytes - bytes)
+                return page;
+        }
+        reclaim(4);
+        for (int i = 0; i < idle.size(); i++) {
+            Page page = idle.get(i);
+            if (page.storage != null && page.capacityBytes >= bytes) return activateIdle(i);
+        }
+        long max = Math.min(limits.maxStorageRange(), Integer.MAX_VALUE & ~3L) & ~3L;
+        int capacity = Math.toIntExact(grow(bytes, INITIAL_BYTES, max));
+        RhiStorageBuffer buffer = backend.createStorageBuffer(StorageBufferDescriptor.appendOnly(
+                "RHI.readOnlyTable", WORD_LAYOUT, capacity / 4));
+        Page page = new Page(buffer, capacity);
+        registerNewPage(page);
+        return page;
+    }
+
+    private Page acquireTexture(int words) {
+        int max = limits.maxTextureDimension();
+        if (max <= 0 || (long) words > (long) max * max)
+            throw new IllegalArgumentException("Runtime table exceeds available sampled texture extent: " + words + " words");
+        for (int i = active.size() - 1; i >= 0; i--) {
+            Page page = active.get(i);
+            if (page.texture != null && page.cursor + ceilDiv(words, page.width) <= page.height) return page;
+        }
+        reclaim(4);
+        for (int i = 0; i < idle.size(); i++) {
+            Page page = idle.get(i);
+            if (page.texture != null && ceilDiv(words, page.width) <= page.height) return activateIdle(i);
+        }
+        int width = Math.max(Math.min(256, max), ceilDiv(words, max));
+        int maxRows = Math.min(max, Integer.MAX_VALUE / width);
+        int rows = Math.toIntExact(grow(ceilDiv(words, width), Math.max(1, INITIAL_BYTES / 4 / width), maxRows));
+        GpuTexture texture = RenderSystem.getDevice().createTexture("RHI.readOnlyTable",
+                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                GpuFormat.RGBA8_UNORM, width, rows, 1, 1);
+        GpuTextureView view = null;
+        try {
+            view = RenderSystem.getDevice().createTextureView(texture);
+            GpuSampler sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE,
+                    AddressMode.CLAMP_TO_EDGE, FilterMode.NEAREST, FilterMode.NEAREST, false);
+            Page page = new Page(texture, view, sampler, width, rows);
+            registerNewPage(page);
+            return page;
+        } catch (RuntimeException | Error failure) {
+            try {
+                if (view != null) view.close();
+            } finally {
+                texture.close();
+            }
+            throw failure;
+        }
+    }
+
+    private static void uploadTexture(Page page, int row, int words, ByteBuffer source) {
+        var encoder = RenderSystem.getDevice().createCommandEncoder();
+        int fullRows = words / page.width;
+        int tail = words % page.width;
+        int end = source.limit();
+        if (fullRows != 0) {
+            int split = Math.addExact(source.position(), Math.multiplyExact(fullRows * page.width, 4));
+            source.limit(split);
+            encoder.writeToTexture(page.texture, source.slice(), 0, 0, 0, row, page.width, fullRows);
+            source.limit(end).position(split);
+        }
+        if (tail != 0) encoder.writeToTexture(page.texture, source.slice(), 0, 0, 0, row + fullRows, tail, 1);
+    }
+
+    private void registerNewPage(Page page) {
+        active.add(page);
+        reservedGpuBytes += page.capacityBytes;
+        peakReservedGpuBytes = Math.max(peakReservedGpuBytes, reservedGpuBytes);
+    }
+
+    private Page activateIdle(int index) {
+        Page page = idle.remove(index);
+        idleBytes -= page.capacityBytes;
+        page.cursor = 0;
+        page.payloadBytes = 0;
+        active.add(page);
+        return page;
+    }
+
+    public boolean hasActivePages() { return !active.isEmpty(); }
+
+    /** Called once for the frame's shared fence, after the last consumer submission. */
+    public void seal(Blaze3dFrameFence fence) {
+        if (encoding) throw new IllegalStateException("Frame seal during immutable table encoding");
+        if (active.isEmpty()) return;
+        if (fence == null) throw new IllegalArgumentException("Frame fence is required");
+        for (int i = 0; i < active.size(); i++) {
+            Page page = active.get(i);
+            page.fence = fence.retain();
+            retired.addLast(page);
+        }
+        active.clear();
+        epoch++;
+        encoded.clear();
+        if (encodingScratch != null && encodingScratch.capacity() > MAX_RETAINED_SCRATCH) releaseEncodingScratch();
+    }
+
+    /** Nonblocking reclamation. Idle budget is independent of the maximum live table size. */
+    public void reclaim(int budget) {
+        while (budget-- > 0 && !retired.isEmpty()) {
+            Page page = retired.peekFirst();
+            if (!page.fence.isCompleted()) return;
+            retired.removeFirst();
+            page.fence.release();
+            page.fence = null;
+            if (page.capacityBytes <= IDLE_BUDGET - idleBytes) {
+                idle.add(page);
+                idleBytes += page.capacityBytes;
+            } else {
+                reservedGpuBytes -= page.capacityBytes;
+                page.close();
+            }
+        }
+    }
+
+    /**
+     * Page capacity in logical GPU bytes (excluding driver allocation overhead). Retired pages
+     * remain unavailable for reuse until reclaimed, even if their fence has already signaled.
+     * Occupied bytes include alignment, row padding and abandoned reservations after failed uploads.
+     */
+    public record TransportMemory(long activeReservedBytes, long retiredReservedBytes, long reusableBytes,
+                                  long activePayloadBytes, long retiredPayloadBytes,
+                                  long activeOccupiedBytes, long retiredOccupiedBytes) {
+        public long reservedBytes() { return activeReservedBytes + retiredReservedBytes + reusableBytes; }
+        public long pinnedBytes() { return activeReservedBytes + retiredReservedBytes; }
+        public long payloadBytes() { return activePayloadBytes + retiredPayloadBytes; }
+        public long occupiedBytes() { return activeOccupiedBytes + retiredOccupiedBytes; }
+    }
+
+    /** Scratch is CPU-native memory; it must not be added to GPU page capacity by GPU consumers. */
+    public record MemorySnapshot(TransportMemory storage, TransportMemory sampled, long encodingScratchBytes,
+                                 long peakReservedGpuBytes, long storageUploadedBytes, long sampledUploadedBytes) {
+        public long reservedGpuBytes() { return storage.reservedBytes() + sampled.reservedBytes(); }
+    }
+
+    /** Render-thread snapshot; does not poll fences, reclaim pages or submit GPU work. */
+    public MemorySnapshot memorySnapshot() {
+        return new MemorySnapshot(memoryFor(true), memoryFor(false),
+                encodingScratch == null ? 0 : encodingScratch.capacity(), peakReservedGpuBytes,
+                storageUploadedBytes, sampledUploadedBytes);
+    }
+
+    private TransportMemory memoryFor(boolean storage) {
+        long activeReserved = 0, retiredReserved = 0, reusable = 0;
+        long activePayload = 0, retiredPayload = 0, activeOccupied = 0, retiredOccupied = 0;
+        for (Page page : active) {
+            if ((page.storage != null) != storage) continue;
+            activeReserved += page.capacityBytes;
+            activePayload += page.payloadBytes;
+            activeOccupied += page.occupiedBytes();
+        }
+        for (Page page : retired) {
+            if ((page.storage != null) != storage) continue;
+            retiredReserved += page.capacityBytes;
+            retiredPayload += page.payloadBytes;
+            retiredOccupied += page.occupiedBytes();
+        }
+        for (Page page : idle) {
+            if ((page.storage != null) == storage) reusable += page.capacityBytes;
+        }
+        return new TransportMemory(activeReserved, retiredReserved, reusable,
+                activePayload, retiredPayload, activeOccupied, retiredOccupied);
+    }
+
+    public long storageUploadedBytes() { return storageUploadedBytes; }
+    public long sampledUploadedBytes() { return sampledUploadedBytes; }
+    public int activePages() { return active.size(); }
+    public int retiredPages() { return retired.size(); }
+    public long idleBytes() { return idleBytes; }
+
+    /** Backend teardown; the device owner must finish or retire outstanding submissions. */
+    @Override
+    public void close() {
+        if (closed) return;
+        if (encoding) throw new IllegalStateException("Arena close during immutable table encoding");
+        closed = true;
+        epoch++;
+        encoded.clear();
+        releaseEncodingScratch();
+        Throwable failure = closePages(active, null);
+        failure = closePages(idle, failure);
+        failure = closePages(retired, failure);
+        active.clear();
+        idle.clear();
+        retired.clear();
+        idleBytes = 0;
+        reservedGpuBytes = 0;
+        if (failure instanceof RuntimeException exception) throw exception;
+        if (failure instanceof Error error) throw error;
+    }
+
+    private static Throwable closePages(Iterable<Page> pages, Throwable failure) {
+        for (Page page : pages) {
+            try {
+                page.close();
+            } catch (RuntimeException | Error closeFailure) {
+                if (failure == null) failure = closeFailure;
+                else if (failure != closeFailure) failure.addSuppressed(closeFailure);
+            }
+        }
+        return failure;
+    }
+
+    static long grow(long required, long initial, long max) {
+        if (required <= 0 || initial <= 0 || required > max)
+            throw new IllegalArgumentException("Table capacity exceeds device limit");
+        long size = Math.min(initial, max);
+        while (size < required) size = size <= max / 2 ? size * 2 : max;
+        return size;
+    }
+
+    static long align(long value, int alignment) {
+        // SSBO offset alignment is hardware-defined; do not assume power-of-two.
+        long rest = value % alignment;
+        return rest == 0 ? value : Math.addExact(value, alignment - rest);
+    }
+
+    private static int ceilDiv(int n, int d) { return 1 + (n - 1) / d; }
+
+    private static final class Page implements AutoCloseable {
+        final RhiStorageBuffer storage;
+        final GpuTexture texture;
+        final GpuTextureView view;
+        final GpuSampler sampler;
+        final int width, height;
+        final long capacityBytes;
+        long cursor;
+        long payloadBytes;
+        Blaze3dFrameFence fence;
+
+        long occupiedBytes() { return storage != null ? cursor : cursor * width * 4; }
+
+        Page(RhiStorageBuffer storage, int capacityBytes) {
+            this.storage = storage;
+            this.capacityBytes = capacityBytes;
+            texture = null;
+            view = null;
+            sampler = null;
+            width = height = 0;
+        }
+
+        Page(GpuTexture texture, GpuTextureView view, GpuSampler sampler, int width, int height) {
+            storage = null;
+            this.texture = texture;
+            this.view = view;
+            this.sampler = sampler;
+            this.width = width;
+            this.height = height;
+            capacityBytes = (long) width * height * 4;
+        }
+
+        @Override public void close() {
+            try {
+                if (storage != null) storage.close();
+                else {
+                    try { view.close(); }
+                    finally { texture.close(); }
+                }
+            } finally {
+                if (fence != null) {
+                    fence.release();
+                    fence = null;
+                }
+            }
+        }
+    }
+
+    /** A frame lease. A recorded command must use the matching pipeline transport. */
+    public static final class Slice {
+        private final ReadOnlyTableArena owner;
+        private final Page page;
+        private final long epoch;
+        private final long offset;
+        private final int words;
+
+        private Slice(ReadOnlyTableArena owner, Page page, long epoch, long offset, int words) {
+            this.owner = owner;
+            this.page = page;
+            this.epoch = epoch;
+            this.offset = offset;
+            this.words = words;
+        }
+
+        private void requireLive() {
+            if (owner.closed || epoch != owner.epoch) throw new IllegalStateException("Read-only table belongs to a completed frame");
+        }
+
+        /** Checks the frame epoch and backend identity before extracting GPU bindings. */
+        public void requireBackend(AdvancedShaderBackend backend) {
+            requireLive();
+            if (backend == null || backend != owner.backend)
+                throw new IllegalArgumentException("Read-only table belongs to another RHI generation");
+        }
+
+        public Transport transport() { return page.storage != null ? Transport.STORAGE_BUFFER : Transport.SAMPLED_TEXTURE; }
+        public int wordCount() { return words; }
+
+        public StorageBinding storageBinding(int binding) {
+            requireLive();
+            if (page.storage == null) throw new IllegalStateException("Table uses the sampled transport");
+            return new StorageBinding(binding, page.storage, offset, (long) words * 4, StorageAccess.READ_ONLY);
+        }
+
+        public int firstTexel() {
+            requireLive();
+            if (page.texture == null) throw new IllegalStateException("Table uses the storage transport");
+            return Math.toIntExact(offset);
+        }
+
+        public SampledTextureBinding sampledBinding(int binding) {
+            firstTexel();
+            return new SampledTextureBinding(binding, page.view, page.sampler);
+        }
+
+        public RhiSamplerBinding samplerBinding(String name) {
+            firstTexel();
+            return new RhiSamplerBinding(name, page.view, page.sampler);
+        }
+    }
+}

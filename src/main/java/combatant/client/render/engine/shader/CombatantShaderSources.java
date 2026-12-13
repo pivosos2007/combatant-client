@@ -118,6 +118,79 @@ public enum CombatantShaderSources {
         return variantId.withPath(variantId.getPath().replace(UI_UNDERLAY_SUFFIX, ""));
     }
 
+    private static final String NATIVE_CLIP_STORAGE = "__native_clip_storage";
+    private static final String NATIVE_CLIP_SAMPLED = "__native_clip_sampled";
+
+    /** Native clip entry point for shaders declaring the shared native binding contract. */
+    public static Identifier nativeClipVariantId(Identifier base, boolean storage) {
+        String path = base.getPath();
+        int extension = shaderExtensionStart(path);
+        String suffix = storage ? NATIVE_CLIP_STORAGE : NATIVE_CLIP_SAMPLED;
+        if (nativeClipBaseId(base) != base || extension < 0)
+            throw new IllegalArgumentException("Expected an unspecialized shader with an extension");
+        return base.withPath(path.substring(0, extension) + suffix + path.substring(extension));
+    }
+
+    private static Identifier nativeClipBaseId(Identifier id) {
+        String path = id.getPath();
+        String base = path.replace(NATIVE_CLIP_STORAGE, "").replace(NATIVE_CLIP_SAMPLED, "");
+        return path.equals(base) ? id : id.withPath(base);
+    }
+
+    /** Explicit single-color output contract for the independent surface-response permutation. */
+    public enum SurfaceOutput {
+        COLOR("color", "__surface_effect_color"),
+        FRAG_COLOR("fragColor", "__surface_effect_frag_color"),
+        PREMULTIPLIED_COLOR("color", "__surface_effect_premultiplied_color"),
+        ALPHA_ADDITIVE_FRAG_COLOR("fragColor", "__surface_effect_alpha_additive_frag_color");
+
+        public boolean premultiplied() { return this == PREMULTIPLIED_COLOR; }
+
+        private final String variable;
+        private final String suffix;
+        SurfaceOutput(String variable, String suffix) {
+            this.variable = variable;
+            this.suffix = suffix;
+        }
+    }
+
+    private static final Identifier SURFACE_EFFECT_INCLUDE = Identifier.fromNamespaceAndPath(
+            "combatant", "shaders/ui/includes/ui_surface_effect.glsl");
+
+    public static Identifier surfaceEffectVariantId(Identifier base, SurfaceOutput output) {
+        String path = base.getPath();
+        int extension = shaderExtensionStart(path);
+        if (surfaceOutput(base) != null) throw new IllegalArgumentException("Already specialized surface shader");
+        return base.withPath(extension >= 0
+                ? path.substring(0, extension) + output.suffix + path.substring(extension)
+                : path + output.suffix);
+    }
+
+    private static final String SURFACE_STORAGE_SUFFIX = "__response_storage";
+
+    /** Native response storage is independent of the clip table transport. */
+    public static Identifier nativeStorageSurfaceEffectVariantId(Identifier base, SurfaceOutput output) {
+        Identifier variant = surfaceEffectVariantId(base, output);
+        String path = variant.getPath();
+        int extension = shaderExtensionStart(path);
+        if (extension < 0 || path.contains(SURFACE_STORAGE_SUFFIX))
+            throw new IllegalArgumentException("Expected an unspecialized native fragment stage");
+        return variant.withPath(path.substring(0, extension) + SURFACE_STORAGE_SUFFIX + path.substring(extension));
+    }
+
+    private static SurfaceOutput surfaceOutput(Identifier id) {
+        for (SurfaceOutput output : SurfaceOutput.values()) {
+            if (id.getPath().contains(output.suffix)) return output;
+        }
+        return null;
+    }
+
+    private static Identifier surfaceEffectBaseId(Identifier id) {
+        SurfaceOutput output = surfaceOutput(id);
+        return output == null ? id : id.withPath(id.getPath().replace(output.suffix, "")
+                .replace(SURFACE_STORAGE_SUFFIX, ""));
+    }
+
     public static Identifier extendedResourceId(Identifier id, ShaderType type) {
         String path = id.getPath();
         if (!path.startsWith(SHADER_PREFIX)) {
@@ -172,6 +245,8 @@ public enum CombatantShaderSources {
     }
 
     public static String load(ResourceManager resourceManager, Identifier id) {
+        if (UiShaderMaterialContract.variant(surfaceEffectBaseId(id)) != null)
+            return load(resourceManager, id, ShaderType.FRAGMENT);
         Optional<Resource> resource = resourceManager.getResource(id);
         if (resource.isPresent()) {
             return load(resourceManager, id, resource.get());
@@ -188,7 +263,15 @@ public enum CombatantShaderSources {
     public static String load(ResourceManager resourceManager, Identifier id, ShaderType type) {
         boolean analyticClip = isAnalyticClipVariant(id);
         boolean uiUnderlay = isUiUnderlayVariant(id);
-        Identifier sourceId = uiUnderlayBaseId(analyticClipBaseId(id));
+        Identifier sourceId = nativeClipBaseId(surfaceEffectBaseId(uiUnderlayBaseId(analyticClipBaseId(id))));
+        var material = UiShaderMaterialContract.variant(sourceId);
+        if (material != null) {
+            if (type != ShaderType.FRAGMENT || analyticClip || uiUnderlay)
+                throw new IllegalArgumentException("Invalid shader material stage: " + id);
+            Resource resource = resourceManager.getResource(material.resource())
+                    .orElseThrow(() -> new IllegalStateException("Missing shader material resource: " + material.resource()));
+            return load(resourceManager, id, material.resource(), resource, false, false);
+        }
         Optional<Resource> direct = resourceManager.getResource(sourceId);
         if (direct.isPresent()) {
             return load(resourceManager, id, sourceId, direct.get(), analyticClip, uiUnderlay);
@@ -217,6 +300,8 @@ public enum CombatantShaderSources {
                                Resource resource, boolean analyticClip, boolean uiUnderlay) {
         try (Reader reader = resource.openAsReader()) {
             String raw = IOUtils.toString(reader);
+            var material = UiShaderMaterialContract.variant(surfaceEffectBaseId(requestedId));
+            if (material != null) raw = UiShaderMaterialContract.wrap(material, raw);
             if (sourceId.getPath().endsWith("common/geometry/asset_compat_instanced.vert")) {
                 var device = com.mojang.blaze3d.systems.RenderSystem.tryGetDevice();
                 if (device != null && device.getDeviceInfo().backendName() != null
@@ -224,9 +309,50 @@ public enum CombatantShaderSources {
                     raw = ensureVulkanMacro(raw);
                 }
             }
+            boolean nativeStorage = requestedId.getPath().contains(NATIVE_CLIP_STORAGE);
+            boolean nativeSampled = requestedId.getPath().contains(NATIVE_CLIP_SAMPLED);
+            if (nativeStorage || nativeSampled) {
+                if (nativeStorage && nativeSampled || analyticClip || uiUnderlay
+                        || (surfaceOutput(requestedId) != null && surfaceOutput(requestedId) != SurfaceOutput.COLOR)
+                        || !raw.startsWith("#version 330 core")
+                        || !raw.contains("ui_glass_text_bindings.glsl")) {
+                    throw new IllegalArgumentException("Unsupported native clip permutation: " + requestedId);
+                }
+                raw = raw.replaceFirst("#version 330 core", nativeStorage ? "#version 430 core" : "#version 420 core");
+                raw = injectDefineAfterVersion(raw, "#define COMBATANT_GLASS_TEXT_NATIVE 1\n"
+                        + (nativeStorage ? "#define COMBATANT_READ_TABLE_SSBO 1\n" : ""));
+            }
             if (analyticClip) raw = injectDefineAfterVersion(raw, ANALYTIC_CLIP_DEFINE);
             if (uiUnderlay) raw = injectDefineAfterVersion(raw, UI_UNDERLAY_DEFINE);
-            return expandIncludes(resourceManager, sourceId, raw, new HashSet<>());
+            SurfaceOutput surface = surfaceOutput(requestedId);
+            boolean responseStorage = requestedId.getPath().contains(SURFACE_STORAGE_SUFFIX);
+            if (responseStorage) {
+                if (surface == null || analyticClip || uiUnderlay
+                        || !(raw.startsWith("#version 420 core") || raw.startsWith("#version 430 core")))
+                    throw new IllegalArgumentException("Native storage response requires a native clip fragment");
+                // Even a sampled clip can be paired with a storage response.
+                raw = raw.replaceFirst("#version 420 core", "#version 430 core");
+                raw = injectDefineAfterVersion(raw, "#define COMBATANT_SURFACE_EFFECT_SSBO 1\n");
+            }
+            if (surface == null) return expandIncludes(resourceManager, sourceId, raw, new HashSet<>());
+            if (surface.premultiplied())
+                raw = injectDefineAfterVersion(raw, "#define COMBATANT_SURFACE_EFFECT_PREMULTIPLIED 1\n");
+            // Wrap the original entry point so early returns and all shape/glyph coverage survive.
+            // Expand the response as a separate guarded include root: an earlier conditional clip
+            // include must not consume the read-table helper when the clip define is absent.
+            raw = injectDefineAfterVersion(raw, "#define main combatantSurfaceBaseMain\n");
+            String original = expandIncludes(resourceManager, sourceId, raw, new HashSet<>());
+            if (responseStorage && !original.contains("#define COMBATANT_CLIP_NATIVE_COORDS 1"))
+                throw new IllegalArgumentException("Storage response requires the native logical-coordinate contract");
+            Resource response = resourceManager.getResource(SURFACE_EFFECT_INCLUDE)
+                    .orElseThrow(() -> new IOException("Missing surface effect include"));
+            try (Reader effectReader = response.openAsReader()) {
+                String effect = expandIncludes(resourceManager, SURFACE_EFFECT_INCLUDE,
+                        IOUtils.toString(effectReader), new HashSet<>());
+                return original + "\n#undef main\n" + effect
+                        + "\nvoid main() { combatantSurfaceBaseMain(); " + surface.variable
+                        + " = combatantApplySurfaceEffect(" + surface.variable + "); }\n";
+            }
         } catch (Exception e) {
             DebugLog.error("[ShaderSource] failed to read shader source: " + requestedId + " (base " + sourceId + ")", e);
             throw new RuntimeException("Failed to read shader source: " + requestedId + " (base " + sourceId + ")", e);

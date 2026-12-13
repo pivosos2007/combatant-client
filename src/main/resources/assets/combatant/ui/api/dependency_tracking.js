@@ -8,7 +8,7 @@
 // TODO: Extend existing dependency tracking for component props, bindings and environment changes; avoid unconditional script template rebuilds.
 // Installed once per V8 isolate. The render function remains the module's own
 // function. Tracking is enabled only for callers using bakeTracked().
-globalThis.__combatant_render_tracked = function (render, context) {
+export function renderTracked(render, context) {
   const MAX_DEPENDENCIES = 2048;
   const dependencies = new Map();
   const proxies = new WeakMap();
@@ -29,6 +29,10 @@ globalThis.__combatant_render_tracked = function (render, context) {
 
   function wrap(value, path) {
     if (value === null || typeof value !== 'object') return value;
+    // Cache object-valued reads per parent/path for this invocation only. A shared
+    // input object reached through another path must retain that path's own proxy.
+    // Allocate the cache lazily; scalar-only records need no child cache.
+    let objectChildren;
     const proxy = new Proxy(value, {
       get(target, property, receiver) {
         if (typeof property === 'symbol') return Reflect.get(target, property, receiver);
@@ -37,9 +41,19 @@ globalThis.__combatant_render_tracked = function (render, context) {
         // will independently record the array elements and length they read.
         if (Array.isArray(target) && typeof child === 'function' &&
             Object.prototype.hasOwnProperty.call(Array.prototype, property)) return child;
+        if (child === null || typeof child !== 'object') {
+          read('value', path.concat(String(property)));
+          return child;
+        }
+        const cached = objectChildren?.get(property);
+        // The first read already recorded this exact path. Always read the current
+        // value above; never substitute a stale object if an accessor changed it.
+        if (cached !== undefined && cached.target === child) return cached.proxy;
         const next = path.concat(String(property));
         read('value', next);
-        return wrap(child, next);
+        const wrapped = wrap(child, next);
+        (objectChildren ??= new Map()).set(property, { target: child, proxy: wrapped });
+        return wrapped;
       },
       has(target, property) {
         if (typeof property !== 'symbol') read('has', path.concat(String(property)));
@@ -78,7 +92,14 @@ globalThis.__combatant_render_tracked = function (render, context) {
       const original = value[key];
       const clean = unwrap(original);
       if (clean !== original) changed = true;
-      copy[key] = clean;
+      // The packet decoder accepts arbitrary record keys as own data properties.
+      // Assignment to __proto__ on an ordinary copy would instead change its
+      // prototype (or drop a primitive value), corrupting escaped input records.
+      if (key === '__proto__') {
+        Object.defineProperty(copy, key, { value: clean, enumerable: true, writable: true, configurable: true });
+      } else {
+        copy[key] = clean;
+      }
     }
     // Preserve the original tree if it contained no tracked proxy at all.
     // Cyclic UI trees are rejected downstream, just as on the old render path.
@@ -89,7 +110,11 @@ globalThis.__combatant_render_tracked = function (render, context) {
     return copy;
   }
 
-  const tree = unwrap(render(wrap(context, [])));
+  const result = render(wrap(context, []));
+  if (result && typeof result.then === 'function') {
+    throw new Error('Asynchronous UI render results are not supported');
+  }
+  const tree = unwrap(result);
   if (overflow) return { tree, dependencies: null };
 
   // Reading ctx.props followed by ctx.props.foo must not turn every change
@@ -103,4 +128,4 @@ globalThis.__combatant_render_tracked = function (render, context) {
         && !escaped.has(JSON.stringify(d[1]))))
     : all;
   return { tree, dependencies: filtered };
-};
+}

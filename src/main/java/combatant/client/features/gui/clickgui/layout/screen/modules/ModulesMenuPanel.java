@@ -11,7 +11,9 @@ import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.gui.clickgui.settings.SettingRenderContext;
 import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.features.module.ModuleSubcategoryDefinition;
 import combatant.client.render.engine.ui.material.UiLiquidGlassMaterial;
 import java.util.ArrayList;
@@ -121,19 +123,19 @@ final class ModulesMenuPanel {
 
     void update() {
         syncGlassMaterial();
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         float target = selected == null ? 0.0f : 1.0f;
 
-        swap = AnimationUtility.approach(swap, target, dt, 7.2f);
-        swap = AnimationUtility.snap(swap, target, 0.0015f);
+        swap = ScalarInterpolation.stepByRateIeee(swap, target, dt, 7.2f);
+        swap = ScalarInterpolation.snapWithinIeee(swap, target, 0.0015f);
 
-        subcategoryContentAnim = AnimationUtility.approach(subcategoryContentAnim, 1.0f, dt, 8.4f);
-        subcategoryContentAnim = AnimationUtility.snap(subcategoryContentAnim, 1.0f, 0.0008f);
+        subcategoryContentAnim = ScalarInterpolation.stepByRateIeee(subcategoryContentAnim, 1.0f, dt, 8.4f);
+        subcategoryContentAnim = ScalarInterpolation.snapWithinIeee(subcategoryContentAnim, 1.0f, 0.0008f);
 
-        subcategoryScroll = AnimationUtility.clamp(subcategoryScroll, 0.0f, maxSubcategoryScroll);
-        subcategorySmoothScroll = AnimationUtility.approach(
+        subcategoryScroll = ScalarInterpolation.clampIeee(subcategoryScroll, 0.0f, maxSubcategoryScroll);
+        subcategorySmoothScroll = ScalarInterpolation.stepByRateIeee(
                 subcategorySmoothScroll, subcategoryScroll, dt, 14.0f);
-        subcategorySmoothScroll = AnimationUtility.snap(subcategorySmoothScroll, subcategoryScroll, 0.02f);
+        subcategorySmoothScroll = ScalarInterpolation.snapWithinIeee(subcategorySmoothScroll, subcategoryScroll, 0.02f);
     }
 
     ModuleSubcategoryDefinition activeSubcategory() {
@@ -179,11 +181,11 @@ final class ModulesMenuPanel {
         }
 
         if (subcategoryIndicatorProgress < 1.0f) {
-            float dt = AnimationUtility.deltaTime();
+            float dt = FastFps.frameTiming().frameDeltaSeconds();
             subcategoryIndicatorProgress = Math.min(1.0f, subcategoryIndicatorProgress + dt / 0.15f);
-            float eased = AnimationUtility.easeOutCubic(subcategoryIndicatorProgress);
-            subcategoryIndicatorX = AnimationUtility.lerp(subcategoryIndicatorStartX, subcategoryIndicatorTargetX, eased);
-            subcategoryIndicatorW = AnimationUtility.lerp(subcategoryIndicatorStartW, subcategoryIndicatorTargetW, eased);
+            float eased = Easing.OUT_CUBIC.applyClampedIeee(subcategoryIndicatorProgress);
+            subcategoryIndicatorX = ScalarInterpolation.lerpClampedNativePrecision(subcategoryIndicatorStartX, subcategoryIndicatorTargetX, eased);
+            subcategoryIndicatorW = ScalarInterpolation.lerpClampedNativePrecision(subcategoryIndicatorStartW, subcategoryIndicatorTargetW, eased);
         } else {
             subcategoryIndicatorX = subcategoryIndicatorTargetX;
             subcategoryIndicatorW = subcategoryIndicatorTargetW;
@@ -191,22 +193,22 @@ final class ModulesMenuPanel {
     }
 
     void animateSubcategoryScrollHints(float leftTarget, float rightTarget) {
-        float dt = AnimationUtility.deltaTime();
-        subcategoryLeftHintAnim = AnimationUtility.approach(
-                subcategoryLeftHintAnim, AnimationUtility.clamp01(leftTarget), dt, 12.5f);
-        subcategoryRightHintAnim = AnimationUtility.approach(
-                subcategoryRightHintAnim, AnimationUtility.clamp01(rightTarget), dt, 12.5f);
-        subcategoryLeftHintAnim = AnimationUtility.snap(
-                subcategoryLeftHintAnim, AnimationUtility.clamp01(leftTarget), 0.002f);
-        subcategoryRightHintAnim = AnimationUtility.snap(
-                subcategoryRightHintAnim, AnimationUtility.clamp01(rightTarget), 0.002f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        subcategoryLeftHintAnim = ScalarInterpolation.stepByRateIeee(
+                subcategoryLeftHintAnim, ScalarInterpolation.clampUnitIeee(leftTarget), dt, 12.5f);
+        subcategoryRightHintAnim = ScalarInterpolation.stepByRateIeee(
+                subcategoryRightHintAnim, ScalarInterpolation.clampUnitIeee(rightTarget), dt, 12.5f);
+        subcategoryLeftHintAnim = ScalarInterpolation.snapWithinIeee(
+                subcategoryLeftHintAnim, ScalarInterpolation.clampUnitIeee(leftTarget), 0.002f);
+        subcategoryRightHintAnim = ScalarInterpolation.snapWithinIeee(
+                subcategoryRightHintAnim, ScalarInterpolation.clampUnitIeee(rightTarget), 0.002f);
     }
 
     float subcategoryHoverAnim(ModuleSubcategoryDefinition subcategory, boolean hover) {
         if (subcategory == null) return 0.0f;
         String key = subcategory.key();
         Float prev = subcategoryHoverAnim.get(key);
-        float next = AnimationUtility.approach(prev == null ? 0.0f : prev, hover ? 1.0f : 0.0f, 0.20f);
+        float next = ScalarInterpolation.lerpClampedNativePrecision(prev == null ? 0.0f : prev, hover ? 1.0f : 0.0f, 0.20f);
         subcategoryHoverAnim.put(key, next);
         return next;
     }
@@ -247,10 +249,10 @@ final class ModulesMenuPanel {
         float target = enabled ? 1.0f : 0.0f;
         // A fixed per-frame lerp makes the checkmark fade finish too quickly at high FPS.
         // Match the previous 60-FPS curve while keeping the duration time-based.
-        float dt = AnimationUtility.clamp(AnimationUtility.deltaTime(), 0.0f, 0.1f);
+        float dt = ScalarInterpolation.clampIeee(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, 0.1f);
         float step = 1.0f - (float) Math.exp(-12.0f * dt);
-        float next = AnimationUtility.approach(prev == null ? target : prev, target, step);
-        next = AnimationUtility.snap(next, target, 0.0005f);
+        float next = ScalarInterpolation.lerpClampedNativePrecision(prev == null ? target : prev, target, step);
+        next = ScalarInterpolation.snapWithinIeee(next, target, 0.0005f);
         enabledAnim.put(id, next);
         return next;
     }
@@ -262,7 +264,7 @@ final class ModulesMenuPanel {
 
     float hoverAnim(String id, boolean hover) {
         Float prev = hoverAnim.get(id);
-        float next = AnimationUtility.approach(prev == null ? 0.0f : prev, hover ? 1.0f : 0.0f, 0.18f);
+        float next = ScalarInterpolation.lerpClampedNativePrecision(prev == null ? 0.0f : prev, hover ? 1.0f : 0.0f, 0.18f);
         hoverAnim.put(id, next);
         return next;
     }
@@ -393,7 +395,7 @@ final class ModulesMenuPanel {
         if (selected == null && maxSubcategoryScroll > 0.5f
                 && ModulesMenuScreen.inside(mx, my, subcategoryViewportX, subcategoryViewportY,
                 subcategoryViewportW, subcategoryViewportH)) {
-            subcategoryScroll = AnimationUtility.clamp(
+            subcategoryScroll = ScalarInterpolation.clampIeee(
                     subcategoryScroll + delta, 0.0f, maxSubcategoryScroll);
             return;
         }
@@ -406,21 +408,21 @@ final class ModulesMenuPanel {
                     break;
                 }
             }
-            settingsScroll = AnimationUtility.clamp(settingsScroll + delta, 0.0f, maxSettingsScroll);
+            settingsScroll = ScalarInterpolation.clampIeee(settingsScroll + delta, 0.0f, maxSettingsScroll);
         } else {
-            modulesScroll = AnimationUtility.clamp(modulesScroll + delta, 0.0f, maxModulesScroll);
+            modulesScroll = ScalarInterpolation.clampIeee(modulesScroll + delta, 0.0f, maxModulesScroll);
         }
     }
 
     boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (selected == null) {
             if (keyCode == combatant.client.input.InputKeys.UP) {
-                modulesScroll = AnimationUtility.clamp(modulesScroll - 20.0f * ModulesMenuScreen.computePortScale(), 0.0f, maxModulesScroll);
+                modulesScroll = ScalarInterpolation.clampIeee(modulesScroll - 20.0f * ModulesMenuScreen.computePortScale(), 0.0f, maxModulesScroll);
                 return true;
             }
 
             if (keyCode == combatant.client.input.InputKeys.DOWN) {
-                modulesScroll = AnimationUtility.clamp(modulesScroll + 20.0f * ModulesMenuScreen.computePortScale(), 0.0f, maxModulesScroll);
+                modulesScroll = ScalarInterpolation.clampIeee(modulesScroll + 20.0f * ModulesMenuScreen.computePortScale(), 0.0f, maxModulesScroll);
                 return true;
             }
 
@@ -443,12 +445,12 @@ final class ModulesMenuPanel {
         }
 
         if (keyCode == combatant.client.input.InputKeys.UP) {
-            settingsScroll = AnimationUtility.clamp(settingsScroll - 20.0f * ModulesMenuScreen.computePortScale(), 0.0f, maxSettingsScroll);
+            settingsScroll = ScalarInterpolation.clampIeee(settingsScroll - 20.0f * ModulesMenuScreen.computePortScale(), 0.0f, maxSettingsScroll);
             return true;
         }
 
         if (keyCode == combatant.client.input.InputKeys.DOWN) {
-            settingsScroll = AnimationUtility.clamp(settingsScroll + 20.0f * ModulesMenuScreen.computePortScale(), 0.0f, maxSettingsScroll);
+            settingsScroll = ScalarInterpolation.clampIeee(settingsScroll + 20.0f * ModulesMenuScreen.computePortScale(), 0.0f, maxSettingsScroll);
             return true;
         }
 
@@ -484,16 +486,16 @@ final class ModulesMenuPanel {
 
     private void updateModulesScrollbarDrag(float my) {
         float track = Math.max(1f, modulesScrollbarH - modulesScrollbarHandleH);
-        float handleY = AnimationUtility.clamp(my - modulesScrollbarDragOffset, modulesScrollbarY, modulesScrollbarY + track);
+        float handleY = ScalarInterpolation.clampIeee(my - modulesScrollbarDragOffset, modulesScrollbarY, modulesScrollbarY + track);
         float t = (handleY - modulesScrollbarY) / track;
-        modulesScroll = AnimationUtility.clamp(t * maxModulesScroll, 0.0f, maxModulesScroll);
+        modulesScroll = ScalarInterpolation.clampIeee(t * maxModulesScroll, 0.0f, maxModulesScroll);
     }
 
     private void updateSettingsScrollbarDrag(float my) {
         float track = Math.max(1f, settingsScrollbarH - settingsScrollbarHandleH);
-        float handleY = AnimationUtility.clamp(my - settingsScrollbarDragOffset, settingsScrollbarY, settingsScrollbarY + track);
+        float handleY = ScalarInterpolation.clampIeee(my - settingsScrollbarDragOffset, settingsScrollbarY, settingsScrollbarY + track);
         float t = (handleY - settingsScrollbarY) / track;
-        settingsScroll = AnimationUtility.clamp(t * maxSettingsScroll, 0.0f, maxSettingsScroll);
+        settingsScroll = ScalarInterpolation.clampIeee(t * maxSettingsScroll, 0.0f, maxSettingsScroll);
     }
 
     boolean hasOpenSettings() {

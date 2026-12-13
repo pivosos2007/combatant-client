@@ -9,7 +9,7 @@ package combatant.client.render.engine.renderer.ui;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
-import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
+import combatant.client.render.engine.rhi.RhiColorReplay;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 
@@ -30,9 +30,9 @@ public final class UiSceneResources {
 
     public static @Nullable GpuTextureView captureCurrentTarget(Minecraft minecraft,
                                                                  @Nullable GpuTextureView source) {
-        if (minecraft == null || source == null) return null;
-        TextureTarget read = ensureTarget(minecraft, "combatant-ui-current-target-snapshot", "UI.currentTargetSnapshot");
-        if (read == null || read.getColorTextureView() == null || read.getColorTextureView() == source) return null;
+        if (minecraft == null || !isLive(source)) return null;
+        TextureTarget read = ensureTarget(minecraft, UiEffectTargets.Attachment.CURRENT_TARGET_SNAPSHOT);
+        if (read == null || !canSample(read.getColorTextureView(), source)) return null;
         try {
             return CombatantRenderSystem.rhi().textureBlitter().copyFast(source, read.getColorTextureView())
                     ? read.getColorTextureView() : null;
@@ -42,22 +42,35 @@ public final class UiSceneResources {
     public static @Nullable TextureTarget materialOutput(Minecraft minecraft) {
         // Resolve on every pass: immediate UI may render outside deferred frame extraction.
         // frameTransient performs keyed reuse and tracks RHI resize/backend generations.
-        materialOutput = ensureTarget(minecraft, "combatant-ui-material-output", "UI.materialOutput");
+        materialOutput = ensureTarget(minecraft, UiEffectTargets.Attachment.MATERIAL_OUTPUT);
         return materialOutput;
     }
 
-    public static boolean isCurrentTargetSnapshot(@Nullable GpuTextureView view) {
-        return view != null && currentTargetSnapshot != null && view == currentTargetSnapshot.getColorTextureView();
+    /** Texture identity, not view identity, determines read/write feedback. */
+    static boolean sharesTexture(@Nullable GpuTextureView first, @Nullable GpuTextureView second) {
+        return RhiColorReplay.sharesTexture(first, second);
     }
 
-    private static @Nullable TextureTarget ensureTarget(Minecraft minecraft, String key, String owner) {
+    static boolean isLive(@Nullable GpuTextureView view) {
+        return RhiColorReplay.isLive(view);
+    }
+
+    static boolean canSample(@Nullable GpuTextureView target, @Nullable GpuTextureView source) {
+        return RhiColorReplay.canSample(target, source);
+    }
+
+    public static boolean isCurrentTargetSnapshot(@Nullable GpuTextureView view) {
+        return currentTargetSnapshot != null && sharesTexture(view, currentTargetSnapshot.getColorTextureView());
+    }
+
+    private static @Nullable TextureTarget ensureTarget(Minecraft minecraft, UiEffectTargets.Attachment attachment) {
         if (minecraft == null || minecraft.getWindow() == null) return null;
         int w = minecraft.getWindow().getWidth();
         int h = minecraft.getWindow().getHeight();
         if (w <= 0 || h <= 0) return null;
         TextureTarget target = CombatantRenderSystem.resources().frameTransient(
-                TransientTargetDescriptor.frame(key, w, h, false, owner));
-        if (key.equals("combatant-ui-current-target-snapshot")) currentTargetSnapshot = target;
+                attachment.descriptor(w, h));
+        if (attachment == UiEffectTargets.Attachment.CURRENT_TARGET_SNAPSHOT) currentTargetSnapshot = target;
         return target;
     }
 }

@@ -12,6 +12,7 @@ import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -33,10 +34,15 @@ import java.util.Set;
 public final class ColorListValue extends ItemIdSetValue {
 
     private final ColorValue fallback;
-    private final Map<String, ColorValue> overrides = new LinkedHashMap<>();
+    private Map<String, ColorValue> overrides = Map.of();
+    private List<Entry> entrySnapshot;
+    private List<ColorEntry> semanticEntries;
+    private boolean semanticEntriesRead;
+    private EditorSnapshot editorSnapshot;
 
     public ColorListValue(String name, Set<String> defaults, ColorValue fallback) {
         super(name, defaults);
+        overrides = new LinkedHashMap();
         if (fallback == null) throw new IllegalArgumentException("fallback colour is required");
         this.fallback = fallback;
     }
@@ -57,7 +63,7 @@ public final class ColorListValue extends ItemIdSetValue {
 
     /** Effective ARGB colour for the id: its own colour, or the default colour when it has none. */
     public int argbFor(String id) {
-        ColorValue own = overrides.get(id);
+        ColorValue own = id == null ? null : overrides.get(id);
         if (own == null) {
             String key = normalizeStatic(id);
             if (key != null) own = overrides.get(key);
@@ -82,12 +88,14 @@ public final class ColorListValue extends ItemIdSetValue {
         ColorValue own = overrides.get(key);
         if (own == null) {
             overrides.put(key, newColor(hex));
+            invalidateCaches();
             changed();
             return MutationResult.applied();
         }
         String before = own.get();
         own.set(hex);
         if (!Objects.equals(before, own.get())) {
+            invalidateCaches();
             changed();
             return MutationResult.applied();
         }
@@ -99,6 +107,7 @@ public final class ColorListValue extends ItemIdSetValue {
         if (gate != null) return gate;
         String key = normalizeStatic(id);
         if (key != null && overrides.remove(key) != null) {
+            invalidateCaches();
             changed();
             return MutationResult.applied();
         }
@@ -111,6 +120,7 @@ public final class ColorListValue extends ItemIdSetValue {
         if (gate != null) return gate;
         if (!overrides.isEmpty()) {
             overrides.clear();
+            invalidateCaches();
             changed();
             return MutationResult.applied();
         }
@@ -130,13 +140,178 @@ public final class ColorListValue extends ItemIdSetValue {
         LinkedHashSet<String> normalized = normalizeCopy(v);
         boolean overridesChanged = overrides.keySet().retainAll(normalized);
         if (!Objects.equals(get(), normalized)) {
-            return super.set(normalized);
+            MutationResult result = super.set(normalized);
+            invalidateCaches();
+            return result;
         }
         if (overridesChanged) {
+            invalidateCaches();
             changed();
             return MutationResult.applied();
         }
         return MutationResult.unchanged();
+    }
+
+    /** A null override inherits the independent fallback model. */
+    public record Entry(String id, String override) { }
+
+    /** Ordered, detached model snapshot; fallback changes have their own model revision. */
+    public List<Entry> entries() {
+        if (entrySnapshot != null) return entrySnapshot;
+        List<Entry> result = new ArrayList<>(value.size());
+        for (String id : value) {
+            ColorValue own = overrides.get(id);
+            result.add(new Entry(id, own == null ? null : own.get()));
+        }
+        return entrySnapshot = List.copyOf(result);
+    }
+
+    /**
+     * Replaces membership, order and explicit colours in one model publication.
+     * Rejects duplicate normalized IDs and invalid colour literals before changing any field.
+     * RGB overrides accept six hex digits; alpha-capable overrides also accept eight.
+     */
+    public void replaceEntries(List<Entry> entries) {
+        Objects.requireNonNull(entries);
+        Set<String> ids = new LinkedHashSet<>();
+        Map<String, ColorValue> colors = new LinkedHashMap<>();
+        boolean alpha = supportsAlpha();
+        for (Entry entry : entries) {
+            Objects.requireNonNull(entry);
+            String id = canonicalId(entry.id());
+            if (id == null || !ids.add(id)) {
+                throw new IllegalArgumentException("Invalid or duplicate color-list ID");
+            }
+            String color = entry.override();
+            if (color != null) {
+                if (ColorValue.Semantic.parse(color, alpha) == null) throw new IllegalArgumentException("Invalid color-list override");
+                colors.put(id, newColor(color));
+            }
+        }
+        publish(Collections.unmodifiableSet(ids), colors);
+    }
+
+    /** Null override inherits the independent fallback; explicit white is not inheritance. */
+    public record ColorEntry(String id, ColorValue.Semantic override) { }
+
+    public record EditorSnapshot(long revision, long fallbackRevision, ColorValue.Semantic fallback,
+                                 boolean supportsAlpha, List<ColorEntry> entries) {
+        public EditorSnapshot {
+            Objects.requireNonNull(fallback);
+            entries = List.copyOf(entries);
+        }
+    }
+
+    /** Returns the existing revision-publishing fallback model, or null for unsupported implementations. */
+    public ConfigValue<?> editorFallbackModel() {
+        return fallback instanceof ConfigValue<?> model && ColorValue.supportsAtomicEdits(model) ? model : null;
+    }
+
+    /** Owner-thread snapshot. The fallback's independent revision changes even for an unchanged list.
+     * Invalid legacy colors or sensitive/unknown models are unavailable to typed editors. */
+    public EditorSnapshot editorSnapshot() {
+        ConfigValue<?> base = editorFallbackModel();
+        if (base == null || isSensitive() || base.isSensitive()) {
+            editorSnapshot = null;
+            return null;
+        }
+        long revision = revision(), fallbackRevision = base.revision();
+        var cached = editorSnapshot;
+        if (cached != null && cached.revision() == revision && cached.fallbackRevision() == fallbackRevision) return cached;
+        boolean alpha = supportsAlpha();
+        ColorValue.Semantic color = ColorValue.Semantic.parse(fallback.get(), alpha);
+        if (color == null) return editorSnapshot = null;
+        if (!semanticEntriesRead) {
+            var next = new ArrayList<ColorEntry>(value.size());
+            for (String id : value) {
+                ColorValue own = overrides.get(id);
+                ColorValue.Semantic override = own == null ? null : ColorValue.Semantic.parse(own.get(), alpha);
+                if (own != null && override == null) {
+                    semanticEntriesRead = true;
+                    return editorSnapshot = null;
+                }
+                next.add(new ColorEntry(id, override));
+            }
+            semanticEntries = List.copyOf(next);
+            semanticEntriesRead = true;
+        }
+        if (semanticEntries == null) return editorSnapshot = null;
+        return editorSnapshot = new EditorSnapshot(revision, fallbackRevision, color, alpha, semanticEntries);
+    }
+
+    /** Normalizes the complete proposal before mutation. Null means invalid, including canonical ID collisions. */
+    public List<ColorEntry> prepareColorEntries(List<ColorEntry> proposal) {
+        if (proposal == null || editorFallbackModel() == null) return null;
+        boolean alpha = supportsAlpha();
+        var ids = new LinkedHashSet<String>();
+        var next = new ArrayList<ColorEntry>(proposal.size());
+        for (Object raw : proposal) {
+            if (!(raw instanceof ColorEntry entry)) return null;
+            String id = canonicalId(entry.id());
+            if (id == null || !ids.add(id)) return null;
+            ColorValue.Semantic color = entry.override();
+            if (color != null && !alpha && (color.argb() >>> 24) != 255) return null;
+            next.add(new ColorEntry(id, color));
+        }
+        return List.copyOf(next);
+    }
+
+    /** Replaces only the list, retaining the independently owned fallback. A semantically unchanged
+     * explicit override keeps its stored literal, including legacy RGBA channel order. */
+    public void replaceColorEntries(List<ColorEntry> proposal) {
+        List<ColorEntry> entries = prepareColorEntries(proposal);
+        if (entries == null) throw new IllegalArgumentException("Invalid color-list proposal");
+        boolean alpha = supportsAlpha();
+        var ids = new LinkedHashSet<String>();
+        var colors = new LinkedHashMap<String, ColorValue>();
+        for (ColorEntry entry : entries) {
+            ids.add(entry.id());
+            ColorValue.Semantic color = entry.override();
+            if (color == null) continue;
+            ColorValue previous = overrides.get(entry.id());
+            if (previous != null && color.equals(ColorValue.Semantic.parse(previous.get(), alpha))) {
+                colors.put(entry.id(), previous);
+            } else {
+                colors.put(entry.id(), newColor(color.literal(alpha)));
+            }
+        }
+        publish(Collections.unmodifiableSet(ids), colors);
+    }
+
+    @Override
+    protected void writeValue(Set next) {
+        value = next;
+        overrides.keySet().retainAll(next);
+        invalidateCaches();
+    }
+
+    private void invalidateCaches() {
+        entrySnapshot = null;
+        semanticEntries = null;
+        semanticEntriesRead = false;
+        editorSnapshot = null;
+    }
+
+    private void publish(Set<String> ids, Map<String, ColorValue> next) {
+        boolean sameIds = sameOrder(value, ids);
+        if (sameIds && sameOverrides(next)) return;
+        Map<String, ColorValue> snapshot = next.isEmpty() ? Map.of() : Collections.unmodifiableMap(next);
+        overrides = new LinkedHashMap(next);
+        if (!sameIds) value = new LinkedHashSet(ids);
+        entrySnapshot = null;
+        semanticEntries = null;
+        semanticEntriesRead = false;
+        editorSnapshot = null;
+        changed();
+    }
+
+    private boolean sameOverrides(Map<String, ColorValue> next) {
+        if (overrides.size() != next.size()) return false;
+        for (var entry : next.entrySet()) {
+            ColorValue previous = overrides.get(entry.getKey());
+            if (previous == null || !previous.get().equals(entry.getValue().get())) return false;
+        }
+        return true;
     }
 
     @Override
@@ -203,6 +378,7 @@ public final class ColorListValue extends ItemIdSetValue {
         overrides.clear();
         overrides.putAll(parsedOverrides);
         if (idsChanged || !previousColors.equals(nextColors)) {
+            invalidateCaches();
             changed();
             return LoadResult.applied();
         }

@@ -24,7 +24,8 @@ import combatant.client.render.effects.orbit.WorldOrbitGravity;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.math.RenderMath;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
@@ -1024,13 +1025,13 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
     }
 
     private void updateRenderTarget(LivingEntity next) {
-        float dt = Math.max(AnimationUtility.deltaTime(), ALPHA_TICK_DT);
+        float dt = Math.max(FastFps.frameTiming().frameDeltaSeconds(), ALPHA_TICK_DT);
         float speed = alphaAnimationSpeed.get();
         if (next != null) {
             if (renderTarget == null) {
                 renderTarget = next;
-                targetAlpha = AnimationUtility.snap(
-                        AnimationUtility.approach(targetAlpha, 1.0f, dt, speed),
+                targetAlpha = ScalarInterpolation.snapWithinIeee(
+                        ScalarInterpolation.stepByRateIeee(targetAlpha, 1.0f, dt, speed),
                         1.0f,
                         ALPHA_SNAP_EPSILON
                 );
@@ -1043,16 +1044,16 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
                 lastCrystalTarget = null;
                 return;
             }
-            targetAlpha = AnimationUtility.snap(
-                    AnimationUtility.approach(targetAlpha, 1.0f, dt, speed),
+            targetAlpha = ScalarInterpolation.snapWithinIeee(
+                    ScalarInterpolation.stepByRateIeee(targetAlpha, 1.0f, dt, speed),
                     1.0f,
                     ALPHA_SNAP_EPSILON
             );
             return;
         }
 
-        targetAlpha = AnimationUtility.snap(
-                AnimationUtility.approach(targetAlpha, 0.0f, dt, speed),
+        targetAlpha = ScalarInterpolation.snapWithinIeee(
+                ScalarInterpolation.stepByRateIeee(targetAlpha, 0.0f, dt, speed),
                 0.0f,
                 ALPHA_SNAP_EPSILON
         );

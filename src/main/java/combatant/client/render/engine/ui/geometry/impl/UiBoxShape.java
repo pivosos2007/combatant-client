@@ -8,14 +8,16 @@
 package combatant.client.render.engine.ui.geometry.impl;
 
 import combatant.client.render.engine.ui.geometry.UiBoxForm;
+import combatant.client.render.engine.ui.geometry.UiCornerFit;
 import combatant.client.render.engine.ui.geometry.UiCornerKind;
 import combatant.client.render.engine.ui.geometry.UiCornerSpec;
 import combatant.client.render.engine.ui.geometry.UiEdgeSpec;
 import combatant.client.render.engine.ui.geometry.UiRect;
-import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.UiConvexCoverage;
+import combatant.client.render.engine.ui.geometry.UiAnalyticBoxCoverage;
 import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
 
-public final class UiBoxShape implements UiShape {
+public final class UiBoxShape implements UiConvexCoverage, UiAnalyticBoxCoverage {
     private final UiRect bounds;
     private final UiBoxForm form;
     private final float squircleExponent;
@@ -27,6 +29,10 @@ public final class UiBoxShape implements UiShape {
     private final UiEdgeSpec right;
     private final UiEdgeSpec bottom;
     private final UiEdgeSpec left;
+    private final AuthoredCorners authoredCorners;
+
+    private record AuthoredCorners(UiCornerSpec topLeft, UiCornerSpec topRight,
+                                   UiCornerSpec bottomRight, UiCornerSpec bottomLeft) {}
 
     private UiBoxShape(UiRect bounds,
                        UiBoxForm form,
@@ -42,14 +48,38 @@ public final class UiBoxShape implements UiShape {
         this.bounds = bounds != null ? bounds : UiRect.of(0, 0, 0, 0);
         this.form = form != null ? form : UiBoxForm.RECT;
         this.squircleExponent = normalizeSquircleExponent(squircleExponent);
-        this.topLeft = topLeft != null ? topLeft : UiCornerSpec.SQUARE;
-        this.topRight = topRight != null ? topRight : UiCornerSpec.SQUARE;
-        this.bottomRight = bottomRight != null ? bottomRight : UiCornerSpec.SQUARE;
-        this.bottomLeft = bottomLeft != null ? bottomLeft : UiCornerSpec.SQUARE;
+        UiCornerSpec tl = topLeft != null ? topLeft : UiCornerSpec.SQUARE;
+        UiCornerSpec tr = topRight != null ? topRight : UiCornerSpec.SQUARE;
+        UiCornerSpec br = bottomRight != null ? bottomRight : UiCornerSpec.SQUARE;
+        UiCornerSpec bl = bottomLeft != null ? bottomLeft : UiCornerSpec.SQUARE;
         this.top = top != null ? top : UiEdgeSpec.STRAIGHT;
         this.right = right != null ? right : UiEdgeSpec.STRAIGHT;
         this.bottom = bottom != null ? bottom : UiEdgeSpec.STRAIGHT;
         this.left = left != null ? left : UiEdgeSpec.STRAIGHT;
+        double width = this.bounds.width(), height = this.bounds.height();
+        if (hasOnlyStraightEdges() && convexCorner(tl) && convexCorner(tr) && convexCorner(br) && convexCorner(bl)) {
+            double factor = UiCornerFit.scale(width, height,
+                    tl.extentX(), tl.extentY(), tr.extentX(), tr.extentY(),
+                    br.extentX(), br.extentY(), bl.extentX(), bl.extentY());
+            this.topLeft = UiCornerFit.scaled(tl, factor);
+            this.topRight = UiCornerFit.scaled(tr, factor);
+            this.bottomRight = UiCornerFit.scaled(br, factor);
+            this.bottomLeft = UiCornerFit.scaled(bl, factor);
+        } else {
+            this.topLeft = UiCornerFit.fitNativeQuadrant(tl, width, height);
+            this.topRight = UiCornerFit.fitNativeQuadrant(tr, width, height);
+            this.bottomRight = UiCornerFit.fitNativeQuadrant(br, width, height);
+            this.bottomLeft = UiCornerFit.fitNativeQuadrant(bl, width, height);
+        }
+        this.authoredCorners = this.topLeft == tl && this.topRight == tr && this.bottomRight == br && this.bottomLeft == bl
+                ? null : new AuthoredCorners(tl, tr, br, bl);
+    }
+
+    private static boolean convexCorner(UiCornerSpec corner) {
+        return switch (corner.kind()) {
+            case SQUARE, ROUNDED, CHAMFERED -> true;
+            default -> false;
+        };
     }
 
     public static Builder rect(double x, double y, double width, double height) {
@@ -81,16 +111,35 @@ public final class UiBoxShape implements UiShape {
     }
 
     public boolean supportsAnalyticClip() {
-        if (form != UiBoxForm.RECT || !hasOnlyStraightEdges()) return false;
-        boolean rounded = false, chamfered = false;
+        return providesAnalyticBoxCoverage();
+    }
+
+    public boolean supportsCircularCorners() {
+        if (isSquircle() || !hasOnlyStraightEdges()) return false;
         for (int i = 0; i < 4; i++) {
-            UiCornerSpec corner = corner(i);
-            if (corner.kind() == UiCornerKind.SQUARE) continue;
-            if (corner.kind() == UiCornerKind.ROUNDED && corner.radiusX() == corner.radiusY()) rounded = true;
-            else if (corner.kind() == UiCornerKind.CHAMFERED) chamfered = true;
-            else return false;
+            UiCornerSpec c = corner(i);
+            if (c.kind() != UiCornerKind.SQUARE
+                    && (c.kind() != UiCornerKind.ROUNDED || c.radiusX() != c.radiusY())) return false;
         }
-        return !(rounded && chamfered);
+        return true;
+    }
+
+    @Override public boolean providesConvexCoverage() { return supportsCircularCorners(); }
+    @Override public int pointCount() { return 4; }
+    @Override public float localX(int index) { return (index & 3) == 1 || (index & 3) == 2 ? bounds.width() : 0f; }
+    @Override public float localY(int index) { return (index & 3) >= 2 ? bounds.height() : 0f; }
+    @Override public boolean hasRoundedCorners() { return supportsCircularCorners(); }
+    @Override public float cornerRadius(int index) { return corner(index).radiusX(); }
+
+    public boolean supportsChamferCorners() {
+        if (isSquircle() || !hasOnlyStraightEdges()) return false;
+        boolean chamfer = false;
+        for (int i = 0; i < 4; i++) {
+            UiCornerKind kind = corner(i).kind();
+            if (kind == UiCornerKind.CHAMFERED) chamfer = true;
+            else if (kind != UiCornerKind.SQUARE) return false;
+        }
+        return chamfer;
     }
 
     public UiRect bounds() {
@@ -167,12 +216,13 @@ public final class UiBoxShape implements UiShape {
         };
     }
 
+    /** Rebuilds the authored corner values, not the result of a previous overlap fit. */
     public Builder toBuilder() {
-        return new Builder(bounds)
-                .form(form)
-                .squircleExponent(squircleExponent)
-                .topLeft(topLeft).topRight(topRight).bottomRight(bottomRight).bottomLeft(bottomLeft)
+        Builder builder = new Builder(bounds).form(form).squircleExponent(squircleExponent)
                 .top(top).right(right).bottom(bottom).left(left);
+        return authoredCorners == null ? builder.corners(topLeft, topRight, bottomRight, bottomLeft)
+                : builder.corners(authoredCorners.topLeft(), authoredCorners.topRight(),
+                        authoredCorners.bottomRight(), authoredCorners.bottomLeft());
     }
 
     public static final class Builder {

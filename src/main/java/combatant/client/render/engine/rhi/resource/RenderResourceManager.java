@@ -11,7 +11,12 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import combatant.client.render.engine.msaa.MsaaFramebuffer;
+import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
 import combatant.client.util.logging.DebugLog;
+import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
+import combatant.client.render.engine.rhi.shader.MeshPipelineDescriptor;
+
+import java.util.Collection;
 
 /**
  * Single lifecycle owner for Combatant render resources.
@@ -20,17 +25,24 @@ import combatant.client.util.logging.DebugLog;
 public final class RenderResourceManager implements AutoCloseable {
     private final ResourceLeakTracker leakTracker = new ResourceLeakTracker();
     private final FrameResourceRetirementQueue retirementQueue = new FrameResourceRetirementQueue();
-    private final FramebufferPool framebufferPool = new FramebufferPool(leakTracker);
-    private final MsaaFramebufferPool msaaFramebufferPool = new MsaaFramebufferPool(leakTracker);
-    private final TexturePool texturePool = new TexturePool(leakTracker);
+    private final FramebufferPool framebufferPool = new FramebufferPool(leakTracker, retirementQueue);
+    private final MsaaFramebufferPool msaaFramebufferPool = new MsaaFramebufferPool(leakTracker, retirementQueue);
+    private final TexturePool texturePool = new TexturePool(leakTracker, retirementQueue);
     private final FrameGraphPhysicalResourcePool frameGraphResources = new FrameGraphPhysicalResourcePool(retirementQueue);
     private final SamplerCache samplerCache = new SamplerCache();
     private final GlyphAtlasManager glyphAtlasManager = new GlyphAtlasManager();
+    private final ReadOnlyTableArena readOnlyTables = new ReadOnlyTableArena();
+    private final NativeMeshPipelineCache nativeMeshPipelines = new NativeMeshPipelineCache();
     private long frameId;
     private boolean hdrFramebufferSupported = true;
 
     public void retire(AutoCloseable resource) {
         retirementQueue.retire(resource);
+    }
+
+    /** Transfers a render-thread resource pin to the shared frame completion fence. */
+    public void retainFrameBorrow(AutoCloseable borrow) {
+        retirementQueue.retainFrameBorrow(borrow);
     }
 
     public void retireTexture(GpuTexture texture) {
@@ -128,11 +140,12 @@ public final class RenderResourceManager implements AutoCloseable {
 
     public void onFramePresented() {
         frameId++;
-        framebufferPool.releaseFrameTransients();
-        msaaFramebufferPool.releaseFrameTransients();
+        framebufferPool.reclaimFrameTransients();
+        msaaFramebufferPool.reclaimFrameTransients();
         // Budgeted cleanup: do not turn flipFrame into a blocking resource purge.
         retirementQueue.drain(16);
-        texturePool.drain(8);
+        glyphAtlasManager.drainRetirements(16);
+        readOnlyTables.reclaim(16);
     }
 
     public FramebufferPool framebuffers() {
@@ -159,6 +172,35 @@ public final class RenderResourceManager implements AutoCloseable {
         return glyphAtlasManager;
     }
 
+    public NativeMeshPipelineCache nativeMeshPipelines() {
+        return nativeMeshPipelines;
+    }
+
+    /** Called at the resource publication boundary; the current frame cannot submit while
+     * the backend compiles the replacement generation. */
+    public NativeMeshPipelineCache.GenerationStats replaceNativePipelineGeneration(
+            AdvancedShaderBackend backend, Collection<MeshPipelineDescriptor> descriptors) {
+        return nativeMeshPipelines.replaceGeneration(backend, descriptors, retirementQueue);
+    }
+
+    public ReadOnlyTableArena readOnlyTables() {
+        return readOnlyTables;
+    }
+
+    public boolean hasPendingFrameResources() {
+        return retirementQueue.hasPendingRetirements()
+                || framebufferPool.hasUnsealedFrameTargets() || msaaFramebufferPool.hasUnsealedFrameTargets()
+                || glyphAtlasManager.hasPendingRetirements() || readOnlyTables.hasActivePages();
+    }
+
+    public void sealFrameResources(Blaze3dFrameFence fence) {
+        framebufferPool.sealFrameTargets(fence);
+        msaaFramebufferPool.sealFrameTargets(fence);
+        retirementQueue.seal(fence);
+        glyphAtlasManager.sealRetirements(fence);
+        readOnlyTables.seal(fence);
+    }
+
     public long frameId() {
         return frameId;
     }
@@ -170,12 +212,12 @@ public final class RenderResourceManager implements AutoCloseable {
     }
 
     public void onReload() {
+        nativeMeshPipelines.retireAll(retirementQueue);
         hdrFramebufferSupported = true; // Device/resource reload may change format availability.
         frameGraphResources.invalidateAll();
         framebufferPool.invalidateSizeDependent();
         msaaFramebufferPool.invalidate();
         glyphAtlasManager.resetUploadStats();
-        texturePool.drain(Integer.MAX_VALUE);
     }
 
     public void onWorldUnload() {
@@ -206,7 +248,11 @@ public final class RenderResourceManager implements AutoCloseable {
                 framebufferPool.transientReleases() + msaaFramebufferPool.releases(),
                 framebufferPool.peakFrameTransients() + msaaFramebufferPool.peakFrameLive(),
                 framebufferPool.transientEvictions() + msaaFramebufferPool.evictions(),
-                framebufferPool.idleTransientBytes() + msaaFramebufferPool.idleBytes()
+                framebufferPool.idleTransientBytes() + msaaFramebufferPool.idleBytes(),
+                readOnlyTables.memorySnapshot(),
+                framebufferPool.memorySnapshot(),
+                msaaFramebufferPool.memorySnapshot(),
+                retirementQueue.pressureSnapshot()
         );
     }
 
@@ -214,10 +260,11 @@ public final class RenderResourceManager implements AutoCloseable {
     public void close() {
         combatant.client.render.engine.rhi.RhiDrawSupport.runAllIsolated("resource-manager",
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("frameGraphResources", frameGraphResources::close),
-                combatant.client.render.engine.rhi.RhiDrawSupport.step("retirementQueue", retirementQueue::drainAll),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step("nativeMeshPipelines", () -> nativeMeshPipelines.retireAll(retirementQueue)),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("framebufferPool", framebufferPool::close),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("msaaFramebufferPool", msaaFramebufferPool::close),
-                combatant.client.render.engine.rhi.RhiDrawSupport.step("texturePool", texturePool::close),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step("retirementQueue", retirementQueue::drainAll),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step("readOnlyTables", readOnlyTables::close),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("glyphAtlasManager", glyphAtlasManager::clear),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step("leakTracker", leakTracker::clear)
         );

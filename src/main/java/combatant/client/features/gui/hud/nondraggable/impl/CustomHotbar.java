@@ -20,7 +20,7 @@ import combatant.client.features.gui.preview.api.HudPreviewCanvas;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.mixins.accessors.PlayerInventoryAccessor;
 import combatant.client.features.module.modules.visuals.ItemHighlight;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.renderer.RenderWarp;
 import combatant.client.render.engine.core.RenderFrameContext;
 import net.minecraft.world.InteractionHand;
@@ -237,7 +237,7 @@ public final class CustomHotbar extends AbstractHudElement {
                 float partial = tickCounter.getGameTimeDeltaPartialTick(true);
                 for (SlotPresentation slot : slots) {
                     if (slot == null || slot.stack().isEmpty()) continue;
-                    float progress = AnimationUtility.clamp01(player.getCooldowns().getCooldownPercent(slot.stack(), partial));
+                    float progress = ScalarInterpolation.clampUnitIeee(player.getCooldowns().getCooldownPercent(slot.stack(), partial));
                     if (progress <= 0f) continue;
                     float height = progress * 16f;
                     draw.submit(UiBoxComponent.roundedRect(slot.x(), slot.y() + 16f - height, 16f, height,

@@ -4,8 +4,9 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Compose label/value text slots with shared layout, typography and truncation/wrapping rules.
 import { SpectrumFoundation } from './foundation.js';
+import { ui } from '../../../ui.js';
+import { labelSurface, labelText } from './label-presentation.js';
 
 export class SpectrumLabeledValue {
   static render(props={}) {
@@ -17,13 +18,13 @@ export class SpectrumLabeledValue {
     const quiet=!!props.quiet;
     const labelW=horizontal?Math.min(170,width*.42):width;
     const labelH=horizontal?40:24;
-    const valueX=horizontal?labelW+12:0;
     const height=horizontal?40:70;
-    return SpectrumFoundation.surface(key,width,height,[
-      SpectrumFoundation.text(`${key}:label`,label,0,0,labelW,labelH,
-        {size:15,color:p.muted,strong:!quiet}),
-      SpectrumFoundation.text(`${key}:value`,value,valueX,horizontal?0:28,width-valueX,
-        horizontal?40:34,{size:quiet?16:18,color:p.text,strong:!quiet})
-    ]);
+    const valueH=horizontal?40:34;
+    return labelSurface(key,{width,height,flexDirection:horizontal?'row':'column',
+      alignItems:horizontal?'center':'stretch',gap:horizontal?12:4},
+      labelText('value',value,{size:quiet?16:18,color:p.text,strong:!quiet,height:valueH,fill:true}),
+      {leading:labelText('label',label,{size:15,color:p.muted,strong:!quiet,height:labelH,fill:true})},
+      {leading:{width:labelW,height:labelH,overflow:'hidden',clip:true},
+        content:horizontal?{flexGrow:1,height:valueH}:{width:'fill',height:valueH}});
   }
 }

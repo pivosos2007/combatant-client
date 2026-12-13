@@ -16,6 +16,7 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiInlineStyle;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,22 +34,56 @@ public final class UiScriptObjectConverter {
         if (value instanceof Iterable<?> iterable) {
             List<UiNodeSpec> children = new ArrayList<>();
             appendChildren(iterable, children, "root");
-            return new UiNodeSpec(
-                    "root",
-                    UiNodeType.ROOT,
-                    UiProps.EMPTY,
-                    UiStyle.DEFAULT,
-                    "",
-                    UiInlineStyle.EMPTY,
-                    Map.of(),
-                    Map.of(),
-                    children
-            );
+            return fragment(children);
         }
         throw new IllegalArgumentException("UI script render must return a node object or fragment/iterable of nodes.");
     }
 
+    UiNodeSpec fragment(List<UiNodeSpec> children) {
+        return UiNodeSpec.fromDetachedSnapshot("root", UiNodeType.ROOT, UiProps.EMPTY, UiStyle.DEFAULT, "",
+                UiInlineStyle.EMPTY, Map.of(), Map.of(), children);
+    }
+
     private UiNodeSpec node(Map<?, ?> map) {
+        map = UiScriptSnapshot.capture(mapObject(map));
+        validateChildrenField(map);
+        return nodeFields(map, children(map.get("children")));
+    }
+
+    interface Fields {
+        Object get(String field);
+        boolean containsKey(String field);
+        /** Reserves positions for overridden shorthand keys; the caller must merge explicit props next. */
+        Map<String, Object> shorthandProps(Map<String, Object> explicit);
+    }
+
+    static boolean isShorthand(String key) {
+        return !RESERVED_NODE_KEYS.contains(key);
+    }
+
+    private record MapFields(Map<?, ?> map) implements Fields {
+        @Override public Object get(String field) { return map.get(field); }
+        @Override public boolean containsKey(String field) { return map.containsKey(field); }
+        @Override public Map<String, Object> shorthandProps(Map<String, Object> explicit) {
+            Map<String, Object> props = null;
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (entry.getKey() == null) continue;
+                String key = String.valueOf(entry.getKey());
+                if (isShorthand(key)) {
+                    if (props == null) props = new LinkedHashMap<>();
+                    props.put(key, explicit.containsKey(key) ? null : entry.getValue());
+                }
+            }
+            return props;
+        }
+    }
+
+    UiNodeSpec nodeFields(Map<?, ?> map, List<UiNodeSpec> children) {
+        return nodeFields(new MapFields(map), children);
+    }
+
+    /** Fields belong to the caller; nested values and children must be immutable snapshots. */
+    UiNodeSpec nodeFields(Fields map, List<UiNodeSpec> children) {
         validateFieldShape(map, "type", String.class);
         validateFieldShape(map, "key", String.class);
         validateFieldShape(map, "class", String.class);
@@ -57,38 +92,27 @@ public final class UiScriptObjectConverter {
         validateMapField(map, "props");
         validateMapField(map, "events");
         validateMapField(map, "meta");
-        validateChildrenField(map);
 
         UiNodeType type = nodeType(string(map.get("type"), "panel"));
-        // Most fields on a script node are reserved. Allocate a props map only when the node
-        // actually contains an authored property; UiProps.EMPTY is shared by empty specs.
-        Map<String, Object> props = null;
-        for (Map.Entry<?, ?> entry : map.entrySet()) {
-            if (entry.getKey() == null) continue;
-            String key = String.valueOf(entry.getKey());
-            if (!RESERVED_NODE_KEYS.contains(key)) {
-                if (props == null) props = new LinkedHashMap<>();
-                props.put(key, entry.getValue());
-            }
-        }
         Map<String, Object> explicitProps = mapObject(map.get("props"));
+        Map<String, Object> props = map.shorthandProps(explicitProps);
         if (!explicitProps.isEmpty()) {
             if (props == null) props = new LinkedHashMap<>(explicitProps.size());
             // Explicit props override shorthand fields, including explicit null values.
-            props.putAll(explicitProps);
+            mergeRecord(props, explicitProps);
         }
         Map<String, Object> style = inlineStyle(map, type);
 
-        return new UiNodeSpec(
+        return UiNodeSpec.fromDetachedSnapshot(
                 string(map.get("key"), ""),
                 type,
-                props == null ? UiProps.EMPTY : new UiProps(props),
+                props == null ? UiProps.EMPTY : UiProps.fromDetachedSnapshot(Collections.unmodifiableMap(props)),
                 UiStyle.DEFAULT,
                 styleClass(map),
                 style.isEmpty() ? UiInlineStyle.EMPTY : new UiInlineStyle(style),
                 events(map),
                 mapObject(map.get("meta")),
-                children(map.get("children"))
+                children
         );
     }
 
@@ -99,18 +123,18 @@ public final class UiScriptObjectConverter {
         return children.isEmpty() ? List.of() : children;
     }
 
-    private void appendChildren(Object value, List<UiNodeSpec> out, String path) {
+    void appendChildren(Object value, List<UiNodeSpec> out, String path) {
         if (value == null || value instanceof Boolean) return;
         if (value instanceof Map<?, ?> childMap) {
             out.add(node(childMap));
             return;
         }
         if (value instanceof String text) {
-            out.add(UiNodeSpec.text("", text, UiStyle.DEFAULT));
+            out.add(nodeFields(Map.of("type", "text", "text", text), List.of()));
             return;
         }
         if (value instanceof Number number) {
-            out.add(UiNodeSpec.text("", String.valueOf(number), UiStyle.DEFAULT));
+            out.add(nodeFields(Map.of("type", "text", "text", String.valueOf(number)), List.of()));
             return;
         }
         if (value instanceof Iterable<?> iterable) {
@@ -132,7 +156,7 @@ public final class UiScriptObjectConverter {
         }
     }
 
-    private static Map<String, String> events(Map<?, ?> node) {
+    private static Map<String, String> events(Fields node) {
         Map<String, String> events = eventMap(node.get("events"));
         for (Map.Entry<String, String> alias : UiAuthoringContract.eventAliases().entrySet()) {
             events = directEvent(node, events, alias.getKey(), alias.getValue());
@@ -157,7 +181,7 @@ public final class UiScriptObjectConverter {
         return events.isEmpty() ? Map.of() : events;
     }
 
-    private static Map<String, String> directEvent(Map<?, ?> node, Map<String, String> events,
+    private static Map<String, String> directEvent(Fields node, Map<String, String> events,
                                                     String field, String eventName) {
         if (!node.containsKey(field)) return events;
         Object value = node.get(field);
@@ -174,7 +198,7 @@ public final class UiScriptObjectConverter {
         return events;
     }
 
-    private static String styleClass(Map<?, ?> node) {
+    private static String styleClass(Fields node) {
         String className = string(node.get("className"), "").trim();
         String classValue = string(node.get("class"), "").trim();
         if (className.isEmpty()) return classValue;
@@ -182,7 +206,7 @@ public final class UiScriptObjectConverter {
         return className + " " + classValue;
     }
 
-    private static Map<String, Object> inlineStyle(Map<?, ?> node, UiNodeType type) {
+    private static Map<String, Object> inlineStyle(Fields node, UiNodeType type) {
         Map<String, Object> style = null;
         for (Map.Entry<String, String> promotion : UiAuthoringContract.promotedStyles().entrySet()) {
             String sourceKey = promotion.getKey();
@@ -205,12 +229,20 @@ public final class UiScriptObjectConverter {
         Map<String, Object> explicitStyle = mapObject(node.get("style"));
         if (!explicitStyle.isEmpty()) {
             if (style == null) return explicitStyle;
-            style.putAll(explicitStyle);
+            mergeRecord(style, explicitStyle);
         }
         return style != null ? style : Map.of();
     }
 
+    private static void mergeRecord(Map<String, Object> target, Map<String, Object> source) {
+        if (source instanceof UiScriptValueVector.Record record) record.copyInto(target);
+        else target.putAll(source);
+    }
+
     private static Map<String, Object> mapObject(Object value) {
+        // A decoded record already owns immutable String keys and detached typed values.
+        // Avoid an intermediate boxed map; each final consumer performs its own required copy.
+        if (value instanceof UiScriptValueVector.Record record) return record;
         if (!(value instanceof Map<?, ?> raw) || raw.isEmpty()) return Map.of();
         Map<String, Object> map = new LinkedHashMap<>(raw.size());
         for (Map.Entry<?, ?> entry : raw.entrySet()) {
@@ -231,7 +263,7 @@ public final class UiScriptObjectConverter {
         return UiNodeType.valueOf(canonical.toUpperCase(Locale.ROOT));
     }
 
-    private static void validateFieldShape(Map<?, ?> map, String field, Class<?> expectedType) {
+    private static void validateFieldShape(Fields map, String field, Class<?> expectedType) {
         if (!UiRuntimeValidation.enabled() || !map.containsKey(field)) return;
         Object value = map.get(field);
         if (value == null || expectedType.isInstance(value)) return;
@@ -240,7 +272,7 @@ public final class UiScriptObjectConverter {
         );
     }
 
-    private static void validateMapField(Map<?, ?> map, String field) {
+    private static void validateMapField(Fields map, String field) {
         if (!UiRuntimeValidation.enabled() || !map.containsKey(field)) return;
         Object value = map.get(field);
         if (value == null || value instanceof Map<?, ?>) return;

@@ -25,7 +25,8 @@ import combatant.client.features.gui.clickgui.settings.PickerDetailOwner;
 import combatant.client.features.gui.clickgui.settings.TextListSetting;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.helpers.ScissorFunction;
 import combatant.client.render.helpers.SystemCursor;
 
@@ -271,14 +272,14 @@ public final class ClickGuiPickerState {
         layout(fbw, fbh);
         clampScroll();
 
-        float dt = AnimationUtility.deltaTime();
-        openAnim = AnimationUtility.snap(AnimationUtility.approach(openAnim, 1f, dt, 8.5f), 1f, 0.003f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        openAnim = ScalarInterpolation.snapWithinIeee(ScalarInterpolation.stepByRateIeee(openAnim, 1f, dt, 8.5f), 1f, 0.003f);
 
         float targetMode = showAll ? 0f : 1f;
-        modeAnim = AnimationUtility.approach(modeAnim, targetMode, 0.22f);
-        modeAnim = AnimationUtility.snap(modeAnim, targetMode, 0.01f);
-        smoothScroll = AnimationUtility.approach(smoothScroll, scroll, 0.2f);
-        smoothScroll = AnimationUtility.snap(smoothScroll, scroll, 0.05f);
+        modeAnim = ScalarInterpolation.lerpClampedNativePrecision(modeAnim, targetMode, 0.22f);
+        modeAnim = ScalarInterpolation.snapWithinIeee(modeAnim, targetMode, 0.01f);
+        smoothScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothScroll, scroll, 0.2f);
+        smoothScroll = ScalarInterpolation.snapWithinIeee(smoothScroll, scroll, 0.05f);
 
         float mx = ClickGuiRenderer.getMouseX();
         float my = ClickGuiRenderer.getMouseY();
@@ -398,14 +399,14 @@ public final class ClickGuiPickerState {
         boolean hover = inside(mx, my, filterX, filterY, FILTER_W, FILTER_H);
         boolean allHover = hover && mx < filterX + FILTER_W * 0.5f;
         boolean selectedHover = hover && !allHover;
-        float dt = AnimationUtility.deltaTime();
-        allFilterHoverAnim = AnimationUtility.snap(
-                AnimationUtility.approach(allFilterHoverAnim, allHover ? 1f : 0f, dt, 12f),
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        allFilterHoverAnim = ScalarInterpolation.snapWithinIeee(
+                ScalarInterpolation.stepByRateIeee(allFilterHoverAnim, allHover ? 1f : 0f, dt, 12f),
                 allHover ? 1f : 0f,
                 0.01f
         );
-        selectedFilterHoverAnim = AnimationUtility.snap(
-                AnimationUtility.approach(selectedFilterHoverAnim, selectedHover ? 1f : 0f, dt, 12f),
+        selectedFilterHoverAnim = ScalarInterpolation.snapWithinIeee(
+                ScalarInterpolation.stepByRateIeee(selectedFilterHoverAnim, selectedHover ? 1f : 0f, dt, 12f),
                 selectedHover ? 1f : 0f,
                 0.01f
         );

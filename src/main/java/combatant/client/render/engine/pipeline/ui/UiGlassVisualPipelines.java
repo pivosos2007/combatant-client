@@ -65,7 +65,7 @@ public final class UiGlassVisualPipelines {
                 .withDepthWrite(false)
                 .withBlend(BlendFunction.TRANSLUCENT)
                 .withCull(false);
-        if (key.analyticClip()) builder.withUniform("UIClip", UniformType.UNIFORM_BUFFER);
+        if (key.analyticClip()) builder.withUniform("UIClipTableRange", UniformType.UNIFORM_BUFFER).withSampler("uClipTable");
         if (key.shader().getPath().endsWith("ui/glass/ui_glass_climate.frag")) {
             builder.withSampler("u_ClimateField");
         }

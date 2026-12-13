@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.render;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 
@@ -27,7 +28,7 @@ public enum SettingsCardTransition {
 
     public static SectionScope push(float sectionProgress) {
         float previous = progress;
-        progress = AnimationUtility.clamp01(sectionProgress);
+        progress = ScalarInterpolation.clampUnitIeee(sectionProgress);
         return new SectionScope(previous);
     }
 
@@ -41,7 +42,7 @@ public enum SettingsCardTransition {
     }
 
     private static float arrivalAlpha(float p) {
-        return 0.92f + 0.08f * AnimationUtility.easeOutCubic(AnimationUtility.clamp01(p));
+        return 0.92f + 0.08f * Easing.OUT_CUBIC.applyClampedIeee(ScalarInterpolation.clampUnitIeee(p));
     }
 
     public static final class SectionScope implements AutoCloseable {

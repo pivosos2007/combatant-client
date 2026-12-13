@@ -14,7 +14,9 @@ import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGui
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -126,8 +128,8 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     private static float animate(float current, float target, float dt, float speed) {
-        float next = AnimationUtility.approach(current, target, dt, speed);
-        return AnimationUtility.snap(next, target, 0.001f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, dt, speed);
+        return ScalarInterpolation.snapWithinIeee(next, target, 0.001f);
     }
 
     private static boolean inside(float mx, float my, float x, float y, float w, float h) {
@@ -216,7 +218,7 @@ public final class CombatantAddonManagerScreen extends Screen {
 
     private void renderUi(float mouseX, float mouseY) {
         Layout l = layout();
-        float open = AnimationUtility.easeOutCubic(openAnim);
+        float open = Easing.OUT_CUBIC.applyClampedIeee(openAnim);
         PanelColors c = colors(open);
 
         renderPanel(l.leftX, l.topY, LEFT_W, LEFT_TOP_H, c, open, true);
@@ -321,9 +323,9 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     private void renderAddonCard(AddonSnapshot addon, float x, float y, float w, float h, PanelColors c, boolean hovered) {
-        float hover = AnimationUtility.easeOutCubic(cardHover.getOrDefault(addon.id(), 0f));
-        float active = AnimationUtility.easeOutCubic(cardActive.getOrDefault(addon.id(), 0f));
-        float press = AnimationUtility.easeOutCubic(cardPress.getOrDefault(addon.id(), 0f));
+        float hover = Easing.OUT_CUBIC.applyClampedIeee(cardHover.getOrDefault(addon.id(), 0f));
+        float active = Easing.OUT_CUBIC.applyClampedIeee(cardActive.getOrDefault(addon.id(), 0f));
+        float press = Easing.OUT_CUBIC.applyClampedIeee(cardPress.getOrDefault(addon.id(), 0f));
         Themes.Theme theme = Theme.theme();
 
         UiPrimitive card = addonCard(x, y, w, h);
@@ -380,9 +382,9 @@ public final class CombatantAddonManagerScreen extends Screen {
 
     private void renderAddonCardMaterial(UiPrimitive card, PanelColors c, float hover, float active, float press) {
         SettingsGuiPalette palette = SettingsGuiPalette.current();
-        float h = AnimationUtility.clamp01(hover);
-        float a = AnimationUtility.clamp01(active);
-        float p = AnimationUtility.clamp01(press);
+        float h = ScalarInterpolation.clampUnitIeee(hover);
+        float a = ScalarInterpolation.clampUnitIeee(active);
+        float p = ScalarInterpolation.clampUnitIeee(press);
         var b = card.bounds();
 
         UiPrimitive shadow = addonCard((float) b.x(), (float) b.y() + 1.15f * SCALE,
@@ -509,7 +511,7 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     private void renderActiveCardMarker(float x, float y, float h, float active, Themes.Theme theme) {
-        float reveal = AnimationUtility.clamp01(active);
+        float reveal = ScalarInterpolation.clampUnitIeee(active);
         if (reveal <= 0.001f) return;
 
         int accentBase = theme != null ? theme.accent() : 0xFFFFFFFF;
@@ -545,8 +547,8 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     private void renderAction(float x, float y, float w, float h, String label, boolean destructive, String svgName, float hover, float press, PanelColors c) {
-        float hoverAnim = AnimationUtility.easeOutCubic(hover);
-        float pressAnim = AnimationUtility.easeOutCubic(press);
+        float hoverAnim = Easing.OUT_CUBIC.applyClampedIeee(hover);
+        float pressAnim = Easing.OUT_CUBIC.applyClampedIeee(press);
 
         int accent = destructive
                 ? HudRenderUtil.mixColor(withAlpha(0x8C5054, 255), withAlpha(0xFF9A9A, 255), hoverAnim * 0.32f)
@@ -560,7 +562,7 @@ public final class CombatantAddonManagerScreen extends Screen {
 
         // A real two-part button: dark socket at the nominal bounds and a raised glass cap.
         // Hover lifts it slightly; press collapses the cap back into the socket.
-        float elevationFactor = AnimationUtility.clamp01(0.74f + hoverAnim * 0.26f - pressAnim * 0.68f);
+        float elevationFactor = ScalarInterpolation.clampUnitIeee(0.74f + hoverAnim * 0.26f - pressAnim * 0.68f);
         float elevation = ACTION_ELEVATION * elevationFactor;
         float topY = y - elevation;
 
@@ -635,7 +637,7 @@ public final class CombatantAddonManagerScreen extends Screen {
             if (midY < centerY - top.bounds().height() * 0.04) continue;
 
             float nx = (float) ((midX - centerX) / halfW);
-            float ny = AnimationUtility.clamp01((float) ((midY - centerY) / halfH));
+            float ny = ScalarInterpolation.clampUnitIeee((float) ((midY - centerY) / halfH));
             float darkMix = ny > 0.52f
                     ? (nx >= 0f ? 0.56f : 0.75f)
                     : (nx > 0.05f ? 0.70f : 0.82f);
@@ -763,7 +765,7 @@ public final class CombatantAddonManagerScreen extends Screen {
     }
 
     private void updateAnimations(float mouseX, float mouseY) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         openAnim = animate(openAnim, 1f, dt, 7f);
         Layout l = layout();
         float x = l.leftX + 5f * SCALE;

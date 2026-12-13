@@ -15,13 +15,28 @@ public record StorageBufferDescriptor(String label,
                                       Std430StructLayout elementLayout,
                                       int elementCapacity,
                                       StorageAccess access,
-                                      boolean indirectSource, boolean gpuOwned, boolean staticUpload) {
+                                      boolean indirectSource, boolean gpuOwned, boolean staticUpload,
+                                      boolean appendOnly) {
     public StorageBufferDescriptor {
         label = label == null || label.isBlank() ? "combatant-storage-buffer" : label;
         if (elementLayout == null) throw new IllegalArgumentException("elementLayout");
         elementCapacity = Math.max(1, elementCapacity);
         access = access != null ? access : StorageAccess.READ_WRITE;
         if (staticUpload && gpuOwned) throw new IllegalArgumentException("staticUpload and gpuOwned are mutually exclusive");
+        if (appendOnly && (staticUpload || gpuOwned || indirectSource || access != StorageAccess.READ_ONLY))
+            throw new IllegalArgumentException("Append-only CPU storage must be shader-read-only");
+    }
+
+    /** One stable allocation; its owner may reuse a range only after GPU completion. */
+    public static StorageBufferDescriptor appendOnly(String label, Std430StructLayout layout, int capacity) {
+        return new StorageBufferDescriptor(label, layout, capacity, StorageAccess.READ_ONLY,
+                false, false, false, true);
+    }
+
+    public StorageBufferDescriptor(String label, Std430StructLayout layout, int capacity,
+                                   StorageAccess access, boolean indirectSource, boolean gpuOwned,
+                                   boolean staticUpload) {
+        this(label, layout, capacity, access, indirectSource, gpuOwned, staticUpload, false);
     }
 
     /** Static CPU uploads use one device-local Vulkan buffer and one staged copy, not a 64x submit ring. */

@@ -22,7 +22,9 @@ import combatant.client.features.relations.CategoryService;
 import combatant.client.features.relations.PlayerRelations;
 import combatant.client.mixininterface.IEntity;
 import combatant.client.render.engine.RenderState;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -452,7 +454,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
         ensureFontCache(TextRenderer.get());
         StatusEffectView.sync(mc);
         TotemPopCounter.tick();
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
 
         worldRenderQueue.clear();
         worldItemRows.clear();
@@ -559,7 +561,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
         StatusEffectView.sync(mc);
         TotemPopCounter.tick();
         boolean advanceTotemAnimationHere = presentationMode.get() == PresentationMode.TWO_D;
-        float dt = advanceTotemAnimationHere ? AnimationUtility.deltaTime() : 0.0f;
+        float dt = advanceTotemAnimationHere ? FastFps.frameTiming().frameDeltaSeconds() : 0.0f;
 
         renderQueue.clear();
         playerBuffer.clear();
@@ -943,7 +945,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
         if (layout == null || !layout.renderTotemBadge()) return;
         if (entry.totemPopCount() <= 0 || entry.totemPopAnimation() <= 0.001f) return;
 
-        float anim = AnimationUtility.easeInOutCubic(entry.totemPopAnimation());
+        float anim = Easing.IN_OUT_CUBIC.applyClampedIeee(entry.totemPopAnimation());
         float materialAlpha = (clampAlpha(nameplateAlpha.get()) / 255.0f) * anim * entry.alpha();
         if (materialAlpha <= 0.001f) return;
 
@@ -1475,7 +1477,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
         if (renderer == null || layout == null || !layout.renderTotemBadge()) return;
         if (count <= 0 || animation <= 0.001f) return;
 
-        float anim = AnimationUtility.easeInOutCubic(animation);
+        float anim = Easing.IN_OUT_CUBIC.applyClampedIeee(animation);
         float globalAlpha = (clampAlpha(nameplateAlpha.get()) / 255.0f) * anim * foregroundAlpha;
         if (globalAlpha <= 0.001f) return;
 
@@ -1645,8 +1647,8 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
 
         float current = totemPopAnimations.getOrDefault(id, 0.0f);
         float target = visible ? 1.0f : 0.0f;
-        float next = AnimationUtility.approach(current, target, dt, TOTEM_BADGE_ANIM_SPEED);
-        next = AnimationUtility.snap(next, target, 0.001f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, dt, TOTEM_BADGE_ANIM_SPEED);
+        next = ScalarInterpolation.snapWithinIeee(next, target, 0.001f);
 
         if (next <= 0.001f && !visible) {
             totemPopAnimations.remove(id);

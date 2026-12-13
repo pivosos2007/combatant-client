@@ -8,6 +8,7 @@
 package combatant.client.runtime;
 
 import combatant.client.runtime.loader.*;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.ArrayList;
@@ -125,6 +126,9 @@ public enum ClientRuntime {
             STATE.set(ClientRuntimeState.JAR_REPLACEMENT_PANIC);
             restartRequired = true;
             String safeReason = safeReason(reason);
+            // The terminal state already gates callbacks. Quiesce before any service or
+            // shutdown participant can destroy GPU-backed state. On failure remain gated.
+            CombatantRenderSystem.prepareForShutdown();
             jarReplacementCoordinator.prepareReplacement(safeReason);
             stopIndexedServices();
             lastCleanupReport = runParticipants(ClientRuntimeState.JAR_REPLACEMENT_PANIC, safeReason);
@@ -140,6 +144,9 @@ public enum ClientRuntime {
     }
 
     public static void beginShutdown(String reason) {
+        // The Fabric client-stopping hook runs on the render thread before device destruction.
+        // Prepare even on a repeated stop; a failed prior wait must never authorize cleanup.
+        CombatantRenderSystem.prepareForShutdown();
         synchronized (TRANSITION_LOCK) {
             ClientRuntimeState current = STATE.get();
             if (current == ClientRuntimeState.SHUTDOWN_PENDING || current == ClientRuntimeState.DEAD) {

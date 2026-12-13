@@ -7,7 +7,9 @@
 
 package combatant.client.features.gui.chat;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.math.HudScale;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -64,7 +66,7 @@ final class VisorChatContextMenu {
     boolean contains(double mx, double my) {
         if (!open) return false;
         float fontSize = Math.max(12f, lastFontSizeForUi * 0.92f);
-        float menuEase = AnimationUtility.easeInOutCubic(contextMenuAppearProgress);
+        float menuEase = Easing.IN_OUT_CUBIC.applyClampedIeee(contextMenuAppearProgress);
         float panelY = y + (1f - menuEase) * 6f;
         return mx >= x && mx <= x + width(fontSize)
                 && my >= panelY && my <= panelY + height(fontSize);
@@ -74,7 +76,7 @@ final class VisorChatContextMenu {
         if (!open) return null;
         float fontSize = Math.max(12f, lastFontSizeForUi * 0.92f);
         float itemH = itemHeight(fontSize);
-        float menuEase = AnimationUtility.easeInOutCubic(contextMenuAppearProgress);
+        float menuEase = Easing.IN_OUT_CUBIC.applyClampedIeee(contextMenuAppearProgress);
         float panelOffsetY = (1f - menuEase) * 6f;
         float cy = y + MENU_PAD_Y;
         for (int i = 0; i < entries.size(); i++) {
@@ -92,14 +94,14 @@ final class VisorChatContextMenu {
         if (!open || entries.isEmpty()) return;
         lastFontSizeForUi = fontSize;
 
-        contextMenuAppearProgress = AnimationUtility.approach(
+        contextMenuAppearProgress = ScalarInterpolation.stepByRateIeee(
                 contextMenuAppearProgress,
                 1f,
-                AnimationUtility.deltaTime(),
+                FastFps.frameTiming().frameDeltaSeconds(),
                 12.0f
         );
-        contextMenuAppearProgress = AnimationUtility.snap(contextMenuAppearProgress, 1f, 0.015f);
-        float menuEase = AnimationUtility.easeInOutCubic(contextMenuAppearProgress);
+        contextMenuAppearProgress = ScalarInterpolation.snapWithinIeee(contextMenuAppearProgress, 1f, 0.015f);
+        float menuEase = Easing.IN_OUT_CUBIC.applyClampedIeee(contextMenuAppearProgress);
 
         float fs = Math.max(12f, fontSize * 0.92f);
         float itemH = itemHeight(fs);

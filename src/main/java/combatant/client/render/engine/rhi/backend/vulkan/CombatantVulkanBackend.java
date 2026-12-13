@@ -16,7 +16,6 @@ import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.*;
-import combatant.client.render.engine.rhi.backend.vulkan.clip.VulkanShapeClipBackend;
 import combatant.client.render.engine.rhi.backend.vulkan.msaa.VulkanMsaaControl;
 import combatant.client.render.engine.rhi.backend.vulkan.state.VulkanPipelineStateBackend;
 import combatant.client.render.engine.rhi.backend.vulkan.util.VulkanRenderStateBridge;
@@ -28,7 +27,10 @@ import combatant.client.render.engine.rhi.msaa.MsaaControl;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
+import combatant.client.render.engine.rhi.upload.RhiTeardownBarrier;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
+import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
+import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dDynamicMeshBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dPersistentMeshBackend;
@@ -52,16 +54,21 @@ import org.joml.Vector4fc;
  * Combatant RHI backend for Mojang's Vulkan renderer.
  */
 public final class CombatantVulkanBackend implements CombatantRhi {
+    // Until the framegraph declares exact cross-transport hazards, preserve the
+    // dependency at native/ordinary boundaries on the same graphics queue.
+    private static final RhiResourceBarrier NATIVE_BOUNDARY = new RhiResourceBarrier(
+            RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.WRITE,
+            RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.READ_WRITE, List.of(), List.of());
     private final RhiStats stats = new RhiStats();
-    private final Blaze3dDynamicMeshBackend dynamicMeshes = new Blaze3dDynamicMeshBackend(stats);
+    private final RhiTeardownBarrier teardown = new RhiTeardownBarrier();
+    private final RenderResourceManager resources = new RenderResourceManager();
+    private final Blaze3dDynamicMeshBackend dynamicMeshes = new Blaze3dDynamicMeshBackend(stats, resources);
     private final Blaze3dPersistentMeshBackend persistentMeshes = new Blaze3dPersistentMeshBackend(stats);
     private final Blaze3dFullscreenBackend fullscreen = new Blaze3dFullscreenBackend();
     private final Blaze3dTextureBlitter blitter = new Blaze3dTextureBlitter(stats);
     private final VulkanMsaaControl msaa = new VulkanMsaaControl();
-    private final VulkanShapeClipBackend shapeClip = new VulkanShapeClipBackend();
-    private final VulkanPipelineStateBackend pipelineState = new VulkanPipelineStateBackend(msaa, shapeClip);
+    private final VulkanPipelineStateBackend pipelineState = new VulkanPipelineStateBackend(msaa);
     private final RenderPipelineRegistry pipelines = RenderPipelineRegistry.global();
-    private final RenderResourceManager resources = new RenderResourceManager();
     private final VulkanAdvancedShaderBackend advancedShaders = new VulkanAdvancedShaderBackend(stats);
     private final Matrix4f projectionScratch = new Matrix4f();
     private final Matrix4f modelViewScratch = new Matrix4f();
@@ -124,11 +131,6 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     }
 
     @Override
-    public VulkanShapeClipBackend shapeClip() {
-        return shapeClip;
-    }
-
-    @Override
     public PipelineStateBackend pipelineState() {
         return pipelineState;
     }
@@ -145,6 +147,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
     @Override
     public RenderResourceManager resources() {
+        teardown.observeIfUnbound();
         return resources;
     }
 
@@ -155,9 +158,11 @@ public final class CombatantVulkanBackend implements CombatantRhi {
 
     @Override
     public void beginFrame(long frameId) {
+        teardown.beginFrame();
         stats.beginFrame(frameId);
-        resources.beginFrame();
+        // Seal a skipped frame before resource pools transition to the new frame.
         dynamicMeshes.beginFrame(frameId);
+        resources.beginFrame();
     }
 
     @Override
@@ -172,7 +177,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     }
 
     @Override
-    public void drawMeshes(List<RhiDrawCommand> commands) {
+    public void drawMeshes(List<? extends RhiGraphicsCommand> commands) {
         if (commands == null || commands.isEmpty()) return;
         // Dynamic meshes are written through open mappings; publish them before any draw reads the arenas.
         DynamicMeshWrites.flushPending();
@@ -180,12 +185,27 @@ public final class CombatantVulkanBackend implements CombatantRhi {
             CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
             int cursor = 0;
             while (cursor < commands.size()) {
-                while (cursor < commands.size() && !drawable(commands.get(cursor))) cursor++;
-                if (cursor >= commands.size()) return;
-
+                RhiGraphicsCommand next = commands.get(cursor);
+                if (next == null) { cursor++; continue; }
+                if (next instanceof PatchDrawCommand nativeDraw) {
+                    nativeDraw.requireOrderedDirect();
+                    if (nativeDraw.mesh().indexCount() > 0) {
+                        advancedShaders.barrier(NATIVE_BOUNDARY);
+                        try {
+                            advancedShaders.drawPatches(nativeDraw);
+                        } finally {
+                            advancedShaders.barrier(NATIVE_BOUNDARY);
+                        }
+                    }
+                    cursor++;
+                    continue;
+                }
+                if (!(next instanceof RhiDrawCommand first))
+                    throw new IllegalArgumentException("Unknown graphics command: " + next.getClass().getName());
+                if (!drawable(first)) { cursor++; continue; }
                 int end = cursor + 1;
-                RhiDrawCommand first = commands.get(cursor);
-                while (end < commands.size() && sharesRenderPass(first, commands.get(end))) end++;
+                while (end < commands.size() && commands.get(end) instanceof RhiDrawCommand ordinary
+                        && sharesRenderPass(first, ordinary)) end++;
                 drawPass(encoder, commands, cursor, end);
                 cursor = end;
             }
@@ -194,21 +214,21 @@ public final class CombatantVulkanBackend implements CombatantRhi {
         }
     }
 
-    private static void closeMeshes(List<RhiDrawCommand> commands) {
-        for (RhiDrawCommand command : commands) {
-            if (command != null && command.mesh != null) command.mesh.close();
+    private static void closeMeshes(List<? extends RhiGraphicsCommand> commands) {
+        for (RhiGraphicsCommand command : commands) {
+            if (command != null && command.mesh() != null) command.mesh().close();
         }
     }
 
-    private void drawPass(CommandEncoder encoder, List<RhiDrawCommand> commands, int start, int end) {
-        RhiDrawCommand first = commands.get(start);
+    private void drawPass(CommandEncoder encoder, List<? extends RhiGraphicsCommand> commands, int start, int end) {
+        RhiDrawCommand first = (RhiDrawCommand) commands.get(start);
         stats.renderPass(first.colorAttachments, first.depthAttachment);
         try (RenderPass pass = createPass(encoder, first.label, first.colorAttachments, first.depthAttachment, first.clearDepth)) {
             RenderSystem.bindDefaultUniforms(pass);
             PassBindingCache bindings = new PassBindingCache();
             com.mojang.renderpearl.api.pipeline.RenderPipeline activePipeline = null;
             for (int i = start; i < end; i++) {
-                RhiDrawCommand command = commands.get(i);
+                RhiDrawCommand command = (RhiDrawCommand) commands.get(i);
                 boolean bindPipeline = command.pipeline != activePipeline;
                 drawInPass(pass, command, bindPipeline, bindings);
                 activePipeline = command.pipeline;
@@ -220,6 +240,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                             RhiDrawCommand command,
                             boolean bindPipeline,
                             PassBindingCache bindings) {
+        command.requireLiveTables(advancedShaders);
         command.mesh.validateForDraw(command.label);
         {
             boolean pushMv = command.transform != null;
@@ -435,14 +456,19 @@ public final class CombatantVulkanBackend implements CombatantRhi {
     }
 
     @Override
+    public void prepareForClose() {
+        teardown.prepare();
+    }
+
+    @Override
     public void close() {
+        prepareForClose();
         try {
             RhiDrawSupport.runAllIsolated("vulkan-backend",
                     RhiDrawSupport.step("advancedShaders", advancedShaders::close),
                     RhiDrawSupport.step("persistentMeshes", persistentMeshes::close),
                     RhiDrawSupport.step("dynamicMeshes", dynamicMeshes::close),
                     RhiDrawSupport.step("fullscreen", fullscreen::close),
-                    RhiDrawSupport.step("shapeClip", shapeClip::close),
                     RhiDrawSupport.step("resources", resources::close)
             );
         } finally {

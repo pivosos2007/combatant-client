@@ -42,8 +42,8 @@ public final class UiProps {
     }
 
     /**
-     * Transfer an already deeply detached, immutable JS snapshot without copying it again.
-     * This must only be called with a graph produced by UiScriptSnapshot.capture().
+     * Transfers a deeply detached immutable snapshot without copying it again.
+     * The snapshot/typed-transport boundary must freeze all nested maps and lists before calling.
      */
     public static UiProps fromDetachedSnapshot(Map<String, Object> snapshot) {
         return new UiProps(snapshot, true, true);
@@ -191,6 +191,42 @@ public final class UiProps {
         return index;
     }
 
+    /** Cold-path lookup without allocating a runtime slot. */
+    Object animationOwner(String property) {
+        int index = slotIndex(property);
+        return index < 0 ? null : animationOwner(index);
+    }
+
+    Object animationOwner(int index) {
+        return runtimeSlots.animationOwners == null ? null : runtimeSlots.animationOwners[index];
+    }
+
+    void claimAnimation(int index, Object lease) {
+        Objects.requireNonNull(lease);
+        if (animationOwner(index) != null) throw new IllegalStateException("UI property already leased");
+        if (runtimeSlots.animationOwners == null)
+            runtimeSlots.animationOwners = new Object[runtimeSlots.keys.length];
+        runtimeSlots.animationOwners[index] = lease;
+    }
+
+    void releaseAnimation(int index, Object lease) {
+        if (animationOwner(index) == lease && runtimeSlots.animationOwners != null)
+            runtimeSlots.animationOwners[index] = null;
+    }
+
+    boolean updateAnimatedFloat(int index, Object lease, float value) {
+        if (lease == null || animationOwner(index) != lease) return false;
+        return writeFloat(index, value);
+    }
+
+    private void revokeAnimation(int index) {
+        if (runtimeSlots.animationOwners != null) runtimeSlots.animationOwners[index] = null;
+    }
+
+    boolean slotAffectsLayout(UiNodeType type, int index) {
+        return UiPropLayoutDependency.affectsLayout(type, runtimeSlots.keys[index]);
+    }
+
     boolean slotAffectsDisabled(int index) {
         String key = runtimeSlots.keys[index];
         return "disabled".equals(key) || "stateValues".equals(key);
@@ -243,6 +279,7 @@ public final class UiProps {
 
     /** Direct indexed object update; no key lookup or map write. */
     boolean updateRuntime(int index, Object value) {
+        revokeAnimation(index);
         RuntimeSlots slots = runtimeSlots;
         if (slots.present[index] && Objects.equals(slots.boxed(index), value)) return false;
         slots.present[index] = true;
@@ -252,6 +289,11 @@ public final class UiProps {
     }
 
     boolean updateRuntimeFloat(int index, float value) {
+        revokeAnimation(index);
+        return writeFloat(index, value);
+    }
+
+    private boolean writeFloat(int index, float value) {
         RuntimeSlots slots = runtimeSlots;
         if (slots.present[index]) {
             if (slots.kinds[index] == RuntimeSlots.FLOAT &&
@@ -267,6 +309,7 @@ public final class UiProps {
     }
 
     boolean updateRuntimeInt(int index, int value) {
+        revokeAnimation(index);
         RuntimeSlots slots = runtimeSlots;
         if (slots.present[index]) {
             if (slots.kinds[index] == RuntimeSlots.INT && slots.ints[index] == value) return false;
@@ -281,6 +324,7 @@ public final class UiProps {
     }
 
     boolean updateRuntimeBoolean(int index, boolean value) {
+        revokeAnimation(index);
         RuntimeSlots slots = runtimeSlots;
         if (slots.present[index]) {
             if (slots.kinds[index] == RuntimeSlots.BOOLEAN && slots.booleans[index] == value) return false;
@@ -325,6 +369,7 @@ public final class UiProps {
             if (!(key instanceof String s)) return values.remove(key);
             int index = slotIndex(s);
             if (index < 0) return values.remove(s);
+            revokeAnimation(index);
             if (!runtimeSlots.present[index]) return null;
             Object old = runtimeSlots.boxed(index);
             runtimeSlots.present[index] = false;
@@ -334,6 +379,8 @@ public final class UiProps {
         }
         @Override public void clear() {
             values.clear();
+            if (runtimeSlots == null) return;
+            if (runtimeSlots.animationOwners != null) Arrays.fill(runtimeSlots.animationOwners, null);
             for (int i = 0; i < runtimeSlots.size; i++) {
                 runtimeSlots.present[i] = false;
                 runtimeSlots.kinds[i] = RuntimeSlots.OBJECT;
@@ -359,6 +406,7 @@ public final class UiProps {
         boolean[] booleans = new boolean[4];
         boolean[] present = new boolean[4];
         byte[] kinds = new byte[4];
+        Object[] animationOwners;
         int size;
 
         int add(String key) {
@@ -371,6 +419,7 @@ public final class UiProps {
                 booleans = Arrays.copyOf(booleans, newCapacity);
                 present = Arrays.copyOf(present, newCapacity);
                 kinds = Arrays.copyOf(kinds, newCapacity);
+                if (animationOwners != null) animationOwners = Arrays.copyOf(animationOwners, newCapacity);
             }
             int index = size++;
             keys[index] = key;

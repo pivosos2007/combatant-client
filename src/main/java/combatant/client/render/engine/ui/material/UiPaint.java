@@ -15,7 +15,34 @@ public record UiPaint(UiPaintKind kind,
                       int bottomRight,
                       int bottomLeft,
                       float angleDeg,
-                      float offsetPx) {
+                      float offsetPx,
+                      UiGradient gradient) {
+    public UiPaint {
+        if ((kind == UiPaintKind.VARIABLE_GRADIENT) != (gradient != null))
+            throw new IllegalArgumentException("Variable gradient kind/payload mismatch");
+    }
+
+    public UiPaint(UiPaintKind kind, int topLeft, int topRight, int bottomRight, int bottomLeft,
+                   float angleDeg, float offsetPx) {
+        this(kind, topLeft, topRight, bottomRight, bottomLeft, angleDeg, offsetPx, null);
+    }
+
+    public static UiPaint gradient(UiGradient gradient) {
+        java.util.Objects.requireNonNull(gradient, "gradient");
+        if (gradient.stops().count() == 1) return solid(gradient.stops().color(0));
+        return new UiPaint(UiPaintKind.VARIABLE_GRADIENT, 0, 0, 0, 0, 0f, 0f, gradient);
+    }
+
+    public void requireInlinePaint() {
+        if (gradient != null) throw new IllegalArgumentException("This paint consumer does not admit variable gradients");
+    }
+
+    public int topLeft() { requireInlinePaint(); return topLeft; }
+    public int topRight() { requireInlinePaint(); return topRight; }
+    public int bottomRight() { requireInlinePaint(); return bottomRight; }
+    public int bottomLeft() { requireInlinePaint(); return bottomLeft; }
+    public float angleDeg() { requireInlinePaint(); return angleDeg; }
+    public float offsetPx() { requireInlinePaint(); return offsetPx; }
     public static UiPaint solid(int argb) {
         return new UiPaint(UiPaintKind.SOLID, argb, argb, argb, argb, 0f, 0f);
     }
@@ -50,6 +77,7 @@ public record UiPaint(UiPaintKind kind,
     /** Scales source alpha without modifying the authored sRGB colors or gradient. */
     public UiPaint withAlphaScale(float opacity) {
         float factor = Float.isFinite(opacity) ? Math.max(0f, Math.min(1f, opacity)) : 0f;
+        if (gradient != null) return gradient(new UiGradient(gradient.domain(), gradient.stops().withAlphaScale(factor)));
         return new UiPaint(kind,
                 scaledAlpha(topLeft, factor), scaledAlpha(topRight, factor),
                 scaledAlpha(bottomRight, factor), scaledAlpha(bottomLeft, factor),
@@ -61,10 +89,11 @@ public record UiPaint(UiPaintKind kind,
     }
 
     public boolean isSolid() {
-        return kind == UiPaintKind.SOLID || (topLeft == topRight && topLeft == bottomRight && topLeft == bottomLeft);
+        return gradient == null && (kind == UiPaintKind.SOLID || (topLeft == topRight && topLeft == bottomRight && topLeft == bottomLeft));
     }
 
     public int solidColor() {
+        requireInlinePaint();
         return topLeft;
     }
 }

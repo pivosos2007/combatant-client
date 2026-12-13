@@ -19,7 +19,6 @@ import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import combatant.client.mixininterface.IRenderPipeline;
-import combatant.client.render.engine.rhi.clip.ShapeClipRenderPassContract;
 import combatant.client.render.engine.rhi.pipeline.DepthPolicy;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
 import combatant.client.render.engine.rhi.pipeline.PipelineMetadata;
@@ -46,7 +45,6 @@ public class ExtendedRenderPipelineBuilder {
     private final List<String> inheritedSamplers = new ArrayList<>();
     private final List<String> inheritedUniforms = new ArrayList<>();
     private boolean lineSmooth;
-    private ShapeClipRenderPassContract shapeClipContract = ShapeClipRenderPassContract.NONE;
     private DepthTestFunction depthTestFunction;
     private net.minecraft.resources.Identifier location;
     private boolean depthWrite = true;
@@ -234,21 +232,6 @@ public class ExtendedRenderPipelineBuilder {
         return this;
     }
 
-    /**
-     * Declares that this pipeline participates in shape clipping. The backend decides how the
-     * attachment is represented. GL uses stencil; Vulkan must create/route the equivalent
-     * render-pass/mask attachment explicitly.
-     */
-    public ExtendedRenderPipelineBuilder withShapeClipSupport() {
-        this.shapeClipContract = ShapeClipRenderPassContract.WHEN_ACTIVE;
-        return this;
-    }
-
-    public ExtendedRenderPipelineBuilder withShapeClipContract(ShapeClipRenderPassContract contract) {
-        this.shapeClipContract = contract == null ? ShapeClipRenderPassContract.NONE : contract;
-        return this;
-    }
-
     public RenderPipeline build() {
         validateKnownVertexShaderLayout();
         applyBindGroupLayout();
@@ -256,7 +239,6 @@ public class ExtendedRenderPipelineBuilder {
         PipelineMetadata metadata = buildMetadata();
         if (pipeline instanceof IRenderPipeline combatantPipeline) {
             combatantPipeline.combatant$setLineSmooth(lineSmooth);
-            combatantPipeline.combatant$setShapeClipContract(shapeClipContract);
             combatantPipeline.combatant$setContract(contract);
             combatantPipeline.combatant$setMetadata(metadata);
         }
@@ -317,7 +299,8 @@ public class ExtendedRenderPipelineBuilder {
                 .transformPolicy(transforms)
                 .shapeFamily(shapeFamily != null ? shapeFamily : inferShapeFamily(path, text))
                 .depthPolicy(depth)
-                .clipSupport(shapeClipContract != ShapeClipRenderPassContract.NONE || isUiCanvasPipeline())
+                .clipSupport(inheritedUniforms.contains("UIClipTableRange")
+                        || uniforms.stream().anyMatch(uniform -> "UIClipTableRange".equals(uniform.name())))
                 .vertexLayoutId(vertexFormat != null ? vertexFormat.toString() : "unknown")
                 .samplers(inheritedSamplers)
                 .samplers(externallyLaidOutSamplers)

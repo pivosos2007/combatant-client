@@ -38,7 +38,8 @@ import combatant.client.render.ShaderEspRenderContext;
 import combatant.client.render.compat.EntityCullingCompat;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ShaderEspPipelines;
@@ -285,7 +286,7 @@ public class ESP extends Module implements WorldRenderContributions.Contributor,
         double ny = safeRatio(y - box.minY, box.maxY - box.minY);
         double nz = safeRatio(z - box.minZ, box.maxZ - box.minZ);
         // The color animation follows the entity, not its moving world-space AABB.
-        double phase = AnimationUtility.time(BOX_3D_GRADIENT_SPEED) + entityPhase * (Math.PI * 2.0);
+        double phase = FastFps.frameTiming().phase(BOX_3D_GRADIENT_SPEED, VisualSource.FRAME) + entityPhase * (Math.PI * 2.0);
         double waveA = 0.5 + 0.5 * Math.sin(phase + nx * 2.65 + ny * 5.30 - nz * 1.75);
         double waveB = 0.5 + 0.5 * Math.sin(phase * 0.72 - nx * 3.10 + ny * 1.35 + nz * 4.40);
         float t = clamp01((float) (ny * 0.44 + nz * 0.18 + (1.0 - nx) * 0.16 + waveA * 0.16 + waveB * 0.12));

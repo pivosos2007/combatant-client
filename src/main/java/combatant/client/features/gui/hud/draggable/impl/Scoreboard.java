@@ -24,7 +24,9 @@ import combatant.client.features.module.modules.misc.NameProtect;
 import combatant.client.features.module.modules.visuals.NoRender;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
@@ -196,16 +198,16 @@ public final class Scoreboard extends DraggableHudElement {
     private static float smoothWidth(float current, float target) {
         if (current < 0.0f) return target;
         if (target >= current) return target;
-        float next = AnimationUtility.approach(current, target, AnimationUtility.deltaTime(), 12.0f);
-        return AnimationUtility.snap(next, target, 0.25f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, FastFps.frameTiming().frameDeltaSeconds(), 12.0f);
+        return ScalarInterpolation.snapWithinIeee(next, target, 0.25f);
     }
 
     private float updateVisibility(boolean visible) {
         float direction = visible ? 1.0f : -1.0f;
-        float step = Math.min(0.1f, Math.max(0.0f, AnimationUtility.deltaTime()))
+        float step = Math.min(0.1f, Math.max(0.0f, FastFps.frameTiming().frameDeltaSeconds()))
                 / VISIBILITY_DURATION_SECONDS;
-        visibilityProgress = AnimationUtility.clamp01(visibilityProgress + direction * step);
-        return AnimationUtility.easeInOutCubic(visibilityProgress);
+        visibilityProgress = ScalarInterpolation.clampUnitIeee(visibilityProgress + direction * step);
+        return Easing.IN_OUT_CUBIC.applyClampedIeee(visibilityProgress);
     }
 
     private static boolean isHiddenByNoRender() {
@@ -1001,7 +1003,7 @@ public final class Scoreboard extends DraggableHudElement {
         if (!hasEffect()) return;
         float quality = hud.getBlurRadius();
         float brightness = 1.0f;
-        float alpha = blurAlpha.get() / 255f * AnimationUtility.clamp01(visibility);
+        float alpha = blurAlpha.get() / 255f * ScalarInterpolation.clampUnitIeee(visibility);
         CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurRect(x, y, w, h, radius, quality, brightness, alpha, 0xFFFFFF));
     }
 

@@ -7,6 +7,9 @@
 
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.config;
 
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.util.FastFps;
 import combatant.client.config.profile.ConfigProfileDateFormatter;
 import combatant.client.config.profile.ConfigProfileMeta;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
@@ -49,13 +52,13 @@ public final class ConfigProfileCardComponent {
         LayoutRender2D.roundedQuad(x, y, w, h, 10f, top, topStrong, bottom, bottomStrong);
         String bindingKey = meta.type().folderName() + ':' + meta.getId();
         float opacity = bindingStrokeOpacity.getOrDefault(bindingKey, 0f);
-        opacity = combatant.client.render.engine.animation.AnimationUtility.snap(
-                combatant.client.render.engine.animation.AnimationUtility.approach(opacity, currentBound ? 1f : 0f,
-                        combatant.client.render.engine.animation.AnimationUtility.deltaTime(), 12f),
+        opacity = ScalarInterpolation.snapWithinIeee(
+                ScalarInterpolation.stepByRateIeee(opacity, currentBound ? 1f : 0f,
+                        FastFps.frameTiming().frameDeltaSeconds(), 12f),
                 currentBound ? 1f : 0f, 0.005f);
         if (opacity > 0f) {
             bindingStrokeOpacity.put(bindingKey, opacity);
-            float phase = combatant.client.render.engine.animation.AnimationUtility.time(1f / 6400f);
+            float phase = FastFps.frameTiming().phase(1f / 6400f, VisualSource.FRAME);
             LayoutRender2D.roundedStrokeAngular(x + 0.9f, y + 0.9f,
                     w - 1.8f, h - 1.8f, 10f, 1.7f,
                     LayoutRender2D.alpha(palette.menuCategorySelectedLeft(), 0.55f * opacity),

@@ -7,19 +7,24 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.animation;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
 
 import java.util.Locale;
 
-//TODO: Delegate common easing mathematics to the engine animation infrastructure rather than maintaining independent implementations.
 public enum UiEasing {
-    LINEAR,
-    SMOOTHSTEP,
-    EASE_IN_CUBIC,
-    EASE_OUT_CUBIC,
-    EASE_IN_OUT_CUBIC,
-    EASE_OUT_BACK,
-    EASE_IN_BACK;
+    LINEAR(Easing.LINEAR),
+    SMOOTHSTEP(Easing.SMOOTHSTEP),
+    EASE_IN_CUBIC(Easing.IN_CUBIC),
+    EASE_OUT_CUBIC(Easing.OUT_CUBIC),
+    EASE_IN_OUT_CUBIC(Easing.IN_OUT_CUBIC),
+    EASE_OUT_BACK(Easing.OUT_BACK),
+    EASE_IN_BACK(Easing.IN_BACK);
+
+    private final Easing curve;
+
+    UiEasing(Easing curve) {
+        this.curve = curve;
+    }
 
     public static UiEasing parse(String value) {
         if (value == null || value.isBlank()) return EASE_OUT_CUBIC;
@@ -35,15 +40,9 @@ public enum UiEasing {
         };
     }
 
+    public Easing curve() { return curve; }
+
     public float apply(float t) {
-        return switch (this) {
-            case LINEAR -> AnimationUtility.clamp01(t);
-            case SMOOTHSTEP -> AnimationUtility.smoothstep(t);
-            case EASE_IN_CUBIC -> AnimationUtility.easeInCubic(t);
-            case EASE_OUT_CUBIC -> AnimationUtility.easeOutCubic(t);
-            case EASE_IN_OUT_CUBIC -> AnimationUtility.easeInOutCubic(t);
-            case EASE_OUT_BACK -> AnimationUtility.easeOutBack(t);
-            case EASE_IN_BACK -> AnimationUtility.easeInBack(t);
-        };
+        return Float.isNaN(t) ? t : curve.apply(Math.max(0f, Math.min(1f, t)));
     }
 }

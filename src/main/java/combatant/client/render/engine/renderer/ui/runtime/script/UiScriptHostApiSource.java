@@ -21,15 +21,7 @@ enum UiScriptHostApiSource {
 
     private static final String RESOURCE_PATH = "/assets/combatant/ui/api/ui.js";
     private static final String TRACKING_PATH = "/assets/combatant/ui/api/dependency_tracking.js";
-    private static final String MODULE_EXPORT = "export const ui =";
-    private static final String GLOBAL_ASSIGNMENT = "globalThis.ui =";
-
-    /**
-     * Returns {@code ui.js} rewritten only at its export boundary so the same source can be
-     * installed as the runtime-global {@code ui}. The resource file is the single implementation
-     * source; Java must not carry a second copy of the factory.
-     */
-    static String executableSource() {
+    static String moduleSource() {
         return SourceHolder.SOURCE;
     }
 
@@ -43,24 +35,8 @@ enum UiScriptHostApiSource {
 
     private static String loadCanonicalSource() {
         try (InputStream stream = UiScriptHostApiSource.class.getResourceAsStream(RESOURCE_PATH)) {
-            if (stream == null) {
-                throw new IllegalStateException("Missing canonical UI script API resource: " + RESOURCE_PATH);
-            }
-            String source = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            int exportIndex = source.indexOf(MODULE_EXPORT);
-            if (exportIndex < 0) {
-                throw new IllegalStateException(
-                        "Canonical UI script API must declare `export const ui =`: " + RESOURCE_PATH
-                );
-            }
-            if (source.indexOf(MODULE_EXPORT, exportIndex + MODULE_EXPORT.length()) >= 0) {
-                throw new IllegalStateException(
-                        "Canonical UI script API declares `ui` more than once: " + RESOURCE_PATH
-                );
-            }
-            return source.substring(0, exportIndex)
-                    + GLOBAL_ASSIGNMENT
-                    + source.substring(exportIndex + MODULE_EXPORT.length());
+            if (stream == null) throw new IllegalStateException("Missing UI script API: " + RESOURCE_PATH);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read canonical UI script API: " + RESOURCE_PATH, e);
         }

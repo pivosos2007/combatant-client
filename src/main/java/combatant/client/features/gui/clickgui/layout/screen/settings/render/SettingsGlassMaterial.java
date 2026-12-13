@@ -11,7 +11,7 @@ import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGui
 import combatant.client.features.gui.hud.HudClimateSurface;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.misc.ClickGui;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
@@ -31,7 +31,7 @@ public enum SettingsGlassMaterial {
 
     public static void workspace(float x, float y, float w, float h,
                                  SettingsGuiPalette palette, float prismProgress) {
-        float alpha = AnimationUtility.clamp(LayoutRender2D.getRenderAlphaMultiplier(), 0f, 1f);
+        float alpha = ScalarInterpolation.clampIeee(LayoutRender2D.getRenderAlphaMultiplier(), 0f, 1f);
         workspace(x, y, w, h, 85f, 16f, palette, alpha, prismProgress);
     }
 
@@ -55,7 +55,7 @@ public enum SettingsGlassMaterial {
                                   SettingsGuiPalette palette,
                                   float opacity,
                                   float prismProgress) {
-        float lifecycleAlpha = AnimationUtility.clamp(opacity, 0f, 1f);
+        float lifecycleAlpha = ScalarInterpolation.clampIeee(opacity, 0f, 1f);
         float blurAlpha = lifecycleAlpha;
         drawBlur(x, y, w, h, radius, blurAlpha);
         LayoutRender2D.roundedQuad(
@@ -147,7 +147,7 @@ public enum SettingsGlassMaterial {
     }
 
     public static void elevated(float x, float y, float w, float h, float radius, float scale, SettingsGuiPalette palette, float alpha) {
-        float lifecycleAlpha = AnimationUtility.clamp(LayoutRender2D.getRenderAlphaMultiplier(), 0f, 1f);
+        float lifecycleAlpha = ScalarInterpolation.clampIeee(LayoutRender2D.getRenderAlphaMultiplier(), 0f, 1f);
         float opacity = Math.max(0f, Math.min(1f, alpha)) * lifecycleAlpha;
         LayoutRender2D.rounded(x, y, w, h, radius, LayoutRender2D.alpha(palette.contentPlaneTop(), 0.30f * opacity));
         LayoutRender2D.roundedStroke(x, y, w, h, radius, 0.42f * scale,

@@ -130,6 +130,21 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
         return null;
     }
 
+    /**
+     * Whether this flag set's whole-map replacement may be driven by a UI edit transaction.
+     * Default false; opting in implies the default map is a complete, valid replacement and
+     * {@link #isOptionWritable(String)} reports per-key writability.
+     */
+    public boolean supportsAtomicUiEdits() {
+        return false;
+    }
+
+    /** Whether one persisted key may be changed by a UI edit transaction. Defaults to the member's disable reason. */
+    public boolean isOptionWritable(String key) {
+        F member = memberById(key);
+        return member == null || memberDisabledReason(member) == null;
+    }
+
     public MutationResult set(F member, boolean desired) {
         MutationResult gate = editGate();
         if (gate != null) return gate;

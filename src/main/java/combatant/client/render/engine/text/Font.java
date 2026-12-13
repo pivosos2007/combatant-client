@@ -24,6 +24,7 @@ import org.lwjgl.stb.*;
 import org.lwjgl.system.MemoryStack;
 import combatant.client.render.engine.Texture;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.rhi.resource.GlyphAtlasPage;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
 import java.io.ByteArrayInputStream;
@@ -33,6 +34,7 @@ import java.nio.IntBuffer;
 public class Font implements GlyphFont {
     private static final int SIZE = 4096;
     public final Texture texture;
+    private final GlyphAtlasPage atlasPage;
     private final int height;
     private final float scale;
     private final float ascent;
@@ -69,7 +71,7 @@ public class Font implements GlyphFont {
         Texture created = null;
         ByteBuffer bitmap = null;
         ByteBuffer dynamic = null;
-        boolean registered = false;
+        GlyphAtlasPage registered = null;
         try {
             fontData.put(buffer.duplicate()).flip();
             fontInfo = STBTTFontinfo.create();
@@ -216,16 +218,16 @@ public class Font implements GlyphFont {
             created = new Texture(SIZE, SIZE, GpuFormat.R8_UNORM,
                     FilterMode.LINEAR, FilterMode.LINEAR, AddressMode.CLAMP_TO_EDGE);
             created.upload(bitmap);
-            TextRenderSystem.glyphAtlases().registerPage(created, false);
-            registered = true;
-            TextRenderSystem.glyphAtlases().onDirtyRectUpload(registeredGlyphs, SIZE * SIZE);
+            registered = TextRenderSystem.glyphAtlases().registerPage(created, false);
+            registered.recordUpload(registeredGlyphs, SIZE * SIZE);
+            atlasPage = registered;
             FontDebugStats.noteBitmapAtlasPage();
             texture = created;
             atlasPixels = dynamic;
         } catch (RuntimeException | Error failure) {
-            if (registered) TextRenderSystem.glyphAtlases().unregisterPage(created);
             try {
-                if (created != null) created.close();
+                if (registered != null) registered.retire();
+                else if (created != null) created.close();
             } finally {
                 if (dynamic != null) MemoryUtil.memFree(dynamic);
                 MemoryUtil.memFree(fontData);
@@ -237,7 +239,7 @@ public class Font implements GlyphFont {
     }
 
     synchronized Font createRaster(int nominalHeight) {
-        if (closed) throw new IllegalStateException("Font raster is closed");
+        if (!isReady()) throw new IllegalStateException("Font raster is no longer live");
         OpenTypeShaper shared = outlineShaper();
         Font raster = new Font(fontData.asReadOnlyBuffer(), nominalHeight, shared);
         raster.shaperLoaded = true;
@@ -266,7 +268,7 @@ public class Font implements GlyphFont {
             // ligatures and context-dependent Arabic/Indic forms that have no Unicode.
             // Upload the atlas once for the entire run, not once per missing glyph.
             // Layout/measurement may run off-thread; atlas mutations must not.
-            if (closed) return null;
+            if (closed || !atlasPage.isLive()) return null;
             if (!RenderSystem.isOnRenderThread()) {
                 for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
                     if (!glyphIds.containsKey(run.glyphId(glyphIndex))) return null;
@@ -300,13 +302,13 @@ public class Font implements GlyphFont {
         if (region != null) {
             texture.uploadAtlasRegion(atlasPixels, 1, SIZE, SIZE - dynamicRows,
                     region.x(), region.y(), region.width(), region.height());
-            TextRenderSystem.glyphAtlases().onDirtyRectUpload(glyphs, region.width() * region.height());
+            atlasPage.recordUpload(glyphs, region.width() * region.height());
         }
     }
 
     /** Append a raster by glyph ID (not by codepoint) into reserved atlas rows. */
     private boolean packGlyphById(int id) {
-        if (closed || id <= 0 || id >= 0xFFFE || unpackableGlyphIds.contains(id)) return false;
+        if (closed || !atlasPage.isLive() || id <= 0 || id >= 0xFFFE || unpackableGlyphIds.contains(id)) return false;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             IntBuffer advance = stack.mallocInt(1);
             IntBuffer bearing = stack.mallocInt(1);
@@ -701,18 +703,18 @@ public class Font implements GlyphFont {
     }
 
     @Override
+    public GlyphAtlasPage atlasPage() { return atlasPage; }
+
+    @Override
     public boolean isReady() {
-        return !closed && texture != null && texture.isReady();
+        return !closed && atlasPage.isLive() && texture.isReady();
     }
 
     @Override
     public synchronized void close() {
         if (closed) return;
         closed = true;
-        if (texture != null) {
-            TextRenderSystem.glyphAtlases().unregisterPage(texture);
-            texture.close();
-        }
+        atlasPage.retire();
         // fontInfo is STBTTFontinfo.create(): GC-owned. free() would hand it to je_free and corrupt the heap.
         MemoryUtil.memFree(fontData);
         MemoryUtil.memFree(atlasPixels);

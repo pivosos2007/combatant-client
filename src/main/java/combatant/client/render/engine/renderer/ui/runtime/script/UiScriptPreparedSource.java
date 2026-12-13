@@ -30,7 +30,7 @@ final class UiScriptPreparedSource {
     private UiScriptPreparedSource() { }
 
     static String prepare(UiScriptModule module) {
-        SourceKey key = new SourceKey(module.sourceKind(), module.source(), UiRuntimeValidation.enabled());
+        SourceKey key = new SourceKey(UiScriptSourceKind.fromPath(module.id().path()), module.source(), UiRuntimeValidation.enabled());
         synchronized (CACHE) {
             String cached = CACHE.get(key);
             if (cached != null) return cached;

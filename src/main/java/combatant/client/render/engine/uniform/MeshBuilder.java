@@ -12,6 +12,7 @@
  */
 
 package combatant.client.render.engine.uniform;
+
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.vertex.VertexFormat;

@@ -11,5 +11,6 @@ public enum UiPaintKind {
     SOLID,
     CORNER_GRADIENT,
     LINEAR_GRADIENT,
-    TEXTURE
+    TEXTURE,
+    VARIABLE_GRADIENT
 }

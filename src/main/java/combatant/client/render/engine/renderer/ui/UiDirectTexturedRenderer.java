@@ -17,13 +17,14 @@ import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectLowering;
+import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectPipelines;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.uniform.MeshBuilder;
-import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.render.helpers.ClipFunction;
 import combatant.client.render.helpers.ScissorFunction;
 import java.util.ArrayList;
@@ -54,6 +55,8 @@ public final class UiDirectTexturedRenderer {
             if (mesh.isBuilding()) mesh.end();
             if (mesh.getIndicesCount() <= 0) return;
 
+            UiEffectChain effects = CombatantRenderSystem.ui().drawContext().effects().snapshot();
+            if (effects.active()) UiSurfaceEffectPipelines.requireSupported(pipeline);
             if (UiDeferredScheduler.shouldDefer()) {
                 OrderedUiBatcher batcher = CombatantRenderSystem.ui().batcher();
                 if (batcher.isActive() && (batcher.hasPendingWork() || UiRenderDispatcher.hasPendingCommands())) {
@@ -71,7 +74,8 @@ public final class UiDirectTexturedRenderer {
                             samplerView,
                             sampler,
                             pipeline,
-                            copy
+                            copy,
+                            effects
                     ));
                 }
                 return;
@@ -92,7 +96,7 @@ public final class UiDirectTexturedRenderer {
                     "CombatantRenderSystem.ui().directTextureBatch()",
                     1,
                     (context, rhi) -> draw(
-                            mesh, pipeline, resolvedSamplerName, samplerView, sampler, clip, layer, rhi)
+                            mesh, pipeline, resolvedSamplerName, samplerView, sampler, clip, layer, rhi, effects)
             );
         } finally {
             UiRenderDispatcher.flushLayer();
@@ -106,11 +110,13 @@ public final class UiDirectTexturedRenderer {
                      GpuSampler sampler,
                      UiClipSnapshot clip,
                      UiLayer layer,
-                     CombatantRhi rhi) {
+                     CombatantRhi rhi, UiEffectChain effects) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.gameRenderer == null || rhi == null) return;
         RenderTarget framebuffer = minecraft.gameRenderer.mainRenderTarget();
         if (framebuffer == null) return;
+        if (!UiSceneResources.canSample(framebuffer.getColorTextureView(), samplerView))
+            throw new IllegalStateException("Direct textured UI samples a closed or writable texture");
 
         UiClipSnapshot resolvedClip = clip != null ? clip : UiClipSnapshot.NONE;
         RenderPipeline pipeline = requestedPipeline != null
@@ -119,22 +125,36 @@ public final class UiDirectTexturedRenderer {
         boolean analyticClip = pipeline == UiTexturePipelines.UI_TEXTURED
                 && resolvedClip.usesAnalyticPipeline();
         if (analyticClip) {
+            if (!effects.active() && "u_Texture".equals(samplerName)) {
+                GpuTextureView underlayView = null;
+                if (layer != null && UiBlurResources.isUiUnderlayRequested(layer)) {
+                    TextureTarget underlay = UiBlurResources.uiUnderlayTarget(minecraft, layer);
+                    if (underlay != null) underlayView = underlay.getColorTextureView();
+                }
+                if (UiNativeClip.draw(rhi, mesh, framebuffer.getColorTextureView(), underlayView,
+                        samplerView, sampler, resolvedClip)) return;
+            }
             pipeline = CombatantRenderPipelines.analyticClipTexturedPipeline(pipeline);
         }
         MeshRenderer draw = MeshRenderer.begin()
-                .attachments(UiMsaaClipLayer.currentColorAttachment(framebuffer.getColorTextureView()), null)
+                .attachments(framebuffer.getColorTextureView(), null)
                 .pipeline(pipeline)
                 .mesh(mesh)
                 .sampler(samplerName, samplerView, sampler);
         if (analyticClip) {
-            draw.uniform("UIClip", UiClipUniforms.write(resolvedClip));
+            draw.analyticClip(resolvedClip);
         }
 
         List<RhiDrawCommand> commands = new ArrayList<>(2);
-        draw.endTo(commands);
-        appendUiUnderlayReplay(commands, minecraft, layer, resolvedClip);
         try {
-            if (!commands.isEmpty()) rhi.drawMeshes(commands);
+            draw.endTo(commands);
+            if (effects.active()) UiSurfaceEffectLowering.apply(commands, 0, effects,
+                    minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight());
+            appendUiUnderlayReplay(commands, minecraft, layer);
+            if (!commands.isEmpty()) {
+                UiPassExecutor.invalidateCapturedWrites(commands);
+                rhi.drawMeshes(commands);
+            }
         } finally {
             // Mirrors OrderedUiBatcher's exceptional-range cleanup. Backends normally release
             // submitted meshes themselves; handles are idempotent and this covers a partial submit.
@@ -146,23 +166,15 @@ public final class UiDirectTexturedRenderer {
 
     private static void appendUiUnderlayReplay(List<RhiDrawCommand> commands,
                                                 Minecraft minecraft,
-                                                UiLayer layer,
-                                                UiClipSnapshot clip) {
+                                                UiLayer layer) {
         if (commands == null || commands.isEmpty() || minecraft == null || layer == null) return;
-        if (clip != null && clip.usesMsaaStencil()) return;
         if (!UiBlurResources.isUiUnderlayRequested(layer)) return;
 
         TextureTarget underlay = UiBlurResources.uiUnderlayTarget(minecraft, layer);
         GpuTextureView underlayView = underlay != null ? underlay.getColorTextureView() : null;
         if (underlayView == null) return;
 
-        int baseCount = commands.size();
-        for (int i = 0; i < baseCount; i++) {
-            RhiDrawCommand command = commands.get(i);
-            if (command != null && command.colorAttachment != underlayView) {
-                commands.add(command.retargetColor(" [UI underlay]", underlayView));
-            }
-        }
+        OrderedUiBatcher.mirrorNewDraws(commands, 0, underlayView);
     }
 
     private static MeshBuilder copyMesh(MeshBuilder source, RenderPipeline pipeline) {

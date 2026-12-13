@@ -13,13 +13,14 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.Texture;
+import combatant.client.render.engine.rhi.resource.GlyphAtlasPage;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
@@ -44,7 +45,6 @@ import net.minecraft.client.renderer.texture.AbstractTexture;
 public enum TextRenderSystem {
     ;
     private static final TextCommandStats STATS = new TextCommandStats();
-    private static final TextCommandBuffer COMMANDS = new TextCommandBuffer(STATS);
     private static final TextBackendRouter ROUTER = new TextBackendRouter(STATS);
     private static long glyphFrame;
     private static final ShaderUniformBindings.Block UI_BLEND_BLOCK = ShaderUniformBindings.block("UIBlend");
@@ -54,10 +54,6 @@ public enum TextRenderSystem {
         ROUTER.add(new MsdfTextBackend(STATS));
         ROUTER.add(new BitmapAtlasTextBackend(STATS));
         ROUTER.add(new VanillaSodiumTextBackend(STATS));
-    }
-
-    public static TextCommandBuffer commands() {
-        return COMMANDS;
     }
 
     public static TextBackendRouter router() {
@@ -70,7 +66,6 @@ public enum TextRenderSystem {
 
     public static void beginFrame() {
         glyphFrame++;
-        COMMANDS.clear();
         STATS.reset();
         ShapingFrameCache.beginFrame();
     }
@@ -83,12 +78,14 @@ public enum TextRenderSystem {
         return glyphFrame;
     }
 
+    /** Resolves authored text at submission time, rather than replaying strings at frame end. */
     public static void record(TextDrawCommand command) {
-        COMMANDS.record(command);
-    }
-
-    public static void flush() {
-        COMMANDS.flush(ROUTER);
+        if (command == null || command.text() == null || command.text().isEmpty()) return;
+        STATS.recorded();
+        if (command.effect() != null && command.effect().enabled()) STATS.effect();
+        if (command.clip() != null && command.clip().enabled()) STATS.clipped();
+        ROUTER.draw(command, CombatantRenderSystem.ensureFrameContext(), CombatantRenderSystem.rhi());
+        STATS.submitted();
     }
 
     public static TextCommandStatsSnapshot statsSnapshot() {
@@ -262,11 +259,22 @@ public enum TextRenderSystem {
                                               RenderPipeline pipeline,
                                               TextPlacementMode placement,
                                               UiClipSnapshot clipSnapshot) {
+        if (commands == null || font == null || mesh == null || pipeline == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.gameRenderer == null || mc.gameRenderer.mainRenderTarget() == null) return;
+        appendGlyphMeshCommand(commands, label, font, mesh, pipeline, placement, clipSnapshot,
+                mc.gameRenderer.mainRenderTarget().getColorTextureView());
+    }
+
+    /** Explicit attachment for caller-owned prepared glyph runs; does not enqueue UI work. */
+    public static void appendGlyphMeshCommand(List<RhiDrawCommand> commands,
+                                              String label, GlyphFont font, MeshBuilder mesh,
+                                              RenderPipeline pipeline, TextPlacementMode placement,
+                                              UiClipSnapshot clipSnapshot, GpuTextureView target) {
         if (commands == null) return;
         if (font == null || mesh == null || pipeline == null) return;
         if (mesh.isBuilding()) mesh.end();
         if (mesh.getIndicesCount() <= 0) return;
-        if (!font.isReady()) return;
 
         UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
         RenderPipeline resolvedPipeline = pipeline;
@@ -278,31 +286,23 @@ public enum TextRenderSystem {
             }
         }
 
-        AbstractTexture texture = font.getTexture();
-        if (texture == null || texture.getTextureView() == null || texture.getSampler() == null) return;
+        AbstractTexture texture = resolvedGlyphTexture(font);
+        if (texture == null || target == null || target.isClosed() || target.texture().isClosed()
+                || target.texture() == texture.getTextureView().texture()) return;
 
-        Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.gameRenderer.mainRenderTarget() == null) return;
-
-        int vertexBytes = mesh.getVertexBytes();
-        int indexBytes = mesh.getIndexBytes();
         GpuMeshHandle handle = null;
         try {
             handle = CombatantRenderSystem.rhi().dynamicMeshes().upload(mesh);
-            STATS.meshUpload(vertexBytes, indexBytes);
-            STATS.glyphs(Math.max(0, mesh.getVertexCount() / 4));
-            if (placement != null && placement.world()) STATS.worldPlacement();
-            STATS.backend(font.isMsdf() ? TextBackendPreference.MSDF : TextBackendPreference.BITMAP_ATLAS);
+            noteGlyphMeshUpload(font, mesh, placement);
 
             RhiDrawCommand.Builder command = RhiDrawCommand.builder(label != null ? label : "Combatant Text")
                     .pipeline(resolvedPipeline)
-                    .colorAttachment(UiMsaaClipLayer.currentColorAttachment(
-                            mc.gameRenderer.mainRenderTarget().getColorTextureView()))
+                    .colorAttachment(target)
                     .mesh(handle)
                     .sampler("u_Texture", texture.getTextureView(), texture.getSampler());
 
             if (clip.usesAnalyticPipeline()) {
-                command.uniform("UIClip", UiClipUniforms.write(clip));
+                UiClipUniforms.bind(command, clip);
             }
 
             if (font.isMsdf() && pipeline != UiTextPipelines.UI_TEXT_OUTLINE_FAST
@@ -334,10 +334,12 @@ public enum TextRenderSystem {
         if (commands == null || font == null || mesh == null || pipeline == null) return;
         if (sceneView == null || sceneSampler == null || blurView == null || blurSampler == null) return;
         if (mesh.isBuilding()) mesh.end();
-        if (mesh.getIndicesCount() <= 0 || !font.isReady() || !font.isMsdf()) return;
+        if (mesh.getIndicesCount() <= 0 || !font.isMsdf()) return;
 
-        AbstractTexture texture = font.getTexture();
-        if (texture == null || texture.getTextureView() == null || texture.getSampler() == null) return;
+        UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
+        RenderPipeline resolvedPipeline = clippedMaterialTextPipeline(pipeline, clip);
+        AbstractTexture texture = resolvedGlyphTexture(font);
+        if (texture == null) return;
         GpuSampler glyphSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         if (glyphSampler == null) return;
         Minecraft mc = Minecraft.getInstance();
@@ -357,9 +359,8 @@ public enum TextRenderSystem {
 
             RhiDrawCommand.Builder command = RhiDrawCommand.builder(
                             label != null ? label : "Combatant Liquid Glass Text")
-                    .pipeline(pipeline)
-                    .colorAttachment(UiMsaaClipLayer.currentColorAttachment(
-                            mc.gameRenderer.mainRenderTarget().getColorTextureView()))
+                    .pipeline(resolvedPipeline)
+                    .colorAttachment(mc.gameRenderer.mainRenderTarget().getColorTextureView())
                     .mesh(handle)
                     .sampler("u_Texture", texture.getTextureView(), glyphSampler)
                     .sampler("u_BlurTexture", blurView, blurSampler)
@@ -372,6 +373,7 @@ public enum TextRenderSystem {
                 command.sampler("u_SceneTexture", sceneView, sceneSampler);
             }
 
+            if (clip.usesAnalyticPipeline()) UiClipUniforms.bind(command, clip);
             commands.add(command.build());
             handle = null;
         } finally {
@@ -395,10 +397,12 @@ public enum TextRenderSystem {
         if (commands == null || font == null || mesh == null) return;
         if (sceneView == null || sceneSampler == null || blurView == null || blurSampler == null) return;
         if (mesh.isBuilding()) mesh.end();
-        if (mesh.getIndicesCount() <= 0 || !font.isReady() || !font.isMsdf()) return;
+        if (mesh.getIndicesCount() <= 0 || !font.isMsdf()) return;
 
-        AbstractTexture texture = font.getTexture();
-        if (texture == null || texture.getTextureView() == null || texture.getSampler() == null) return;
+        UiClipSnapshot clip = clipSnapshot != null ? clipSnapshot : UiClipSnapshot.NONE;
+        RenderPipeline resolvedPipeline = clippedMaterialTextPipeline(UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST, clip);
+        AbstractTexture texture = resolvedGlyphTexture(font);
+        if (texture == null) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.gameRenderer.mainRenderTarget() == null) return;
 
@@ -416,9 +420,8 @@ public enum TextRenderSystem {
 
             RhiDrawCommand.Builder command = RhiDrawCommand.builder(
                             label != null ? label : "Combatant Backdrop Blend Text")
-                    .pipeline(UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST)
-                    .colorAttachment(UiMsaaClipLayer.currentColorAttachment(
-                            mc.gameRenderer.mainRenderTarget().getColorTextureView()))
+                    .pipeline(resolvedPipeline)
+                    .colorAttachment(mc.gameRenderer.mainRenderTarget().getColorTextureView())
                     .mesh(handle)
                     .sampler("u_Texture", texture.getTextureView(), texture.getSampler())
                     .sampler("u_SceneTexture", sceneView, sceneSampler)
@@ -427,6 +430,7 @@ public enum TextRenderSystem {
                     .uniform(UI_BLEND_BLOCK.name(), uploadUiBlend(blend))
                     .uniform("MsdfText", MsdfTextUniforms.get());
 
+            if (clip.usesAnalyticPipeline()) UiClipUniforms.bind(command, clip);
             commands.add(command.build());
             handle = null;
         } finally {
@@ -434,7 +438,38 @@ public enum TextRenderSystem {
         }
     }
 
-    private static GpuBufferSlice uploadUiBlend(UiBackdropBlendSpec requested) {
+    private static RenderPipeline clippedMaterialTextPipeline(RenderPipeline pipeline, UiClipSnapshot clip) {
+        if (!clip.usesAnalyticPipeline()) return pipeline;
+        RenderPipeline resolved = CombatantRenderPipelines.analyticClipTextPipeline(pipeline);
+        if (resolved == null) {
+            throw new IllegalStateException("UI text material has no analytic clip variant: " + pipeline.getLocation());
+        }
+        return resolved;
+    }
+
+    /** Common accounting for a glyph mesh uploaded by either ordinary or native lowering. */
+    public static void noteGlyphMeshUpload(GlyphFont font, MeshBuilder mesh, TextPlacementMode placement) {
+        STATS.meshUpload(mesh.getVertexBytes(), mesh.getIndexBytes());
+        STATS.glyphs(Math.max(0, mesh.getVertexCount() / 4));
+        if (placement != null && placement.world()) STATS.worldPlacement();
+        STATS.backend(font.isMsdf() ? TextBackendPreference.MSDF : TextBackendPreference.BITMAP_ATLAS);
+    }
+
+    /** Resolved meshes can outlive the font's shaping state while an ordered submission pins its atlas. */
+    public static Texture resolvedGlyphTexture(GlyphFont font) {
+        if (font == null) return null;
+        Texture texture = font.getTexture();
+        if (texture == null) return null;
+        GlyphAtlasPage page = font.atlasPage();
+        if (page != null && (!page.belongsTo(glyphAtlases()) || page.texture() != texture)) return null;
+        if (!font.isReady() && (page == null || !page.isPinned())) return null;
+        if (texture.getTextureView() == null || texture.getSampler() == null
+                || texture.getTextureView().isClosed() || texture.getTextureView().texture().isClosed()) return null;
+        return texture;
+    }
+
+    /** Shared frame-owned backdrop blend uniform for ordinary and native glyph draws. */
+    public static GpuBufferSlice uploadUiBlend(UiBackdropBlendSpec requested) {
         UiBackdropBlendSpec spec = requested != null ? requested : UiBackdropBlendSpec.NORMAL;
         int tone0 = spec.tone0Argb();
         int tone1 = spec.tone1Argb();

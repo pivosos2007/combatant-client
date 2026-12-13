@@ -8,6 +8,7 @@
 package combatant.client.features.command.impl;
 
 import combatant.client.config.ConfigSerializer;
+import combatant.client.config.values.SetValue;
 import combatant.client.features.command.ClientCommand;
 import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
@@ -20,7 +21,11 @@ import java.util.Locale;
 import java.util.Set;
 
 public abstract class RelationCommand implements ClientCommand {
-    protected abstract Set<String> entries(PlayerRelations relations);
+    protected abstract SetValue model(PlayerRelations relations);
+
+    private Set<String> entries(PlayerRelations relations) {
+        return model(relations).get();
+    }
 
     protected abstract boolean add(PlayerRelations relations, String name);
 
@@ -37,8 +42,9 @@ public abstract class RelationCommand implements ClientCommand {
             return true;
         }
         if (action.equalsIgnoreCase("clear")) {
-            int count = entries(relations).size();
-            entries(relations).clear();
+            SetValue model = model(relations);
+            int count = model.get().size();
+            model.set(Set.of());
             save(relations);
             CommandOutput.success("Cleared " + count + ' ' + singular() + " entries.");
             return true;
@@ -126,7 +132,7 @@ public abstract class RelationCommand implements ClientCommand {
             descriptionKey = "command.friend.description"
     )
     public static final class Friends extends RelationCommand {
-        @Override protected Set<String> entries(PlayerRelations relations) { return relations.getFriends(); }
+        @Override protected SetValue model(PlayerRelations relations) { return relations.getFriendsValue(); }
         @Override protected boolean add(PlayerRelations relations, String name) { return relations.addFriend(name); }
         @Override protected boolean remove(PlayerRelations relations, String name) { return relations.removeFriend(name); }
         @Override protected String singular() { return "friend"; }
@@ -139,7 +145,7 @@ public abstract class RelationCommand implements ClientCommand {
             descriptionKey = "command.enemy.description"
     )
     public static final class Enemies extends RelationCommand {
-        @Override protected Set<String> entries(PlayerRelations relations) { return relations.getEnemies(); }
+        @Override protected SetValue model(PlayerRelations relations) { return relations.getEnemiesValue(); }
         @Override protected boolean add(PlayerRelations relations, String name) { return relations.addEnemy(name); }
         @Override protected boolean remove(PlayerRelations relations, String name) { return relations.removeEnemy(name); }
         @Override protected String singular() { return "enemy"; }
@@ -152,7 +158,7 @@ public abstract class RelationCommand implements ClientCommand {
             descriptionKey = "command.staff.description"
     )
     public static final class Staff extends RelationCommand {
-        @Override protected Set<String> entries(PlayerRelations relations) { return relations.getStaff(); }
+        @Override protected SetValue model(PlayerRelations relations) { return relations.getStaffValue(); }
         @Override protected boolean add(PlayerRelations relations, String name) { return relations.addStaff(name); }
         @Override protected boolean remove(PlayerRelations relations, String name) { return relations.removeStaff(name); }
         @Override protected String singular() { return "staff"; }

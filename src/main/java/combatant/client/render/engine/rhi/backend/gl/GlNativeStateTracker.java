@@ -15,31 +15,19 @@ import com.mojang.renderpearl.backend.opengl.GlStateManager;
  * Differential tracker for GL state that Combatant owns outside Blaze3D's {@code GlStateManager}.
  *
  * <p>Do not mirror depth/cull/color/scissor here: Mojang already caches those states and Combatant
- * must mutate them through {@code GlStateManager}. Stencil, sample-alpha-to-coverage and native
+ * must mutate them through {@code GlStateManager}. Sample-alpha-to-coverage and native
  * line smoothing are not represented by that public cache in this Minecraft snapshot, so the RHI
  * owns them explicitly and invalidates the shadow state at foreign/native boundaries.</p>
  */
 public final class GlNativeStateTracker {
     private static int generation = 1;
+    private static long nativeGraphicsRevision;
     /**
      * Program id last bound by Mojang's GlCommandEncoder. Native Combatant compute/patch
      * submissions must restore this exact program instead of binding program 0, otherwise
      * GlCommandEncoder.lastProgram remains logically valid while the actual GL program differs.
      */
     private static int blaze3dProgram;
-
-    private static boolean stencilEnableKnown;
-    private static boolean stencilEnabled;
-    private static boolean stencilMaskKnown;
-    private static int stencilWriteMask;
-    private static boolean stencilFuncKnown;
-    private static int stencilFunc;
-    private static int stencilReference;
-    private static int stencilValueMask;
-    private static boolean stencilOpKnown;
-    private static int stencilFail;
-    private static int stencilDepthFail;
-    private static int stencilDepthPass;
 
     private static boolean alphaToCoverageKnown;
     private static boolean alphaToCoverageEnabled;
@@ -51,6 +39,14 @@ public final class GlNativeStateTracker {
 
     private GlNativeStateTracker() {
     }
+
+    /** Native raster state may differ even when the next RenderPearl pipeline identity is unchanged. */
+    public static void markNativeGraphicsMutation() {
+        nativeGraphicsRevision++;
+        invalidateAll();
+    }
+
+    public static long nativeGraphicsRevision() { return nativeGraphicsRevision; }
 
     public static int generation() {
         return generation;
@@ -75,66 +71,9 @@ public final class GlNativeStateTracker {
     public static void invalidateAll() {
         generation++;
         if (generation == 0) generation = 1;
-        stencilEnableKnown = false;
-        stencilMaskKnown = false;
-        stencilFuncKnown = false;
-        stencilOpKnown = false;
         alphaToCoverageKnown = false;
         lineSmoothKnown = false;
         lineWidthKnown = false;
-    }
-
-    public static void invalidateStencil() {
-        stencilEnableKnown = false;
-        stencilMaskKnown = false;
-        stencilFuncKnown = false;
-        stencilOpKnown = false;
-    }
-
-    public static void stencilEnabled(boolean enabled) {
-        if (stencilEnableKnown && stencilEnabled == enabled) return;
-        if (enabled) {
-            GL11C.glEnable(GL11C.GL_STENCIL_TEST);
-        } else {
-            GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-        }
-        stencilEnabled = enabled;
-        stencilEnableKnown = true;
-    }
-
-    public static void stencilMask(int mask) {
-        if (stencilMaskKnown && stencilWriteMask == mask) return;
-        GL11C.glStencilMask(mask);
-        stencilWriteMask = mask;
-        stencilMaskKnown = true;
-    }
-
-    public static void stencilFunc(int function, int reference, int mask) {
-        if (stencilFuncKnown
-                && stencilFunc == function
-                && stencilReference == reference
-                && stencilValueMask == mask) {
-            return;
-        }
-        GL11C.glStencilFunc(function, reference, mask);
-        stencilFunc = function;
-        stencilReference = reference;
-        stencilValueMask = mask;
-        stencilFuncKnown = true;
-    }
-
-    public static void stencilOp(int fail, int depthFail, int depthPass) {
-        if (stencilOpKnown
-                && stencilFail == fail
-                && stencilDepthFail == depthFail
-                && stencilDepthPass == depthPass) {
-            return;
-        }
-        GL11C.glStencilOp(fail, depthFail, depthPass);
-        stencilFail = fail;
-        stencilDepthFail = depthFail;
-        stencilDepthPass = depthPass;
-        stencilOpKnown = true;
     }
 
     public static void sampleAlphaToCoverage(boolean enabled) {

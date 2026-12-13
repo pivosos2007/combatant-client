@@ -21,7 +21,8 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.relations.CategoryService;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
@@ -206,7 +207,7 @@ public final class TazikHat extends Module implements WorldRenderContributions.T
     }
 
     private static int mix(int a, int b, float t) {
-        float clamped = AnimationUtility.clamp01(t);
+        float clamped = ScalarInterpolation.clampUnitIeee(t);
 
         int aa = alpha(a);
         int ar = red(a);
@@ -218,10 +219,10 @@ public final class TazikHat extends Module implements WorldRenderContributions.T
         int bg = green(b);
         int bb = blue(b);
 
-        int ca = Math.round(AnimationUtility.lerp(aa, ba, clamped));
-        int cr = Math.round(AnimationUtility.lerp(ar, br, clamped));
-        int cg = Math.round(AnimationUtility.lerp(ag, bg, clamped));
-        int cb = Math.round(AnimationUtility.lerp(ab, bb, clamped));
+        int ca = Math.round(ScalarInterpolation.lerpClampedNativePrecision(aa, ba, clamped));
+        int cr = Math.round(ScalarInterpolation.lerpClampedNativePrecision(ar, br, clamped));
+        int cg = Math.round(ScalarInterpolation.lerpClampedNativePrecision(ag, bg, clamped));
+        int cb = Math.round(ScalarInterpolation.lerpClampedNativePrecision(ab, bb, clamped));
 
         return (ca << 24) | (cr << 16) | (cg << 8) | cb;
     }
@@ -402,12 +403,12 @@ public final class TazikHat extends Module implements WorldRenderContributions.T
 
         for (FlyingTazik tazik : flying.values()) {
             float life = (now - tazik.createdAtMs) / (float) DEATH_LIFE_MS;
-            float fade = 1.0f - AnimationUtility.smoothstep(Math.max(0.0f, life - 0.65f) / 0.35f);
+            float fade = 1.0f - Easing.SMOOTHSTEP.applyClampedIeee(Math.max(0.0f, life - 0.65f) / 0.35f);
 
             Vec3 pos = new Vec3(
-                    AnimationUtility.lerp(tazik.prevPos.x, tazik.pos.x, tickDelta),
-                    AnimationUtility.lerp(tazik.prevPos.y, tazik.pos.y, tickDelta),
-                    AnimationUtility.lerp(tazik.prevPos.z, tazik.pos.z, tickDelta)
+                    ScalarInterpolation.lerpClampedNativePrecision(tazik.prevPos.x, tazik.pos.x, tickDelta),
+                    ScalarInterpolation.lerpClampedNativePrecision(tazik.prevPos.y, tazik.pos.y, tickDelta),
+                    ScalarInterpolation.lerpClampedNativePrecision(tazik.prevPos.z, tazik.pos.z, tickDelta)
             );
 
             buildHat(
@@ -428,7 +429,7 @@ public final class TazikHat extends Module implements WorldRenderContributions.T
 
     private Wobble resolveWobble(Player player, float tickDelta) {
         float hurt = Math.max(0.0f, player.hurtTime - tickDelta);
-        float hit = AnimationUtility.easeOutBack(AnimationUtility.clamp01(hurt / 10.0f), 1.25f);
+        float hit = Easing.OUT_BACK.applyBackClampedIeee(ScalarInterpolation.clampUnitIeee(hurt / 10.0f), 1.25f);
 
         float strength = wobbleStrength.get();
         float time = (player.tickCount + tickDelta) * 0.35f + player.getId() * 0.17f;

@@ -99,9 +99,10 @@ final class ResourcePoolLifecycleTest {
     }
 
     @Test
-    void texturePoolDeduplicatesRetirementsRespectsBudgetAndIsolatesCloseFailures() {
+    void texturePoolDeduplicatesRetirementsAndIsolatesCloseFailures() {
         ResourceLeakTracker leaks = new ResourceLeakTracker();
-        TexturePool pool = new TexturePool(leaks);
+        FrameResourceRetirementQueue queue = new FrameResourceRetirementQueue();
+        TexturePool pool = new TexturePool(leaks, queue);
 
         FakeGpuTexture bad = new FakeGpuTexture("bad", true);
         FakeGpuTexture good1 = new FakeGpuTexture("good-1", false);
@@ -119,21 +120,19 @@ final class ResourcePoolLifecycleTest {
         assertEquals(3L, pool.retirements());
         assertEquals(3, pool.backlog());
 
-        pool.drain(0);
-        pool.drain(-5);
+        queue.drain(0);
+        queue.drain(-5);
+        // Unsealed retirements wait for the shared frame fence; budget alone closes nothing.
+        queue.drain(2);
         assertEquals(3, pool.backlog());
+        assertEquals(3, leaks.liveCount());
 
-        // Drain with budget=2: hits throwing `bad` first, still must drain `good1`, leaving `good2`.
-        pool.drain(2);
+        // Teardown drain: hits throwing `bad` first, still must close the rest.
+        queue.drainAll();
         assertTrue(good1.isClosed());
-        assertFalse(good2.isClosed());
-        assertEquals(1, pool.backlog());
-        assertEquals(1, leaks.liveCount());
-
-        pool.close();
         assertTrue(good2.isClosed());
         assertEquals(0, pool.backlog());
         assertEquals(0, leaks.liveCount());
-        assertEquals(2L, pool.closes());
+        assertEquals(3L, pool.closes());
     }
 }

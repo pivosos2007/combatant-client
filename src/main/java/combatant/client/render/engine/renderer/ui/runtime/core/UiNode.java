@@ -8,7 +8,12 @@
 package combatant.client.render.engine.renderer.ui.runtime.core;
 
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
+import combatant.client.render.engine.text.Fonts;
+import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
+import combatant.client.runtime.error.FailureBoundary;
+import combatant.client.util.logging.DebugLog;
 
 import java.util.List;
 import java.util.Map;
@@ -28,7 +33,48 @@ public final class UiNode {
     private final long runtimeId;
     private final String key;
     private final UiNodeType type;
-    private final UiState state = new UiState();
+    private List<UiComponentIdentity> componentIdentities;
+    private UiEnvironment environment = UiEnvironment.EMPTY;
+    private int environmentReads;
+    private long environmentRevision;
+
+    /** Owner-thread native read. Dependencies are retained conservatively for this node's lifetime. */
+    public <T> T environment(UiEnvironment.Key<T> key) {
+        T value = environment.get(key);
+        environmentReads |= key.bit();
+        return value;
+    }
+
+    public long environmentRevision() { return environmentRevision; }
+
+    UiEnvironment effectiveEnvironment() { return environment; }
+
+    /** Owner commit only. A forced traversal initializes newly mounted native nodes. */
+    public int refreshEnvironmentTree(UiEnvironment inherited, boolean force) {
+        int effects = 0;
+        UiEnvironment next = inherited;
+        for (int i = 0; i < componentIdentities.size(); i++) {
+            UiComponentIdentity identity = componentIdentities.get(i);
+            effects |= identity.refreshEnvironment(next);
+            next = identity.effectiveEnvironment();
+        }
+        int changed = environment.changedKeys(next);
+        environment = next;
+        if (changed != 0) {
+            environmentRevision++;
+            effects |= UiEnvironment.effects(changed & environmentReads);
+        }
+        if ((effects & UiEnvironment.LAYOUT) != 0) invalidateLayout();
+        if (force || changed != 0) {
+            for (int i = 0; i < children.size(); i++) {
+                effects |= children.get(i).refreshEnvironmentTree(next, force);
+            }
+        }
+        return effects;
+    }
+
+    private final String siblingKey;
+    private final UiState state = new UiState(this);
     private final ObjectArrayList<UiNode> children = new ObjectArrayList<>();
     private UiProps props;
     private boolean runtimePropsPrepared;
@@ -41,15 +87,225 @@ public final class UiNode {
     private String lastError;
     private float measuredWidth;
     private float measuredHeight;
+    private float measuredContentWidth, measuredContentHeight;
+    private float measuredProposalWidth = Float.NaN, measuredProposalHeight = Float.NaN;
+    private long measuredMinimums;
+    private int measuredDefiniteAxes;
+    private AllocationMeasurement allocationMeasurement;
+    private PreparedText intrinsicText, allocatedText, publishedText;
 
-    private UiNode(String key, UiNodeType type) {
+    /** Immutable request/result pair. The request's renderer is borrowed on the UI owner thread. */
+    public record PreparedText(UiTextRenderer.LayoutRequest request, UiTextRenderer.TextLayout layout) { }
+
+    /** Layout owner only. A constrained probe never replaces the published paint result. */
+    public PreparedText measureText(UiTextRenderer renderer, TextRenderer fallback, float contentWidth,
+                                    boolean allocated) {
+        if (type != UiNodeType.TEXT) throw new IllegalStateException("Expected a text node");
+        UiStyle effective = style;
+        String backend = props.string("textBackend", props.string("backend", style.textBackend()));
+        if (!java.util.Objects.equals(backend, style.textBackend())) {
+            effective = UiStyle.builder(style).textBackend(backend).build();
+        }
+        var request = renderer.request(fallback, props.string("text", ""), effective, contentWidth,
+                environment(UiEnvironment.LOCALE), environment(UiEnvironment.TYPOGRAPHY));
+        PreparedText result = allocated ? allocatedText : intrinsicText;
+        if (result == null || !result.request().equals(request)) {
+            PreparedText other = allocated ? intrinsicText : allocatedText;
+            if (other != null && other.request().equals(request)) result = other;
+            else if (publishedText != null && publishedText.request().equals(request)) result = publishedText;
+            else result = new PreparedText(request, renderer.layout(request));
+        }
+        if (allocated) allocatedText = result;
+        else intrinsicText = result;
+        return result;
+    }
+
+    /** Publishes only the actual assigned content width, not an intrinsic or flex/grid probe. */
+    public void publishPreparedText(UiTextRenderer renderer, TextRenderer fallback, float contentWidth) {
+        publishedText = measureText(renderer, fallback, contentWidth, true);
+    }
+
+    /** Returns null while layout is dirty or the borrowed font generation is no longer current.
+     * Paint must use a separate request for morphing font sizes or vector text. */
+    public PreparedText preparedText() {
+        if (publishedText == null || measureDirty() || assignmentDirty()
+                || publishedText.request().fontGeneration() != Fonts.generation()) return null;
+        return publishedText;
+    }
+
+    private static final class AllocationMeasurement {
+        float width = Float.NaN, height;
+        long size, minimums;
+        int axes;
+    }
+    private UiNodeSpec appliedSnapshot;
+    private static final int MEASURE_DIRTY = 1, ASSIGN_DIRTY = 2;
+    private int layoutDirty = MEASURE_DIRTY | ASSIGN_DIRTY;
+    private int assignedDefiniteAxes = -1;
+
+    /** Geometry inputs changed on the owner thread; ancestors may depend on the result. */
+    public void invalidateLayout() { invalidateLayout(MEASURE_DIRTY | ASSIGN_DIRTY); }
+
+    public void invalidateAssignment() {
+        // Repeated paint corrections before the next layout need not revisit dirty ancestors.
+        for (UiNode node = this; node != null && !node.assignmentDirty(); node = node.parent) {
+            node.layoutDirty |= ASSIGN_DIRTY;
+        }
+    }
+
+    private void invalidateLayout(int flags) {
+        for (UiNode node = this; node != null; node = node.parent) {
+            node.layoutDirty |= flags;
+            if ((flags & MEASURE_DIRTY) != 0) node.invalidateAllocationMeasurement();
+        }
+    }
+
+    public boolean measureDirty() { return (layoutDirty & MEASURE_DIRTY) != 0; }
+    public boolean assignmentDirty() { return (layoutDirty & ASSIGN_DIRTY) != 0; }
+    /** True only for a clean measurement made under the same effective border-box limits. */
+    public boolean hasMeasurementFor(float maxWidth, float maxHeight, long minimums, int axes) {
+        return !measureDirty() && measuredProposalWidth == maxWidth && measuredProposalHeight == maxHeight
+                && measuredMinimums == minimums && measuredDefiniteAxes == axes;
+    }
+
+    public float measuredContentWidth() { return measuredContentWidth; }
+    public float measuredContentHeight() { return measuredContentHeight; }
+
+    /** True when the intrinsic result has an established proposal. */
+    public boolean hasIntrinsicMeasurement() {
+        return !measureDirty() && !Float.isNaN(measuredProposalWidth);
+    }
+
+    /** Packed nonnegative float dimensions, or -1 when the allocation proposal is not cached. */
+    public long allocationMeasurement(float width, float height, long minimums, int axes) {
+        AllocationMeasurement cached = allocationMeasurement;
+        return !measureDirty() && cached != null && cached.width == width && cached.height == height
+                && cached.minimums == minimums && cached.axes == axes
+                ? cached.size : -1L;
+    }
+
+    /** Layout owner only. A constrained result must not replace the parent-facing intrinsic basis. */
+    public void cacheAllocationMeasurement(float width, float height, long minimums, int axes, long size) {
+        if (allocationMeasurement == null) allocationMeasurement = new AllocationMeasurement();
+        allocationMeasurement.width = width;
+        allocationMeasurement.height = height;
+        allocationMeasurement.minimums = minimums;
+        allocationMeasurement.axes = axes;
+        allocationMeasurement.size = size;
+    }
+
+    private void invalidateAllocationMeasurement() {
+        if (allocationMeasurement != null) allocationMeasurement.width = Float.NaN;
+    }
+
+    public void finishMeasurement() {
+        invalidateAllocationMeasurement();
+        measuredProposalWidth = measuredProposalHeight = Float.NaN;
+        layoutDirty &= ~MEASURE_DIRTY;
+    }
+
+    /** Retains the raw intrinsic content extent independently of the arranged viewport extent. */
+    public void finishMeasurement(float maxWidth, float maxHeight, long minimums, int axes,
+                                  float contentWidth, float contentHeight) {
+        finishMeasurement();
+        measuredProposalWidth = maxWidth;
+        measuredProposalHeight = maxHeight;
+        measuredMinimums = minimums;
+        measuredDefiniteAxes = axes;
+        measuredContentWidth = contentWidth;
+        measuredContentHeight = contentHeight;
+        invalidateAssignment();
+    }
+
+    public boolean hasAssignedDefiniteAxes(int axes) { return assignedDefiniteAxes == axes; }
+
+    public void finishAssignment(int axes) {
+        assignedDefiniteAxes = axes;
+        layoutDirty &= ~ASSIGN_DIRTY;
+    }
+
+    public void finishAssignment() { finishAssignment(-1); }
+
+    /** Layout-owned write; external bounds overrides must use setBounds. */
+    public void applyLayoutBounds(UiBounds bounds) { this.bounds = bounds; }
+
+    /** Only detached authored snapshots permit incremental comparison against prior values. */
+    public boolean hasDetachedAppliedSnapshot() { return appliedSnapshot != null; }
+
+    public boolean hasAppliedSnapshot(UiNodeSpec spec) {
+        return spec != null && spec.isDetachedSnapshot() && appliedSnapshot == spec;
+    }
+
+    /** Before-image of reconciliation-owned fields, valid only during an owner-thread transaction.
+     * Live props storage and interaction objects are retained by reference, not reconstructed.
+     */
+    public static final class ReconcileState {
+        private final UiNode node;
+        private final UiProps props;
+        private final boolean runtimePropsPrepared;
+        private final UiStyle style;
+        private final String styleClass;
+        private final Map<String, String> events;
+        private final Map<String, Object> metadata;
+        private final UiNodeSpec snapshot;
+        private final UiNode parent;
+        private final List<UiNode> children;
+        private final int flags;
+
+        private ReconcileState(UiNode node) {
+            this.node = node;
+            props = node.props;
+            runtimePropsPrepared = node.runtimePropsPrepared;
+            style = node.style;
+            styleClass = node.styleClass;
+            events = node.events;
+            metadata = node.metadata;
+            snapshot = node.appliedSnapshot;
+            parent = node.parent;
+            children = node.children.isEmpty() ? List.of() : new ObjectArrayList<>(node.children);
+            flags = node.state.reconcileFlags();
+        }
+
+        public void restore() {
+            node.props = props;
+            node.runtimePropsPrepared = runtimePropsPrepared;
+            node.style = style;
+            node.styleClass = styleClass;
+            node.events = events;
+            node.metadata = metadata;
+            node.appliedSnapshot = snapshot;
+            node.parent = parent;
+            node.children.clear();
+            node.children.addAll(children);
+            node.state.restoreReconcileFlags(flags);
+        }
+    }
+
+    public ReconcileState captureReconcileState() {
+        return new ReconcileState(this);
+    }
+
+    /** Called only after this node and its children have reconciled successfully. */
+    public void markAppliedSnapshot(UiNodeSpec spec) {
+        appliedSnapshot = spec.isDetachedSnapshot() ? spec : null;
+    }
+
+    private UiNode(String key, UiNodeType type, List<UiComponentIdentity> previousComponents) {
         this.runtimeId = NEXT_RUNTIME_ID.getAndIncrement();
         this.key = key != null ? key : "";
         this.type = type != null ? type : UiNodeType.PANEL;
+        this.siblingKey = UiComponentIdentity.siblingKey(this.key);
+        this.componentIdentities = UiComponentIdentity.reconcile(this.key, previousComponents);
     }
 
     public static UiNode create(UiNodeSpec spec) {
-        UiNode node = new UiNode(spec.key(), spec.type());
+        return create(spec, null);
+    }
+
+    /** Reconciliation-only replacement; retains compatible logical identities, not native state. */
+    public static UiNode create(UiNodeSpec spec, UiNode previousComponentRoot) {
+        UiNode node = new UiNode(spec.key(), spec.type(),
+                previousComponentRoot == null ? List.of() : previousComponentRoot.componentIdentities);
         node.updateFromSpec(spec);
         return node;
     }
@@ -69,6 +325,38 @@ public final class UiNode {
      */
     public long runtimeId() {
         return runtimeId;
+    }
+
+    /** Sibling matching key; semantic chains match by their outermost segment. */
+    public String siblingKey() { return siblingKey; }
+
+    /** Outermost-to-innermost logical identities of components sharing this native root. */
+    public List<UiComponentIdentity> componentIdentities() { return componentIdentities; }
+
+    /** Reconciliation-only: publish the new suffix of the logical chain. */
+    public void publishComponentIdentities(int retained) {
+        for (int i = retained; i < componentIdentities.size(); i++) componentIdentities.get(i).mount();
+    }
+
+    /** Reconciliation-only: disable the removed suffix before cleanup callbacks. */
+    public void invalidateComponentIdentities(int retained) {
+        for (int i = componentIdentities.size() - 1; i >= retained; i--) componentIdentities.get(i).markRetired();
+    }
+
+    /** Reconciliation-only: detach the native root and release identities not transferred to its replacement. */
+    public void disposeComponentIdentities(int retained) {
+        var chain = componentIdentities;
+        componentIdentities = List.of();
+        environment = UiEnvironment.EMPTY;
+        environmentReads = 0;
+        for (int i = chain.size() - 1; i >= retained; i--) {
+            try {
+                chain.get(i).disposeRetired();
+            } catch (RuntimeException failure) {
+                FailureBoundary.requireRecoverable(failure);
+                DebugLog.error("UI component disposal failed: " + chain.get(i).instanceId(), failure);
+            }
+        }
     }
 
     /**
@@ -148,6 +436,24 @@ public final class UiNode {
         return children;
     }
 
+    /** Returns whether the node belongs to the supplied live tree and can receive input.
+     * A stale parent pointer alone does not establish membership.
+     */
+    public boolean isInputEligible(UiNode root) {
+        if (root == null) return false;
+        for (UiNode node = this; node != null; ) {
+            if (!node.state.visible() || node.state.disabled()) return false;
+            for (int i = 0; i < node.componentIdentities.size(); i++) {
+                if (!node.componentIdentities.get(i).acceptsInput()) return false;
+            }
+            if (node == root) return true;
+            UiNode parent = node.parent;
+            if (parent == null || !parent.children.contains(node)) return false;
+            node = parent;
+        }
+        return false;
+    }
+
     /**
      * Last local node error.
      */
@@ -182,7 +488,11 @@ public final class UiNode {
      * Updates runtime bounds after layout assignment or animation correction.
      */
     public void setBounds(UiBounds bounds) {
-        this.bounds = bounds != null ? bounds : UiBounds.ZERO;
+        UiBounds next = bounds != null ? bounds : UiBounds.ZERO;
+        if (!this.bounds.equals(next)) {
+            this.bounds = next;
+            invalidateAssignment();
+        }
     }
 
     /**
@@ -191,6 +501,7 @@ public final class UiNode {
     public void setProps(UiProps props) {
         this.props = props != null ? props : UiProps.EMPTY;
         this.runtimePropsPrepared = false;
+        invalidateLayout();
         syncDisabledState();
     }
 
@@ -205,7 +516,9 @@ public final class UiNode {
             props = props.runtimeCopy(patch.size());
             runtimePropsPrepared = true;
         }
+        boolean layoutChanged = UiPropLayoutDependency.requiresLayout(type, props, patch);
         boolean changed = props.updateRuntime(patch);
+        if (changed && layoutChanged) invalidateLayout();
         if (changed && (patch.containsKey("disabled") || patch.containsKey("stateValues"))) {
             syncDisabledState();
         }
@@ -224,24 +537,35 @@ public final class UiNode {
     /** Typed program writes bypass String lookup and Map mutation entirely. */
     boolean patchIndexedProp(int slot, Object value) {
         boolean changed = props.updateRuntime(slot, value);
+        if (changed && props.slotAffectsLayout(type, slot)) invalidateLayout();
         if (changed && props.slotAffectsDisabled(slot)) syncDisabledState();
         return changed;
     }
 
     boolean patchIndexedFloat(int slot, float value) {
         boolean changed = props.updateRuntimeFloat(slot, value);
+        if (changed && props.slotAffectsLayout(type, slot)) invalidateLayout();
         if (changed && props.slotAffectsDisabled(slot)) syncDisabledState();
         return changed;
     }
 
+    /** Animation-only lease write through the existing primitive slot and layout classifier. */
+    boolean patchAnimatedFloat(UiProps expected, int slot, Object lease, float value) {
+        if (props != expected || !props.updateAnimatedFloat(slot, lease, value)) return false;
+        if (props.slotAffectsLayout(type, slot)) invalidateLayout();
+        return true;
+    }
+
     boolean patchIndexedInt(int slot, int value) {
         boolean changed = props.updateRuntimeInt(slot, value);
+        if (changed && props.slotAffectsLayout(type, slot)) invalidateLayout();
         if (changed && props.slotAffectsDisabled(slot)) syncDisabledState();
         return changed;
     }
 
     boolean patchIndexedBoolean(int slot, boolean value) {
         boolean changed = props.updateRuntimeBoolean(slot, value);
+        if (changed && props.slotAffectsLayout(type, slot)) invalidateLayout();
         if (changed && props.slotAffectsDisabled(slot)) syncDisabledState();
         return changed;
     }
@@ -254,6 +578,7 @@ public final class UiNode {
             runtimePropsPrepared = true;
         }
         boolean changed = props.updateRuntime(key, value);
+        if (changed && UiPropLayoutDependency.affectsLayout(type, key)) invalidateLayout();
         if (changed && ("disabled".equals(key) || "stateValues".equals(key))) syncDisabledState();
         return changed;
     }
@@ -268,6 +593,7 @@ public final class UiNode {
             runtimePropsPrepared = true;
         }
         boolean changed = props.updateRuntimeFloat(key, value);
+        if (changed && UiPropLayoutDependency.affectsLayout(type, key)) invalidateLayout();
         if (changed && ("disabled".equals(key) || "stateValues".equals(key))) syncDisabledState();
         return changed;
     }
@@ -282,6 +608,7 @@ public final class UiNode {
             runtimePropsPrepared = true;
         }
         boolean changed = props.updateRuntimeInt(key, value);
+        if (changed && UiPropLayoutDependency.affectsLayout(type, key)) invalidateLayout();
         if (changed && ("disabled".equals(key) || "stateValues".equals(key))) syncDisabledState();
         return changed;
     }
@@ -295,6 +622,7 @@ public final class UiNode {
             runtimePropsPrepared = true;
         }
         boolean changed = props.updateRuntimeBoolean(key, value);
+        if (changed && UiPropLayoutDependency.affectsLayout(type, key)) invalidateLayout();
         if (changed && ("disabled".equals(key) || "stateValues".equals(key))) syncDisabledState();
         return changed;
     }
@@ -311,8 +639,20 @@ public final class UiNode {
      * Copies spec fields into this runtime node without resetting state.
      */
     public void updateFromSpec(UiNodeSpec spec) {
-        this.props = spec.props();
-        this.runtimePropsPrepared = false;
+        updateFromSpecProvisional(spec);
+        invalidateLayout();
+    }
+
+    /** Reconciler-only update; layout invalidation is published on commit. */
+    public void updateFromSpecProvisional(UiNodeSpec spec) {
+        boolean keepRuntimeProps = runtimePropsPrepared && appliedSnapshot != null && spec.isDetachedSnapshot()
+                && (appliedSnapshot.props() == spec.props()
+                    || appliedSnapshot.props().values().equals(spec.props().values()));
+        appliedSnapshot = null;
+        if (!keepRuntimeProps) {
+            this.props = spec.props();
+            this.runtimePropsPrepared = false;
+        }
         this.style = spec.style();
         this.styleClass = spec.styleClass();
         this.events = spec.events();
@@ -344,6 +684,13 @@ public final class UiNode {
      * Replaces the children list and assigns parent for every child.
      */
     public void replaceChildren(List<UiNode> newChildren) {
+        replaceChildrenProvisional(newChildren);
+        invalidateLayout();
+    }
+
+    /** Reconciler-only topology write; ancestor invalidation is deferred to commit. */
+    public void replaceChildrenProvisional(List<UiNode> newChildren) {
+        appliedSnapshot = null;
         children.clear();
         if (newChildren == null) return;
         for (UiNode child : newChildren) {

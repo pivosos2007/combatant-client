@@ -21,6 +21,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
+import java.util.Objects;
 
 // TODO: Expose consistent text measurement, caret/selection geometry and rendering contracts for component layouts and editable controls; reuse shaping and font infrastructure.
 public final class UiTextRenderer {
@@ -63,51 +65,88 @@ public final class UiTextRenderer {
     }
 
     public TextLayout layout(TextRenderer fallback, String text, UiStyle style) {
-        boolean preserveWhitespace = "pre-wrap".equals(style.whiteSpace());
-        String safe = preserveWhitespace
-                ? RuntimeTextLayout.multiLine(text)
-                : RuntimeTextLayout.singleLine(text);
-        if (safe.isEmpty()) return new TextLayout(List.of(), 0.0f, 0.0f, lineHeight(fallback, style));
+        return layout(request(fallback, text, style, textConstraint(style), Locale.ROOT, ""));
+    }
 
-        TextRenderer renderer = resolve(fallback, style);
-        float fontSize = style.fontSize();
-        boolean shadow = style.textShadow();
-        float constraint = textConstraint(style);
-        float lineHeight = lineHeight(fallback, style);
+    /** Uses authored width constraints for intrinsic measurement. */
+    public LayoutRequest request(TextRenderer fallback, String text, UiStyle style,
+                                 Locale locale, String typography) {
+        return request(fallback, text, style, textConstraint(style), locale, typography);
+    }
+
+    /**
+     * Creates a detached-layout request on the UI owner thread. Width is the available content
+     * width in logical units (padding already removed); positive infinity denotes indefinite
+     * width. Zero is a definite constraint. The allocated width supersedes authored box width;
+     * maxTextWidth remains an independent cap. Retain requests only in the owning node.
+     */
+    public LayoutRequest request(TextRenderer fallback, String text, UiStyle style,
+                                 float contentWidth, Locale locale, String typography) {
+        if (Float.isNaN(contentWidth) || contentWidth < 0.0f) {
+            throw new IllegalArgumentException("Invalid text content width: " + contentWidth);
+        }
+        float width = contentWidth == 0.0f ? 0.0f : contentWidth;
+        if (style.maxTextWidth() > 0.0f) width = Math.min(width, style.maxTextWidth());
+        return new LayoutRequest(resolve(fallback, style), Fonts.generation(),
+                Objects.requireNonNullElse(text, ""), style.font(), style.fontRole(), style.textBackend(),
+                style.fontSize(), style.textShadow(), style.lineHeight(), style.whiteSpace(),
+                style.overflowWrap(), style.maxLines(), style.ellipsizesText(), width,
+                Objects.requireNonNull(locale), Objects.requireNonNull(typography));
+    }
+
+    public TextLayout layout(TextRenderer fallback, String text, UiStyle style, float contentWidth) {
+        return layout(request(fallback, text, style, contentWidth, Locale.ROOT, ""));
+    }
+
+    /** Resolves line breaks and metrics for a current request without retaining GPU leases. */
+    public TextLayout layout(LayoutRequest request) {
+        TextRenderer renderer = currentRenderer(request);
+        boolean preserveWhitespace = "pre-wrap".equals(request.whiteSpace());
+        String safe = preserveWhitespace
+                ? RuntimeTextLayout.multiLine(request.text())
+                : RuntimeTextLayout.singleLine(request.text());
+        float fontSize = request.fontSize();
+        boolean shadow = request.shadow();
+        float constraint = request.contentWidth();
+        float glyphHeight = measureGlyphHeight(renderer, fontSize, shadow);
+        float lineHeight = request.lineHeight() != null ? request.lineHeight() : glyphHeight;
+        if (safe.isEmpty()) return new TextLayout(List.of(), 0.0f, 0.0f, lineHeight);
+        boolean wraps = "normal".equals(request.whiteSpace()) || preserveWhitespace;
+        boolean breakWords = !"normal".equals(request.overflowWrap());
         List<String> lines = new ArrayList<>();
 
         renderer.beginSize(fontSize, true, false);
         try {
-            if (!style.wrapsText()) {
+            if (!wraps) {
                 String line = RuntimeTextLayout.singleLine(safe);
-                if (style.ellipsizesText() && constraint > 0.0f) {
-                    line = RuntimeTextLayout.ellipsize(renderer, line, constraint, shadow, "...", false);
+                if (request.ellipsizes() && Float.isFinite(constraint)) {
+                    line = ellipsize(renderer, line, constraint, shadow, false);
                 }
                 lines.add(line);
             } else {
                 String[] paragraphs = preserveWhitespace ? safe.split("\n", -1) : new String[]{safe};
                 for (String paragraph : paragraphs) {
-                    if (constraint <= 0.0f) {
+                    if (!Float.isFinite(constraint)) {
                         lines.add(paragraph);
                     } else if (preserveWhitespace) {
-                        wrapPreformattedParagraph(renderer, paragraph, constraint, shadow, style, lines);
+                        wrapPreformattedParagraph(renderer, paragraph, constraint, shadow, breakWords, lines);
                     } else {
-                        wrapParagraph(renderer, paragraph, constraint, shadow, style, lines);
+                        wrapParagraph(renderer, paragraph, constraint, shadow, breakWords, lines);
                     }
                 }
             }
 
             boolean truncated = false;
-            int maxLines = style.maxLines();
+            int maxLines = request.maxLines();
             if (maxLines > 0 && lines.size() > maxLines) {
                 truncated = true;
                 while (lines.size() > maxLines) lines.remove(lines.size() - 1);
             }
-            if (truncated && style.ellipsizesText() && !lines.isEmpty()) {
+            if (truncated && request.ellipsizes() && !lines.isEmpty()) {
                 int last = lines.size() - 1;
                 String value = lines.get(last);
-                lines.set(last, constraint > 0.0f
-                        ? RuntimeTextLayout.ellipsize(renderer, value, constraint, shadow, "...", true)
+                lines.set(last, Float.isFinite(constraint)
+                        ? ellipsize(renderer, value, constraint, shadow, true)
                         : value + "...");
             }
 
@@ -118,9 +157,7 @@ public final class UiTextRenderer {
                 measuredLines.add(new TextLine(line, measuredWidth));
                 width = Math.max(width, measuredWidth);
             }
-            if (constraint > 0.0f && (!style.wrapsText()
-                    || "break-word".equals(style.overflowWrap())
-                    || "anywhere".equals(style.overflowWrap()))) {
+            if (constraint == 0.0f || Float.isFinite(constraint) && (!wraps || breakWords)) {
                 width = Math.min(width, constraint);
             }
             return new TextLayout(measuredLines, width, lineHeight * lines.size(), lineHeight);
@@ -133,7 +170,7 @@ public final class UiTextRenderer {
                                String paragraph,
                                float maxWidth,
                                boolean shadow,
-                               UiStyle style,
+                               boolean breakWords,
                                List<String> out) {
         int before = out.size();
         if (paragraph.isEmpty()) {
@@ -147,7 +184,7 @@ public final class UiTextRenderer {
             String candidate = line.isEmpty() ? word : line + " " + word;
             if (renderer.getWidth(candidate, shadow) <= maxWidth || line.isEmpty()) {
                 if (line.isEmpty() && renderer.getWidth(word, shadow) > maxWidth
-                        && !"normal".equals(style.overflowWrap())) {
+                        && breakWords) {
                     appendBrokenWord(renderer, word, maxWidth, shadow, out, line);
                 } else {
                     line.setLength(0);
@@ -157,7 +194,7 @@ public final class UiTextRenderer {
             }
             out.add(line.toString());
             line.setLength(0);
-            if (renderer.getWidth(word, shadow) > maxWidth && !"normal".equals(style.overflowWrap())) {
+            if (renderer.getWidth(word, shadow) > maxWidth && breakWords) {
                 appendBrokenWord(renderer, word, maxWidth, shadow, out, line);
             } else {
                 line.append(word);
@@ -172,7 +209,7 @@ public final class UiTextRenderer {
                                            String paragraph,
                                            float maxWidth,
                                            boolean shadow,
-                                           UiStyle style,
+                                           boolean breakWords,
                                            List<String> out) {
         if (paragraph.isEmpty()) {
             out.add("");
@@ -199,7 +236,7 @@ public final class UiTextRenderer {
                     out.add(line.toString());
                     line.setLength(0);
                     lastBreak = -1;
-                } else if (!"normal".equals(style.overflowWrap()) && line.length() > count) {
+                } else if (breakWords && line.length() > count) {
                     int cpStart = line.length() - count;
                     String tail = line.substring(cpStart);
                     line.delete(cpStart, line.length());
@@ -249,7 +286,14 @@ public final class UiTextRenderer {
         if (style.maxTextWidth() > 0.0f) return style.maxTextWidth();
         if (style.width() != null) return Math.max(0.0f, style.width() - style.paddingX());
         if (style.maxWidth() != null) return Math.max(0.0f, style.maxWidth() - style.paddingX());
-        return 0.0f;
+        return Float.POSITIVE_INFINITY;
+    }
+
+    private static String ellipsize(TextRenderer renderer, String text, float constraint,
+                                    boolean shadow, boolean forceSuffix) {
+        if (!forceSuffix && renderer.getWidth(text, shadow) <= constraint) return text;
+        if (renderer.getWidth("...", shadow) > constraint) return "";
+        return RuntimeTextLayout.ellipsize(renderer, text, constraint, shadow, "...", forceSuffix);
     }
 
     private float lineHeight(TextRenderer fallback, UiStyle style) {
@@ -266,9 +310,10 @@ public final class UiTextRenderer {
     }
 
     private float measureGlyphHeight(TextRenderer fallback, UiStyle style) {
-        TextRenderer renderer = resolve(fallback, style);
-        float fontSize = style.fontSize();
-        boolean shadow = style.textShadow();
+        return measureGlyphHeight(resolve(fallback, style), style.fontSize(), style.textShadow());
+    }
+
+    private float measureGlyphHeight(TextRenderer renderer, float fontSize, boolean shadow) {
         HeightKey key = new HeightKey(renderer, Fonts.generation(), fontSize, shadow);
         Float cached = heightCache.get(key);
         if (cached != null) return cached;
@@ -309,14 +354,24 @@ public final class UiTextRenderer {
         text = RuntimeTextLayout.singleLine(text);
         if (text.isEmpty()) return;
         if ((color >>> 24) == 0) return;
-        TextRenderer renderer = resolve(fallback, style, backend);
         float scale = Math.max(0.0001f, renderScale);
-        float fontSize = style.fontSize() * scale;
+        drawLine(resolve(fallback, style, backend), text, x, y, color, effect,
+                style.fontSize() * scale, style.textShadow(), rawEllipsisWidth(style, scale));
+    }
+
+    /** Paints the measured line with its resolved font; scale affects paint, not line breaks. */
+    public void renderLine(LayoutRequest request, TextLine line, float x, float y, int color,
+                           TextEffectSpec effect, float renderScale) {
+        if (line.text().isEmpty() || (color >>> 24) == 0) return;
+        drawLine(currentRenderer(request), line.text(), x, y, color, effect,
+                request.fontSize() * Math.max(0.0001f, renderScale), request.shadow(), Float.POSITIVE_INFINITY);
+    }
+
+    private static void drawLine(TextRenderer renderer, String text, float x, float y, int color,
+                                 TextEffectSpec effect, float fontSize, boolean shadow, float ellipsisWidth) {
         renderer.beginSize(fontSize, false, false);
         try {
-            String renderText = style.ellipsizesText() && style.maxTextWidth() > 0.0f
-                    ? RuntimeTextLayout.ellipsize(renderer, text, style.maxTextWidth() * scale, style.textShadow(), "...", false)
-                    : text;
+            String renderText = paintText(renderer, text, shadow, ellipsisWidth);
             float timeSec = (System.currentTimeMillis() % 3_600_000L) / 1000.0f;
             if (!UiTextEffectRenderer.render(
                     renderer,
@@ -326,9 +381,9 @@ public final class UiTextRenderer {
                     color,
                     effect,
                     timeSec,
-                    style.textShadow()
+                    shadow
             )) {
-                renderer.render(renderText, x, y, new RenderColor(color), style.textShadow());
+                renderer.render(renderText, x, y, new RenderColor(color), shadow);
             }
         } finally {
             renderer.end();
@@ -365,13 +420,26 @@ public final class UiTextRenderer {
         float power = Math.max(0.0f, Math.min(1.0f, strength));
         if (text.isEmpty() || spread <= 0.01f || power <= 0.001f || (color >>> 24) == 0) return;
 
-        TextRenderer renderer = resolve(fallback, style, backend);
-        float fontSize = style.fontSize() * scale;
+        drawGlow(resolve(fallback, style, backend), text, x, y, color, spread, power,
+                style.fontSize() * scale, style.textShadow(), rawEllipsisWidth(style, scale));
+    }
+
+    public void renderLineGlow(LayoutRequest request, TextLine line, float x, float y, int color,
+                               float width, float strength, float renderScale) {
+        if (!Float.isFinite(width) || !Float.isFinite(strength) || !Float.isFinite(renderScale)) return;
+        float scale = Math.max(0.0001f, renderScale);
+        float spread = Math.max(0.0f, Math.min(4.0f * scale, width * scale));
+        float power = Math.max(0.0f, Math.min(1.0f, strength));
+        if (line.text().isEmpty() || spread <= 0.01f || power <= 0.001f || (color >>> 24) == 0) return;
+        drawGlow(currentRenderer(request), line.text(), x, y, color, spread, power,
+                request.fontSize() * scale, request.shadow(), Float.POSITIVE_INFINITY);
+    }
+
+    private static void drawGlow(TextRenderer renderer, String text, float x, float y, int color,
+                                 float spread, float power, float fontSize, boolean shadow, float ellipsisWidth) {
         renderer.beginSize(fontSize, false, false);
         try {
-            String renderText = style.ellipsizesText() && style.maxTextWidth() > 0.0f
-                    ? RuntimeTextLayout.ellipsize(renderer, text, style.maxTextWidth() * scale, style.textShadow(), "...", false)
-                    : text;
+            String renderText = paintText(renderer, text, shadow, ellipsisWidth);
             renderer.renderGlow(renderText, x, y, new RenderColor(color), spread, power);
         } finally {
             renderer.end();
@@ -403,17 +471,27 @@ public final class UiTextRenderer {
         text = RuntimeTextLayout.singleLine(text);
         if (text.isEmpty()) return;
         if (((startColor | endColor) >>> 24) == 0) return;
-        TextRenderer renderer = resolve(fallback, style, backend);
         float scale = Math.max(0.0001f, renderScale);
-        float fontSize = style.fontSize() * scale;
+        drawGradient(resolve(fallback, style, backend), text, x, y, startColor, endColor, angleDeg,
+                style.fontSize() * scale, style.textShadow(), rawEllipsisWidth(style, scale));
+    }
+
+    public void renderLineGradient(LayoutRequest request, TextLine line, float x, float y,
+                                   int startColor, int endColor, float angleDeg, float renderScale) {
+        if (line.text().isEmpty() || ((startColor | endColor) >>> 24) == 0) return;
+        drawGradient(currentRenderer(request), line.text(), x, y, startColor, endColor, angleDeg,
+                request.fontSize() * Math.max(0.0001f, renderScale), request.shadow(), Float.POSITIVE_INFINITY);
+    }
+
+    private static void drawGradient(TextRenderer renderer, String text, float x, float y,
+                                     int startColor, int endColor, float angleDeg,
+                                     float fontSize, boolean shadow, float ellipsisWidth) {
         renderer.beginSize(fontSize, false, false);
         try {
-            String renderText = style.ellipsizesText() && style.maxTextWidth() > 0.0f
-                    ? RuntimeTextLayout.ellipsize(renderer, text, style.maxTextWidth() * scale, style.textShadow(), "...", false)
-                    : text;
+            String renderText = paintText(renderer, text, shadow, ellipsisWidth);
             renderer.renderQuadGradient(renderText, x, y, (idx, cp, x0, y0, x1, y1, out) ->
                     linearGradientColors(x0, y0, x1, y1, startColor, endColor, angleDeg, out),
-                    style.textShadow());
+                    shadow);
         } finally {
             renderer.end();
         }
@@ -504,16 +582,46 @@ public final class UiTextRenderer {
         text = RuntimeTextLayout.singleLine(text);
         if (text.isEmpty()) return;
         if ((color >>> 24) == 0) return;
-        TextRenderer renderer = resolve(fallback, style);
-        float scale = Math.max(0.0001f, renderScale);
-        float fontSize = style.fontSize() * scale;
+        drawFade(resolve(fallback, style), text, x, y, clipLeft, clipRight, fadeLeft, fadeRight, color,
+                style.fontSize() * Math.max(0.0001f, renderScale), style.textShadow());
+    }
+
+    public void renderLineFadeClipped(LayoutRequest request, TextLine line, float x, float y,
+                                      float clipLeft, float clipRight, float fadeLeft, float fadeRight,
+                                      int color, float renderScale) {
+        if (line.text().isEmpty() || (color >>> 24) == 0) return;
+        drawFade(currentRenderer(request), line.text(), x, y, clipLeft, clipRight, fadeLeft, fadeRight, color,
+                request.fontSize() * Math.max(0.0001f, renderScale), request.shadow());
+    }
+
+    private static void drawFade(TextRenderer renderer, String text, float x, float y,
+                                 float clipLeft, float clipRight, float fadeLeft, float fadeRight,
+                                 int color, float fontSize, boolean shadow) {
         RenderColor renderColor = new RenderColor(color);
         renderer.beginSize(fontSize, false, false);
         try {
-            renderer.renderHorizontalFadeClipped(text, x, y, renderColor, clipLeft, clipRight, fadeLeft, fadeRight, style.textShadow());
+            renderer.renderHorizontalFadeClipped(text, x, y, renderColor, clipLeft, clipRight, fadeLeft, fadeRight, shadow);
         } finally {
             renderer.end();
         }
+    }
+
+    private static float rawEllipsisWidth(UiStyle style, float scale) {
+        return style.ellipsizesText() && style.maxTextWidth() > 0.0f
+                ? style.maxTextWidth() * scale : Float.POSITIVE_INFINITY;
+    }
+
+    private static String paintText(TextRenderer renderer, String text, boolean shadow, float ellipsisWidth) {
+        return Float.isFinite(ellipsisWidth)
+                ? RuntimeTextLayout.ellipsize(renderer, text, ellipsisWidth, shadow, "...", false)
+                : text;
+    }
+
+    private static TextRenderer currentRenderer(LayoutRequest request) {
+        if (request.fontGeneration() != Fonts.generation()) {
+            throw new IllegalStateException("Stale text layout request");
+        }
+        return request.renderer();
     }
 
     private TextRenderer resolve(TextRenderer fallback, UiStyle style) {
@@ -538,6 +646,16 @@ public final class UiTextRenderer {
         }
         return Fonts.renderer(role, request, base);
     }
+
+    /**
+     * Per-node measurement identity. Paint-only colors/effects and atlas page residency are not keys.
+     * Locale and typography identify the effective environment observed by the caller.
+     */
+    public record LayoutRequest(TextRenderer renderer, long fontGeneration, String text,
+                                FontInfo font, TextRole role, String backend, float fontSize,
+                                boolean shadow, Float lineHeight, String whiteSpace, String overflowWrap,
+                                int maxLines, boolean ellipsizes, float contentWidth,
+                                Locale locale, String typography) { }
 
     public record TextLine(String text, float width) { }
 

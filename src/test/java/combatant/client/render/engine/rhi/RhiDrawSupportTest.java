@@ -12,7 +12,6 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import combatant.client.render.engine.pipeline.ExtendedRenderPipelineBuilder;
-import combatant.client.render.engine.rhi.backend.gl.clip.GlStencilShapeClipBackend;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -44,19 +43,6 @@ final class RhiDrawSupportTest {
         assertEquals(2, failures);
         assertEquals(List.of("first", "second", "third", "fourth"), ran);
         assertEquals(List.of("first:boom-1", "third:boom-3"), failedLabels);
-    }
-
-    @Test
-    void unusedGlStencilShapeClipBackendCloseIsSafeAndIdempotentWithoutGlContext() {
-        GlStencilShapeClipBackend backend = new GlStencilShapeClipBackend();
-        assertFalse(backend.isActive());
-
-        assertDoesNotThrow(() -> {
-            backend.close();
-            backend.close();
-        });
-        assertFalse(backend.isActive());
-        assertEquals("none", backend.lastFailureReason());
     }
 
     @Test

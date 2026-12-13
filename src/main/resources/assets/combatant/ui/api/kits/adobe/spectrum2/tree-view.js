@@ -4,69 +4,79 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Style shared hierarchical expansion, selection, indentation and keyboard navigation over common collection controls.
+// TODO: Use native virtualTree windows for large sources; the Java owner still
+// handles selection, expansion, keyboard routing and actual input admission.
+import { ui } from '../../../ui.js';
+import { control } from '../../../control.js';
+import { collectionView } from '../../../collection-view.js';
 import { SpectrumFoundation } from './foundation.js';
+import { flatQuad, navigationButton } from './navigation-presentation.js';
+import { requireViewKeys, viewColumn, viewSurface } from './collection-view-presentation.js';
 
-const quad=(key,x,y,w,h,fill,extra={})=>ui.shape({key,shape:'rect',
-  style:ui.absolute(x,y,w,h),fill,interactive:false,...extra});
+function expandedArray(expanded) { return expanded instanceof Set ? [...expanded] : expanded; }
+
 export class SpectrumTreeView {
-  // Public helper shared by the host and gallery; returns only currently visible rows.
+  // Preserve the gallery helper's existing return shape and optional accumulation.
   static visibleRows(items,expanded=[],level=0,rows=[]) {
-    const expandedSet=expanded instanceof Set?expanded:new Set(expanded);
-    for(const item of Array.isArray(items)?items:[]){
-      rows.push({item,level});
-      if(Array.isArray(item.children)&&item.children.length&&expandedSet.has(item.id))
-        SpectrumTreeView.visibleRows(item.children,expandedSet,level+1,rows);
-    }
+    const entries=requireViewKeys(collectionView.tree(items===undefined?[]:items,{expandedKeys:expandedArray(expanded)}));
+    for(const entry of entries)if(entry.visible)rows.push({item:entry.item,level:level+entry.depth});
     return rows;
   }
   static render(props={}) {
-    const key=ui.str(props.key,'s2:tree'),palette=SpectrumFoundation.colors(props.colors);
-    const width=Math.max(180,ui.num(props.width,450));
-    const rowH=Math.max(34,ui.num(props.rowHeight,40));
-    const selected=ui.str(props.selected,'');
-    const rows=SpectrumTreeView.visibleRows(props.items,props.expanded||[]);
-    const children=[];
-    rows.forEach(({item,level},i)=>{
-      const id=ui.str(item.id,'item'),k=`${key}:item:${id}`;
-      const y=i*rowH,indent=Math.min(width-105,Math.max(0,level*24));
-      const disabled=!!item.disabled,hasChildren=Array.isArray(item.children)&&item.children.length>0;
-      const expanded=hasChildren&&(props.expanded||[]).includes(id);
-      const isSelected=id===selected;
-      // Text-only leaves are supported by Spectrum; no fabricated file icon asset.
-      const icon=item.icon||(hasChildren?(expanded?'folder-open':'folder'):null);
-      const textX=indent+(icon?47:27);
-      // The selection/hover background is a flat quad, not a rounded card.
-      children.push(quad(`${k}:selection`,0,y,width,rowH,isSelected?palette.selected:'#00000000'));
-      children.push(ui.button({key:k,class:ui.abs(0,y,width,rowH,
-        SpectrumFoundation.cursor(disabled)),stateValues:{disabled,selected:isSelected},
-        ...(disabled?{}:{onClick:`${ui.str(props.selectAction,'lab:adobe:tree:select:')}${id}`}),
-        stateMotions:{hover:{durationMs:110,easing:'out-cubic'},
-          press:{durationMs:75,easing:'out-cubic'},focusVisible:{durationMs:100,easing:'out-cubic'}},
-        children:[
-          quad(`${k}:hover`,0,0,width,rowH,'#00000000',{
-            stateSource:'parent',fillReactive:{base:palette.text,alphaBase:0,
+    const key=ui.str(props.key,'s2:tree'),p=SpectrumFoundation.colors(props.colors);
+    const width=Math.max(180,ui.num(props.width,450)),rowH=Math.max(34,ui.num(props.rowHeight,40));
+    const reducedMotion=props.reducedMotion??false;
+    // The historical native lab uses registered action prefixes. Explicit item
+    // actions win; the default prefixes are confined to this compatibility skin.
+    const rows=requireViewKeys(collectionView.tree(props.items===undefined?[]:props.items,{
+      expandedKeys:expandedArray(props.expanded??[]),selected:props.selected??null,
+      disabled:!!props.disabled,readOnly:!!props.readOnly,
+      selectAction:(item,id)=>item.onClick===undefined?`${ui.str(props.selectAction,'lab:adobe:tree:select:')}${id}`:item.onClick,
+      toggleAction:(item,id)=>item.onToggle===undefined?`${ui.str(props.toggleAction,'lab:adobe:tree:toggle:')}${id}`:item.onToggle,
+    }));
+    const children=[],actions=[],decorations=[];
+    for(const entry of rows){
+      if(!entry.visible)continue;
+      const {item,key:id,depth,expandable,open,selected}=entry,k=`${key}:item:${id}`;
+      const indent=Math.min(width-105,depth*24);
+      // Independent, non-overlapping native action bounds. The row selection
+      // background spans the full row but is decorative; it cannot intercept input.
+      const primaryX=expandable?indent+25:indent;
+      const primaryWidth=width-primaryX,icon=item.icon||(expandable?(open?'folder-open':'folder'):null);
+      const iconX=expandable?1:26,textX=icon?iconX+21:iconX+1;
+      const disabled=entry.selectBlocked;
+      const background=control.decoration(flatQuad(`${k}:selection`,0,0,width,rowH,selected?p.selected:'#00000000'));
+      decorations.push(background);
+      const primary=navigationButton({key:k,entry:{selected,blocked:disabled,action:entry.selectAction},reducedMotion,
+        style:ui.absolute(primaryX,0,primaryWidth,rowH,{clip:true,overflow:'hidden'}),children:[
+          flatQuad(`${k}:hover`,0,0,primaryWidth,rowH,'#00000000',{
+            stateSource:'parent',fillReactive:{base:p.text,alphaBase:0,
               alphaTerms:disabled?{}:{hover:.055,press:.10}}}),
           ui.shape({key:`${k}:focus`,shape:'rect',interactive:false,
-            style:ui.absolute(1,1,width-2,rowH-2),fill:'#00000000',
-            stroke:palette.focus,strokeWidth:2,stateSource:'parent',
-            strokeReactive:{base:palette.focus,alphaBase:0,
-              alphaTerms:disabled?{}:{focusVisible:1}}}),
-          ...(icon?[ui.svg({key:`${k}:icon`,asset:icon,
-            tint:disabled?palette.disabled:palette.muted,interactive:false,
-            class:ui.abs(indent+26,(rowH-17)/2,17,17)})]:[]),
-          SpectrumFoundation.text(`${k}:label`,item.label||'',textX,0,
-            Math.max(1,width-textX-12),rowH,{size:17,color:disabled?palette.disabled:palette.text,
-              strong:isSelected})
-        ]}));
-      if(hasChildren)children.push(ui.button({key:`${k}:toggle`,
-        class:ui.abs(indent,y,25,rowH,SpectrumFoundation.cursor(disabled)),
-        stateValues:{disabled},
-        ...(!disabled?{onClick:`${ui.str(props.toggleAction,'lab:adobe:tree:toggle:')}${id}`}:{}) ,
-        children:[ui.svg({key:`${k}:chevron`,asset:expanded?'chevron-down':'chevron-right',
-          tint:disabled?palette.disabled:palette.muted,interactive:false,
-          class:ui.abs(4,(rowH-17)/2,17,17)})]}));
-    });
-    return SpectrumFoundation.surface(key,width,rows.length*rowH,children);
+            style:ui.absolute(1,1,primaryWidth-2,rowH-2),fill:'#00000000',stroke:p.focus,strokeWidth:2,
+            stateSource:'parent',strokeReactive:{base:p.focus,alphaBase:0,alphaTerms:disabled?{}:{focusVisible:1}}}),
+          ...(icon?[ui.svg({key:`${k}:icon`,asset:icon,tint:disabled?p.disabled:p.muted,interactive:false,
+            style:ui.absolute(iconX,(rowH-17)/2,17,17)})]:[]),
+          SpectrumFoundation.text(`${k}:label`,item.label||'',textX,0,Math.max(1,primaryWidth-textX-12),rowH,
+            {size:17,color:disabled?p.disabled:p.text,strong:selected}),
+        ]});
+      actions.push(primary);
+      const rowChildren=[background,primary];
+      if(expandable){
+        const toggle=navigationButton({key:`${k}:toggle`,entry:{selected:open,open,blocked:entry.toggleBlocked,
+          action:entry.toggleAction},expanded:true,reducedMotion,style:ui.absolute(indent,0,25,rowH),children:[
+            ui.svg({key:`${k}:chevron`,asset:open?'chevron-down':'chevron-right',
+              tint:entry.toggleBlocked?p.disabled:p.muted,interactive:false,style:ui.absolute(4,(rowH-17)/2,17,17)}),
+            ui.shape({key:`${k}:toggle:focus`,shape:'rect',interactive:false,style:ui.absolute(1,1,23,rowH-2),
+              fill:'#00000000',stroke:p.focus,strokeWidth:2,stateSource:'parent',
+              strokeReactive:{base:p.focus,alphaBase:0,alphaTerms:entry.toggleBlocked?{}:{focusVisible:1}}}),
+          ]});
+        actions.push(toggle);rowChildren.push(toggle);
+      }
+      children.push(ui.stack({key:`${key}#row:${id}`,style:{width,height:rowH,flexShrink:0},
+        interactive:false,pointerEvents:'none',children:rowChildren}));
+    }
+    const height=children.length*rowH,column=viewColumn({key:`${key}:rows`,width,height,children});
+    return viewSurface({key,width,height,children:[column],actions,decorations,shells:[column,...children]});
   }
 }

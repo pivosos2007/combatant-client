@@ -439,3 +439,5 @@ export class HudPanelLayout {
     }, this.chrome(), this.header(this.counterLabel()), this.renderContent());
   }
 }
+
+export { abs, alpha, arr, c, cls, color, font, n, prop, s, withAlpha };

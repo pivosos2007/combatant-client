@@ -12,6 +12,7 @@ import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.batch.UiRenderDescriptor;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.ui.effect.UiEffectChain;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
 import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
@@ -27,6 +28,7 @@ public final class DrawBatch {
             combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.NONE;
     public final UiRenderDescriptor type;
     public final MeshBuilder mesh;
+    final UiBatchRasterBounds rasterBounds = new UiBatchRasterBounds();
     public GpuTextureView view;
     public GpuSampler sampler;
     public float msdfPxRange;
@@ -40,6 +42,19 @@ public final class DrawBatch {
     public combatant.client.render.engine.ui.geometry.UiRect glassBounds;
     /** Exact submitted primitive bounds, preserved even when adjacent glass quads are batched. */
     public final List<combatant.client.render.engine.ui.geometry.UiRect> glassRegions = new ArrayList<>();
+    combatant.client.render.engine.ui.material.UiGradientStops gradientStops;
+    // Null means the domain is carried per vertex; full analytic payloads use a batch domain.
+    combatant.client.render.engine.ui.material.UiGradient.Parameters gradientDomain;
+    combatant.client.render.engine.ui.material.UiShaderMaterialSpec shaderMaterial;
+
+    boolean hasTablePaint() { return gradientStops != null || shaderMaterial != null; }
+    boolean requiresShaderScene() { return shaderMaterial != null && shaderMaterial.scene() != null; }
+    boolean requiresShaderCapturedScene() {
+        return requiresShaderScene() && shaderMaterial.sceneSource() ==
+                combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.CAPTURED_SCENE;
+    }
+
+    public UiEffectChain effectChain = UiEffectChain.NONE;
     public UiClipSnapshot clipSnapshot = UiClipSnapshot.NONE;
     public UiScissorSnapshot scissorSnapshot = UiScissorSnapshot.NONE;
 
@@ -52,6 +67,11 @@ public final class DrawBatch {
 
     public void begin(GpuTextureView view, GpuSampler sampler,
                       UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
+        rasterBounds.clear();
+        gradientStops = null;
+        gradientDomain = null;
+        shaderMaterial = null;
+        effectChain = UiEffectChain.NONE;
         this.materialMode = null;
         this.glassVisual = UiGlassVisual.DEFAULT;
         this.materialLightingSource = combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.NONE;
@@ -113,7 +133,7 @@ public final class DrawBatch {
 
     public boolean canMerge(UiRenderDescriptor type, GpuTextureView view, GpuSampler sampler,
                             UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
-        if (this.type != type || !sameState(this.scissorSnapshot, scissorSnapshot)
+        if (hasTablePaint() || this.type != type || !sameState(this.scissorSnapshot, scissorSnapshot)
                 || !sameState(this.clipSnapshot, clipSnapshot)) return false;
         if (type.requiresMaterialScene() || type.usesMaterialTexture()) return false;
         if (!type.usesSampler) return true;
@@ -141,10 +161,8 @@ public final class DrawBatch {
                                 UiBackdropRequest backdropRequest,
                                 UiBackdropBlendSpec backdropBlend,
                                 UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
-        // Stacked lenses depend on prior writes to the same target. Merging two
-        // stacked lenses would discard their required ordered snapshot boundary.
-        if (type.usesPreparedGlass() && backdropRequest != null
-                && backdropRequest.sceneSource() == UiBackdropRequest.SceneSource.STACKED_LENSES) {
+        // A shared mesh would move the second effect's read ahead of the first effect's write.
+        if (backdropRequest != null && backdropRequest.requiresOrderedTargetRead()) {
             return false;
         }
         UiBlurQuality normalizedQuality = quality != null ? quality : UiBlurQuality.DEFAULT;

@@ -26,7 +26,9 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.BedwarsESP;
 import combatant.client.features.module.modules.visuals.BlockESP;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptColor;
@@ -534,13 +536,13 @@ public final class Statistics extends DraggableHudElement {
 
         List<String> remove = new ArrayList<>();
         List<LinkedHashMap<String, Object>> animated = new ArrayList<>();
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         for (Map.Entry<String, LinkedHashMap<String, Object>> entry : lastInformationRows.entrySet()) {
             String key = entry.getKey();
             float target = current.containsKey(key) ? 1.0f : 0.0f;
             float progress = informationRowAnimations.getOrDefault(key, 0.0f);
-            progress = AnimationUtility.approach(progress, target, dt, target > progress ? 13.0f : 10.0f);
-            progress = AnimationUtility.snap(progress, target, 0.015f);
+            progress = ScalarInterpolation.stepByRateIeee(progress, target, dt, target > progress ? 13.0f : 10.0f);
+            progress = ScalarInterpolation.snapWithinIeee(progress, target, 0.015f);
             if (progress <= 0.0f && target <= 0.0f) {
                 remove.add(key);
                 continue;
@@ -548,7 +550,7 @@ public final class Statistics extends DraggableHudElement {
 
             informationRowAnimations.put(key, progress);
             LinkedHashMap<String, Object> row = new LinkedHashMap<>(entry.getValue());
-            row.put("animation", AnimationUtility.smoothstep(progress));
+            row.put("animation", Easing.SMOOTHSTEP.applyClampedIeee(progress));
             animated.add(row);
         }
         for (String key : remove) {

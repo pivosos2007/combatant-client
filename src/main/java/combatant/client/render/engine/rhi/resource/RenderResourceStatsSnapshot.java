@@ -28,6 +28,13 @@ public record RenderResourceStatsSnapshot(
         long transientReleases,
         int peakFrameTransients,
         long transientEvictions,
-        long idleTransientBytes
+        long idleTransientBytes,
+        ReadOnlyTableArena.MemorySnapshot readOnlyTables,
+        FramebufferMemorySnapshot singleSampleFramebufferMemory,
+        FramebufferMemorySnapshot multisampleFramebufferMemory,
+        FrameResourceRetirementQueue.PressureSnapshot retirementPressure
 ) {
+    public FramebufferMemorySnapshot framebufferMemory() {
+        return singleSampleFramebufferMemory.plus(multisampleFramebufferMemory);
+    }
 }

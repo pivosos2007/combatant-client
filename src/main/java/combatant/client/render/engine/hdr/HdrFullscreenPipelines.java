@@ -78,7 +78,6 @@ public final class HdrFullscreenPipelines {
                 destination.combatant$setMetadata(source.combatant$getMetadata());
                 destination.combatant$setContract(source.combatant$getContract());
                 destination.combatant$setLineSmooth(source.combatant$getLineSmooth());
-                destination.combatant$setShapeClipContract(source.combatant$getShapeClipContract());
             }
         }
     }

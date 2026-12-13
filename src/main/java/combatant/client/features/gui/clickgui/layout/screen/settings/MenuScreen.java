@@ -27,7 +27,9 @@ import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.theme.EditableClickGuiTheme;
 import combatant.client.features.theme.Theme;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.logo.LogoRenderer;
@@ -78,19 +80,19 @@ public final class MenuScreen {
     private EditableClickGuiTheme activeThemeEditor;
 
     private static float easeOutCubic(float t) {
-        t = AnimationUtility.clamp(t, 0.0f, 1.0f);
+        t = ScalarInterpolation.clampIeee(t, 0.0f, 1.0f);
         float inv = 1.0f - t;
         return 1.0f - inv * inv * inv;
     }
 
     private static float easeOutQuint(float t) {
-        t = AnimationUtility.clamp(t, 0.0f, 1.0f);
+        t = ScalarInterpolation.clampIeee(t, 0.0f, 1.0f);
         float inv = 1.0f - t;
         return 1.0f - inv * inv * inv * inv * inv;
     }
 
     private static float smootherStep(float t) {
-        t = AnimationUtility.clamp(t, 0.0f, 1.0f);
+        t = ScalarInterpolation.clampIeee(t, 0.0f, 1.0f);
         return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
     }
 
@@ -134,20 +136,20 @@ public final class MenuScreen {
     }
 
     public void render(float areaX, float areaY, float areaW, float areaH, float mx, float my) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         if (openTarget && prismProgress < 1f) {
             prismProgress = Math.min(1f, prismProgress + dt / 0.28f);
         }
-        screenAnim = AnimationUtility.approach(screenAnim, openTarget ? 1.0f : 0.0f, dt, openTarget ? 8.5f : 7.2f);
-        screenAnim = AnimationUtility.snap(screenAnim, openTarget ? 1.0f : 0.0f, 0.002f);
+        screenAnim = ScalarInterpolation.stepByRateIeee(screenAnim, openTarget ? 1.0f : 0.0f, dt, openTarget ? 8.5f : 7.2f);
+        screenAnim = ScalarInterpolation.snapWithinIeee(screenAnim, openTarget ? 1.0f : 0.0f, 0.002f);
         if (screenAnim <= 0.001f && !openTarget) return;
 
         layout(areaX, areaY, areaW, areaH);
         SettingsGuiPalette palette = SettingsGuiPalette.at(shellX + shellW * 0.5f, shellY + shellH * 0.5f);
         boolean hudPanelActive = settingsPanel.shouldMaskMenu();
         float maskTarget = hudPanelActive ? 1f : 0f;
-        menuMaskAnim = AnimationUtility.approach(menuMaskAnim, maskTarget, dt, 10f);
-        menuMaskAnim = AnimationUtility.snap(menuMaskAnim, maskTarget, 0.01f);
+        menuMaskAnim = ScalarInterpolation.stepByRateIeee(menuMaskAnim, maskTarget, dt, 10f);
+        menuMaskAnim = ScalarInterpolation.snapWithinIeee(menuMaskAnim, maskTarget, 0.01f);
 
         boolean renderMain = !hudPanelActive;
         if (activeThemeEditor != null && !settingsPanel.isActive()) {
@@ -172,7 +174,7 @@ public final class MenuScreen {
                 }
 
                 if (categoryTransition < 1f) {
-                    float millisDt = AnimationUtility.deltaTime(AnimationUtility.Mode.MILLIS);
+                    float millisDt = FastFps.frameTiming().visualDeltaSeconds(VisualSource.WALL);
                     categoryTransition = Math.min(1f, categoryTransition + (millisDt * 1000f) / CATEGORY_TRANSITION_DURATION_MS);
                 }
 

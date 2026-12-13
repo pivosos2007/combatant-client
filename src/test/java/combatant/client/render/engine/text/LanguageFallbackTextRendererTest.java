@@ -17,6 +17,8 @@ import java.util.function.IntPredicate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class LanguageFallbackTextRendererTest {
     @Test
@@ -158,6 +160,53 @@ final class LanguageFallbackTextRendererTest {
         renderer.end();
     }
 
+    @Test
+    void preparedSessionForwardsOneSinkAcrossFallbackRuns() {
+        var primary = new FakeRenderer(cp -> cp < 0x80, 1, 10);
+        var fallback = new FakeRenderer(cp -> true, 2, 12);
+        primary.acceptsSink = fallback.acceptsSink = true;
+        var renderer = new LanguageFallbackTextRenderer(primary, fallback);
+        GlyphMeshSink sink = (label, font, mesh, pipeline, placement) -> {};
+        renderer.beginGlyphs(1, false, false, TextBackendPreference.AUTO, sink);
+        try {
+            renderer.render("A中B", 0, 0, new RenderColor(0xFFFFFFFF), false);
+        } finally {
+            renderer.end();
+        }
+        assertEquals(2, primary.sinks.size());
+        assertEquals(1, fallback.sinks.size());
+        for (var actual : primary.sinks) assertSame(sink, actual);
+        assertSame(sink, fallback.sinks.getFirst());
+        renderer.begin(1, false, false);
+        renderer.render("A", 0, 0, new RenderColor(0xFFFFFFFF), false);
+        renderer.end();
+        assertEquals(2, primary.sinks.size(), "ordinary session must not inherit the sink");
+    }
+
+    @Test
+    void unsupportedFallbackNeverStartsAnOrdinaryDrawAndSessionCanRecover() {
+        var primary = new FakeRenderer(cp -> cp < 0x80, 1, 10);
+        var fallback = new FakeRenderer(cp -> true, 2, 12);
+        primary.acceptsSink = true;
+        var renderer = new LanguageFallbackTextRenderer(primary, fallback);
+        renderer.beginGlyphs(1, false, false, TextBackendPreference.AUTO,
+                (label, font, mesh, pipeline, placement) -> {});
+        try {
+            assertThrows(UnsupportedOperationException.class,
+                    () -> renderer.render("A中", 0, 0, new RenderColor(0xFFFFFFFF), false));
+        } finally {
+            renderer.end();
+        }
+        assertTrue(fallback.rendered.isEmpty());
+        assertFalse(primary.isBuilding());
+        assertFalse(fallback.isBuilding());
+        assertFalse(renderer.isBuilding());
+        renderer.begin(1, false, false);
+        renderer.render("中", 0, 0, new RenderColor(0xFFFFFFFF), false);
+        renderer.end();
+        assertEquals(List.of("中"), fallback.rendered);
+    }
+
     private static final class FakeRenderer implements TextRenderer {
         private final IntPredicate coverage;
         private final double advance;
@@ -167,6 +216,9 @@ final class LanguageFallbackTextRendererTest {
         private final List<int[]> quadGradientColors = new ArrayList<>();
         private boolean building;
         private boolean nativeGlow;
+        private boolean acceptsSink;
+        private GlyphMeshSink sink;
+        private final List<GlyphMeshSink> sinks = new ArrayList<>();
         private final List<String> glowRuns = new ArrayList<>();
         private final List<Double> glowOrigins = new ArrayList<>();
 
@@ -184,6 +236,17 @@ final class LanguageFallbackTextRendererTest {
         public void begin(double scale, boolean scaleOnly, boolean big) {
             if (building) throw new IllegalStateException("already building");
             building = true;
+        }
+
+        @Override
+        public void beginGlyphs(double scale, boolean scaleOnly, boolean big,
+                                TextBackendPreference preference, GlyphMeshSink sink) {
+            if (!acceptsSink) {
+                TextRenderer.super.beginGlyphs(scale, scaleOnly, big, preference, sink);
+                return;
+            }
+            begin(scale, scaleOnly, big);
+            this.sink = sink;
         }
 
         @Override
@@ -205,6 +268,7 @@ final class LanguageFallbackTextRendererTest {
         @Override
         public double render(String text, double x, double y, RenderColor color, boolean shadow) {
             rendered.add(text);
+            if (sink != null) sinks.add(sink);
             return x + getWidth(text, false);
         }
 
@@ -249,6 +313,7 @@ final class LanguageFallbackTextRendererTest {
         public void end() {
             if (!building) throw new IllegalStateException("not building");
             building = false;
+            sink = null;
         }
     }
 }

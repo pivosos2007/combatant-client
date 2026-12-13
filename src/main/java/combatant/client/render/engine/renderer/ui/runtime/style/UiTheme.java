@@ -13,6 +13,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 public final class UiTheme {
     private final String id;
     private final int version;
+    private long revision;
     private final Object2IntOpenHashMap<String> colors = new Object2IntOpenHashMap<>();
 
     public UiTheme(String id, int version) {
@@ -40,10 +41,15 @@ public final class UiTheme {
 
     public UiTheme setColor(String name, int argb) {
         if (name != null && !name.isBlank()) {
-            colors.put(name, argb);
+            if (!colors.containsKey(name) || colors.getInt(name) != argb) {
+                colors.put(name, argb);
+                revision++;
+            }
         }
         return this;
     }
+
+    public long revision() { return revision; }
 
     public int color(String name, int fallback) {
         if (name == null || name.isBlank()) return fallback;

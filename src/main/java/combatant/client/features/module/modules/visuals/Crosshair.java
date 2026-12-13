@@ -29,7 +29,9 @@ import combatant.client.features.relations.EntityFilters;
 import combatant.client.features.relations.PlayerRelations;
 import combatant.client.mixininterface.IPlayerAttackCooldown;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.driver.ExponentialDriver;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -433,7 +435,7 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
                     ? ORBIZ_PROGRESS_RESET_SMOOTH_SPEED
                     : ORBIZ_PROGRESS_SMOOTH_SPEED;
             float progressT = exponentialSmoothing(progressSpeed);
-            animatedOrbizProgress = AnimationUtility.lerp(animatedOrbizProgress, targetProgress, progressT);
+            animatedOrbizProgress = ScalarInterpolation.lerpClampedNativePrecision(animatedOrbizProgress, targetProgress, progressT);
             if (Math.abs(animatedOrbizProgress - targetProgress) <= 0.001f) {
                 animatedOrbizProgress = targetProgress;
             }
@@ -525,8 +527,7 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
     }
 
     private static float exponentialSmoothing(float speed) {
-        float dt = Math.max(0.0f, AnimationUtility.deltaTime());
-        return AnimationUtility.clamp01(1.0f - (float) Math.exp(-Math.max(0.0f, speed) * dt));
+        return ExponentialDriver.travelledVisualIeee(speed, FastFps.frameTiming().frameDeltaSeconds());
     }
 
     private float resolveOrbizProgress() {
@@ -539,8 +540,8 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
 
     private void updateOrbizMotion() {
         if (mc.player == null) {
-            orbizOffsetX = AnimationUtility.fast(orbizOffsetX, 0.0f, 10.0f);
-            orbizOffsetY = AnimationUtility.fast(orbizOffsetY, 0.0f, 10.0f);
+            orbizOffsetX = ScalarInterpolation.stepByRateIeee(orbizOffsetX, 0.0f, FastFps.frameTiming().frameDeltaSeconds(), 10.0f);
+            orbizOffsetY = ScalarInterpolation.stepByRateIeee(orbizOffsetY, 0.0f, FastFps.frameTiming().frameDeltaSeconds(), 10.0f);
             orbizMotionInitialized = false;
             return;
         }
@@ -565,9 +566,9 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
             targetY = Mth.clamp(targetY, -limit, limit);
         }
 
-        float t = AnimationUtility.clamp01(AnimationUtility.deltaTime() * orbizMotionSmoothing.get().floatValue());
-        orbizOffsetX = AnimationUtility.lerp(orbizOffsetX, targetX, t);
-        orbizOffsetY = AnimationUtility.lerp(orbizOffsetY, targetY, t);
+        float t = ScalarInterpolation.clampUnitIeee(FastFps.frameTiming().frameDeltaSeconds() * orbizMotionSmoothing.get().floatValue());
+        orbizOffsetX = ScalarInterpolation.lerpClampedNativePrecision(orbizOffsetX, targetX, t);
+        orbizOffsetY = ScalarInterpolation.lerpClampedNativePrecision(orbizOffsetY, targetY, t);
         lastOrbizYaw = yaw;
         lastOrbizPitch = pitch;
     }
@@ -709,7 +710,7 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
             colorInitialized = true;
             return animatedColor;
         }
-        float t = AnimationUtility.clamp01(AnimationUtility.deltaTime() * COLOR_SMOOTH_SPEED);
+        float t = ScalarInterpolation.clampUnitIeee(FastFps.frameTiming().frameDeltaSeconds() * COLOR_SMOOTH_SPEED);
         animatedColor = HudRenderUtil.mixColor(animatedColor, targetColor, t);
         if (colorDistance(animatedColor, targetColor) <= 2) {
             animatedColor = targetColor;

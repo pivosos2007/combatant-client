@@ -9,6 +9,8 @@ package combatant.client.render.engine.rhi.resource;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import combatant.client.render.engine.msaa.MsaaFramebuffer;
+import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
+import combatant.client.render.engine.rhi.upload.FrameFencedReuse;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;
@@ -34,11 +36,13 @@ public final class MsaaFramebufferPool implements AutoCloseable {
     );
 
     private final ResourceLeakTracker leakTracker;
+    private final FrameResourceRetirementQueue retirement;
     private final Map<String, FrameTransient> frameLive = new HashMap<>();
+    private final FrameFencedReuse<FrameTransient> awaitingReuse = new FrameFencedReuse<>();
     private final Map<String, Queue<MsaaFramebuffer>> available = new HashMap<>();
     private final ArrayDeque<MsaaFramebuffer> lru = new ArrayDeque<>();
     private final Map<MsaaFramebuffer, String> availableKeys = new IdentityHashMap<>();
-    private final Map<MsaaFramebuffer, Long> bytes = new IdentityHashMap<>();
+    private final FramebufferMemoryLedger<MsaaFramebuffer> memory = new FramebufferMemoryLedger<>();
 
     private long acquires;
     private long reuses;
@@ -48,8 +52,9 @@ public final class MsaaFramebufferPool implements AutoCloseable {
     private int peakFrameLive;
     private long idleBytes;
 
-    public MsaaFramebufferPool(ResourceLeakTracker leakTracker) {
+    MsaaFramebufferPool(ResourceLeakTracker leakTracker, FrameResourceRetirementQueue retirement) {
         this.leakTracker = leakTracker;
+        this.retirement = retirement;
     }
 
     public MsaaFramebuffer acquireFrameTransient(TransientTargetDescriptor descriptor) {
@@ -92,16 +97,18 @@ public final class MsaaFramebufferPool implements AutoCloseable {
                     descriptor.depth(),
                     descriptor.samples(), descriptor.colorFormat()
             );
+            memory.register(target, FramebufferMemoryLedger.estimateBytes(descriptor.width(), descriptor.height(),
+                    target.getSamples(), descriptor.colorFormat(), descriptor.depth()));
             leakTracker.register(target);
             creates++;
         } else {
             lru.remove(target);
             availableKeys.remove(target);
-            idleBytes = Math.max(0L, idleBytes - bytes.getOrDefault(target, 0L));
+            memory.activate(target);
+            idleBytes = Math.max(0L, idleBytes - memory.bytes(target));
             reuses++;
         }
 
-        bytes.putIfAbsent(target, estimateBytes(descriptor));
         frameLive.put(logicalKey, new FrameTransient(descriptor, target));
         acquires++;
         peakFrameLive = Math.max(peakFrameLive, frameLive.size());
@@ -110,25 +117,45 @@ public final class MsaaFramebufferPool implements AutoCloseable {
 
     public void beginFrame() {
         // Recover if an exceptional presentation path skipped the previous frame tail.
-        releaseFrameTransients();
+        deferFrameTransients();
+        reclaimFrameTransients();
         acquires = 0L;
         reuses = 0L;
         releases = 0L;
         peakFrameLive = frameLive.size();
     }
 
-    public void releaseFrameTransients() {
+    boolean hasUnsealedFrameTargets() {
+        return !frameLive.isEmpty() || awaitingReuse.hasPending();
+    }
+
+    private void deferFrameTransients() {
         if (frameLive.isEmpty()) return;
         for (FrameTransient allocation : frameLive.values()) {
-            String key = allocation.descriptor.compatibilityKey();
-            available.computeIfAbsent(key, ignored -> new ArrayDeque<>()).add(allocation.target);
-            lru.addLast(allocation.target);
-            availableKeys.put(allocation.target, key);
-            idleBytes += bytes.getOrDefault(allocation.target, estimateBytes(allocation.descriptor));
+            awaitingReuse.defer(allocation);
+            memory.pin(allocation.target);
             releases++;
         }
         frameLive.clear();
+    }
+
+    void sealFrameTargets(Blaze3dFrameFence fence) {
+        deferFrameTransients();
+        awaitingReuse.seal(fence);
+    }
+
+    void reclaimFrameTransients() {
+        awaitingReuse.reclaim(this::makeAvailable);
         trimIdle();
+    }
+
+    private void makeAvailable(FrameTransient allocation) {
+        String key = allocation.descriptor.compatibilityKey();
+        available.computeIfAbsent(key, ignored -> new ArrayDeque<>()).add(allocation.target);
+        lru.addLast(allocation.target);
+        availableKeys.put(allocation.target, key);
+        memory.reclaim(allocation.target);
+        idleBytes += memory.bytes(allocation.target);
     }
 
     private void trimIdle() {
@@ -141,11 +168,9 @@ public final class MsaaFramebufferPool implements AutoCloseable {
                 queue.remove(target);
                 if (queue.isEmpty()) available.remove(key);
             }
-            long allocationBytes = bytes.getOrDefault(target, 0L);
+            long allocationBytes = memory.bytes(target);
             idleBytes = Math.max(0L, idleBytes - allocationBytes);
-            bytes.remove(target);
-            leakTracker.release(target);
-            target.destroyBuffers();
+            retireTarget(target);
             evictions++;
         }
     }
@@ -156,31 +181,36 @@ public final class MsaaFramebufferPool implements AutoCloseable {
 
     private void closeTargets() {
         for (FrameTransient allocation : frameLive.values()) {
-            leakTracker.release(allocation.target);
-            allocation.target.destroyBuffers();
+            retireTarget(allocation.target);
         }
         frameLive.clear();
+        awaitingReuse.discard(allocation -> retireTarget(allocation.target));
         for (Queue<MsaaFramebuffer> queue : available.values()) {
             while (!queue.isEmpty()) {
                 MsaaFramebuffer target = queue.poll();
-                leakTracker.release(target);
-                target.destroyBuffers();
+                retireTarget(target);
             }
         }
         available.clear();
         lru.clear();
         availableKeys.clear();
-        bytes.clear();
         idleBytes = 0L;
     }
 
-    private static long estimateBytes(TransientTargetDescriptor descriptor) {
-        long pixels = (long) descriptor.width() * descriptor.height() * descriptor.samples();
-        long color = pixels * Math.max(1, descriptor.colorFormat().blockSize());
-        long depth = descriptor.depth() ? pixels * 4L : 0L;
-        // Stencil attachments used by complex UI clipping are owned by the backend stencil layer,
-        // not by this color/depth target pool, so do not double-count them here.
-        return color + depth;
+    private void retireTarget(MsaaFramebuffer target) {
+        memory.retire(target);
+        retirement.retire(() -> {
+            try {
+                target.destroyBuffers();
+            } finally {
+                memory.closed(target);
+                leakTracker.release(target);
+            }
+        });
+    }
+
+    FramebufferMemorySnapshot memorySnapshot() {
+        return memory.snapshot();
     }
 
     public int activeFrameTransientCount() {
@@ -188,7 +218,7 @@ public final class MsaaFramebufferPool implements AutoCloseable {
     }
 
     public int pooledCount() {
-        int total = frameLive.size();
+        int total = frameLive.size() + awaitingReuse.size();
         for (Queue<MsaaFramebuffer> queue : available.values()) total += queue.size();
         return total;
     }

@@ -16,10 +16,18 @@ public record UiCornerSpec(UiCornerKind kind,
 
     public UiCornerSpec {
         kind = kind != null ? kind : UiCornerKind.SQUARE;
-        radiusX = Math.max(0f, radiusX);
-        radiusY = Math.max(0f, radiusY);
-        cutX = Math.max(0f, cutX);
-        cutY = Math.max(0f, cutY);
+        radiusX = UiCornerFit.extent(radiusX);
+        radiusY = UiCornerFit.extent(radiusY);
+        cutX = UiCornerFit.extent(cutX);
+        cutY = UiCornerFit.extent(cutY);
+        switch (kind) {
+            case SQUARE -> { radiusX = 0f; radiusY = 0f; cutX = 0f; cutY = 0f; }
+            case ROUNDED, CONCAVE_ROUNDED -> { cutX = 0f; cutY = 0f; }
+            case CHAMFERED, NOTCHED -> { radiusX = 0f; radiusY = 0f; }
+            case CUSTOM -> { }
+        }
+        if (radiusX == 0f || radiusY == 0f) { radiusX = 0f; radiusY = 0f; }
+        if (cutX == 0f || cutY == 0f) { cutX = 0f; cutY = 0f; }
     }
 
     public static UiCornerSpec square() {

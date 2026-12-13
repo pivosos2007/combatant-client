@@ -14,7 +14,7 @@ import combatant.client.features.map.location.PlayerLocationService;
 import combatant.client.features.map.location.PlayerLocationSnapshot;
 import combatant.client.features.map.location.PlayerLocationSource;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
@@ -400,7 +400,7 @@ final class XaeroMapUiRenderer {
     }
 
     private static float motionDt() {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         if (!Float.isFinite(dt) || dt < 0.0f) return 1.0f / 60.0f;
         return Math.min(1.0f / 20.0f, dt);
     }

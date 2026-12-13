@@ -32,8 +32,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.clamp01;
-import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.normalizeCornerRadii;
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.packLiquidGlassPayload;
+import static combatant.client.render.engine.ui.geometry.UiCornerFit.normalizeQuadrantCircular;
 
 public final class UiGlassEncoder {
     private final UiDrawContext context;
@@ -938,7 +938,7 @@ public final class UiGlassEncoder {
         UiGlassOpticsSpec optics = materialOptics(context.backdrop().liquidGlassMaterial);
         int finalA = Math.round(255.0f * clampedGlassAlpha);
 
-        normalizeCornerRadii(w, h, radiusTL, radiusTR, radiusBR, radiusBL, cornerRadiiTmp);
+        normalizeQuadrantCircular(w, h, radiusTL, radiusTR, radiusBR, radiusBL, cornerRadiiTmp);
 
         float thickness = Math.max(0.0f, softness);
         float mix = 0.0f;

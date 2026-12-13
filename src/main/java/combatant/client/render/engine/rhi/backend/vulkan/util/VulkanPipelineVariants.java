@@ -6,12 +6,10 @@
  */
 package combatant.client.render.engine.rhi.backend.vulkan.util;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
 import com.mojang.renderpearl.backend.api.SpvModule;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
-import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.util.logging.DebugLog;
 
 import java.nio.ByteBuffer;
@@ -23,8 +21,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Vulkan 26.3 compiles a frontend RenderPipeline once, but fixed-function stencil and
- * multisampling are properties of the active native render pass. Resolve extensions only
+ * Vulkan 26.3 compiles a frontend RenderPipeline once, but multisampling is a property of
+ * the active native render pass. Resolve sample-count variants only
  * when VulkanRenderPass.setPipeline is called, without mutating Minecraft's cached pipeline.
  *
  * <p>PipelineBuilder closes its temporary SPIR-V modules after the first compilation.
@@ -69,18 +67,15 @@ public final class VulkanPipelineVariants {
         if (!(original instanceof VulkanRenderPipeline base)
                 || !VulkanRenderStateBridge.vulkanBackendActive()) return original;
         Entry entry = ENTRIES.get(base);
-        if (entry == null || (!VulkanRenderStateBridge.currentRenderPassHasStencilAttachment()
-                && VulkanRenderStateBridge.currentRenderPassSamples() == 1)) return original;
-
-        RenderPipeline logical = RenderPipelineRegistry.global().nativeById(entry.createInfo.name());
-        VulkanRenderStateBridge.PipelineVariantKey key = VulkanRenderStateBridge.pipelineVariantKey(logical);
-        VulkanRenderPipeline cached = entry.variants.get(key);
+        int samples = VulkanRenderStateBridge.currentRenderPassSamples();
+        if (samples == 1) return original;
+        if (entry == null) throw new IllegalStateException("No base pipeline snapshot for " + samples + "x MSAA");
+        VulkanRenderPipeline cached = entry.variants.get(samples);
         if (cached != null && !cached.isClosed()) return cached;
 
         // No fallthrough to a single-sampled pipeline while a multisampled render pass is open:
         // Vulkan requires rasterizationSamples and attachment count/formats to be compatible.
         VARIANT_COMPILATION.set(true);
-        VulkanRenderStateBridge.beginPipelineCompile(logical);
         try {
             List<BackendRenderPipeline.CreateInfo.Shader> shaders = new ArrayList<>(entry.shaders.size());
             for (SavedShader saved : entry.shaders) shaders.add(saved.restore());
@@ -90,15 +85,13 @@ public final class VulkanPipelineVariants {
                     source.uniforms(), source.pushConstantsSize(), source.depthStencilState(),
                     source.polygonMode(), source.cull(), source.colorTargetStates(), source.primitiveTopology());
             VulkanRenderPipeline variant = VulkanRenderPipeline.compile(base.device(), variantInfo);
-            entry.variants.put(key, variant);
+            entry.variants.put(samples, variant);
             return variant;
         } catch (RuntimeException error) {
-            if (key.usesMsaa()) VulkanRenderStateBridge.disableMsaaAfterFailure("pipeline " + key, error);
-            if (key.usesStencil()) VulkanRenderStateBridge.disableStencilAfterFailure("pipeline " + key, error);
-            DebugLog.error("[Vulkan/RHI] incompatible pipeline variant " + key, error);
-            throw error; // Never bind a pipeline with the wrong sample/stencil attachment compatibility.
+            VulkanRenderStateBridge.disableMsaaAfterFailure("pipeline " + entry.createInfo.name(), error);
+            DebugLog.error("[Vulkan/RHI] incompatible " + samples + "x MSAA pipeline " + entry.createInfo.name(), error);
+            throw error; // Never bind a pipeline with incompatible sample counts.
         } finally {
-            VulkanRenderStateBridge.endPipelineCompile();
             VARIANT_COMPILATION.remove();
         }
     }
@@ -121,7 +114,7 @@ public final class VulkanPipelineVariants {
     private static final class Entry {
         final BackendRenderPipeline.CreateInfo createInfo;
         final List<SavedShader> shaders;
-        final Map<VulkanRenderStateBridge.PipelineVariantKey, VulkanRenderPipeline> variants = new HashMap<>();
+        final Map<Integer, VulkanRenderPipeline> variants = new HashMap<>();
 
         Entry(BackendRenderPipeline.CreateInfo createInfo, List<SavedShader> shaders) {
             this.createInfo = createInfo;

@@ -43,7 +43,7 @@ public final class EntityFilters implements ConfigObject, ConfigNameProvider {
     }
 
     public boolean isMarkedEntity(String id) {
-        return markedEntities.get().contains(normalize(id));
+        return markedEntities.containsId(id);
     }
 
     public Set<String> getMarkedEntities() {
@@ -51,16 +51,14 @@ public final class EntityFilters implements ConfigObject, ConfigNameProvider {
     }
 
     public void addMarkedEntity(String id) {
-        String norm = normalize(id);
-        markedEntities.get().add(norm);
-        DebugLog.info("[EntityFilters] add %s -> %s", norm, markedEntities.get());
+        if (!markedEntities.addId(id)) return;
+        DebugLog.info("[EntityFilters] add %s -> %s", id, markedEntities.get());
         save();
     }
 
     public void removeMarkedEntity(String id) {
-        String norm = normalize(id);
-        markedEntities.get().remove(norm);
-        DebugLog.info("[EntityFilters] remove %s -> %s", norm, markedEntities.get());
+        if (!markedEntities.removeId(id)) return;
+        DebugLog.info("[EntityFilters] remove %s -> %s", id, markedEntities.get());
         save();
     }
 
@@ -77,13 +75,6 @@ public final class EntityFilters implements ConfigObject, ConfigNameProvider {
             ConfigSerializer.save(this);
         } catch (Exception ignored) {
         }
-    }
-
-    private String normalize(String id) {
-        if (id == null) return "";
-        String s = id.trim().toLowerCase();
-        if (!s.contains(":")) s = "minecraft:" + s;
-        return s;
     }
 
     @Override

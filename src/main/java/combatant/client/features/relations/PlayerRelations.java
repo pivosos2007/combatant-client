@@ -156,47 +156,47 @@ public final class PlayerRelations implements ConfigObject, ConfigNameProvider {
     }
 
     public boolean addFriend(String name) {
-        boolean changed = friends.get().add(name);
+        boolean changed = friends.addEntry(name);
         if (changed) RelationSound.FRIEND_ADD.play(SoundOptions.gain(0.80));
         return changed;
     }
 
     public boolean removeFriend(String name) {
-        boolean changed = friends.get().remove(name);
+        boolean changed = friends.removeEntry(name);
         if (changed) RelationSound.FRIEND_REMOVE.play(SoundOptions.gain(0.80));
         return changed;
     }
 
     public boolean addEnemy(String name) {
-        return enemies.get().add(name);
+        return enemies.addEntry(name);
     }
 
     public boolean removeEnemy(String name) {
-        return enemies.get().remove(name);
+        return enemies.removeEntry(name);
     }
 
     public boolean addStaff(String name) {
-        return staff.get().add(name);
+        return staff.addEntry(name);
     }
 
     public boolean removeStaff(String name) {
-        return staff.get().remove(name);
+        return staff.removeEntry(name);
     }
 
     public boolean addBedwarsSelf(String name) {
-        return bedwarsSelf.get().add(name);
+        return bedwarsSelf.addEntry(name);
     }
 
     public boolean removeBedwarsSelf(String name) {
-        return bedwarsSelf.get().remove(name);
+        return bedwarsSelf.removeEntry(name);
     }
 
     public boolean addBedwarsEnemy(String name) {
-        return bedwarsEnemies.get().add(name);
+        return bedwarsEnemies.addEntry(name);
     }
 
     public boolean removeBedwarsEnemy(String name) {
-        return bedwarsEnemies.get().remove(name);
+        return bedwarsEnemies.removeEntry(name);
     }
 
     public Set<String> getFriends() {

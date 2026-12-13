@@ -24,6 +24,8 @@ import org.joml.Matrix4f;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
+import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
+import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
 import java.util.HashMap;
@@ -41,6 +43,7 @@ public final class MeshRenderer {
     private @Nullable RenderPipeline pipeline;
     private @Nullable MeshBuilder mesh;
     private @Nullable Matrix4f transform;
+    private @Nullable UiClipSnapshot analyticClip;
 
     private MeshRenderer() {
     }
@@ -122,6 +125,12 @@ public final class MeshRenderer {
         return this;
     }
 
+    /** The clip table is acquired at encode time, before the draw enters a render pass. */
+    public MeshRenderer analyticClip(UiClipSnapshot clip) {
+        this.analyticClip = clip;
+        return this;
+    }
+
     public void end() {
         finish(null);
     }
@@ -168,6 +177,7 @@ public final class MeshRenderer {
                 command.sampler(e.getKey(), b.view, b.sampler);
             }
 
+            if (analyticClip != null) UiClipUniforms.bind(command, analyticClip);
             RhiDrawCommand encoded = command.build();
             if (commands != null) {
                 commands.add(encoded);
@@ -183,6 +193,7 @@ public final class MeshRenderer {
             pipeline = null;
             mesh = null;
             transform = null;
+            analyticClip = null;
             uniforms.clear();
             samplers.clear();
             taken = false;

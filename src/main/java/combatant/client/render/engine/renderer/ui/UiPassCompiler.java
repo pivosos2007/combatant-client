@@ -11,16 +11,20 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.command.UiCommandKind;
 import combatant.client.render.engine.command.UiSemanticCommandBuffer;
+import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
+import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
+import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
+import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectLowering;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
+import combatant.client.render.engine.rhi.RhiGraphicsCommand;
+import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.text.TextRenderSystem;
 import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
 import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
-import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.render.engine.uniform.impl.UiGlassFrameUniforms;
 import combatant.client.util.logging.DebugLog;
 import java.util.ArrayList;
@@ -30,7 +34,15 @@ import net.minecraft.client.Minecraft;
 
 /** Compiles queued UI work into render passes. */
 public final class UiPassCompiler {
-    private final ArrayList<Object> pending = new ArrayList<>(8);
+    private ArrayList<Object> pending = new ArrayList<>(8);
+    private ArrayList<Object> draining = new ArrayList<>(8);
+    private final ArrayList<UiBatchPlan.Pass> passScratch = new ArrayList<>(8);
+    private final ArrayList<UiBatchPlan.Pass> coalescedScratch = new ArrayList<>(8);
+    private final ArrayList<RhiDrawCommand> drawScratch = new ArrayList<>(8);
+    private final ArrayList<RhiGraphicsCommand> primaryScratch = new ArrayList<>(64);
+    private final ArrayList<RhiGraphicsCommand> replayScratch = new ArrayList<>(16);
+    private boolean compiling;
+    private final UiTransientTargetPlan transientPlan = new UiTransientTargetPlan();
 
     private record OrderedSubmission(OrderedUiBatcher batcher, boolean finish) {
     }
@@ -49,26 +61,54 @@ public final class UiPassCompiler {
         return !pending.isEmpty();
     }
 
+    void cancelOrdered(OrderedUiBatcher batcher) {
+        if (!pending.isEmpty()) pending.removeIf(work -> work instanceof OrderedSubmission ordered && ordered.batcher() == batcher);
+    }
+
+    void discardPending() {
+        pending.clear();
+    }
+
     public UiBatchPlan compile(UiSemanticCommandBuffer semanticCommands) {
-        // Drain first. Work recorded while this plan executes belongs to the next compile iteration.
-        List<Object> queued;
-        if (pending.isEmpty()) {
-            queued = List.of();
-        } else {
-            queued = List.copyOf(pending);
-            pending.clear();
-        }
-
-        ArrayList<UiBatchPlan.Pass> executablePasses = new ArrayList<>(queued.size());
-        for (Object work : queued) {
-            if (work instanceof UiBatchPlan.Pass pass) {
-                executablePasses.add(pass);
-            } else if (work instanceof OrderedSubmission ordered) {
-                executablePasses.add(compileOrdered(ordered));
+        if (compiling) throw new IllegalStateException("Recursive UI plan compilation");
+        compiling = true;
+        transientPlan.resetMetrics();
+        ArrayList<Object> queued = pending;
+        pending = draining;
+        draining = queued;
+        try {
+            for (int i = 0; i < queued.size(); i++) {
+                Object work = queued.get(i);
+                if (work instanceof UiBatchPlan.Pass pass) {
+                    passScratch.add(pass);
+                } else if (work instanceof OrderedSubmission ordered) {
+                    passScratch.add(compileOrdered(ordered));
+                }
             }
+            UiBatchPlan plan = buildPlan(coalesceDirectPasses(passScratch), semanticCommands);
+            if (semanticCommands != null) {
+                semanticCommands.stats().addTransientPlanningStats(
+                        transientPlan.requests(), transientPlan.hits(), transientPlan.descriptorsCreated());
+            }
+            return plan;
+        } catch (RuntimeException | Error failure) {
+            for (int i = 0; i < passScratch.size(); i++) {
+                closeDraws(passScratch.get(i).drawCommands());
+            }
+            throw failure;
+        } finally {
+            queued.clear();
+            passScratch.clear();
+            coalescedScratch.clear();
+            drawScratch.clear();
+            primaryScratch.clear();
+            replayScratch.clear();
+            compiling = false;
         }
-        executablePasses = coalesceDirectPasses(executablePasses);
+    }
 
+    private static UiBatchPlan buildPlan(List<UiBatchPlan.Pass> executablePasses,
+                                         UiSemanticCommandBuffer semanticCommands) {
         int shapes = 0;
         int paths = 0;
         int textures = 0;
@@ -114,10 +154,19 @@ public final class UiPassCompiler {
         );
     }
 
-    private static UiBatchPlan.Pass compileOrdered(OrderedSubmission submission) {
+    private UiBatchPlan.Pass compileOrdered(OrderedSubmission submission) {
         OrderedUiBatcher batcher = submission.batcher();
         boolean finish = submission.finish();
         int orderedBatchCount = batcher.pendingBatchCount();
+
+        // Compilation and execution share one frame; direct and callback paths may both
+        // submit partially before failing. Transfer before either can access the pinned view.
+        if (!batcher.prepareSubmissionBorrows()) {
+            DebugLog.warnOnce("ui.asset.lease.replay-backend",
+                    "[UI] Discarding ordered texture submission outside its backend or recording phase");
+            batcher.releaseAfterDeferred();
+            return new UiBatchPlan.Pass("Ui.DiscardedOrderedSequence", 0, (frame, rhi) -> {});
+        }
 
         OrderedKind kind = classifyOrdered(batcher);
         if (kind == OrderedKind.ITEMS) {
@@ -144,7 +193,7 @@ public final class UiPassCompiler {
         if (mc == null) return captureAwarePass(batcher, finish, orderedBatchCount, "missing_minecraft");
         RenderTarget framebuffer = mc.gameRenderer.mainRenderTarget();
         if (framebuffer == null) return captureAwarePass(batcher, finish, orderedBatchCount, "missing_framebuffer");
-        GpuTextureView mainColorView = UiMsaaClipLayer.currentColorAttachment(framebuffer.getColorTextureView());
+        GpuTextureView mainColorView = framebuffer.getColorTextureView();
         if (mainColorView == null) return captureAwarePass(batcher, finish, orderedBatchCount, "missing_color");
         GpuTextureView uiUnderlayView = batcher.resolveUiUnderlayView(mc);
         GpuTextureView secondaryReplayView = batcher.hudBackdropContribution
@@ -153,7 +202,11 @@ public final class UiPassCompiler {
 
         float screenW = mc.getWindow().getWidth();
         float screenH = mc.getWindow().getHeight();
-        ArrayList<RhiDrawCommand> draws = new ArrayList<>(Math.max(1, orderedBatchCount));
+        ArrayList<RhiDrawCommand> draws = drawScratch;
+        draws.clear();
+        primaryScratch.clear();
+        replayScratch.clear();
+        primaryScratch.ensureCapacity(orderedBatchCount);
         GpuBufferSlice uiBatch = null;
         int logicalDraws = 0;
         int vertices = 0;
@@ -162,6 +215,7 @@ public final class UiPassCompiler {
         // Capture-aware execution resets this before replay. Direct compiler lowering has the same
         // lifetime semantics even though these batches do not consume blur resources.
         batcher.resetSharedBlur();
+        GlobalScissorState.Snapshot appliedScissor = GlobalScissorState.snapshot();
 
         try {
             for (Object entry : batcher.order) {
@@ -170,6 +224,9 @@ public final class UiPassCompiler {
                     vertices += textBatch.mesh.getVertexCount();
                     indices += textBatch.mesh.getIndicesCount();
                     logicalDraws++;
+                    if (textBatch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(textBatch.scissorSnapshot, appliedScissor)
+                            && UiNativeClip.appendText(CombatantRenderSystem.rhi(), textBatch, mainColorView,
+                                    secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
                     int mirrorStart = draws.size();
                     TextRenderSystem.appendGlyphMeshCommand(
                             draws,
@@ -180,8 +237,10 @@ public final class UiPassCompiler {
                             textBatch.placement,
                             textBatch.clipSnapshot
                     );
+                    if (textBatch.effectChain.active()) UiSurfaceEffectLowering.apply(draws, mirrorStart, textBatch.effectChain, screenW, screenH);
                     OrderedUiBatcher.mirrorNewDraws(draws, mirrorStart,
-                            textBatch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                            secondaryReplayView);
+                    collectOrdinaryDraws();
                     continue;
                 }
 
@@ -193,11 +252,19 @@ public final class UiPassCompiler {
                 vertices += batch.mesh.getVertexCount();
                 indices += batch.mesh.getIndicesCount();
 
+                if (batch.hasTablePaint()) {
+                    UiNativeTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, mainColorView,
+                            secondaryReplayView, appliedScissor, primaryScratch, replayScratch);
+                    continue;
+                }
+                if (batch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(batch.scissorSnapshot, appliedScissor)
+                        && UiNativeClip.appendBatch(CombatantRenderSystem.rhi(), batch, mainColorView,
+                                secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
+
                 UiPbrTextureSets.Binding materialMicro = batch.type.usesMaterialTexture()
                         ? UiPbrTextureSets.resolve(batch.materialMode) : null;
                 MeshRenderer builder = MeshRenderer.begin()
                         .attachments(mainColorView, null)
-                        .clearColor(UiMsaaClipLayer.consumePendingColorClear(mainColorView))
                         .pipeline(pipelineFor(batch))
                         .mesh(batch.mesh);
 
@@ -218,7 +285,7 @@ public final class UiPassCompiler {
                     }
                 }
                 if (batch.clipSnapshot.usesAnalyticPipeline()) {
-                    builder.uniform("UIClip", UiClipUniforms.write(batch.clipSnapshot));
+                    builder.analyticClip(batch.clipSnapshot);
                 }
                 if (batch.type.usesSampler) {
                     builder.sampler("u_Texture", batch.view, batch.sampler);
@@ -230,46 +297,45 @@ public final class UiPassCompiler {
 
                 int mirrorStart = draws.size();
                 builder.endTo(draws);
+                if (batch.effectChain.active()) UiSurfaceEffectLowering.apply(draws, mirrorStart, batch.effectChain, screenW, screenH);
                 OrderedUiBatcher.mirrorNewDraws(draws, mirrorStart,
-                        batch.clipSnapshot.usesMsaaStencil() ? null : secondaryReplayView);
+                        secondaryReplayView);
+                collectOrdinaryDraws();
             }
+            int replayStart = primaryScratch.size();
+            for (int i = 0; i < replayScratch.size(); i++) primaryScratch.add(replayScratch.get(i));
+            int compiledLogicalDraws = logicalDraws;
+            int compiledVertices = vertices;
+            int compiledIndices = indices;
+            return new UiBatchPlan.Pass(
+                    "Ui.RhiDrawSequence", orderedBatchCount, primaryScratch, List.of(),
+                    UiBatchPlan.TargetAcquisition.EAGER, replayStart,
+                    (frame, rhi) -> completeDirect(batcher, finish, orderedBatchCount,
+                            compiledLogicalDraws, compiledVertices, compiledIndices)
+            );
         } catch (Throwable failure) {
             closeDraws(draws);
+            closeDraws(primaryScratch);
+            closeDraws(replayScratch);
             throw failure;
+        } finally {
+            draws.clear();
+            primaryScratch.clear();
+            replayScratch.clear();
         }
-
-        List<RhiDrawCommand> compiledDraws = draws.isEmpty()
-                ? List.of()
-                : List.copyOf(OrderedUiBatcher.groupUiUnderlayReplays(draws));
-        int compiledLogicalDraws = logicalDraws;
-        int compiledVertices = vertices;
-        int compiledIndices = indices;
-
-        return new UiBatchPlan.Pass(
-                "Ui.RhiDrawSequence",
-                orderedBatchCount,
-                compiledDraws,
-                (frame, rhi) -> completeDirect(
-                        batcher,
-                        finish,
-                        orderedBatchCount,
-                        compiledLogicalDraws,
-                        compiledVertices,
-                        compiledIndices
-                )
-        );
     }
 
     /**
      * Adjacent direct submissions share one RHI stream. This lets the backend keep the render pass
      * open across facade flush boundaries; completion callbacks still run in their original order.
      */
-    private static ArrayList<UiBatchPlan.Pass> coalesceDirectPasses(ArrayList<UiBatchPlan.Pass> input) {
+    private List<UiBatchPlan.Pass> coalesceDirectPasses(ArrayList<UiBatchPlan.Pass> input) {
         if (input.size() < 2) return input;
-        ArrayList<UiBatchPlan.Pass> output = new ArrayList<>(input.size());
+        ArrayList<UiBatchPlan.Pass> output = coalescedScratch;
+        output.ensureCapacity(input.size());
         for (int cursor = 0; cursor < input.size(); ) {
             UiBatchPlan.Pass first = input.get(cursor);
-            if (!"Ui.RhiDrawSequence".equals(first.label())) {
+            if (!first.canCoalesceDirect()) {
                 output.add(first);
                 cursor++;
                 continue;
@@ -277,7 +343,7 @@ public final class UiPassCompiler {
 
             int end = cursor + 1;
             while (end < input.size()
-                    && "Ui.RhiDrawSequence".equals(input.get(end).label())) {
+                    && input.get(end).canCoalesceDirect()) {
                 end++;
             }
             if (end == cursor + 1) {
@@ -286,22 +352,23 @@ public final class UiPassCompiler {
                 continue;
             }
 
-            ArrayList<RhiDrawCommand> draws = new ArrayList<>();
-            ArrayList<UiBatchPlan.Pass> merged = new ArrayList<>(end - cursor);
+            primaryScratch.clear();
+            replayScratch.clear();
             int orderedBatches = 0;
             for (int i = cursor; i < end; i++) {
                 UiBatchPlan.Pass pass = input.get(i);
-                draws.addAll(pass.drawCommands());
-                merged.add(pass);
+                appendPassDraws(pass, primaryScratch, replayScratch);
                 orderedBatches += pass.orderedBatchCount();
             }
-            List<RhiDrawCommand> groupedDraws = OrderedUiBatcher.groupUiUnderlayReplays(draws);
-            List<UiBatchPlan.Pass> callbacks = List.copyOf(merged);
+            int replayStart = primaryScratch.size();
+            for (int i = 0; i < replayScratch.size(); i++) primaryScratch.add(replayScratch.get(i));
+            List<UiBatchPlan.Pass> callbacks = List.copyOf(input.subList(cursor, end));
             output.add(new UiBatchPlan.Pass(
                     "Ui.RhiDrawSequence[x" + callbacks.size() + "]",
                     orderedBatches,
-                    groupedDraws,
+                    primaryScratch,
                     mergedTransientTargets(callbacks),
+                    UiBatchPlan.TargetAcquisition.EAGER, replayStart,
                     (frame, rhi) -> {
                         for (UiBatchPlan.Pass pass : callbacks) pass.executeWork(frame, rhi);
                     }
@@ -309,6 +376,27 @@ public final class UiPassCompiler {
             cursor = end;
         }
         return output;
+    }
+
+    private void collectOrdinaryDraws() {
+        for (int i = 0; i < drawScratch.size(); i++) {
+            RhiDrawCommand command = drawScratch.get(i);
+            (command.uiUnderlayReplay ? replayScratch : primaryScratch).add(command);
+        }
+        drawScratch.clear();
+    }
+
+    static void appendPassDraws(UiBatchPlan.Pass pass, List<RhiGraphicsCommand> primary,
+                                List<RhiGraphicsCommand> replays) {
+        List<? extends RhiGraphicsCommand> draws = pass.drawCommands();
+        for (int i = 0; i < pass.replayStart(); i++) primary.add(draws.get(i));
+        for (int i = pass.replayStart(); i < draws.size(); i++) replays.add(draws.get(i));
+    }
+
+    static boolean matchesScissor(UiScissorSnapshot recorded, GlobalScissorState.Snapshot applied) {
+        if (recorded == null || !recorded.active()) return applied == null;
+        return applied != null && recorded.x() == applied.x() && recorded.y() == applied.y()
+                && recorded.width() == applied.width() && recorded.height() == applied.height();
     }
 
     private enum OrderedKind {
@@ -339,7 +427,7 @@ public final class UiPassCompiler {
             } else if (entry instanceof DrawBatch batch) {
                 if (batch.type.usesBlur()
                         || batch.type.usesPreparedGlass() || batch.type.requiresMaterialScene()
-                        || batch.type.usesClimate()) {
+                        || batch.type.usesClimate() || batch.requiresShaderScene()) {
                     return OrderedKind.CAPTURE_AWARE;
                 }
                 hasDraws = true;
@@ -351,7 +439,7 @@ public final class UiPassCompiler {
         return hasDraws ? OrderedKind.DIRECT : OrderedKind.CAPTURE_AWARE;
     }
 
-    private static UiBatchPlan.Pass captureAwarePass(OrderedUiBatcher batcher,
+    private UiBatchPlan.Pass captureAwarePass(OrderedUiBatcher batcher,
                                                        boolean finish,
                                                        int orderedBatchCount,
                                                        String reason) {
@@ -368,6 +456,7 @@ public final class UiPassCompiler {
                 orderedBatchCount,
                 List.of(),
                 transientTargetsFor(batcher),
+                UiBatchPlan.TargetAcquisition.ON_DEMAND,
                 (frame, rhi) -> batcher.executeCaptureAware(finish)
         );
     }
@@ -384,8 +473,8 @@ public final class UiPassCompiler {
         return merged.isEmpty() ? List.of() : List.copyOf(merged.values());
     }
 
-    /** Declares frame-live Kawase resources before the ordered effect sequence executes them. */
-    private static List<TransientTargetDescriptor> transientTargetsFor(OrderedUiBatcher batcher) {
+    /** Describes potential frame-live resources; the ordered effect sequence acquires them on demand. */
+    private List<TransientTargetDescriptor> transientTargetsFor(OrderedUiBatcher batcher) {
         if (batcher == null || batcher.order.isEmpty()) return List.of();
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.getWindow() == null) return List.of();
@@ -394,7 +483,7 @@ public final class UiPassCompiler {
         int screenHeight = minecraft.getWindow().getHeight();
         if (screenWidth <= 0 || screenHeight <= 0) return List.of();
 
-        LinkedHashMap<String, TransientTargetDescriptor> descriptors = new LinkedHashMap<>();
+        transientPlan.begin(screenWidth, screenHeight);
         boolean needsEffectsTarget = false;
         boolean needsMaterialOutput = false;
         boolean needsCapturedScene = false;
@@ -402,14 +491,22 @@ public final class UiPassCompiler {
         boolean needsUiUnderlay = false;
         for (Object entry : batcher.order) {
             if (entry instanceof TextBatch textBatch && textBatch.liquidGlass) {
-                needsCapturedScene = true;
-                declareBlurChain(descriptors, "captured-world",
-                        UiBlurQuality.GLASS.iterations,
-                        screenWidth, screenHeight);
+                UiBackdropRequest request = textBatch.backdropRequest != null
+                        ? textBatch.backdropRequest
+                        : UiBackdropRequest.capturedSceneGlass(textBatch.glassBounds,
+                                UiBlurQuality.LIQUID_GLASS, UiBlurQuality.GLASS_OFFSET_PX);
+                needsCapturedScene |= request.requiresCapturedScene();
+                needsUiUnderlay |= request.requiresUiUnderlayCapture();
+                needsCurrentTargetSnapshot |= request.sceneSource() == UiBackdropRequest.SceneSource.CURRENT_TARGET;
+                transientPlan.requireTextSceneBlur(request);
+                transientPlan.requireTextReplaySnapshot(request);
                 continue;
             }
             if (!(entry instanceof DrawBatch batch)) continue;
             needsEffectsTarget |= batch.type.usesBlur();
+            // Captured-world reads also reserve scratch for the possible replay-alias copy.
+            needsCurrentTargetSnapshot |= batch.type.usesClimate() || batch.requiresShaderScene();
+            needsCapturedScene |= batch.requiresShaderCapturedScene();
             if (batch.type.requiresMaterialScene()) {
                 needsMaterialOutput = true;
                 needsCurrentTargetSnapshot |= batch.materialLightingSource
@@ -422,95 +519,36 @@ public final class UiPassCompiler {
                     (batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.CURRENT_TARGET
                             || batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.STACKED_LENSES)
                             && batch.type.usesPreparedGlass();
+            boolean independentUnderlayBlur = batch.type.usesPreparedGlass()
+                    && batch.backdropRequest.requiresIndependentUnderlayBlur();
+            needsCurrentTargetSnapshot |= independentUnderlayBlur;
             needsUiUnderlay |= batch.backdropRequest.requiresUiUnderlayCapture();
             if (batch.type.usesBlur()
                     || batch.type.usesPreparedGlass() && batch.backdropRequest.sceneBlur().enabled()) {
-                String sceneDomain = batch.backdropRequest.usesUiUnderlayAsScene()
-                        ? "ui-underlay"
+                UiEffectTargets.Domain sceneDomain = independentUnderlayBlur
+                        ? UiEffectTargets.Domain.CURRENT_TARGET
+                        : batch.backdropRequest.usesUiUnderlayAsScene()
+                        ? UiEffectTargets.Domain.UI_UNDERLAY
                         : batch.backdropRequest.requiresCapturedScene()
-                        ? "captured-world"
-                        : batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.CURRENT_TARGET
-                        ? "current-target"
-                        : "surface";
-                declareBlurChain(descriptors, sceneDomain, batch.blurQuality.iterations, screenWidth, screenHeight);
+                        ? UiEffectTargets.Domain.CAPTURED_WORLD
+                        : batch.type.usesPreparedGlass()
+                                && batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.CURRENT_TARGET
+                        ? UiEffectTargets.Domain.CURRENT_TARGET
+                        : UiEffectTargets.Domain.SURFACE;
+                transientPlan.requireBlur(sceneDomain, batch.blurQuality.iterations);
             }
             if (batch.type.usesPreparedGlass()
                     && batch.backdropRequest.uiUnderlayMode() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.UiUnderlayMode.BLUR) {
-                UiBlurQuality quality = rendererQuality(batch.backdropRequest.uiBlur().quality());
-                declareBlurChain(descriptors, "ui-underlay", quality.iterations, screenWidth, screenHeight);
+                transientPlan.requireBlur(UiEffectTargets.Domain.UI_UNDERLAY,
+                        batch.backdropRequest.uiBlur().quality().iterations);
             }
         }
-        if (needsMaterialOutput) {
-            TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
-                    "combatant-ui-material-output", screenWidth, screenHeight, false, "Ui.materialOutput");
-            descriptors.putIfAbsent(descriptor.logicalKey(), descriptor);
-        }
-        if (needsEffectsTarget) {
-            TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
-                    "combatant-ui-effects", screenWidth, screenHeight, false, "Ui.effects"
-            );
-            descriptors.putIfAbsent(descriptor.logicalKey(), descriptor);
-        }
-        if (needsCapturedScene) {
-            TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
-                    "combatant-ui-glass-source", screenWidth, screenHeight, false, "Ui.glassSource"
-            );
-            descriptors.putIfAbsent(descriptor.logicalKey(), descriptor);
-        }
-        if (needsCurrentTargetSnapshot) {
-            TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
-                    "combatant-ui-current-target-snapshot", screenWidth, screenHeight, false,
-                    "Ui.currentTargetSnapshot"
-            );
-            descriptors.putIfAbsent(descriptor.logicalKey(), descriptor);
-        }
-        if (needsUiUnderlay) {
-            TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
-                    "combatant-ui-underlay", screenWidth, screenHeight, false, "Ui.uiUnderlay"
-            );
-            descriptors.putIfAbsent(descriptor.logicalKey(), descriptor);
-        }
-        return descriptors.isEmpty() ? List.of() : List.copyOf(descriptors.values());
-    }
-
-    private static UiBlurQuality rendererQuality(
-            UiBlurQuality quality) {
-        return switch (quality != null ? quality
-                : UiBlurQuality.LOW) {
-            case LOW -> UiBlurQuality.LOW;
-            case MEDIUM -> UiBlurQuality.MEDIUM;
-            case HIGH -> UiBlurQuality.HIGH;
-            case ULTRA -> UiBlurQuality.ULTRA;
-            case LIQUID_GLASS -> UiBlurQuality.LIQUID_GLASS;
-        };
-    }
-
-    private static void declareBlurChain(LinkedHashMap<String, TransientTargetDescriptor> output,
-                                         String sourceDomain,
-                                         int iterations,
-                                         int screenWidth,
-                                         int screenHeight) {
-        int levels = Math.max(1, Math.min(UiBlurQuality.ULTRA.iterations, iterations));
-        for (int level = 0; level < levels; level++) {
-            declareBlurTarget(output, sourceDomain, level, screenWidth, screenHeight);
-        }
-    }
-
-    private static void declareBlurTarget(LinkedHashMap<String, TransientTargetDescriptor> output,
-                                          String sourceDomain,
-                                          int level,
-                                          int screenWidth,
-                                          int screenHeight) {
-        int divisor = 1 << (level + 1);
-        String logicalName = "ui-blur-" + sourceDomain + "-level-" + level;
-        TransientTargetDescriptor descriptor = TransientTargetDescriptor.frame(
-                logicalName,
-                Math.max(1, screenWidth / divisor),
-                Math.max(1, screenHeight / divisor),
-                false,
-                "UiPassCompiler.blur"
-        );
-        output.putIfAbsent(descriptor.logicalKey(), descriptor);
+        if (needsMaterialOutput) transientPlan.require(UiEffectTargets.Attachment.MATERIAL_OUTPUT);
+        if (needsEffectsTarget) transientPlan.require(UiEffectTargets.Attachment.EFFECTS);
+        if (needsCapturedScene) transientPlan.require(UiEffectTargets.Attachment.CAPTURED_SCENE);
+        if (needsCurrentTargetSnapshot) transientPlan.require(UiEffectTargets.Attachment.CURRENT_TARGET_SNAPSHOT);
+        if (needsUiUnderlay) transientPlan.require(UiEffectTargets.Attachment.UI_UNDERLAY);
+        return transientPlan.finish();
     }
 
     private static String captureAwareReason(OrderedUiBatcher batcher) {
@@ -518,6 +556,7 @@ public final class UiPassCompiler {
         boolean blur = false;
         boolean preparedGlass = false;
         boolean climateRefraction = false;
+        boolean shaderScene = false;
         boolean unknown = false;
         for (Object entry : batcher.order) {
             if (entry instanceof ItemBatch) {
@@ -528,6 +567,7 @@ public final class UiPassCompiler {
                 blur |= batch.type.usesBlur();
                 preparedGlass |= batch.type.usesPreparedGlass();
                 climateRefraction |= batch.type.usesClimate();
+                shaderScene |= batch.requiresShaderScene();
             } else {
                 unknown = true;
             }
@@ -538,6 +578,7 @@ public final class UiPassCompiler {
         appendReason(reason, blur ? "blur_capture" : null);
         appendReason(reason, preparedGlass ? "prepared_glass" : null);
         appendReason(reason, climateRefraction ? "climate_refraction_capture" : null);
+        appendReason(reason, shaderScene ? "shader_material_scene_capture" : null);
         appendReason(reason, unknown ? "unknown_entry" : null);
         return reason.isEmpty() ? "unsupported_order" : reason.toString();
     }
@@ -586,10 +627,10 @@ public final class UiPassCompiler {
         return batch.type.pipelineFor(batch.clipSnapshot);
     }
 
-    private static void closeDraws(List<RhiDrawCommand> draws) {
-        if (draws == null || draws.isEmpty()) return;
-        for (RhiDrawCommand command : draws) {
-            if (command != null && command.mesh != null) command.mesh.close();
+    private static void closeDraws(List<? extends RhiGraphicsCommand> draws) {
+        for (int i = 0; i < draws.size(); i++) {
+            RhiGraphicsCommand command = draws.get(i);
+            if (command != null && command.mesh() != null) command.mesh().close();
         }
     }
 }

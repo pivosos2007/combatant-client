@@ -9,7 +9,8 @@ package combatant.client.features.gui.clickgui.layout.screen.settings.implement.
 
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
@@ -50,7 +51,7 @@ final class SpectrumThemeSwatchTooltip {
     }
 
     void render(Anchor hovered, float panelX, float panelY, float panelW, float panelH) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         if (hovered != null) {
             if (!hovered.sameSwatch(displayed)) {
                 displayed = hovered;
@@ -65,8 +66,8 @@ final class SpectrumThemeSwatchTooltip {
         }
 
         float target = hovered != null && hoverTime >= HOVER_DELAY ? 1f : 0f;
-        opacity = AnimationUtility.approach(opacity, target, dt, target > opacity ? 16f : 20f);
-        opacity = AnimationUtility.snap(opacity, target, 0.01f);
+        opacity = ScalarInterpolation.stepByRateIeee(opacity, target, dt, target > opacity ? 16f : 20f);
+        opacity = ScalarInterpolation.snapWithinIeee(opacity, target, 0.01f);
         if (displayed == null || opacity <= 0.01f) {
             if (hovered == null) displayed = null;
             return;
@@ -85,14 +86,14 @@ final class SpectrumThemeSwatchTooltip {
         float minX = panelX + 12f;
         float maxX = panelX + panelW - 12f - width;
         float center = anchor.x + anchor.w * 0.5f;
-        float x = AnimationUtility.clamp(center - width * 0.5f, minX, Math.max(minX, maxX));
+        float x = ScalarInterpolation.clampIeee(center - width * 0.5f, minX, Math.max(minX, maxX));
 
         float panelTop = panelY + 12f;
         float panelBottom = panelY + panelH - 12f;
         boolean above = anchor.y - height - tipHeight - gap >= panelTop;
         float y = above ? anchor.y - height - tipHeight - gap : anchor.y + anchor.h + tipHeight + gap;
-        y = AnimationUtility.clamp(y, panelTop, Math.max(panelTop, panelBottom - height));
-        float tipX = AnimationUtility.clamp(center - tipWidth * 0.5f,
+        y = ScalarInterpolation.clampIeee(y, panelTop, Math.max(panelTop, panelBottom - height));
+        float tipX = ScalarInterpolation.clampIeee(center - tipWidth * 0.5f,
                 x + 14f, x + width - tipWidth - 14f);
         float tipY = above ? y + height : y - tipHeight;
 
@@ -142,6 +143,6 @@ final class SpectrumThemeSwatchTooltip {
     }
 
     private static int faded(int color, float alpha) {
-        return (Math.round(255f * AnimationUtility.clamp01(alpha)) << 24) | (color & 0x00FFFFFF);
+        return (Math.round(255f * ScalarInterpolation.clampUnitIeee(alpha)) << 24) | (color & 0x00FFFFFF);
     }
 }

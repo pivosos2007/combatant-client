@@ -8,10 +8,13 @@
 package combatant.client.render.engine.renderer.ui.primitive.impl;
 
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
+import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent.BlurComposite;
 import combatant.client.render.engine.renderer.ui.primitive.UiDrawOperation;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
+import combatant.client.render.engine.ui.material.UiPaint;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -22,6 +25,14 @@ public final class UiBlurOperations {
                          float radius, float quality, float brightness, float alpha, int ignoredTintRgb) implements UiDrawOperation {
         @Override public void encode(UiDrawContext context) {
             context.blur().blurRect(x, y, w, h, radius, quality, brightness, alpha, ignoredTintRgb);
+        }
+    }
+
+    public record MaskedBlurRect(UiRect bounds, float radius, UiBackdropRequest.SceneSource source,
+                                 UiBlurQuality quality, float offsetPx, float brightness, float alpha,
+                                 UiPaint mask) implements UiDrawOperation {
+        @Override public void encode(UiDrawContext context) {
+            context.blur().blurMaskedRect(bounds, radius, source, quality, offsetPx, brightness, alpha, mask);
         }
     }
 

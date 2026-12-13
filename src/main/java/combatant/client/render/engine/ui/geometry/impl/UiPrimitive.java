@@ -11,10 +11,11 @@ import combatant.client.render.engine.ui.geometry.UiCornerSpec;
 import combatant.client.render.engine.ui.geometry.UiEdgeSpec;
 import combatant.client.render.engine.ui.geometry.UiPointSequence;
 import combatant.client.render.engine.ui.geometry.UiRect;
-import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.UiConvexCoverage;
+import combatant.client.render.engine.ui.geometry.UiPolygonMeshCoverage;
 import java.util.Arrays;
 
-public final class UiPrimitive implements UiShape {
+public final class UiPrimitive implements UiConvexCoverage, UiPolygonMeshCoverage {
 
     private final UiRect bounds;
     private final UiPointSequence points;
@@ -53,6 +54,12 @@ public final class UiPrimitive implements UiShape {
         points.copyTo(destination);
     }
 
+    @Override public UiPointSequence coordinates() { return points; }
+    @Override public boolean closed() { return true; }
+    @Override public boolean providesPolygonMeshCoverage() {
+        return rounding == 0f && cornerRadii == null && UiPolygonMeshCoverage.super.providesPolygonMeshCoverage();
+    }
+
     public int pointCount() {
         return pointCount;
     }
@@ -71,6 +78,12 @@ public final class UiPrimitive implements UiShape {
 
     public boolean isConvex() {
         return convex;
+    }
+
+    @Override public boolean providesConvexCoverage() { return convex; }
+
+    @Override public float cornerRadius(int index) {
+        return cornerRadii == null ? 0f : cornerRadii[index & 3];
     }
 
     /** Returns point coordinates relative to the primitive's final bounds. */

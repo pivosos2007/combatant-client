@@ -20,7 +20,10 @@ import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleSubcategoryDefinition;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
@@ -131,7 +134,7 @@ public final class ModulesMenuScreen {
     }
 
     private static float easeOutCubic(float t) {
-        t = AnimationUtility.clamp(t, 0.0f, 1.0f);
+        t = ScalarInterpolation.clampIeee(t, 0.0f, 1.0f);
         float inv = 1.0f - t;
         return 1.0f - inv * inv * inv;
     }
@@ -149,7 +152,7 @@ public final class ModulesMenuScreen {
         float fitY = Math.max(1.0f, (areaH - verticalReserve) / (PANEL_H + 30.0f));
         float fit = Math.min(fitX, fitY);
 
-        return AnimationUtility.clamp(Math.min(LIQUID_GLASS_LOGICAL_SCALE, fit), 2.55f, LIQUID_GLASS_LOGICAL_SCALE);
+        return ScalarInterpolation.clampIeee(Math.min(LIQUID_GLASS_LOGICAL_SCALE, fit), 2.55f, LIQUID_GLASS_LOGICAL_SCALE);
     }
 
     static boolean isModuleListEditHeld() {
@@ -174,7 +177,7 @@ public final class ModulesMenuScreen {
     }
 
     private static int withAlpha(int color, float alpha) {
-        float a = AnimationUtility.clamp(alpha, 0.0f, 1.0f);
+        float a = ScalarInterpolation.clampIeee(alpha, 0.0f, 1.0f);
         int ca = (color >>> 24) & 0xFF;
         int na = Math.round(ca * a);
         return (color & 0x00FFFFFF) | ((na & 0xFF) << 24);
@@ -186,7 +189,7 @@ public final class ModulesMenuScreen {
     }
 
     private static int mix(int from, int to, float t) {
-        t = AnimationUtility.clamp(t, 0.0f, 1.0f);
+        t = ScalarInterpolation.clampIeee(t, 0.0f, 1.0f);
 
         int a = Math.round(((from >>> 24) & 0xFF) * (1.0f - t) + ((to >>> 24) & 0xFF) * t);
         int r = Math.round(((from >>> 16) & 0xFF) * (1.0f - t) + ((to >>> 16) & 0xFF) * t);
@@ -265,18 +268,18 @@ public final class ModulesMenuScreen {
         }
 
         float hiddenSearchY = visibleSearchY + 12.0f * scale;
-        searchY = AnimationUtility.lerp(hiddenSearchY, visibleSearchY, searchAnim);
+        searchY = ScalarInterpolation.lerpClampedNativePrecision(hiddenSearchY, visibleSearchY, searchAnim);
     }
 
     public void render(float mouseX, float mouseY) {
         ensureFonts();
         ModulesMenuStyle.syncTheme();
 
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         float target = openTarget ? 1.0f : 0.0f;
 
-        screenAnim = AnimationUtility.approach(screenAnim, target, dt, openTarget ? 4.8f : 7.5f);
-        screenAnim = AnimationUtility.snap(screenAnim, target, 0.01f);
+        screenAnim = ScalarInterpolation.stepByRateIeee(screenAnim, target, dt, openTarget ? 4.8f : 7.5f);
+        screenAnim = ScalarInterpolation.snapWithinIeee(screenAnim, target, 0.01f);
 
         if (screenAnim <= 0.001f && !openTarget) {
             resetTransientState();
@@ -293,8 +296,8 @@ public final class ModulesMenuScreen {
             }
             lastSearchMode = searchMode;
         }
-        searchAnim = AnimationUtility.approach(searchAnim, searchMode ? 1.0f : 0.0f, dt, 10.0f);
-        searchAnim = AnimationUtility.snap(searchAnim, searchMode ? 1.0f : 0.0f, 0.01f);
+        searchAnim = ScalarInterpolation.stepByRateIeee(searchAnim, searchMode ? 1.0f : 0.0f, dt, 10.0f);
+        searchAnim = ScalarInterpolation.snapWithinIeee(searchAnim, searchMode ? 1.0f : 0.0f, 0.01f);
 
         layout(areaX, areaY, areaW, areaH);
 
@@ -332,7 +335,7 @@ public final class ModulesMenuScreen {
     public void renderGlassPass(float alphaFactor) {
         if (screenAnim <= 0.001f) return;
 
-        float passAlpha = AnimationUtility.clamp(alphaFactor, 0.0f, 1.0f);
+        float passAlpha = ScalarInterpolation.clampIeee(alphaFactor, 0.0f, 1.0f);
         for (ModulesMenuPanel panel : panels) {
             float alpha = panelAlpha(panel) * passAlpha;
             if (alpha <= 0.001f) continue;
@@ -461,7 +464,7 @@ public final class ModulesMenuScreen {
         if (panels.isEmpty()) return screenAnim;
         float stagger = 0.055f;
         float span = Math.max(0.20f, 1.0f - stagger * Math.max(0, panels.size() - 1));
-        return AnimationUtility.clamp((screenAnim - index * stagger) / span, 0.0f, 1.0f);
+        return ScalarInterpolation.clampIeee((screenAnim - index * stagger) / span, 0.0f, 1.0f);
     }
 
     private float panelAlpha(ModulesMenuPanel panel) {
@@ -556,7 +559,7 @@ public final class ModulesMenuScreen {
 
         if (panel.swap < 0.999f) {
             float modulePageAlpha = alpha * (1.0f - panel.swap);
-            float subcategoryVisibility = 1.0f - AnimationUtility.easeOutCubic(searchAnim);
+            float subcategoryVisibility = 1.0f - Easing.OUT_CUBIC.applyClampedIeee(searchAnim);
             renderSubcategoryBar(panel, mouseX, mouseY, modulePageAlpha * subcategoryVisibility);
             renderModulePage(panel, mouseX, mouseY, modulePageAlpha);
         }
@@ -565,8 +568,8 @@ public final class ModulesMenuScreen {
             renderSettingsPage(panel, mouseX, mouseY, alpha * panel.swap);
         }
 
-        float searchCollapse = AnimationUtility.easeOutCubic(searchAnim);
-        float moduleHeaderH = AnimationUtility.lerp(MODULE_HEADER_H, BASE_HEADER_H, searchCollapse);
+        float searchCollapse = Easing.OUT_CUBIC.applyClampedIeee(searchAnim);
+        float moduleHeaderH = ScalarInterpolation.lerpClampedNativePrecision(MODULE_HEADER_H, BASE_HEADER_H, searchCollapse);
         float headerH = moduleHeaderH + (BASE_HEADER_H - moduleHeaderH) * panel.swap;
         LayoutRender2D.rect(
                 panel.x + 8.0f * scale,
@@ -614,9 +617,9 @@ public final class ModulesMenuScreen {
         }
 
         panel.maxSubcategoryScroll = Math.max(0.0f, contentW - rowW);
-        panel.subcategoryScroll = AnimationUtility.clamp(
+        panel.subcategoryScroll = ScalarInterpolation.clampIeee(
                 panel.subcategoryScroll, 0.0f, panel.maxSubcategoryScroll);
-        panel.subcategorySmoothScroll = AnimationUtility.clamp(
+        panel.subcategorySmoothScroll = ScalarInterpolation.clampIeee(
                 panel.subcategorySmoothScroll, 0.0f, panel.maxSubcategoryScroll);
         boolean searchMode = ClickGuiSearch.isActive() || ClickGuiSearch.hasQuery();
         if (searchMode) {
@@ -654,10 +657,10 @@ public final class ModulesMenuScreen {
 
         float hintFadeDistance = 7.5f * scale;
         float leftHintTarget = panel.maxSubcategoryScroll > 0.5f
-                ? AnimationUtility.clamp01(scroll / Math.max(0.001f, hintFadeDistance))
+                ? ScalarInterpolation.clampUnitIeee(scroll / Math.max(0.001f, hintFadeDistance))
                 : 0.0f;
         float rightHintTarget = panel.maxSubcategoryScroll > 0.5f
-                ? AnimationUtility.clamp01((panel.maxSubcategoryScroll - scroll) / Math.max(0.001f, hintFadeDistance))
+                ? ScalarInterpolation.clampUnitIeee((panel.maxSubcategoryScroll - scroll) / Math.max(0.001f, hintFadeDistance))
                 : 0.0f;
         panel.animateSubcategoryScrollHints(leftHintTarget, rightHintTarget);
 
@@ -705,20 +708,20 @@ public final class ModulesMenuScreen {
 
             // Faster lead/trail movement. There is still no threshold swap: both lobes converge into
             // the target continuously, but the whole transition now finishes in ~150 ms.
-            float progress = AnimationUtility.clamp01(panel.subcategoryIndicatorProgress);
-            float leadProgress = AnimationUtility.easeOutQuint(AnimationUtility.clamp01(progress * 1.10f));
-            float trailProgress = AnimationUtility.easeOutCubic(
-                    AnimationUtility.clamp01((progress - 0.035f) / 0.965f)
+            float progress = ScalarInterpolation.clampUnitIeee(panel.subcategoryIndicatorProgress);
+            float leadProgress = Easing.OUT_QUINT.applyClampedIeee(ScalarInterpolation.clampUnitIeee(progress * 1.10f));
+            float trailProgress = Easing.OUT_CUBIC.applyClampedIeee(
+                    ScalarInterpolation.clampUnitIeee((progress - 0.035f) / 0.965f)
             );
             float motion = (float) Math.sin(Math.PI * progress);
 
-            float leadX = AnimationUtility.lerp(
+            float leadX = ScalarInterpolation.lerpClampedNativePrecision(
                     panel.subcategoryIndicatorStartX, panel.subcategoryIndicatorTargetX, leadProgress) - scroll;
-            float leadW = AnimationUtility.lerp(
+            float leadW = ScalarInterpolation.lerpClampedNativePrecision(
                     panel.subcategoryIndicatorStartW, panel.subcategoryIndicatorTargetW, leadProgress);
-            float trailX = AnimationUtility.lerp(
+            float trailX = ScalarInterpolation.lerpClampedNativePrecision(
                     panel.subcategoryIndicatorStartX, panel.subcategoryIndicatorTargetX, trailProgress) - scroll;
-            float trailW = AnimationUtility.lerp(
+            float trailW = ScalarInterpolation.lerpClampedNativePrecision(
                     panel.subcategoryIndicatorStartW, panel.subcategoryIndicatorTargetW, trailProgress);
 
             float smoothing = (2.15f + 0.80f * motion) * scale;
@@ -780,8 +783,8 @@ public final class ModulesMenuScreen {
                                               float rowW,
                                               float rowH,
                                               float alpha) {
-        float left = AnimationUtility.easeOutCubic(panel.subcategoryLeftHintAnim);
-        float right = AnimationUtility.easeOutCubic(panel.subcategoryRightHintAnim);
+        float left = Easing.OUT_CUBIC.applyClampedIeee(panel.subcategoryLeftHintAnim);
+        float right = Easing.OUT_CUBIC.applyClampedIeee(panel.subcategoryRightHintAnim);
         if (Math.max(left, right) <= 0.002f || alpha <= 0.002f) return;
 
         float fadeW = 10.5f * scale;
@@ -813,8 +816,8 @@ public final class ModulesMenuScreen {
         float iconSize = 5.15f * scale;
         float iconY = rowY + (rowH - iconSize) * 0.5f;
         // Tiny motion keeps the hint perceptible without turning it into a pulsing CTA.
-        float pulse = (float) Math.sin(AnimationUtility.time(0.0045f, AnimationUtility.Mode.NANOS));
-        float travel = pulse * 0.28f * scale * direction * AnimationUtility.clamp01(alpha);
+        float pulse = (float) Math.sin(FastFps.frameTiming().phase(0.0045f, VisualSource.MONOTONIC));
+        float travel = pulse * 0.28f * scale * direction * ScalarInterpolation.clampUnitIeee(alpha);
         int iconColor = withAlpha(ModulesMenuStyle.text(), Math.round(alpha * 216.0f));
         CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of(icon, x + travel, iconY, iconSize, iconSize,
                 SvgRenderOptions.overrideColor(iconColor)));
@@ -823,15 +826,15 @@ public final class ModulesMenuScreen {
     private void renderModulePage(ModulesMenuPanel panel, float mouseX, float mouseY, float alpha) {
         if (alpha <= 0.001f) return;
 
-        float categorySwitch = AnimationUtility.easeOutQuint(panel.subcategoryContentAnim);
-        float switchAlpha = AnimationUtility.clamp(categorySwitch, 0.0f, 1.0f);
+        float categorySwitch = Easing.OUT_QUINT.applyClampedIeee(panel.subcategoryContentAnim);
+        float switchAlpha = ScalarInterpolation.clampIeee(categorySwitch, 0.0f, 1.0f);
         alpha *= switchAlpha;
         if (alpha <= 0.001f) return;
 
         float switchOffset = (1.0f - categorySwitch) * 4.0f * scale * panel.subcategoryDirection;
         float pageX = panel.x - panel.w * panel.swap + switchOffset;
-        float searchCollapse = AnimationUtility.easeOutCubic(searchAnim);
-        float moduleHeaderH = AnimationUtility.lerp(MODULE_HEADER_H, BASE_HEADER_H, searchCollapse);
+        float searchCollapse = Easing.OUT_CUBIC.applyClampedIeee(searchAnim);
+        float moduleHeaderH = ScalarInterpolation.lerpClampedNativePrecision(MODULE_HEADER_H, BASE_HEADER_H, searchCollapse);
         float listY = panel.y + (moduleHeaderH + SEPARATOR_H - 1.0f) * scale;
         float clipY = panel.y + (moduleHeaderH + SEPARATOR_H) * scale;
         float clipH = panel.h - (moduleHeaderH + SEPARATOR_H) * scale - 0.5f * scale;
@@ -847,12 +850,6 @@ public final class ModulesMenuScreen {
         ModuleSubcategoryDefinition subcategoryFilter = globalSearch ? null : panel.activeSubcategory();
         List<ModuleComponent.CardEntry> entries = ModulesMenuResolver.buildCards(panel.category, subcategoryFilter);
         boolean panelShapeClip = false;
-        if (ClipFunction.usesMsaaStencilByDefault()) {
-            // The selected fallback owns the complete panel subtree, including procedural hovers.
-            // This is one local MSAA layer per panel, never one layer per hovered module.
-            panelShapeClip = ClipFunction.pushRoundedRect(
-                    panel.x, panel.y, panel.w, panel.h, PANEL_RADIUS * scale);
-        }
         try {
             for (ModuleComponent.CardEntry entry : entries) {
                 if (!ClickGuiSearch.matches(entry.title(), entry.searchAliases())) continue;
@@ -873,12 +870,8 @@ public final class ModulesMenuScreen {
             }
 
             LayoutRender2D.flushRenderer();
-            if (!panelShapeClip) {
-                // In the normal analytic mode the material has no analytic permutation, so only
-                // text/shapes enter the analytic scope. MSAA mode above keeps everything together.
-                panelShapeClip = ClipFunction.pushRoundedRect(
-                        panel.x, panel.y, panel.w, panel.h, PANEL_RADIUS * scale);
-            }
+            panelShapeClip = ClipFunction.pushRoundedRectAnalyticRequired(
+                    panel.x, panel.y, panel.w, panel.h, PANEL_RADIUS * scale);
             // Every standalone TextRenderer.end() is an execution boundary. Without this scope,
             // each visible module label splits otherwise compatible shape/text work into another
             // tiny mesh upload, render pass and pipeline round-trip. The complete row list shares
@@ -915,9 +908,9 @@ public final class ModulesMenuScreen {
         }
 
         panel.maxModulesScroll = Math.max(0.0f, total - clipH);
-        panel.modulesScroll = AnimationUtility.clamp(panel.modulesScroll, 0.0f, panel.maxModulesScroll);
-        panel.modulesSmoothScroll = AnimationUtility.approach(panel.modulesSmoothScroll, panel.modulesScroll, 0.22f);
-        panel.modulesSmoothScroll = AnimationUtility.snap(panel.modulesSmoothScroll, panel.modulesScroll, 0.05f);
+        panel.modulesScroll = ScalarInterpolation.clampIeee(panel.modulesScroll, 0.0f, panel.maxModulesScroll);
+        panel.modulesSmoothScroll = ScalarInterpolation.lerpClampedNativePrecision(panel.modulesSmoothScroll, panel.modulesScroll, 0.22f);
+        panel.modulesSmoothScroll = ScalarInterpolation.snapWithinIeee(panel.modulesSmoothScroll, panel.modulesScroll, 0.05f);
 
         if (clipped) ScissorFunction.pop();
 
@@ -1105,7 +1098,7 @@ public final class ModulesMenuScreen {
                 panel.y,
                 panel.w,
                 panel.h,
-                ClipFunction.usesMsaaStencilByDefault() ? 0.0f : PANEL_RADIUS * scale,
+                PANEL_RADIUS * scale,
                 categoryEffectMode(panel.category),
                 hoverAnim,
                 categoryEffectTime(),
@@ -1161,13 +1154,13 @@ public final class ModulesMenuScreen {
         }
 
         float target = hasTarget ? 1.0f : 0.0f;
-        hoverDescriptionAnim = AnimationUtility.approach(
+        hoverDescriptionAnim = ScalarInterpolation.stepByRateIeee(
                 hoverDescriptionAnim,
                 target,
                 dt,
                 hasTarget ? 9.5f : 11.5f
         );
-        hoverDescriptionAnim = AnimationUtility.snap(hoverDescriptionAnim, target, 0.008f);
+        hoverDescriptionAnim = ScalarInterpolation.snapWithinIeee(hoverDescriptionAnim, target, 0.008f);
 
         if (!hasTarget && hoverDescriptionAnim <= 0.001f) {
             activeHoverDescriptionId = null;
@@ -1179,11 +1172,11 @@ public final class ModulesMenuScreen {
 
     private void renderHoverDescription() {
         if (comfortaa == null || activeHoverDescription == null || activeHoverDescription.isBlank()) return;
-        float raw = AnimationUtility.clamp01(hoverDescriptionAnim);
+        float raw = ScalarInterpolation.clampUnitIeee(hoverDescriptionAnim);
         if (raw <= 0.001f) return;
 
-        float alphaProgress = AnimationUtility.easeOutQuint(raw);
-        float motionProgress = AnimationUtility.easeOutBack(raw, 0.72f);
+        float alphaProgress = Easing.OUT_QUINT.applyClampedIeee(raw);
+        float motionProgress = Easing.OUT_BACK.applyBackClampedIeee(raw, 0.72f);
         float alpha = alphaProgress * easeOutCubic(screenAnim);
         if (alpha <= 0.001f) return;
 
@@ -1314,8 +1307,8 @@ public final class ModulesMenuScreen {
 
     private static float horizontalMarqueeFade(float px, float left, float right, float fadeWidth) {
         if (fadeWidth <= 0.0f) return 1.0f;
-        float leftAlpha = AnimationUtility.clamp01((px - left) / fadeWidth);
-        float rightAlpha = AnimationUtility.clamp01((right - px) / fadeWidth);
+        float leftAlpha = ScalarInterpolation.clampUnitIeee((px - left) / fadeWidth);
+        float rightAlpha = ScalarInterpolation.clampUnitIeee((right - px) / fadeWidth);
         return Math.min(leftAlpha, rightAlpha);
     }
 
@@ -1467,9 +1460,9 @@ public final class ModulesMenuScreen {
         }
 
         panel.maxSettingsScroll = Math.max(0.0f, total - clipH);
-        panel.settingsScroll = AnimationUtility.clamp(panel.settingsScroll, 0.0f, panel.maxSettingsScroll);
-        panel.settingsSmoothScroll = AnimationUtility.approach(panel.settingsSmoothScroll, panel.settingsScroll, 0.20f);
-        panel.settingsSmoothScroll = AnimationUtility.snap(panel.settingsSmoothScroll, panel.settingsScroll, 0.05f);
+        panel.settingsScroll = ScalarInterpolation.clampIeee(panel.settingsScroll, 0.0f, panel.maxSettingsScroll);
+        panel.settingsSmoothScroll = ScalarInterpolation.lerpClampedNativePrecision(panel.settingsSmoothScroll, panel.settingsScroll, 0.20f);
+        panel.settingsSmoothScroll = ScalarInterpolation.snapWithinIeee(panel.settingsSmoothScroll, panel.settingsScroll, 0.05f);
 
         } finally { if (clipped) ScissorFunction.pop(); }
 
@@ -1543,7 +1536,7 @@ public final class ModulesMenuScreen {
                                  float alpha, UiLiquidGlassMaterial material) {
         if (alpha <= 0.001f) return;
 
-        float materialAlpha = AnimationUtility.clamp(alpha, 0.0f, 1.0f);
+        float materialAlpha = ScalarInterpolation.clampIeee(alpha, 0.0f, 1.0f);
         CombatantRenderSystem.ui().drawContext().backdrop().withLiquidGlassBlurProfile(
                 UiBlurQuality.LIQUID_GLASS,
                 1.65f,

@@ -5,31 +5,26 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import type { UiNode } from "./ui";
+import type { UiComponentModule, UiRenderContext, UiRenderFunction } from "./ui.js";
 
-/** Data passed to script render(ctx). */
-// TODO: Document shared runtime lifecycle, action and state integration for script authors without exposing internal mutable runtime objects.
-export type UiScriptRenderContext<P extends Record<string, unknown> = Record<string, unknown>> = {
-  /** Host frame counter. */
-  frame: number;
-  /** Host time value in seconds. */
-  time: number;
-  /** Delta time in seconds. */
-  delta: number;
-  /** Host surface width in UI pixels. */
-  width: number;
-  /** Host surface height in UI pixels. */
-  height: number;
-  /** Host-provided snapshot props. */
-  props: P;
-};
+export type { UiInt64, UiSnapshotValue, UiSnapshot, UiRenderContext, UiRenderFunction, UiRenderOutput, UiRenderChild, UiComponentModule } from "./ui.js";
 
-/** Script module/component shape accepted by the runtime. */
-export type UiScriptComponent<P extends Record<string, unknown> = Record<string, unknown>> = {
-  /** Optional metadata for tooling. */
+/** Compatibility name for the canonical snapshot render context. */
+export type UiScriptRenderContext<P extends object = Record<string, unknown>> = UiRenderContext<P>;
+
+/** Compatibility name for a render module; no script dispose hook is called by JavetUiEngine. */
+export type UiScriptComponent<P extends object = Record<string, unknown>> = UiComponentModule<P>;
+
+/** Existing legacy buildTemplate entry accepted by the native binder. Prefer render. */
+export type UiBuildTemplateModule<P extends object = Record<string, unknown>> = {
   meta?: Record<string, unknown>;
-  /** Produces a root UI node object. */
-  render(ctx: UiScriptRenderContext<P>): UiNode;
-  /** Optional cleanup hook for hosts that keep component instances. */
-  dispose?(): void;
+  buildTemplate: UiRenderFunction<P>;
 };
+
+/** Default exports accepted by the native binder. */
+export type UiScriptDefaultExport<P extends object = Record<string, unknown>> =
+  UiRenderFunction<P> | UiComponentModule<P> | UiBuildTemplateModule<P>;
+
+/** Supported module namespace shapes; named render, named buildTemplate, or a supported default export. */
+export type UiScriptEntry<P extends object = Record<string, unknown>> =
+  UiComponentModule<P> | UiBuildTemplateModule<P> | { default: UiScriptDefaultExport<P> };

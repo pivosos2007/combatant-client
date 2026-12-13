@@ -38,7 +38,7 @@ final class UiInputDispatcherTest {
     }
 
     @Test
-    void overlappingPressOnSecondNodeClearsPreviousActiveState() {
+    void secondPressWhilePressedIsRejectedAndKeepsActivePress() {
         UiInputDispatcher dispatcher = new UiInputDispatcher(new UiActionRegistry());
         UiNode root = treeWith(panelSpec("a", Map.of()), panelSpec("b", Map.of()));
         UiNode nodeA = root.children().get(0);
@@ -50,10 +50,10 @@ final class UiInputDispatcherTest {
         assertSame(nodeA, dispatcher.state().pressedNode());
         assertTrue(nodeA.state().active());
 
-        assertTrue(dispatcher.pointerDown(root, new UiPointerEvent(70, 10, 0)));
-        assertSame(nodeB, dispatcher.state().pressedNode());
-        assertFalse(nodeA.state().active());
-        assertTrue(nodeB.state().active());
+        assertFalse(dispatcher.pointerDown(root, new UiPointerEvent(70, 10, 0)));
+        assertSame(nodeA, dispatcher.state().pressedNode());
+        assertTrue(nodeA.state().active());
+        assertFalse(nodeB.state().active());
     }
 
     @Test

@@ -9,6 +9,8 @@ package combatant.client.render.engine.renderer.ui.draw.impl;
 
 import combatant.client.render.engine.ui.geometry.UiPathCap;
 import combatant.client.render.engine.ui.geometry.UiPathJoin;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.material.UiStroke;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
 /**
@@ -25,11 +27,21 @@ public final class UiPathRenderer {
     private static final int MAX_SUBDIVISION_DEPTH = 10;
     private static final double FLATNESS_PX = 0.24;
     private static final double EPSILON = 1.0e-5;
-    private static final double MITER_LIMIT = 4.0;
-    private static final double EDGE_FRINGE = 0.85;
+    private static final double MITER_LIMIT = UiStroke.MITER_LIMIT;
+    private static final double EDGE_FRINGE = UiMeshPaint.MESH_EDGE_FRINGE;
 
-    private final double[] resolved = new double[MAX_POINTS * 2];
+    private double[] resolved = new double[MAX_POINTS * 2];
     private int resolvedCount;
+    // One-shot preparation for a material stroke; ordinary draws still use the same emitter.
+    private int preparedStrokeCount;
+    private boolean preparedStrokeClosed;
+    private double preparedStrokeHalf;
+    private UiPathCap preparedStrokeCap;
+    private UiPathJoin preparedStrokeJoin;
+    private UiMeshPaint activePaint;
+    private UiStroke preparedStyle;
+    private UiStrokeDashPlan dashPlan;
+    private double[] dashRun;
 
     private final double[] dirX = new double[MAX_SEGMENTS];
     private final double[] dirY = new double[MAX_SEGMENTS];
@@ -65,6 +77,7 @@ public final class UiPathRenderer {
     }
 
     public int resolvePolyline(double[] points, int pointCount, boolean closed) {
+        preparedStrokeCount = 0;
         invalidateResolvedSplineOwnership();
         resolvedCount = cleanCopy(points, pointCount, closed);
         return resolvedCount;
@@ -74,6 +87,7 @@ public final class UiPathRenderer {
                              double x1, double y1,
                              double x2, double y2,
                              double x3, double y3) {
+        preparedStrokeCount = 0;
         invalidateResolvedSplineOwnership();
         resolvedCount = 0;
         appendResolved(x0, y0);
@@ -87,6 +101,7 @@ public final class UiPathRenderer {
      * main-stroke submissions of the same graph reuse exactly one flattened curve geometry.
      */
     public int resolveSpline(double[] points, int pointCount, boolean closed) {
+        preparedStrokeCount = 0;
         int safeCount = Math.min(Math.max(pointCount, 0), points != null ? points.length / 2 : 0);
         if (safeCount < 2) {
             invalidateResolvedSplineOwnership();
@@ -168,13 +183,20 @@ public final class UiPathRenderer {
 
         int segments = closed ? count : count - 1;
         if (segments <= 0 || segments > MAX_SEGMENTS) return;
-        double half = Math.max(0.0001, thickness * 0.5);
+        double half = UiStroke.halfWidth(thickness);
         UiPathCap safeCap = cap != null ? cap : UiPathCap.BUTT;
         UiPathJoin safeJoin = join != null ? join : UiPathJoin.MITER;
 
         if (!prepareSegments(count, closed, half, safeCap, safeJoin)) return;
-        computeCumulative(count, closed);
-        double totalLength = Math.max(EPSILON, cumulative[closed ? count : count - 1]);
+        appendPreparedStroke(mesh, count, closed, half, safeCap, safeJoin, startArgb, endArgb);
+    }
+
+    private void appendPreparedStroke(MeshBuilder mesh, int count, boolean closed, double half,
+                                      UiPathCap safeCap, UiPathJoin safeJoin, int startArgb, int endArgb) {
+        int segments = closed ? count : count - 1;
+        boolean uniformColor = activePaint != null || startArgb == endArgb;
+        if (!uniformColor) computeCumulative(count, closed);
+        double totalLength = uniformColor ? 1.0 : Math.max(EPSILON, cumulative[closed ? count : count - 1]);
 
         // Conservative reserve. Adaptive round joins/caps may add more vertices, but MeshBuilder
         // grows as needed and this reserve keeps the common spline/polyline path allocation-free.
@@ -182,10 +204,9 @@ public final class UiPathRenderer {
 
         for (int segment = 0; segment < segments; segment++) {
             int nextPoint = (segment + 1) % count;
-            double u0 = cumulative[segment] / totalLength;
-            double u1 = (segment == segments - 1 && closed) ? 1.0 : cumulative[nextPoint] / totalLength;
-            int c0 = mixArgb(startArgb, endArgb, u0);
-            int c1 = mixArgb(startArgb, endArgb, u1);
+            int c0 = uniformColor ? startArgb : mixArgb(startArgb, endArgb, cumulative[segment] / totalLength);
+            int c1 = uniformColor ? startArgb : mixArgb(startArgb, endArgb,
+                    segment == segments - 1 && closed ? 1.0 : cumulative[nextPoint] / totalLength);
 
             appendCoreQuad(mesh,
                     startLeftX[segment], startLeftY[segment], startRightX[segment], startRightY[segment],
@@ -199,74 +220,144 @@ public final class UiPathRenderer {
                 int prev = wrap(point - 1, segments);
                 int next = point % segments;
                 appendJoin(mesh, point, prev, next, safeJoin, half,
-                        mixArgb(startArgb, endArgb, cumulative[point] / totalLength));
+                        uniformColor ? startArgb : mixArgb(startArgb, endArgb, cumulative[point] / totalLength));
             }
         } else {
             for (int point = 1; point < count - 1; point++) {
                 appendJoin(mesh, point, point - 1, point, safeJoin, half,
-                        mixArgb(startArgb, endArgb, cumulative[point] / totalLength));
+                        uniformColor ? startArgb : mixArgb(startArgb, endArgb, cumulative[point] / totalLength));
             }
             appendCap(mesh, 0, true, safeCap, half, startArgb);
             appendCap(mesh, count - 1, false, safeCap, half, endArgb);
         }
     }
 
-    public void appendStrokeLinearGradient(MeshBuilder mesh,
-                                           int pointCount,
-                                           boolean closed,
-                                           double thickness,
-                                           UiPathCap cap,
-                                           UiPathJoin join,
-                                           double originX,
-                                           double originY,
-                                           double width,
-                                           double height,
-                                           int startArgb,
-                                           int endArgb,
-                                           float angleDeg,
-                                           float offsetPx) {
-        if (mesh == null || pointCount < 2 || thickness <= 0.0) return;
-        int count = Math.min(pointCount, resolvedCount);
-        if (count < 2) return;
+    /** Strict CPU preparation, before acquiring the material batch. Bounds exclude the AA fringe.
+     * Round arcs use their conservative disk envelope; segment corners include the actual miter/bevel.
+     */
+    public UiRect preparePaintStrokeBounds(int count, boolean closed, UiStroke stroke) {
+        preparedStrokeCount = 0;
+        if (count != resolvedCount || count < (closed ? 3 : 2) || count > MAX_POINTS
+                || stroke == null || !Float.isFinite(stroke.thickness()) || !stroke.enabled()
+                || stroke.cap() == null || stroke.join() == null)
+            throw new IllegalArgumentException("Invalid resolved material stroke");
+        for (int i = 0; i < count * 2; i++)
+            if (!Float.isFinite((float) resolved[i])) throw new IllegalArgumentException("Nonfinite resolved path coordinate");
+        double half = UiStroke.halfWidth(stroke.thickness());
+        if (!prepareSegments(count, closed, half, stroke.cap(), stroke.join(), stroke.miterLimit()))
+            throw new IllegalArgumentException("Degenerate material stroke segment");
+        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
         int segments = closed ? count : count - 1;
-        double half = Math.max(0.0001, thickness * 0.5);
-        UiPathCap safeCap = cap != null ? cap : UiPathCap.BUTT;
-        UiPathJoin safeJoin = join != null ? join : UiPathJoin.MITER;
-        if (!prepareSegments(count, closed, half, safeCap, safeJoin)) return;
-        mesh.ensureCapacity(segments * 24 + 96, segments * 36 + 192);
-
-        for (int segment = 0; segment < segments; segment++) {
-            int p0 = segment;
-            int p1 = (segment + 1) % count;
-            int c0 = linearGradientColorAt(resolved[p0 * 2] - originX, resolved[p0 * 2 + 1] - originY,
-                    width, height, startArgb, endArgb, angleDeg, offsetPx);
-            int c1 = linearGradientColorAt(resolved[p1 * 2] - originX, resolved[p1 * 2 + 1] - originY,
-                    width, height, startArgb, endArgb, angleDeg, offsetPx);
-            appendCoreQuad(mesh,
-                    startLeftX[segment], startLeftY[segment], startRightX[segment], startRightY[segment],
-                    endLeftX[segment], endLeftY[segment], endRightX[segment], endRightY[segment], c0, c1);
-            appendSideFringe(mesh, segment, true, c0, c1);
-            appendSideFringe(mesh, segment, false, c0, c1);
+        for (int i = 0; i < segments; i++) {
+            minX = Math.min(minX, Math.min(Math.min(startLeftX[i], startRightX[i]), Math.min(endLeftX[i], endRightX[i])));
+            minY = Math.min(minY, Math.min(Math.min(startLeftY[i], startRightY[i]), Math.min(endLeftY[i], endRightY[i])));
+            maxX = Math.max(maxX, Math.max(Math.max(startLeftX[i], startRightX[i]), Math.max(endLeftX[i], endRightX[i])));
+            maxY = Math.max(maxY, Math.max(Math.max(startLeftY[i], startRightY[i]), Math.max(endLeftY[i], endRightY[i])));
         }
-        if (closed) {
-            for (int point = 0; point < count; point++) {
-                int c = linearGradientColorAt(resolved[point * 2] - originX, resolved[point * 2 + 1] - originY,
-                        width, height, startArgb, endArgb, angleDeg, offsetPx);
-                appendJoin(mesh, point, wrap(point - 1, segments), point % segments, safeJoin, half, c);
+        for (int i = 0; i < count; i++) {
+            boolean endpoint = !closed && (i == 0 || i == count - 1);
+            double extent = (endpoint ? stroke.cap() == UiPathCap.ROUND : stroke.join() == UiPathJoin.ROUND) ? half : 0.0;
+            double x = resolved[i * 2], y = resolved[i * 2 + 1];
+            minX = Math.min(minX, x - extent); minY = Math.min(minY, y - extent);
+            maxX = Math.max(maxX, x + extent); maxY = Math.max(maxY, y + extent);
+        }
+        UiRect b = UiRect.of(minX, minY, maxX - minX, maxY - minY);
+        if (!Float.isFinite((float) (minX - EDGE_FRINGE)) || !Float.isFinite((float) (minY - EDGE_FRINGE))
+                || !Float.isFinite((float) (maxX + EDGE_FRINGE)) || !Float.isFinite((float) (maxY + EDGE_FRINGE))
+                || !Float.isFinite(b.width()) || !Float.isFinite(b.height()) || b.empty())
+            throw new IllegalArgumentException("Material stroke exceeds float representation");
+        if (stroke.dash() != null) {
+            if (dashPlan == null) dashPlan = new UiStrokeDashPlan();
+            if (dashRun == null) dashRun = new double[MAX_POINTS * 2];
+            dashPlan.prepare(resolved, count, closed, stroke.dash(), MAX_POINTS, EPSILON);
+            // Validate all visible intervals before the batch is acquired; no partial stroke on failure.
+            double[] original = resolved;
+            try {
+                resolved = dashRun;
+                for (int run = 0; run < dashPlan.runCount(); run++) {
+                    dashPlan.copyRunTo(run, dashRun);
+                    if (!prepareSegments(dashPlan.count(run), dashPlan.closed(run), half,
+                            stroke.cap(), stroke.join(), stroke.miterLimit()))
+                        throw new IllegalArgumentException("Degenerate dash run");
+                    validateDashExtent(dashPlan.count(run), stroke);
+                }
+            } finally {
+                resolved = original;
             }
-        } else {
-            for (int point = 1; point < count - 1; point++) {
-                int c = linearGradientColorAt(resolved[point * 2] - originX, resolved[point * 2 + 1] - originY,
-                        width, height, startArgb, endArgb, angleDeg, offsetPx);
-                appendJoin(mesh, point, point - 1, point, safeJoin, half, c);
+        }
+        preparedStyle = stroke;
+        preparedStrokeClosed = closed;
+        preparedStrokeHalf = half;
+        preparedStrokeCap = stroke.cap();
+        preparedStrokeJoin = stroke.join();
+        preparedStrokeCount = count;
+        return b;
+    }
+
+    private void validateDashExtent(int count, UiStroke stroke) {
+        double pad = UiStroke.halfWidth(stroke.thickness()) * Math.max(Math.sqrt(2.0), stroke.miterLimit()) + EDGE_FRINGE;
+        for (int i = 0; i < count * 2; i++) {
+            double coordinate = resolved[i];
+            if (!Float.isFinite((float) (coordinate - pad)) || !Float.isFinite((float) (coordinate + pad)))
+                throw new IllegalArgumentException("Dash run exceeds float representation");
+        }
+    }
+
+    public boolean hasPreparedStrokeCoverage() {
+        return preparedStrokeCount != 0 && (preparedStyle.dash() == null || dashPlan.runCount() != 0);
+    }
+
+    public void appendPreparedPaintStroke(MeshBuilder mesh, UiMeshPaint paint) {
+        if (activePaint != null) throw new IllegalStateException("Recursive painted path emission");
+        activePaint = java.util.Objects.requireNonNull(paint);
+        try {
+            appendPreparedStyledStroke(mesh, -1);
+        } finally {
+            activePaint = null;
+        }
+    }
+
+    public void appendPreparedSolidStroke(MeshBuilder mesh, int argb) {
+        if (activePaint != null) throw new IllegalStateException("Recursive solid path emission");
+        appendPreparedStyledStroke(mesh, argb);
+    }
+
+    private void appendPreparedStyledStroke(MeshBuilder mesh, int argb) {
+        int count = preparedStrokeCount;
+        if (count == 0) throw new IllegalStateException("No prepared stroke");
+        preparedStrokeCount = 0;
+        UiStroke style = preparedStyle;
+        if (style.dash() == null) {
+            appendPreparedStroke(mesh, count, preparedStrokeClosed, preparedStrokeHalf,
+                    preparedStrokeCap, preparedStrokeJoin, argb, argb);
+            return;
+        }
+        double[] original = resolved;
+        try {
+            resolved = dashRun;
+            for (int run = 0; run < dashPlan.runCount(); run++) {
+                dashPlan.copyRunTo(run, dashRun);
+                int n = dashPlan.count(run);
+                boolean closed = dashPlan.closed(run);
+                if (!prepareSegments(n, closed, preparedStrokeHalf, style.cap(), style.join(), style.miterLimit()))
+                    throw new IllegalStateException("Prepared dash geometry changed");
+                appendPreparedStroke(mesh, n, closed, preparedStrokeHalf, style.cap(), style.join(), argb, argb);
             }
-            int c0 = linearGradientColorAt(resolved[0] - originX, resolved[1] - originY,
-                    width, height, startArgb, endArgb, angleDeg, offsetPx);
-            int last = count - 1;
-            int c1 = linearGradientColorAt(resolved[last * 2] - originX, resolved[last * 2 + 1] - originY,
-                    width, height, startArgb, endArgb, angleDeg, offsetPx);
-            appendCap(mesh, 0, true, safeCap, half, c0);
-            appendCap(mesh, last, false, safeCap, half, c1);
+        } finally {
+            resolved = original;
+        }
+    }
+
+    /** Emits the same joins, caps and fringe into the painted primitive layout. */
+    public void appendPaintStroke(MeshBuilder mesh, int pointCount, boolean closed, double thickness,
+                                  UiPathCap cap, UiPathJoin join, UiMeshPaint paint) {
+        if (activePaint != null) throw new IllegalStateException("Recursive painted path emission");
+        activePaint = java.util.Objects.requireNonNull(paint);
+        try {
+            appendStroke(mesh, pointCount, closed, thickness, cap, join, -1, -1);
+        } finally {
+            activePaint = null;
         }
     }
 
@@ -328,6 +419,12 @@ public final class UiPathRenderer {
     }
 
     private boolean prepareSegments(int count, boolean closed, double half, UiPathCap cap, UiPathJoin join) {
+        return prepareSegments(count, closed, half, cap, join, MITER_LIMIT);
+    }
+
+    private boolean prepareSegments(int count, boolean closed, double half, UiPathCap cap, UiPathJoin join,
+                                    double miterLimit) {
+        preparedStrokeCount = 0;
         int segments = closed ? count : count - 1;
         for (int segment = 0; segment < segments; segment++) {
             int p0 = segment;
@@ -365,17 +462,17 @@ public final class UiPathRenderer {
 
         if (closed) {
             for (int point = 0; point < count; point++) {
-                adjustJoinGeometry(point, wrap(point - 1, segments), point % segments, join, half);
+                adjustJoinGeometry(point, wrap(point - 1, segments), point % segments, join, half, miterLimit);
             }
         } else {
             for (int point = 1; point < count - 1; point++) {
-                adjustJoinGeometry(point, point - 1, point, join, half);
+                adjustJoinGeometry(point, point - 1, point, join, half, miterLimit);
             }
         }
         return true;
     }
 
-    private void adjustJoinGeometry(int point, int prev, int next, UiPathJoin join, double half) {
+    private void adjustJoinGeometry(int point, int prev, int next, UiPathJoin join, double half, double miterLimit) {
         double px = resolved[point * 2];
         double py = resolved[point * 2 + 1];
         double cross = dirX[prev] * dirY[next] - dirY[prev] * dirX[next];
@@ -402,7 +499,7 @@ public final class UiPathRenderer {
         // Offset-line intersections become numerically/visually unbounded as a path approaches
         // a 180-degree reversal. This limit is required for every join style, not only MITER:
         // ROUND/BEVEL also use the concave intersection as their wedge root.
-        hasLeft = hasLeft && distance(px, py, leftX, leftY) <= half * MITER_LIMIT;
+        hasLeft = hasLeft && distance(px, py, leftX, leftY) <= half * miterLimit;
 
         double rightAx = px - normX[prev] * half;
         double rightAy = py - normY[prev] * half;
@@ -411,7 +508,7 @@ public final class UiPathRenderer {
         boolean hasRight = Double.isFinite(rightT);
         double rightX = hasRight ? rightAx + dirX[prev] * rightT : 0.0;
         double rightY = hasRight ? rightAy + dirY[prev] * rightT : 0.0;
-        hasRight = hasRight && distance(px, py, rightX, rightY) <= half * MITER_LIMIT;
+        hasRight = hasRight && distance(px, py, rightX, rightY) <= half * miterLimit;
 
         if (join == UiPathJoin.MITER && hasLeft && hasRight) {
             endLeftX[prev] = startLeftX[next] = leftX;
@@ -745,12 +842,13 @@ public final class UiPathRenderer {
         return h;
     }
 
-    private static int appendPathVertex(MeshBuilder mesh,
-                                        double x, double y,
-                                        int argb,
-                                        double edgeDistance,
-                                        double fringeWidth,
-                                        double pathU) {
+    private int appendPathVertex(MeshBuilder mesh,
+                                 double x, double y,
+                                 int argb,
+                                 double edgeDistance,
+                                 double fringeWidth,
+                                 double pathU) {
+        if (activePaint != null) return activePaint.appendVertex(mesh, x, y, edgeDistance, fringeWidth);
         return mesh.vec2(x, y)
                 .color((argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF, (argb >>> 24) & 0xFF)
                 .vec4((float) edgeDistance, (float) fringeWidth, (float) pathU, 0f)
@@ -768,22 +866,6 @@ public final class UiPathRenderer {
 
     private static int mix8(int a, int b, double t) {
         return (int) Math.round(a + (b - a) * t);
-    }
-
-    private static int linearGradientColorAt(double x, double y, double width, double height,
-                                             int startArgb, int endArgb, float angleDeg, float offsetPx) {
-        double angle = Math.toRadians(angleDeg);
-        double dx = Math.cos(angle);
-        double dy = Math.sin(angle);
-        double p0 = 0.0;
-        double p1 = width * dx;
-        double p2 = height * dy;
-        double p3 = width * dx + height * dy;
-        double min = Math.min(Math.min(p0, p1), Math.min(p2, p3));
-        double max = Math.max(Math.max(p0, p1), Math.max(p2, p3));
-        double range = Math.max(0.0001, max - min);
-        double projection = x * dx + y * dy;
-        return mixArgb(startArgb, endArgb, (projection + offsetPx - min) / range);
     }
 
     private static double lineIntersectionParameter(double ax, double ay, double adx, double ady,

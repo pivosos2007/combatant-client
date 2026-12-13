@@ -87,6 +87,21 @@ public interface AdvancedShaderBackend extends AutoCloseable {
         return stage != null && stages().contains(stage);
     }
 
+    /** Runtime-sized, shader-read-only graphics tables; no compute feature requirement. */
+    default ReadOnlyTableLimits readOnlyTableLimits() {
+        return ReadOnlyTableLimits.UNSUPPORTED;
+    }
+
+    /** Read-only fragment tables must fit both the binding indices and the stage's block count. */
+    default boolean supportsFragmentStorageTables(int highestBinding, int count) {
+        return false;
+    }
+
+    /** Sampled textures, including sampled table transports, must fit the graphics-stage limits. */
+    default boolean supportsFragmentSampledTextures(int highestBinding, int count) {
+        return false;
+    }
+
     RhiStorageBuffer createStorageBuffer(StorageBufferDescriptor descriptor);
 
     RhiStorageImage createStorageImage(StorageImageDescriptor descriptor);

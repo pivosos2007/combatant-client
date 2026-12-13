@@ -21,7 +21,9 @@ import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.misc.ClickGui;
 import combatant.client.mixins.accessors.BossHealthOverlayAccessor;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
@@ -599,11 +601,11 @@ public final class DynamicIsland extends AbstractHudElement {
             expanded = false;
         }
 
-        float dt = AnimationUtility.deltaTime();
-        visibilityAnim = AnimationUtility.approach(visibilityAnim, shouldShow ? 1f : 0f, dt, 10f);
-        expandAnim = AnimationUtility.approach(expandAnim, expanded ? 1f : 0f, dt, 10f);
-        visibilityAnim = AnimationUtility.snap(visibilityAnim, shouldShow ? 1f : 0f, 0.002f);
-        expandAnim = AnimationUtility.snap(expandAnim, expanded ? 1f : 0f, 0.002f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        visibilityAnim = ScalarInterpolation.stepByRateIeee(visibilityAnim, shouldShow ? 1f : 0f, dt, 10f);
+        expandAnim = ScalarInterpolation.stepByRateIeee(expandAnim, expanded ? 1f : 0f, dt, 10f);
+        visibilityAnim = ScalarInterpolation.snapWithinIeee(visibilityAnim, shouldShow ? 1f : 0f, 0.002f);
+        expandAnim = ScalarInterpolation.snapWithinIeee(expandAnim, expanded ? 1f : 0f, 0.002f);
         clickGuiShellVisible = clickGuiBridge && visibilityAnim > 0.01f;
 
         if (!shouldShow && visibilityAnim <= 0.01f) {
@@ -622,12 +624,12 @@ public final class DynamicIsland extends AbstractHudElement {
         float targetMainWidth = switch (currentMode) {
             case TIME -> TIME_WIDTH;
             case PVP -> clamp(metrics.pvpWidth, PVP_MIN_WIDTH, PVP_MAX_WIDTH);
-            case MUSIC -> AnimationUtility.lerp(metrics.musicCompactWidth, MUSIC_EXPANDED_WIDTH, expandAnim);
+            case MUSIC -> ScalarInterpolation.lerpClampedNativePrecision(metrics.musicCompactWidth, MUSIC_EXPANDED_WIDTH, expandAnim);
             case CLICKGUI -> clickGuiState.tabBarW();
         };
         float targetHeight = currentMode == IslandMode.CLICKGUI
                 ? clickGuiState.tabBarH()
-                : AnimationUtility.lerp(CLOSED_HEIGHT, currentMode == IslandMode.MUSIC ? EXPANDED_HEIGHT : CLOSED_HEIGHT, expandAnim);
+                : ScalarInterpolation.lerpClampedNativePrecision(CLOSED_HEIGHT, currentMode == IslandMode.MUSIC ? EXPANDED_HEIGHT : CLOSED_HEIGHT, expandAnim);
 
         if (currentMode == IslandMode.CLICKGUI) {
             // Tab geometry is authoritative and must remain 1:1.
@@ -635,12 +637,12 @@ public final class DynamicIsland extends AbstractHudElement {
             heightAnim = targetHeight;
         } else {
             mainWidthAnim = mainWidthAnim < 0f ? targetMainWidth
-                    : AnimationUtility.approach(mainWidthAnim, targetMainWidth, dt, 12f);
+                    : ScalarInterpolation.stepByRateIeee(mainWidthAnim, targetMainWidth, dt, 12f);
             heightAnim = heightAnim < 0f ? targetHeight
-                    : AnimationUtility.approach(heightAnim, targetHeight, dt, 12f);
+                    : ScalarInterpolation.stepByRateIeee(heightAnim, targetHeight, dt, 12f);
         }
-        mainWidthAnim = AnimationUtility.snap(mainWidthAnim, targetMainWidth, 0.05f);
-        heightAnim = AnimationUtility.snap(heightAnim, targetHeight, 0.05f);
+        mainWidthAnim = ScalarInterpolation.snapWithinIeee(mainWidthAnim, targetMainWidth, 0.05f);
+        heightAnim = ScalarInterpolation.snapWithinIeee(heightAnim, targetHeight, 0.05f);
 
         float drawMainWidth = mainWidthAnim;
         float drawHeight = heightAnim;
@@ -650,13 +652,13 @@ public final class DynamicIsland extends AbstractHudElement {
                 ? clickGuiState.tabBarX()
                 : (screenW - drawMainWidth) * 0.5f;
         float drawY = currentMode == IslandMode.CLICKGUI
-                ? clickGuiState.tabBarY() - (1.0f - AnimationUtility.easeOutCubic(clickGuiState.lifecycle())) * 18.0f
+                ? clickGuiState.tabBarY() - (1.0f - Easing.OUT_CUBIC.applyClampedIeee(clickGuiState.lifecycle())) * 18.0f
                 : TOP_Y + bossBarOffset(screenH);
         float mainX = 0.0f;
-        float alpha = AnimationUtility.easeOutCubic(visibilityAnim);
+        float alpha = Easing.OUT_CUBIC.applyClampedIeee(visibilityAnim);
         float bezelCut = currentMode == IslandMode.CLICKGUI
                 ? CLOSED_CHAMFER
-                : AnimationUtility.lerp(CLOSED_CHAMFER, EXPANDED_CHAMFER, expandAnim);
+                : ScalarInterpolation.lerpClampedNativePrecision(CLOSED_CHAMFER, EXPANDED_CHAMFER, expandAnim);
         int accent = accentFor(currentMode);
 
         setBounds(drawX, drawY, drawWidth, drawHeight);
@@ -665,8 +667,8 @@ public final class DynamicIsland extends AbstractHudElement {
         mainBodyW = drawMainWidth;
         mainBodyH = drawHeight;
 
-        float expandedContentAlpha = currentMode == IslandMode.MUSIC ? AnimationUtility.easeOutCubic(expandAnim) : 0f;
-        float compactContentAlpha = currentMode == IslandMode.MUSIC ? 1f - AnimationUtility.easeOutCubic(expandAnim) : 0f;
+        float expandedContentAlpha = currentMode == IslandMode.MUSIC ? Easing.OUT_CUBIC.applyClampedIeee(expandAnim) : 0f;
+        float compactContentAlpha = currentMode == IslandMode.MUSIC ? 1f - Easing.OUT_CUBIC.applyClampedIeee(expandAnim) : 0f;
         if (expandedContentAlpha > 0.01f) {
             updateMusicControls(drawX + mainX, drawY, drawMainWidth, valueRenderer);
         } else {
@@ -1103,7 +1105,7 @@ public final class DynamicIsland extends AbstractHudElement {
         props.put("elapsed", formatShortTime(currentSnapshot != null ? currentSnapshot.predictedPositionSeconds() : 0L));
         props.put("total", formatShortTime(currentSnapshot != null ? currentSnapshot.durationSeconds() : 0L));
         props.put("progress", currentSnapshot != null && currentSnapshot.durationSeconds() > 0
-                ? AnimationUtility.clamp((float) currentSnapshot.predictedPositionSeconds() / (float) currentSnapshot.durationSeconds(), 0f, 1f)
+                ? ScalarInterpolation.clampUnitIeee((float) currentSnapshot.predictedPositionSeconds() / (float) currentSnapshot.durationSeconds())
                 : 0f);
         boolean playing = currentSnapshot != null && currentSnapshot.isPlaying();
         props.put("playing", playing);
@@ -1352,22 +1354,22 @@ public final class DynamicIsland extends AbstractHudElement {
 
     private void updateInteractionAnimation(boolean interactive, float dt) {
         float decaySpeed = 16.0f;
-        bodyPress = AnimationUtility.approach(bodyPress, 0f, dt, decaySpeed);
-        progressPress = AnimationUtility.approach(progressPress, 0f, dt, decaySpeed);
-        shufflePress = AnimationUtility.approach(shufflePress, 0f, dt, decaySpeed);
-        prevPress = AnimationUtility.approach(prevPress, 0f, dt, decaySpeed);
-        playPress = AnimationUtility.approach(playPress, 0f, dt, decaySpeed);
-        nextPress = AnimationUtility.approach(nextPress, 0f, dt, decaySpeed);
-        repeatPress = AnimationUtility.approach(repeatPress, 0f, dt, decaySpeed);
+        bodyPress = ScalarInterpolation.stepByRateIeee(bodyPress, 0f, dt, decaySpeed);
+        progressPress = ScalarInterpolation.stepByRateIeee(progressPress, 0f, dt, decaySpeed);
+        shufflePress = ScalarInterpolation.stepByRateIeee(shufflePress, 0f, dt, decaySpeed);
+        prevPress = ScalarInterpolation.stepByRateIeee(prevPress, 0f, dt, decaySpeed);
+        playPress = ScalarInterpolation.stepByRateIeee(playPress, 0f, dt, decaySpeed);
+        nextPress = ScalarInterpolation.stepByRateIeee(nextPress, 0f, dt, decaySpeed);
+        repeatPress = ScalarInterpolation.stepByRateIeee(repeatPress, 0f, dt, decaySpeed);
 
         if (!interactive || mc == null || mc.getWindow() == null) {
-            bodyHover = AnimationUtility.approach(bodyHover, 0f, dt, 12f);
-            progressHover = AnimationUtility.approach(progressHover, 0f, dt, 14f);
-            shuffleHover = AnimationUtility.approach(shuffleHover, 0f, dt, 14f);
-            prevHover = AnimationUtility.approach(prevHover, 0f, dt, 14f);
-            playHover = AnimationUtility.approach(playHover, 0f, dt, 14f);
-            nextHover = AnimationUtility.approach(nextHover, 0f, dt, 14f);
-            repeatHover = AnimationUtility.approach(repeatHover, 0f, dt, 14f);
+            bodyHover = ScalarInterpolation.stepByRateIeee(bodyHover, 0f, dt, 12f);
+            progressHover = ScalarInterpolation.stepByRateIeee(progressHover, 0f, dt, 14f);
+            shuffleHover = ScalarInterpolation.stepByRateIeee(shuffleHover, 0f, dt, 14f);
+            prevHover = ScalarInterpolation.stepByRateIeee(prevHover, 0f, dt, 14f);
+            playHover = ScalarInterpolation.stepByRateIeee(playHover, 0f, dt, 14f);
+            nextHover = ScalarInterpolation.stepByRateIeee(nextHover, 0f, dt, 14f);
+            repeatHover = ScalarInterpolation.stepByRateIeee(repeatHover, 0f, dt, 14f);
             return;
         }
 
@@ -1381,21 +1383,21 @@ public final class DynamicIsland extends AbstractHudElement {
         boolean showShuffle = currentSnapshot != null && currentSnapshot.supportsShuffle();
         boolean showRepeat = currentSnapshot != null && currentSnapshot.supportsRepeat();
 
-        bodyHover = AnimationUtility.approach(bodyHover,
+        bodyHover = ScalarInterpolation.stepByRateIeee(bodyHover,
                 music && hit(mx, my, mainBodyX, mainBodyY, mainBodyW, mainBodyH) ? 1f : 0f, dt, 12f);
-        progressHover = AnimationUtility.approach(progressHover,
+        progressHover = ScalarInterpolation.stepByRateIeee(progressHover,
                 expandedInteractive && progressW > 1f
                         && hit(mx, my, progressX - 2f, progressY - 5f, progressW + 4f, PROGRESS_H + 10f) ? 1f : 0f,
                 dt, 16f);
-        shuffleHover = AnimationUtility.approach(shuffleHover,
+        shuffleHover = ScalarInterpolation.stepByRateIeee(shuffleHover,
                 expandedInteractive && showShuffle && hit(mx, my, shuffleX, shuffleY, controlSize, controlSize) ? 1f : 0f, dt, 16f);
-        prevHover = AnimationUtility.approach(prevHover,
+        prevHover = ScalarInterpolation.stepByRateIeee(prevHover,
                 expandedInteractive && hit(mx, my, prevX, prevY, controlSize, controlSize) ? 1f : 0f, dt, 16f);
-        playHover = AnimationUtility.approach(playHover,
+        playHover = ScalarInterpolation.stepByRateIeee(playHover,
                 expandedInteractive && hit(mx, my, playX, playY, controlSize, controlSize) ? 1f : 0f, dt, 16f);
-        nextHover = AnimationUtility.approach(nextHover,
+        nextHover = ScalarInterpolation.stepByRateIeee(nextHover,
                 expandedInteractive && hit(mx, my, nextX, nextY, controlSize, controlSize) ? 1f : 0f, dt, 16f);
-        repeatHover = AnimationUtility.approach(repeatHover,
+        repeatHover = ScalarInterpolation.stepByRateIeee(repeatHover,
                 expandedInteractive && showRepeat && hit(mx, my, repeatX, repeatY, controlSize, controlSize) ? 1f : 0f, dt, 16f);
     }
 

@@ -157,7 +157,6 @@
     "VulkanCommandEncoderMixin",
     "VulkanDeviceMixin",
     "VulkanGpuTextureMixin",
-    "VulkanGpuTextureViewMixin",
     "VulkanRenderPassMixin",
     "VulkanRenderPipelineMixin",
     "VulkanTransientMemoryMixin",

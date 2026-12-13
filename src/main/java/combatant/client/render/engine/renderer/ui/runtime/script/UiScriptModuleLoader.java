@@ -4,75 +4,109 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
+import com.caoccao.javet.exceptions.JavetException;
+
+import combatant.client.config.ConfigPaths;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
-import combatant.client.config.ConfigPaths;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
-import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 
-/**
- * Loads UI script modules with recursive dependency inlining before V8 evaluation.
- *
- * <p>Runtime imports support side-effect imports and unaliased named imports;
- * {@code import type} is ignored. Development validation rejects imports whose bindings
- * cannot be represented by the inliner.</p>
- */
+/** Publishes a detached source generation; V8 resolves imports on its owning lane. */
 public final class UiScriptModuleLoader {
-    private static final Pattern IMPORT_PATTERN = Pattern.compile(
-            "(?m)^\\s*import\\s+(?:(.+?)\\s+from\\s+)?['\"]([^'\"]+)['\"]\\s*;?\\s*$"
-    );
-    private static final Pattern IMPORTED_NAME = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*");
+    static final UiScriptModuleId API = UiScriptModuleId.of("combatant:api/ui.js");
+    static final UiScriptModuleId TRACKER = UiScriptModuleId.of("combatant:api/dependency_tracking.js");
+    private static final Path DEVELOPMENT_ROOT = Path.of("src", "main", "resources");
+    private static final AtomicLong NEXT_GENERATION = new AtomicLong();
+    private java.lang.ref.WeakReference<ResourceManager> cachedManager = new java.lang.ref.WeakReference<>(null);
+    private SourceSet cachedSources;
 
-    private static Loaded loadExisting(ResourceManager manager, UiScriptModuleId id) throws IOException {
-        if (id.hasExtension()) {
-            return loadExact(manager, id);
+    synchronized SourceSet sources(ResourceManager manager) throws IOException {
+        if (manager == null) throw new IOException("ResourceManager is null.");
+        return cachedSources != null && manager == cachedManager.get() ? cachedSources : refresh(manager);
+    }
+
+    synchronized SourceSet refresh(ResourceManager manager) throws IOException {
+        if (manager == null) throw new IOException("ResourceManager is null.");
+        Map<Identifier, Resource> resources = manager.listResources("ui", id -> isSource(id.getPath()));
+        Map<UiScriptModuleId, Resource> packaged = new HashMap<>();
+        Set<String> namespaces = new HashSet<>();
+        namespaces.add("combatant");
+        for (var entry : resources.entrySet()) {
+            Identifier id = entry.getKey();
+            if (!id.getPath().startsWith("ui/")) continue;
+            UiScriptModuleId module = new UiScriptModuleId(id.getNamespace(), id.getPath().substring(3));
+            packaged.put(module, entry.getValue());
+            namespaces.add(module.namespace());
         }
-        IOException last = null;
-        for (String extension : new String[]{"js", "ts"}) {
+        Set<UiScriptModuleId> ids = new HashSet<>(packaged.keySet());
+        ids.add(API);
+        ids.add(TRACKER);
+        Set<Path> roots = overrideRoots();
+        for (Path root : roots) discoverOverrides(root, namespaces, ids);
+
+        Map<UiScriptModuleId, String> sources = new HashMap<>();
+        Map<UiScriptModuleId, String> failures = new HashMap<>();
+        for (UiScriptModuleId id : ids) {
             try {
-                return loadExact(manager, id.withExtension(extension));
-            } catch (IOException e) {
-                last = e;
+                String source = loadOverride(roots, id);
+                Resource resource = packaged.get(id);
+                if (source == null && resource != null) {
+                    try (var stream = resource.open()) {
+                        source = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+                    }
+                }
+                if (source == null) continue;
+                // Share unchanged source strings between generations still held by workers.
+                String previous = cachedSources == null ? null : cachedSources.code(id);
+                sources.put(id, source.equals(previous) ? previous : source);
+            } catch (IOException failure) {
+                failures.put(id, failure.toString());
             }
         }
-        throw last != null ? last : new IOException("UI script not found: " + id);
+        SourceSet next = new SourceSet(sources, failures);
+        if (cachedSources != null) next.reuseCompiledSources(cachedSources);
+        if (cachedSources != null && cachedSources.sameContent(next)) next = cachedSources;
+        cachedManager = new java.lang.ref.WeakReference<>(manager);
+        cachedSources = next;
+        return next;
     }
 
-    private static Loaded loadExact(ResourceManager manager, UiScriptModuleId id) throws IOException {
-        Loaded override = loadOverride(id);
-        if (override != null) {
-            return override;
-        }
-        Identifier identifier = Identifier.fromNamespaceAndPath(id.namespace(), id.resourceManagerPath());
-        Optional<Resource> resource = manager.getResource(identifier);
-        if (resource.isEmpty()) {
-            throw new IOException("UI script not found: " + identifier);
-        }
-        try (var stream = resource.get().open()) {
-            return new Loaded(id, identifier, new String(stream.readAllBytes(), StandardCharsets.UTF_8));
-        }
+    public UiScriptModule load(ResourceManager manager, UiScriptModuleId id) throws IOException {
+        return load(sources(manager), id);
     }
 
-    private static Loaded loadOverride(UiScriptModuleId id) throws IOException {
-        for (Path root : overrideRoots()) {
+    static UiScriptModule load(SourceSet sources, UiScriptModuleId requested) throws IOException {
+        UiScriptModuleId id = sources.resolve(requested != null ? requested : UiScriptModuleId.of("combatant:main"));
+        if (id == null) throw new IOException("UI script not found: " + requested);
+        if (sources.failure(id) != null) throw new IOException(id + ": " + sources.failure(id));
+        return new UiScriptModule(id, sources,
+                new UiProps(Map.of("resource", id.namespace() + ":" + id.resourceManagerPath())));
+    }
+
+    private static boolean isSource(String path) {
+        return UiScriptSourceKind.executable(path);
+    }
+
+    private static String loadOverride(Set<Path> roots, UiScriptModuleId id) throws IOException {
+        for (Path root : roots) {
             for (Path candidate : overrideCandidates(root, id)) {
                 if (!Files.isRegularFile(candidate)) continue;
-                String source = Files.readString(candidate, StandardCharsets.UTF_8);
-                Identifier identifier = Identifier.fromNamespaceAndPath(id.namespace(), "ui/" + id.path());
-                return new Loaded(id, identifier, source);
+                if (!candidate.toRealPath().startsWith(root.toRealPath())) {
+                    throw new IOException("UI script override escapes its root: " + candidate);
+                }
+                return Files.readString(candidate, StandardCharsets.UTF_8);
             }
         }
         return null;
@@ -90,15 +124,14 @@ public final class UiScriptModuleLoader {
             roots.add(gameDir.resolve(legacyNamespace).resolve("ui"));
         } catch (Throwable ignored) {
         }
-        roots.add(Path.of("src", "main", "resources"));
+        roots.add(DEVELOPMENT_ROOT);
         return roots;
     }
 
     private static void addConfiguredRoots(Set<Path> roots, String raw) {
         if (raw == null || raw.isBlank()) return;
         for (String part : raw.split("[;|]")) {
-            if (part == null || part.isBlank()) continue;
-            roots.add(Path.of(part.trim()));
+            if (!part.isBlank()) roots.add(Path.of(part.trim()));
         }
     }
 
@@ -111,121 +144,142 @@ public final class UiScriptModuleLoader {
         return candidates;
     }
 
-    private static String inlineImports(ResourceManager manager,
-                                        UiScriptModuleId owner,
-                                        String source,
-                                        Set<String> seen,
-                                        Deque<String> stack) throws IOException {
-        if (source == null || source.isBlank()) return source != null ? source : "";
-        Matcher matcher = IMPORT_PATTERN.matcher(source);
-        StringBuilder imports = new StringBuilder();
-        while (matcher.find()) {
-            String clause = matcher.group(1);
-            String spec = matcher.group(2);
-            ImportKind importKind = validateImportClause(owner, clause, spec);
-            if (importKind == ImportKind.TYPE_ONLY) continue;
-
-            UiScriptModuleId dependency = resolveImport(owner, spec);
-            if (dependency == null) continue;
-            String key = dependency.toString();
-            if (stack.contains(key)) {
-                if (UiRuntimeValidation.enabled()) {
-                    throw new IOException("Circular UI script import: " + importChain(stack, key));
+    private static void discoverOverrides(Path root, Set<String> namespaces, Set<UiScriptModuleId> ids) throws IOException {
+        if (!Files.isDirectory(root)) return;
+        // New namespaced modules can be supplied under assets/<namespace>/ui/.
+        Path assets = root.resolve("assets");
+        if (Files.isDirectory(assets)) {
+            try (Stream<Path> children = Files.list(assets)) {
+                for (Path child : children.toList()) {
+                    String namespace = child.getFileName().toString();
+                    if (!Identifier.isValidNamespace(namespace)) continue;
+                    discoverTree(child.resolve("ui"), namespace, ids);
                 }
-                continue;
             }
-            if (!seen.add(key)) continue;
-            Loaded loaded = loadExisting(manager, dependency);
-            stack.addLast(key);
+        }
+        if (root.toAbsolutePath().normalize().equals(DEVELOPMENT_ROOT.toAbsolutePath().normalize())) return;
+        for (String namespace : namespaces) discoverTree(root.resolve(namespace), namespace, ids);
+        discoverTree(root.resolve("ui"), "combatant", ids);
+        try (Stream<Path> children = Files.list(root)) {
+            for (Path child : children.toList()) {
+                String name = child.getFileName().toString();
+                if (name.equals("assets") || name.equals("ui") || namespaces.contains(name)) continue;
+                if (Files.isDirectory(child) && !Files.isSymbolicLink(child)) {
+                    discoverTree(child, "combatant", ids, name + "/");
+                } else if (Files.isRegularFile(child) && isSource(name)) {
+                    addDiscovered("combatant", name, ids);
+                }
+            }
+        }
+    }
+
+    private static void discoverTree(Path root, String namespace, Set<UiScriptModuleId> ids) throws IOException {
+        discoverTree(root, namespace, ids, "");
+    }
+
+    private static void discoverTree(Path root, String namespace, Set<UiScriptModuleId> ids, String prefix) throws IOException {
+        if (!Files.isDirectory(root) || Files.isSymbolicLink(root)) return;
+        try (Stream<Path> files = Files.walk(root)) {
+            for (Path file : (Iterable<Path>) files::iterator) {
+                if (Files.isRegularFile(file) && isSource(file.toString())) {
+                    addDiscovered(namespace, prefix + root.relativize(file).toString().replace('\\', '/'), ids);
+                }
+            }
+        }
+    }
+
+    private static void addDiscovered(String namespace, String path, Set<UiScriptModuleId> ids) {
+        if (Identifier.isValidPath(path) && !path.isBlank()) ids.add(new UiScriptModuleId(namespace, path));
+    }
+
+    static final class SourceSet {
+        private final long generation = NEXT_GENERATION.incrementAndGet();
+        private final Map<UiScriptModuleId, String> sources;
+        private final Map<UiScriptModuleId, String> failures;
+        private final List<UiScriptModuleId> transformIds;
+        private final java.util.concurrent.ConcurrentMap<UiScriptModuleId, UiScriptCompilerProgram.Result> transformed = new java.util.concurrent.ConcurrentHashMap<>();
+        private volatile boolean transformsReady;
+        private final java.util.concurrent.ConcurrentMap<UiScriptModuleId, byte[]> bytecode = new java.util.concurrent.ConcurrentHashMap<>();
+
+        SourceSet(Map<UiScriptModuleId, String> sources) {
+            this(sources, Map.of());
+        }
+
+        SourceSet(Map<UiScriptModuleId, String> sources, Map<UiScriptModuleId, String> failures) {
+            Map<UiScriptModuleId, String> copy = new HashMap<>(sources);
+            if (!failures.containsKey(API)) copy.putIfAbsent(API, UiScriptHostApiSource.moduleSource());
+            if (!failures.containsKey(TRACKER)) copy.putIfAbsent(TRACKER, UiScriptHostApiSource.dependencyTrackingSource());
+            this.sources = Map.copyOf(copy);
+            this.failures = Map.copyOf(failures);
+            transformIds = this.sources.keySet().stream()
+                    .filter(id -> UiScriptSourceKind.executable(id.path()) && UiScriptSourceKind.fromPath(id.path()).requiresTransform())
+                    .sorted(Comparator.comparing(UiScriptModuleId::toString)).toList();
+            transformsReady = transformIds.isEmpty();
+        }
+
+        long generation() { return generation; }
+        byte[] bytecode(UiScriptModuleId id) { return bytecode.get(id); }
+        void cacheBytecode(UiScriptModuleId id, byte[] bytes) {
+            if (bytes != null && bytes.length > 0) bytecode.putIfAbsent(id, bytes);
+        }
+        private void reuseCompiledSources(SourceSet previous) {
+            // Single-file emission is independent of imported implementations; the ESM graph owns dependency invalidation.
+            if (!Objects.equals(code(API), previous.code(API)) || !Objects.equals(code(TRACKER), previous.code(TRACKER))) return;
+            for (var entry : previous.transformed.entrySet()) {
+                if (failure(entry.getKey()) == null && Objects.equals(code(entry.getKey()), previous.code(entry.getKey()))) {
+                    transformed.put(entry.getKey(), entry.getValue());
+                }
+            }
+            transformsReady = transformed.size() == transformIds.size();
+            for (var entry : previous.bytecode.entrySet()) {
+                if (Objects.equals(code(entry.getKey()), previous.code(entry.getKey()))) {
+                    bytecode.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        // Must run before native module instantiation, not inside V8's module resolver callback.
+        void prepareTransforms(JavetScriptSession session) throws JavetException {
+            if (transformsReady) return;
+            String context = UiScriptCompilerProgram.contextKey(code(API), code(TRACKER));
+            UiScriptCompiler compiler = null;
             try {
-                imports.append(inlineImports(manager, loaded.getId(), loaded.source(), seen, stack)).append('\n');
+                for (UiScriptModuleId id : transformIds) {
+                    if (transformed.containsKey(id)) continue;
+                    String key = UiScriptCompilerProgram.artifactKey(context, id.toString(), code(id));
+                    String precompiled = UiScriptCompilerProgram.packagedArtifact(key);
+                    if (precompiled != null) {
+                        transformed.putIfAbsent(id, new UiScriptCompilerProgram.Result(precompiled, null));
+                    } else {
+                        if (compiler == null) compiler = UiScriptCompiler.open(session);
+                        transformed.putIfAbsent(id, compiler.transform(id, code(id)));
+                    }
+                }
+                transformsReady = true;
             } finally {
-                stack.removeLast();
+                if (compiler != null) compiler.close();
             }
         }
-        return imports + matcher.replaceAll("");
-    }
 
-    private static ImportKind validateImportClause(UiScriptModuleId owner, String clause, String spec) throws IOException {
-        if (clause == null || clause.isBlank()) return ImportKind.RUNTIME;
-
-        String trimmed = clause.trim();
-        if (trimmed.startsWith("type ")) {
-            // Type-only imports have no runtime binding and must not pull declaration files into
-            // the executable dependency stream. The import statement is removed after this scan.
-            return ImportKind.TYPE_ONLY;
+        String executableCode(UiScriptModuleId id) {
+            if (!UiScriptSourceKind.fromPath(id.path()).requiresTransform()) return code(id);
+            UiScriptCompilerProgram.Result result = transformed.get(id);
+            if (result == null) throw new IllegalStateException("UI source has not been transformed: " + id);
+            if (result.error() != null) throw new IllegalArgumentException(result.error());
+            return result.code();
         }
 
-        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-            String names = trimmed.substring(1, trimmed.length() - 1).trim();
-            if (names.isEmpty()) return ImportKind.RUNTIME;
-            for (String rawName : names.split(",")) {
-                String name = rawName.trim();
-                if (name.isEmpty()) continue;
-                if (IMPORTED_NAME.matcher(name).matches()) continue;
-                return unsupportedImport(owner, clause, spec);
+        String code(UiScriptModuleId id) { return sources.get(id); }
+        String failure(UiScriptModuleId id) { return failures.get(id); }
+        boolean sameContent(SourceSet other) { return sources.equals(other.sources) && failures.equals(other.failures); }
+        private boolean contains(UiScriptModuleId id) { return UiScriptSourceKind.executable(id.path()) && (sources.containsKey(id) || failures.containsKey(id)); }
+
+        UiScriptModuleId resolve(UiScriptModuleId requested) {
+            if (requested.hasExtension()) return contains(requested) ? requested : null;
+            for (String extension : List.of("js", "mjs", "ts", "jsx", "tsx")) {
+                UiScriptModuleId candidate = requested.withExtension(extension);
+                if (contains(candidate)) return candidate;
             }
-            return ImportKind.RUNTIME;
-        }
-
-        return unsupportedImport(owner, clause, spec);
-    }
-
-    private static ImportKind unsupportedImport(UiScriptModuleId owner, String clause, String spec) throws IOException {
-        if (UiRuntimeValidation.enabled()) {
-            throw new IOException(
-                    "Unsupported UI script import in " + owner + ": import " + clause + " from \"" + spec + "\". "
-                            + "Runtime modules support side-effect imports, type-only imports, and named imports without aliases."
-            );
-        }
-        return ImportKind.RUNTIME;
-    }
-
-    private enum ImportKind {
-        RUNTIME,
-        TYPE_ONLY
-    }
-
-    private static String importChain(Deque<String> stack, String repeated) {
-        StringJoiner chain = new StringJoiner(" -> ");
-        for (String entry : stack) chain.add(entry);
-        chain.add(repeated);
-        return chain.toString();
-    }
-
-    private static UiScriptModuleId resolveImport(UiScriptModuleId owner, String spec) {
-        if (spec == null || spec.isBlank()) return null;
-        String normalized = spec.replace('\\', '/').trim();
-        if (!normalized.startsWith(".")) {
-            return UiScriptModuleId.of(normalized);
-        }
-        String base = owner != null ? owner.path() : "";
-        int slash = base.lastIndexOf('/');
-        String dir = slash >= 0 ? base.substring(0, slash + 1) : "";
-        java.nio.file.Path resolved = java.nio.file.Path.of(dir).resolve(normalized).normalize();
-        return new UiScriptModuleId(owner != null ? owner.namespace() : "combatant", resolved.toString().replace('\\', '/'));
-    }
-
-    public UiScriptModule load(ResourceManager manager, UiScriptModuleId id) throws IOException {
-        if (manager == null) {
-            throw new IOException("ResourceManager is null.");
-        }
-        UiScriptModuleId moduleId = id != null ? id : new UiScriptModuleId("combatant", "main");
-        Loaded loaded = loadExisting(manager, moduleId);
-        LinkedHashSet<String> seen = new LinkedHashSet<>();
-        ArrayDeque<String> stack = new ArrayDeque<>();
-        stack.addLast(loaded.getId().toString());
-        return new UiScriptModule(
-                loaded.getId(),
-                UiScriptSourceKind.fromPath(loaded.getId().path()),
-                inlineImports(manager, loaded.getId(), loaded.source(), seen, stack),
-                new UiProps(Map.of("resource", loaded.identifier().toString()))
-        );
-    }
-
-    private record Loaded(UiScriptModuleId id, Identifier identifier, String source) {
-        public UiScriptModuleId getId() {
-            return id;
+            return null;
         }
     }
 }

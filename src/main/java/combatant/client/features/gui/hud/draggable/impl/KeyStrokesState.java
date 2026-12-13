@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.hud.draggable.impl;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 
 import java.util.ArrayDeque;
 import java.util.Objects;
@@ -28,7 +29,7 @@ final class KeyStrokesState {
     }
 
     static float inset(float key, float press) {
-        return key * 0.05f * AnimationUtility.clamp01(press);
+        return key * 0.05f * ScalarInterpolation.clampUnitIeee(press);
     }
 
     /** Retargets from the sampled value; timestamps are monotonic milliseconds. */
@@ -60,12 +61,12 @@ final class KeyStrokesState {
         private float value(long now) {
             float target = down ? 1f : 0f;
             float t = duration <= 0f ? 1f : (now - started) / duration;
-            return AnimationUtility.lerp(from, target, AnimationUtility.easeOutCubic(t));
+            return ScalarInterpolation.lerpClampedNativePrecision(from, target, Easing.OUT_CUBIC.applyClampedIeee(t));
         }
 
         float pressAge(long now, float speed) {
             return lastPress == Long.MIN_VALUE ? 1f
-                    : AnimationUtility.clamp01((now - lastPress) * 0.001f * speed);
+                    : ScalarInterpolation.clampUnitIeee((now - lastPress) * 0.001f * speed);
         }
 
         void reset() {

@@ -8,6 +8,8 @@
 package combatant.client.render.engine.animation;
 
 
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.util.FastFps;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.math.ColorMath;
@@ -65,7 +67,7 @@ public enum AnimatedRenderColors {
             return 0.0f;
         }
         int safeSpeed = Math.max(1, speed);
-        return wrap01(AnimationUtility.time(1.0f / (safeSpeed * 360.0f)));
+        return wrap01(FastFps.frameTiming().phase(1.0f / (safeSpeed * 360.0f), VisualSource.FRAME));
     }
 
     public static int angularPrimaryColor(Mode mode, int primaryArgb) {

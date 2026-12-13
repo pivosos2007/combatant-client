@@ -13,11 +13,12 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiInlineStyle;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Immutable declarative description of a node.
+ * Declarative description of a node, separate from runtime interaction state.
  *
  * <p>A spec does not store runtime state. Hover, focus, scroll, animations,
  * bounds, and measured size live in {@link UiNode}. The reconciler can reuse a
@@ -47,10 +48,8 @@ public final class UiNodeSpec {
     private final Map<String, String> events;
     private final Map<String, Object> metadata;
     private final List<UiNodeSpec> children;
+    private final boolean detachedSnapshot;
 
-    /**
-     * Constructor for a node spec.
-     */
     public UiNodeSpec(String key,
                       UiNodeType type,
                       UiProps props,
@@ -80,6 +79,29 @@ public final class UiNodeSpec {
                       Map<String, String> events,
                       Map<String, ?> metadata,
                       List<UiNodeSpec> children) {
+        this(key, type, props, style, styleClass, inlineStyle, events, metadata, children, false);
+    }
+
+    /**
+     * Transfers deeply immutable props, inline-style values, metadata and child snapshots.
+     * Callers must detach all nested values before this boundary. The outer containers are copied.
+     * This contract permits sharing the result across worker and UI-owner threads and revisions.
+     */
+    public static UiNodeSpec fromDetachedSnapshot(String key, UiNodeType type, UiProps props, UiStyle style,
+                                                  String styleClass, UiInlineStyle inlineStyle,
+                                                  Map<String, String> events, Map<String, ?> metadata,
+                                                  List<UiNodeSpec> children) {
+        if (props != UiProps.EMPTY && !props.isDetachedSnapshot()) throw new IllegalArgumentException("Mutable snapshot props");
+        for (UiNodeSpec child : children) {
+            if (!child.isDetachedSnapshot()) throw new IllegalArgumentException("Mutable snapshot child");
+        }
+        return new UiNodeSpec(key, type, props, style, styleClass, inlineStyle, events, metadata, children, true);
+    }
+
+    private UiNodeSpec(String key, UiNodeType type, UiProps props, UiStyle style, String styleClass,
+                       UiInlineStyle inlineStyle, Map<String, String> events, Map<String, ?> metadata,
+                       List<UiNodeSpec> children, boolean detachedSnapshot) {
+        this.detachedSnapshot = detachedSnapshot;
         this.key = key != null ? key : "";
         this.type = type != null ? type : UiNodeType.PANEL;
         this.props = props != null ? props : UiProps.EMPTY;
@@ -88,12 +110,14 @@ public final class UiNodeSpec {
         this.inlineStyle = inlineStyle != null ? inlineStyle : UiInlineStyle.EMPTY;
         this.events = events == null || events.isEmpty()
                 ? Map.of()
-                : new Object2ObjectOpenHashMap<>(events);
+                : Collections.unmodifiableMap(new Object2ObjectOpenHashMap<>(events));
         this.metadata = metadata == null || metadata.isEmpty()
                 ? Map.of()
-                : copyMetadata(metadata);
-        this.children = children == null || children.isEmpty() ? List.of() : new ObjectArrayList<>(children);
+                : Collections.unmodifiableMap(copyMetadata(metadata));
+        this.children = children == null || children.isEmpty() ? List.of() : Collections.unmodifiableList(new ObjectArrayList<>(children));
     }
+
+    public boolean isDetachedSnapshot() { return detachedSnapshot; }
 
     public static UiNodeSpec node(String key, UiNodeType type, UiStyle style, UiNodeSpec... children) {
         return new UiNodeSpec(key, type, UiProps.EMPTY, style, "", Arrays.asList(children));

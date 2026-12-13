@@ -7,14 +7,4 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-#define COMBATANT_GLASS_CUSTOM_VISUAL 1
-
-#include <combatant:shaders/ui/includes/ui_glass_surface.glsl>
-
-void combatantGlassVisual(CombatantGlassContext context, inout CombatantGlassField field) {
-    combatantGlassImpact(context, uGlassVisualParams[0], field);
-}
-
-void main() {
-    combatantDrawGlass();
-}
+#include <combatant:shaders/ui/glass/ui_glass_impact_body.glsl>

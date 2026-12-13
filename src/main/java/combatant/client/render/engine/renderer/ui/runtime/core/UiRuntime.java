@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.core;
 
+import combatant.client.input.InputKeys;
 import combatant.client.render.engine.text.Fonts;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -16,6 +17,8 @@ import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeDiagnos
 import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidation;
 import combatant.client.render.engine.renderer.ui.runtime.error.UiErrorPolicy;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiInputDispatcher;
+import combatant.client.render.engine.renderer.ui.runtime.input.UiKeyboardEvent;
+import combatant.client.render.engine.renderer.ui.runtime.input.UiPortalLayer;
 import combatant.client.render.engine.renderer.ui.runtime.layout.UiLayoutEngine;
 import combatant.client.render.engine.renderer.ui.runtime.layout.UiScrollRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.reconcile.UiDiffStats;
@@ -25,10 +28,14 @@ import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiTextRenderer;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyleCache;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyleResolver;
+import combatant.client.render.engine.renderer.ui.runtime.style.UiInlineStyle;
 import combatant.client.render.engine.text.TextRenderer;
+import combatant.client.runtime.error.FailureBoundary;
 
 import java.util.Map;
 import java.util.List;
+import java.util.IdentityHashMap;
+import java.util.HashMap;
 
 /**
  * Owns the current runtime UI tree and the base services around it.
@@ -49,11 +56,24 @@ public final class UiRuntime {
     private final UiStyleCache styleCache;
     private final UiStyleResolver styleResolver;
     private final UiRuntimeDiagnostics diagnostics = new UiRuntimeDiagnostics();
-    private final Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> nodesByKey = new Object2ObjectOpenHashMap<>();
+    private Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> nodesByKey = new Object2ObjectOpenHashMap<>();
     private UiErrorPolicy errorPolicy = UiErrorPolicy.KEEP_LAST_SUCCESSFUL;
-    private UiNode lastSuccessfulRoot;
+    private UiNodeSpec lastAuthoredSnapshot, lastResolvedSnapshot;
+    private long resolvedStyleRevision = -1, resolvedFontGeneration = Long.MIN_VALUE;
     private UiDocument document;
     private UiNode root;
+    private UiPortalLayer portalLayer;
+    private VirtualFocusRequest pendingVirtualFocus;
+    private VirtualRepeat virtualRepeat;
+    private long virtualFocusSerial;
+
+    private record VirtualRepeat(VirtualFocusRequest request, long serial, int physicalKey) { }
+
+    // One explicit navigation intent, never a retained row or worker-owned state.
+    private record VirtualFocusRequest(long rootId, long ownerId, String key,
+                                       UiVirtualViewport.FocusTarget target,
+                                       java.lang.ref.WeakReference<UiVirtualViewport> viewport,
+                                       long generation, long focusEpoch, long ownershipEpoch) { }
     private TextRenderer lastLayoutTextRenderer;
     private long lastLayoutFontGeneration = Long.MIN_VALUE;
     private float lastLayoutX;
@@ -63,7 +83,66 @@ public final class UiRuntime {
     private boolean hasLayout;
     private boolean propPatchRequiresLayout;
     private long treeRevision;
+    private long layoutRevision;
+    private long renderProgramRevision;
     private long legacyPropRevision;
+    private final Thread ownerThread = Thread.currentThread();
+    private boolean updatingTree;
+    private boolean releaseRequested;
+    private boolean released;
+    private UiEnvironment documentEnvironment = UiEnvironment.EMPTY;
+    private long environmentPaintRevision;
+    private boolean environmentLayoutDirty;
+
+    /** Document-level overrides. Host changes are owner-thread transactions, never per-frame polling. */
+    public void setEnvironment(UiEnvironment overrides) {
+        requireEnvironmentMutation();
+        java.util.Objects.requireNonNull(overrides);
+        if (documentEnvironment.equals(overrides)) return;
+        documentEnvironment = overrides;
+        if (root != null) applyEnvironmentEffects(root.refreshEnvironmentTree(overrides, false), false);
+    }
+
+    /** Replaces a mounted component's overrides, including an explicit reset via EMPTY. */
+    public void setComponentEnvironment(UiComponentIdentity component, UiEnvironment overrides) {
+        requireEnvironmentMutation();
+        java.util.Objects.requireNonNull(component);
+        java.util.Objects.requireNonNull(overrides);
+        UiNode target = findComponentRoot(root, component);
+        if (target == null || !component.isMounted()) throw new IllegalArgumentException("Component is not mounted in this document");
+        if (!component.setEnvironmentOverrides(overrides)) return;
+        UiEnvironment parent = target.parent() == null ? documentEnvironment : target.parent().effectiveEnvironment();
+        applyEnvironmentEffects(target.refreshEnvironmentTree(parent, false), false);
+    }
+
+    /** Changes only when an observed paint-affecting environment key changes. */
+    public long environmentPaintRevision() { return environmentPaintRevision; }
+
+    private void requireEnvironmentMutation() {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree) throw new IllegalStateException("UI environment is not mutable");
+    }
+
+    private static UiNode findComponentRoot(UiNode node, UiComponentIdentity component) {
+        if (node == null) return null;
+        for (int i = 0; i < node.componentIdentities().size(); i++) {
+            if (node.componentIdentities().get(i) == component) return node;
+        }
+        for (int i = 0; i < node.children().size(); i++) {
+            UiNode found = findComponentRoot(node.children().get(i), component);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private void applyEnvironmentEffects(int effects, boolean layoutAlreadyInvalidated) {
+        if ((effects & UiEnvironment.LAYOUT) != 0) {
+            if (!layoutAlreadyInvalidated) layoutRevision++;
+            environmentLayoutDirty = true;
+        }
+        if ((effects & UiEnvironment.PAINT) != 0) environmentPaintRevision++;
+    }
+
 
     public UiRuntime() {
         this.textRenderer = new UiTextRenderer();
@@ -72,7 +151,7 @@ public final class UiRuntime {
         this.renderer = new UiRenderer(textRenderer, assetRegistry);
         this.reconciler = new UiReconciler();
         this.actionRegistry = new UiActionRegistry();
-        this.inputDispatcher = new UiInputDispatcher(actionRegistry, diagnostics.counters());
+        this.inputDispatcher = new UiInputDispatcher(actionRegistry, diagnostics.counters(), this::navigateVirtualCollection);
         this.styleCache = new UiStyleCache();
         this.styleResolver = new UiStyleResolver(styleCache);
     }
@@ -90,37 +169,109 @@ public final class UiRuntime {
      * Replaces the current document and applies its root spec.
      */
     public void setDocument(UiDocument document) {
-        this.document = document;
         setTree(document != null ? document.root() : null);
+        String error = diagnostics.counters().lastError();
+        if (!released && (error == null || error.isBlank())) this.document = document;
     }
 
     public void setTree(UiNodeSpec spec) {
+        setTree(spec, null, null, 0.0f);
+    }
+
+    /**
+     * Publishes an indexed window through the existing tree transaction. A staged source
+     * replacement becomes visible only after provisional reconciliation and render-program
+     * construction succeed. Worker tickets never own the candidate index.
+     */
+    public void setVirtualTree(UiNode owner, UiVirtualViewport.Window ticket, UiNodeSpec spec, float overscan) {
+        requireOwnerThread();
+        if (liveVirtualViewport(owner) == null || ticket == null) throw new IllegalArgumentException("Invalid virtual owner or ticket");
+        setTree(spec, owner, ticket, overscan);
+    }
+
+    private void setTree(UiNodeSpec spec, UiNode virtualOwner, UiVirtualViewport.Window ticket, float overscan) {
+        requireOwnerThread();
+        if (released || releaseRequested) throw new IllegalStateException("UI document is released");
+        if (updatingTree) throw new IllegalStateException("UI tree update is already active");
+        UiVirtualViewport virtual = virtualOwner == null ? null : liveVirtualViewport(virtualOwner);
+        if (virtualOwner != null && virtual == null) throw new IllegalArgumentException("Retired virtual owner");
+        float viewport = virtual == null ? 0.0f : virtualViewportExtent(virtualOwner, virtual);
+        var focusRequest = pendingVirtualFocus;
+        boolean published = false;
+        inputDispatcher.beginTreeUpdate();
+        updatingTree = true;
         try {
+            long styleRevision = styleCache.revision(), fontGeneration = Fonts.generation();
+            boolean sameEnvironment = resolvedStyleRevision == styleRevision && resolvedFontGeneration == fontGeneration;
             UiTreeValidator.validate(spec);
             long styleStart = System.nanoTime();
-            UiNodeSpec resolved = resolveStyles(spec);
+            UiNodeSpec resolved = resolveStyles(spec, sameEnvironment ? lastAuthoredSnapshot : null,
+                    sameEnvironment ? lastResolvedSnapshot : null);
             diagnostics.counters().setStyleNanos(System.nanoTime() - styleStart);
             long reconcileStart = System.nanoTime();
-            this.root = reconciler.reconcile(root, resolved);
-            inputDispatcher.reconcileMountedTree(this.root);
-            rebuildKeyIndex();
-            treeRevision++;
-            renderer.compile(root);
+            boolean unchanged = root != null && root.hasAppliedSnapshot(resolved);
+            try (var transaction = reconciler.begin(root, resolved)) {
+                UiNode next = transaction.root();
+                UiVirtualViewport.ReplacementCommit virtualCommit = null;
+                if (virtual != null) {
+                    if (!belongsToTree(virtualOwner, next) || virtualOwner.state().existingVirtualViewport() != virtual
+                            || !virtualOwner.style().clip()
+                            || UiScrollRuntime.scrollsX(virtualOwner) != virtual.horizontal()
+                            || UiScrollRuntime.scrollsY(virtualOwner) == virtual.horizontal()
+                            || virtualViewportExtent(virtualOwner, virtual) != viewport) {
+                        throw new IllegalArgumentException("Virtual owner changed during reconciliation");
+                    }
+                    virtualCommit = virtual.prepareWindowCommit(ticket, virtualOwner.children(), viewport, overscan);
+                }
+                Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> nextIndex = null;
+                int nodeCount = 0;
+                if (transaction.topologyChanged()) {
+                    nextIndex = new Object2ObjectOpenHashMap<>();
+                    indexNode(next, nextIndex);
+                    nodeCount = countNodes(next);
+                }
+                // The old tape references live nodes and remains valid for paint/layout-only changes.
+                // compile publishes its tape only after construction succeeds.
+                if (transaction.renderProgramChanged()) {
+                    renderer.compile(next);
+                    renderProgramRevision++;
+                }
+                if (nextIndex != null) {
+                    nodesByKey = nextIndex;
+                    diagnostics.counters().setNodeCount(nodeCount);
+                }
+                // All fallible preparation has completed; publish the index before
+                // lifecycle callbacks can observe the committed row roots.
+                if (virtualCommit != null) virtualCommit.publish();
+                boolean layoutChanged = transaction.layoutChanged() || virtualCommit != null;
+                if (layoutChanged) layoutRevision++;
+                // Dynamic prop slots still rebind after authored changes, even with stable topology.
+                if (!unchanged) treeRevision++;
+                root = next;
+                applyEnvironmentEffects(transaction.commit(documentEnvironment), layoutChanged);
+            }
+            if (!releaseRequested) {
+                inputDispatcher.commitTree(root);
+                published = true;
+            }
             diagnostics.counters().setReconcileNanos(System.nanoTime() - reconcileStart);
-            this.lastSuccessfulRoot = root;
-            diagnostics.counters().setNodeCount(countNodes(root));
             diagnostics.counters().setLastError("");
+            lastAuthoredSnapshot = spec != null && spec.isDetachedSnapshot() ? spec : null;
+            lastResolvedSnapshot = lastAuthoredSnapshot != null ? resolved : null;
+            resolvedStyleRevision = styleRevision; resolvedFontGeneration = fontGeneration;
         } catch (RuntimeException e) {
-            diagnostics.counters().setLastError(e.getMessage());
-            // Authoring errors must surface at the first bad tree in development. The release
-            // fallback remains KEEP_LAST_SUCCESSFUL so a broken optional UI cannot take down play.
+            FailureBoundary.requireRecoverable(e);
+            String message = e.getMessage();
+            diagnostics.counters().setLastError(message == null || message.isBlank() ? e.toString() : message);
             if (UiRuntimeValidation.enabled() || errorPolicy == UiErrorPolicy.THROW) throw e;
-            if (errorPolicy == UiErrorPolicy.KEEP_LAST_SUCCESSFUL) {
-                this.root = lastSuccessfulRoot;
-                inputDispatcher.reconcileMountedTree(this.root);
-                rebuildKeyIndex();
-                treeRevision++;
-                renderer.compile(root);
+        } finally {
+            updatingTree = false;
+            try {
+                if (releaseRequested) releaseDocument();
+            } finally {
+                inputDispatcher.endTreeUpdate();
+                if (portalLayer != null) portalLayer.prune();
+                if (published) completeVirtualFocus(focusRequest, virtualOwner, ticket);
             }
         }
     }
@@ -137,6 +288,234 @@ public final class UiRuntime {
      */
     public UiNode root() {
         return root;
+    }
+
+    /** Samples an immutable materialization request after layout on the document owner. */
+    public UiVirtualViewport.Window requestVirtualWindow(UiNode node, float overscan) {
+        requireOwnerThread();
+        UiVirtualViewport virtual = liveVirtualViewport(node);
+        if (virtual == null) throw new IllegalStateException("Virtual viewport is not a live scroll owner");
+        return virtual.requestWindow(virtualViewportExtent(node, virtual), overscan);
+    }
+
+    /**
+     * Preflight for a detached worker response. A caller must commit the same validated
+     * children through setVirtualTree on this owner thread before another owner update.
+     * This method never waits on or invokes the script worker.
+     */
+    public boolean acceptsVirtualWindow(UiNode node, UiVirtualViewport.Window request,
+                                        java.util.List<UiNodeSpec> children, float overscan) {
+        requireOwnerThread();
+        UiVirtualViewport virtual = liveVirtualViewport(node);
+        return virtual != null && virtual.acceptsWindow(request, children,
+                virtualViewportExtent(node, virtual), overscan);
+    }
+
+    /** Preserve the direct-row opt-in for existing native callers. */
+    public boolean setVirtualKeyboardNavigation(UiNode owner, boolean enabled) {
+        return setVirtualKeyboardNavigation(owner, enabled ? UiVirtualViewport.FocusTarget.ROW_ROOT : null);
+    }
+
+    /**
+     * Opt into axis-aware navigation for an exact row-relative focus path. Null disables it.
+     * Only the scroll owner or the declared target may originate collection navigation;
+     * unrelated descendants, explicit keyboard routes and native editors retain their input.
+     */
+    public boolean setVirtualKeyboardNavigation(UiNode owner, UiVirtualViewport.FocusTarget target) {
+        requireOwnerThread();
+        var virtual = liveVirtualViewport(owner);
+        if (virtual == null || !owner.style().clip() || !virtual.windowLayout()
+                || !inputDispatcher.hasCommittedRoot(root)) return false;
+        if (java.util.Objects.equals(virtual.keyboardTarget(), target)) return true;
+        virtual.setKeyboardTarget(target);
+        virtualFocusSerial++;
+        virtualRepeat = null;
+        if (pendingVirtualFocus != null && pendingVirtualFocus.viewport().get() == virtual) {
+            pendingVirtualFocus = null;
+        }
+        return true;
+    }
+
+    private boolean navigateVirtualCollection(UiNode focused, UiKeyboardEvent event) {
+        requireOwnerThread();
+        UiNode owner = focused, row = null;
+        UiVirtualViewport virtual = null;
+        // Walk only the bounded declared row path. The nearest opted-in viewport owns
+        // admission; an unrelated descendant must not fall through to an outer collection.
+        for (int depth = 0; owner != null && depth <= UiVirtualViewport.FocusTarget.MAX_DEPTH + 1; depth++) {
+            virtual = liveVirtualViewport(owner);
+            if (virtual != null && virtual.keyboardTarget() != null) break;
+            row = owner;
+            owner = owner.parent();
+            virtual = null;
+        }
+        if (virtual == null || !owner.style().clip() || !virtual.windowLayout()) return false;
+        var target = virtual.keyboardTarget();
+        if (focused != owner && (row == null || virtualRow(owner, row.key()) != row
+                || virtual.indexOf(row.key()) < 0 || target.resolve(row) != focused)) return false;
+        var direction = switch (event.physicalKey()) {
+            case InputKeys.HOME -> UiVirtualViewport.Navigation.FIRST;
+            case InputKeys.END -> UiVirtualViewport.Navigation.LAST;
+            case InputKeys.LEFT -> virtual.horizontal() ? UiVirtualViewport.Navigation.PREVIOUS : null;
+            case InputKeys.RIGHT -> virtual.horizontal() ? UiVirtualViewport.Navigation.NEXT : null;
+            case InputKeys.UP -> !virtual.horizontal() ? UiVirtualViewport.Navigation.PREVIOUS : null;
+            case InputKeys.DOWN -> !virtual.horizontal() ? UiVirtualViewport.Navigation.NEXT : null;
+            default -> null;
+        };
+        if (direction == null) return false;
+        String cursor = focused == owner ? null : row.key();
+        var pending = pendingVirtualFocus;
+        if (focused == owner && pending != null && target.equals(pending.target()) && pending.viewport().get() == virtual
+                && pending.rootId() == root.runtimeId() && pending.ownerId() == owner.runtimeId()
+                && pending.generation() == virtual.generation()
+                && pending.focusEpoch() == inputDispatcher.controlFocusEpoch()
+                && pending.ownershipEpoch() == inputDispatcher.controlOwnershipEpoch()) cursor = pending.key();
+        var repeat = virtualRepeat;
+        if (event.repeat()) {
+            if (repeat == null || repeat.physicalKey() != event.physicalKey()
+                    || repeat.serial() != virtualFocusSerial) return false;
+            var admitted = repeat.request();
+            if (root == null || admitted.rootId() != root.runtimeId() || admitted.ownerId() != owner.runtimeId()
+                    || admitted.viewport().get() != virtual || !target.equals(admitted.target())
+                    || admitted.generation() != virtual.generation() || virtual.pendingGeneration() != 0
+                    || admitted.focusEpoch() != inputDispatcher.controlFocusEpoch()
+                    || admitted.ownershipEpoch() != inputDispatcher.controlOwnershipEpoch()
+                    || !admitted.key().equals(cursor) || !virtual.itemEnabled(cursor)) return false;
+            // Do not race a worker publication or issue an unbounded queue of window requests.
+            if (focused == owner) return pending == admitted;
+            if (pending != null) return false;
+        } else {
+            virtualRepeat = null;
+        }
+        var candidate = virtual.navigationKey(virtual.selection(), cursor, direction);
+        if (candidate == null) return !event.repeat();
+        if (event.repeat() && candidate.equals(cursor)) return true;
+        long serial = virtualFocusSerial, beforeFocus = inputDispatcher.controlFocusEpoch();
+        long ownership = inputDispatcher.controlOwnershipEpoch(), generation = virtual.generation();
+        var documentRoot = root;
+        if (!requestVirtualFocus(owner, candidate, target)) return !event.repeat();
+        long afterFocus = inputDispatcher.controlFocusEpoch();
+        if (virtualFocusSerial != serial + 1 || root != documentRoot || liveVirtualViewport(owner) != virtual
+                || virtual.generation() != generation || virtual.pendingGeneration() != 0
+                || inputDispatcher.controlOwnershipEpoch() != ownership || afterFocus - beforeFocus > 1
+                || !target.equals(virtual.keyboardTarget())) return !event.repeat();
+        var request = pendingVirtualFocus;
+        if (request == null) {
+            request = new VirtualFocusRequest(root.runtimeId(), owner.runtimeId(), candidate, target,
+                    new java.lang.ref.WeakReference<>(virtual), generation, afterFocus, ownership);
+        }
+        virtualRepeat = new VirtualRepeat(request, virtualFocusSerial, event.physicalKey());
+        return true;
+    }
+
+    /** Existing native callers target the direct row root. */
+    public boolean requestVirtualFocus(UiNode owner, String key) {
+        return requestVirtualFocus(owner, key, UiVirtualViewport.FocusTarget.ROW_ROOT);
+    }
+
+    /**
+     * Explicit owner-turn navigation to a row-relative focus target. An off-window
+     * request parks keyboard focus on the scroll owner until matching publication.
+     * Missing or ambiguous paths never fall back to another control or the row root.
+     */
+    public boolean requestVirtualFocus(UiNode owner, String key, UiVirtualViewport.FocusTarget path) {
+        requireOwnerThread();
+        java.util.Objects.requireNonNull(path, "focus target");
+        if (updatingTree || released || releaseRequested) return false;
+        pendingVirtualFocus = null;
+        virtualRepeat = null;
+        long serial = ++virtualFocusSerial;
+        var virtual = liveVirtualViewport(owner);
+        if (virtual == null || !owner.style().clip() || !virtual.windowLayout()
+                || virtual.pendingGeneration() != 0 || !virtual.itemEnabled(key)) return false;
+        float extent = virtualViewportExtent(owner, virtual);
+        if (!Float.isFinite(extent) || extent <= 0.0f) return false;
+        var documentRoot = root;
+        long generation = virtual.generation();
+        var row = virtualRow(owner, key);
+        var target = row == null ? owner : path.resolve(row);
+        if (target == null || !inputDispatcher.focusNavigationTarget(documentRoot, target)
+                || virtualFocusSerial != serial || root != documentRoot || liveVirtualViewport(owner) != virtual
+                || virtual.generation() != generation || virtual.pendingGeneration() != 0 || !virtual.itemEnabled(key)
+                || virtualViewportExtent(owner, virtual) != extent || virtualRow(owner, key) != row
+                || row != null && path.resolve(row) != target) return false;
+        if (!virtual.scrollToKey(key, UiVirtualViewport.Alignment.NEAREST, extent, true)) return false;
+        if (row == null) {
+            pendingVirtualFocus = new VirtualFocusRequest(root.runtimeId(), owner.runtimeId(), key, path,
+                    new java.lang.ref.WeakReference<>(virtual), generation,
+                    inputDispatcher.controlFocusEpoch(), inputDispatcher.controlOwnershipEpoch());
+        }
+        return true;
+    }
+
+    /** Explicit cancellation does not change scroll offsets or the current keyboard focus. */
+    public void cancelVirtualFocus() {
+        requireOwnerThread();
+        pendingVirtualFocus = null;
+        virtualRepeat = null;
+        virtualFocusSerial++;
+    }
+
+    private static UiNode virtualRow(UiNode owner, String key) {
+        for (var child : owner.children()) {
+            if (key.equals(child.key())) return child;
+        }
+        return null;
+    }
+
+    private void completeVirtualFocus(VirtualFocusRequest request, UiNode owner, UiVirtualViewport.Window ticket) {
+        // A callback may have published another tree or requested a new navigation intent.
+        if (request == null || pendingVirtualFocus != request) return;
+        pendingVirtualFocus = null;
+        var repeat = virtualRepeat;
+        boolean carriesRepeat = repeat != null && repeat.request() == request && repeat.serial() == virtualFocusSerial;
+        if (carriesRepeat) virtualRepeat = null;
+        if (root == null || owner == null || ticket == null || root.runtimeId() != request.rootId()
+                || owner.runtimeId() != request.ownerId() || ticket.generation() != request.generation()
+                || inputDispatcher.controlFocusEpoch() != request.focusEpoch()
+                || inputDispatcher.controlOwnershipEpoch() != request.ownershipEpoch()
+                || inputDispatcher.state().focusedNode() != owner || !owner.state().focusVisible()) return;
+        var virtual = liveVirtualViewport(owner);
+        if (virtual == null || virtual != request.viewport().get() || virtual.generation() != request.generation()
+                || virtual.pendingGeneration() != 0 || !virtual.itemEnabled(request.key())) return;
+        var row = virtualRow(owner, request.key());
+        var target = request.target().resolve(row);
+        if (target == null || !inputDispatcher.focusNavigationTarget(root, target)) return;
+        // Renew only the exact pending lease which just transferred to its declared target.
+        if (carriesRepeat && virtualRepeat == null && virtualFocusSerial == repeat.serial()
+                && root != null && root.runtimeId() == request.rootId() && liveVirtualViewport(owner) == virtual
+                && virtual.generation() == request.generation() && virtual.pendingGeneration() == 0
+                && request.target().equals(virtual.keyboardTarget())
+                && inputDispatcher.controlOwnershipEpoch() == request.ownershipEpoch()
+                && inputDispatcher.controlFocusEpoch() == request.focusEpoch() + 1
+                && request.target().resolve(virtualRow(owner, request.key())) == target) {
+            var moved = new VirtualFocusRequest(request.rootId(), request.ownerId(), request.key(), request.target(),
+                    request.viewport(), request.generation(), inputDispatcher.controlFocusEpoch(), request.ownershipEpoch());
+            virtualRepeat = new VirtualRepeat(moved, repeat.serial(), repeat.physicalKey());
+        }
+    }
+
+    private static float virtualViewportExtent(UiNode node, UiVirtualViewport virtual) {
+        return virtual.horizontal() ? UiScrollRuntime.viewportWidth(node) : UiScrollRuntime.viewportHeight(node);
+    }
+
+    private UiVirtualViewport liveVirtualViewport(UiNode node) {
+        if (node == null || root == null || released || releaseRequested || updatingTree) return null;
+        UiVirtualViewport virtual = node.state().existingVirtualViewport();
+        if (virtual == null || node.type() != UiNodeType.SCROLL
+                || UiScrollRuntime.scrollsX(node) != virtual.horizontal()
+                || UiScrollRuntime.scrollsY(node) == virtual.horizontal()) return null;
+        return belongsToTree(node, root) ? virtual : null;
+    }
+
+    private static boolean belongsToTree(UiNode node, UiNode treeRoot) {
+        for (UiNode current = node; current != null; ) {
+            if (current == treeRoot) return true;
+            UiNode parent = current.parent();
+            if (parent == null || !parent.children().contains(current)) return false;
+            current = parent;
+        }
+        return false;
     }
 
     /**
@@ -174,6 +553,91 @@ public final class UiRuntime {
         return inputDispatcher;
     }
 
+    /** Installs an owner-side retained surface effect policy. Null restores the inactive path.
+     * The resolver receives transformed bounds; it must return only declarations supported
+     * by the node's draw families. Neither layout nor input ownership is changed. */
+    public void setEffectResolver(UiRenderer.EffectResolver resolver) {
+        requireEnvironmentMutation();
+        renderer.setEffectResolver(resolver);
+    }
+
+    /** Lazy document-local portal owner. No allocation or traversal for documents without portals. */
+    public UiPortalLayer portalLayer() {
+        requireOwnerThread();
+        if (released || releaseRequested) throw new IllegalStateException("UI document is released");
+        if (portalLayer == null) portalLayer = new UiPortalLayer(this, layoutEngine);
+        return portalLayer;
+    }
+
+    /** Retires input and action ownership without destroying the retained tree. */
+    public void releaseInput() {
+        pendingVirtualFocus = null;
+        virtualRepeat = null;
+        virtualFocusSerial++;
+        try {
+            inputDispatcher.commitTree(null);
+        } finally {
+            var portals = portalLayer;
+            portalLayer = null;
+            try {
+                if (portals != null) portals.close();
+            } finally { actionRegistry.clear(); }
+        }
+    }
+
+    private void requireOwnerThread() {
+        if (Thread.currentThread() != ownerThread) throw new IllegalStateException("UI document owner thread required");
+    }
+
+    /** Terminal owner-thread teardown; a request during reconciliation drains at the transaction boundary.
+     * Component disposal does not depend on style resolution, layout or render-program compilation.
+     */
+    public void releaseDocument() {
+        requireOwnerThread();
+        if (released) return;
+        if (updatingTree) {
+            releaseRequested = true;
+            releaseInput();
+            return;
+        }
+        try (var transaction = reconciler.begin(root, null)) {
+            released = true;
+            releaseRequested = false;
+            root = null;
+            document = null;
+            nodesByKey.clear();
+            lastAuthoredSnapshot = lastResolvedSnapshot = null;
+            documentEnvironment = UiEnvironment.EMPTY;
+            environmentLayoutDirty = false;
+            hasLayout = false;
+            lastLayoutTextRenderer = null;
+            propPatchRequiresLayout = false;
+            treeRevision++;
+            layoutRevision++;
+            diagnostics.counters().setNodeCount(0);
+            try {
+                try { releaseInput(); }
+                finally { inputDispatcher.releaseCombatantInput(); }
+            } finally {
+                transaction.commit();
+            }
+        } finally {
+            if (released) {
+                try {
+                    actionRegistry.clear();
+                } finally {
+                    try {
+                        assetRegistry.clear();
+                    } finally {
+                        renderer.setEffectResolver(null);
+                        renderer.compile(null);
+                        renderProgramRevision++;
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * Diagnostics counters and tree dumping.
      */
@@ -186,8 +650,10 @@ public final class UiRuntime {
     }
 
     public void layout(TextRenderer fallbackTextRenderer, float x, float y, float width, float height) {
+        if (released || releaseRequested) return;
         long start = System.nanoTime();
         layoutEngine.layout(root, fallbackTextRenderer, x, y, width, height);
+        environmentLayoutDirty = false;
         lastLayoutTextRenderer = fallbackTextRenderer;
         lastLayoutFontGeneration = Fonts.generation();
         lastLayoutX = x;
@@ -195,6 +661,7 @@ public final class UiRuntime {
         lastLayoutWidth = width;
         lastLayoutHeight = height;
         hasLayout = true;
+        if (portalLayer != null) portalLayer.refresh(fallbackTextRenderer);
         diagnostics.counters().setLayoutNanos(System.nanoTime() - start);
     }
 
@@ -215,11 +682,70 @@ public final class UiRuntime {
         int patched = patchPropsByKeyIndexed(patches);
         // A map-based patch may overwrite a cached typed slot. Invalidate
         // optimistic value equality so the next typed write restores it.
-        if (patched != 0) legacyPropRevision++;
+        if (patched != 0) {
+            legacyPropRevision++;
+            inputDispatcher.pruneInactive();
+        }
         diagnostics.counters().addPatchNanos(System.nanoTime() - start);
         diagnostics.counters().setPropPatchCount(patched);
         return patched;
     }
+
+    /**
+     * Retarget an existing finite Float property on a live native node.
+     * An explicit normal writer or a tree revision change revokes the animation lease.
+     */
+    public void animateFloatProperty(UiNode node, String property, float target, long durationMs,
+                                     combatant.client.runtime.animation.easing.EasingCurve curve, long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree || node == null || !belongsToTree(node, root))
+            throw new IllegalArgumentException("Animation target is not a live document node");
+        root.state().ensureMotionScope(nowNanos).animateProperty(this, node, property, target,
+                UiMotionScope.durationNanos(durationMs), curve, nowNanos);
+    }
+
+    /** Starts or explicitly replaces a shared scalar playback on an existing finite Float property. */
+    public void playFloatProperty(UiNode node, String property,
+                                  combatant.client.runtime.animation.track.ScalarPlayback playback, long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree || node == null || !belongsToTree(node, root))
+            throw new IllegalArgumentException("Animation target is not a live document node");
+        root.state().ensureMotionScope(nowNanos).playProperty(this, node, property, playback, nowNanos);
+    }
+
+    /** Retargets a live physical property activation at the accepted owner boundary. */
+    public boolean retargetFloatProperty(UiNode node, String property,
+                                         combatant.client.runtime.animation.track.ScalarRetarget instruction, long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree || node == null || !belongsToTree(node, root))
+            throw new IllegalArgumentException("Animation target is not a live document node");
+        return root.state().ensureMotionScope(nowNanos).retargetProperty(this, node, property, instruction, nowNanos);
+    }
+
+    /** Cancels a current property lease, optionally restoring its pre-admission base value. */
+    public boolean cancelFloatProperty(UiNode node, String property, boolean restoreBase, long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree || node == null || !belongsToTree(node, root)) return false;
+        return root.state().ensureMotionScope(nowNanos).cancelProperty(this, node, property, restoreBase, nowNanos);
+    }
+
+    /** Binds one shared timeline to an exclusive group of native finite Float properties. */
+    public UiFloatTimeline playFloatTimeline(
+            combatant.client.runtime.animation.timeline.ScalarTimeline timeline,
+            combatant.client.runtime.animation.timeline.TimelineOutputBindings routing,
+            java.util.List<UiFloatTimeline.Target> targets, long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree || root == null)
+            throw new IllegalStateException("Animation document is not live");
+        return root.state().ensureMotionScope(nowNanos).playTimeline(this, timeline, routing, targets, nowNanos);
+    }
+
+    boolean isLiveAnimationTarget(UiNode node) {
+        return !released && !releaseRequested && !updatingTree && node != null && belongsToTree(node, root);
+    }
+
+    // Ordinary dynamic writers must reassert their value after an animation changed a slot.
+    void animatedPropChanged() { legacyPropRevision++; }
 
     /** Applies a dynamic property patch and returns the number of changed properties. */
     public int applyDynamicProps(UiDynamicPatchBuffer patches) {
@@ -230,6 +756,7 @@ public final class UiRuntime {
         }
         long start = System.nanoTime();
         patches.applyProps(this);
+        if (patches.propChanges() != 0) inputDispatcher.pruneInactive();
         propPatchRequiresLayout = patches.requiresLayout();
         diagnostics.counters().addPatchNanos(System.nanoTime() - start);
         diagnostics.counters().setPropPatchCount(patches.propChanges());
@@ -250,6 +777,8 @@ public final class UiRuntime {
 
     /** Monotonically increasing revision of the retained UI tree after reconciliation. */
     public long treeRevision() { return treeRevision; }
+    public long layoutRevision() { return layoutRevision; }
+    public long renderProgramRevision() { return renderProgramRevision; }
     long legacyPropRevision() { return legacyPropRevision; }
 
     List<UiNode> nodesForDynamicPatch(String key, String kind) {
@@ -333,24 +862,19 @@ public final class UiRuntime {
         }
     }
 
-    private void rebuildKeyIndex() {
-        nodesByKey.clear();
-        indexNode(root);
-    }
-
-    private void indexNode(UiNode node) {
+    private static void indexNode(UiNode node, Object2ObjectOpenHashMap<String, ObjectArrayList<UiNode>> index) {
         if (node == null) return;
         String key = node.key();
         if (key != null && !key.isBlank()) {
-            ObjectArrayList<UiNode> list = nodesByKey.get(key);
+            ObjectArrayList<UiNode> list = index.get(key);
             if (list == null) {
                 list = new ObjectArrayList<>(1);
-                nodesByKey.put(key, list);
+                index.put(key, list);
             }
             list.add(node);
         }
         for (UiNode child : node.children()) {
-            indexNode(child);
+            indexNode(child, index);
         }
     }
 
@@ -365,29 +889,74 @@ public final class UiRuntime {
      * This callback must not reconcile the tree or trigger another layout pass.
      */
     public void render(UiRenderContext context, Runnable afterScrollLayout) {
+        if (released || releaseRequested) return;
+        // Deliver asynchronous control receipts before layout or draw submission. A model
+        // observer may release or replace this document synchronously during the owner pump.
+        inputDispatcher.pumpControls();
+        if (released || releaseRequested) return;
         long start = System.nanoTime();
-        if (hasLayout) {
-            long fontGeneration = Fonts.generation();
-            boolean scrollChanged = UiScrollRuntime.tick(root, System.nanoTime());
-            if (scrollChanged || fontGeneration != lastLayoutFontGeneration) {
-                if (context != null && context.textRenderer() != null) lastLayoutTextRenderer = context.textRenderer();
-                layoutEngine.layout(root, lastLayoutTextRenderer, lastLayoutX, lastLayoutY, lastLayoutWidth, lastLayoutHeight);
-                lastLayoutFontGeneration = fontGeneration;
+        UiNode paintRoot = root;
+        UiState motionRoot = paintRoot == null ? null : paintRoot.state();
+        if (motionRoot != null) motionRoot.beginMotionFrame(start);
+        try {
+            if (hasLayout) {
+                long fontGeneration = Fonts.generation();
+                boolean scrollChanged = UiScrollRuntime.tick(paintRoot, start);
+                if (scrollChanged || environmentLayoutDirty || fontGeneration != lastLayoutFontGeneration
+                        || paintRoot != null && paintRoot.assignmentDirty()) {
+                    if (context != null && context.textRenderer() != null) lastLayoutTextRenderer = context.textRenderer();
+                    layoutEngine.layout(paintRoot, lastLayoutTextRenderer, lastLayoutX, lastLayoutY, lastLayoutWidth, lastLayoutHeight);
+                    lastLayoutFontGeneration = fontGeneration;
+                    environmentLayoutDirty = false;
+                }
             }
+            inputDispatcher.setCoordinateTransform(context != null ? context.transform() : null);
+            if (afterScrollLayout != null) afterScrollLayout.run();
+            if (released || releaseRequested || root != paintRoot) return;
+            if (hasLayout && portalLayer != null) portalLayer.refresh(lastLayoutTextRenderer);
+            if (released || releaseRequested || root != paintRoot) return;
+            inputDispatcher.pruneInactive();
+            renderer.render(paintRoot, context);
+            diagnostics.counters().setRenderNanos(System.nanoTime() - start);
+        } finally {
+            if (motionRoot != null) motionRoot.endMotionFrame();
         }
-        inputDispatcher.setCoordinateTransform(context != null ? context.transform() : null);
-        if (afterScrollLayout != null) afterScrollLayout.run();
-        renderer.render(root, context);
-        diagnostics.counters().setRenderNanos(System.nanoTime() - start);
     }
 
-    private UiNodeSpec resolveStyles(UiNodeSpec spec) {
+    private UiNodeSpec resolveStyles(UiNodeSpec spec, UiNodeSpec previous, UiNodeSpec resolved) {
         if (spec == null) return null;
+        if (spec.isDetachedSnapshot() && spec == previous) return resolved;
+        IdentityHashMap<UiNodeSpec, UiNodeSpec> oldChildren = null;
+        Map<String, UiNodeSpec> oldKeys = null;
+        if (previous != null && resolved != null && !previous.children().isEmpty()) {
+            oldChildren = new IdentityHashMap<>(previous.children().size());
+            oldKeys = new HashMap<>(previous.children().size());
+            for (int i = 0; i < previous.children().size(); i++) {
+                UiNodeSpec child = previous.children().get(i);
+                oldChildren.put(child, resolved.children().get(i));
+                if (!child.key().isBlank()) oldKeys.put(child.key(), child);
+            }
+        }
         ObjectArrayList<UiNodeSpec> children = new ObjectArrayList<>(spec.children().size());
-        for (UiNodeSpec child : spec.children()) {
-            children.add(resolveStyles(child));
+        for (int i = 0; i < spec.children().size(); i++) {
+            UiNodeSpec child = spec.children().get(i);
+            UiNodeSpec oldResolved = oldChildren == null ? null : oldChildren.get(child);
+            UiNodeSpec old = oldResolved != null ? child : null;
+            if (old == null && oldKeys != null) {
+                old = child.key().isBlank()
+                        ? (i < previous.children().size() ? previous.children().get(i) : null)
+                        : oldKeys.get(child.key());
+                if (old != null && (old.type() != child.type() || !old.key().equals(child.key()))) old = null;
+                oldResolved = old == null ? null : oldChildren.get(old);
+            }
+            children.add(resolveStyles(child, old, oldResolved));
         }
         children.trim();
+        if (spec.isDetachedSnapshot()) {
+            return UiNodeSpec.fromDetachedSnapshot(spec.key(), spec.type(), spec.props(), styleResolver.resolve(spec),
+                    spec.styleClass(), UiInlineStyle.EMPTY,
+                    spec.events(), spec.metadata(), children);
+        }
         return new UiNodeSpec(
                 spec.key(),
                 spec.type(),

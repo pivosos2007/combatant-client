@@ -6,14 +6,17 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
-// TODO: Compose common label and optional remove/action button; use shared activation and intrinsic layout.
+// TODO: Compose optional remove/action buttons through shared activation when the tag group is migrated.
 import { SpectrumFoundation } from './foundation.js';
+import { ui } from '../../../ui.js';
+import { labelSurface, labelText } from './label-presentation.js';
 export class SpectrumTag {
   static render(props={}) {
     const key=ui.str(props.key,'s2:tag'),p=SpectrumFoundation.colors(props.colors),
       w=Math.max(48,ui.num(props.width,96));
-    return SpectrumFoundation.surface(key,w,28,[
-      SpectrumFoundation.rect(`${key}:background`,0,0,w,28,6,p.raised,p.border,1),
-      SpectrumFoundation.text(`${key}:label`,props.label||'Tag',8,0,w-16,28,{size:14,align:'center'})]);
+    return labelSurface(key,{width:w,height:28,paddingX:8,backgroundColor:p.raised,
+      borderColor:p.border,borderWidth:1,borderRadius:6,justifyContent:'center'},
+      labelText('text',props.label||'Tag',{size:14,color:p.text,align:'center',height:28,fill:true}),
+      undefined,{content:{flexGrow:1}});
   }
 }

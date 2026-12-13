@@ -9,10 +9,14 @@ package combatant.client.render.engine.text;
 
 import combatant.client.render.engine.Texture;
 import combatant.client.render.engine.color.RenderColor;
+import combatant.client.render.engine.rhi.resource.GlyphAtlasPage;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
 public interface GlyphFont {
     Texture getTexture();
+
+    /** Registered physical page, or null for a font with externally managed texture ownership. */
+    default GlyphAtlasPage atlasPage() { return null; }
 
     boolean isReady();
 

@@ -15,6 +15,7 @@ import combatant.client.render.iris.IrisRuntime;
 import com.mojang.renderpearl.backend.opengl.DirectStateAccess;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -27,6 +28,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class GlCommandEncoderMixin {
     @Shadow
     private GlRenderPipeline lastPipeline;
+    @Unique private long combatant$nativeGraphicsRevision;
 
     /**
      * Iris unlocks its deferred depth/color masks before drawing. RenderPearl normally
@@ -37,6 +39,11 @@ public abstract class GlCommandEncoderMixin {
      */
     @Inject(method = "setupDraw", at = @At("HEAD"))
     private void combatant$reapplyImportedIrisPipelineState(CallbackInfo ci) {
+        long revision = GlNativeStateTracker.nativeGraphicsRevision();
+        if (combatant$nativeGraphicsRevision != revision) {
+            combatant$nativeGraphicsRevision = revision;
+            lastPipeline = null;
+        }
         // Mod-loaded check first: this mixin applies with or without Iris installed.
         if (IrisRuntime.isImportedGeometrySubmission() && IrisRuntime.isShaderpackRendererActive()) {
             lastPipeline = null;

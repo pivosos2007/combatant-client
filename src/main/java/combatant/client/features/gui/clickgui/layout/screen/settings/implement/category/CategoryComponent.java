@@ -10,7 +10,7 @@ package combatant.client.features.gui.clickgui.layout.screen.settings.implement.
 import combatant.client.features.gui.clickgui.layout.screen.settings.MenuScreen;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
@@ -43,8 +43,8 @@ public final class CategoryComponent {
         boolean selectedState = selected == category;
         boolean hover = ClickGuiMath.insideRect(mx, my, baseX, baseY, tile, tile);
 
-        hoverAnim = AnimationUtility.approach(hoverAnim, hover ? 1f : 0f, 0.25f);
-        selectAnim = AnimationUtility.approach(selectAnim, selectedState ? 1f : 0f, 0.25f);
+        hoverAnim = ScalarInterpolation.lerpClampedNativePrecision(hoverAnim, hover ? 1f : 0f, 0.25f);
+        selectAnim = ScalarInterpolation.lerpClampedNativePrecision(selectAnim, selectedState ? 1f : 0f, 0.25f);
 
         float scaled = 0.5f + selectAnim * 0.5f;
         float cx = baseX + tile * 0.5f;

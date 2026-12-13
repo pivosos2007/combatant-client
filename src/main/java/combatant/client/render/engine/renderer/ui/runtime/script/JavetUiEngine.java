@@ -9,13 +9,13 @@ package combatant.client.render.engine.renderer.ui.runtime.script;
 
 import com.caoccao.javet.exceptions.JavetException;
 import com.caoccao.javet.interop.V8Runtime;
-import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
+import com.caoccao.javet.values.V8Value;
+import com.caoccao.javet.values.reference.V8ValueFunction;
+import com.caoccao.javet.values.reference.V8ValueObject;
+import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 
 final class JavetUiEngine implements UiScriptEngine {
     private static final String BOOTSTRAP_SOURCE = """
@@ -23,236 +23,473 @@ final class JavetUiEngine implements UiScriptEngine {
             globalThis.console = globalThis.console || {
               log() {}, info() {}, warn() {}, error() {}, debug() {}, trace() {}
             };
-            globalThis.__ui_default = undefined;
-            globalThis.__combatant_render = undefined;
-            globalThis.__combatant_render_ready = false;
             """;
 
-    private static final String RESOLVE_RENDER_SOURCE = """
-            globalThis.__combatant_render = (() => {
-              const direct = globalThis.render;
-              if (typeof direct === "function") return direct;
-
-              const template = globalThis.buildTemplate;
-              if (typeof template === "function") return template;
-
-              const defaultExport = globalThis.__ui_default;
-              if (typeof defaultExport === "function") return defaultExport;
-              if (defaultExport && typeof defaultExport.render === "function") return defaultExport.render.bind(defaultExport);
-              if (defaultExport && typeof defaultExport.buildTemplate === "function") return defaultExport.buildTemplate.bind(defaultExport);
-
-              const commonModule = globalThis.module;
-              const exports = commonModule && commonModule.exports;
-              if (typeof exports === "function") return exports;
-              if (exports && typeof exports.render === "function") return exports.render.bind(exports);
-              if (exports && typeof exports.buildTemplate === "function") return exports.buildTemplate.bind(exports);
-              return undefined;
-            })();
-            globalThis.__combatant_render_ready = typeof globalThis.__combatant_render === "function";
-            if (typeof globalThis.__combatant_render_tracked !== "function" || globalThis.__combatant_render_tracked.length !== 2) {
+    private static final String RESOLVE_RENDER_SOURCE = "(() => {\n" + UiScriptPacket.INTRINSICS_SOURCE
+            + UiScriptEditCodec.BINDER_SOURCE
+            + UiScriptResultPacket.ENCODER_SOURCE
+            + "return function(namespace, track, expectedGeneration, expectedInstance) {\n"
+            + UiScriptPacket.DECODER_SOURCE + """
+            const defaultExport = namespace.default;
+            let render;
+            if (typeof namespace.render === "function") render = namespace.render.bind(undefined);
+            else if (typeof namespace.buildTemplate === "function") render = namespace.buildTemplate.bind(undefined);
+            else if (typeof defaultExport === "function") render = defaultExport.bind(undefined);
+            else if (defaultExport && typeof defaultExport.render === "function") render = defaultExport.render.bind(defaultExport);
+            else if (defaultExport && typeof defaultExport.buildTemplate === "function") render = defaultExport.buildTemplate.bind(defaultExport);
+            if (typeof render !== "function") throw new Error("Script module does not export render(ctx)");
+            if (typeof track !== "function" || track.length !== 2) {
               throw new Error("Incompatible UI dependency tracker");
             }
-            globalThis.__combatant_tracked_render = globalThis.__combatant_render_ready
-                ? globalThis.__combatant_render_tracked.bind(undefined, globalThis.__combatant_render.bind(globalThis))
-                : undefined;
+            const templates = newResultTemplates();
+            const settingEdit = typeof namespace.settingEdit === "function"
+                    ? bindSettingEdit(namespace.settingEdit, expectedGeneration, expectedInstance) : null;
+            const animationExchange = typeof namespace.animationExchange === "function"
+                    ? namespace.animationExchange.bind(undefined) : null;
+            return { settingEdit, animationExchange, render: (packet, memory) => {
+                       const result = render(decodeContext(packet));
+                       return encodeResult(result, false, expectedGeneration, expectedInstance, packetRevision, acknowledgedResultRevision, templates, memory);
+                     }, tracked: (packet, memory) => {
+                       const result = track(render, decodeContext(packet));
+                       return encodeResult(result, true, expectedGeneration, expectedInstance, packetRevision, acknowledgedResultRevision, templates, memory);
+                     } };
+            }; })()
             """;
 
-    private final UiScriptObjectConverter converter = new UiScriptObjectConverter();
-    private final Map<String, Object> reusableContext = new LinkedHashMap<>(6);
+    private final Thread owner = Thread.currentThread();
+    private final UiScriptResultPacket resultPacket = new UiScriptResultPacket();
+    private final UiScriptPacket requestPacket = new UiScriptPacket();
+    private final java.util.Set<InstanceImpl> instances = new java.util.HashSet<>();
     private JavetScriptSession session;
-    private JavetScriptSession.Function renderFunction;
-    private JavetScriptSession.Function trackedFunction;
-    private UiScriptModule loadedModule;
-    private String loadedSource = "";
+    private V8ValueFunction binder;
+    private final List<Core> cores = new ArrayList<>();
+    private Core warmCore;
+    private boolean closed;
+    private long isolateCreations;
+    private long nextInstanceId;
 
-    @Override
-    public UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context) {
-        if (module == null) {
-            return UiScriptRenderResult.failed(new UiScriptRuntimeError(null, "load", "Script module is null.", null));
-        }
-
-        try {
-            prepare(module);
-            Object raw = renderFunction.invoke(contextMap(context));
-            UiNodeSpec root = converter.convert(raw);
-            return UiScriptRenderResult.ok(root);
-        } catch (Throwable t) {
-            if (session != null && !session.isUsable()) closeRuntime();
-            return UiScriptRenderResult.failed(new UiScriptRuntimeError(module.getId(), "render", message(t), t));
-        } finally {
-            reusableContext.clear(); // Release the potentially large detached props snapshot.
-        }
+    private void checkOwner() {
+        if (Thread.currentThread() != owner) throw new IllegalStateException("UI engine accessed outside its lane");
     }
 
-    @Override
-    public UiScriptRenderResult renderTracked(UiScriptModule module, UiScriptRenderContext context) {
-        if (module == null) {
-            return UiScriptRenderResult.failed(new UiScriptRuntimeError(null, "load", "Script module is null.", null));
-        }
-        try {
-            prepare(module);
-            Object raw = trackedFunction.invoke(contextMap(context));
-            if (!(raw instanceof Map<?, ?> wrapped)) {
-                throw new IllegalStateException("Tracked JS render returned an invalid envelope.");
-            }
-            UiNodeSpec root = converter.convert(wrapped.get("tree"));
-            return UiScriptRenderResult.tracked(root, UiScriptDependencies.parse(wrapped.get("dependencies")));
-        } catch (Throwable error) {
-            if (session != null && !session.isUsable()) closeRuntime();
-            return UiScriptRenderResult.failed(new UiScriptRuntimeError(module.getId(), "render", message(error), error));
-        } finally {
-            reusableContext.clear();
-        }
+    @Override public Instance openInstance() {
+        checkOwner();
+        if (closed) throw new IllegalStateException("UI engine is closed");
+        InstanceImpl instance = new InstanceImpl();
+        instances.add(instance);
+        return instance;
     }
 
-    @Override
-    public void close() {
+    long isolateCreations() { checkOwner(); return isolateCreations; }
+    int instanceCount() { checkOwner(); return instances.size(); }
+    int referenceCount() { checkOwner(); return session == null ? 0 : session.runtime().getReferenceCount(); }
+    UiScriptV8BackingMemory.Snapshot backingMemorySnapshot() {
+        checkOwner();
+        return session == null ? null : session.backingMemorySnapshot();
+    }
+
+    @Override public void close() {
+        checkOwner();
+        if (closed) return;
+        closed = true;
+        for (InstanceImpl instance : List.copyOf(instances)) instance.close();
         closeRuntime();
     }
 
-    private void prepare(UiScriptModule module) throws JavetException {
-        if (isLoaded(module)) return;
-        JavetScriptSession candidate = null;
-        try {
-            UiV8StartupSnapshot.PreparedRuntime prepared = UiV8StartupSnapshot.createRuntime(this);
-            candidate = prepared.session();
-            V8Runtime runtime = candidate.runtime();
-            if (!prepared.hasUiCore()) installCore(runtime);
-            candidate.execute(module.getId().toString(), executableSource(module));
-            candidate.execute("combatant:ui/resolve-render", RESOLVE_RENDER_SOURCE);
-            if (!candidate.globalBoolean("__combatant_render_ready")) {
-                throw new IllegalStateException("Script module does not export render(ctx).");
+    private Prepared bind(JavetScriptSession target, Core sharedCore, UiScriptModule module,
+                          UiScriptModuleLoader.SourceSet sources, long instanceId) throws JavetException {
+        V8Runtime runtime = target.runtime();
+        JavetUiModuleGraph graph = new JavetUiModuleGraph(target, sources, sharedCore.graph);
+        JavetScriptSession.Function render = null;
+        JavetScriptSession.Function tracked = null;
+        JavetScriptSession.Function settingEdit = null;
+        JavetScriptSession.Function animationExchange = null;
+        boolean published = false;
+        sharedCore.activate();
+        runtime.setV8ModuleResolver(graph);
+        try (var guard = runtime.getGuard();
+             V8ValueObject tracker = sharedCore.graph.evaluate(UiScriptModuleLoader.TRACKER);
+             V8Value track = tracker.get("renderTracked");
+             V8ValueObject namespace = graph.evaluate(module.id());
+             var expectedGeneration = runtime.createV8ValueLong(sources.generation());
+             var expectedInstance = runtime.createV8ValueLong(instanceId);
+             V8ValueObject bound = binder.call(runtime.getGlobalObject(), namespace, track, expectedGeneration, expectedInstance)) {
+            render = target.retainFunction(bound.get("render"), "render");
+            tracked = target.retainFunction(bound.get("tracked"), "tracked render");
+            V8Value edit = bound.get("settingEdit");
+            if (edit instanceof V8ValueFunction) settingEdit = target.retainFunction(edit, "setting edit");
+            else if (edit != null) edit.close();
+            V8Value animation = bound.get("animationExchange");
+            if (animation instanceof V8ValueFunction) animationExchange = target.retainFunction(animation, "animation exchange");
+            else if (animation != null) animation.close();
+            var imports = new java.util.HashSet<>(graph.imports());
+            imports.addAll(sharedCore.graph.imports());
+            if (!module.recordImports(sources, imports)) {
+                throw new IllegalStateException("Resource generation changed during UI linking: " + module.id());
             }
-            var nextRender = candidate.function("__combatant_render");
-            var nextTracked = candidate.function("__combatant_tracked_render");
-            closeRuntime();
-            session = candidate;
-            candidate = null;
-            renderFunction = nextRender;
-            trackedFunction = nextTracked;
-            loadedModule = module;
-            loadedSource = module.source();
+            graph.seal();
+            Prepared result = new Prepared(module, sources.generation(), graph, sharedCore, render, tracked, settingEdit, animationExchange, new UiScriptResultPacket.Templates(), new UiScriptPacket.InputBase());
+            sharedCore.references++;
+            published = true;
+            return result;
         } finally {
-            if (candidate != null) candidate.close();
+            runtime.setV8ModuleResolver(null);
+            if (!published) {
+                if (animationExchange != null) animationExchange.close();
+                if (settingEdit != null) settingEdit.close();
+                if (tracked != null) tracked.close();
+                if (render != null) render.close();
+                graph.close();
+            }
         }
     }
 
-    /** Shared pure-JavaScript core, safe to embed in a V8 startup snapshot. */
+    private Prepared prepare(UiScriptModule module, UiScriptModuleLoader.SourceSet sources, long instanceId) throws JavetException {
+        if (session == null || !session.isUsable()) {
+            closeRuntime();
+            UiV8StartupSnapshot.PreparedRuntime boot = UiV8StartupSnapshot.createRuntime(this);
+            session = boot.session();
+            isolateCreations++;
+            if (!boot.hasUiCore()) installCore(session.runtime());
+        }
+        if (binder == null) {
+            var runtime = session.runtime();
+            try (var guard = runtime.getGuard()) {
+                binder = runtime.getExecutor(RESOLVE_RENDER_SOURCE).setResourceName("combatant:ui/bind-render").execute();
+            }
+        }
+        sources.prepareTransforms(session);
+        Core selected = null;
+        for (Core candidate : cores) {
+            if (candidate.graph.matches(sources)) { selected = candidate; break; }
+        }
+        if (selected == null) {
+            V8Runtime runtime = session.runtime();
+            JavetUiModuleGraph graph = new JavetUiModuleGraph(session, sources);
+            V8ValueObject uiObject = null;
+            boolean retained = false;
+            runtime.setV8ModuleResolver(graph);
+            try (var guard = runtime.getGuard(); V8ValueObject api = graph.evaluate(UiScriptModuleLoader.API)) {
+                V8Value value = api.get("ui");
+                if (!(value instanceof V8ValueObject object)) {
+                    value.close();
+                    throw new IllegalStateException("UI API does not export ui");
+                }
+                uiObject = object;
+                runtime.getGlobalObject().set("ui", uiObject);
+                try (V8ValueObject tracker = graph.evaluate(UiScriptModuleLoader.TRACKER)) { }
+                graph.seal();
+                selected = new Core(graph, uiObject);
+                cores.add(selected);
+                retained = true;
+            } finally {
+                runtime.setV8ModuleResolver(null);
+                runtime.getGlobalObject().delete("ui");
+                if (!retained) {
+                    if (uiObject != null) uiObject.close();
+                    graph.close();
+                }
+            }
+        }
+        try {
+            return bind(session, selected, module, sources, instanceId);
+        } finally {
+            pruneCores();
+        }
+    }
+
+    private void pruneCores() {
+        var iterator = cores.iterator();
+        while (iterator.hasNext()) {
+            Core core = iterator.next();
+            if (core.references == 0 && core != warmCore) {
+                core.close();
+                iterator.remove();
+            }
+        }
+    }
+
+    private final class Core implements AutoCloseable {
+        private final JavetUiModuleGraph graph;
+        private final V8ValueObject ui;
+        private int references;
+
+        private Core(JavetUiModuleGraph graph, V8ValueObject ui) { this.graph = graph; this.ui = ui; }
+        private void activate() throws JavetException { session.runtime().getGlobalObject().set("ui", ui); }
+        @Override public void close() {
+            try { ui.close(); }
+            catch (JavetException failure) { combatant.client.util.logging.DebugLog.warn("[Javet] Failed to release API: %s", failure); }
+            graph.close();
+        }
+    }
+
+    /** Snapshot contains only immutable schema and host globals; ESM is linked from current resources. */
     static void installCore(V8Runtime runtime) throws JavetException {
         runtime.getExecutor(BOOTSTRAP_SOURCE).executeVoid();
         runtime.getExecutor(UiScriptHostApiSource.contractBootstrapSource())
                 .setResourceName("combatant:ui/api/ui.contract.json").executeVoid();
-        runtime.getExecutor(UiScriptHostApiSource.executableSource())
-                .setResourceName("combatant:ui/api/ui.js").executeVoid();
-        runtime.getExecutor(UiScriptHostApiSource.dependencyTrackingSource())
-                .setResourceName("combatant:ui/api/dependency_tracking.js").executeVoid();
     }
 
-    private boolean isLoaded(UiScriptModule module) {
-        return session != null && session.isUsable()
-                && loadedModule != null
-                && module != null
-                && Objects.equals(loadedModule.getId(), module.getId())
-                && loadedModule.sourceKind() == module.sourceKind()
-                && Objects.equals(loadedSource, module.source());
-    }
+    private final class InstanceImpl implements Instance {
+        private final long instanceId = ++nextInstanceId;
+        private long requestRevision, editRevision;
+        private long editOwnerRevision;
+        private Prepared prepared;
+        private PendingOwner pendingOwner;
+        private long acknowledgedOwnerRevision;
+        private UiScriptAnimationExchange animationExchange;
+        private boolean released;
 
-    private static String executableSource(UiScriptModule module) {
-        return UiScriptPreparedSource.prepare(module);
-    }
+        @Override public UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context) {
+            return evaluate(module, context, false, false);
+        }
 
-    private Map<String, Object> contextMap(UiScriptRenderContext context) {
-        UiScriptRenderContext ctx = context != null
-                ? context
-                : new UiScriptRenderContext(0L, 0.0, 0.0, 0.0f, 0.0f, null);
-        Map<String, Object> map = reusableContext;
-        map.put("frame", jsNumber(ctx.frame()));
-        map.put("time", ctx.time());
-        map.put("delta", ctx.delta());
-        map.put("width", ctx.width());
-        map.put("height", ctx.height());
-        // Async snapshots are already immutable, recursively normalized Java/JS values.
-        // Avoid a second complete deep copy immediately before Javet conversion.
-        map.put("props", ctx.props() != null && ctx.props().isDetachedSnapshot()
-                ? ctx.props().values()
-                : plainValue(ctx.props() != null ? ctx.props().values() : Map.of()));
-        return map;
-    }
+        @Override public UiScriptRenderResult renderTracked(UiScriptModule module, UiScriptRenderContext context) {
+            return evaluate(module, context, true, false);
+        }
 
-    static Object plainValue(Object value) {
-        return plainValue(value, new java.util.IdentityHashMap<>());
-    }
+        @Override public UiScriptRenderResult renderForOwner(UiScriptModule module, UiScriptRenderContext context, boolean tracked) {
+            return evaluate(module, context, tracked, true);
+        }
 
-    private static Object plainValue(Object value, java.util.IdentityHashMap<Object, Boolean> visiting) {
-        if (value instanceof Map<?, ?> rawMap) {
-            if (visiting.put(rawMap, Boolean.TRUE) != null) {
-                throw new IllegalArgumentException("Cyclic JS props cannot be converted.");
-            }
+        @Override public long acknowledgedOwnerRevision() {
+            checkOwner();
+            return acknowledgedOwnerRevision;
+        }
+
+        @Override public boolean completeOwnerRender(UiScriptRenderResult result, boolean applied) {
+            checkOwner();
+            PendingOwner pending = pendingOwner;
+            if (pending == null) return false;
+            if (pending.result != result) throw new IllegalStateException("UI owner result identity mismatch");
+            pendingOwner = null;
             try {
-                Map<String, Object> map = new LinkedHashMap<>(rawMap.size());
-                for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
-                    if (entry.getKey() != null) {
-                        map.put(String.valueOf(entry.getKey()), plainValue(entry.getValue(), visiting));
+                if (applied) {
+                    if (pending.candidate) publish(pending.active);
+                    acknowledgedOwnerRevision = result.publication().revision();
+                    editOwnerRevision = acknowledgedOwnerRevision;
+                } else if (pending.candidate) {
+                    pending.active.close();
+                } else {
+                    // The decoder has already committed. Reject its base and force the next
+                    // packet to reset both codec dictionaries; detached owner data remains valid.
+                    pending.active.templates.clear();
+                    pending.active.inputBase.clear();
+                }
+                return applied;
+            } finally {
+                pruneCores();
+            }
+        }
+
+        private void publish(Prepared candidate) {
+            Prepared previous = prepared;
+            editOwnerRevision = 0L;
+            animationExchange = null;
+            prepared = candidate;
+            warmCore = candidate.core;
+            if (previous != null) previous.close();
+        }
+
+        private void discardPendingOnClose() {
+            PendingOwner pending = pendingOwner;
+            pendingOwner = null;
+            if (pending != null && pending.candidate) pending.active.close();
+        }
+
+        @Override public void exchangeAnimations(UiScriptModule module, UiScriptRenderResult.Publication publication,
+                                                  UiScriptAnimationSession.Endpoint endpoint) {
+            checkOwner();
+            if (endpoint.isClosed()) { animationExchange = null; return; }
+            if (released || closed || pendingOwner != null || prepared == null || prepared.module != module
+                    || publication.instance() != instanceId || publication.generation() != prepared.sourceGeneration
+                    || publication.revision() != acknowledgedOwnerRevision || publication.revision() != editOwnerRevision
+                    || session == null || !session.isUsable()
+                    || prepared.sourceGeneration != module.sources().generation()
+                    || prepared.animationExchange == null) {
+                throw new IllegalStateException("Animation requires the acknowledged script instance and export");
+            }
+            if (animationExchange == null || !animationExchange.matches(endpoint))
+                animationExchange = new UiScriptAnimationExchange(endpoint);
+            try {
+                prepared.core.activate();
+                prepared.animationExchange.invokeAnimationExchange(animationExchange);
+            } catch (JavetException failure) {
+                animationExchange = null;
+                if (failure instanceof com.caoccao.javet.exceptions.JavetTerminatedException
+                        || !session.isUsable()) closeRuntime();
+                throw new IllegalStateException("UI animation exchange failed: " + message(failure), failure);
+            } catch (RuntimeException | Error failure) {
+                animationExchange = null;
+                if (session != null && !session.isUsable()) closeRuntime();
+                throw failure;
+            } finally {
+                if (session != null && session.isUsable()) {
+                    try { session.runtime().getGlobalObject().delete("ui"); }
+                    catch (JavetException failure) { closeRuntime(); }
+                }
+                pruneCores();
+            }
+        }
+
+        @Override public UiSettingEditCommand settingEditForOwner(UiScriptModule module,
+                                                                 UiScriptRenderContext context,
+                                                                 long expectedOwnerRevision) {
+            checkOwner();
+            if (released || closed || pendingOwner != null || prepared == null || prepared.module != module
+                    || expectedOwnerRevision <= 0 || expectedOwnerRevision != editOwnerRevision
+                    || session == null || !session.isUsable()
+                    || prepared.sourceGeneration != module.sources().generation()) {
+                throw new IllegalStateException("Setting edit requires the acknowledged live script instance");
+            }
+            Prepared active = prepared;
+            if (active.settingEdit == null) throw new IllegalStateException("Script does not export settingEdit(ctx)");
+            java.util.Objects.requireNonNull(context);
+            try {
+                editRevision = Math.incrementExact(editRevision);
+                requestPacket.prepare(context, active.sourceGeneration, instanceId, editRevision);
+                active.core.activate();
+                return active.settingEdit.invokeSettingEdit(requestPacket);
+            } catch (JavetException failure) {
+                if (failure instanceof com.caoccao.javet.exceptions.JavetTerminatedException
+                        || !session.isUsable()) closeRuntime();
+                throw new IllegalStateException("UI setting edit callback failed: " + message(failure), failure);
+            } catch (RuntimeException | Error failure) {
+                if (session != null && !session.isUsable()) closeRuntime();
+                throw failure;
+            } finally {
+                requestPacket.clear();
+                if (session != null && session.isUsable()) {
+                    try { session.runtime().getGlobalObject().delete("ui"); }
+                    catch (JavetException failure) { closeRuntime(); }
+                }
+                pruneCores();
+            }
+        }
+
+        private UiScriptRenderResult evaluate(UiScriptModule module, UiScriptRenderContext context, boolean tracked, boolean deferOwner) {
+            checkOwner();
+            if (released || closed) throw new IllegalStateException("UI instance is closed");
+            if (pendingOwner != null) throw new IllegalStateException("UI result is awaiting owner decision");
+            if (module == null) return UiScriptRenderResult.failed(new UiScriptRuntimeError(null, "load", "Script module is null", null));
+            if (!deferOwner) editOwnerRevision = 0L;
+            String phase = "prepare";
+            long linkedGeneration = -1L;
+            try {
+                Prepared candidate = null;
+                if (prepared == null || prepared.module != module || session == null || !session.isUsable()) {
+                    // Pin one detached catalog for core matching, core creation and entry linking.
+                    UiScriptModuleLoader.SourceSet sources = module.sources();
+                    linkedGeneration = sources.generation();
+                    candidate = prepare(module, sources, instanceId);
+                }
+                try {
+                    Prepared active = candidate != null ? candidate : prepared;
+                    linkedGeneration = active.sourceGeneration;
+                    phase = "encode";
+                    requestRevision = Math.incrementExact(requestRevision);
+                    if (deferOwner && active.templates.revision() != 0
+                            && active.templates.revision() != acknowledgedOwnerRevision) {
+                        active.templates.clear();
                     }
+                    long baseRevision = active.templates.revision();
+                    // A failed attempt can advance the JS decoder before returning a result.
+                    // Discard the Java base before entering V8; only a successfully decoded result reestablishes it.
+                    try {
+                        requestPacket.prepareForLane(context, linkedGeneration, instanceId, baseRevision, requestRevision, active.inputBase);
+                    } finally {
+                        active.inputBase.clear();
+                    }
+                    phase = "render";
+                    active.core.activate();
+                    UiScriptRenderResult result = (tracked ? active.tracked : active.render)
+                            .invokeNative(requestPacket, resultPacket, active.templates, tracked);
+                    if (result.success()) requestPacket.confirmInput(active.inputBase);
+                    if (deferOwner) {
+                        phase = "publish";
+                        result = result.withPublication(new UiScriptRenderResult.Publication(
+                                linkedGeneration, instanceId, baseRevision, requestRevision));
+                        pendingOwner = new PendingOwner(active, candidate != null, result);
+                        candidate = null;
+                    } else if (candidate != null) {
+                        phase = "publish";
+                        Prepared ready = candidate;
+                        candidate = null;
+                        publish(ready);
+                    }
+                    return result;
+                } finally {
+                    if (candidate != null) candidate.close();
                 }
-                return map;
+            } catch (Throwable failure) {
+                if (failure instanceof UiScriptResultPacket.DecodeFailure) phase = "decode";
+                if (failure instanceof com.caoccao.javet.exceptions.JavetTerminatedException
+                        || (session != null && !session.isUsable())) closeRuntime();
+                String diagnostic = message(failure) + " [generation=" + linkedGeneration
+                        + ", ownerThread=" + owner.threadId() + ", instance=" + instanceId + "]";
+                return UiScriptRenderResult.failed(new UiScriptRuntimeError(module.id(), phase, diagnostic, failure));
             } finally {
-                visiting.remove(rawMap);
-            }
-        }
-        if (value instanceof Iterable<?> iterable) {
-            if (visiting.put(iterable, Boolean.TRUE) != null) {
-                throw new IllegalArgumentException("Cyclic JS props cannot be converted.");
-            }
-            try {
-                List<Object> list = new ArrayList<>();
-                for (Object item : iterable) {
-                    list.add(plainValue(item, visiting));
+                requestPacket.clear();
+                if (session != null && session.isUsable()) {
+                    try { session.runtime().getGlobalObject().delete("ui"); }
+                    catch (JavetException failure) { closeRuntime(); }
                 }
-                return list;
-            } finally {
-                visiting.remove(iterable);
+                pruneCores();
             }
         }
-        if (value instanceof Object[] array) {
-            if (visiting.put(array, Boolean.TRUE) != null) {
-                throw new IllegalArgumentException("Cyclic JS props cannot be converted.");
-            }
-            try {
-                List<Object> list = new ArrayList<>(array.length);
-                for (Object item : array) {
-                    list.add(plainValue(item, visiting));
-                }
-                return list;
-            } finally {
-                visiting.remove(array);
-            }
+
+        @Override public void close() {
+            checkOwner();
+            if (released) return;
+            released = true;
+            discardPendingOnClose();
+            if (prepared != null) prepared.close();
+            prepared = null;
+            animationExchange = null;
+            editOwnerRevision = 0L;
+            instances.remove(this);
+            pruneCores();
         }
-        if (value instanceof Long number) {
-            return jsNumber(number);
-        }
-        return value;
     }
 
-    private static Number jsNumber(long value) {
-        if (value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE) {
-            return (int) value;
+    private record PendingOwner(Prepared active, boolean candidate, UiScriptRenderResult result) { }
+
+    private record Prepared(UiScriptModule module, long sourceGeneration, JavetUiModuleGraph graph, Core core,
+                            JavetScriptSession.Function render, JavetScriptSession.Function tracked,
+                            JavetScriptSession.Function settingEdit,
+                            JavetScriptSession.Function animationExchange,
+                            UiScriptResultPacket.Templates templates,
+                            UiScriptPacket.InputBase inputBase) implements AutoCloseable {
+        @Override public void close() {
+            inputBase.clear();
+            templates.clear();
+            if (animationExchange != null) animationExchange.close();
+            if (settingEdit != null) settingEdit.close();
+            tracked.close();
+            render.close();
+            graph.close();
+            core.references--;
         }
-        // UI scripts operate on JavaScript Number values. Passing Long directly makes
-        // Javet expose it as bigint, which fails ordinary numeric guards (`typeof === "number"`).
-        return (double) value;
     }
 
     private void closeRuntime() {
-        reusableContext.clear();
-        loadedModule = null;
-        loadedSource = "";
-        renderFunction = null;
-        trackedFunction = null;
-        if (session != null) {
-            session.close();
-            session = null;
+        for (InstanceImpl instance : instances) {
+            instance.discardPendingOnClose();
+            if (instance.prepared != null) instance.prepared.close();
+            instance.prepared = null;
+            instance.animationExchange = null;
+            instance.editOwnerRevision = 0L;
         }
+        for (Core core : cores) core.close();
+        cores.clear();
+        warmCore = null;
+        if (binder != null) {
+            try { binder.close(); }
+            catch (JavetException failure) { combatant.client.util.logging.DebugLog.warn("[Javet] Failed to release packet binder: %s", failure); }
+            finally { binder = null; }
+        }
+        if (session != null) session.close();
+        session = null;
     }
 
     private static String message(Throwable t) {

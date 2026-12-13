@@ -8,10 +8,12 @@
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
-import combatant.client.render.engine.renderer.ui.runtime.animation.UiEasing;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiEnvironment;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiMotionSlot;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiScrollbarMetrics;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
+import combatant.client.runtime.animation.easing.Easing;
 
 // TODO: Render shared scrollbar geometry with configurable style, hover and drag state rather than fixed screen-specific appearance.
 final class UiScrollbarRenderer {
@@ -23,10 +25,15 @@ final class UiScrollbarRenderer {
         boolean recent = node.state().lastScrollInteractionNanos() > 0L
                 && now - node.state().lastScrollInteractionNanos() <= timeoutMs * 1_000_000L;
         float visibleTarget = (recent || node.state().scrollbarHovered() || node.state().scrollbarDragging()) ? 1.0f : 0.0f;
-        float visible = node.state().motion("scrollbar:visible", visibleTarget, 220L, UiEasing.EASE_OUT_CUBIC, now);
+        boolean reduced = node.environment(UiEnvironment.REDUCED_MOTION);
+        float visible = node.state().motion(UiMotionSlot.SCROLLBAR_VISIBLE, visibleTarget,
+                reduced ? 0L : 220L, Easing.OUT_CUBIC, now);
         if (visible <= 0.001f) return;
-        float hover = node.state().motion("scrollbar:hover", node.state().scrollbarHovered() ? 1.0f : 0.0f, 160L, UiEasing.EASE_OUT_CUBIC, now);
-        float drag = node.state().motion("scrollbar:drag", node.state().scrollbarDragging() ? 1.0f : 0.0f, 160L, UiEasing.EASE_OUT_CUBIC, now);
+        long interactionDuration = reduced ? 0L : 160L;
+        float hover = node.state().motion(UiMotionSlot.SCROLLBAR_HOVER,
+                node.state().scrollbarHovered() ? 1.0f : 0.0f, interactionDuration, Easing.OUT_CUBIC, now);
+        float drag = node.state().motion(UiMotionSlot.SCROLLBAR_DRAG,
+                node.state().scrollbarDragging() ? 1.0f : 0.0f, interactionDuration, Easing.OUT_CUBIC, now);
         float alpha = node.props().number("scrollbarBaseAlpha", 0.28f)
                 + node.props().number("scrollbarHoverAlpha", 0.24f) * hover
                 + node.props().number("scrollbarDragAlpha", 0.28f) * drag;

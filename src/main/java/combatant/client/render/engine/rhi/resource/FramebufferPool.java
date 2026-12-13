@@ -9,14 +9,16 @@ package combatant.client.render.engine.rhi.resource;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
+import combatant.client.render.engine.rhi.upload.FrameFencedReuse;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.*;
 
 /**
  * Central framebuffer pool.
- * Persistent targets are looked up by logical name and resized on demand.
- * Temporary targets are borrowed/released by descriptor and destroyed on resize/reload/shutdown.
+ * Persistent targets are replaced on extent changes. Borrowed targets remain owned until returned.
+ * Physical destruction is deferred through the owning backend's retirement queue.
  */
 public final class FramebufferPool implements AutoCloseable {
     private static final int MAX_IDLE_TRANSIENT_TARGETS = Math.max(
@@ -29,16 +31,20 @@ public final class FramebufferPool implements AutoCloseable {
     private final Map<String, TextureTarget> persistent = new HashMap<>();
     private final TemporaryTargetRegistry<TextureTarget> temporaryTargets = new TemporaryTargetRegistry<>();
     private final Map<String, FrameTransient> frameTransient = new HashMap<>();
+    private final FrameFencedReuse<FrameTransient> awaitingReuse = new FrameFencedReuse<>();
     private final Map<String, Queue<TextureTarget>> availableTransient = new HashMap<>();
     private final ArrayDeque<TextureTarget> transientLru = new ArrayDeque<>();
     private final Map<TextureTarget, String> availableTransientKeys = new IdentityHashMap<>();
-    private final Map<TextureTarget, Long> transientBytes = new IdentityHashMap<>();
+    private final FramebufferMemoryLedger<TextureTarget> memory = new FramebufferMemoryLedger<>();
     private static final long MAX_IDLE_HDR_FRAMES = Math.max(8L,
             Long.getLong("combatant.rhi.transientHdrIdleFrames", 24L));
     private final Map<TextureTarget, Long> idleHdrSinceFrame = new IdentityHashMap<>();
     private long frameSequence;
 
     private final ResourceLeakTracker leakTracker;
+    private final FrameResourceRetirementQueue retirement;
+    private final Map<TextureTarget, String> borrowedKeys = new IdentityHashMap<>();
+    private final Set<TextureTarget> invalidatedBorrows = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private long borrows;
     private long releases;
@@ -52,8 +58,9 @@ public final class FramebufferPool implements AutoCloseable {
     private long transientEvictions;
     private long idleTransientBytes;
 
-    public FramebufferPool(ResourceLeakTracker leakTracker) {
+    FramebufferPool(ResourceLeakTracker leakTracker, FrameResourceRetirementQueue retirement) {
         this.leakTracker = leakTracker;
+        this.retirement = retirement;
     }
 
     public TextureTarget persistent(String name, int width, int height, boolean depth, String owner) {
@@ -66,13 +73,19 @@ public final class FramebufferPool implements AutoCloseable {
         if (fb == null) {
             fb = new TextureTarget(descriptor.name(), descriptor.width(), descriptor.height(), descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
             persistent.put(key, fb);
-            leakTracker.register(fb);
+            registerTarget(fb, descriptor);
             creates++;
             return fb;
         }
         if (fb.width != descriptor.width() || fb.height != descriptor.height()) {
-            fb.resize(descriptor.width(), descriptor.height());
+            TextureTarget replacement = new TextureTarget(descriptor.name(), descriptor.width(), descriptor.height(),
+                    descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
+            registerTarget(replacement, descriptor);
+            persistent.put(key, replacement);
+            retireTarget(fb);
+            creates++;
             resizes++;
+            return replacement;
         }
         return fb;
     }
@@ -86,12 +99,18 @@ public final class FramebufferPool implements AutoCloseable {
         TextureTarget fb = temporaryTargets.poll(key);
         if (fb == null) {
             fb = new TextureTarget(descriptor.name(), descriptor.width(), descriptor.height(), descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
-            leakTracker.register(fb);
+            registerTarget(fb, descriptor);
             creates++;
             temporaryTargets.recordBorrowed(fb, key);
         } else if (fb.width != descriptor.width() || fb.height != descriptor.height()) {
-            fb.resize(descriptor.width(), descriptor.height());
+            retireTarget(fb);
+            fb = new TextureTarget(descriptor.name(), descriptor.width(), descriptor.height(),
+                    descriptor.colorFormat(), descriptor.depth() ? GpuFormat.D32_FLOAT : null);
+            registerTarget(fb, descriptor);
+            creates++;
             resizes++;
+        } else {
+            memory.activate(fb);
         }
         borrows++;
         return fb;
@@ -107,7 +126,8 @@ public final class FramebufferPool implements AutoCloseable {
 
     public void beginFrame() {
         // Recover safely if an exceptional presentation path skipped the normal frame tail.
-        releaseFrameTransients();
+        deferFrameTransients();
+        reclaimFrameTransients();
         frameSequence++;
         if ((frameSequence & 7L) == 0L) trimUnusedHdrTargets();
         transientAcquires = 0L;
@@ -151,41 +171,59 @@ public final class FramebufferPool implements AutoCloseable {
                     descriptor.logicalName(), descriptor.width(), descriptor.height(), descriptor.colorFormat(),
                     descriptor.depth() ? GpuFormat.D32_FLOAT : null
             );
+            memory.register(target, FramebufferMemoryLedger.estimateBytes(descriptor.width(), descriptor.height(),
+                    1, descriptor.colorFormat(), descriptor.depth()));
             leakTracker.register(target);
             creates++;
         } else {
             transientLru.remove(target);
             availableTransientKeys.remove(target);
-            idleTransientBytes = Math.max(0L, idleTransientBytes - transientBytes.getOrDefault(target, 0L));
+            memory.activate(target);
+            idleTransientBytes = Math.max(0L, idleTransientBytes - memory.bytes(target));
             transientReuses++;
         }
         idleHdrSinceFrame.remove(target);
-        transientBytes.putIfAbsent(target, estimateBytes(descriptor));
         frameTransient.put(logicalKey, new FrameTransient(descriptor, target));
         transientAcquires++;
         peakFrameTransients = Math.max(peakFrameTransients, frameTransient.size());
         return target;
     }
 
-    /** Ends every FRAME lifetime after the backend has submitted the frame. */
-    public void releaseFrameTransients() {
+    boolean hasUnsealedFrameTargets() {
+        return !frameTransient.isEmpty() || awaitingReuse.hasPending();
+    }
+
+    private void deferFrameTransients() {
         if (frameTransient.isEmpty()) return;
         for (FrameTransient allocation : frameTransient.values()) {
-            availableTransient.computeIfAbsent(
-                    allocation.descriptor.compatibilityKey(), ignored -> new ArrayDeque<>()
-            ).add(allocation.target);
-            transientLru.addLast(allocation.target);
-            availableTransientKeys.put(allocation.target, allocation.descriptor.compatibilityKey());
-            idleTransientBytes += transientBytes.getOrDefault(
-                    allocation.target, estimateBytes(allocation.descriptor)
-            );
-            if (allocation.descriptor.colorFormat() == GpuFormat.RGBA16_FLOAT) {
-                idleHdrSinceFrame.put(allocation.target, frameSequence);
-            }
+            awaitingReuse.defer(allocation);
+            memory.pin(allocation.target);
             transientReleases++;
         }
         frameTransient.clear();
+    }
+
+    void sealFrameTargets(Blaze3dFrameFence fence) {
+        deferFrameTransients();
+        awaitingReuse.seal(fence);
+    }
+
+    void reclaimFrameTransients() {
+        awaitingReuse.reclaim(this::makeAvailable);
         trimIdleTransients();
+    }
+
+    private void makeAvailable(FrameTransient allocation) {
+        availableTransient.computeIfAbsent(
+                allocation.descriptor.compatibilityKey(), ignored -> new ArrayDeque<>()
+        ).add(allocation.target);
+        transientLru.addLast(allocation.target);
+        availableTransientKeys.put(allocation.target, allocation.descriptor.compatibilityKey());
+        memory.reclaim(allocation.target);
+        idleTransientBytes += memory.bytes(allocation.target);
+        if (allocation.descriptor.colorFormat() == GpuFormat.RGBA16_FLOAT) {
+            idleHdrSinceFrame.put(allocation.target, frameSequence);
+        }
     }
 
     /** Release unused transient HDR attachments after their consumers stop submitting frames. */
@@ -216,20 +254,21 @@ public final class FramebufferPool implements AutoCloseable {
             queue.remove(target);
             if (queue.isEmpty()) availableTransient.remove(key);
         }
-        long bytes = transientBytes.getOrDefault(target, 0L);
+        long bytes = memory.bytes(target);
         idleTransientBytes = Math.max(0L, idleTransientBytes - bytes);
-        transientBytes.remove(target);
         idleHdrSinceFrame.remove(target);
-        leakTracker.release(target);
-        target.destroyBuffers();
+        retireTarget(target);
         transientEvictions++;
     }
 
-    private static long estimateBytes(TransientTargetDescriptor descriptor) {
-        long pixels = (long) descriptor.width() * descriptor.height() * descriptor.samples();
-        long color = pixels * Math.max(1, descriptor.colorFormat().blockSize());
-        long depth = descriptor.depth() ? pixels * 4L : 0L;
-        return color + depth;
+    private void registerTarget(TextureTarget target, FramebufferDescriptor descriptor) {
+        memory.register(target, FramebufferMemoryLedger.estimateBytes(descriptor.width(), descriptor.height(),
+                1, descriptor.colorFormat(), descriptor.depth()));
+        leakTracker.register(target);
+    }
+
+    FramebufferMemorySnapshot memorySnapshot() {
+        return memory.snapshot();
     }
 
     public void invalidate() {
@@ -264,7 +303,6 @@ public final class FramebufferPool implements AutoCloseable {
             availableTransient.clear();
             transientLru.clear();
             availableTransientKeys.clear();
-            transientBytes.clear();
             idleHdrSinceFrame.clear();
             idleTransientBytes = 0L;
         }
@@ -296,10 +334,26 @@ public final class FramebufferPool implements AutoCloseable {
         }
     }
 
+    private void retireTarget(TextureTarget target) {
+        memory.retire(target);
+        retirement.retire(() -> {
+            try {
+                target.destroyBuffers();
+            } finally {
+                memory.closed(target);
+                leakTracker.release(target);
+            }
+        });
+    }
+
+    /** Detaches remaining physical targets. The resource manager drains retirement on teardown. */
     @Override
     public void close() {
         closeTemporary();
         closePersistent();
+        for (TextureTarget target : borrowedKeys.keySet()) retireTarget(target);
+        borrowedKeys.clear();
+        invalidatedBorrows.clear();
     }
 
     public int persistentCount() {
@@ -309,7 +363,7 @@ public final class FramebufferPool implements AutoCloseable {
     public int temporaryCount() {
         int total = temporaryTargets.queuedCount();
         for (Queue<TextureTarget> queue : availableTransient.values()) total += queue.size();
-        total += frameTransient.size();
+        total += frameTransient.size() + awaitingReuse.size();
         return total;
     }
 

@@ -326,10 +326,7 @@ void main() {
     float shapeAlpha = 1.0 - smoothstep(-aa * 0.5, aa, shapeDistance);
     if (shapeAlpha <= 0.001) discard;
 
-    // Normal mode keeps this material outside the shared analytic scope to avoid a dedicated
-    // MODULE_CATEGORY_SURFACE clip permutation. In that mode the positive packed radius enables
-    // the same analytic rounded-backdrop boundary here. MSAA mode packs zero and owns clipping
-    // entirely through stencil instead.
+    // This material uses its packed rounded-backdrop boundary instead of a dedicated clip permutation.
     float backdropAlpha = 1.0;
     float shaderBackdropRadius = v_CornerExtentX.a;
     if (shaderBackdropRadius > 0.001) {

@@ -8,7 +8,7 @@
 package combatant.client.features.gui.clickgui.sections;
 
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
@@ -539,7 +539,7 @@ final class XaeroMapWaypointEditor {
 
     private static float frameDt() {
         return Math.min(1.0f / 30.0f,
-                Math.max(1.0f / 240.0f, AnimationUtility.deltaTime()));
+                Math.max(1.0f / 240.0f, FastFps.frameTiming().frameDeltaSeconds()));
     }
 
     private static float clamp(float value, float min, float max) {

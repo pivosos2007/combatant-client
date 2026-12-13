@@ -9,6 +9,7 @@ package combatant.client.render.engine.rhi.shader;
 /** Resource classes exposed by Combatant-native shader stages. */
 public enum ShaderResourceKind {
     STORAGE_BUFFER,
+    UNIFORM_BUFFER,
     SAMPLED_TEXTURE,
     SAMPLED_VOLUME,
     STORAGE_IMAGE,

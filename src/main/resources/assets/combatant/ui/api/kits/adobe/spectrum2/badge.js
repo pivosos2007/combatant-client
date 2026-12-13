@@ -4,8 +4,9 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Style common badge/status presentation using semantic tokens and intrinsic content measurement.
 import { SpectrumFoundation } from './foundation.js';
+import { ui } from '../../../ui.js';
+import { labelSurface, labelText } from './label-presentation.js';
 
 // Semantic colors are intentional sRGB approximations for Combatant's dark palette.
 // Never infer semantic severity from the displayed text.
@@ -23,24 +24,22 @@ const sizes=Object.freeze({S:[24,13,11],M:[28,14,13],L:[32,16,15],XL:[36,17,17]}
 export class SpectrumBadge {
   static render(props={}) {
     const key=ui.str(props.key,'s2:badge'),p=SpectrumFoundation.colors(props.colors);
-    const [height,font,padding]=sizes[ui.str(props.size,'S')]||sizes.S;
+    const size=ui.str(props.size,'S');
+    const [height,font,padding]=Object.hasOwn(sizes,size)?sizes[size]:sizes.S;
     const label=ui.str(props.label,'Badge');
-    const width=Math.max(height,ui.num(props.width,Math.ceil(label.length*font*.58+padding*2)));
-    const tone=tones[ui.str(props.variant,'neutral')]||tones.neutral;
+    const width=props.width==null?'fit':Math.max(height,ui.num(props.width,height));
+    const variant=ui.str(props.variant,'neutral');
+    const tone=Object.hasOwn(tones,variant)?tones[variant]:tones.neutral;
     const fillStyle=ui.str(props.fillStyle,'bold');
     const bold=fillStyle!=='subtle'&&fillStyle!=='outline';
     const textColor=bold?p.background:tone;
     const surface=fillStyle==='outline'?'#00000000':bold?tone:
       SpectrumFoundation.withOpacity(tone,.17);
-    const stroke=fillStyle==='outline'?tone:undefined;
-    const content=[
-      SpectrumFoundation.rect(`${key}:surface`,0,0,width,height,Math.min(9,height*.3),surface,
-        stroke,fillStyle==='outline'?1:0),
-      ui.clip({key:`${key}:clip`,x:padding,y:0,w:Math.max(1,width-2*padding),h:height,children:[
-        SpectrumFoundation.text(`${key}:label`,label,0,0,Math.max(1,width-2*padding),height,
-          {size:font,strong:true,color:textColor,align:'center'})
-      ]})
-    ];
-    return SpectrumFoundation.surface(key,width,height,content);
+    const fixed=typeof width==='number';
+    return labelSurface(key,{width,height,minWidth:height,paddingX:padding,
+      backgroundColor:surface,borderRadius:Math.min(9,height*.3),
+      ...(fillStyle==='outline'?{borderColor:tone,borderWidth:1}:{}),justifyContent:'center'},
+      labelText('text',label,{size:font,strong:true,color:textColor,align:'center',height,fill:fixed}),
+      undefined,fixed?{content:{flexGrow:1}}:undefined);
   }
 }

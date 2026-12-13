@@ -8,9 +8,9 @@
 package combatant.client.render.engine.ui.geometry.impl;
 
 import combatant.client.render.engine.ui.geometry.UiRect;
-import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.UiAnalyticFieldCoverage;
 
-public final class UiCircle implements UiShape {
+public final class UiCircle implements UiAnalyticFieldCoverage {
     private final UiRect bounds;
     private final double centerX;
     private final double centerY;
@@ -28,4 +28,9 @@ public final class UiCircle implements UiShape {
     public double centerY() { return centerY; }
     public double radius() { return radius; }
     @Override public UiRect bounds() { return bounds; }
+
+    @Override public void describeField(Sink sink) {
+        sink.islandBlob(0f, 1);
+        sink.circle(centerX, centerY, radius);
+    }
 }

@@ -10,7 +10,7 @@ package combatant.client.features.gui.clickgui.layout.screen.modules;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.ui.material.UiGlassInteraction;
 import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
 import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
@@ -184,7 +184,7 @@ enum ModulesMenuStyle {
     }
 
     static int withAlpha(int color, float alpha) {
-        float a = AnimationUtility.clamp(alpha, 0.0f, 1.0f);
+        float a = ScalarInterpolation.clampIeee(alpha, 0.0f, 1.0f);
         int ca = (color >>> 24) & 0xFF;
         int na = Math.round(ca * a);
         return (color & 0x00FFFFFF) | ((na & 0xFF) << 24);
@@ -200,7 +200,7 @@ enum ModulesMenuStyle {
     }
 
     static int mix(int from, int to, float t) {
-        t = AnimationUtility.clamp(t, 0.0f, 1.0f);
+        t = ScalarInterpolation.clampIeee(t, 0.0f, 1.0f);
 
         int a = Math.round(((from >>> 24) & 0xFF) * (1.0f - t) + ((to >>> 24) & 0xFF) * t);
         int r = Math.round(((from >>> 16) & 0xFF) * (1.0f - t) + ((to >>> 16) & 0xFF) * t);

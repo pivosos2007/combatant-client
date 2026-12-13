@@ -29,6 +29,35 @@ layout(location = 14) in vec4 v_Params11;
 
 layout(location = 0) out vec4 fragColor;
 
+#ifdef COMBATANT_CLIP_NATIVE_COORDS
+layout(binding = 1) uniform sampler2D u_Texture;
+layout(binding = 5) uniform sampler2D u_BlurTexture;
+layout(binding = 6) uniform sampler2D u_StackTexture;
+
+#ifdef COMBATANT_UI_UNDERLAY
+layout(binding = 9) uniform sampler2D u_UiUnderlayTexture;
+layout(std140, binding = 10) uniform UIBackdrop {
+    vec4 uUiBackdrop;
+};
+#endif
+
+layout(std140, binding = 4) uniform UIBlend {
+    vec4 uBlendParams;
+    vec4 uBlendTone0;
+    vec4 uBlendTone1;
+};
+
+layout(std140, binding = 7) uniform UIGlassFrame {
+    vec4 uGlassPointer;
+    vec4 uGlassMotion;
+    vec4 uGlassClock;
+};
+
+layout(std140, binding = 8) uniform UIGlassStack {
+    vec4 uStackMeta;
+    vec4 uStackBounds[4];
+};
+#else
 uniform sampler2D u_Texture;
 uniform sampler2D u_BlurTexture;
 uniform sampler2D u_StackTexture;
@@ -61,6 +90,7 @@ layout (std140) uniform UIGlassStack {
     vec4 uStackMeta;
     vec4 uStackBounds[4];
 };
+#endif
 
 float stackRegionMask(vec2 sampleUv, vec2 logicalSize) {
     if (uStackMeta.x < 0.5) return 0.0;
@@ -313,10 +343,17 @@ vec2 deformGlassPoint(vec2 point, vec2 size, vec2 pointerCenter,
 #include <combatant:shaders/ui/includes/ui_glass_visual.glsl>
 
 #ifdef COMBATANT_GLASS_CUSTOM_VISUAL
+#ifdef COMBATANT_CLIP_NATIVE_COORDS
+layout(std140, binding = 11) uniform UIGlassVisual {
+    vec4 uGlassVisualMeta;
+    vec4 uGlassVisualParams[4];
+};
+#else
 layout (std140) uniform UIGlassVisual {
     vec4 uGlassVisualMeta;
     vec4 uGlassVisualParams[4];
 };
+#endif
 void combatantGlassVisual(CombatantGlassContext context, inout CombatantGlassField field);
 #endif
 #ifdef COMBATANT_GLASS_CUSTOM_SHADE
@@ -414,7 +451,8 @@ void combatantDrawGlass() {
     bool directionalSpecular = ((opticalBits >> 23u) & 1u) != 0u;
     float interactionRadius = clamp(v_Params9.y, 0.0, 2.0);
     vec2 interactionDisplacement = localInteraction ? v_Params10.zw : vec2(0.0);
-    vec4 radius = normalizeRadii(v_Params, size);
+    // The optical profile selects its local radius by quadrant, including normal estimation.
+    vec4 radius = clamp(v_Params, 0.0, 0.5 * min(size.x, size.y));
 
     float cornerSmoothness;
     float blurAlpha;
@@ -442,6 +480,12 @@ void combatantDrawGlass() {
         dFdx(selfDistance) / max(logicalScale.x, 1e-6),
         dFdy(selfDistance) / max(logicalScale.y, 1e-6)
     );
+#ifdef COMBATANT_CLIP_NATIVE_COORDS
+#ifdef VULKAN
+    // Native Vulkan fragment derivatives follow its upper-left viewport origin.
+    dScreenGradient.y = -dScreenGradient.y;
+#endif
+#endif
     vec2 fallbackSdfNormal = safeNormalize(pos, vec2(0.0, -1.0));
     vec2 uvNormal = safeNormalize(dScreenGradient,
             vec2(fallbackSdfNormal.x, -fallbackSdfNormal.y));

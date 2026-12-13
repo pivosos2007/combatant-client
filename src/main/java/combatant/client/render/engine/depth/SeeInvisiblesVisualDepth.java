@@ -6,12 +6,9 @@
  */
 package combatant.client.render.engine.depth;
 
-import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.SeeInvisibles;
@@ -21,16 +18,11 @@ import combatant.client.render.ViewObstructionFadeState;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.renderer.FeatureTargetRenderer;
-import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.iris.IrisRuntime;
 import combatant.client.render.iris.IrisSceneDepth;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.ProjectionMatrixBuffer;
-import net.minecraft.client.renderer.RenderBuffers;
-import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -50,16 +42,13 @@ import java.util.List;
  * This is NOT an always-on player depth prepass in the world framebuffer.
  */
 public final class SeeInvisiblesVisualDepth {
-    private static final SubmitNodeStorage SUBMITS = new SubmitNodeStorage();
     private static final String TARGET_NAME = "seeinvisibles_visual_depth";
     private static final String PRE_TARGET_NAME = "seeinvisibles_pretranslucent_visual_depth";
+    private static final DepthFeatureCapture FEATURE = new DepthFeatureCapture(TARGET_NAME);
 
     private static List<EntityRenderState> snapshot = List.of();
     private static TextureTarget visualTarget;
     private static TextureTarget preVisualTarget;
-    private static RenderBuffers buffers;
-    private static FeatureRenderDispatcher dispatcher;
-    private static ProjectionMatrixBuffer projectionBuffer;
     private static boolean capturing;
     private static boolean active;
     private static boolean preActive;
@@ -67,8 +56,7 @@ public final class SeeInvisiblesVisualDepth {
     private SeeInvisiblesVisualDepth() { }
 
     public static void snapshot(List<EntityRenderState> entities) {
-        active = false;
-        preActive = false;
+        clearPublishedDepth();
         SeeInvisibles setting = Modules.get(SeeInvisibles.class);
         if (setting == null || !setting.isEnabled() || setting.getInvisiblePlayerAlpha01() <= 0.0f
                 || entities == null || entities.isEmpty()) {
@@ -102,118 +90,108 @@ public final class SeeInvisiblesVisualDepth {
     }
 
     public static void reset() {
-        active = false;
-        preActive = false;
+        clearPublishedDepth();
         capturing = false;
         snapshot = List.of();
     }
 
-    /** Called immediately before the late 3D world passes on BOTH vanilla and Iris. */
-    public static void begin(RenderTarget colorTarget) {
+    private static void clearPublishedDepth() {
         active = false;
         preActive = false;
-        if (snapshot.isEmpty() || colorTarget == null || colorTarget.getDepthTextureView() == null) return;
+        visualTarget = null;
+        preVisualTarget = null;
+    }
+
+    /** Releases only Combatant-owned feature resources; targets belong to the framebuffer pool. */
+    public static void releaseResources() {
+        reset();
+        FEATURE.release();
+    }
+
+    /** Called immediately before the late 3D world passes on BOTH vanilla and Iris. */
+    public static void begin(RenderTarget colorTarget) {
+        clearPublishedDepth();
+        if (snapshot.isEmpty() || colorTarget == null || !live(colorTarget.getDepthTextureView())
+                || !live(colorTarget.getColorTextureView())) return;
         if (colorTarget.width <= 0 || colorTarget.height <= 0) return;
 
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.gameRenderer == null || mc.levelRenderer == null) return;
+
+        try {
+            capture(mc, colorTarget);
+        } catch (RuntimeException | Error failure) {
+            try {
+                releaseResources();
+            } catch (RuntimeException | Error cleanupFailure) {
+                if (cleanupFailure != failure) failure.addSuppressed(cleanupFailure);
+            }
+            if (failure instanceof Error fatal) throw fatal;
+            DebugLog.warnOnChange("seeinvisibles.visual-depth.failed",
+                    failure.getClass().getName() + ":" + failure.getMessage(),
+                    "[SeeInvisibles] late visual depth failed: %s: %s",
+                    failure.getClass().getSimpleName(), failure.getMessage());
+        }
+    }
+
+    private static void capture(Minecraft mc, RenderTarget colorTarget) {
         GpuTextureView sourceDepth = IrisRuntime.isShaderpackRendererActive()
                 ? IrisSceneDepth.mainDepthView() : colorTarget.getDepthTextureView();
         GpuTextureView sourcePreDepth = preTranslucentSourceFor(colorTarget);
-
-        // Never mix sample counts. The late world pass uses a single-sample target when
-        // SeeInvisibles silhouettes are needed; the early snapshot may have its own MSAA.
         if (samples(colorTarget.getColorTextureView()) != 1) return;
         if (!canCopy(sourceDepth, colorTarget)) sourceDepth = null;
         if (!canCopy(sourcePreDepth, colorTarget)) sourcePreDepth = null;
         if (sourceDepth == null && sourcePreDepth == null) return;
 
-        GpuBufferSlice oldProjection = RenderSystem.getProjectionMatrixBuffer();
-        ProjectionType oldProjectionType = RenderSystem.getProjectionType();
-        var modelView = RenderSystem.getModelViewStack();
-        Matrix4f oldMeshProjection = MeshRenderer.projection();
+        if (RenderSystem.getProjectionMatrixBuffer() == null || RenderSystem.getProjectionType() == null) return;
+        Matrix4f projection = CombatantWorldMatrices.renderProjectionMatrix();
+        if (projection == null) return;
         LevelRenderState worldState = ((LevelRendererAccessor) mc.levelRenderer).combatant$getWorldRenderState();
         if (worldState == null || worldState.cameraRenderState == null) return;
-        try {
-            visualTarget = copySceneDepth(TARGET_NAME, sourceDepth, colorTarget);
-            preVisualTarget = copySceneDepth(PRE_TARGET_NAME, sourcePreDepth, colorTarget);
-            if (visualTarget == null && preVisualTarget == null) return;
 
-            Matrix4f projection = CombatantWorldMatrices.renderProjectionMatrix();
-            if (projection == null) return;
-            if (projectionBuffer == null) projectionBuffer = new ProjectionMatrixBuffer(TARGET_NAME);
-            if (dispatcher == null) {
-                if (mc.getModelManager() == null || mc.getAtlasManager() == null || mc.font == null) return;
-                buffers = new RenderBuffers(1);
-                dispatcher = new FeatureRenderDispatcher(buffers, mc.getModelManager(),
-                        mc.getAtlasManager(), mc.font, mc.gameRenderer.gameRenderState());
-            }
-            RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(projection), ProjectionType.PERSPECTIVE);
-            MeshRenderer.setProjection(projection);
-            modelView.pushMatrix();
+        TextureTarget main = copySceneDepth(TARGET_NAME, sourceDepth, colorTarget);
+        TextureTarget pre = copySceneDepth(PRE_TARGET_NAME, sourcePreDepth, colorTarget);
+        if (main == null && pre == null) return;
+        if (!FEATURE.ensure(mc, CombatantRenderSystem.resources())) return;
+
+        Matrix4f position = CombatantWorldMatrices.positionMatrix();
+        Matrix4f captureView = position != null ? new Matrix4f(position) : new Matrix4f();
+        if (position == null && mc.gameRenderer.mainCamera() != null)
+            captureView.rotation(mc.gameRenderer.mainCamera().rotation().conjugate(new Quaternionf()));
+
+        FEATURE.withProjection(projection, captureView, false, () -> {
+            FEATURE.clearSubmits();
             try {
-                modelView.identity();
-                Matrix4f view = CombatantWorldMatrices.positionMatrix();
-                if (view != null) modelView.mul(view);
-                else if (mc.gameRenderer.mainCamera() != null)
-                    modelView.mul(new Matrix4f().rotation(mc.gameRenderer.mainCamera().rotation().conjugate(new Quaternionf())));
-
-                SUBMITS.getSubmitsPerOrder().clear();
-                // Depth-only submission uses the same extracted animations, equipment and
-                // selected player model as the visible pass. No duplicate state extraction.
                 capturing = true;
                 try {
-                    List<EntityRenderState> saved = new ArrayList<>(worldState.entityRenderStates);
-                    worldState.entityRenderStates.clear();
-                    worldState.entityRenderStates.addAll(snapshot);
-                    try {
-                        ((LevelRendererAccessor) mc.levelRenderer).combatant$invokeSubmitEntities(
-                                new PoseStack(), worldState, SUBMITS);
-                    } finally {
-                        worldState.entityRenderStates.clear();
-                        worldState.entityRenderStates.addAll(saved);
-                    }
+                    FEATURE.submitEntities((LevelRendererAccessor) mc.levelRenderer, worldState, snapshot);
                 } finally {
                     capturing = false;
                 }
-                // Prepare the extracted entity meshes ONCE and render them to the two
-                // differently seeded depth buffers. No second entity-state extraction.
-                if (visualTarget != null && preVisualTarget != null) {
-                    FeatureTargetRenderer.renderDepthPair(TARGET_NAME, PRE_TARGET_NAME,
-                            dispatcher, SUBMITS,
-                            visualTarget.getColorTextureView(), visualTarget.getDepthTextureView(),
-                            preVisualTarget.getColorTextureView(), preVisualTarget.getDepthTextureView());
-                    active = true;
-                    preActive = true;
-                } else if (visualTarget != null) {
-                    FeatureTargetRenderer.render(TARGET_NAME, dispatcher, SUBMITS,
-                            visualTarget.getColorTextureView(), visualTarget.getDepthTextureView(),
-                            FeatureTargetRenderer.Selection.DEPTH);
-                    active = true;
+                // Both policies reuse the same prepared feature frame.
+                if (main != null && pre != null) {
+                    FeatureTargetRenderer.renderDepthPair(TARGET_NAME, PRE_TARGET_NAME, FEATURE.dispatcher(),
+                            FEATURE.submits(), main.getColorTextureView(), main.getDepthTextureView(),
+                            pre.getColorTextureView(), pre.getDepthTextureView());
                 } else {
-                    FeatureTargetRenderer.render(PRE_TARGET_NAME, dispatcher, SUBMITS,
-                            preVisualTarget.getColorTextureView(), preVisualTarget.getDepthTextureView(),
+                    TextureTarget single = main != null ? main : pre;
+                    FeatureTargetRenderer.render(main != null ? TARGET_NAME : PRE_TARGET_NAME, FEATURE.dispatcher(),
+                            FEATURE.submits(), single.getColorTextureView(), single.getDepthTextureView(),
                             FeatureTargetRenderer.Selection.DEPTH);
-                    preActive = true;
                 }
             } finally {
-                SUBMITS.getSubmitsPerOrder().clear();
-                buffers.endFrame();
-                modelView.popMatrix();
+                try {
+                    FEATURE.clearSubmits();
+                } finally {
+                    FEATURE.endFrame();
+                }
             }
-        } catch (RuntimeException failure) {
-            DebugLog.warnOnChange("seeinvisibles.visual-depth.failed",
-                    failure.getClass().getName() + ":" + failure.getMessage(),
-                    "[SeeInvisibles] late visual depth failed: %s: %s",
-                    failure.getClass().getSimpleName(), failure.getMessage());
-            active = false;
-            preActive = false;
-        } finally {
-            capturing = false;
-            MeshRenderer.setProjection(oldMeshProjection);
-            if (oldProjection != null && oldProjectionType != null)
-                RenderSystem.setProjectionMatrix(oldProjection, oldProjectionType);
-        }
+        });
+        // Only publish after submission and all state restoration have succeeded.
+        visualTarget = main;
+        preVisualTarget = pre;
+        active = main != null;
+        preActive = pre != null;
     }
 
     /**
@@ -230,7 +208,7 @@ public final class SeeInvisiblesVisualDepth {
     }
 
     private static boolean canCopy(GpuTextureView source, RenderTarget colorTarget) {
-        return source != null && source.texture() != null
+        return live(source)
                 && samples(source) == 1
                 && source.texture().getWidth(0) == colorTarget.width
                 && source.texture().getHeight(0) == colorTarget.height;
@@ -240,8 +218,9 @@ public final class SeeInvisiblesVisualDepth {
         if (source == null) return null;
         TextureTarget destination = CombatantRenderSystem.resources().persistentFramebuffer(
                 name, colorTarget.width, colorTarget.height, true, name);
-        if (destination == null || destination.getDepthTextureView() == null
-                || destination.getColorTextureView() == null || samples(destination.getDepthTextureView()) != 1) return null;
+        if (destination == null || !live(destination.getDepthTextureView())
+                || !live(destination.getColorTextureView()) || samples(destination.getDepthTextureView()) != 1
+                || source.texture() == destination.getDepthTexture()) return null;
         if (destination.getDepthTexture().getFormat() != source.texture().getFormat()) {
             DebugLog.warnOnChange("seeinvisibles.visual-depth.format." + name,
                     source.texture().getFormat() + "/" + destination.getDepthTexture().getFormat(),
@@ -271,9 +250,11 @@ public final class SeeInvisiblesVisualDepth {
     }
 
     private static GpuTextureView matchingDepth(TextureTarget target, GpuTextureView colorView) {
-        if (colorView == null || target == null) return null;
+        if (!live(colorView) || target == null) return null;
         GpuTextureView depth = target.getDepthTextureView();
-        return depth != null && samples(depth) == samples(colorView) ? depth : null;
+        return live(depth) && samples(depth) == samples(colorView)
+                && depth.getWidth(0) == colorView.getWidth(0) && depth.getHeight(0) == colorView.getHeight(0)
+                ? depth : null;
     }
 
     public static GpuTextureView depthViewFor(GpuTextureView colorView) {
@@ -281,8 +262,11 @@ public final class SeeInvisiblesVisualDepth {
     }
 
     public static void end() {
-        active = false;
-        preActive = false;
+        clearPublishedDepth();
+    }
+
+    private static boolean live(GpuTextureView view) {
+        return view != null && !view.isClosed() && !view.texture().isClosed();
     }
 
     private static int samples(GpuTextureView view) {

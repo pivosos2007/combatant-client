@@ -11,7 +11,8 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 
 /**
  * Supplies custom asset references for a registered asset type.
- * Returning {@code null} allows the built-in asset-kind fallback to handle the request.
+ * A legacy provider may return null to delegate to the built-in fallback. A scoped provider
+ * returning null marks its resource absent; it must never return a live resource or GPU handle.
  */
 @FunctionalInterface
 public interface UiAssetProvider {

@@ -12,6 +12,7 @@ import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.OrderedUiBatcher;
 import combatant.client.render.engine.renderer.ui.UiRendererSubsystem;
 import combatant.client.render.engine.renderer.ui.encoder.UiEncoderRegistry;
+import combatant.client.render.engine.renderer.ui.effect.UiEffectStack;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiBackdropState;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiBlurEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiBoxEncoder;
@@ -19,6 +20,7 @@ import combatant.client.render.engine.renderer.ui.encoder.impl.UiCompoundEncoder
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiGlassEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiGlowEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiHoneycombEncoder;
+import combatant.client.render.engine.renderer.ui.encoder.impl.UiCoverageEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiMaterialEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiPathEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiPathMeshEncoder;
@@ -43,6 +45,8 @@ public final class UiDrawContext {
     private final UiRendererSubsystem owner;
     private final UiEncoderRegistry encoders = new UiEncoderRegistry();
     private double opacity = 1;
+    private final UiEffectStack effects = new UiEffectStack();
+    public UiEffectStack effects() { return effects; }
 
     private final UiBackdropState backdrop = new UiBackdropState();
     public UiBackdropState backdrop() { return backdrop; }
@@ -58,6 +62,11 @@ public final class UiDrawContext {
     public UiHoneycombEncoder honeycomb() { return honeycomb; }
     private final UiMaterialEncoder material = new UiMaterialEncoder(this);
     public UiMaterialEncoder material() { return material; }
+    private UiCoverageEncoder coverage;
+    public UiCoverageEncoder coverage() {
+        if (coverage == null) coverage = new UiCoverageEncoder(this);
+        return coverage;
+    }
     private final UiPathMeshEncoder pathMesh = new UiPathMeshEncoder(this);
     public UiPathMeshEncoder pathMesh() { return pathMesh; }
     private final UiQuadStreamEncoder quadStream = new UiQuadStreamEncoder(this);

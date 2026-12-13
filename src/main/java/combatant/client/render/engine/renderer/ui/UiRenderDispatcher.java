@@ -60,20 +60,8 @@ public final class UiRenderDispatcher {
             MeshBuilder sourceMesh,
             RenderPipeline pipeline,
             TextPlacementMode placement) {
-        OrderedUiBatcher batcher = CombatantRenderSystem.ui().batcher();
-        if (!batcher.isActive() || batcher.isFlushing()) return false;
-        if (font == null || sourceMesh == null || pipeline == null) return false;
-        if (sourceMesh.isBuilding()) sourceMesh.end();
-        if (sourceMesh.getIndicesCount() <= 0) return true;
-        TextBatch batch = batcher.getOrCreateTextBatch(
-                label,
-                font,
-                pipeline,
-                placement != null ? placement : TextPlacementMode.UI
-        );
-        if (batch == null) return false;
-        batch.append(sourceMesh);
-        return true;
+        return CombatantRenderSystem.ui().batcher().appendTextMesh(
+                label, font, sourceMesh, pipeline, placement, null, null, null);
     }
 
     public static boolean enqueueLiquidGlassTextMesh(
@@ -83,21 +71,7 @@ public final class UiRenderDispatcher {
             RenderPipeline pipeline,
             TextPlacementMode placement,
             UiRect bounds) {
-        OrderedUiBatcher batcher = CombatantRenderSystem.ui().batcher();
-        if (!batcher.isActive() || batcher.isFlushing()) return false;
-        if (font == null || sourceMesh == null || pipeline == null || bounds == null) return false;
-        if (sourceMesh.isBuilding()) sourceMesh.end();
-        if (sourceMesh.getIndicesCount() <= 0) return true;
-        TextBatch batch = batcher.getOrCreateLiquidGlassTextBatch(
-                label,
-                font,
-                pipeline,
-                placement != null ? placement : TextPlacementMode.UI,
-                bounds
-        );
-        if (batch == null) return false;
-        batch.append(sourceMesh);
-        return true;
+        return enqueueLiquidGlassTextMesh(label, font, sourceMesh, pipeline, placement, bounds, null, null);
     }
 
     public static boolean enqueueLiquidGlassTextMesh(
@@ -109,23 +83,8 @@ public final class UiRenderDispatcher {
             UiRect bounds,
             UiBackdropBlendSpec backdropBlend,
             UiBackdropRequest backdropRequest) {
-        OrderedUiBatcher batcher = CombatantRenderSystem.ui().batcher();
-        if (!batcher.isActive() || batcher.isFlushing()) return false;
-        if (font == null || sourceMesh == null || pipeline == null || bounds == null) return false;
-        if (sourceMesh.isBuilding()) sourceMesh.end();
-        if (sourceMesh.getIndicesCount() <= 0) return true;
-        TextBatch batch = batcher.getOrCreateLiquidGlassTextBatch(
-                label,
-                font,
-                pipeline,
-                placement != null ? placement : TextPlacementMode.UI,
-                bounds,
-                backdropBlend,
-                backdropRequest
-        );
-        if (batch == null) return false;
-        batch.append(sourceMesh);
-        return true;
+        return bounds != null && CombatantRenderSystem.ui().batcher().appendTextMesh(
+                label, font, sourceMesh, pipeline, placement, bounds, backdropBlend, backdropRequest);
     }
 
     public static boolean beginAutoBatch() {

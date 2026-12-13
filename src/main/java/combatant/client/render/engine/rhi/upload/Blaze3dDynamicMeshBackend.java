@@ -9,6 +9,7 @@ package combatant.client.render.engine.rhi.upload;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
+import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStats;
 import combatant.client.render.engine.uniform.MeshBuilder;
@@ -16,6 +17,8 @@ import combatant.client.render.engine.uniform.MeshBuilder;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Production dynamic mesh upload path built on Blaze3D GPU buffers.
@@ -36,20 +39,31 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
     private static final int DEFAULT_PERSISTENT_ARENAS = Integer.getInteger("combatant.rhi.meshArenas", 3);
 
     private final RhiStats stats;
+    private final RenderResourceManager resources;
+    private final Supplier<Blaze3dFrameFence> frameFenceFactory;
     private final List<Blaze3dMeshArena> persistentArenas = new ArrayList<>();
     private final List<Blaze3dMeshArena> retiredArenas = new ArrayList<>();
     private final List<Blaze3dMeshArena> activeArenas = new ArrayList<>();
 
     private Blaze3dMeshArena currentArena;
     private long frameId;
+    private boolean frameOpen;
     private int spillArenaSequence;
     private boolean persistentArenasCreated;
     private boolean persistentMappedWritesResolved;
     private boolean persistentMappedWrites;
     private int persistentArenaSequence;
 
-    public Blaze3dDynamicMeshBackend(RhiStats stats) {
-        this.stats = stats;
+    public Blaze3dDynamicMeshBackend(RhiStats stats, RenderResourceManager resources) {
+        this(stats, resources, () -> new Blaze3dFrameFence(
+                RenderSystem.getDevice().createCommandEncoder().createFence()));
+    }
+
+    Blaze3dDynamicMeshBackend(RhiStats stats, RenderResourceManager resources,
+                             Supplier<Blaze3dFrameFence> frameFenceFactory) {
+        this.stats = Objects.requireNonNull(stats);
+        this.resources = Objects.requireNonNull(resources);
+        this.frameFenceFactory = Objects.requireNonNull(frameFenceFactory);
     }
 
     private static int align(int value, int alignment) {
@@ -192,11 +206,12 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
     @Override
     public void beginFrame(long frameId) {
         DynamicMeshWrites.flushPending();
-        // Retire active arenas if framePresented() was skipped.
-        if (!activeArenas.isEmpty()) {
+        // Recover the entire unpresented frame, including frames with no mesh uploads.
+        if (frameOpen || !activeArenas.isEmpty()) {
             framePresented();
         }
         this.frameId = frameId;
+        frameOpen = true;
         this.currentArena = null;
         this.activeArenas.clear();
         reclaimRetired(false);
@@ -211,21 +226,27 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
     @Override
     public void framePresented() {
         DynamicMeshWrites.flushPending();
-        if (!activeArenas.isEmpty()) {
-            Blaze3dFrameFence frameFence = new Blaze3dFrameFence(RenderSystem.getDevice().createCommandEncoder().createFence());
-            for (Blaze3dMeshArena arena : activeArenas) {
-                stats.dynamicArenaFrameUsage(
-                        arena.vertexUsedBytes(), arena.vertexCapacity(),
-                        arena.indexUsedBytes(), arena.indexCapacity()
-                );
-                arena.retire(frameFence.retain());
-                retiredArenas.add(arena);
-                stats.dynamicArenaRetired();
+        boolean retireResources = resources.hasPendingFrameResources();
+        if (!activeArenas.isEmpty() || retireResources) {
+            Blaze3dFrameFence frameFence = Objects.requireNonNull(frameFenceFactory.get(), "frame fence");
+            try {
+                for (Blaze3dMeshArena arena : activeArenas) {
+                    stats.dynamicArenaFrameUsage(
+                            arena.vertexUsedBytes(), arena.vertexCapacity(),
+                            arena.indexUsedBytes(), arena.indexCapacity()
+                    );
+                    arena.retire(frameFence.retain());
+                    retiredArenas.add(arena);
+                    stats.dynamicArenaRetired();
+                }
+                activeArenas.clear();
+                currentArena = null;
+                if (retireResources) resources.sealFrameResources(frameFence);
+            } finally {
+                frameFence.release();
             }
-            frameFence.release();
-            activeArenas.clear();
-            currentArena = null;
         }
+        frameOpen = false;
         reclaimRetired(true);
     }
 
@@ -268,5 +289,6 @@ public final class Blaze3dDynamicMeshBackend implements DynamicMeshBackend {
         persistentMappedWritesResolved = false;
         persistentMappedWrites = false;
         persistentArenaSequence = 0;
+        frameOpen = false;
     }
 }

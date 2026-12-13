@@ -25,7 +25,8 @@ import combatant.client.input.InputAction;
 import combatant.client.input.InputDevice;
 import combatant.client.input.InputKey;
 import combatant.client.input.event.InputButtonEvent;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
@@ -308,9 +309,9 @@ public final class KeyStrokes extends DraggableHudElement {
                           HudRenderUtil.ThemeGradient accent, float radius, float angle,
                           boolean gradientEnabled, float strength, float key, float phase, String style) {
         float s = key / 22f;
-        float p = AnimationUtility.clamp01(cell.press);
+        float p = ScalarInterpolation.clampUnitIeee(cell.press);
         float kick = cell.pressAge < 0.34f
-                ? (float) Math.sin(Math.PI * AnimationUtility.clamp01(cell.pressAge / 0.34f))
+                ? (float) Math.sin(Math.PI * ScalarInterpolation.clampUnitIeee(cell.pressAge / 0.34f))
                     * (float) Math.exp(-cell.pressAge * 9f) : 0f;
         float indent = KeyStrokesState.inset(key, p);
         cell.drawX = cell.x + indent;
@@ -318,7 +319,7 @@ public final class KeyStrokes extends DraggableHudElement {
         cell.drawW = cell.w - 2f * indent;
         cell.drawH = cell.h - 2f * indent;
         float r = Math.min(radius, Math.min(cell.drawW, cell.drawH) * 0.5f);
-        float active = AnimationUtility.clamp01(p * strength);
+        float active = ScalarInterpolation.clampUnitIeee(p * strength);
         int start = HudRenderUtil.mixRgb(backgroundStart, accent.start(), active);
         int end = HudRenderUtil.mixRgb(backgroundEnd, accent.end(), active);
 
@@ -336,7 +337,7 @@ public final class KeyStrokes extends DraggableHudElement {
         }
         if (gradientEnabled || (active > 0f && accent.start() != accent.end())) {
             renderer.submit(UiBoxComponent.roundedRectGradient(cell.drawX, cell.drawY, cell.drawW, cell.drawH,
-                    r, 0.7f * s, start, end, AnimationUtility.lerp(angle, accent.angleDeg(), active)));
+                    r, 0.7f * s, start, end, ScalarInterpolation.lerpClampedNativePrecision(angle, accent.angleDeg(), active)));
         } else {
             renderer.submit(UiBoxComponent.roundedRect(cell.drawX, cell.drawY, cell.drawW, cell.drawH,
                     r, 0.7f * s, start));
@@ -355,9 +356,9 @@ public final class KeyStrokes extends DraggableHudElement {
                 drawStroke(renderer, cell, r, 1.05f * s,
                         accent, Math.round(130f * outline * strength), accent.angleDeg());
             }
-            float progress = AnimationUtility.clamp01(cell.pressAge / 0.43f);
+            float progress = ScalarInterpolation.clampUnitIeee(cell.pressAge / 0.43f);
             if (progress < 1f && strength > 0.01f) {
-                float inset = (1f - AnimationUtility.easeOutCubic(progress)) * Math.min(cell.w, cell.h) * 0.28f;
+                float inset = (1f - Easing.OUT_CUBIC.applyClampedIeee(progress)) * Math.min(cell.w, cell.h) * 0.28f;
                 float rw = cell.drawW - inset * 2f;
                 float rh = cell.drawH - inset * 2f;
                 if (rw > 2f * s && rh > 2f * s) {

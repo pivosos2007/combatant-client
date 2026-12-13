@@ -15,7 +15,8 @@ import combatant.client.features.gui.clickgui.layout.screen.settings.implement.c
 import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
@@ -280,9 +281,9 @@ public final class ConfigProfilesComponent {
             case HUD -> 1f;
             case THEMES -> 2f;
         };
-        float dt = AnimationUtility.deltaTime();
-        modeAnim = AnimationUtility.approach(modeAnim, targetMode, dt, 12f);
-        modeAnim = AnimationUtility.snap(modeAnim, targetMode, 0.01f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        modeAnim = ScalarInterpolation.stepByRateIeee(modeAnim, targetMode, dt, 12f);
+        modeAnim = ScalarInterpolation.snapWithinIeee(modeAnim, targetMode, 0.01f);
 
         modulesPill = new Rect(x, y, pillW / 3f, pillH);
         hudPill = new Rect(x + pillW / 3f, y, pillW / 3f, pillH);
@@ -369,15 +370,15 @@ public final class ConfigProfilesComponent {
         saveButton = new Rect(x + pillW + 14f, y, saveW, saveH);
         boolean saveHover = saveButton.contains(mx, my);
         saveHoverAnim = updateHover(saveHoverAnim, saveHover, dt);
-        savePulseAnim = AnimationUtility.snap(AnimationUtility.approach(savePulseAnim, 0f, dt, 7f), 0f, 0.01f);
+        savePulseAnim = ScalarInterpolation.snapWithinIeee(ScalarInterpolation.stepByRateIeee(savePulseAnim, 0f, dt, 7f), 0f, 0.01f);
         renderSaveButton(saveButton, saveHoverAnim, savePulseAnim, palette);
         if (saveHover) SystemCursor.set(SystemCursor.CursorType.MOVE);
         renderToolButtons(dt, mx, my, palette);
     }
 
     private float updateHover(float current, boolean hovered, float dt) {
-        return AnimationUtility.snap(
-                AnimationUtility.approach(current, hovered ? 1f : 0f, dt, 12f),
+        return ScalarInterpolation.snapWithinIeee(
+                ScalarInterpolation.stepByRateIeee(current, hovered ? 1f : 0f, dt, 12f),
                 hovered ? 1f : 0f,
                 0.01f
         );
@@ -529,8 +530,8 @@ public final class ConfigProfilesComponent {
         if (draggingScrollbar) scrollToMouse(ClickGuiRenderer.getMouseY());
 
         scroll = ClickGuiMath.clamp(scroll, -maxScroll, 0f);
-        smoothedScroll = AnimationUtility.approach(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
-        smoothedScroll = AnimationUtility.snap(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
+        smoothedScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
+        smoothedScroll = ScalarInterpolation.snapWithinIeee(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
 
         if (entries.isEmpty()) {
             String empty = ClickGuiSearch.hasQuery()
@@ -608,7 +609,7 @@ public final class ConfigProfilesComponent {
         scrollbarH = Math.max(1f, h - 12f);
         scrollbarThumbH = Math.max(36f, scrollbarH * (scrollbarH / (scrollbarMaxScroll + scrollbarH)));
         float scrollRatio = scrollbarMaxScroll <= 0f ? 0f : (-smoothedScroll / scrollbarMaxScroll);
-        scrollbarThumbY = scrollbarY + (scrollbarH - scrollbarThumbH) * AnimationUtility.clamp(scrollRatio, 0f, 1f);
+        scrollbarThumbY = scrollbarY + (scrollbarH - scrollbarThumbH) * ScalarInterpolation.clampIeee(scrollRatio, 0f, 1f);
     }
 
     private boolean isScrollbarHovered(float mx, float my) {
@@ -621,9 +622,9 @@ public final class ConfigProfilesComponent {
         if (!scrollbarVisible || scrollbarMaxScroll <= 0f) return;
         float span = scrollbarH - scrollbarThumbH;
         if (span <= 0.5f) return;
-        float thumbTop = AnimationUtility.clamp(my - scrollbarDragOffset, scrollbarY, scrollbarY + span);
+        float thumbTop = ScalarInterpolation.clampIeee(my - scrollbarDragOffset, scrollbarY, scrollbarY + span);
         float ratio = (thumbTop - scrollbarY) / span;
-        scroll = -scrollbarMaxScroll * AnimationUtility.clamp(ratio, 0f, 1f);
+        scroll = -scrollbarMaxScroll * ScalarInterpolation.clampIeee(ratio, 0f, 1f);
     }
 
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {

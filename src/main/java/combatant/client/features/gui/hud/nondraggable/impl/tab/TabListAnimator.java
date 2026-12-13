@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl.tab;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -20,9 +21,9 @@ final class TabListAnimator {
     private float panelPresence;
 
     float updatePanel(boolean visible) {
-        float dt = AnimationUtility.deltaTime();
-        panelPresence = AnimationUtility.approach(panelPresence, visible ? 1f : 0f, dt, 11f);
-        panelPresence = AnimationUtility.snap(panelPresence, visible ? 1f : 0f, 0.002f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        panelPresence = ScalarInterpolation.stepByRateIeee(panelPresence, visible ? 1f : 0f, dt, 11f);
+        panelPresence = ScalarInterpolation.snapWithinIeee(panelPresence, visible ? 1f : 0f, 0.002f);
         return panelPresence;
     }
 
@@ -31,12 +32,12 @@ final class TabListAnimator {
     }
 
     void updateRows(Set<UUID> visibleIds) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         Set<UUID> live = visibleIds != null ? visibleIds : Set.of();
         for (UUID id : live) {
             RowState state = row(id);
-            state.presence = AnimationUtility.approach(state.presence, 1f, dt, 12f);
-            state.presence = AnimationUtility.snap(state.presence, 1f, 0.003f);
+            state.presence = ScalarInterpolation.stepByRateIeee(state.presence, 1f, dt, 12f);
+            state.presence = ScalarInterpolation.snapWithinIeee(state.presence, 1f, 0.003f);
         }
 
         Iterator<Map.Entry<UUID, RowState>> it = rows.entrySet().iterator();
@@ -44,8 +45,8 @@ final class TabListAnimator {
             Map.Entry<UUID, RowState> entry = it.next();
             if (live.contains(entry.getKey())) continue;
             RowState state = entry.getValue();
-            state.presence = AnimationUtility.approach(state.presence, 0f, dt, 10f);
-            state.presence = AnimationUtility.snap(state.presence, 0f, 0.003f);
+            state.presence = ScalarInterpolation.stepByRateIeee(state.presence, 0f, dt, 10f);
+            state.presence = ScalarInterpolation.snapWithinIeee(state.presence, 0f, 0.003f);
             if (state.presence <= 0.001f) {
                 it.remove();
             }

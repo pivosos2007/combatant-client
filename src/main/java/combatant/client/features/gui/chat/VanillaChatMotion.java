@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.chat;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 
 public final class VanillaChatMotion {
     private static final long MESSAGE_MS = 150L;
@@ -34,12 +35,12 @@ public final class VanillaChatMotion {
     /** Offset in unscaled chat-local units, applied before drawing or capturing text. */
     public float messageOffset(long now, int lineHeight, boolean scrolled) {
         if (scrolled || lastArrival < 0L || now < lastArrival || lineHeight <= 0) return 0f;
-        float progress = AnimationUtility.clamp01((now - lastArrival) / (float) MESSAGE_MS);
+        float progress = ScalarInterpolation.clampUnitIeee((now - lastArrival) / (float) MESSAGE_MS);
         return lineHeight * 0.8f * (1f - progress);
     }
 
     /** Offset in logical GUI pixels; negative values are the small overshoot above the resting position. */
     public static int inputOffset(long elapsedMs) {
-        return Math.round(8f * (1f - AnimationUtility.easeOutBack(elapsedMs / (float) INPUT_MS)));
+        return Math.round(8f * (1f - Easing.OUT_BACK.applyClampedIeee(elapsedMs / (float) INPUT_MS)));
     }
 }

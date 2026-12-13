@@ -92,8 +92,7 @@ public abstract class VulkanDeviceMixin implements IVulkanBackendInfo {
             combatant$minStorageBufferOffsetAlignment = Math.max(1L, limits.minStorageBufferOffsetAlignment());
             combatant$maxStorageBufferRange = Integer.toUnsignedLong(limits.maxStorageBufferRange());
             int framebufferSamples = limits.framebufferColorSampleCounts()
-                    & limits.framebufferDepthSampleCounts()
-                    & limits.framebufferStencilSampleCounts();
+                    & limits.framebufferDepthSampleCounts();
 
             VulkanRenderStateBridge.configureAdvancedShaderCapabilities(
                     physicalDevice.computeQueueFamilyAndIndex() != null,
@@ -116,12 +115,6 @@ public abstract class VulkanDeviceMixin implements IVulkanBackendInfo {
                     physicalDevice,
                     GpuFormat.D32_FLOAT,
                     VulkanConst.textureUsageToVk(textureUsage, GpuFormat.D32_FLOAT)
-            );
-            framebufferSamples &= combatant$imageSampleCounts(
-                    stack,
-                    physicalDevice,
-                    GpuFormat.S8_UINT,
-                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
             );
 
             VkPhysicalDeviceDepthStencilResolvePropertiesKHR resolve =

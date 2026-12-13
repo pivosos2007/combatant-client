@@ -18,7 +18,9 @@ import combatant.client.features.module.modules.player.PortalScreens;
 import combatant.client.features.module.modules.visuals.NoRender;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
@@ -125,7 +127,7 @@ public abstract class ScreenMixin {
     private void combatant$renderProxyEntry(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         Screen self = (Screen) (Object) this;
         if (!(self instanceof JoinMultiplayerScreen) || !RuntimeGate.canRunHud()) return;
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         boolean hovered = combatant$inside(mouseX, mouseY, COMBATANT_PROXY_BUTTON_X, COMBATANT_PROXY_BUTTON_Y,
                 COMBATANT_PROXY_BUTTON_W, COMBATANT_PROXY_BUTTON_H);
         combatant$proxyHover = combatant$animate(combatant$proxyHover, hovered ? 1f : 0f, dt, 11f);
@@ -143,8 +145,8 @@ public abstract class ScreenMixin {
 
     @Unique
     private void combatant$drawProxyButton() {
-        float hover = AnimationUtility.easeOutCubic(combatant$proxyHover);
-        float press = AnimationUtility.easeOutCubic(combatant$proxyPress);
+        float hover = Easing.OUT_CUBIC.applyClampedIeee(combatant$proxyHover);
+        float press = Easing.OUT_CUBIC.applyClampedIeee(combatant$proxyPress);
         Themes.Theme theme = Theme.theme();
         boolean enabled = ProxyBackend.isEnabled();
         ProxyEntry active = ProxyBackend.activeProxy();
@@ -177,8 +179,8 @@ public abstract class ScreenMixin {
 
     @Unique
     private static float combatant$animate(float current, float target, float dt, float speed) {
-        float next = AnimationUtility.approach(current, target, dt, speed);
-        return AnimationUtility.snap(next, target, 0.001f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, dt, speed);
+        return ScalarInterpolation.snapWithinIeee(next, target, 0.001f);
     }
 
     @Unique

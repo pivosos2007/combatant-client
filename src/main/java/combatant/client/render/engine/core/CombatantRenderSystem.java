@@ -14,6 +14,9 @@ import combatant.client.render.engine.compat.immediatelyfast.ImmediatelyFastRunt
 import combatant.client.render.engine.compat.immediatelyfast.ImmediatelyFastRuntimeSnapshot;
 import combatant.client.render.engine.core.policy.LightPolicy;
 import combatant.client.render.engine.core.policy.VanillaWorldFogProvider;
+import combatant.client.render.engine.depth.EntityDepthLayer;
+import combatant.client.render.engine.depth.PreTranslucentDepth;
+import combatant.client.render.engine.depth.SeeInvisiblesVisualDepth;
 import combatant.client.render.engine.depth.WorldSceneDepth;
 import combatant.client.render.engine.framegraph.CombatantFrameGraph;
 import combatant.client.render.engine.postprocess.PostProcessManager;
@@ -22,7 +25,7 @@ import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
-import combatant.client.render.engine.renderer.ui.clip.UiMsaaClipLayer;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStatsSnapshot;
@@ -138,17 +141,31 @@ public enum CombatantRenderSystem {
 
         CombatantRhi previous = rhi;
         BackendKind previousKind = backendKind;
+        // Never retire the previous backend using a fence from a replacement device.
+        UiDeferredScheduler.discardPending();
+        UI.discardPending();
+        previous.prepareForClose();
         CombatantRhi next;
         try {
             next = createBackend(desired);
         } catch (Throwable t) {
             DebugLog.error("[CombatantRHI] failed to create backend " + desired, t);
-            return;
+            throw new IllegalStateException("Cannot resume a quiesced backend after replacement failed", t);
         }
 
         rhi = next;
         backendKind = desired;
         combatant.client.render.engine.rhi.RhiDrawSupport.runAllIsolated("backend-switch",
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "SeeInvisiblesVisualDepth", SeeInvisiblesVisualDepth::releaseResources),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "EntityDepthLayer", EntityDepthLayer::releaseResources),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "PreTranslucentDepth", PreTranslucentDepth::releaseResources),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "WorldSceneDepth", WorldSceneDepth::reset),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "ItemBatchRenderer", () -> ItemBatchRenderer.releaseBackendResources(previous.resources())),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step(
                         "UiClimateField", combatant.client.render.engine.renderer.ui.impl.UiClimateField::release),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step(
@@ -377,7 +394,6 @@ public enum CombatantRenderSystem {
         if (!initialized || !frameOpen || submissionEnded) return;
         try {
             ItemBatchRenderer.finishUiItemFrame();
-            TextRenderSystem.flush();
             rhi.endRenderSubmission();
             lifecycle = FrameLifecycle.SUBMITTED;
         } finally {
@@ -501,15 +517,39 @@ public enum CombatantRenderSystem {
         }
     }
 
+    /**
+     * Terminal client lifecycle boundary, before service and module cleanup can destroy
+     * GPU resources. Repeated preparation is safe; no further rendering is allowed.
+     * Failure leaves the backend owned and must abort destructive cleanup.
+     */
+    public static void prepareForShutdown() {
+        if (!initialized) return;
+        RenderSystem.assertOnRenderThread();
+        UiDeferredScheduler.discardPending();
+        UI.discardPending();
+        rhi.prepareForClose();
+    }
+
     public static void shutdown() {
         if (!initialized) return;
+        prepareForShutdown();
         final CombatantRhi activeRhi = rhi;
         try {
             combatant.client.render.engine.rhi.RhiDrawSupport.runAllIsolated("shutdown",
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
-                            "TextRenderSystem", TextRenderSystem::releaseShapingStorage),
+                            "PostProcessManagerShutdown", PostProcessManager::shutdownForRuntime),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
-                            "UiMsaaClipLayer", UiMsaaClipLayer::shutdown),
+                            "SeeInvisiblesVisualDepth", SeeInvisiblesVisualDepth::releaseResources),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "EntityDepthLayer", EntityDepthLayer::releaseResources),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "PreTranslucentDepth", PreTranslucentDepth::releaseResources),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "WorldSceneDepth", WorldSceneDepth::reset),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "ItemBatchRenderer", () -> ItemBatchRenderer.releaseBackendResources(activeRhi.resources())),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "TextRenderSystem", TextRenderSystem::releaseShapingStorage),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
                             "UiClimateField", combatant.client.render.engine.renderer.ui.impl.UiClimateField::release),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
@@ -538,6 +578,9 @@ public enum CombatantRenderSystem {
             submissionEnded = false;
             lifecycle = FrameLifecycle.IDLE;
             rhi = null;
+            backendKind = BackendKind.UNKNOWN;
+            detectedForDevice = null;
+            detectedKind = BackendKind.UNKNOWN;
             SCENE_INSTANCES.clear();
             SCENE_SPATIAL.clear();
             RenderState.clearContextBackedState();

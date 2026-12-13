@@ -174,7 +174,6 @@ public class Combatant implements ClientModInitializer {
             @Override
             public void shutdown(RuntimeShutdownContext context) {
                 if (context.jarReplacement()) {
-                    PostProcessManager.shutdownForRuntime();
                     CombatantRenderSystem.shutdown();
                 }
             }
@@ -235,6 +234,7 @@ public class Combatant implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             // Stop all Combatant callbacks before native-backed subsystems begin one-way shutdown.
             // Minecraft can still extract one final GUI frame while disconnecting.
+            // beginShutdown certifies the owning GPU before stopping GPU-backed services.
             runShutdownSteps(List.of(
                     new ShutdownStep("runtime.beginShutdown", () -> ClientRuntime.beginShutdown("client stopping")),
                     new ShutdownStep("modules.closeOwnerScopes", ModuleManager::closeOwnerScopes),
@@ -249,6 +249,7 @@ public class Combatant implements ClientModInitializer {
                     new ShutdownStep("mapLocation.shutdown", () -> MapLocationRuntime.get().shutdown()),
                     new ShutdownStep("heuristic.shutdown", () -> HeuristicRuntime.get().shutdown()),
                     new ShutdownStep("mapLink.shutdown", () -> MapLinkRuntime.get().shutdown()),
+                    new ShutdownStep("render.shutdown", CombatantRenderSystem::shutdown),
                     new ShutdownStep("runtime.markDead", () -> ClientRuntime.markDead("client stopped"))
             ));
         });

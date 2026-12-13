@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl.tab;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 
 public final class TabListVisibility {
     private static final long OPEN_MS = 220L;
@@ -59,7 +60,7 @@ public final class TabListVisibility {
 
     private float sample(long now) {
         if (duration == 0L || now - start >= duration) return target;
-        return AnimationUtility.lerp(from, target,
-                AnimationUtility.smoothstep((now - start) / (float) duration));
+        return ScalarInterpolation.lerpClampedNativePrecision(from, target,
+                Easing.SMOOTHSTEP.applyClampedIeee((now - start) / (float) duration));
     }
 }

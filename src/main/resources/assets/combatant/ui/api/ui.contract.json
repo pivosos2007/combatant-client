@@ -37,6 +37,8 @@
   ],
   "eventAliases": {
     "onClick": "click",
+    "onSecondaryClick": "secondaryClick",
+    "onAuxiliaryClick": "auxiliaryClick",
     "onChange": "change",
     "onInput": "input",
     "onScroll": "scroll"
@@ -48,6 +50,13 @@
     "minHeight",
     "maxWidth",
     "maxHeight",
+    "aspectRatio",
+    "gridTemplateColumns",
+    "gridTemplateRows",
+    "gridRow",
+    "gridColumn",
+    "rowSpan",
+    "columnSpan",
     "padding",
     "paddingX",
     "paddingHorizontal",
@@ -71,6 +80,7 @@
     "flexGrow",
     "shrink",
     "flexShrink",
+    "flexBasis",
     "display",
     "flexDirection",
     "position",
@@ -203,10 +213,18 @@
     "minHeight": "minHeight",
     "maxWidth": "maxWidth",
     "maxHeight": "maxHeight",
+    "aspectRatio": "aspectRatio",
+    "gridTemplateColumns": "gridTemplateColumns",
+    "gridTemplateRows": "gridTemplateRows",
+    "gridRow": "gridRow",
+    "gridColumn": "gridColumn",
+    "rowSpan": "rowSpan",
+    "columnSpan": "columnSpan",
     "grow": "flexGrow",
     "flexGrow": "flexGrow",
     "shrink": "flexShrink",
     "flexShrink": "flexShrink",
+    "flexBasis": "flexBasis",
     "display": "display",
     "flexDirection": "flexDirection",
     "padding": "padding",
@@ -417,5 +435,85 @@
       "y": "scroll-y",
       "auto": "scroll"
     }
-  }
+  },
+  "portalOpening": [
+    {
+      "key": "mode",
+      "kind": "enum",
+      "values": [
+        "non-modal",
+        "modal"
+      ],
+      "default": "non-modal"
+    },
+    {
+      "key": "side",
+      "kind": "enum",
+      "values": [
+        "top",
+        "bottom",
+        "left",
+        "right"
+      ],
+      "default": "bottom"
+    },
+    {
+      "key": "alignment",
+      "kind": "enum",
+      "values": [
+        "start",
+        "center",
+        "end"
+      ],
+      "default": "start"
+    },
+    {
+      "key": "width",
+      "kind": "positiveFloat"
+    },
+    {
+      "key": "height",
+      "kind": "positiveFloat"
+    },
+    {
+      "key": "gap",
+      "kind": "nonnegativeFloat",
+      "default": 0
+    },
+    {
+      "key": "viewportInset",
+      "kind": "nonnegativeFloat",
+      "default": 0
+    },
+    {
+      "key": "flip",
+      "kind": "boolean",
+      "default": true
+    },
+    {
+      "key": "minAnchorWidth",
+      "kind": "boolean",
+      "default": false
+    },
+    {
+      "key": "minWidth",
+      "kind": "positiveFloat",
+      "default": 1
+    },
+    {
+      "key": "minHeight",
+      "kind": "positiveFloat",
+      "default": 1
+    },
+    {
+      "key": "escape",
+      "kind": "boolean",
+      "default": true
+    },
+    {
+      "key": "outsidePrimary",
+      "kind": "boolean",
+      "default": true
+    }
+  ]
 }

@@ -19,7 +19,7 @@ import combatant.client.features.gui.hud.script.CompactHudStatModel;
 import combatant.client.features.gui.hud.script.ScriptableHudStatWidget;
 import combatant.client.features.gui.hud.script.ScriptedCompactHudStatRenderer;
 import combatant.client.features.gui.hud.script.SimpleHudStatRenderer;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -143,8 +143,8 @@ public final class Fps extends DraggableHudElement implements ScriptableHudStatW
     private static float smoothWidth(float current, float target) {
         if (current < 0.0f) return target;
         if (target >= current) return target;
-        float next = AnimationUtility.approach(current, target, AnimationUtility.deltaTime(), 12.0f);
-        return AnimationUtility.snap(next, target, 0.25f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, FastFps.frameTiming().frameDeltaSeconds(), 12.0f);
+        return ScalarInterpolation.snapWithinIeee(next, target, 0.25f);
     }
 
     private boolean isSimple() {
@@ -210,7 +210,7 @@ public final class Fps extends DraggableHudElement implements ScriptableHudStatW
         String unit = "FPS";
         float digitAnimProgress = 1.0f;
         if (digitAnimation.get() && digitAnimStartMs > 0L) {
-            digitAnimProgress = AnimationUtility.clamp01(
+            digitAnimProgress = ScalarInterpolation.clampUnitIeee(
                     (nowMs - digitAnimStartMs) / (float) DIGIT_ANIMATION_DURATION_MS
             );
         }
