@@ -7,7 +7,7 @@
 
 package combatant.client.features.gui.clickgui.util;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 
 // TODO: Expose existing localized labels to component environment/feature models; preserve translation keys and eliminate duplicated UI-only translation helpers where possible.
 public enum ClickGuiMath {
@@ -22,11 +22,11 @@ public enum ClickGuiMath {
     }
 
     public static float lerp(float a, float b, float t) {
-        return AnimationUtility.lerp(a, b, t);
+        return ScalarInterpolation.lerpClampedNativePrecision(a, b, t);
     }
 
     public static float animateTo(float value, float target, float speed) {
-        return AnimationUtility.approach(value, target, speed);
+        return ScalarInterpolation.lerpClampedNativePrecision(value, target, speed);
     }
 
     public static boolean insideRect(float mx, float my, float x, float y, float w, float h) {

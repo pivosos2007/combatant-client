@@ -57,7 +57,7 @@ final class UiMaterialShaderTest {
         String shader = source(name, clip);
         assertFalse(shader.contains("#include"));
         if (vulkan) shader = shader.replace("#version 330 core", "#version 450 core");
-        long result = shaderc_compile_into_spv(compiler, shader,
+        long result = ShadercTestCompiler.compile(compiler, shader,
                 name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader, name, "main", options);
         assertNotEquals(0, result);
         try {

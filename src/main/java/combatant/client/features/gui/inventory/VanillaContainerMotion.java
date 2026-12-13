@@ -7,7 +7,7 @@
 
 package combatant.client.features.gui.inventory;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
 
 /** Per-screen opening state; input uses the last offset submitted by extraction, in logical GUI pixels. */
 public final class VanillaContainerMotion {
@@ -53,7 +53,7 @@ public final class VanillaContainerMotion {
     public static int offsetAt(long elapsedMs) {
         if (elapsedMs <= 0L) return START_OFFSET;
         if (elapsedMs >= DURATION_MS) return 0;
-        return Math.round(START_OFFSET * (1f - AnimationUtility.easeOutBack(elapsedMs / (float) DURATION_MS)));
+        return Math.round(START_OFFSET * (1f - Easing.OUT_BACK.applyClampedIeee(elapsedMs / (float) DURATION_MS)));
     }
 
     public static int displayedOffset(Object screen) {

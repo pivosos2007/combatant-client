@@ -11,7 +11,9 @@ import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.input.minecraft.MinecraftInputAdapter;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -89,8 +91,8 @@ public final class CombatantProxyManagerScreen extends Screen {
     }
 
     private static float animate(float current, float target, float dt, float speed) {
-        float next = AnimationUtility.approach(current, target, dt, speed);
-        return AnimationUtility.snap(next, target, 0.001f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, dt, speed);
+        return ScalarInterpolation.snapWithinIeee(next, target, 0.001f);
     }
 
     private static boolean inside(float mx, float my, float x, float y, float w, float h) {
@@ -208,7 +210,7 @@ public final class CombatantProxyManagerScreen extends Screen {
 
     private void renderPanel(float mouseX, float mouseY) {
         Bounds b = bounds();
-        float open = AnimationUtility.easeOutCubic(openAnim);
+        float open = Easing.OUT_CUBIC.applyClampedIeee(openAnim);
         PanelColors c = colors(open);
 
         CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.blurRect(b.x, b.y, PANEL_W, PANEL_H, PANEL_R, 15f, 1.0f, 0.30f, 0xFFFFFF));
@@ -246,8 +248,8 @@ public final class CombatantProxyManagerScreen extends Screen {
         draw(bodyRenderer, label, x, y, LABEL_FONT, c.label);
         float fy = y + 9f * SCALE;
         boolean focused = focusedField == field;
-        float hoverAnim = AnimationUtility.easeOutCubic(fieldHover[i]);
-        float focusAnim = AnimationUtility.easeOutCubic(fieldFocus[i]);
+        float hoverAnim = Easing.OUT_CUBIC.applyClampedIeee(fieldHover[i]);
+        float focusAnim = Easing.OUT_CUBIC.applyClampedIeee(fieldFocus[i]);
         int fillTop = HudRenderUtil.mixColor(withAlpha(c.surface, 188), withAlpha(c.surfaceHover, 208), hoverAnim * 0.45f + focusAnim * 0.16f);
         int fillBottom = HudRenderUtil.mixColor(withAlpha(c.surface, 176), withAlpha(c.shadow, 196), 0.18f);
         int stroke = focused ? HudRenderUtil.mixColor(c.strokeSoft, c.accentSoft, 0.55f) : HudRenderUtil.mixColor(c.stroke, c.strokeSoft, hoverAnim * 0.72f);
@@ -280,8 +282,8 @@ public final class CombatantProxyManagerScreen extends Screen {
     }
 
     private void renderChoice(float x, float y, float w, float h, String label, boolean selected, float hover, float press, PanelColors c) {
-        float hoverAnim = AnimationUtility.easeOutCubic(hover);
-        float pressAnim = AnimationUtility.easeOutCubic(press);
+        float hoverAnim = Easing.OUT_CUBIC.applyClampedIeee(hover);
+        float pressAnim = Easing.OUT_CUBIC.applyClampedIeee(press);
         float active = selected ? 1f : 0f;
         int fillTop = HudRenderUtil.mixColor(withAlpha(c.surface, 170), withAlpha(c.surfaceHover, 210), hoverAnim * 0.42f + active * 0.38f + pressAnim * 0.10f);
         int fillBottom = HudRenderUtil.mixColor(withAlpha(c.surface, 158), withAlpha(c.accentSoft, 210), active * 0.24f + hoverAnim * 0.16f);
@@ -293,8 +295,8 @@ public final class CombatantProxyManagerScreen extends Screen {
     }
 
     private void renderAction(float x, float y, float w, float h, String label, boolean destructive, float hover, float press, PanelColors c) {
-        float hoverAnim = AnimationUtility.easeOutCubic(hover);
-        float pressAnim = AnimationUtility.easeOutCubic(press);
+        float hoverAnim = Easing.OUT_CUBIC.applyClampedIeee(hover);
+        float pressAnim = Easing.OUT_CUBIC.applyClampedIeee(press);
         int fillTop;
         int fillBottom;
         int stroke;
@@ -430,7 +432,7 @@ public final class CombatantProxyManagerScreen extends Screen {
     }
 
     private void updateAnimations(float mouseX, float mouseY) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         openAnim = animate(openAnim, 1f, dt, 7f);
         Bounds b = bounds();
         float innerX = b.x + 8f * SCALE;

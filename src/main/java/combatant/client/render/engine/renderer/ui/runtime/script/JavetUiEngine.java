@@ -44,7 +44,9 @@ final class JavetUiEngine implements UiScriptEngine {
             const templates = newResultTemplates();
             const settingEdit = typeof namespace.settingEdit === "function"
                     ? bindSettingEdit(namespace.settingEdit, expectedGeneration, expectedInstance) : null;
-            return { settingEdit, render: (packet, memory) => {
+            const animationExchange = typeof namespace.animationExchange === "function"
+                    ? namespace.animationExchange.bind(undefined) : null;
+            return { settingEdit, animationExchange, render: (packet, memory) => {
                        const result = render(decodeContext(packet));
                        return encodeResult(result, false, expectedGeneration, expectedInstance, packetRevision, acknowledgedResultRevision, templates, memory);
                      }, tracked: (packet, memory) => {
@@ -101,6 +103,7 @@ final class JavetUiEngine implements UiScriptEngine {
         JavetScriptSession.Function render = null;
         JavetScriptSession.Function tracked = null;
         JavetScriptSession.Function settingEdit = null;
+        JavetScriptSession.Function animationExchange = null;
         boolean published = false;
         sharedCore.activate();
         runtime.setV8ModuleResolver(graph);
@@ -116,19 +119,23 @@ final class JavetUiEngine implements UiScriptEngine {
             V8Value edit = bound.get("settingEdit");
             if (edit instanceof V8ValueFunction) settingEdit = target.retainFunction(edit, "setting edit");
             else if (edit != null) edit.close();
+            V8Value animation = bound.get("animationExchange");
+            if (animation instanceof V8ValueFunction) animationExchange = target.retainFunction(animation, "animation exchange");
+            else if (animation != null) animation.close();
             var imports = new java.util.HashSet<>(graph.imports());
             imports.addAll(sharedCore.graph.imports());
             if (!module.recordImports(sources, imports)) {
                 throw new IllegalStateException("Resource generation changed during UI linking: " + module.id());
             }
             graph.seal();
-            Prepared result = new Prepared(module, sources.generation(), graph, sharedCore, render, tracked, settingEdit, new UiScriptResultPacket.Templates(), new UiScriptPacket.InputBase());
+            Prepared result = new Prepared(module, sources.generation(), graph, sharedCore, render, tracked, settingEdit, animationExchange, new UiScriptResultPacket.Templates(), new UiScriptPacket.InputBase());
             sharedCore.references++;
             published = true;
             return result;
         } finally {
             runtime.setV8ModuleResolver(null);
             if (!published) {
+                if (animationExchange != null) animationExchange.close();
                 if (settingEdit != null) settingEdit.close();
                 if (tracked != null) tracked.close();
                 if (render != null) render.close();
@@ -230,6 +237,7 @@ final class JavetUiEngine implements UiScriptEngine {
         private Prepared prepared;
         private PendingOwner pendingOwner;
         private long acknowledgedOwnerRevision;
+        private UiScriptAnimationExchange animationExchange;
         private boolean released;
 
         @Override public UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context) {
@@ -277,6 +285,7 @@ final class JavetUiEngine implements UiScriptEngine {
         private void publish(Prepared candidate) {
             Prepared previous = prepared;
             editOwnerRevision = 0L;
+            animationExchange = null;
             prepared = candidate;
             warmCore = candidate.core;
             if (previous != null) previous.close();
@@ -286,6 +295,41 @@ final class JavetUiEngine implements UiScriptEngine {
             PendingOwner pending = pendingOwner;
             pendingOwner = null;
             if (pending != null && pending.candidate) pending.active.close();
+        }
+
+        @Override public void exchangeAnimations(UiScriptModule module, UiScriptRenderResult.Publication publication,
+                                                  UiScriptAnimationSession.Endpoint endpoint) {
+            checkOwner();
+            if (endpoint.isClosed()) { animationExchange = null; return; }
+            if (released || closed || pendingOwner != null || prepared == null || prepared.module != module
+                    || publication.instance() != instanceId || publication.generation() != prepared.sourceGeneration
+                    || publication.revision() != acknowledgedOwnerRevision || publication.revision() != editOwnerRevision
+                    || session == null || !session.isUsable()
+                    || prepared.sourceGeneration != module.sources().generation()
+                    || prepared.animationExchange == null) {
+                throw new IllegalStateException("Animation requires the acknowledged script instance and export");
+            }
+            if (animationExchange == null || !animationExchange.matches(endpoint))
+                animationExchange = new UiScriptAnimationExchange(endpoint);
+            try {
+                prepared.core.activate();
+                prepared.animationExchange.invokeAnimationExchange(animationExchange);
+            } catch (JavetException failure) {
+                animationExchange = null;
+                if (failure instanceof com.caoccao.javet.exceptions.JavetTerminatedException
+                        || !session.isUsable()) closeRuntime();
+                throw new IllegalStateException("UI animation exchange failed: " + message(failure), failure);
+            } catch (RuntimeException | Error failure) {
+                animationExchange = null;
+                if (session != null && !session.isUsable()) closeRuntime();
+                throw failure;
+            } finally {
+                if (session != null && session.isUsable()) {
+                    try { session.runtime().getGlobalObject().delete("ui"); }
+                    catch (JavetException failure) { closeRuntime(); }
+                }
+                pruneCores();
+            }
         }
 
         @Override public UiSettingEditCommand settingEditForOwner(UiScriptModule module,
@@ -401,6 +445,7 @@ final class JavetUiEngine implements UiScriptEngine {
             discardPendingOnClose();
             if (prepared != null) prepared.close();
             prepared = null;
+            animationExchange = null;
             editOwnerRevision = 0L;
             instances.remove(this);
             pruneCores();
@@ -412,11 +457,13 @@ final class JavetUiEngine implements UiScriptEngine {
     private record Prepared(UiScriptModule module, long sourceGeneration, JavetUiModuleGraph graph, Core core,
                             JavetScriptSession.Function render, JavetScriptSession.Function tracked,
                             JavetScriptSession.Function settingEdit,
+                            JavetScriptSession.Function animationExchange,
                             UiScriptResultPacket.Templates templates,
                             UiScriptPacket.InputBase inputBase) implements AutoCloseable {
         @Override public void close() {
             inputBase.clear();
             templates.clear();
+            if (animationExchange != null) animationExchange.close();
             if (settingEdit != null) settingEdit.close();
             tracked.close();
             render.close();
@@ -430,6 +477,7 @@ final class JavetUiEngine implements UiScriptEngine {
             instance.discardPendingOnClose();
             if (instance.prepared != null) instance.prepared.close();
             instance.prepared = null;
+            instance.animationExchange = null;
             instance.editOwnerRevision = 0L;
         }
         for (Core core : cores) core.close();

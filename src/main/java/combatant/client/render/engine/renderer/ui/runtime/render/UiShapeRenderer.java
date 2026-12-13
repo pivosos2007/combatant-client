@@ -23,6 +23,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.UiShape;
 import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.geometry.impl.UiCompoundSdf;
@@ -133,27 +134,17 @@ public final class UiShapeRenderer {
                 && combatant.client.features.gui.hud.HudClimateSurface.materialClimate().active();
         if ((material == null && preset == null && !defaultHudWeather)
                 || w <= 0.0 || h <= 0.0) return false;
-        UiPrimitive primitive = UiPrimitive.builder(x, y, w, h)
-                .roundedCorners(tl, tr, br, bl).build();
+        UiBoxShape box = UiShape.roundedRect(x, y, w, h, tl, tr, br, bl);
         if (material != null) {
             // ICE on Liquid Glass is already handled by UiBackdropRuntime as a
             // glass visual. Never paint solid ICE on top of that scene.
             if (!(glassActive && material.mode() == UiSurfaceMaterialSpec.Mode.ICE)) {
-                renderer.submit(UiMaterialComponent.materialPrimitive(primitive,
+                renderer.submit(UiMaterialComponent.materialPrimitive(box,
                         glassActive ? fillPaint.withAlphaScale(Math.clamp(props.number("materialCoatOpacity", 0.30f), 0f, 1f)) : fillPaint, material));
             }
         } else if (!glassActive) {
-            // Structure-only keeps the exact themed fill and four independently
-            // rounded corners. It does not silently substitute a PBR material.
-            int a = fillPaint.topLeft(), b = fillPaint.topRight();
-            int c = fillPaint.bottomRight(), d = fillPaint.bottomLeft();
-            if (fillPaint.kind() == UiPaintKind.LINEAR_GRADIENT) {
-                int[] colors = new int[4];
-                computeLinearGradientCornerColors((float) w, (float) h,
-                        a, c, fillPaint.angleDeg(), fillPaint.offsetPx(), colors);
-                a = colors[0]; b = colors[1]; c = colors[2]; d = colors[3];
-            }
-            renderer.submit(UiBoxComponent.roundedRectCornersQuad(x, y, w, h, tl, tr, br, bl, a, b, c, d));
+            // The structure coat shares the exact resolved box and the ordinary paint path.
+            renderer.submit(UiBoxComponent.box(box, fillPaint));
         }
         if (preset != null) {
             UiCellularStructureSpec structure = new UiCellularStructureSpec(preset.profile(),
@@ -165,11 +156,11 @@ public final class UiShapeRenderer {
                     props.number("structureSeed", preset.seed()));
             int tint = resolveColor(props.get("structureColor"),
                     combatant.client.features.theme.Theme.theme().accent(), 1.0f);
-            renderer.submit(UiMaterialComponent.cellularPrimitive(primitive, UiPaint.solid(tint), structure));
+            renderer.submit(UiMaterialComponent.cellularPrimitive(box, UiPaint.solid(tint), structure));
         }
         if (!glassActive && props.bool("environmentalEffects", true)) {
             combatant.client.features.gui.hud.HudClimateSurface.drawMaterialClimate(renderer,
-                    primitive, 0.8f);
+                    box, 0.8f);
         }
         return true;
     }

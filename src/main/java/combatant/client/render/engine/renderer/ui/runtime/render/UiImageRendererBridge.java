@@ -200,46 +200,51 @@ public final class UiImageRendererBridge {
         }
         var resources = CombatantRenderSystem.resources();
         long frameId = resources.frameId();
-        var lease = access.acquire(node.props(), asset, resources);
-        if (lease == null) return;
-        boolean submitted = submitAcquired(asset, lease, acquired -> {
-            var view = acquired.view();
-            var mc = Minecraft.getInstance();
-            var target = mc != null && mc.gameRenderer != null ? mc.gameRenderer.mainRenderTarget() : null;
-            return acquired.resources() == resources && resources.frameId() == frameId
-                    && CombatantRenderSystem.lifecycle() == FrameLifecycle.RECORDING
-                    && CombatantRenderSystem.resources() == resources
-                    && target != null && RhiColorReplay.canSample(target.getColorTextureView(), view)
-                    && view.getWidth(0) > 0 && view.getHeight(0) > 0
-                    && view.texture().getFormat() == GpuFormat.RGBA8_UNORM
-                    && (!(view.texture() instanceof IMsaaTexture msaa) || msaa.combatant$getSamples() == 1)
-                    && (sampling != UiAssetRef.Sampling.DEFAULT || acquired.sampler() != null);
-        }, resources::retainFrameBorrow, acquired -> {
-            // No provider/registry lookup after transfer; the deferred batch keeps the pinned view.
-            GpuSampler sampler = switch (sampling) {
-                case DEFAULT -> acquired.sampler();
-                case NEAREST -> RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-                case LINEAR -> RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-            };
-            var view = acquired.view();
-            float radius = context.renderLength(node.style().radius());
-            boolean mask = node.props().bool("mask", false) || node.props().bool("alphaMask", false);
-            if (mask && gradient) {
-                context.commands().submit(UiRoundedTextureComponent.roundedTexMaskRectGradient(
-                        bounds.x(), bounds.y(), bounds.width(), bounds.height(), radius, 0f,
-                        0, 0, 1, 1, start, end, angle, view, sampler));
-            } else if (mask) {
-                context.commands().submit(UiRoundedTextureComponent.roundedTexMaskRect(
-                        bounds.x(), bounds.y(), bounds.width(), bounds.height(), radius, 0f,
-                        0, 0, 1, 1, tint, view, sampler));
-            } else {
-                context.commands().submit(UiRoundedTextureComponent.roundedTexRect(
-                        bounds.x(), bounds.y(), bounds.width(), bounds.height(), radius, 0f,
-                        0, 0, 1, 1, tint, view, sampler));
-            }
-        });
-        if (!submitted) DebugLog.warnOnce("ui.asset.lease.rejected",
-                "[UI] Versioned asset draw rejected: stale reference, owner, backend or incompatible texture");
+        boolean auto = context.commands().beginAutoBatch();
+        try {
+            var lease = access.acquire(node.props(), asset, resources);
+            if (lease == null) return;
+            boolean submitted = submitAcquired(asset, lease, acquired -> {
+                var view = acquired.view();
+                var mc = Minecraft.getInstance();
+                var target = mc != null && mc.gameRenderer != null ? mc.gameRenderer.mainRenderTarget() : null;
+                return acquired.resources() == resources && resources.frameId() == frameId
+                        && CombatantRenderSystem.lifecycle() == FrameLifecycle.RECORDING
+                        && CombatantRenderSystem.resources() == resources
+                        && target != null && RhiColorReplay.canSample(target.getColorTextureView(), view)
+                        && view.getWidth(0) > 0 && view.getHeight(0) > 0
+                        && view.texture().getFormat() == GpuFormat.RGBA8_UNORM
+                        && (!(view.texture() instanceof IMsaaTexture msaa) || msaa.combatant$getSamples() == 1)
+                        && (sampling != UiAssetRef.Sampling.DEFAULT || acquired.sampler() != null);
+            }, acquired -> context.commands().batches().retainSubmissionBorrow(resources, acquired), acquired -> {
+                // The ordered recording owns the pin before encoding can flush the draw.
+                GpuSampler sampler = switch (sampling) {
+                    case DEFAULT -> acquired.sampler();
+                    case NEAREST -> RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+                    case LINEAR -> RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+                };
+                var view = acquired.view();
+                float radius = context.renderLength(node.style().radius());
+                boolean mask = node.props().bool("mask", false) || node.props().bool("alphaMask", false);
+                if (mask && gradient) {
+                    context.commands().submit(UiRoundedTextureComponent.roundedTexMaskRectGradient(
+                            bounds.x(), bounds.y(), bounds.width(), bounds.height(), radius, 0f,
+                            0, 0, 1, 1, start, end, angle, view, sampler));
+                } else if (mask) {
+                    context.commands().submit(UiRoundedTextureComponent.roundedTexMaskRect(
+                            bounds.x(), bounds.y(), bounds.width(), bounds.height(), radius, 0f,
+                            0, 0, 1, 1, tint, view, sampler));
+                } else {
+                    context.commands().submit(UiRoundedTextureComponent.roundedTexRect(
+                            bounds.x(), bounds.y(), bounds.width(), bounds.height(), radius, 0f,
+                            0, 0, 1, 1, tint, view, sampler));
+                }
+            });
+            if (!submitted) DebugLog.warnOnce("ui.asset.lease.rejected",
+                    "[UI] Versioned asset draw rejected: stale reference, owner, backend or incompatible texture");
+        } finally {
+            context.commands().endAutoBatch(auto);
+        }
     }
 
     static UiAssetRef.Sampling effectiveSampling(UiAssetRef.Sampling declared, String requested) {

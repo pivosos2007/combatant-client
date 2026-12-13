@@ -126,8 +126,10 @@ public final class OrderedUiBatcher {
     boolean hudBackdropContribution;
 
     private boolean hasEffectBatches;
+    private boolean hasTablePaintBatches;
     private final UiRendererSubsystem owner;
     private final UiBatchStats stats;
+    private UiSubmissionPins submissionPins;
 
     private OrderedUiBatcher() {
         owner = null;
@@ -145,6 +147,25 @@ public final class OrderedUiBatcher {
 
     public void recycleAfterDeferred() {
         owner.recycle(this);
+    }
+
+    /** Takes an independent pin for the current ordered recording, before its draw is encoded. */
+    public void retainSubmissionBorrow(
+            combatant.client.render.engine.rhi.resource.RenderResourceManager resources,
+            AutoCloseable borrow) {
+        if (!active || flushing) throw new IllegalStateException("UI borrow requires an active recording");
+        if (submissionPins == null) submissionPins = new UiSubmissionPins();
+        submissionPins.retain(resources, borrow);
+    }
+
+    boolean prepareSubmissionBorrows() {
+        if (submissionPins == null || submissionPins.isEmpty()) return true;
+        if (order.isEmpty()) {
+            submissionPins.discard();
+            return true;
+        }
+        return CombatantRenderSystem.lifecycle() == combatant.client.render.engine.core.FrameLifecycle.RECORDING
+                && submissionPins.transferTo(CombatantRenderSystem.resources());
     }
 
     public static void prewarmLiquidGlassBlur(Minecraft mc,
@@ -273,6 +294,58 @@ public final class OrderedUiBatcher {
             }
         }
         return beginDrawBatch(type, view, sampler, scissor, clip, effects);
+    }
+
+    /** Table gradients are ordered geometry. The immutable CPU stops survive deferred replay. */
+    public DrawBatch getOrCreateGradient(combatant.client.render.engine.ui.material.UiGradientStops stops) {
+        return getOrCreateGradient(stops, null);
+    }
+
+    /** Full analytic geometry keeps all payload vectors; only equal resolved domains may batch. */
+    public DrawBatch getOrCreateGradient(combatant.client.render.engine.ui.material.UiGradientStops stops,
+                                         combatant.client.render.engine.ui.material.UiGradient.Parameters domain) {
+        return getOrCreateTablePaint(java.util.Objects.requireNonNull(stops, "gradient stops"), domain, null);
+    }
+
+    /** The immutable material and stop sequence are independent batch keys. */
+    public DrawBatch getOrCreateShaderMaterial(combatant.client.render.engine.ui.material.UiShaderMaterialSpec material) {
+        return getOrCreateShaderMaterial(material, null, null);
+    }
+
+    public DrawBatch getOrCreateShaderMaterial(combatant.client.render.engine.ui.material.UiShaderMaterialSpec material,
+            combatant.client.render.engine.ui.material.UiGradientStops stops,
+            combatant.client.render.engine.ui.material.UiGradient.Parameters domain) {
+        java.util.Objects.requireNonNull(material, "shader material");
+        if (!material.texturesBound()) throw new IllegalArgumentException("Unbound material texture requests");
+        return getOrCreateTablePaint(stops, domain, material);
+    }
+
+    private DrawBatch getOrCreateTablePaint(combatant.client.render.engine.ui.material.UiGradientStops stops,
+            combatant.client.render.engine.ui.material.UiGradient.Parameters domain,
+            combatant.client.render.engine.ui.material.UiShaderMaterialSpec material) {
+        if (stops == null && domain != null) throw new IllegalArgumentException("Gradient domain without stops");
+        if (!active) return null;
+        if (RenderState.rendering3D)
+            throw new IllegalArgumentException("Table paint does not admit world rendering yet");
+        UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
+        UiClipSnapshot clip = ClipFunction.currentSnapshot();
+        UiEffectChain effects = captureEffects(UiBatchDescriptors.PRIMITIVE, clip);
+        boolean scene = material != null && material.scene() != null;
+        if (scene && material.sceneSource() == combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.CAPTURED_SCENE)
+            UiBlurResources.noteWorldSourceDemand();
+        // Each scene read observes the ordered destination including preceding material draws.
+        if (!scene && !order.isEmpty() && order.get(order.size() - 1) instanceof DrawBatch last
+                && last.type == UiBatchDescriptors.PRIMITIVE && last.gradientStops == stops
+                && combatant.client.render.engine.ui.material.UiShaderMaterialSpec.sameBatchBinding(last.shaderMaterial, material)
+                && java.util.Objects.equals(last.gradientDomain, domain)
+                && last.effectChain == effects && last.scissorSnapshot.id() == scissor.id()
+                && last.clipSnapshot.id() == clip.id()) return last;
+        DrawBatch batch = beginDrawBatch(UiBatchDescriptors.PRIMITIVE, null, null, scissor, clip, effects);
+        batch.gradientStops = stops;
+        batch.gradientDomain = domain;
+        batch.shaderMaterial = material;
+        hasTablePaintBatches = true;
+        return batch;
     }
 
     /**
@@ -629,7 +702,7 @@ public final class OrderedUiBatcher {
                     break;
                 }
                 if (orderedEntry instanceof DrawBatch orderedBatch
-                        && (orderedBatch.backdropRequest.requiresCapturedScene()
+                        && (orderedBatch.requiresShaderCapturedScene() || orderedBatch.backdropRequest.requiresCapturedScene()
                         || (orderedBatch.type.requiresMaterialScene() && orderedBatch.materialLightingSource ==
                         combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.CAPTURED_SCENE))) {
                     hasCapturedSceneBackdrop = true;
@@ -840,6 +913,29 @@ public final class OrderedUiBatcher {
                 vertices += batch.mesh.getVertexCount();
                 indices += batch.mesh.getIndicesCount();
 
+                if (batch.requiresShaderScene()) {
+                    // This scratch snapshot may be overwritten by the next ordered capture.
+                    // Both primary and replay must finish before the read and before reuse.
+                    stream.flush();
+                    boolean captured = batch.requiresShaderCapturedScene();
+                    GpuTextureView scene = captured && UiBlurResources.isWorldSourceReady() ? liquidSourceView
+                            : captured ? null : mainColorView;
+                    GpuSampler sampler = captured ? liquidSourceSampler : PostProcessManager.getSampler();
+                    if (UiSceneResources.sharesTexture(scene, mainColorView)
+                            || UiSceneResources.sharesTexture(scene, secondaryReplayView)) {
+                        scene = UiBlurResources.captureCurrentTarget(mc, scene, false);
+                        sampler = PostProcessManager.getSampler();
+                    }
+                    if (scene == null || sampler == null) {
+                        var source = batch.shaderMaterial.sceneSource();
+                        combatant.client.util.logging.DebugLog.warnOnce("ui.shader-material.scene." + source,
+                                "[UI] Required shader material scene is unavailable: {}", source);
+                        throw new IllegalStateException("Required shader material scene is unavailable: " + source);
+                    }
+                    stream.appendSceneMaterial(batch, mainColorView, secondaryReplayView, scene, sampler);
+                    stream.flush();
+                    continue;
+                }
                 if (stream.appendBatch(batch, mainColorView, secondaryReplayView)) continue;
 
                 if (batch.type.requiresMaterialScene()) {
@@ -1479,7 +1575,7 @@ public final class OrderedUiBatcher {
                 DrawBatch batch = (DrawBatch) entry;
                 if (batch.type.usesBlur()
                         || batch.type.usesPreparedGlass() || batch.type.requiresMaterialScene()
-                        || batch.type.usesClimate()) {
+                        || batch.type.usesClimate() || batch.requiresShaderScene()) {
                     throw new IllegalStateException("Capture-dependent batch entered mixed item pass: " + batch.type);
                 }
                 if (batch.mesh.isBuilding()) batch.mesh.end();
@@ -1780,6 +1876,7 @@ public final class OrderedUiBatcher {
 
     void deferCurrent(boolean finish) {
         if (order.isEmpty()) {
+            if (submissionPins != null) submissionPins.discard();
             stats.noteEmpty(active, poolTotal());
             if (finish) {
                 resetSharedBlur();
@@ -2208,17 +2305,26 @@ public final class OrderedUiBatcher {
     void resetOrder() {
         if (localBlurPlan != null) localBlurPlan.clear();
         localBlurPlanReady = false;
-        if (hasEffectBatches) {
+        if (hasEffectBatches || hasTablePaintBatches) {
             for (int i = 0; i < order.size(); i++) {
-                if (order.get(i) instanceof DrawBatch batch) batch.effectChain = UiEffectChain.NONE;
-                else if (order.get(i) instanceof ItemBatch item) item.effectChain = UiEffectChain.NONE;
+                if (order.get(i) instanceof DrawBatch batch) {
+                    batch.effectChain = UiEffectChain.NONE;
+                    batch.gradientStops = null;
+                    batch.gradientDomain = null;
+                    batch.shaderMaterial = null;
+                } else if (order.get(i) instanceof ItemBatch item) item.effectChain = UiEffectChain.NONE;
             }
             hasEffectBatches = false;
+            hasTablePaintBatches = false;
         }
         order.clear();
         for (int i = 0; i < pools.size(); i++) pools.get(i).cursor = 0;
         itemPoolCursor = 0;
-        textCommands.reset();
+        try {
+            textCommands.reset();
+        } finally {
+            if (submissionPins != null) submissionPins.discard();
+        }
     }
 
     public void closeRetainedBuffers() {

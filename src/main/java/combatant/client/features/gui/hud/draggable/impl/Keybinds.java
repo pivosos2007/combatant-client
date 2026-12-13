@@ -22,7 +22,8 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleManager;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -549,8 +550,8 @@ public final class Keybinds extends DraggableHudElement {
             String key = entry.getKey();
             float target = current.containsKey(key) ? 1.0f : 0.0f;
             float anim = entryAnim.getOrDefault(key, 0.0f);
-            anim = AnimationUtility.approach(anim, target, AnimationUtility.deltaTime(), 12.0f);
-            anim = AnimationUtility.snap(anim, target, 0.02f);
+            anim = ScalarInterpolation.stepByRateIeee(anim, target, FastFps.frameTiming().frameDeltaSeconds(), 12.0f);
+            anim = ScalarInterpolation.snapWithinIeee(anim, target, 0.02f);
             if (anim <= 0.0f && target <= 0.0f) {
                 toRemove.add(key);
             } else {

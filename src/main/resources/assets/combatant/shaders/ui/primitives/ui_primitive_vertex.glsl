@@ -20,11 +20,11 @@ layout (location = 8) in vec4 Params5;
 layout(location = 1) out vec4 v_Local;
 layout(location = 2) out vec4 v_Color;
 layout(location = 3) out vec4 v_Rect;
-layout(location = 4) out vec4 v_Params;
-layout(location = 5) out vec4 v_Params2;
+layout(location = 4) flat out vec4 v_Params;
+layout(location = 5) flat out vec4 v_Params2;
 layout(location = 6) out vec4 v_Params3;
-layout(location = 7) out vec4 v_Params4;
-layout(location = 8) out vec4 v_Params5;
+layout(location = 7) flat out vec4 v_Params4;
+layout(location = 8) flat out vec4 v_Params5;
 
 void main() {
     gl_Position = uiProjectiveClipPosition(Position.xy, uLayer, Local);

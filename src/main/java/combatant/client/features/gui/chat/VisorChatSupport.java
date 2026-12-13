@@ -9,7 +9,8 @@ package combatant.client.features.gui.chat;
 
 import combatant.client.features.module.modules.misc.NameProtect;
 import combatant.client.mixins.accessors.TextFieldWidgetAccessor;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.render.engine.text.TextRenderer;
 import net.minecraft.client.gui.components.EditBox;
@@ -85,11 +86,11 @@ final class VisorChatSupport {
     }
 
     static float staggeredAppear(float progress, int index, int count) {
-        if (count <= 1) return AnimationUtility.easeInOutCubic(progress);
+        if (count <= 1) return Easing.IN_OUT_CUBIC.applyClampedIeee(progress);
         float maxDelay = 0.34f;
         float delay = maxDelay * ((float) index / (float) Math.max(1, count - 1));
-        float local = AnimationUtility.clamp01((progress - delay) / Math.max(0.001f, 1f - delay));
-        return AnimationUtility.easeInOutCubic(local);
+        float local = ScalarInterpolation.clampUnitIeee((progress - delay) / Math.max(0.001f, 1f - delay));
+        return Easing.IN_OUT_CUBIC.applyClampedIeee(local);
     }
 
 }

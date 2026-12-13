@@ -15,7 +15,10 @@ import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.input.minecraft.MinecraftInputAdapter;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -161,8 +164,8 @@ public final class CombatantAltManagerScreen extends Screen {
     }
 
     private static float animate(float current, float target, float dt, float speed) {
-        float next = AnimationUtility.approach(current, target, dt, speed);
-        return AnimationUtility.snap(next, target, 0.001f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, dt, speed);
+        return ScalarInterpolation.snapWithinIeee(next, target, 0.001f);
     }
 
     private static void prune(Map<String, Float> map, Set<String> keys) {
@@ -308,7 +311,7 @@ public final class CombatantAltManagerScreen extends Screen {
     private void renderAltUi(GuiGraphicsExtractor context, float mouseX, float mouseY) {
         Layout l = layout();
         WindowBounds window = windowBounds(l);
-        float open = AnimationUtility.easeOutCubic(openAnim);
+        float open = Easing.OUT_CUBIC.applyClampedIeee(openAnim);
         PanelColors c = colors(open);
 
         renderWindow(window, c, open);
@@ -422,9 +425,9 @@ public final class CombatantAltManagerScreen extends Screen {
     private void renderCard(GuiGraphicsExtractor context, AccountEntry entry, float mouseX, float mouseY, float x, float y, float w, float listY, float listH, PanelColors c) {
         String key = entry.getName();
         boolean inList = mouseY >= listY && mouseY <= listY + listH;
-        float hoverAnim = AnimationUtility.easeOutCubic(cardHoverAnims.getOrDefault(key, 0f));
-        float activeAnim = AnimationUtility.easeOutCubic(cardActiveAnims.getOrDefault(key, 0f));
-        float pressAnim = AnimationUtility.easeOutCubic(cardPressAnims.getOrDefault(key, 0f));
+        float hoverAnim = Easing.OUT_CUBIC.applyClampedIeee(cardHoverAnims.getOrDefault(key, 0f));
+        float activeAnim = Easing.OUT_CUBIC.applyClampedIeee(cardActiveAnims.getOrDefault(key, 0f));
+        float pressAnim = Easing.OUT_CUBIC.applyClampedIeee(cardPressAnims.getOrDefault(key, 0f));
 
         // Match ClickGui Settings cards: rounded card, soft SDF shadow, backdrop blur,
         // four-corner palette gradient and only a weak hover/selected highlight.
@@ -460,8 +463,8 @@ public final class CombatantAltManagerScreen extends Screen {
         boolean pinHover = inList && inside(mouseX, mouseY, pinX, btnY, CARD_BTN, CARD_BTN);
         boolean delHover = inList && inside(mouseX, mouseY, delX, btnY, CARD_BTN, CARD_BTN);
 
-        float pinHoverAnim = AnimationUtility.easeOutCubic(pinHoverAnims.getOrDefault(key, pinHover ? 1f : 0f));
-        float pinPressAnim = AnimationUtility.easeOutBack(pinPressAnims.getOrDefault(key, 0f), 0.95f);
+        float pinHoverAnim = Easing.OUT_CUBIC.applyClampedIeee(pinHoverAnims.getOrDefault(key, pinHover ? 1f : 0f));
+        float pinPressAnim = Easing.OUT_BACK.applyBackClampedIeee(pinPressAnims.getOrDefault(key, 0f), 0.95f);
         int pinAccent = entry.isPinned()
                 ? HudRenderUtil.mixColor(PIN_YELLOW, PIN_YELLOW_SOFT, 0.28f)
                 : HudRenderUtil.mixColor(c.strokeSoft, PIN_YELLOW, 0.16f + pinHoverAnim * 0.72f);
@@ -471,29 +474,29 @@ public final class CombatantAltManagerScreen extends Screen {
         float pinCx = pinX + CARD_BTN * 0.5f;
         float pinCy = btnY + CARD_BTN * 0.5f;
         renderHexButtonSurface(pinCx, pinCy, pinRadius, pinAccent, pinTint, 0.96f, pinHoverAnim, pinPressAnim);
-        float pinLift = BUTTON_ELEVATION * AnimationUtility.clamp01(1.0f - pinHoverAnim * 0.68f - pinPressAnim * 0.24f);
+        float pinLift = BUTTON_ELEVATION * ScalarInterpolation.clampUnitIeee(1.0f - pinHoverAnim * 0.68f - pinPressAnim * 0.24f);
         int pinIcon = entry.isPinned()
                 ? PIN_YELLOW_SOFT
                 : HudRenderUtil.mixColor(c.muted, PIN_YELLOW_SOFT, 0.18f + pinHoverAnim * 0.76f);
         drawCentered(menuIconRenderer, "c", pinCx, pinCy - pinLift - 4.7f * SCALE, PIN_ICON_FONT, pinIcon);
 
-        float delHoverAnim = AnimationUtility.easeOutCubic(deleteHoverAnims.getOrDefault(key, delHover ? 1f : 0f));
-        float delPressAnim = AnimationUtility.easeOutBack(deletePressAnims.getOrDefault(key, 0f), 0.95f);
+        float delHoverAnim = Easing.OUT_CUBIC.applyClampedIeee(deleteHoverAnims.getOrDefault(key, delHover ? 1f : 0f));
+        float delPressAnim = Easing.OUT_BACK.applyBackClampedIeee(deletePressAnims.getOrDefault(key, 0f), 0.95f);
         int delAccent = HudRenderUtil.mixColor(withAlpha(0xFF9E4650, 255), withAlpha(0xFFFF7180, 255), delHoverAnim * 0.58f);
         int delTint = HudRenderUtil.mixColor(c.surfaceHover, withAlpha(0xFF542630, 255), 0.10f + delHoverAnim * 0.22f);
         float delCx = delX + CARD_BTN * 0.5f;
         float delCy = btnY + CARD_BTN * 0.5f;
         renderHexButtonSurface(delCx, delCy, pinRadius, delAccent, delTint, 0.96f, delHoverAnim, delPressAnim);
-        float delLift = BUTTON_ELEVATION * AnimationUtility.clamp01(1.0f - delHoverAnim * 0.68f - delPressAnim * 0.24f);
+        float delLift = BUTTON_ELEVATION * ScalarInterpolation.clampUnitIeee(1.0f - delHoverAnim * 0.68f - delPressAnim * 0.24f);
         drawCentered(guiIconRenderer, "O", delCx, delCy - delLift - 5.6f * SCALE, DELETE_ICON_FONT,
                 HudRenderUtil.mixColor(c.muted, withAlpha(0xFFFFE4E7, 255), 0.30f + delHoverAnim * 0.62f));
     }
 
     private void renderAccountCardMaterial(float x, float y, float w, float h, PanelColors c, float hover, float active, float press) {
         SettingsGuiPalette palette = SettingsGuiPalette.current();
-        float hoverAnim = AnimationUtility.clamp01(hover);
-        float activeAnim = AnimationUtility.clamp01(active);
-        float pressAnim = AnimationUtility.clamp01(press);
+        float hoverAnim = ScalarInterpolation.clampUnitIeee(hover);
+        float activeAnim = ScalarInterpolation.clampUnitIeee(active);
+        float pressAnim = ScalarInterpolation.clampUnitIeee(press);
         float openAlpha = ((c.title >>> 24) & 0xFF) / 255f;
         float radius = 5f * SCALE;
 
@@ -615,7 +618,7 @@ public final class CombatantAltManagerScreen extends Screen {
     }
 
     private static float elevatedTopY(float y, float hover, float press) {
-        float settle = AnimationUtility.clamp01(1.0f - hover * 0.68f - press * 0.24f);
+        float settle = ScalarInterpolation.clampUnitIeee(1.0f - hover * 0.68f - press * 0.24f);
         return y - BUTTON_ELEVATION * settle;
     }
 
@@ -675,7 +678,7 @@ public final class CombatantAltManagerScreen extends Screen {
 
     private void renderHexButtonSurface(float centerX, float centerY, float radius, int accent, int tint,
                                         float alpha, float hover, float press) {
-        float settle = AnimationUtility.clamp01(1.0f - hover * 0.68f - press * 0.24f);
+        float settle = ScalarInterpolation.clampUnitIeee(1.0f - hover * 0.68f - press * 0.24f);
         float elevation = BUTTON_ELEVATION * settle;
         UiPrimitive well = pointyHex(centerX, centerY, radius, 0.9f * MainMenuBackdrop.MENU_SCALE);
         if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
@@ -726,7 +729,7 @@ public final class CombatantAltManagerScreen extends Screen {
             if (midY < centerY - top.bounds().height() * 0.04) continue;
 
             float nx = (float) ((midX - centerX) / halfW);
-            float ny = AnimationUtility.clamp01((float) ((midY - centerY) / halfH));
+            float ny = ScalarInterpolation.clampUnitIeee((float) ((midY - centerY) / halfH));
             float blackMix;
             int faceAlpha;
             if (ny > 0.55f) {
@@ -752,8 +755,8 @@ public final class CombatantAltManagerScreen extends Screen {
 
     private void renderModeButton(float x, float y, float w, float h, PanelColors c, String label, boolean selected,
                                   boolean hovered, float hoverValue, float pressValue) {
-        float hoverAnim = AnimationUtility.easeOutCubic(hoverValue);
-        float pressAnim = AnimationUtility.easeOutCubic(pressValue);
+        float hoverAnim = Easing.OUT_CUBIC.applyClampedIeee(hoverValue);
+        float pressAnim = Easing.OUT_CUBIC.applyClampedIeee(pressValue);
         int accent = selected
                 ? HudRenderUtil.mixColor(c.accentSoft, c.accent, 0.48f)
                 : HudRenderUtil.mixColor(c.strokeSoft, c.accentSoft, hoverAnim * 0.46f);
@@ -773,7 +776,7 @@ public final class CombatantAltManagerScreen extends Screen {
     }
 
     private void renderMicrosoftField(float x, float y, float w, float h, PanelColors c) {
-        float hoverAnim = AnimationUtility.easeOutCubic(fieldHoverAnim);
+        float hoverAnim = Easing.OUT_CUBIC.applyClampedIeee(fieldHoverAnim);
         UiPrimitive field = directional(x, y, w, h, 4.2f * SCALE, 0.9f * SCALE);
         int fillTop = HudRenderUtil.mixColor(withAlpha(c.surface, 224), withAlpha(c.surfaceHover, 244), hoverAnim * 0.48f);
         int fillBottom = HudRenderUtil.mixColor(withAlpha(c.surface, 214), withAlpha(c.accentSoft, 118), microsoftAuthPending ? 0.22f : 0.08f);
@@ -785,7 +788,7 @@ public final class CombatantAltManagerScreen extends Screen {
         commands.submit(polygonComponent.set(field, UiPaint.solid(withAlpha(stroke, 202)))
                 .style(UiStroke.of(0.62f * MainMenuBackdrop.MENU_SCALE), false));
         if (microsoftAuthPending) {
-            float pulse = 0.5f + 0.5f * (float) Math.sin(AnimationUtility.time(0.006f, AnimationUtility.Mode.MILLIS));
+            float pulse = 0.5f + 0.5f * (float) Math.sin(FastFps.frameTiming().phase(0.006f, VisualSource.WALL));
             UiPrimitive pulseBar = parallelogram(x + 4f * SCALE, y + h - 1.6f * SCALE, w - 8f * SCALE, SCALE, SCALE, 0.35f * SCALE);
             if (polygonComponent == null) polygonComponent = commands.component(UiPrimitive.class, UiPaint.class);
             commands.submit(polygonComponent.set(pulseBar, UiPaint.linear(
@@ -810,8 +813,8 @@ public final class CombatantAltManagerScreen extends Screen {
     }
 
     private void renderField(float x, float y, float w, float h, PanelColors c, boolean hovered) {
-        float hoverAnim = AnimationUtility.easeOutCubic(fieldHoverAnim);
-        float focusAnim = AnimationUtility.easeOutCubic(fieldFocusAnim);
+        float hoverAnim = Easing.OUT_CUBIC.applyClampedIeee(fieldHoverAnim);
+        float focusAnim = Easing.OUT_CUBIC.applyClampedIeee(fieldFocusAnim);
         UiPrimitive field = directional(x, y, w, h, 4.2f * SCALE, 0.9f * SCALE);
         int fillTop = HudRenderUtil.mixColor(withAlpha(c.surface, 224), withAlpha(c.surfaceHover, 244), hoverAnim * 0.50f + focusAnim * 0.20f);
         int fillBottom = HudRenderUtil.mixColor(withAlpha(c.surface, 214), withAlpha(c.accentSoft, 124), focusAnim * 0.16f);
@@ -844,8 +847,8 @@ public final class CombatantAltManagerScreen extends Screen {
     }
 
     private void renderAddButton(float x, float y, PanelColors c) {
-        float hoverAnim = AnimationUtility.easeOutCubic(addHoverAnim);
-        float pressAnim = AnimationUtility.easeOutCubic(addPressAnim);
+        float hoverAnim = Easing.OUT_CUBIC.applyClampedIeee(addHoverAnim);
+        float pressAnim = Easing.OUT_CUBIC.applyClampedIeee(addPressAnim);
         float radius = ADD_SIZE * 0.5f;
         float cx = x + ADD_SIZE * 0.5f;
         float cy = y + ADD_SIZE * 0.5f;
@@ -853,7 +856,7 @@ public final class CombatantAltManagerScreen extends Screen {
         int tint = HudRenderUtil.mixColor(c.surfaceHover, c.accentSoft, 0.20f + hoverAnim * 0.14f);
         renderHexButtonSurface(cx, cy, radius, accent, tint, 0.98f, hoverAnim, pressAnim);
 
-        float settle = AnimationUtility.clamp01(1.0f - hoverAnim * 0.68f - pressAnim * 0.24f);
+        float settle = ScalarInterpolation.clampUnitIeee(1.0f - hoverAnim * 0.68f - pressAnim * 0.24f);
         float lift = BUTTON_ELEVATION * settle;
         float topCy = cy - lift;
         float plusStretch = 1f + hoverAnim * 0.05f + pressAnim * 0.06f;
@@ -870,8 +873,8 @@ public final class CombatantAltManagerScreen extends Screen {
     }
 
     private void renderAction(float x, float y, float w, float h, PanelColors c, boolean destructive, String label, TextRenderer iconRenderer, String glyph, String svgName, float hoverValue, float pressValue) {
-        float hoverAnim = AnimationUtility.easeOutCubic(hoverValue);
-        float pressAnim = AnimationUtility.easeOutCubic(pressValue);
+        float hoverAnim = Easing.OUT_CUBIC.applyClampedIeee(hoverValue);
+        float pressAnim = Easing.OUT_CUBIC.applyClampedIeee(pressValue);
         int accent;
         int tint;
         int text;
@@ -1313,10 +1316,10 @@ public final class CombatantAltManagerScreen extends Screen {
     }
 
     private void updateAnimations(float mouseX, float mouseY) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         openAnim = animate(openAnim, 1f, dt, 7f);
         scrollOffset = animate(scrollOffset, targetScrollOffset, dt, 14f);
-        scrollOffset = AnimationUtility.snap(scrollOffset, targetScrollOffset, 0.25f);
+        scrollOffset = ScalarInterpolation.snapWithinIeee(scrollOffset, targetScrollOffset, 0.25f);
 
         Layout l = layout();
         float fieldX = l.leftX + 5f * SCALE;

@@ -42,6 +42,18 @@ public final class DrawBatch {
     public combatant.client.render.engine.ui.geometry.UiRect glassBounds;
     /** Exact submitted primitive bounds, preserved even when adjacent glass quads are batched. */
     public final List<combatant.client.render.engine.ui.geometry.UiRect> glassRegions = new ArrayList<>();
+    combatant.client.render.engine.ui.material.UiGradientStops gradientStops;
+    // Null means the domain is carried per vertex; full analytic payloads use a batch domain.
+    combatant.client.render.engine.ui.material.UiGradient.Parameters gradientDomain;
+    combatant.client.render.engine.ui.material.UiShaderMaterialSpec shaderMaterial;
+
+    boolean hasTablePaint() { return gradientStops != null || shaderMaterial != null; }
+    boolean requiresShaderScene() { return shaderMaterial != null && shaderMaterial.scene() != null; }
+    boolean requiresShaderCapturedScene() {
+        return requiresShaderScene() && shaderMaterial.sceneSource() ==
+                combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source.CAPTURED_SCENE;
+    }
+
     public UiEffectChain effectChain = UiEffectChain.NONE;
     public UiClipSnapshot clipSnapshot = UiClipSnapshot.NONE;
     public UiScissorSnapshot scissorSnapshot = UiScissorSnapshot.NONE;
@@ -56,6 +68,9 @@ public final class DrawBatch {
     public void begin(GpuTextureView view, GpuSampler sampler,
                       UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
         rasterBounds.clear();
+        gradientStops = null;
+        gradientDomain = null;
+        shaderMaterial = null;
         effectChain = UiEffectChain.NONE;
         this.materialMode = null;
         this.glassVisual = UiGlassVisual.DEFAULT;
@@ -118,7 +133,7 @@ public final class DrawBatch {
 
     public boolean canMerge(UiRenderDescriptor type, GpuTextureView view, GpuSampler sampler,
                             UiScissorSnapshot scissorSnapshot, UiClipSnapshot clipSnapshot) {
-        if (this.type != type || !sameState(this.scissorSnapshot, scissorSnapshot)
+        if (hasTablePaint() || this.type != type || !sameState(this.scissorSnapshot, scissorSnapshot)
                 || !sameState(this.clipSnapshot, clipSnapshot)) return false;
         if (type.requiresMaterialScene() || type.usesMaterialTexture()) return false;
         if (!type.usesSampler) return true;

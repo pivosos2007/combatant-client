@@ -59,7 +59,8 @@ import combatant.client.features.relations.CategoryService;
 import combatant.client.features.relations.CategoryType;
 import combatant.client.features.relations.PlayerRelations;
 import combatant.client.features.theme.Theme;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -333,7 +334,7 @@ final class XaeroMapSettingsPanel {
 
     void render(float viewportX, float viewportY, float viewportWidth, float viewportHeight,
                 float mouseX, float mouseY) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         float target = open ? 1.0f : 0.0f;
         openAnim = animateToward(openAnim, target, dt, open ? 10.5f : 12.0f);
         contentAnim = animateToward(contentAnim, 1.0f, dt, 8.5f);
@@ -1656,7 +1657,7 @@ final class XaeroMapSettingsPanel {
                 scrollbarW + 8.0f, scrollbarH);
         scrollbarHoverAnim = animateToward(scrollbarHoverAnim,
                 hovered || scrollbarDragging ? 1.0f : 0.0f,
-                AnimationUtility.deltaTime(), hovered || scrollbarDragging ? 14.0f : 8.0f);
+                FastFps.frameTiming().frameDeltaSeconds(), hovered || scrollbarDragging ? 14.0f : 8.0f);
         if (hovered || scrollbarDragging) SystemCursor.set(SystemCursor.CursorType.SCROLL);
 
         SettingsGuiPalette palette = SettingsGuiPalette.current();
@@ -2070,7 +2071,7 @@ final class XaeroMapSettingsPanel {
                 float cx = x + i * (cardW + gap);
                 boolean hover = inside(mouseX, mouseY, cx, cardY, cardW, CARD_H);
                 boolean active = selected == mode;
-                float dt = AnimationUtility.deltaTime();
+                float dt = FastFps.frameTiming().frameDeltaSeconds();
                 float hoverAnim = animateToward(hoverAnims.getOrDefault(mode, 0.0f), hover ? 1.0f : 0.0f,
                         dt, hover ? 14.0f : 10.0f);
                 float activeAnim = animateToward(selectionAnims.getOrDefault(mode, active ? 1.0f : 0.0f),
@@ -2210,7 +2211,7 @@ final class XaeroMapSettingsPanel {
             inputW = Math.max(80.0f, addX - inputX - 8.0f);
             boolean inputHover = inside(mouseX, mouseY, inputX, inputY, inputW, inputH);
             boolean addHover = inside(mouseX, mouseY, addX, addY, addW, addH);
-            float inputDt = AnimationUtility.deltaTime();
+            float inputDt = FastFps.frameTiming().frameDeltaSeconds();
             inputHoverAnim = animateToward(inputHoverAnim, inputHover ? 1.0f : 0.0f,
                     inputDt, inputHover ? 14.0f : 10.0f);
             inputFocusAnim = animateToward(inputFocusAnim, inputFocused ? 1.0f : 0.0f,
@@ -2274,7 +2275,7 @@ final class XaeroMapSettingsPanel {
                 float ry = rowY + i * ROW_H;
                 float rw = Math.max(1.0f, width - 8.0f);
                 boolean hover = inside(mouseX, mouseY, x + 4.0f, ry, rw, ROW_H - 4.0f);
-                float dt = AnimationUtility.deltaTime();
+                float dt = FastFps.frameTiming().frameDeltaSeconds();
                 float hoverAnim = animateToward(hoverAnims.getOrDefault(row.id(), 0.0f), hover ? 1.0f : 0.0f,
                         dt, hover ? 14.0f : 10.0f);
                 float activeAnim = animateToward(selectionAnims.getOrDefault(row.id(), targeted ? 1.0f : 0.0f),
@@ -2583,7 +2584,7 @@ final class XaeroMapSettingsPanel {
         }
 
         private void renderTargetHead(TargetRow row, float x, float y, float size, SettingsGuiPalette palette) {
-            float opacity = AnimationUtility.clamp01(LayoutRender2D.getRenderAlphaMultiplier());
+            float opacity = ScalarInterpolation.clampUnitIeee(LayoutRender2D.getRenderAlphaMultiplier());
             if (opacity <= 0.01f) return;
             Identifier skin = null;
             if (row.info() != null && row.info().getProfile() != null) skin = PlayerSkinResolver.resolveProfileSkin(row.info().getProfile());
@@ -2681,7 +2682,7 @@ final class XaeroMapSettingsPanel {
                 float ry = rowY + i * ROW_H;
                 float rw = Math.max(1.0f, width - 8.0f);
                 boolean hover = inside(mouseX, mouseY, x + 4.0f, ry, rw, ROW_H - 5.0f);
-                float dt = AnimationUtility.deltaTime();
+                float dt = FastFps.frameTiming().frameDeltaSeconds();
                 float hoverAnim = animateToward(hoverAnims.getOrDefault(metrics.targetUuid(), 0.0f),
                         hover ? 1.0f : 0.0f, dt, hover ? 14.0f : 10.0f);
                 hoverAnims.put(metrics.targetUuid(), hoverAnim);
@@ -2981,7 +2982,7 @@ final class XaeroMapSettingsPanel {
             createX = x + width - createW - 6.0f;
             createY = y + 8.0f;
             boolean createHover = inside(mouseX, mouseY, createX, createY, createW, createH);
-            float dt = AnimationUtility.deltaTime();
+            float dt = FastFps.frameTiming().frameDeltaSeconds();
             createHoverAnim = animateToward(createHoverAnim, createHover ? 1.0f : 0.0f,
                     dt, createHover ? 14.0f : 10.0f);
             createPressAnim = animateToward(createPressAnim, 0.0f, dt, 18.0f);

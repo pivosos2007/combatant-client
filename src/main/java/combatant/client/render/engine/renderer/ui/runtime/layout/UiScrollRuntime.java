@@ -12,6 +12,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiEnvironment;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiState;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiOverflow;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 
 /** Retained scroll geometry, wheel routing and animation, in logical UI units. */
 public final class UiScrollRuntime {
@@ -127,8 +128,8 @@ public final class UiScrollRuntime {
             float dtMs = last == 0L ? 0.0f : Math.max(0.0f, Math.min(100.0f, (nowNanos - last) / 1_000_000.0f));
             float sourceRate = nonnegative(node.props().number("scrollSmoothingRate", 0.02f));
             float factor = Math.min(1.0f, dtMs * sourceRate);
-            nextX = currentX + (targetX - currentX) * factor;
-            nextY = currentY + (targetY - currentY) * factor;
+            nextX = ScalarInterpolation.lerpClampedNativePrecision(currentX, targetX, factor);
+            nextY = ScalarInterpolation.lerpClampedNativePrecision(currentY, targetY, factor);
             float snap = nonnegative(node.props().number("scrollSnapEpsilon", 0.05f));
             if (Math.abs(targetX - nextX) < snap) nextX = targetX;
             if (Math.abs(targetY - nextY) < snap) nextY = targetY;

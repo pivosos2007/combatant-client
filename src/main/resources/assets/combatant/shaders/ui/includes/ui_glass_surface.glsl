@@ -451,7 +451,8 @@ void combatantDrawGlass() {
     bool directionalSpecular = ((opticalBits >> 23u) & 1u) != 0u;
     float interactionRadius = clamp(v_Params9.y, 0.0, 2.0);
     vec2 interactionDisplacement = localInteraction ? v_Params10.zw : vec2(0.0);
-    vec4 radius = normalizeRadii(v_Params, size);
+    // The optical profile selects its local radius by quadrant, including normal estimation.
+    vec4 radius = clamp(v_Params, 0.0, 0.5 * min(size.x, size.y));
 
     float cornerSmoothness;
     float blurAlpha;

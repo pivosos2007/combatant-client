@@ -398,6 +398,40 @@ export type UiNode = {
   /** Child nodes. */
   children?: UiNode[];
 } & UiLayoutProps & UiEventAliases;
+
+/** Complete detached opening declaration consumed by native portal admission. */
+export type UiPortalOpening = Readonly<{
+  mode: "non-modal" | "modal";
+  side: "top" | "bottom" | "left" | "right";
+  alignment: "start" | "center" | "end";
+  width: number;
+  height: number;
+  gap: number;
+  viewportInset: number;
+  flip: boolean;
+  minAnchorWidth: boolean;
+  minWidth: number;
+  minHeight: number;
+  escape: boolean;
+  outsidePrimary: boolean;
+}>;
+
+/** Portal authoring options; omitted fields use the generated policy defaults. */
+export type UiPortalOptions = Readonly<{
+  mode?: UiPortalOpening["mode"];
+  side?: UiPortalOpening["side"];
+  alignment?: UiPortalOpening["alignment"];
+  width: UiPortalOpening["width"];
+  height: UiPortalOpening["height"];
+  gap?: UiPortalOpening["gap"];
+  viewportInset?: UiPortalOpening["viewportInset"];
+  flip?: UiPortalOpening["flip"];
+  minAnchorWidth?: UiPortalOpening["minAnchorWidth"];
+  minWidth?: UiPortalOpening["minWidth"];
+  minHeight?: UiPortalOpening["minHeight"];
+  escape?: UiPortalOpening["escape"];
+  outsidePrimary?: UiPortalOpening["outsidePrimary"];
+}>;
 // END GENERATED UI CONTRACT
 
 /** Asset kind name passed to UiAssetResolver and UiAssetRegistry. */

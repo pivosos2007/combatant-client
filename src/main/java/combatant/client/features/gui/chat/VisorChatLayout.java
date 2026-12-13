@@ -11,7 +11,7 @@ import combatant.client.features.command.CommandOutput;
 import combatant.client.features.gui.chat.BetterChatMessageLayout.LayoutResult;
 import combatant.client.features.gui.chat.BetterChatMessageLayout.VisualLine;
 import combatant.client.features.gui.hud.draggable.impl.BetterChat;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import java.util.Collections;
 import java.util.List;
 import net.minecraft.util.Mth;
@@ -98,7 +98,7 @@ final class VisorChatLayout {
                 scroll.smoothScrollOffsetLines = Mth.clamp(scroll.smoothScrollOffsetLines, 0f, scroll.maxScrollLines);
                 scroll.smoothScrollOffsetLines = VIEW.approach(scroll.smoothScrollOffsetLines, scroll.scrollOffsetLines,
                         scroll.draggingScrollbar ? 48f : 16f);
-                scroll.smoothScrollOffsetLines = AnimationUtility.snap(
+                scroll.smoothScrollOffsetLines = ScalarInterpolation.snapWithinIeee(
                         scroll.smoothScrollOffsetLines,
                         scroll.scrollOffsetLines,
                         scroll.draggingScrollbar ? 0.01f : 0.035f

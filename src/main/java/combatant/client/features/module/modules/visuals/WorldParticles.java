@@ -23,7 +23,8 @@ import combatant.client.render.effects.particle.ParticleSimulationProfile;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
 import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.color.ColorBlendMode;
 import combatant.client.render.engine.color.ColorEffects;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
@@ -638,9 +639,9 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
 
                     long ageMs = particle.ageMs(nowMs);
                     float ageSeconds = ageMs * 0.001f;
-                    float pulse = AnimationUtility.smoothstep(
+                    float pulse = Easing.SMOOTHSTEP.applyClampedIeee(
                             0.5f + 0.5f * (float) Math.sin(ageSeconds * 1.65f + particle.visualPhase));
-                    float appear = AnimationUtility.easeOutCubic(ageMs / 420.0f);
+                    float appear = Easing.OUT_CUBIC.applyClampedIeee(ageMs / 420.0f);
                     float visualScale = (0.72f + 0.28f * appear)
                             * (1.0f - QUAD_BREATHE_MULTIPLIER * 0.5f + QUAD_BREATHE_MULTIPLIER * pulse);
                     float sway = particle.size * QUAD_SWAY_MULTIPLIER;
@@ -707,7 +708,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             float ageSeconds = particle.ageMs() / 1000.0f;
             float scale = particle.funnelScale();
             float pulse = 0.5f + 0.5f * (float) Math.sin(particle.ageMs() * 0.0048f + particle.visualPhase);
-            float rimPulse = AnimationUtility.smoothstep(pulse);
+            float rimPulse = Easing.SMOOTHSTEP.applyClampedIeee(pulse);
             if (!funnelVisible(particle, pos, scale)) {
                 continue;
             }
@@ -764,7 +765,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
 
                 float lifeT = particle.lifeProgress();
                 float flashCenter = 0.34f + ColorEffects.hash01(particle.visualPhase + 5.73f) * 0.38f;
-                float flash = 1.0f - AnimationUtility.smoothstep(Mth.clamp(Math.abs(lifeT - flashCenter) / 0.13f, 0.0f, 1.0f));
+                float flash = 1.0f - Easing.SMOOTHSTEP.applyClampedIeee(Mth.clamp(Math.abs(lifeT - flashCenter) / 0.13f, 0.0f, 1.0f));
                 if (flash > 0.002f) {
                     int flashArgb = funnelColor(baseColor, 0x7FE8FF, alpha * FUNNEL_FLASH_ALPHA_MULTIPLIER * flash);
                     int flashArgb2 = funnelColor(gradientColor, 0x7FE8FF, alpha * FUNNEL_FLASH_ALPHA_MULTIPLIER * flash);
@@ -792,7 +793,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             if (!funnelVisible(particle, pos, scale)) continue;
 
             float pulse = 0.5f + 0.5f * (float) Math.sin(particle.ageMs() * 0.0048f + particle.visualPhase);
-            float rimPulse = AnimationUtility.smoothstep(pulse);
+            float rimPulse = Easing.SMOOTHSTEP.applyClampedIeee(pulse);
             float outerRoll = particle.visualPhase * 0.63f - ageSeconds * particle.distortionSpin * 0.54f;
             float distortionRoll = particle.visualPhase + ageSeconds * particle.distortionSpin;
 
@@ -837,7 +838,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         long ageMs = particle.ageMs(nowMs);
         float ageSeconds = ageMs / 1000.0f;
         float pulse = 0.5f + 0.5f * (float) Math.sin(ageSeconds * 3.1f + particle.visualPhase);
-        float pop = 1.0f + AnimationUtility.smoothstep(pulse) * 0.065f;
+        float pop = 1.0f + Easing.SMOOTHSTEP.applyClampedIeee(pulse) * 0.065f;
         float sphereRadius = particle.size * BUBBLE_FILL_SIZE_MULTIPLIER * pop;
 
         addSphereShell(shellMesh, pos, sphereRadius, baseColor, alpha, ageSeconds, particle.visualPhase);
@@ -935,7 +936,7 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
             Vec3 leakPos = offsetInBillboardPlane(pos, camRot, angle, distance);
 
             float wave = 0.5f + 0.5f * (float) Math.sin(ageSeconds * (2.0f + seed * 0.9f) + particle.visualPhase + i);
-            float leakAlpha = alpha * FUNNEL_LEAK_ALPHA_MULTIPLIER * (0.45f + AnimationUtility.smoothstep(wave) * 0.55f);
+            float leakAlpha = alpha * FUNNEL_LEAK_ALPHA_MULTIPLIER * (0.45f + Easing.SMOOTHSTEP.applyClampedIeee(wave) * 0.55f);
             int leakRgb = switch (i & 3) {
                 case 0 -> 0xFF3A24;
                 case 1 -> 0xA7FF2E;
@@ -1154,13 +1155,13 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                 return 0.0f;
             }
             if (age < ALPHA_ANIM_MS) {
-                return AnimationUtility.smoothstep(age / (float) ALPHA_ANIM_MS);
+                return Easing.SMOOTHSTEP.applyClampedIeee(age / (float) ALPHA_ANIM_MS);
             }
             if (age < lifeMs) {
                 return 1.0f;
             }
             float fade = 1.0f - (age - lifeMs) / (float) ALPHA_ANIM_MS;
-            return AnimationUtility.smoothstep(Mth.clamp(fade, 0.0f, 1.0f));
+            return Easing.SMOOTHSTEP.applyClampedIeee(Mth.clamp(fade, 0.0f, 1.0f));
         }
 
         private float funnelAlpha() {
@@ -1169,26 +1170,26 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
                 return 0.0f;
             }
 
-            float appear = AnimationUtility.easeOutCubic(age / 720.0f);
+            float appear = Easing.OUT_CUBIC.applyClampedIeee(age / 720.0f);
             float disappear = 1.0f;
             if (age > lifeMs) {
-                disappear = 1.0f - AnimationUtility.easeInCubic((age - lifeMs) / (float) ALPHA_ANIM_MS);
+                disappear = 1.0f - Easing.IN_CUBIC.applyClampedIeee((age - lifeMs) / (float) ALPHA_ANIM_MS);
             }
 
             float breath = 0.88f + 0.12f * (float) Math.sin(age * 0.0032f + visualPhase);
-            return AnimationUtility.clamp01(appear * disappear * breath);
+            return ScalarInterpolation.clampUnitIeee(appear * disappear * breath);
         }
 
         private float funnelScale() {
             long age = ageMs();
-            float appear = AnimationUtility.easeOutCubic(age / 900.0f);
+            float appear = Easing.OUT_CUBIC.applyClampedIeee(age / 900.0f);
             float disappear = 1.0f;
             if (age > lifeMs) {
-                disappear = 1.0f - AnimationUtility.smoothstep((age - lifeMs) / (float) ALPHA_ANIM_MS);
+                disappear = 1.0f - Easing.SMOOTHSTEP.applyClampedIeee((age - lifeMs) / (float) ALPHA_ANIM_MS);
             }
 
-            float open = AnimationUtility.lerp(0.68f, 1.04f, appear);
-            float close = AnimationUtility.lerp(0.82f, 1.0f, disappear);
+            float open = ScalarInterpolation.lerpClampedNativePrecision(0.68f, 1.04f, appear);
+            float close = ScalarInterpolation.lerpClampedNativePrecision(0.82f, 1.0f, disappear);
             return open * close;
         }
 
@@ -1201,11 +1202,11 @@ public class WorldParticles extends Module implements WorldRenderContributions.P
         }
 
         private float lifeProgress() {
-            return AnimationUtility.clamp01(ageMs() / (float) Math.max(1L, lifeMs));
+            return ScalarInterpolation.clampUnitIeee(ageMs() / (float) Math.max(1L, lifeMs));
         }
 
         private float lifeProgress(long ageMs) {
-            return AnimationUtility.clamp01(ageMs / (float) Math.max(1L, lifeMs));
+            return ScalarInterpolation.clampUnitIeee(ageMs / (float) Math.max(1L, lifeMs));
         }
 
         private boolean isExpired() {

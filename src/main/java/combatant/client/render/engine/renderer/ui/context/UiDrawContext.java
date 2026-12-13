@@ -20,6 +20,7 @@ import combatant.client.render.engine.renderer.ui.encoder.impl.UiCompoundEncoder
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiGlassEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiGlowEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiHoneycombEncoder;
+import combatant.client.render.engine.renderer.ui.encoder.impl.UiCoverageEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiMaterialEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiPathEncoder;
 import combatant.client.render.engine.renderer.ui.encoder.impl.UiPathMeshEncoder;
@@ -61,6 +62,11 @@ public final class UiDrawContext {
     public UiHoneycombEncoder honeycomb() { return honeycomb; }
     private final UiMaterialEncoder material = new UiMaterialEncoder(this);
     public UiMaterialEncoder material() { return material; }
+    private UiCoverageEncoder coverage;
+    public UiCoverageEncoder coverage() {
+        if (coverage == null) coverage = new UiCoverageEncoder(this);
+        return coverage;
+    }
     private final UiPathMeshEncoder pathMesh = new UiPathMeshEncoder(this);
     public UiPathMeshEncoder pathMesh() { return pathMesh; }
     private final UiQuadStreamEncoder quadStream = new UiQuadStreamEncoder(this);

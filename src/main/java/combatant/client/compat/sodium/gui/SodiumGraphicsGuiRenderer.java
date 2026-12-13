@@ -13,7 +13,10 @@ import combatant.client.config.subsystem.VisualConfig;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.theme.Theme;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
@@ -457,8 +460,8 @@ public final class SodiumGraphicsGuiRenderer {
         String query = ((SodiumSearchWidgetAccess) search).combatant$getQuery();
         boolean hasQuery = query != null && !query.isBlank();
         Motion mo = motion(search, hover, focused);
-        float h = AnimationUtility.easeOutCubic(mo.hover);
-        float a = AnimationUtility.easeOutCubic(mo.active);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(mo.hover);
+        float a = Easing.OUT_CUBIC.applyClampedIeee(mo.active);
 
         if (hover || focused) {
             SystemCursor.set(SystemCursor.CursorType.TEXT);
@@ -499,7 +502,7 @@ public final class SodiumGraphicsGuiRenderer {
             boolean clearHover = enumPopup == null && f.searchClear.contains(f.canvas.mouseX, f.canvas.mouseY);
             if (clearHover) SystemCursor.set(SystemCursor.CursorType.HAND);
             Motion clearMotion = motion(f.searchClear, clearHover, false);
-            float ch = AnimationUtility.easeOutCubic(clearMotion.hover);
+            float ch = Easing.OUT_CUBIC.applyClampedIeee(clearMotion.hover);
             CombatantRenderSystem.ui().drawContext().submit(UiSvgComponent.of("x", f.searchClear.x + 8f, f.searchClear.y + 8f, 18f, 18f,
                     SvgRenderOptions.overrideColor(withAlpha(s.textMuted, Math.round(165f + ch * 72f)))));
         }
@@ -568,8 +571,8 @@ public final class SodiumGraphicsGuiRenderer {
             state.targetContentY = target;
         }
 
-        float dt = Math.max(0.001f, AnimationUtility.deltaTime());
-        state.currentContentY = AnimationUtility.approach(state.currentContentY, state.targetContentY, dt, 9.4f);
+        float dt = Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds());
+        state.currentContentY = ScalarInterpolation.stepByRateIeee(state.currentContentY, state.targetContentY, dt, 9.4f);
 
         float y = f.navViewport.y + state.currentContentY - f.pageScroll.current;
         Rect r = new Rect(selectedSlot.rect.x, y, selectedSlot.rect.w, selectedSlot.rect.h);
@@ -610,8 +613,8 @@ public final class SodiumGraphicsGuiRenderer {
         boolean selected = access.combatant$isSelected();
         boolean header = slot.modHeader;
         Motion mo = motion(widget, hover, selected);
-        float h = AnimationUtility.easeOutCubic(mo.hover);
-        float a = AnimationUtility.easeOutCubic(mo.active);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(mo.hover);
+        float a = Easing.OUT_CUBIC.applyClampedIeee(mo.active);
         float alpha = access.combatant$isEnabled() ? 1f : 0.42f;
 
         if (hover && access.combatant$isEnabled()) {
@@ -718,7 +721,7 @@ public final class SodiumGraphicsGuiRenderer {
             boolean hover = enumPopup == null && rr.contains(f.canvas.mouseX, f.canvas.mouseY);
             if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
             Motion mo = motion(reset, hover, false);
-            float h = AnimationUtility.easeOutCubic(mo.hover);
+            float h = Easing.OUT_CUBIC.applyClampedIeee(mo.hover);
             if (h > 0.002f) {
                 CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(rr.x, rr.y, rr.w, rr.h,
                         scaleAlpha(s.controlHover, 0.25f + h * 0.35f)));
@@ -737,8 +740,8 @@ public final class SodiumGraphicsGuiRenderer {
         boolean changed = option.hasChanged();
         boolean enabled = option.isEnabled();
         Motion mo = motion(control, hover, changed);
-        float h = AnimationUtility.easeOutCubic(mo.hover);
-        float c = AnimationUtility.easeOutCubic(mo.active);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(mo.hover);
+        float c = Easing.OUT_CUBIC.applyClampedIeee(mo.active);
 
         if (hover && enabled) {
             SystemCursor.set(option instanceof IntegerOption
@@ -801,7 +804,7 @@ public final class SodiumGraphicsGuiRenderer {
     private static void drawBooleanControl(BooleanOption option, Rect r, boolean enabled, float hoverAnim, VisualStyle s) {
         boolean on = Boolean.TRUE.equals(option.getValidatedValue());
         Motion mo = motion(option, hoverAnim > 0.01f, on);
-        float a = AnimationUtility.easeOutCubic(mo.active);
+        float a = Easing.OUT_CUBIC.applyClampedIeee(mo.active);
         Rect box = new Rect(r.x + r.w - 112f, r.y + 15f, 104f, 42f);
         int off = enabled ? mix(s.control, s.controlHover, hoverAnim * 0.44f) : withAlpha(s.control, 98);
         int active = enabled ? mix(mix(s.accentSoft, s.accent, 0.20f), s.accentBright, hoverAnim * 0.08f) : off;
@@ -857,7 +860,7 @@ public final class SodiumGraphicsGuiRenderer {
                 : Component.literal(String.valueOf(raw));
         boolean open = enumPopup != null && enumPopup.screen == screen && enumPopup.option == option && !enumPopup.closing;
         Motion popupMotion = motion(option, hoverAnim > 0.01f && enabled, open);
-        float openAnim = AnimationUtility.easeOutCubic(popupMotion.active);
+        float openAnim = Easing.OUT_CUBIC.applyClampedIeee(popupMotion.active);
         Rect surface = new Rect(r.x, r.y + 11f, r.w, 50f);
         drawSelectQuad(surface, enabled ? hoverAnim : 0f, openAnim, enabled ? 1f : 0.48f, s);
 
@@ -938,8 +941,8 @@ public final class SodiumGraphicsGuiRenderer {
         boolean enabled = access.combatant$isEnabled();
         if (hover && enabled) SystemCursor.set(SystemCursor.CursorType.HAND);
         Motion mo = motion(button, hover && enabled, primary || access.combatant$isSelected());
-        float h = AnimationUtility.easeOutCubic(mo.hover);
-        float a = AnimationUtility.easeOutCubic(mo.active);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(mo.hover);
+        float a = Easing.OUT_CUBIC.applyClampedIeee(mo.active);
         int left = enabled ? mix(s.control, s.controlHover, h * 0.76f) : withAlpha(s.control, 90);
         int right = enabled ? mix(s.control, s.controlHoverRight, h * 0.80f) : withAlpha(s.control, 82);
         if (primary && enabled) {
@@ -1029,7 +1032,7 @@ public final class SodiumGraphicsGuiRenderer {
             boolean actionHover = action.contains(f.canvas.mouseX, f.canvas.mouseY);
             if (actionHover) SystemCursor.set(SystemCursor.CursorType.HAND);
             Motion actionMotion = motion(action, actionHover, false);
-            float ah = AnimationUtility.easeOutCubic(actionMotion.hover);
+            float ah = Easing.OUT_CUBIC.applyClampedIeee(actionMotion.hover);
             int bg = mix(s.control, s.controlHover, ah * 0.68f);
             CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(action.x, action.y, action.w, action.h,
                     withAlpha(bg, 235), withAlpha(bg, 230), withAlpha(bg, 218), withAlpha(bg, 222)));
@@ -1149,7 +1152,7 @@ public final class SodiumGraphicsGuiRenderer {
             return;
         }
 
-        float reveal = AnimationUtility.easeInOutCubic(popup.reveal);
+        float reveal = Easing.IN_OUT_CUBIC.applyClampedIeee(popup.reveal);
         Rect r = popup.animatedBounds();
         if (r.h <= 1f || r.w <= 1f) return;
 
@@ -1178,8 +1181,8 @@ public final class SodiumGraphicsGuiRenderer {
                 if (hover && !selected) SystemCursor.set(SystemCursor.CursorType.HAND);
 
                 Motion mo = popup.motion(value, hover, selected);
-                float h = AnimationUtility.easeOutCubic(mo.hover);
-                float a = AnimationUtility.easeOutCubic(mo.active);
+                float h = Easing.OUT_CUBIC.applyClampedIeee(mo.hover);
+                float a = Easing.OUT_CUBIC.applyClampedIeee(mo.active);
                 Rect itemSurface = new Rect(ir.x + 4f, ir.y + 2f, ir.w - 8f, ir.h - 4f);
                 drawSelectQuad(itemSurface, h, a * 0.72f, reveal * (selected ? 0.90f : 0.72f), s);
                 if (selected) {
@@ -1537,7 +1540,7 @@ public final class SodiumGraphicsGuiRenderer {
         Rect visibleBounds = popup.animatedBounds();
         if (!visibleBounds.contains(mx, my)) return false;
 
-        float reveal = AnimationUtility.easeInOutCubic(popup.reveal);
+        float reveal = Easing.IN_OUT_CUBIC.applyClampedIeee(popup.reveal);
         float itemSlide = (1f - reveal) * (popup.opensUp ? 12f : -12f);
         for (int i = 0; i < popup.items.size(); i++) {
             Rect base = popup.items.get(i);
@@ -1757,8 +1760,8 @@ public final class SodiumGraphicsGuiRenderer {
         boolean hover = enumPopup == null && track.contains(canvas.mouseX, canvas.mouseY);
         if (enumPopup == null && (hover || state.dragging)) SystemCursor.set(SystemCursor.CursorType.SCROLL);
         Motion mo = motion(state, hover || state.dragging, state.dragging);
-        float h = AnimationUtility.easeOutCubic(mo.hover);
-        float a = AnimationUtility.easeOutCubic(mo.active);
+        float h = Easing.OUT_CUBIC.applyClampedIeee(mo.hover);
+        float a = Easing.OUT_CUBIC.applyClampedIeee(mo.active);
         CombatantRenderSystem.ui().drawContext().submit(UiRectComponent.fill(track.x, track.y, track.w, track.h,
                 withAlpha(s.scrollTrack, Math.round(54f + h * 30f + a * 18f))));
         float handleH = scrollbarHandleHeight(track, contentHeight, viewportHeight);
@@ -2043,9 +2046,9 @@ public final class SodiumGraphicsGuiRenderer {
         synchronized (MOTION) {
             m = MOTION.computeIfAbsent(key, unused -> new Motion());
         }
-        float dt = Math.max(0.001f, AnimationUtility.deltaTime());
-        m.hover = AnimationUtility.approach(m.hover, hover ? 1f : 0f, dt, 11.0f);
-        m.active = AnimationUtility.approach(m.active, active ? 1f : 0f, dt, 9.5f);
+        float dt = Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds());
+        m.hover = ScalarInterpolation.stepByRateIeee(m.hover, hover ? 1f : 0f, dt, 11.0f);
+        m.active = ScalarInterpolation.stepByRateIeee(m.active, active ? 1f : 0f, dt, 9.5f);
         return m;
     }
 
@@ -2056,7 +2059,7 @@ public final class SodiumGraphicsGuiRenderer {
     }
 
     private static boolean blinkCaret() {
-        return (((long) (AnimationUtility.time(1f) / 500f)) & 1L) == 0L;
+        return (((long) (FastFps.frameTiming().phase(1f, VisualSource.FRAME) / 500f)) & 1L) == 0L;
     }
 
     private static TextRenderer fontRegular() {
@@ -2124,9 +2127,9 @@ public final class SodiumGraphicsGuiRenderer {
         }
 
         void tick() {
-            float dt = Math.max(0.001f, AnimationUtility.deltaTime());
-            current = AnimationUtility.approach(current, target, dt, 10.5f);
-            current = AnimationUtility.snap(current, target, 0.08f);
+            float dt = Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds());
+            current = ScalarInterpolation.stepByRateIeee(current, target, dt, 10.5f);
+            current = ScalarInterpolation.snapWithinIeee(current, target, 0.08f);
         }
     }
 
@@ -2343,20 +2346,20 @@ public final class SodiumGraphicsGuiRenderer {
 
         Motion motion(Enum<?> value, boolean hover, boolean active) {
             Motion motion = itemMotions.computeIfAbsent(value, unused -> new Motion());
-            float dt = Math.max(0.001f, AnimationUtility.deltaTime());
-            motion.hover = AnimationUtility.approach(motion.hover, hover ? 1f : 0f, dt, 11.0f);
-            motion.active = AnimationUtility.approach(motion.active, active ? 1f : 0f, dt, 9.5f);
+            float dt = Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds());
+            motion.hover = ScalarInterpolation.stepByRateIeee(motion.hover, hover ? 1f : 0f, dt, 11.0f);
+            motion.active = ScalarInterpolation.stepByRateIeee(motion.active, active ? 1f : 0f, dt, 9.5f);
             return motion;
         }
 
         void tickReveal() {
-            float dt = Math.max(0.001f, AnimationUtility.deltaTime());
-            reveal = AnimationUtility.approach(reveal, closing ? 0f : 1f, dt, closing ? 15f : 11.5f);
+            float dt = Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds());
+            reveal = ScalarInterpolation.stepByRateIeee(reveal, closing ? 0f : 1f, dt, closing ? 15f : 11.5f);
             reveal = clamp01(reveal);
         }
 
         Rect animatedBounds() {
-            float e = AnimationUtility.easeInOutCubic(reveal);
+            float e = Easing.IN_OUT_CUBIC.applyClampedIeee(reveal);
             float height = Math.max(2f, bounds.h * e);
             float y = opensUp ? bounds.y + bounds.h - height : bounds.y;
             return new Rect(bounds.x, y, bounds.w, height);
@@ -2369,9 +2372,9 @@ public final class SodiumGraphicsGuiRenderer {
         }
 
         void tickScroll() {
-            float dt = Math.max(0.001f, AnimationUtility.deltaTime());
-            scrollCurrent = AnimationUtility.approach(scrollCurrent, scrollTarget, dt, 12f);
-            scrollCurrent = AnimationUtility.snap(scrollCurrent, scrollTarget, 0.08f);
+            float dt = Math.max(0.001f, FastFps.frameTiming().frameDeltaSeconds());
+            scrollCurrent = ScalarInterpolation.stepByRateIeee(scrollCurrent, scrollTarget, dt, 12f);
+            scrollCurrent = ScalarInterpolation.snapWithinIeee(scrollCurrent, scrollTarget, 0.08f);
         }
     }
 

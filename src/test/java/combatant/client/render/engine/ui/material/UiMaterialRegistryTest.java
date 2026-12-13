@@ -83,7 +83,7 @@ final class UiMaterialRegistryTest {
         assertNull(UiMaterialCatalog.solid("unknown"));
         assertSame(UiGlassOpticsSpec.LIQUID, UiMaterialCatalog.glass("unknown"));
         assertSame(UiHoneycombMaterialSpec.HEX_PATH, UiMaterialCatalog.honeycomb(null));
-        assertEquals(14, UiMaterialCatalog.registry().definitions().size());
+        assertEquals(15, UiMaterialCatalog.registry().definitions().size());
     }
 
     @Test

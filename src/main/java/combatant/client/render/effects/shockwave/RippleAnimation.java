@@ -4,29 +4,36 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-//todo unify with AnimationUtility
+
 package combatant.client.render.effects.shockwave;
+
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 
 public final class RippleAnimation {
     private RippleAnimation() {}
 
-    public enum Easing { LINEAR, ELASTIC, BACK_OUT }
+    /** Effect-specific setting names; sampling is provided by the common animation engine. */
+    public enum Easing {
+        LINEAR(combatant.client.runtime.animation.easing.Easing.LINEAR),
+        ELASTIC(combatant.client.runtime.animation.easing.Easing.OUT_ELASTIC),
+        BACK_OUT(combatant.client.runtime.animation.easing.Easing.OUT_BACK);
+
+        private final combatant.client.runtime.animation.easing.Easing curve;
+
+        Easing(combatant.client.runtime.animation.easing.Easing curve) {
+            this.curve = curve;
+        }
+    }
 
     public static float radius(float progress, Easing easing) {
-        float t = Math.clamp(progress, 0.0f, 1.0f);
+        float t = ScalarInterpolation.clampUnitIeee(progress);
         if (t == 0.0f || t == 1.0f) return t;
-        float q = t - 1.0f;
-        return switch (easing) {
-            case LINEAR -> t;
-            case ELASTIC -> (float) (1.0 + Math.pow(2.0, -10.0 * t)
-                    * Math.sin((10.0 * t - 0.75) * (2.0 * Math.PI / 3.0)));
-            case BACK_OUT -> 1.0f + q * q * (2.70158f * q + 1.70158f);
-        };
+        return easing.curve.applyClampedIeee(t);
     }
 
     public static float envelope(float progress) {
-        float rise = Math.clamp(progress / 0.18f, 0.0f, 1.0f);
-        return rise * rise * (3.0f - 2.0f * rise)
-                * Math.clamp((1.0f - progress) / 0.30f, 0.0f, 1.0f);
+        float rise = combatant.client.runtime.animation.easing.Easing.SMOOTHSTEP
+                .applyClampedIeee(progress / 0.18f);
+        return rise * ScalarInterpolation.clampUnitIeee((1.0f - progress) / 0.30f);
     }
 }

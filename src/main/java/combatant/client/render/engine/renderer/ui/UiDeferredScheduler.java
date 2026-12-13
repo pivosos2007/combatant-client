@@ -91,6 +91,27 @@ public final class UiDeferredScheduler {
         lifecycle = Lifecycle.RECORDING;
     }
 
+    /** Discards unsubmitted UI before destroying or replacing its backend. */
+    public static void discardPending() {
+        if (lifecycle == Lifecycle.DRAINING) {
+            throw new IllegalStateException("Cannot discard while deferred UI is draining");
+        }
+        Throwable failure = releaseRange(RECORDING, 0, RECORDING.size(), null);
+        RECORDING.clear();
+        for (ObjectArrayList<Deferred2DSubmit> ready : READY_BY_LAYER.values()) {
+            failure = releaseRange(ready, 0, ready.size(), failure);
+            ready.clear();
+        }
+        failure = releaseRange(DRAINING, 0, DRAINING.size(), failure);
+        DRAINING.clear();
+        ITEM_PREPARATION_BATCHES.clear();
+        deferredItemsPrepared = false;
+        java.util.Arrays.fill(RECORDED_HUD_WORK, false);
+        java.util.Arrays.fill(MARKED_HUD_WORK, false);
+        lifecycle = Lifecycle.IDLE;
+        rethrowReleaseFailure(failure);
+    }
+
     public static void endExtractFrame() {
         if (lifecycle != Lifecycle.RECORDING) {
             invalidTransition("endExtractFrame", "no deferred UI extraction is active");
@@ -148,10 +169,6 @@ public final class UiDeferredScheduler {
         ObjectArrayList<Deferred2DSubmit> ready = readyList(layer);
         if (ready.isEmpty()) return;
 
-        DRAINING.clear();
-        DRAINING.addAll(ready);
-        ready.clear();
-
         GpuBufferSlice previousProjection = RenderSystem.getProjectionMatrixBuffer();
         ProjectionType previousProjectionType = RenderSystem.getProjectionType();
         Matrix4f previousMeshProjection = MeshRenderer.projection();
@@ -159,6 +176,10 @@ public final class UiDeferredScheduler {
         boolean previousRendering3D = RenderState.rendering3D;
         var modelView = RenderSystem.getModelViewStack();
         boolean pushedModelView = false;
+
+        DRAINING.clear();
+        DRAINING.addAll(ready);
+        ready.clear();
 
         lifecycle = Lifecycle.DRAINING;
         try {
@@ -205,23 +226,29 @@ public final class UiDeferredScheduler {
                         if (scissored) {
                             ((IGpuDevice) RenderSystem.getDevice()).combatant$popScissor();
                         }
-                        command.release();
                         DRAINING.set(i, null);
+                        command.release();
                     }
                     i++;
                 }
             }
         } finally {
             lifecycle = Lifecycle.READY;
-            if (pushedModelView) modelView.popMatrix();
-            MeshRenderer.setProjection(previousMeshProjection);
-            if (previousViewport != null) ViewportContext.applyCaptured(previousViewport);
-            RenderState.rendering3D = previousRendering3D;
-            if (previousProjection != null && previousProjectionType != null) {
-                RenderSystem.setProjectionMatrix(previousProjection, previousProjectionType);
+            try {
+                if (pushedModelView) modelView.popMatrix();
+                MeshRenderer.setProjection(previousMeshProjection);
+                if (previousViewport != null) ViewportContext.applyCaptured(previousViewport);
+                RenderState.rendering3D = previousRendering3D;
+                if (previousProjection != null && previousProjectionType != null) {
+                    RenderSystem.setProjectionMatrix(previousProjection, previousProjectionType);
+                }
+            } finally {
+                try {
+                    releaseSubmits(DRAINING);
+                } finally {
+                    DRAINING.clear();
+                }
             }
-            releaseSubmits(DRAINING);
-            DRAINING.clear();
         }
     }
 
@@ -276,11 +303,7 @@ public final class UiDeferredScheduler {
                     replayScissorSuspended = false;
                 }
             }
-            for (int i = start; i < end; i++) {
-                Deferred2DSubmit ordered = DRAINING.get(i);
-                if (ordered != null) ordered.release();
-                DRAINING.set(i, null);
-            }
+            rethrowReleaseFailure(releaseRange(DRAINING, start, end, null));
         }
     }
 
@@ -414,13 +437,31 @@ public final class UiDeferredScheduler {
     }
 
     private static void releaseSubmits(ObjectArrayList<Deferred2DSubmit> submits) {
-        for (int i = 0, size = submits.size(); i < size; i++) {
+        rethrowReleaseFailure(releaseRange(submits, 0, submits.size(), null));
+    }
+
+    private static Throwable releaseRange(ObjectArrayList<Deferred2DSubmit> submits,
+                                          int start, int end, Throwable failure) {
+        for (int i = start; i < end; i++) {
             Deferred2DSubmit submit = submits.get(i);
-            if (submit != null) {
+            if (submit == null) continue;
+            submits.set(i, null);
+            try {
                 submit.release();
-                submits.set(i, null);
+            } catch (RuntimeException | Error next) {
+                if (failure == null) failure = next;
+                else if (next instanceof Error && !(failure instanceof Error)) {
+                    next.addSuppressed(failure);
+                    failure = next;
+                } else if (next != failure) failure.addSuppressed(next);
             }
         }
+        return failure;
+    }
+
+    private static void rethrowReleaseFailure(Throwable failure) {
+        if (failure instanceof Error error) throw error;
+        if (failure instanceof RuntimeException exception) throw exception;
     }
 
     private static void invalidTransition(String operation, String reason) {

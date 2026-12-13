@@ -549,6 +549,13 @@ public final class UiNode {
         return changed;
     }
 
+    /** Animation-only lease write through the existing primitive slot and layout classifier. */
+    boolean patchAnimatedFloat(UiProps expected, int slot, Object lease, float value) {
+        if (props != expected || !props.updateAnimatedFloat(slot, lease, value)) return false;
+        if (props.slotAffectsLayout(type, slot)) invalidateLayout();
+        return true;
+    }
+
     boolean patchIndexedInt(int slot, int value) {
         boolean changed = props.updateRuntimeInt(slot, value);
         if (changed && props.slotAffectsLayout(type, slot)) invalidateLayout();

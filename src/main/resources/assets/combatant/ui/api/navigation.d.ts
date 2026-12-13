@@ -5,6 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+import type { UiActionGroupEntry, UiActionGroupItem } from './action-group.js';
 import type { UiButtonActions, UiButtonDefinition } from './control.js';
 import type { UiChoiceDefinition, UiChoiceItem, UiChoiceProps } from './choice.js';
 import type { UiActionRef, UiInlineStyle, UiNode, UiSemanticComponent, UiSemanticOptions } from './ui.js';
@@ -39,7 +40,15 @@ export type UiTabsDefinition<T extends UiChoiceItem, P extends object = Record<n
   /** Invoked only for the selected visible item. Missing or null selection mounts no panel. */
   presentPanel(item: Readonly<T>, snapshot: Readonly<P & UiTabsProps<T> & UiSemanticOptions<never>>): UiNode;
 };
+/** Retained expansion projection. A sampled transition is never an input admission. */
+export type UiExpansionItem = UiActionGroupItem & Readonly<{ expanded?: boolean; progress?: number }>;
+export type UiExpansionEntry<T extends UiExpansionItem> = UiActionGroupEntry<T> & Readonly<{
+  open: boolean; progress: number;
+}>;
+export type UiExpansionOptions = Readonly<{ mode?: 'single' | 'multiple'; disabled?: boolean; readOnly?: boolean }>;
 export declare const navigation: Readonly<{
+  /** Detached projection for retained presentations; no timer, state store or content lifecycle. */
+  projectExpansion<T extends UiExpansionItem>(items: readonly T[], options?: UiExpansionOptions): readonly UiExpansionEntry<T>[];
   /** Controlled disclosure. Closed content is removed, not cached or hidden. */
   defineDisclosure<P extends object = Record<never, never>>(
     id: string, definition: UiDisclosureDefinition<P>

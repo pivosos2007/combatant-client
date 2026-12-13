@@ -20,7 +20,8 @@ import combatant.client.features.gui.hud.script.ScriptableHudStatWidget;
 import combatant.client.features.gui.hud.script.ScriptedCompactHudStatRenderer;
 import combatant.client.features.gui.hud.script.SimpleHudStatRenderer;
 import combatant.client.features.module.modules.visuals.WorldTweaks;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -161,8 +162,8 @@ public final class GameTime extends DraggableHudElement implements ScriptableHud
     private static float smoothWidth(float current, float target) {
         if (current < 0.0f) return target;
         if (target >= current) return target;
-        float next = AnimationUtility.approach(current, target, AnimationUtility.deltaTime(), 12.0f);
-        return AnimationUtility.snap(next, target, 0.25f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, FastFps.frameTiming().frameDeltaSeconds(), 12.0f);
+        return ScalarInterpolation.snapWithinIeee(next, target, 0.25f);
     }
 
     private boolean isSimple() {

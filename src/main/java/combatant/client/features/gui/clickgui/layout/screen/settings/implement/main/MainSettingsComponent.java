@@ -22,7 +22,7 @@ import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
@@ -237,7 +237,7 @@ public final class MainSettingsComponent {
             boolean active = sectionId.equals(selectedId);
             boolean failed = sectionFailed(section);
             boolean hover = ClickGuiMath.insideRect(mx, my, x + pad, rowY, w - pad * 2f, rowH);
-            float hoverAnim = AnimationUtility.approach(categoryHoverAnim.getOrDefault(sectionId, 0f), hover ? 1f : 0f, 0.20f);
+            float hoverAnim = ScalarInterpolation.lerpClampedNativePrecision(categoryHoverAnim.getOrDefault(sectionId, 0f), hover ? 1f : 0f, 0.20f);
             categoryHoverAnim.put(sectionId, hoverAnim);
             float rowX = x + pad;
             float rowW = w - pad * 2f;
@@ -360,8 +360,8 @@ public final class MainSettingsComponent {
             scrollToMouse(my);
         }
         scroll = ClickGuiMath.clamp(scroll, -maxScroll, 0f);
-        smoothedScroll = AnimationUtility.approach(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
-        smoothedScroll = AnimationUtility.snap(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
+        smoothedScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
+        smoothedScroll = ScalarInterpolation.snapWithinIeee(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
 
         settingHits.clear();
         boolean clipped = ScissorFunction.pushRaw(contentX, contentY, contentW, contentH);
@@ -448,7 +448,7 @@ public final class MainSettingsComponent {
         scrollbarH = contentH;
         scrollbarThumbH = Math.max(36f, scrollbarH * (contentH / Math.max(contentH, totalH)));
         float ratio = scrollbarMaxScroll <= 0f ? 0f : (-smoothedScroll / scrollbarMaxScroll);
-        scrollbarThumbY = scrollbarY + (scrollbarH - scrollbarThumbH) * AnimationUtility.clamp(ratio, 0f, 1f);
+        scrollbarThumbY = scrollbarY + (scrollbarH - scrollbarThumbH) * ScalarInterpolation.clampIeee(ratio, 0f, 1f);
     }
 
     private void renderScrollbar(SettingsGuiPalette palette) {
@@ -492,9 +492,9 @@ public final class MainSettingsComponent {
         if (!scrollbarVisible || scrollbarMaxScroll <= 0f) return;
         float span = scrollbarH - scrollbarThumbH;
         if (span <= 0.5f) return;
-        float thumbTop = AnimationUtility.clamp(my - scrollbarDragOffset, scrollbarY, scrollbarY + span);
+        float thumbTop = ScalarInterpolation.clampIeee(my - scrollbarDragOffset, scrollbarY, scrollbarY + span);
         float ratio = (thumbTop - scrollbarY) / span;
-        scroll = -scrollbarMaxScroll * AnimationUtility.clamp(ratio, 0f, 1f);
+        scroll = -scrollbarMaxScroll * ScalarInterpolation.clampIeee(ratio, 0f, 1f);
     }
 
     private void ensureSettings() {

@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.draw;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -719,7 +719,7 @@ public enum LayoutRender2D {
 
     public static void drawBlur(float x, float y, float w, float h, float radius, int argb, float alpha) {
         alpha *= renderAlphaMultiplier;
-        alpha = AnimationUtility.clamp(alpha * clickGuiBlurDensityScale(), 0.0f, 1.0f);
+        alpha = ScalarInterpolation.clampIeee(alpha * clickGuiBlurDensityScale(), 0.0f, 1.0f);
         if (alpha <= 0.01f) return;
         float quality = clickGuiBlurQuality();
         float brightness = 1.0f;

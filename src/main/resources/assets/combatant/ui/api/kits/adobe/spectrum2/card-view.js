@@ -4,28 +4,28 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Use common grid/collection layout, shared selection and card content slots; virtualize large collections where measured beneficial.
+// TODO: Connect native virtual sources for large card collections; waterfall is still a fixed-height skin.
+import { ui } from '../../../ui.js';
+import { navigationButton } from './navigation-presentation.js';
+import { viewEntries, viewGrid, viewSurface } from './collection-view-presentation.js';
+import { choiceTracks } from './selection-group-presentation.js';
 import { SpectrumFoundation } from './foundation.js';
 export class SpectrumCardView {
   static render(props={}) {
     const key=ui.str(props.key,'s2:card-view'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(168,ui.num(props.width,580));
-    const items=Array.isArray(props.items)?props.items:[];
-    const mode=ui.str(props.selectionMode,'multiple');
-    const chosen=Array.isArray(props.selectedIds)?props.selectedIds:[];
+    const mode=props.selectionMode??'multiple';
+    const entries=viewEntries(props,mode);
     const size=ui.str(props.size,'M');
-    const cardWidth={XS:125,S:155,M:186,L:218,XL:250}[size]||186;
+    const sizes={XS:125,S:155,M:186,L:218,XL:250};
+    const cardWidth=Object.hasOwn(sizes,size)?sizes[size]:186;
     const gap=ui.str(props.density,'regular')==='compact'?10:16;
-    const cols=Math.max(1,Math.min(items.length||1,Math.floor((width+gap)/(cardWidth+gap))));
-    const cw=(width-(cols-1)*gap)/cols;
     const visualH=props.layout==='waterfall'?125:104;
     const cardH=visualH+67;
-    const rows=Math.ceil(items.length/cols),height=rows*cardH+Math.max(0,rows-1)*gap;
-    const children=[];
-    items.forEach((item,i)=>{
-      const id=ui.str(item.id,String(i)),disabled=!!props.disabled||!!item.disabled;
-      const selected=mode!=='none'&&chosen.includes(id);
-      const x=(i%cols)*(cw+gap),y=Math.floor(i/cols)*(cardH+gap);
+    const {columns:cols,rows,height,cellWidth:cw}=choiceTracks(entries.length,width,cardH,cardWidth,true,gap,gap);
+    const actions=[];
+    entries.forEach((entry,i)=>{
+      const {item,key:id,selected}=entry,disabled=entry.blocked;
       const fg=disabled?p.disabled:p.text;
       const format=ui.str(item.format,'').replace(/^\./,'').toUpperCase();
       const formatTint=ui.str(item.formatColor,p.accent);
@@ -74,12 +74,11 @@ export class SpectrumCardView {
         if(selected)cardChildren.push(ui.svg({key:`${key}:card:${id}:check:mark`,asset:'check',
           tint:p.onAccent,interactive:false,class:ui.abs(cw-32,20,16,16)}));
       }
-      children.push({...ui.button({key:`${key}:card:${id}`,class:ui.abs(0,0,cw,cardH,
-        SpectrumFoundation.cursor(disabled)),stateValues:{selected,disabled},
-        stateMotions:{hover:{durationMs:120,easing:'out-cubic'},press:{durationMs:85,easing:'out-cubic'}},
-        ...(disabled||mode==='none'?{}:{onClick:item.onClick}),children:cardChildren}),
-        style:ui.absolute(x,y,cw,cardH)});
+      actions.push(navigationButton({key:`${key}:card:${id}`,entry,
+        style:{width:'fill',height:'fill',gridRow:Math.floor(i/cols),gridColumn:i%cols,
+          clip:true,overflow:'hidden'},reducedMotion:props.reducedMotion??false,children:cardChildren}));
     });
-    return ui.stack({key,class:ui.abs(0,0,width,height),children});
+    const grid=viewGrid({key:`${key}:grid`,width,height,columns:cols,rows,cardHeight:cardH,gap,children:actions});
+    return viewSurface({key,width,height,children:grid===undefined?[]:[grid],actions,shells:grid===undefined?[]:[grid]});
   }
 }

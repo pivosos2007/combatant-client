@@ -51,6 +51,12 @@ public final class UiMaterialCatalog {
         honeycomb("hex-path", UiHoneycombMaterialSpec.HEX_PATH);
         honeycomb("subtle", UiHoneycombMaterialSpec.SUBTLE, "low");
         honeycomb("emissive", UiHoneycombMaterialSpec.EMISSIVE, "bright");
+
+        REGISTRY.register(BUILTIN_OWNER, UiShaderMaterialSpec.definition(id("shader", "tint-band"),
+                Identifier.fromNamespaceAndPath("combatant", "shaders/ui/materials/custom/tint_band.glsl"), List.of(
+                        new UiShaderMaterialSpec.Scalar("intensity", UiMaterialRegistry.Unit.FRACTION, 0f, 1f, 0.65f),
+                        new UiShaderMaterialSpec.Color("tint", 0xff99bbff),
+                        new UiShaderMaterialSpec.Toggle("enabled", true))));
     }
 
     private UiMaterialCatalog() {}
@@ -83,26 +89,27 @@ public final class UiMaterialCatalog {
         register("solid", name, UiSurfaceMaterialSpec.class, preset, UiMaterialSchemas.SURFACE,
                 material -> new UiMaterialRegistry.Inputs(
                         material.samplesBackdrop() ? material.lighting().source() : UiMaterialLightingSpec.Source.NONE,
-                        false, material.usesMaterialTexture()), aliases);
+                        false, material.usesMaterialTexture()), UiMaterialSchemas::surface, aliases);
     }
 
     private static void glass(String name, UiGlassOpticsSpec preset, String... aliases) {
         register("glass", name, UiGlassOpticsSpec.class, preset, UiMaterialSchemas.OPTICS,
-                optics -> UiMaterialRegistry.Inputs.BACKDROP, aliases);
+                optics -> UiMaterialRegistry.Inputs.BACKDROP, UiMaterialSchemas::optics, aliases);
     }
 
     private static void honeycomb(String name, UiHoneycombMaterialSpec preset, String... aliases) {
         register("honeycomb", name, UiHoneycombMaterialSpec.class, preset, UiMaterialSchemas.HONEYCOMB,
-                material -> UiMaterialRegistry.Inputs.NONE, aliases);
+                material -> UiMaterialRegistry.Inputs.NONE, UiMaterialSchemas::honeycomb, aliases);
     }
 
     private static <T> void register(String category, String name, Class<T> type, T preset,
                                      List<UiMaterialRegistry.Parameter<T, ?>> parameters,
-                                     Function<T, UiMaterialRegistry.Inputs> inputs, String... aliases) {
+                                     Function<T, UiMaterialRegistry.Inputs> inputs,
+                                     UiMaterialRegistry.Factory<T> factory, String... aliases) {
         var key = new UiMaterialRegistry.Key<>(id(category, name), type);
         var ids = new Identifier[aliases.length];
         for (int i = 0; i < aliases.length; i++) ids[i] = id(category, aliases[i]);
-        REGISTRY.register(BUILTIN_OWNER, new UiMaterialRegistry.Definition<>(key, preset, parameters, inputs), ids);
+        REGISTRY.register(BUILTIN_OWNER, new UiMaterialRegistry.Definition<>(key, preset, parameters, inputs, factory), ids);
     }
 
     private static Identifier id(String category, String name) {

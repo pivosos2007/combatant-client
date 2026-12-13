@@ -17,7 +17,9 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 
 @ModuleInfo(
         id = "zoom",
@@ -60,19 +62,19 @@ public final class Zoom extends Module {
         if (smooth <= EPSILON) {
             progress = targetProgress;
         } else {
-            float dt = AnimationUtility.deltaTime();
+            float dt = FastFps.frameTiming().frameDeltaSeconds();
             float speed = Mth.lerp(smooth, 5.0f, 28.0f);
-            progress = AnimationUtility.approach(progress, targetProgress, dt, speed);
-            progress = AnimationUtility.snap(progress, targetProgress, 0.001f);
+            progress = ScalarInterpolation.stepByRateIeee(progress, targetProgress, dt, speed);
+            progress = ScalarInterpolation.snapWithinIeee(progress, targetProgress, 0.001f);
         }
 
-        progress = AnimationUtility.clamp01(progress);
+        progress = ScalarInterpolation.clampUnitIeee(progress);
         // Forget the scrolled level only once fully zoomed out, so releasing the key does not jump.
         if (!held && progress <= EPSILON) scrollFactor = 1.0f;
 
         float targetDivisor = Mth.clamp(zoomDivisor.get() * scrollFactor, 1.0f, MAX_DIVISOR);
         float eased = animation.get().apply(progress);
-        currentDivisor = Math.max(1.0f, AnimationUtility.lerp(1.0f, targetDivisor, eased));
+        currentDivisor = Math.max(1.0f, ScalarInterpolation.lerpClampedNativePrecision(1.0f, targetDivisor, eased));
     }
 
     @Override
@@ -119,13 +121,13 @@ public final class Zoom extends Module {
 
         public float apply(float value) {
             return switch (this) {
-                case LINEAR -> AnimationUtility.clamp01(value);
-                case SMOOTHSTEP -> AnimationUtility.smoothstep(value);
-                case EASE_IN_CUBIC -> AnimationUtility.easeInCubic(value);
-                case EASE_OUT_CUBIC -> AnimationUtility.easeOutCubic(value);
-                case EASE_IN_OUT_CUBIC -> AnimationUtility.easeInOutCubic(value);
-                case EASE_OUT_BACK -> AnimationUtility.easeOutBack(value, 0.95f);
-                case EASE_IN_BACK -> AnimationUtility.easeInBack(value, 0.95f);
+                case LINEAR -> ScalarInterpolation.clampUnitIeee(value);
+                case SMOOTHSTEP -> Easing.SMOOTHSTEP.applyClampedIeee(value);
+                case EASE_IN_CUBIC -> Easing.IN_CUBIC.applyClampedIeee(value);
+                case EASE_OUT_CUBIC -> Easing.OUT_CUBIC.applyClampedIeee(value);
+                case EASE_IN_OUT_CUBIC -> Easing.IN_OUT_CUBIC.applyClampedIeee(value);
+                case EASE_OUT_BACK -> Easing.OUT_BACK.applyBackClampedIeee(value, 0.95f);
+                case EASE_IN_BACK -> Easing.IN_BACK.applyBackClampedIeee(value, 0.95f);
             };
         }
     }

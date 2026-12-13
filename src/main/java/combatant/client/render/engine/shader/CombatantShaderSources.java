@@ -245,6 +245,8 @@ public enum CombatantShaderSources {
     }
 
     public static String load(ResourceManager resourceManager, Identifier id) {
+        if (UiShaderMaterialContract.variant(surfaceEffectBaseId(id)) != null)
+            return load(resourceManager, id, ShaderType.FRAGMENT);
         Optional<Resource> resource = resourceManager.getResource(id);
         if (resource.isPresent()) {
             return load(resourceManager, id, resource.get());
@@ -262,6 +264,14 @@ public enum CombatantShaderSources {
         boolean analyticClip = isAnalyticClipVariant(id);
         boolean uiUnderlay = isUiUnderlayVariant(id);
         Identifier sourceId = nativeClipBaseId(surfaceEffectBaseId(uiUnderlayBaseId(analyticClipBaseId(id))));
+        var material = UiShaderMaterialContract.variant(sourceId);
+        if (material != null) {
+            if (type != ShaderType.FRAGMENT || analyticClip || uiUnderlay)
+                throw new IllegalArgumentException("Invalid shader material stage: " + id);
+            Resource resource = resourceManager.getResource(material.resource())
+                    .orElseThrow(() -> new IllegalStateException("Missing shader material resource: " + material.resource()));
+            return load(resourceManager, id, material.resource(), resource, false, false);
+        }
         Optional<Resource> direct = resourceManager.getResource(sourceId);
         if (direct.isPresent()) {
             return load(resourceManager, id, sourceId, direct.get(), analyticClip, uiUnderlay);
@@ -290,6 +300,8 @@ public enum CombatantShaderSources {
                                Resource resource, boolean analyticClip, boolean uiUnderlay) {
         try (Reader reader = resource.openAsReader()) {
             String raw = IOUtils.toString(reader);
+            var material = UiShaderMaterialContract.variant(surfaceEffectBaseId(requestedId));
+            if (material != null) raw = UiShaderMaterialContract.wrap(material, raw);
             if (sourceId.getPath().endsWith("common/geometry/asset_compat_instanced.vert")) {
                 var device = com.mojang.blaze3d.systems.RenderSystem.tryGetDevice();
                 if (device != null && device.getDeviceInfo().backendName() != null

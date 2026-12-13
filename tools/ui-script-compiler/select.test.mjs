@@ -22,6 +22,12 @@ const items = [1, 1n, '1', 9007199254740993n].map(id => ({id,onClick:'pick:'+Str
 const id='選😀:window';
 for (const mode of ['single','multiple']) {
   const Eager=choice.define(id,mode,option), Window=choice.virtual(id,mode,option);
+  const navigation=Window.navigation;
+  eq(navigation.axis,'y');eq(navigation.focusTarget.path.length,1);
+  eq(Object.isFrozen(navigation),true);eq(Object.isFrozen(navigation.focusTarget.path[0]),true);
+  const calls=renders;
+  eq(Window({key:'owner',items:[],selected:mode==='single'?null:[]}).children.length,0);
+  eq(renders,calls);eq(Window.navigation,navigation);
   for (const disabled of [false,true]) for (const readOnly of [false,true]) for (const reducedMotion of [false,true]) {
     const selected=mode==='single'?1n:[1n,9007199254740993n,'offscreen'];
     const p={key:'owner',items,selected,disabled,readOnly,reducedMotion};
@@ -31,6 +37,7 @@ for (const mode of ['single','multiple']) {
       const row=win.children[i],btn=row.children[0],ref=all.children[i+1];
       eq(row.key,collection.virtualKey(id,items[i+1].id));eq(row.props.interactive,false);eq(row.props.pointerEvents,'none');
       eq(btn.type,'button');eq(btn.props.stateValues,ref.props.stateValues);eq(btn.events,ref.events);eq(btn.children[0].props.text,ref.children[0].props.text);
+      eq(navigation.focusTarget.path,[{key:btn.key,type:btn.type}]);
       eq(btn.props.stateValues.selected,i===0);eq(btn.props.disabled,disabled||readOnly);
       eq(btn.children[1].props.text,String(readOnly));eq(ref.children[1].props.text,String(readOnly));
     }

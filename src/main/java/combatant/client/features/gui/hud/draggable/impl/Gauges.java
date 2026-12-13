@@ -19,7 +19,8 @@ import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.gauges.GaugeRegistry;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -109,7 +110,7 @@ public final class Gauges extends DraggableHudElement {
             String id = value.id();
             current.add(id);
             remembered.put(id, value);
-            progress.put(id, AnimationUtility.snap(
+            progress.put(id, ScalarInterpolation.snapWithinIeee(
                     approach(progress.getOrDefault(id, value.fill()), value.fill(), 24f), value.fill(), .005f));
             presence.put(id, animatePresence(presence.getOrDefault(id, 0f), true));
         }
@@ -252,12 +253,12 @@ public final class Gauges extends DraggableHudElement {
     }
 
     private static float animateTo(float current, boolean showing, float duration) {
-        float step = AnimationUtility.clamp01(AnimationUtility.deltaTime() / duration);
+        float step = ScalarInterpolation.clampUnitIeee(FastFps.frameTiming().frameDeltaSeconds() / duration);
         float next = showing ? Math.min(1f, current + step) : Math.max(0f, current - step);
-        return AnimationUtility.snap(next, showing ? 1f : 0f, .001f);
+        return ScalarInterpolation.snapWithinIeee(next, showing ? 1f : 0f, .001f);
     }
 
     private static float approach(float current, float target, float speed) {
-        return AnimationUtility.approach(current, target, AnimationUtility.deltaTime(), speed);
+        return ScalarInterpolation.stepByRateIeee(current, target, FastFps.frameTiming().frameDeltaSeconds(), speed);
     }
 }

@@ -157,6 +157,10 @@ class UiScriptMountedKitCatalogTest {
         });
         await(() -> {
             runtime.input().pumpControls();
+            var receipt = route.poll();
+            if (receipt != null && receipt.status() != SettingEditStatus.PENDING) {
+                assertEquals(SettingEditStatus.DELIVERED, receipt.status(), () -> "Setting edit receipt: " + receipt);
+            }
             return replies.size() > before ? Boolean.TRUE : null;
         });
         assertEquals(before + 1, replies.size());
@@ -237,7 +241,12 @@ class UiScriptMountedKitCatalogTest {
                 assertEquals(0L, otherFlag.revision());
 
                 // Permission is enforced by the same native binding for all group members.
-                await(() -> bake(cached, handle, "kit-first", text));
+                var previousPublication = cached.ownerProgress("kit-first").applied();
+                await(() -> {
+                    var next = bake(cached, handle, "kit-first", text);
+                    return next != null && !previousPublication.equals(cached.ownerProgress("kit-first").applied())
+                            ? next : null;
+                });
                 a = member(first, 1, 0);
                 activate(first, a, OPTION_ACTION, groupReplies);
                 assertEquals(Map.of("a", true, "b", true, "c", false), group.getAll());

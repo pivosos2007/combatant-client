@@ -21,7 +21,8 @@ import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
 import combatant.client.features.relations.CategoryService;
 import combatant.client.mixininterface.IEntity;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.renderer.MeshRenderer;
@@ -235,10 +236,10 @@ public class Tracers extends Module implements WorldRenderContributions.Contribu
 
         float scale = ViewportContext.getScaleFactor();
         float moveScale = moveRadiusBonusValue.get() ? 10.0f : 0.0f;
-        animatedYaw = AnimationUtility.fast(animatedYaw, moveX * moveScale * scale, 5.0f);
-        animatedPitch = AnimationUtility.fast(animatedPitch, moveZ * moveScale * scale, 5.0f);
+        animatedYaw = ScalarInterpolation.stepByRateIeee(animatedYaw, moveX * moveScale * scale, FastFps.frameTiming().frameDeltaSeconds(), 5.0f);
+        animatedPitch = ScalarInterpolation.stepByRateIeee(animatedPitch, moveZ * moveScale * scale, FastFps.frameTiming().frameDeltaSeconds(), 5.0f);
 
-        yaw = AnimationUtility.fast(yaw, getActiveCameraYaw(), 10.0f);
+        yaw = ScalarInterpolation.stepByRateIeee(yaw, getActiveCameraYaw(), FastFps.frameTiming().frameDeltaSeconds(), 10.0f);
 
         float size = arrowRadius.get();
         if (ClientScreen.current() instanceof InventoryScreen) {
@@ -247,7 +248,7 @@ public class Tracers extends Module implements WorldRenderContributions.Contribu
         if (moveRadiusBonusValue.get() && isMoving(move)) {
             size += MOVE_RADIUS_BONUS;
         }
-        animationStep = AnimationUtility.fast(animationStep, size * scale, 6.0f);
+        animationStep = ScalarInterpolation.stepByRateIeee(animationStep, size * scale, FastFps.frameTiming().frameDeltaSeconds(), 6.0f);
 
         double centerX = mc.getWindow().getWidth() * 0.5;
         double centerY = mc.getWindow().getHeight() * 0.5;

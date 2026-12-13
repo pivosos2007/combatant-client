@@ -19,7 +19,7 @@ import combatant.client.config.subsystem.MapUiConfig;
 import combatant.client.features.map.location.PlayerLocationService;
 import combatant.client.features.relations.CategoryService;
 import combatant.client.features.theme.Theme;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
@@ -198,7 +198,7 @@ final class XaeroMapElements {
     }
 
     private void updateWaypointHoverAnimations(Snapshot snapshot) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         if (!Float.isFinite(dt) || dt < 0.0f) dt = 1.0f / 60.0f;
         dt = Math.min(dt, 1.0f / 20.0f);
         float blend = 1.0f - (float) Math.exp(-13.0f * dt);

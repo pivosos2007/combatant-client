@@ -252,6 +252,9 @@ public final class JavetScriptSession implements AutoCloseable {
     public final class Function implements AutoCloseable {
         private final V8ValueFunction handle;
         private boolean released;
+        private V8ValueArrayBuffer animationBuffer;
+        private int animationCapacity;
+        private long animationSessionId;
 
         private Function(V8ValueFunction handle) {
             this.handle = handle;
@@ -357,10 +360,71 @@ public final class JavetScriptSession implements AutoCloseable {
             }
         }
 
+        /** Dedicated, admitted backing for this prepared function; never expose the render codec. */
+        void invokeAnimationExchange(UiScriptAnimationExchange exchange) throws JavetException {
+            requireUsable();
+            if (released || inputState != InputState.FREE)
+                throw new IllegalStateException("Animation script exchange busy or released");
+            if (codecOwner != Thread.currentThread()) throw new IllegalStateException("UI codec accessed outside its lane");
+            inputState = InputState.READING;
+            try (var guard = runtime.getGuard()) {
+                int capacity = exchange.capacity();
+                if (animationBuffer == null || animationCapacity != capacity) {
+                    var replacement = allocateCodecBuffer(capacity, true);
+                    if (animationBuffer != null) {
+                        try { animationBuffer.close(); }
+                        catch (JavetException failure) {
+                            try { replacement.close(); } catch (JavetException cleanup) { failure.addSuppressed(cleanup); }
+                            terminated = true;
+                            throw failure;
+                        }
+                    }
+                    animationBuffer = replacement;
+                    animationCapacity = capacity;
+                    animationSessionId = 0;
+                }
+                ByteBuffer bytes = animationBuffer.getByteBuffer();
+                if (bytes == null || !bytes.isDirect() || bytes.isReadOnly() || bytes.limit() != capacity)
+                    throw new IllegalStateException("Invalid animation ArrayBuffer backing");
+                if (animationSessionId != exchange.sessionId()) {
+                    int i = 0;
+                    for (; i <= capacity - Long.BYTES; i += Long.BYTES) bytes.putLong(i, 0L);
+                    for (; i < capacity; i++) bytes.put(i, (byte) 0);
+                    animationSessionId = exchange.sessionId();
+                }
+                if (!exchange.prepare(bytes)) return;
+                try (V8Value result = handle.callExtended(global, true, animationBuffer)) {
+                    if (result instanceof com.caoccao.javet.values.reference.V8ValuePromise promise) {
+                        promise.markAsHandled();
+                        throw new IllegalStateException("Asynchronous animation exchange is not supported");
+                    }
+                    // Script may detach/resize the buffer. Do not use the pre-call borrowed view.
+                    ByteBuffer after = animationBuffer.getByteBuffer();
+                    if (after == null || !after.isDirect() || after.isReadOnly() || after.limit() != capacity)
+                        throw new IllegalStateException("Animation ArrayBuffer was detached or resized");
+                    exchange.finish(after);
+                }
+            } catch (JavetTerminatedException failure) {
+                terminated = true;
+                throw failure;
+            } finally {
+                inputState = InputState.FREE;
+            }
+        }
+
         @Override public void close() {
             if (released) return;
             released = true;
             retained.remove(handle);
+            if (animationBuffer != null) {
+                if (!closed) {
+                    try { animationBuffer.close(); }
+                    catch (JavetException failure) { DebugLog.warn("[Javet] Failed to release animation buffer: %s", failure); }
+                }
+                animationBuffer = null;
+                animationCapacity = 0;
+                animationSessionId = 0;
+            }
             if (!closed) {
                 try { handle.close(); }
                 catch (JavetException failure) { DebugLog.warn("[Javet] Failed to release function: %s", failure); }

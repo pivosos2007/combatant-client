@@ -4,42 +4,43 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Style UiDisclosure with common expansion behavior and focus/visibility lifecycle.
+import { ui } from '../../../ui.js';
+import { control } from '../../../control.js';
+import { navigation } from '../../../navigation.js';
 import { SpectrumFoundation } from './foundation.js';
+import { expansionHeader, flatQuad, navigationShell } from './navigation-presentation.js';
+
 export class SpectrumDisclosure {
   static render(props={}) {
     const key=ui.str(props.key,'s2:disclosure'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(170,ui.num(props.width,450));
-    const size=ui.str(props.size,'M').toUpperCase(),rowH=({S:40,M:48,L:56,XL:64})[size]||48;
-    const expanded=!!props.expanded,disabled=!!props.disabled,quiet=!!props.quiet;
-    const panelH=Math.max(42,ui.num(props.panelHeight,86));
-    const children=[];
-    if(!quiet)children.push(SpectrumFoundation.rect(`${key}:divider`,0,0,width,1,0,p.border));
-    children.push(ui.button({key:`${key}:trigger`,class:ui.abs(0,0,width,rowH,
-      SpectrumFoundation.cursor(disabled)),stateValues:{disabled,expanded},
-      stateMotions:{hover:{durationMs:125,easing:'out-cubic'},focusVisible:{durationMs:110,easing:'out-cubic'}},
-      ...(!disabled?{onClick:props.onClick}:{}),children:[
-      SpectrumFoundation.rect(`${key}:hover`,0,0,width,rowH,0,'#00000000',undefined,0,
-        {stateSource:'parent',fillReactive:{base:p.text,alphaBase:0,
-          alphaTerms:disabled?{}:{hover:.05,press:.09}}}),
-      ...[[1,1,width-2,2],[1,rowH-3,width-2,2],[1,3,2,rowH-6],
-        [width-3,3,2,rowH-6]].map(([a,b,c,d],i)=>SpectrumFoundation.rect(
-          `${key}:focus:${i}`,a,b,c,d,0,'#00000000',undefined,0,{
-            stateSource:'parent',fillReactive:{base:p.focus,alphaBase:0,
-              alphaTerms:disabled?{}:{focusVisible:1}}})),
-      SpectrumFoundation.text(`${key}:heading`,props.title||'Details',12,0,width-56,rowH,
-        {size:({S:15,M:17,L:19,XL:21})[size]||17,strong:true,
-          color:disabled?p.disabled:p.text}),
-      ui.svg({key:`${key}:chevron`,asset:expanded?'chevron-down':'chevron-right',
-        tint:disabled?p.disabled:p.muted,interactive:false,
-        class:ui.abs(width-31,(rowH-18)/2,18,18)})
-    ]}));
-    if(expanded)children.push(ui.stack({key:`${key}:panel`,
-      class:ui.abs(0,rowH,width,panelH,'clip overflow-hidden'),children:[
-        SpectrumFoundation.text(`${key}:content`,ui.str(props.content,''),14,11,width-28,panelH-14,
-          {size:16,color:p.muted,wrap:true,maxLines:4})
-      ]}));
-    if(!quiet)children.push(SpectrumFoundation.rect(`${key}:end`,0,rowH+(expanded?panelH:0),width,1,0,p.border));
-    return SpectrumFoundation.surface(key,width,rowH+(expanded?panelH:0)+(quiet?0:1),children);
+    const size=ui.str(props.size,'M').toUpperCase(),sizes={S:[15,40],M:[17,48],L:[19,56],XL:[21,64]};
+    const [titleSize,rowH]=Object.hasOwn(sizes,size)?sizes[size]:sizes.M;
+    const quiet=!!props.quiet,panelH=Math.max(42,ui.num(props.panelHeight,86));
+    const [entry]=navigation.projectExpansion([{id:key,expanded:props.expanded,onClick:props.onClick}],
+      {mode:'single',disabled:!!props.disabled,readOnly:!!props.readOnly});
+    const children=[],decorations=[],shells=[];
+    const decorate=node=>{const passive=control.decoration(node);children.push(passive);decorations.push(passive);};
+    if(!quiet)decorate(flatQuad(`${key}:divider`,0,0,width,1,p.border));
+    const header=expansionHeader({key:`${key}:trigger`,decorationKey:key,entry,title:props.title||'Details',
+      titleSize,width,height:rowH,palette:p,reducedMotion:props.reducedMotion??false});
+    children.push(header);
+    if(props.presentContent!==undefined&&typeof props.presentContent!=='function'){
+      throw new TypeError('Disclosure presentContent must be a JS presentation callback.');
+    }
+    if(entry.open){
+      // Called only for the committed open snapshot; the header's disabled or
+      // read-only state never disables independent content controls.
+      const content=props.presentContent===undefined?control.decoration(SpectrumFoundation.text(`${key}:content`,
+        ui.str(props.content,''),14,11,width-28,panelH-14,{size:16,color:p.muted,wrap:true,maxLines:4})):
+        props.presentContent(Object.freeze({width,height:panelH}));
+      const panel=ui.stack({key:`${key}:panel`,style:ui.absolute(0,rowH,width,panelH,{clip:true,overflow:'hidden'}),
+        interactive:false,pointerEvents:'none',children:content});
+      shells.push(panel);children.push(panel);
+    }
+    if(!quiet)decorate(flatQuad(`${key}:end`,0,rowH+(entry.open?panelH:0),width,1,p.border));
+    const root=ui.stack({key,style:{width,height:rowH+(entry.open?panelH:0)+(quiet?0:1)},
+      interactive:false,pointerEvents:'none',children});
+    return navigationShell(root,[header],decorations,shells);
   }
 }

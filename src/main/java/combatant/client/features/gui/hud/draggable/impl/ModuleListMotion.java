@@ -8,7 +8,8 @@
 package combatant.client.features.gui.hud.draggable.impl;
 
 import combatant.client.render.engine.animation.AnimatedRenderColors;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 
 final class ModuleListMotion {
     private ModuleListMotion() {}
@@ -33,8 +34,8 @@ final class ModuleListMotion {
 
         float sample(long now) {
             if (duration <= 0f || now - start >= duration) return target;
-            return AnimationUtility.lerp(from, target,
-                    AnimationUtility.smoothstep((now - start) / duration));
+            return ScalarInterpolation.lerpClampedNativePrecision(from, target,
+                    Easing.SMOOTHSTEP.applyClampedIeee((now - start) / duration));
         }
 
         void retarget(float value, long now, float durationMs) {
@@ -53,7 +54,7 @@ final class ModuleListMotion {
     }
 
     static float fit(float width, float naturalWidth, float height, float naturalHeight) {
-        return AnimationUtility.clamp01(Math.min(width / Math.max(0.001f, naturalWidth),
+        return ScalarInterpolation.clampUnitIeee(Math.min(width / Math.max(0.001f, naturalWidth),
                 height / Math.max(0.001f, naturalHeight)));
     }
 
@@ -91,7 +92,7 @@ final class ModuleListMotion {
 
         Palette sample(long now) {
             if (from == null || from.equals(target)) return target;
-            float t = AnimationUtility.smoothstep((now - start) / THEME_MS);
+            float t = Easing.SMOOTHSTEP.applyClampedIeee((now - start) / THEME_MS);
             return from.mix(target, t);
         }
 

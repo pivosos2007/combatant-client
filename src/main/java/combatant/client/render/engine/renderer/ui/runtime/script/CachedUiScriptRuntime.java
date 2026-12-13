@@ -88,6 +88,40 @@ public final class CachedUiScriptRuntime {
         return true;
     }
 
+    /**
+     * Trusted host admission for the currently applied and acknowledged script publication.
+     * No session is created for speculative results or inactive documents. The runtime
+     * passes the detached endpoint to the owning script lane; the host registers targets here.
+     */
+    public UiScriptAnimationSession openAnimationSession(String key, UiScriptModuleHandle handle,
+            int routes, int commands, int slots, int inputBytes, int outputBytes) {
+        requireDocumentThread();
+        if (!ownerActive() || handle == null) throw new IllegalStateException("UI document owner inactive");
+        State state = states.get(key != null && !key.isEmpty() ? key : "default");
+        UiScriptModule module = handle.module();
+        if (state == null || !editPublicationCurrent(state, handle, module, state.appliedPublication)
+                || state.workerThread == null)
+            throw new IllegalStateException("Animation requires an acknowledged script publication");
+        if (state.animationSession != null && state.animationSession.isCurrent())
+            throw new IllegalStateException("Animation publication already has a session");
+        state.retireAnimationSession();
+        var publication = state.appliedPublication;
+        long sourceGeneration = module.sources().generation();
+        long epoch = state.bindingEpoch;
+        Thread lane = state.workerThread;
+        var session = new UiScriptAnimationSession(state.runtime, publication,
+                () -> !state.disposed && ownerActive() && !state.blocked && state.treeReady
+                        && state.bindingEpoch == epoch && state.workerThread == lane
+                        && state.treeModule == module && handle.module() == module && !handle.isRuntimeBlocked()
+                        && module.sources().generation() == sourceGeneration
+                        && publication.equals(state.appliedPublication)
+                        && publication.equals(state.acknowledgedPublication),
+                lane, routes, commands, slots, inputBytes, outputBytes);
+        state.animationSession = session;
+        state.animationLane = new AnimationLane(module, publication, session.endpoint());
+        return session;
+    }
+
     void attachSettingControls(String key, UiScriptSettingControls catalog) {
         if (!ownerActive()) throw new IllegalStateException("UI document owner inactive");
         State state = state(key);
@@ -761,6 +795,25 @@ public final class CachedUiScriptRuntime {
      */
     private TreeUpdate acceptCompleted(State state, UiScriptModuleHandle handle, UiScriptModule module, String key) {
         TreeUpdate update = acceptCompletedInternal(state, handle, module, key);
+        var animation = state.animationSession;
+        if (animation != null) {
+            if (!animation.isCurrent()) state.retireAnimationSession();
+            else if (!state.awaitingOwner && !state.settingEditInFlight) {
+                try {
+                    animation.pump(System.nanoTime());
+                    if (animation.isCurrent()) {
+                        state.animationRequested.set(true);
+                        schedule(state);
+                    } else state.retireAnimationSession();
+                } catch (RuntimeException failure) {
+                    state.retireAnimationSession();
+                    FailureBoundary.requireRecoverable(failure);
+                    DebugLog.errorOnce("ui-animation-session:" + runtimeLabel(handle, key),
+                            "[UI Scripts] Animation exchange retired: %s", failure.getMessage(), failure);
+                    if (UiRuntimeValidation.enabled()) throw failure;
+                }
+            }
+        }
         var catalog = state.settingControls;
         if (catalog != null && !state.disposed) {
             try {
@@ -843,6 +896,8 @@ public final class CachedUiScriptRuntime {
                 } else {
                     state.clearMemoryRetry();
                     try {
+                        // Reconciliation can invalidate native property routes even if it fails.
+                        state.retireAnimationSession();
                         if (completed.window != null) state.virtualBinding.publish(completed.window, result.root());
                         else state.runtime.setTree(result.root());
                         if (state.disposed) return TreeUpdate.FAILED;
@@ -1226,7 +1281,11 @@ public final class CachedUiScriptRuntime {
             }
             if (state.awaitingOwner || state.settingEditInFlight) return;
             RenderRequest request = state.mailbox.getAndSet(null);
-            if (request == null || state.disposed || request.generation != generation
+            if (request == null) {
+                exchangeAnimation(state);
+                return;
+            }
+            if (state.disposed || request.generation != generation
                     || request.bindingEpoch != state.bindingEpoch) return;
             long start = System.nanoTime();
             long queueWaitNanos = Math.max(0L, start - request.enqueuedNanos);
@@ -1237,6 +1296,7 @@ public final class CachedUiScriptRuntime {
                                 if (state.ownerDecision.get() != null) schedule(state);
                             });
                 }
+                state.workerThread = Thread.currentThread();
                 UiScriptRenderResult result = state.workerInstance.renderForOwner(request.module, request.context, request.tracked);
                 boolean pending = result.publication() != null;
                 boolean delivered = false;
@@ -1271,7 +1331,25 @@ public final class CachedUiScriptRuntime {
         } finally {
             state.scheduled.set(false);
             if (state.ownerDecision.get() != null
-                    || !state.awaitingOwner && !state.settingEditInFlight && state.mailbox.get() != null) schedule(state);
+                    || !state.awaitingOwner && !state.settingEditInFlight
+                    && (state.mailbox.get() != null || state.animationRequested.get())) schedule(state);
+        }
+    }
+
+    /** Coalesced owner request. A native response is consumed only on this script lane. */
+    private void exchangeAnimation(State state) {
+        if (!state.animationRequested.getAndSet(false)) return;
+        var lane = state.animationLane;
+        if (lane == null || lane.endpoint.isClosed() || state.disposed || state.workerInstance == null
+                || !lane.publication.equals(state.acknowledgedPublication)) return;
+        try {
+            state.workerInstance.exchangeAnimations(lane.module, lane.publication, lane.endpoint);
+        } catch (RuntimeException | Error failure) {
+            lane.endpoint.fail();
+            FailureBoundary.requireRecoverable(failure);
+            DebugLog.errorOnce("ui-animation-lane:" + lane.module.id(),
+                    "[UI Scripts] Animation lane exchange failed: %s", failure.getMessage(), failure);
+            if (failure instanceof Error fatal) throw fatal;
         }
     }
 
@@ -1396,7 +1474,11 @@ public final class CachedUiScriptRuntime {
                             state.settingControls = null;
                             if (catalog != null) catalog.close();
                         } finally {
-                            state.runtime.releaseDocument();
+                            try {
+                                state.retireAnimationSession();
+                            } finally {
+                                state.runtime.releaseDocument();
+                            }
                         }
                     }
                 } catch (RuntimeException error) {
@@ -1568,6 +1650,8 @@ public final class CachedUiScriptRuntime {
     }
 
     private record OwnerDecision(UiScriptRenderResult result, boolean applied) { }
+    private record AnimationLane(UiScriptModule module, UiScriptRenderResult.Publication publication,
+                                 UiScriptAnimationSession.Endpoint endpoint) { }
 
     record OwnerProgress(UiScriptRenderResult.Publication decoded, UiScriptRenderResult.Publication applied,
                          UiScriptRenderResult.Publication acknowledged) { }
@@ -1589,6 +1673,10 @@ public final class CachedUiScriptRuntime {
         // A running evaluation may enqueue its single successor before leaving TaskScope.execute().
         private final TaskScope tasks = new TaskScope(2, () -> !disposed);
         private UiScriptEngine.Instance workerInstance;
+        private volatile Thread workerThread;
+        private UiScriptAnimationSession animationSession;
+        private volatile AnimationLane animationLane;
+        private final AtomicBoolean animationRequested = new AtomicBoolean();
         private final UiRuntime runtime = new UiRuntime();
         private UiScriptSettingControls settingControls;
         private final UiDynamicPatchBuffer dynamicPatches = new UiDynamicPatchBuffer();
@@ -1692,7 +1780,16 @@ public final class CachedUiScriptRuntime {
             invalidateBinding();
         }
 
+        private void retireAnimationSession() {
+            var retired = animationSession;
+            animationSession = null;
+            animationLane = null;
+            animationRequested.set(false);
+            if (retired != null) retired.close();
+        }
+
         private void invalidateBinding() {
+            retireAnimationSession();
             bindingEpoch++;
             sourceAvailable = false;
             releaseSourceSubscription();

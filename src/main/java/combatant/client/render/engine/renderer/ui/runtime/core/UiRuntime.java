@@ -691,6 +691,62 @@ public final class UiRuntime {
         return patched;
     }
 
+    /**
+     * Retarget an existing finite Float property on a live native node.
+     * An explicit normal writer or a tree revision change revokes the animation lease.
+     */
+    public void animateFloatProperty(UiNode node, String property, float target, long durationMs,
+                                     combatant.client.runtime.animation.easing.EasingCurve curve, long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree || node == null || !belongsToTree(node, root))
+            throw new IllegalArgumentException("Animation target is not a live document node");
+        root.state().ensureMotionScope(nowNanos).animateProperty(this, node, property, target,
+                UiMotionScope.durationNanos(durationMs), curve, nowNanos);
+    }
+
+    /** Starts or explicitly replaces a shared scalar playback on an existing finite Float property. */
+    public void playFloatProperty(UiNode node, String property,
+                                  combatant.client.runtime.animation.track.ScalarPlayback playback, long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree || node == null || !belongsToTree(node, root))
+            throw new IllegalArgumentException("Animation target is not a live document node");
+        root.state().ensureMotionScope(nowNanos).playProperty(this, node, property, playback, nowNanos);
+    }
+
+    /** Retargets a live physical property activation at the accepted owner boundary. */
+    public boolean retargetFloatProperty(UiNode node, String property,
+                                         combatant.client.runtime.animation.track.ScalarRetarget instruction, long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree || node == null || !belongsToTree(node, root))
+            throw new IllegalArgumentException("Animation target is not a live document node");
+        return root.state().ensureMotionScope(nowNanos).retargetProperty(this, node, property, instruction, nowNanos);
+    }
+
+    /** Cancels a current property lease, optionally restoring its pre-admission base value. */
+    public boolean cancelFloatProperty(UiNode node, String property, boolean restoreBase, long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree || node == null || !belongsToTree(node, root)) return false;
+        return root.state().ensureMotionScope(nowNanos).cancelProperty(this, node, property, restoreBase, nowNanos);
+    }
+
+    /** Binds one shared timeline to an exclusive group of native finite Float properties. */
+    public UiFloatTimeline playFloatTimeline(
+            combatant.client.runtime.animation.timeline.ScalarTimeline timeline,
+            combatant.client.runtime.animation.timeline.TimelineOutputBindings routing,
+            java.util.List<UiFloatTimeline.Target> targets, long nowNanos) {
+        requireOwnerThread();
+        if (released || releaseRequested || updatingTree || root == null)
+            throw new IllegalStateException("Animation document is not live");
+        return root.state().ensureMotionScope(nowNanos).playTimeline(this, timeline, routing, targets, nowNanos);
+    }
+
+    boolean isLiveAnimationTarget(UiNode node) {
+        return !released && !releaseRequested && !updatingTree && node != null && belongsToTree(node, root);
+    }
+
+    // Ordinary dynamic writers must reassert their value after an animation changed a slot.
+    void animatedPropChanged() { legacyPropRevision++; }
+
     /** Applies a dynamic property patch and returns the number of changed properties. */
     public int applyDynamicProps(UiDynamicPatchBuffer patches) {
         propPatchRequiresLayout = false;
@@ -839,24 +895,32 @@ public final class UiRuntime {
         inputDispatcher.pumpControls();
         if (released || releaseRequested) return;
         long start = System.nanoTime();
-        if (hasLayout) {
-            long fontGeneration = Fonts.generation();
-            boolean scrollChanged = UiScrollRuntime.tick(root, System.nanoTime());
-            if (scrollChanged || environmentLayoutDirty || fontGeneration != lastLayoutFontGeneration) {
-                if (context != null && context.textRenderer() != null) lastLayoutTextRenderer = context.textRenderer();
-                layoutEngine.layout(root, lastLayoutTextRenderer, lastLayoutX, lastLayoutY, lastLayoutWidth, lastLayoutHeight);
-                lastLayoutFontGeneration = fontGeneration;
-                environmentLayoutDirty = false;
+        UiNode paintRoot = root;
+        UiState motionRoot = paintRoot == null ? null : paintRoot.state();
+        if (motionRoot != null) motionRoot.beginMotionFrame(start);
+        try {
+            if (hasLayout) {
+                long fontGeneration = Fonts.generation();
+                boolean scrollChanged = UiScrollRuntime.tick(paintRoot, start);
+                if (scrollChanged || environmentLayoutDirty || fontGeneration != lastLayoutFontGeneration
+                        || paintRoot != null && paintRoot.assignmentDirty()) {
+                    if (context != null && context.textRenderer() != null) lastLayoutTextRenderer = context.textRenderer();
+                    layoutEngine.layout(paintRoot, lastLayoutTextRenderer, lastLayoutX, lastLayoutY, lastLayoutWidth, lastLayoutHeight);
+                    lastLayoutFontGeneration = fontGeneration;
+                    environmentLayoutDirty = false;
+                }
             }
+            inputDispatcher.setCoordinateTransform(context != null ? context.transform() : null);
+            if (afterScrollLayout != null) afterScrollLayout.run();
+            if (released || releaseRequested || root != paintRoot) return;
+            if (hasLayout && portalLayer != null) portalLayer.refresh(lastLayoutTextRenderer);
+            if (released || releaseRequested || root != paintRoot) return;
+            inputDispatcher.pruneInactive();
+            renderer.render(paintRoot, context);
+            diagnostics.counters().setRenderNanos(System.nanoTime() - start);
+        } finally {
+            if (motionRoot != null) motionRoot.endMotionFrame();
         }
-        inputDispatcher.setCoordinateTransform(context != null ? context.transform() : null);
-        if (afterScrollLayout != null) afterScrollLayout.run();
-        if (released || releaseRequested) return;
-        if (hasLayout && portalLayer != null) portalLayer.refresh(lastLayoutTextRenderer);
-        if (released || releaseRequested) return;
-        inputDispatcher.pruneInactive();
-        renderer.render(root, context);
-        diagnostics.counters().setRenderNanos(System.nanoTime() - start);
     }
 
     private UiNodeSpec resolveStyles(UiNodeSpec spec, UiNodeSpec previous, UiNodeSpec resolved) {

@@ -6,6 +6,7 @@
  */
 import { ui } from '../api/ui.js';
 import { collection } from '../api/collection.js';
+import { tableView } from '../api/table-view.js';
 
 const INDEX_ID = 'mounted-table-scroll';
 const VIEW_WIDTH = 180, VIEW_HEIGHT = 96, HEADER_HEIGHT = 24;
@@ -25,19 +26,7 @@ export function render(ctx) {
   // One detached native source sample. The Header is a sibling of the virtual Body,
   // not a row in its index. Neither the source nor the script stores scroll offsets.
   const {rows = [], widths = DEFAULT_WIDTHS, selectedId = null} = ctx.props;
-  const contentWidth = Math.max(VIEW_WIDTH, Table.contentWidthFor(widths));
-  const header = Table.Header({key:'header',widths,context:selectedId});
-  const body = Table.Body({key:'body',items:rows,widths,context:selectedId,
-    style:{width:contentWidth,height:VIEW_HEIGHT-HEADER_HEIGHT,flexGrow:0,flexShrink:0},
-    scrollbar:false,smoothScroll:false});
-  // Horizontal input and clipping belong to a single native ancestor. The inner
-  // vertical owner uses the same content origin and is independently virtualized.
-  return ui.scroll({key:'table-horizontal',interactive:true,pointerEvents:'auto',
-    scrollbar:false,smoothScroll:false,
-    style:{width:VIEW_WIDTH,height:VIEW_HEIGHT,display:'flex',flexDirection:'row',
-      alignItems:'start',justifyContent:'start',overflow:'scroll-x',clip:true,gap:0},
-    children:ui.column({key:'table-content',interactive:false,pointerEvents:'none',
-      style:{width:contentWidth,height:VIEW_HEIGHT,display:'flex',flexDirection:'column',
-        alignItems:'stretch',justifyContent:'start',flexGrow:0,flexShrink:0,gap:0},
-      children:[header,body]})});
+  return tableView.virtualFrame(Table, { key: 'table-horizontal', contentKey: 'table-content',
+    headerKey: 'header', bodyKey: 'body', viewportWidth: VIEW_WIDTH, viewportHeight: VIEW_HEIGHT,
+    headerHeight: HEADER_HEIGHT, widths, items: rows, context: selectedId });
 }

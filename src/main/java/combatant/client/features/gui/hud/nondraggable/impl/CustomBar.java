@@ -25,7 +25,9 @@ import combatant.client.features.map.locator.LocatorObservation;
 import combatant.client.features.map.locator.LocatorRuntime;
 import combatant.client.input.CombatantInput;
 import combatant.client.input.InputScope;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
@@ -496,7 +498,7 @@ public final class CustomBar extends AbstractHudElement {
                 ? bm.getLocatorLabelMode()
                 : LocatorLabelMode.ALWAYS;
         float labelAngle = labelsEnabled ? bm.getLocatorLabelAngle() : 0f;
-        float dt = drawHeads ? AnimationUtility.deltaTime() : 0.0f;
+        float dt = drawHeads ? FastFps.frameTiming().frameDeltaSeconds() : 0.0f;
 
         List<LocatorCandidate> candidates = new ArrayList<>();
         List<LocatorHead> heads = new ArrayList<>();
@@ -1147,8 +1149,8 @@ public final class CustomBar extends AbstractHudElement {
             LOCATOR_LABEL_POSITIONS.put(key, target);
             return target;
         }
-        float next = AnimationUtility.approach(currentValue, target, dt, LOCATOR_LABEL_POSITION_SPEED);
-        next = AnimationUtility.snap(next, target, 0.005f);
+        float next = ScalarInterpolation.stepByRateIeee(currentValue, target, dt, LOCATOR_LABEL_POSITION_SPEED);
+        next = ScalarInterpolation.snapWithinIeee(next, target, 0.005f);
         LOCATOR_LABEL_POSITIONS.put(key, next);
         return next;
     }
@@ -1201,13 +1203,13 @@ public final class CustomBar extends AbstractHudElement {
     }
 
     private static float locatorLabelEase(float alpha) {
-        return AnimationUtility.easeOutCubic(alpha);
+        return Easing.OUT_CUBIC.applyClampedIeee(alpha);
     }
 
     private static float updateLocatorLabelAnim(String key, float target, float dt) {
         float current = LOCATOR_LABEL_ANIM.getOrDefault(key, 0f);
-        float next = AnimationUtility.approach(current, target, dt, LOCATOR_LABEL_ANIM_SPEED);
-        next = AnimationUtility.snap(next, target, 0.01f);
+        float next = ScalarInterpolation.stepByRateIeee(current, target, dt, LOCATOR_LABEL_ANIM_SPEED);
+        next = ScalarInterpolation.snapWithinIeee(next, target, 0.01f);
         LOCATOR_LABEL_ANIM.put(key, next);
         return next;
     }
@@ -1218,8 +1220,8 @@ public final class CustomBar extends AbstractHudElement {
         while (it.hasNext()) {
             var entry = it.next();
             if (seen.contains(entry.getKey())) continue;
-            float next = AnimationUtility.approach(entry.getValue(), 0f, dt, LOCATOR_LABEL_ANIM_SPEED);
-            next = AnimationUtility.snap(next, 0f, 0.01f);
+            float next = ScalarInterpolation.stepByRateIeee(entry.getValue(), 0f, dt, LOCATOR_LABEL_ANIM_SPEED);
+            next = ScalarInterpolation.snapWithinIeee(next, 0f, 0.01f);
             if (next <= 0.0f) {
                 LOCATOR_LABEL_CACHE.remove(entry.getKey());
                 LOCATOR_LABEL_POSITIONS.remove(entry.getKey());

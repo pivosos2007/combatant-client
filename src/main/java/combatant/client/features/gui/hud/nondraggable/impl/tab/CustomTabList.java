@@ -20,7 +20,7 @@ import combatant.client.features.gui.preview.api.HudPreviewCanvas;
 import combatant.client.features.gui.preview.api.PreviewCatalog;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.features.relations.CategoryType;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
@@ -209,7 +209,7 @@ public final class CustomTabList extends AbstractHudElement {
         if (!renderingPreview) wasShown = show;
         renderAnimator.updateRows(show ? snapshot.visibleIds() : null);
 
-        float panelAlpha = AnimationUtility.easeOutCubic(panelPresence);
+        float panelAlpha = Easing.OUT_CUBIC.applyClampedIeee(panelPresence);
         float width = tabPanelWidth(screenW);
         float height = snapshot.height();
         float drawX = (screenW - width) * 0.5f;
@@ -354,7 +354,7 @@ public final class CustomTabList extends AbstractHudElement {
             TabListModel.Entry entry = entries.get(i);
             TabListAnimator.RowState state = renderAnimator.row(entry.id());
             float presence = state.presence;
-            float rowAlpha = panelAlpha * AnimationUtility.easeOutCubic(presence);
+            float rowAlpha = panelAlpha * Easing.OUT_CUBIC.applyClampedIeee(presence);
             if (rowAlpha <= 0.01f) continue;
 
             int col = i / rowsPerColumn;

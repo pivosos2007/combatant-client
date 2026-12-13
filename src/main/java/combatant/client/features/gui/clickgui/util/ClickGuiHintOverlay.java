@@ -10,7 +10,7 @@ package combatant.client.features.gui.clickgui.util;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 
 import combatant.client.render.engine.text.BuiltinFontCatalog;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.features.theme.Theme;
 import combatant.client.render.engine.text.TextRenderer;
@@ -26,7 +26,7 @@ public enum ClickGuiHintOverlay {
     private static long fontGeneration = Long.MIN_VALUE;
 
     public static void renderBottomLeft(float areaX, float areaY, float areaW, float areaH, float scale, float alpha, String... lines) {
-        float ui = AnimationUtility.clamp(scale, 1f, 2f);
+        float ui = ScalarInterpolation.clampIeee(scale, 1f, 2f);
         render(areaX, areaY, areaW, areaH, 7.1f * ui, 2.25f * ui, 12f * ui,
                 0.7f * ui, 0.8f * ui, alpha, lines);
     }
@@ -41,7 +41,7 @@ public enum ClickGuiHintOverlay {
                                float alpha, String... lines) {
         if (lines == null || lines.length == 0 || areaW <= 0.5f || areaH <= 0.5f) return;
         TextRenderer font = comfortaa();
-        float a = AnimationUtility.clamp01(alpha);
+        float a = ScalarInterpolation.clampUnitIeee(alpha);
         if (a <= 0.001f) return;
         float lineH = LayoutRender2D.textHeight(font, size);
 

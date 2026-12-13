@@ -14,7 +14,8 @@ import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGui
 import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
 import combatant.client.input.InputKeys;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
@@ -114,10 +115,10 @@ public final class ConfigDiffPanelComponent {
 
     public void render(float x, float y, float w, float h,
                        ConfigProfileMeta selected, ConfigProfileDiff diff, String error, SettingsGuiPalette palette) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         float target = openTarget ? 1f : 0f;
-        openAnim = AnimationUtility.approach(openAnim, target, dt, openTarget ? 12f : 13f);
-        openAnim = AnimationUtility.snap(openAnim, target, 0.01f);
+        openAnim = ScalarInterpolation.stepByRateIeee(openAnim, target, dt, openTarget ? 12f : 13f);
+        openAnim = ScalarInterpolation.snapWithinIeee(openAnim, target, 0.01f);
         if (!openTarget && openAnim <= 0.001f) {
             openAnim = 0f;
             return;
@@ -157,8 +158,8 @@ public final class ConfigDiffPanelComponent {
         updateScrollbarMetrics(bodyX, bodyY, bodyW, bodyH, maxScroll);
         if (draggingScrollbar) scrollToMouse(ClickGuiRenderer.getMouseY());
         scroll = ClickGuiMath.clamp(scroll, -maxScroll, 0f);
-        smoothedScroll = AnimationUtility.approach(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
-        smoothedScroll = AnimationUtility.snap(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
+        smoothedScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
+        smoothedScroll = ScalarInterpolation.snapWithinIeee(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
 
         boolean clipped = ScissorFunction.pushRaw(bodyX, bodyY, bodyW, bodyH);
         renderBody(bodyX, bodyY + smoothedScroll, bodyW - (scrollbarVisible ? 14f : 0f),
@@ -231,8 +232,8 @@ public final class ConfigDiffPanelComponent {
         closeX = groupX + size; closeY = groupY; closeW = size; closeH = size;
         boolean saveHover = ClickGuiMath.insideRect(mx, my, saveX, saveY, saveW, saveH);
         boolean closeHover = ClickGuiMath.insideRect(mx, my, closeX, closeY, closeW, closeH);
-        saveHoverAnim = AnimationUtility.approach(saveHoverAnim, saveHover ? 1f : 0f, AnimationUtility.deltaTime(), 10f);
-        closeHoverAnim = AnimationUtility.approach(closeHoverAnim, closeHover ? 1f : 0f, AnimationUtility.deltaTime(), 10f);
+        saveHoverAnim = ScalarInterpolation.stepByRateIeee(saveHoverAnim, saveHover ? 1f : 0f, FastFps.frameTiming().frameDeltaSeconds(), 10f);
+        closeHoverAnim = ScalarInterpolation.stepByRateIeee(closeHoverAnim, closeHover ? 1f : 0f, FastFps.frameTiming().frameDeltaSeconds(), 10f);
         int bg = LayoutRender2D.alpha(SettingsGuiPalette.mix(palette.panelPillBase(), palette.moduleCardTop(), 0.25f), openAnim);
         LayoutRender2D.roundedQuad(groupX, groupY, groupW, size, 8f, bg, bg, bg, bg);
         LayoutRender2D.roundedStroke(groupX, groupY, groupW, size, 8f,
@@ -500,7 +501,7 @@ public final class ConfigDiffPanelComponent {
         scrollbarH = Math.max(1f, h - 8f);
         scrollbarThumbH = Math.max(32f, scrollbarH * (scrollbarH / (scrollbarMaxScroll + scrollbarH)));
         float ratio = scrollbarMaxScroll <= 0f ? 0f : -smoothedScroll / scrollbarMaxScroll;
-        scrollbarThumbY = scrollbarY + (scrollbarH - scrollbarThumbH) * AnimationUtility.clamp(ratio, 0f, 1f);
+        scrollbarThumbY = scrollbarY + (scrollbarH - scrollbarThumbH) * ScalarInterpolation.clampIeee(ratio, 0f, 1f);
     }
 
     private boolean isScrollbarHovered(float mx, float my) {
@@ -514,8 +515,8 @@ public final class ConfigDiffPanelComponent {
         if (!scrollbarVisible || scrollbarMaxScroll <= 0f) return;
         float span = scrollbarH - scrollbarThumbH;
         if (span <= 0.5f) return;
-        float top = AnimationUtility.clamp(my - scrollbarDragOffset, scrollbarY, scrollbarY + span);
-        scroll = -scrollbarMaxScroll * AnimationUtility.clamp((top - scrollbarY) / span, 0f, 1f);
+        float top = ScalarInterpolation.clampIeee(my - scrollbarDragOffset, scrollbarY, scrollbarY + span);
+        scroll = -scrollbarMaxScroll * ScalarInterpolation.clampIeee((top - scrollbarY) / span, 0f, 1f);
     }
 
     public enum HeaderAction { NONE, SAVE, CLOSE, CONSUMED }

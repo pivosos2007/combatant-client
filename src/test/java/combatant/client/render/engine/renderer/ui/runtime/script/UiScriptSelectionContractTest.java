@@ -60,7 +60,8 @@ class UiScriptSelectionContractTest {
                 virtualId != null ? "virtualId:'" + virtualId + "'," : "",
                 combo ? "presentQuery:p=>({children:p.query})," : "", !combo));
         for (String file : new String[]{"select.js", "choice.js", "collection.js", "layout.js",
-                "control.js", "interaction.js", "text-field.js"}) {
+                "control.js", "interaction.js", "text-field.js", "menu.js", "action-group.js",
+                "collection-actions.js", "portal.js", "virtual-navigation.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptSelectionContractTest.class
                     .getResourceAsStream("/assets/combatant/ui/api/" + file))) {
                 sources.put(UiScriptModuleId.of("combatant:api/" + file),

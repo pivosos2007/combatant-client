@@ -8,10 +8,10 @@
 package combatant.client.render.engine.ui.geometry.impl;
 
 import combatant.client.render.engine.ui.geometry.UiRect;
-import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.UiAnalyticFieldCoverage;
 import java.util.Arrays;
 
-public final class UiCompoundSdf implements UiShape {
+public final class UiCompoundSdf implements UiAnalyticFieldCoverage {
     public static final int MAX_CIRCLES = 4;
 
     public enum Mode {
@@ -199,6 +199,18 @@ public final class UiCompoundSdf implements UiShape {
 
     public float secondSquircleExponent() {
         return secondSquircleExponent;
+    }
+
+    @Override public void describeField(Sink sink) {
+        switch (mode) {
+            case ISLAND_BLOB -> {
+                sink.islandBlob(smoothing, circles.length);
+                for (Circle source : circles) sink.circle(source.centerX(), source.centerY(), source.radius());
+            }
+            case SMOOTH_BOX_UNION -> sink.roundedUnion(firstBox, firstRadius, secondBox, secondRadius, smoothing);
+            case SMOOTH_SQUIRCLE_UNION -> sink.squircleUnion(firstBox, firstSquircleExponent,
+                    secondBox, secondSquircleExponent, smoothing);
+        }
     }
 
     private static UiRect circleBounds(Circle[] circles, float smoothing) {

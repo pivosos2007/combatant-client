@@ -1195,14 +1195,26 @@ function defineComponent(id, defaults, render) {
   return component;
 }
 
+function baseComponentKey(definition, localKey) {
+  if (typeof localKey !== "string") throw new TypeError("Component key must be a string.");
+  return localKey.length === 0
+    ? definition.emptyKey : definition.prefix + localKey.length + ":" + localKey + ":";
+}
+
+/** @internal Exact authored base key for a component with a direct native root.
+ * A component returning another component may append further key segments. */
+export function componentBaseKey(component, localKey = "") {
+  const definition = COMPONENTS.get(component);
+  if (definition === undefined) throw new TypeError("Unknown semantic component.");
+  return baseComponentKey(definition, localKey);
+}
+
 function composeComponent(definition, props) {
   for (const name of definition.defaultKeys) {
     if (props[name] === undefined) props[name] = definition.defaults[name];
   }
   const localKey = props.key ?? "";
-  if (typeof localKey !== "string") throw new TypeError("Component key must be a string.");
-  const key = localKey.length === 0
-    ? definition.emptyKey : definition.prefix + localKey.length + ":" + localKey + ":";
+  const key = baseComponentKey(definition, localKey);
   const children = componentContent(props.children);
   let slots = EMPTY_COMPONENT_SLOTS;
   const authoredSlots = props.slots;

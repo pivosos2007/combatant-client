@@ -9,7 +9,9 @@ package combatant.client.features.gui.hud;
 
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
@@ -64,7 +66,7 @@ public enum HudRenderUtil {
                                         float alpha) {
         CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.backdropBlurRect(
                 x, y, w, h, radius, large ? 12.0f : 6.0f, 1.0f,
-                AnimationUtility.clamp(alpha, 0.0f, 1.0f)));
+                ScalarInterpolation.clampUnitIeee(alpha)));
     }
 
     public static void drawBackdropBlurCorners(float x,
@@ -80,7 +82,7 @@ public enum HudRenderUtil {
         CombatantRenderSystem.ui().drawContext().submit(UiBlurComponent.backdropBlurRectCorners(
                 x, y, w, h, radiusTL, radiusTR, radiusBR, radiusBL,
                 large ? 12.0f : 6.0f, 1.0f,
-                AnimationUtility.clamp(alpha, 0.0f, 1.0f)));
+                ScalarInterpolation.clampUnitIeee(alpha)));
     }
 
     public static void drawReactiveGlass(float x, float y, float w, float h,
@@ -183,7 +185,7 @@ public enum HudRenderUtil {
                                        float glassAlpha) {
         if (blurAlpha <= 0.001f && glassAlpha <= 0.001f) return;
 
-        float materialAlpha = AnimationUtility.clamp(glassAlpha, 0.0f, 1.0f);
+        float materialAlpha = ScalarInterpolation.clampUnitIeee(glassAlpha);
         float safeScale = Math.max(0.001f, scale);
         if (materialAlpha <= 0.001f) return;
         LiquidGlassPreset preset = large
@@ -254,7 +256,7 @@ public enum HudRenderUtil {
                                               int tintArgb) {
         if (blurAlpha <= 0.001f && glassAlpha <= 0.001f) return;
 
-        float materialAlpha = AnimationUtility.clamp(glassAlpha, 0.0f, 1.0f);
+        float materialAlpha = ScalarInterpolation.clampUnitIeee(glassAlpha);
         float safeScale = Math.max(0.001f, scale);
         if (materialAlpha <= 0.001f) return;
         LiquidGlassPreset preset = large
@@ -330,7 +332,7 @@ public enum HudRenderUtil {
 
     /** Mixes a neutral HUD surface with one endpoint of the theme's real gradient. */
     public static int gradientSurface(int surface, int themeColor, float strength) {
-        float amount = AnimationUtility.clamp(strength, 0.0f, 1.0f);
+        float amount = ScalarInterpolation.clampUnitIeee(strength);
         int alpha = (surface >>> 24) & 0xFF;
         return setAlpha(mixColor(surface, setAlpha(themeColor, alpha), amount), alpha);
     }
@@ -353,7 +355,7 @@ public enum HudRenderUtil {
                                      int alpha, float alphaFactor) {
         if (renderer == null || w <= 0.0f || h <= 0.0f || thickness <= 0.0f) return;
         int resolvedAlpha = Math.round(Math.max(0, Math.min(255, alpha))
-                * AnimationUtility.clamp(alphaFactor, 0.0f, 1.0f));
+                * ScalarInterpolation.clampUnitIeee(alphaFactor));
         if (resolvedAlpha <= 0) return;
 
         if (themeGradient) {
@@ -390,7 +392,7 @@ public enum HudRenderUtil {
                                      float themeStrength) {
         if (renderer == null || w <= 0.0f || h <= 0.0f) return;
         int resolvedAlpha = Math.round(Math.max(0, Math.min(255, alpha))
-                * AnimationUtility.clamp(alphaFactor, 0.0f, 1.0f));
+                * ScalarInterpolation.clampUnitIeee(alphaFactor));
         if (resolvedAlpha <= 0) return;
 
         float safeScale = Math.max(0.001f, scale);
@@ -404,7 +406,7 @@ public enum HudRenderUtil {
         }
 
         Themes.GradientSpec gradient = Themes.hudShadowGradient();
-        float colorStrength = AnimationUtility.clamp(themeStrength, 0.0f, 1.0f);
+        float colorStrength = ScalarInterpolation.clampUnitIeee(themeStrength);
         int black = setAlpha(0xFF000000, resolvedAlpha);
         int start = setAlpha(mixColor(black, gradient.start(), colorStrength), resolvedAlpha);
         int end = setAlpha(mixColor(black, gradient.end(), colorStrength), resolvedAlpha);
@@ -475,24 +477,24 @@ public enum HudRenderUtil {
     public static float animateVisibility(float current, boolean visible) {
         float target = visible ? 1.0f : 0.0f;
         float duration = visible ? 0.30f : 0.20f;
-        float step = duration <= 0.0f ? 1.0f : AnimationUtility.clamp01(AnimationUtility.deltaTime() / duration);
+        float step = duration <= 0.0f ? 1.0f : ScalarInterpolation.clampUnitIeee(FastFps.frameTiming().frameDeltaSeconds() / duration);
         if (current < target) {
             current = Math.min(target, current + step);
         } else {
             current = Math.max(target, current - step);
         }
-        return AnimationUtility.snap(current, target, 0.001f);
+        return ScalarInterpolation.snapWithinIeee(current, target, 0.001f);
     }
 
     public static float visibilityScale(float progress) {
-        return AnimationUtility.easeOutBack(progress, 1.0f);
+        return Easing.OUT_BACK.applyBackClampedIeee(progress, 1.0f);
     }
 
     public static float animateDimension(float current, float target) {
         if (current < 0.0f) return target;
-        float progress = AnimationUtility.clamp01(AnimationUtility.deltaTime() / 0.10f);
+        float progress = ScalarInterpolation.clampUnitIeee(FastFps.frameTiming().frameDeltaSeconds() / 0.10f);
         float eased = 1.0f - (float) Math.pow(1.0f - progress, 4.0f);
-        float next = AnimationUtility.lerp(current, target, eased);
-        return AnimationUtility.snap(next, target, 0.05f);
+        float next = ScalarInterpolation.lerpClampedNativePrecision(current, target, eased);
+        return ScalarInterpolation.snapWithinIeee(next, target, 0.05f);
     }
 }

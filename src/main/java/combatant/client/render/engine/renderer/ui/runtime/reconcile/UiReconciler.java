@@ -77,6 +77,7 @@ public final class UiReconciler {
         private final ArrayList<UiNode.ReconcileState> journal = new ArrayList<>();
         private final ArrayList<LifecycleEvent> events;
         private ArrayList<UiNode> retiredRoots;
+        private ArrayList<UiNode> retiredMotionNodes;
         private ArrayList<ComponentChange> retiredComponents;
         private ArrayList<ComponentChange> provisionalComponents;
         private ArrayList<UiNode> layoutDirtyNodes;
@@ -105,6 +106,11 @@ public final class UiReconciler {
                 retiredRoots.add(node);
             }
             unmountSubtree(node, retained, this);
+        }
+
+        private void retireMotion(UiNode node) {
+            if (retiredMotionNodes == null) retiredMotionNodes = new ArrayList<>();
+            retiredMotionNodes.add(node);
         }
 
         private void retireComponents(UiNode node, int retained) {
@@ -161,6 +167,10 @@ public final class UiReconciler {
                 retiredRoots.clear();
             }
             try {
+                if (retiredMotionNodes != null) {
+                    for (UiNode node : retiredMotionNodes) node.state().retireMotion();
+                    retiredMotionNodes.clear();
+                }
                 int environmentEffects = publishComponents(documentEnvironment);
                 if (events != null) {
                     for (LifecycleEvent event : events) {
@@ -187,6 +197,7 @@ public final class UiReconciler {
             for (int i = journal.size() - 1; i >= 0; i--) journal.get(i).restore();
             journal.clear();
             if (retiredRoots != null) retiredRoots.clear();
+            if (retiredMotionNodes != null) retiredMotionNodes.clear();
             if (retiredComponents != null) retiredComponents.clear();
             if (provisionalComponents != null) {
                 for (ComponentChange change : provisionalComponents) {
@@ -318,6 +329,7 @@ public final class UiReconciler {
         for (UiNode child : node.children()) {
             unmountSubtree(child, 0, transaction);
         }
+        transaction.retireMotion(node);
         transaction.retireComponents(node, retained);
         transaction.stats.noteUnmounted();
         transaction.event(EventKind.UNMOUNT, node);

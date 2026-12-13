@@ -19,7 +19,8 @@ import combatant.client.features.module.Module;
 import combatant.client.config.SettingOwner;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureRegistry.Failure;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.render.helpers.SystemCursor;
 
@@ -219,7 +220,7 @@ public final class SettingErrorView {
     private static float hoverAnimation(Object owner, boolean hovered) {
         synchronized (HOVER_ANIMATIONS) {
             float current = HOVER_ANIMATIONS.getOrDefault(owner, 0f);
-            float next = AnimationUtility.approach(current, hovered ? 1f : 0f, 0.18f);
+            float next = ScalarInterpolation.lerpClampedNativePrecision(current, hovered ? 1f : 0f, 0.18f);
             HOVER_ANIMATIONS.put(owner, next);
             return next;
         }
@@ -229,9 +230,9 @@ public final class SettingErrorView {
         synchronized (ACTION_HOVER_ANIMATIONS) {
             float[] values = ACTION_HOVER_ANIMATIONS.computeIfAbsent(owner, ignored -> new float[2]);
             float target = hovered ? 1f : 0f;
-            float next = AnimationUtility.approach(
-                    values[index], target, AnimationUtility.deltaTime(), 14f);
-            values[index] = AnimationUtility.snap(next, target, 0.0001f);
+            float next = ScalarInterpolation.stepByRateIeee(
+                    values[index], target, FastFps.frameTiming().frameDeltaSeconds(), 14f);
+            values[index] = ScalarInterpolation.snapWithinIeee(next, target, 0.0001f);
             return values[index];
         }
     }

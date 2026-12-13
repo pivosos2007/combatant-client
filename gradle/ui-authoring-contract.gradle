@@ -104,6 +104,25 @@ def loadSchema = {
     schema.eventDocs.each { event, docs ->
         require(schema.eventAliases.containsValue(event) && docsValid(docs), "invalid event documentation ${event}")
     }
+    require(schema.portalOpening instanceof List && !schema.portalOpening.isEmpty(), 'missing portal opening fields')
+    Set portalKeys = new LinkedHashSet()
+    schema.portalOpening.each { field ->
+        require(field instanceof Map && identifier(field.key) && portalKeys.add(field.key), 'invalid or duplicate portal field')
+        require(field.kind in ['enum', 'boolean', 'positiveFloat', 'nonnegativeFloat'], "invalid portal kind for ${field.key}")
+        require(field.keySet().every { it in ['key', 'kind', 'values', 'default'] }, "unknown portal descriptor field for ${field.key}")
+        require(field.kind == 'enum' ? distinctStrings(field.values) : !field.containsKey('values'),
+                "invalid portal enum values for ${field.key}")
+        if (field.containsKey('default')) {
+            def value = field['default']
+            boolean valid
+            if (field.kind == 'enum') valid = value instanceof String && field.values.contains(value)
+            else if (field.kind == 'boolean') valid = value instanceof Boolean
+            else valid = value instanceof Number && Double.isFinite(value.doubleValue()) &&
+                    Float.isFinite(value.floatValue()) && value.doubleValue() >= 0 &&
+                    (field.kind == 'nonnegativeFloat' || value.floatValue() > 0)
+            require(valid, "invalid portal default for ${field.key}")
+        }
+    }
     return [schema: schema, styles: styles]
 }
 
@@ -111,7 +130,8 @@ def runtimeContract = { schema, styles ->
     [version: schema.version, nodeTypes: schema.nodeTypes, structuralNodeKeys: schema.nodeFields.collect { it.key },
      eventAliases: schema.eventAliases, styleKeys: new ArrayList(styles.keySet()),
      promotedStyles: schema.promotedStyles, styleValues: schema.styleValues,
-     styleAliases: schema.styleAliases, styleValueAliases: schema.styleValueAliases]
+     styleAliases: schema.styleAliases, styleValueAliases: schema.styleValueAliases,
+     portalOpening: schema.portalOpening]
 }
 def quote = { String value -> JsonOutput.toJson(value) }
 def union = { values -> values.collect { quote(it) }.join(' | ') }
@@ -169,7 +189,19 @@ def declarationSection = { schema, styles ->
         emitDocs(lines, field.doc)
         lines.add("  ${field.key}${field.required == true ? '' : '?'}: ${field.type};".toString())
     }
-    lines.addAll(['} & UiLayoutProps & UiEventAliases;', endMarker])
+    lines.addAll(['} & UiLayoutProps & UiEventAliases;', '',
+                  '/** Complete detached opening declaration consumed by native portal admission. */',
+                  'export type UiPortalOpening = Readonly<{'])
+    schema.portalOpening.each { field ->
+        String type = field.kind == 'enum' ? union(field.values) : field.kind == 'boolean' ? 'boolean' : 'number'
+        lines.add("  ${field.key}: ${type};".toString())
+    }
+    lines.addAll(['}>;', '', '/** Portal authoring options; omitted fields use the generated policy defaults. */',
+                  'export type UiPortalOptions = Readonly<{'])
+    schema.portalOpening.each { field ->
+        lines.add("  ${field.key}${field.containsKey('default') ? '?' : ''}: UiPortalOpening[${quote(field.key)}];".toString())
+    }
+    lines.addAll(['}>;', endMarker])
     return lines.join('\n')
 }
 

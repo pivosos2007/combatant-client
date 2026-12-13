@@ -12,7 +12,7 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiMaterialComponent;
 import combatant.client.render.engine.rhi.CombatantRhi;
-import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
+import combatant.client.render.engine.ui.geometry.UiShape;
 import combatant.client.render.engine.ui.material.UiGlassVisual;
 import combatant.client.render.engine.ui.material.UiMaterialClimateSpec;
 import combatant.client.render.engine.ui.material.UiPaint;
@@ -189,12 +189,12 @@ public final class HudClimateSurface {
 
     /** Optional climate coat for opaque, matte, cellular and metallic HUD materials. */
     public static void drawMaterialClimate(UiDrawContext renderer,
-                                           UiPrimitive primitive,
+                                           UiShape geometry,
                                            float opacity) {
-        if (renderer == null || primitive == null || opacity <= 0f) return;
+        if (renderer == null || geometry == null || opacity <= 0f) return;
         var values = materialClimate();
         if (!values.active()) return;
-        renderer.submit(UiMaterialComponent.climatePrimitive(primitive,
+        renderer.submit(UiMaterialComponent.climatePrimitive(geometry,
                 UiPaint.solid(
                         (Math.round(Math.min(1f, opacity) * 255f) << 24) | 0x00FFFFFF), values));
     }

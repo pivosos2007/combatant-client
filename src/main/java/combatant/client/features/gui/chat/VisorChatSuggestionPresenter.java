@@ -11,7 +11,9 @@ import combatant.client.features.command.CommandManager;
 import combatant.client.features.gui.hud.draggable.impl.BetterChat;
 import combatant.client.mixins.accessors.ChatScreenAccessor;
 import combatant.client.mixins.accessors.SuggestionWindowAccessor;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.helpers.SystemCursor;
 import combatant.client.util.chat.ChatPasswordHeuristics;
 import combatant.client.util.logging.DebugLog;
@@ -272,14 +274,14 @@ final class VisorChatSuggestionPresenter {
         if (!wasSuggestActive) {
             suggestAppearProgress = 0f;
         }
-        suggestAppearProgress = AnimationUtility.approach(
+        suggestAppearProgress = ScalarInterpolation.stepByRateIeee(
                 suggestAppearProgress,
                 1f,
-                AnimationUtility.deltaTime(),
+                FastFps.frameTiming().frameDeltaSeconds(),
                 12.0f
         );
-        suggestAppearProgress = AnimationUtility.snap(suggestAppearProgress, 1f, 0.015f);
-        float suggestEase = AnimationUtility.easeInOutCubic(suggestAppearProgress);
+        suggestAppearProgress = ScalarInterpolation.snapWithinIeee(suggestAppearProgress, 1f, 0.015f);
+        float suggestEase = Easing.IN_OUT_CUBIC.applyClampedIeee(suggestAppearProgress);
         float suggestOffsetY = (1f - suggestEase) * 7f;
         float visualY = y + suggestOffsetY;
 

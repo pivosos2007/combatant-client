@@ -4,72 +4,72 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Compose shared navigation buttons, separators and overflow presentation with intrinsic measurement and stable item identity.
+import { ui } from '../../../ui.js';
+import { control } from '../../../control.js';
+import { actionGroup } from '../../../action-group.js';
+import { navigationRoute } from '../../../navigation-route.js';
 import { SpectrumFoundation } from './foundation.js';
+import { navigationButton, navigationShell } from './navigation-presentation.js';
+
+// Compatibility with the Java lab's hidden-index calculation. This is a
+// preferred-width estimate only, not text measurement or native layout.
+const preferred=(item,size)=>Math.max(42,Math.ceil(String(item.label||'').length*size*.54)+22);
+
 export class SpectrumBreadcrumbs {
   static layout(items,width,size=16,forceCollapse=false) {
-    const measure=label=>Math.max(42,Math.ceil(String(label||'').length*size*.54)+22);
-    const full=items.reduce((sum,item)=>sum+measure(item.label)+20,0);
-    const collapsed=items.length>3&&(forceCollapse||full>width);
-    let visible=items.map((item,i)=>({item,i}));
-    let hidden=[];
-    if(collapsed){
-      let keep=items.length-1;
-      let budget=measure(items[0].label)+measure(items[keep].label)+68;
-      while(keep>2&&budget+measure(items[keep-1].label)+20<width){
-        keep--;budget+=measure(items[keep].label)+20;
-      }
-      hidden=items.slice(1,keep);
-      visible=[{item:items[0],i:0},{item:{id:'__overflow',label:'…'},i:-1},
-        ...items.slice(keep).map((item,i)=>({item,i:keep+i}))];
-    }
-    return {visible,hidden};
+    const projection=navigationRoute.path(items,{width,measure:item=>preferred(item,size),forceCollapse});
+    // Retain the documented caller-facing shape; the common projection itself
+    // uses tagged overflow, never a fake collection item ID.
+    return {visible:projection.visible.map(cell=>cell.kind==='overflow'?{item:{id:'__overflow',label:'…'},i:-1}:
+      {item:cell.entry.item,i:cell.index}),hidden:projection.hidden.map(cell=>cell.entry.item)};
   }
   static render(props={}) {
     const key=ui.str(props.key,'s2:breadcrumbs'),p=SpectrumFoundation.colors(props.colors);
-    const items=Array.isArray(props.items)?props.items:[];
+    const items=props.items===undefined?[]:props.items;
     const width=Math.max(160,ui.num(props.width,520)),height=ui.str(props.size,'M')==='L'?44:36;
     const size=height===44?19:16;
-    // Source Sans 3 advance estimate for layout only; the text renderer draws the glyphs.
-    const measure=label=>Math.max(42,Math.ceil(String(label||'').length*size*.54)+22);
-    const layout=SpectrumBreadcrumbs.layout(items,width,size,props.collapse===true);
-    const visible=layout.visible;
-    const children=[];
-    let x=0;
-    visible.forEach(({item,i},n)=>{
-      const last=i===items.length-1;
-      const overflow=i===-1;
-      const disabled=!!item.disabled;
-      const w=overflow?38:Math.min(width-x,measure(item.label));
-      const nodeKey=`${key}:${overflow?'overflow':item.id}`;
-      if(n>0){
-        children.push(ui.svg({key:`${nodeKey}:separator`,asset:'chevron-right',
-          tint:p.muted,interactive:false,class:ui.abs(x,10,16,16)}));x+=19;
+    const disabled=!!props.disabled,readOnly=!!props.readOnly;
+    const [overflow]=actionGroup.project([{id:'overflow',onClick:props.onOverflow}],{disabled,readOnly});
+    const projection=navigationRoute.path(items,{width,measure:item=>preferred(item,size),
+      forceCollapse:props.collapse===true,allowCollapse:props.onOverflow!==undefined,disabled,readOnly});
+    // The host uses this exact raw overflow key. Reject the reserved identity,
+    // including in the hidden partition, instead of aliasing two action roots.
+    for(const cell of [...projection.visible,...projection.hidden])if(cell.kind==='route'&&
+        (typeof cell.entry.key!=='string'||cell.entry.key==='overflow')){
+      throw new TypeError('Spectrum breadcrumb IDs must be stable strings other than overflow.');
+    }
+    const children=[],headers=[],decorations=[];
+    const decorate=node=>{const passive=control.decoration(node);children.push(passive);decorations.push(passive);};
+    for(const [index,cell] of projection.visible.entries()){
+      const isOverflow=cell.kind==='overflow',entry=isOverflow?overflow:cell.entry;
+      const w=cell.width,nodeKey=`${key}:${entry.key}`,label=isOverflow?'…':entry.item.label||'';
+      if(index>0){
+        const sep=projection.separatorWidth,icon=Math.min(16,sep);
+        decorate(ui.stack({key:`${key}#separator:${entry.key}`,style:{width:sep,height,flexShrink:0},
+          interactive:false,children:[ui.svg({key:`${nodeKey}:separator`,asset:'chevron-right',tint:p.muted,
+            interactive:false,style:ui.absolute(0,(height-icon)/2,icon,icon)})]}));
       }
-      const actualW=Math.max(1,Math.min(w,width-x));
-      if(!last){
-        children.push(ui.button({key:nodeKey,
-          class:ui.abs(x,0,actualW,height,SpectrumFoundation.cursor(disabled)),
-          stateValues:{disabled},stateMotions:{hover:{durationMs:120,easing:'out-cubic'},
-            focusVisible:{durationMs:110,easing:'out-cubic'}},
-          ...(!disabled?{onClick:overflow?props.onOverflow:item.onClick}:{}),
-          children:[
-            SpectrumFoundation.rect(`${nodeKey}:hover`,0,1,actualW,height-2,5,'#00000000',undefined,0,
-              {stateSource:'parent',fillReactive:{base:p.text,alphaBase:0,
-                alphaTerms:disabled?{}:{hover:.065,press:.11}}}),
-            SpectrumFoundation.rect(`${nodeKey}:focus`,1,1,actualW-2,height-2,5,'#00000000',p.focus,2,
-              {stateSource:'parent',strokeReactive:{base:p.focus,alphaBase:0,
-                alphaTerms:disabled?{}:{focusVisible:1}}}),
-            SpectrumFoundation.text(`${nodeKey}:label`,item.label||'',8,0,actualW-10,height,
-              {size,strong:false,color:disabled?p.disabled:p.muted})
-          ]}));
-      } else {
-        children.push(SpectrumFoundation.text(`${nodeKey}:current`,item.label||'',x+6,0,
-          Math.max(1,actualW-6),height,{size,strong:true,color:p.text}));
+      const pad=Math.min(8,w/4),labelWidth=w-2*pad;
+      if(!isOverflow&&cell.current){
+        decorate(ui.stack({key:nodeKey,style:{width:w,height,flexShrink:0,clip:true,overflow:'hidden'},
+          interactive:false,children:[SpectrumFoundation.text(`${nodeKey}:current`,label,pad,0,labelWidth,height,
+            {size,strong:true,color:disabled?p.disabled:p.text})]}));
+        continue;
       }
-      x+=actualW;
-    });
-    // Exposed for a caller-owned popup, never owns global overlay state itself.
-    return SpectrumFoundation.surface(key,width,height,children);
+      const inset=Math.min(1,w/4);
+      const button=navigationButton({key:nodeKey,entry,reducedMotion:props.reducedMotion??false,
+        style:{width:w,height,flexShrink:0,clip:true,overflow:'hidden'},children:[
+          SpectrumFoundation.rect(`${nodeKey}:hover`,0,1,w,height-2,5,'#00000000',undefined,0,
+            {stateSource:'parent',fillReactive:{base:p.text,alphaBase:0,alphaTerms:entry.blocked?{}:{hover:.065,press:.11}}}),
+          SpectrumFoundation.rect(`${nodeKey}:focus`,inset,1,w-2*inset,height-2,5,'#00000000',p.focus,2,
+            {stateSource:'parent',strokeReactive:{base:p.focus,alphaBase:0,alphaTerms:entry.blocked?{}:{focusVisible:1}}}),
+          SpectrumFoundation.text(`${nodeKey}:label`,label,pad,0,labelWidth,height,
+            {size,color:entry.blocked?p.disabled:p.muted})]});
+      children.push(button);headers.push(button);
+    }
+    const row=ui.row({key:`${key}:path`,style:{width:'fill',height,gap:0,alignItems:'center'},
+      interactive:false,pointerEvents:'none',children});
+    const root=ui.stack({key,style:{width,height},interactive:false,pointerEvents:'none',children:[row]});
+    return navigationShell(root,headers,decorations,[row]);
   }
 }

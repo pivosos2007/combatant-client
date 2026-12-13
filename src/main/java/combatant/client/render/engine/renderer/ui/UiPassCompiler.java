@@ -61,6 +61,14 @@ public final class UiPassCompiler {
         return !pending.isEmpty();
     }
 
+    void cancelOrdered(OrderedUiBatcher batcher) {
+        if (!pending.isEmpty()) pending.removeIf(work -> work instanceof OrderedSubmission ordered && ordered.batcher() == batcher);
+    }
+
+    void discardPending() {
+        pending.clear();
+    }
+
     public UiBatchPlan compile(UiSemanticCommandBuffer semanticCommands) {
         if (compiling) throw new IllegalStateException("Recursive UI plan compilation");
         compiling = true;
@@ -151,6 +159,15 @@ public final class UiPassCompiler {
         boolean finish = submission.finish();
         int orderedBatchCount = batcher.pendingBatchCount();
 
+        // Compilation and execution share one frame; direct and callback paths may both
+        // submit partially before failing. Transfer before either can access the pinned view.
+        if (!batcher.prepareSubmissionBorrows()) {
+            DebugLog.warnOnce("ui.asset.lease.replay-backend",
+                    "[UI] Discarding ordered texture submission outside its backend or recording phase");
+            batcher.releaseAfterDeferred();
+            return new UiBatchPlan.Pass("Ui.DiscardedOrderedSequence", 0, (frame, rhi) -> {});
+        }
+
         OrderedKind kind = classifyOrdered(batcher);
         if (kind == OrderedKind.ITEMS) {
             return new UiBatchPlan.Pass(
@@ -235,6 +252,11 @@ public final class UiPassCompiler {
                 vertices += batch.mesh.getVertexCount();
                 indices += batch.mesh.getIndicesCount();
 
+                if (batch.hasTablePaint()) {
+                    UiNativeTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, mainColorView,
+                            secondaryReplayView, appliedScissor, primaryScratch, replayScratch);
+                    continue;
+                }
                 if (batch.clipSnapshot.usesAnalyticPipeline() && matchesScissor(batch.scissorSnapshot, appliedScissor)
                         && UiNativeClip.appendBatch(CombatantRenderSystem.rhi(), batch, mainColorView,
                                 secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
@@ -405,7 +427,7 @@ public final class UiPassCompiler {
             } else if (entry instanceof DrawBatch batch) {
                 if (batch.type.usesBlur()
                         || batch.type.usesPreparedGlass() || batch.type.requiresMaterialScene()
-                        || batch.type.usesClimate()) {
+                        || batch.type.usesClimate() || batch.requiresShaderScene()) {
                     return OrderedKind.CAPTURE_AWARE;
                 }
                 hasDraws = true;
@@ -482,7 +504,9 @@ public final class UiPassCompiler {
             }
             if (!(entry instanceof DrawBatch batch)) continue;
             needsEffectsTarget |= batch.type.usesBlur();
-            needsCurrentTargetSnapshot |= batch.type.usesClimate();
+            // Captured-world reads also reserve scratch for the possible replay-alias copy.
+            needsCurrentTargetSnapshot |= batch.type.usesClimate() || batch.requiresShaderScene();
+            needsCapturedScene |= batch.requiresShaderCapturedScene();
             if (batch.type.requiresMaterialScene()) {
                 needsMaterialOutput = true;
                 needsCurrentTargetSnapshot |= batch.materialLightingSource
@@ -532,6 +556,7 @@ public final class UiPassCompiler {
         boolean blur = false;
         boolean preparedGlass = false;
         boolean climateRefraction = false;
+        boolean shaderScene = false;
         boolean unknown = false;
         for (Object entry : batcher.order) {
             if (entry instanceof ItemBatch) {
@@ -542,6 +567,7 @@ public final class UiPassCompiler {
                 blur |= batch.type.usesBlur();
                 preparedGlass |= batch.type.usesPreparedGlass();
                 climateRefraction |= batch.type.usesClimate();
+                shaderScene |= batch.requiresShaderScene();
             } else {
                 unknown = true;
             }
@@ -552,6 +578,7 @@ public final class UiPassCompiler {
         appendReason(reason, blur ? "blur_capture" : null);
         appendReason(reason, preparedGlass ? "prepared_glass" : null);
         appendReason(reason, climateRefraction ? "climate_refraction_capture" : null);
+        appendReason(reason, shaderScene ? "shader_material_scene_capture" : null);
         appendReason(reason, unknown ? "unknown_entry" : null);
         return reason.isEmpty() ? "unsupported_order" : reason.toString();
     }

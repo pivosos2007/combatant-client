@@ -9,9 +9,9 @@ package combatant.client.render.engine.ui.geometry.impl;
 
 import combatant.client.render.engine.ui.geometry.UiPointSequence;
 import combatant.client.render.engine.ui.geometry.UiRect;
-import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.UiPathSource;
 
-public record UiBezier(UiPointSequence coordinates) implements UiShape {
+public record UiBezier(UiPointSequence coordinates) implements UiPathSource {
     public UiBezier(double[] points, int count) {
         this(new UiPointSequence(points, count));
     }
@@ -21,4 +21,5 @@ public record UiBezier(UiPointSequence coordinates) implements UiShape {
     }
 
     @Override public UiRect bounds() { return coordinates.bounds(); }
+    @Override public void describePath(Sink sink) { sink.cubicBezier(coordinates); }
 }

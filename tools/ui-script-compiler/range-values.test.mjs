@@ -5,12 +5,19 @@
  * Licensed under the GNU General Public License v3.0.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { range } from '../../src/main/resources/assets/combatant/ui/api/range.js';
 import { color } from '../../src/main/resources/assets/combatant/ui/api/paint.js';
-import { SpectrumSlider } from '../../src/main/resources/assets/combatant/ui/api/kits/adobe/spectrum2/slider.js';
-import { SpectrumProgressBar } from '../../src/main/resources/assets/combatant/ui/api/kits/adobe/spectrum2/progress-bar.js';
-import { SpectrumProgressCircle } from '../../src/main/resources/assets/combatant/ui/api/kits/adobe/spectrum2/progress-circle.js';
-import { SpectrumMeter } from '../../src/main/resources/assets/combatant/ui/api/kits/adobe/spectrum2/meter.js';
+
+const api = new URL('../../src/main/resources/assets/combatant/ui/api/', import.meta.url);
+globalThis.__combatant_ui_contract = JSON.parse(readFileSync(new URL('ui.contract.json', api), 'utf8'));
+globalThis.__combatant_ui_validation = process.argv.includes('--strict');
+globalThis.ui = (await import(new URL('ui.js', api))).ui;
+const kit = new URL('kits/adobe/spectrum2/', api);
+const { SpectrumSlider } = await import(new URL('slider.js', kit));
+const { SpectrumProgressBar } = await import(new URL('progress-bar.js', kit));
+const { SpectrumProgressCircle } = await import(new URL('progress-circle.js', kit));
+const { SpectrumMeter } = await import(new URL('meter.js', kit));
 
 let checks = 0;
 const eq = (actual, expected) => { assert.deepEqual(actual, expected); checks++; };

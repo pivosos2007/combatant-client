@@ -48,7 +48,7 @@ import combatant.client.render.engine.ui.material.UiStroke;
 import combatant.client.render.helpers.PlayerHeadRenderer;
 import combatant.client.runtime.CombatantBuild;
 import combatant.client.runtime.RuntimeGate;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.util.logging.DebugLog;
 import combatant.client.util.screen.ClientScreen;
 import java.time.LocalDate;
@@ -515,7 +515,7 @@ public final class CombatantMainMenuScreen extends Screen {
             double midX = (x1 + x2 + bx1 + bx2) * 0.25;
             double midY = (y1 + y2 + by1 + by2) * 0.25;
             float nx = (float) ((midX - centerX) / halfW);
-            float ny = AnimationUtility.clamp01((float) ((midY - centerY) / halfH));
+            float ny = ScalarInterpolation.clampUnitIeee((float) ((midY - centerY) / halfH));
             float accentMix = 0.04f + 0.10f * Math.max(0f, nx) + 0.06f * ny;
             float blackMix = ny > 0.55f ? (nx >= 0f ? 0.82f : 0.90f) : (nx > 0.05f ? 0.87f : 0.92f);
             int faceAlpha = Math.round(opacity * (210f + Math.min(drop, 4f) * 10f));

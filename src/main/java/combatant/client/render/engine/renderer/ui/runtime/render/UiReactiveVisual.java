@@ -10,6 +10,7 @@ package combatant.client.render.engine.renderer.ui.runtime.render;
 import combatant.client.render.engine.renderer.ui.runtime.animation.UiEasing;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiEnvironment;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiMotionSlot;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiThemeRegistry;
@@ -55,6 +56,8 @@ public final class UiReactiveVisual {
         Motion motion = motion(props.get("stateMotions"), name);
         // The source owns the shared signal and its inherited motion policy.
         long duration = source.environment(UiEnvironment.REDUCED_MOTION) ? 0L : motion.durationMs();
+        UiMotionSlot slot = UiMotionSlot.forReactiveName(name);
+        if (slot != null) return source.state().motion(slot, target, duration, motion.easing().curve(), nowNanos);
         return source.state().motion("reactive:" + name, target, duration, motion.easing(), nowNanos);
     }
 

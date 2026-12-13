@@ -15,7 +15,9 @@ import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
@@ -206,8 +208,8 @@ public final class ThemeComponent {
         }
 
         scroll = ClickGuiMath.clamp(scroll, -maxScroll, 0f);
-        smoothedScroll = AnimationUtility.approach(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
-        smoothedScroll = AnimationUtility.snap(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
+        smoothedScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
+        smoothedScroll = ScalarInterpolation.snapWithinIeee(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
         // The selection halo belongs to the card, but extends a few pixels beyond it.
         float glowClipPadding = 9f;
         boolean clipped = ScissorFunction.pushRaw(
@@ -255,7 +257,7 @@ public final class ThemeComponent {
 
     private void updateSelectedAnimations(List<Themes.ThemeEntry> entries) {
         String currentId = Theme.currentId();
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         liveThemeIds.clear();
 
         for (Themes.ThemeEntry entry : entries) {
@@ -263,8 +265,8 @@ public final class ThemeComponent {
             liveThemeIds.add(id);
             float target = id.equals(currentId) ? 1f : 0f;
             float value = selectedAnimByTheme.getOrDefault(id, target);
-            value = AnimationUtility.approach(value, target, dt, target > value ? 11.5f : 9.5f);
-            value = AnimationUtility.snap(value, target, 0.002f);
+            value = ScalarInterpolation.stepByRateIeee(value, target, dt, target > value ? 11.5f : 9.5f);
+            value = ScalarInterpolation.snapWithinIeee(value, target, 0.002f);
             selectedAnimByTheme.put(id, value);
         }
 
@@ -286,7 +288,7 @@ public final class ThemeComponent {
                                float selectedAnim,
                                String[] labels) {
         Themes.Theme t = entry.theme();
-        float selected = AnimationUtility.easeInOutCubic(selectedAnim);
+        float selected = Easing.IN_OUT_CUBIC.applyClampedIeee(selectedAnim);
         int selectedAccent = SettingsGuiPalette.withAlpha(t.accent(), Math.round(82f * selected));
         int selectedAccentSoft = SettingsGuiPalette.withAlpha(t.accentSoft(), Math.round(48f * selected));
 
@@ -393,8 +395,8 @@ public final class ThemeComponent {
 
             String key = entry.getId() + "#" + i;
             float anim = swatchHoverByKey.getOrDefault(key, 0f);
-            anim = AnimationUtility.approach(anim, hovered ? 1f : 0f, 0.20f);
-            anim = AnimationUtility.snap(anim, hovered ? 1f : 0f, 0.01f);
+            anim = ScalarInterpolation.lerpClampedNativePrecision(anim, hovered ? 1f : 0f, 0.20f);
+            anim = ScalarInterpolation.snapWithinIeee(anim, hovered ? 1f : 0f, 0.01f);
             swatchHoverByKey.put(key, anim);
 
             float grow = hoverBoost * anim;
@@ -533,7 +535,7 @@ public final class ThemeComponent {
         scrollbarH = menuH - 116f;
         scrollbarThumbH = Math.max(40f, scrollbarH * (areaH / contentH));
         float ratio = scrollbarMaxScroll <= 0f ? 0f : (-smoothedScroll / scrollbarMaxScroll);
-        scrollbarThumbY = scrollbarY + (scrollbarH - scrollbarThumbH) * AnimationUtility.clamp(ratio, 0f, 1f);
+        scrollbarThumbY = scrollbarY + (scrollbarH - scrollbarThumbH) * ScalarInterpolation.clampIeee(ratio, 0f, 1f);
     }
 
     private boolean isScrollbarHovered(float mx, float my) {
@@ -546,9 +548,9 @@ public final class ThemeComponent {
         if (!scrollbarVisible || scrollbarMaxScroll <= 0f) return;
         float span = scrollbarH - scrollbarThumbH;
         if (span <= 0.5f) return;
-        float thumbTop = AnimationUtility.clamp(my - scrollbarDragOffset, scrollbarY, scrollbarY + span);
+        float thumbTop = ScalarInterpolation.clampIeee(my - scrollbarDragOffset, scrollbarY, scrollbarY + span);
         float ratio = (thumbTop - scrollbarY) / span;
-        scroll = -scrollbarMaxScroll * AnimationUtility.clamp(ratio, 0f, 1f);
+        scroll = -scrollbarMaxScroll * ScalarInterpolation.clampIeee(ratio, 0f, 1f);
     }
 
     public enum ThemeActionType {

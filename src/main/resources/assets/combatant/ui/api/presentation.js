@@ -5,11 +5,15 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { ui } from './ui.js';
-import { control } from './control.js';
+import { ui, guardComponentRoot } from './ui.js';
+import { control, captureOwnedChildren, validateOwnedShell, validateOwnedDecoration } from './control.js';
 
 const PANEL_SLOTS = new Set(['heading', 'actions', 'media', 'footer']);
 const ROW_SLOTS = new Set(['leading', 'label', 'description']);
+const LABEL_SLOTS = new Set(['leading', 'trailing']);
+const LABEL_REGIONS = ['root', 'leading', 'content', 'trailing'];
+const LABEL_OVERRIDES = LABEL_REGIONS.slice(1);
+const LABEL_FLOW = Object.freeze({ display: 'flex', flexDirection: 'row', alignItems: 'center' });
 const ACTION_ITEM_SLOTS = new Set(['leading', 'label', 'trailing', 'actions']);
 const ACTION_ITEM_REGIONS = ['root', 'actions'];
 const ACTION_ITEM_OVERRIDES = ['actions'];
@@ -138,4 +142,25 @@ function defineActionItem(id, kind, definition) {
   });
 }
 
-export const presentation = Object.freeze({ definePanel, defineRow, defineActionItem });
+function guardLabel(node, expected) {
+  validateOwnedShell(node, expected);
+  validateOwnedDecoration(node);
+}
+
+/** A passive label surface with independent leading, content and trailing regions.
+ * Native flow measures the regions; all slots and descendants must remain decorative. */
+function defineLabel(id, definition = EMPTY) {
+  const styles = compileRegions(definition, LABEL_REGIONS);
+  return ui.component(id, {}, (props, scope) => {
+    const overrides = validateScope(props, scope, LABEL_SLOTS, LABEL_OVERRIDES);
+    const children = [];
+    appendRegion(children, 'column', 'leading', styles, overrides, scope.slots.leading);
+    appendRegion(children, 'column', 'content', styles, overrides, scope.children);
+    appendRegion(children, 'column', 'trailing', styles, overrides, scope.slots.trailing);
+    const node = region('panel', scope.key, ui.style(LABEL_FLOW, styles.root(props.style)),
+      children, true, props.class);
+    return guardComponentRoot(node, guardLabel, captureOwnedChildren(node.children));
+  });
+}
+
+export const presentation = Object.freeze({ definePanel, defineRow, defineActionItem, defineLabel });

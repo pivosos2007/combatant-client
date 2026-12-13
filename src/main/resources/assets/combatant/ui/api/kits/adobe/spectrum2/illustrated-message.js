@@ -4,9 +4,10 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Compose reusable empty-state content with asset, text and optional action slots using shared layout and buttons.
 import { SpectrumFoundation } from './foundation.js';
-import { SpectrumButtonGroup } from './button-group.js';
+import { ui } from '../../../ui.js';
+import { message } from '../../../message.js';
+import { messageText, messageActions } from './message-presentation.js';
 
 export class SpectrumIllustratedMessage {
   static render(props={}) {
@@ -17,16 +18,14 @@ export class SpectrumIllustratedMessage {
     const scale=size==='S'?.8:size==='L'?1.18:1;
     const horizontal=props.orientation==='horizontal'&&width>=470;
     const imageSize=Math.round(118*scale);
-    const iconX=horizontal?14:Math.round((width-imageSize)/2);
-    const iconY=horizontal?28:12;
-    const textX=horizontal?imageSize+38:12;
-    const textW=horizontal?width-textX-12:width-24;
-    const titleY=horizontal?14:imageSize+27;
-    const buttons=Array.isArray(props.actions)?props.actions:[];
-    const buttonH=40;
-    const buttonY=horizontal?126:titleY+96;
-    const maxButtonsWidth=Math.min(textW,290);
-    const height=horizontal?Math.max(imageSize+56,buttonY+buttonH+12):buttonY+buttonH+12;
+    const textW=horizontal?width-imageSize-48:width-24;
+    const buttons=props.actions===undefined?[]:props.actions;
+    const action=messageActions(buttons,{width:Math.min(textW,290),colors:p,
+      disabled:!!props.disabled,readOnly:!!props.readOnly,reducedMotion:props.reducedMotion??false,
+      center:!horizontal});
+    const buttonH=Math.max(40,action.height);
+    const height=horizontal?Math.max(imageSize+56,126+buttonH+12):imageSize+27+96+buttonH+12;
+    const iconX=0,iconY=0;
     const nodes=[
       // Background uses Spectrum's semantic fill, with geometric accent details.
       ui.circle({key:`${key}:illustration:halo`,style:ui.absolute(iconX,iconY,imageSize,imageSize),
@@ -41,20 +40,16 @@ export class SpectrumIllustratedMessage {
         iconY+imageSize*.60,imageSize*.27,imageSize*.27),fill:p.accent,interactive:false}),
       SpectrumFoundation.text(`${key}:illustration:plus`,'+',iconX+imageSize*.6,
         iconY+imageSize*.6,imageSize*.27,imageSize*.27,{size:20*scale,strong:true,align:'center',color:p.onAccent}),
-      SpectrumFoundation.text(`${key}:heading`,props.title||'No items yet',textX,titleY,textW,35,
-        {size:size==='L'?23:20,strong:true,color:p.text,align:horizontal?'left':'center'}),
-      SpectrumFoundation.text(`${key}:description`,props.description||'',textX,titleY+40,textW,52,
-        {size:16,color:p.muted,wrap:true,maxLines:2,align:horizontal?'left':'center'}),
     ];
-    if(buttons.length){
-      const buttonWidth=Math.min(textW,maxButtonsWidth);
-      const group=SpectrumButtonGroup.render({key:`${key}:actions`,width:buttonWidth,
-        gap:10,items:buttons.map((action,i)=>({id:ui.str(action.id,`button-${i}`),
-          label:action.label,variant:action.variant||'secondary',disabled:!!action.disabled,
-          onClick:action.onClick,width:Math.max(80,Math.floor((buttonWidth-10)/Math.max(1,buttons.length)))}))});
-      const x=textX+(horizontal?0:Math.max(0,(textW-buttonWidth)/2));
-      nodes.push({...group,style:ui.absolute(x,buttonY,buttonWidth,buttonH)});
-    }
-    return SpectrumFoundation.surface(key,width,height,nodes);
+    const align=horizontal?'left':'center';
+    return message.surface({key,width,height,direction:horizontal?'row':'column',
+      flowStyle:{paddingX:12,paddingTop:horizontal?14:12,paddingBottom:12,
+        gap:horizontal?24:15,alignItems:'center'},
+      mediaStyle:{width:imageSize,height:imageSize},media:nodes,
+      contentStyle:{gap:4},heading:messageText(`${key}:heading`,props.title||'No items yet',
+        {size:size==='L'?23:20,strong:true,color:p.text,height:35,align}),
+      body:messageText(`${key}:description`,props.description||'',{size:16,color:p.muted,
+        height:52,align}),actions:action.node,
+      regionStyles:{footer:{justifyContent:horizontal?'start':'center'}}});
   }
 }

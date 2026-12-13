@@ -13,6 +13,10 @@ type Item = UiChoiceItem & { id: number | bigint; label: string };
 const items: readonly Item[] = [{id:1n,label:'one',onClick:'choose'}];
 const List = choice.virtual<'single', Item>('native-index', 'single', {present: p => ({children:ui.text({text:p.readOnly ? 'locked' : p.item.label})})});
 List({key:'list',items,selected:1n,readOnly:true,style:{width:100,height:50}});
+const axis: 'y' = List.navigation.axis;
+void axis;
+// @ts-expect-error navigation handoff cannot be replaced
+List.navigation = {axis:'y',focusTarget:{path:[]}};
 // @ts-expect-error read-only is a host boolean flag
 List({key:'list',items,selected:1n,readOnly:'yes'});
 const Eager=choice.define<'multiple', Item>('eager','multiple',{present:p=>({children:p.readOnly ? 'locked' : p.item.label})});

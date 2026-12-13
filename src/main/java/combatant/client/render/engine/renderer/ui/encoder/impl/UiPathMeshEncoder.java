@@ -12,7 +12,11 @@ import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiPathDrawApi;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiMeshPaint;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiPathCoveragePayload;
 import combatant.client.render.engine.ui.geometry.UiPathCurve;
+import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.ui.material.UiPathAreaFill;
 import combatant.client.render.engine.ui.material.UiPathStrokeLayer;
 import combatant.client.render.engine.ui.material.UiStroke;
@@ -20,7 +24,7 @@ import combatant.client.render.engine.uniform.MeshBuilder;
 import java.awt.Color;
 
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.appendPolygon;
-import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.appendPolygonGradient;
+import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.appendPaintedPolygon;
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.roundedRectAnchor;
 
 public final class UiPathMeshEncoder {
@@ -28,8 +32,11 @@ public final class UiPathMeshEncoder {
     private final double[] connectorTmp = new double[64];
     private final double[] connectorAnchorTmp = new double[4];
     private final UiPathDrawApi pathDrawApi = new UiPathDrawApi();
-    private final int[] polygonIndexTmp = new int[64];
-    private final int[] polygonVertexTmp = new int[64];
+
+    UiPathCoveragePayload pathCoverage() { return pathDrawApi.pathCoverage(); }
+    private int[] polygonIndexTmp = new int[64];
+    private int[] polygonVertexTmp = new int[64];
+    private final UiMeshPaint meshPaint = new UiMeshPaint();
 
     public UiPathMeshEncoder(UiDrawContext context) {
         this.context = context;
@@ -266,40 +273,49 @@ public final class UiPathMeshEncoder {
     }
 
     public void polygon(double[] points, int pointCount, int argb) {
-        int safeCount = Math.min(pointCount, points != null ? points.length / 2 : 0);
-        safeCount = Math.min(safeCount, Math.min(polygonIndexTmp.length, polygonVertexTmp.length));
-        if (points == null || safeCount < 3) return;
-
-        context.record(UiCommandKind.PATH);
-        boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-        appendPolygon(mesh, points, safeCount, polygonIndexTmp, polygonVertexTmp, argb);
-        context.endAutoBatch(auto);
+        polygonInternal(points, pointCount, argb, null);
     }
 
     public void polygonGradient(double[] points, int pointCount,
                                  double x, double y, double width, double height,
                                  int startArgb, int endArgb, float angleDeg, float offsetPx) {
-        if (points == null || pointCount < 3) return;
+        polygonPaint(points, pointCount, UiRect.of(x, y, width, height),
+                UiPaint.linear(startArgb, endArgb, angleDeg, offsetPx));
+    }
 
+    public void polygonPaint(double[] points, int pointCount, UiRect bounds, UiPaint paint) {
+        UiMeshPaint.requireColorPaint(paint);
+        if (paint.isSolid()) {
+            polygon(points, pointCount, paint.solidColor());
+        } else {
+            meshPaint.set(bounds, paint);
+            polygonInternal(points, pointCount, 0, meshPaint);
+        }
+    }
+
+    private void polygonInternal(double[] points, int pointCount, int argb, UiMeshPaint paint) {
+        int count = Math.min(pointCount, points != null ? points.length / 2 : 0);
+        if (count < 3) return;
+        if (count > polygonIndexTmp.length) {
+            int capacity = Math.max(count, polygonIndexTmp.length * 2);
+            polygonIndexTmp = new int[capacity];
+            polygonVertexTmp = new int[capacity];
+        }
         context.record(UiCommandKind.PATH);
         boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.SHAPE, null, null);
-        if (batch == null) {
+        try {
+            DrawBatch batch = paint != null && paint.gradientStops() != null
+                    ? context.batches().getOrCreateGradient(paint.gradientStops())
+                    : context.batches().getOrCreate(
+                            paint == null ? UiBatchDescriptors.SHAPE : UiBatchDescriptors.PRIMITIVE, null, null);
+            if (batch == null) return;
+            MeshBuilder mesh = batch.mesh;
+            mesh.alpha = drawOpacity();
+            if (paint == null) appendPolygon(mesh, points, count, polygonIndexTmp, polygonVertexTmp, argb);
+            else appendPaintedPolygon(mesh, points, count, polygonIndexTmp, polygonVertexTmp, paint);
+        } finally {
             context.endAutoBatch(auto);
-            return;
         }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-        appendPolygonGradient(mesh, points, pointCount, polygonIndexTmp, polygonVertexTmp,
-                x, y, width, height, startArgb, endArgb, angleDeg, offsetPx);
-        context.endAutoBatch(auto);
     }
 
     public void polygonStroke(double[] points, int pointCount, double thickness, boolean closed, int argb) {
@@ -342,9 +358,15 @@ public final class UiPathMeshEncoder {
         if (t <= 0.0) return;
 
         UiStroke stroke = roundCapsAndJoins ? UiStroke.of(t).withRoundCapsAndJoins() : UiStroke.of(t);
+        polylinePaint(points, pointCount, closed, stroke, UiRect.of(x, y, width, height),
+                UiPaint.linear(startArgb, endArgb, angleDeg, offsetPx));
+    }
+
+    public void polylinePaint(double[] points, int pointCount, boolean closed, UiStroke stroke,
+                              UiRect bounds, UiPaint paint) {
+        UiMeshPaint.requireColorPaint(paint);
+        if (points == null || pointCount < 2 || stroke == null || !stroke.enabled()) return;
         context.record(UiCommandKind.PATH);
-        pathDrawApi.drawLinearGradientStroke(context.batches(), drawOpacity(), points, pointCount, closed, t,
-                stroke.cap(), stroke.join(), x, y, width, height,
-                startArgb, endArgb, angleDeg, offsetPx);
+        pathDrawApi.drawPaintStroke(context.batches(), drawOpacity(), points, pointCount, closed, stroke, bounds, paint);
     }
 }

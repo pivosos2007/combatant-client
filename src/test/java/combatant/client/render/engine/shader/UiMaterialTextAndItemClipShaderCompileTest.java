@@ -107,7 +107,7 @@ final class UiMaterialTextAndItemClipShaderCompileTest {
             source = source.replaceFirst("#version (330|420|430) core", "#version 450 core");
             source = CombatantShaderSources.ensureVulkanMacro(source);
         }
-        long result = shaderc_compile_into_spv(compiler, source, kind, id.toString(), "main", options);
+        long result = ShadercTestCompiler.compile(compiler, source, kind, id.toString(), "main", options);
         assertNotEquals(0L, result);
         try {
             assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result),

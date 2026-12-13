@@ -17,7 +17,7 @@ import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.clickgui.util.ClickGuiMath;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
@@ -172,8 +172,8 @@ public final class ModuleComponent {
             scrollToMouse(ClickGuiRenderer.getMouseY());
         }
         scroll = ClickGuiMath.clamp(scroll, -clamped, 0f);
-        smoothedScroll = AnimationUtility.approach(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
-        smoothedScroll = AnimationUtility.snap(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
+        smoothedScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothedScroll, scroll, draggingScrollbar ? 0.55f : 0.2f);
+        smoothedScroll = ScalarInterpolation.snapWithinIeee(smoothedScroll, scroll, draggingScrollbar ? 0.01f : 0.05f);
         if (clipped) ScissorFunction.pop();
 
         renderScrollbar(menuX, menuY, menuH, clamped, palette);
@@ -218,13 +218,13 @@ public final class ModuleComponent {
         Module faultModule = ModuleManager.get(entry.getId());
         boolean failed = entry.failed() || SettingErrorView.hasFailure(faultModule);
         boolean quarantined = ErrorHandler.blocked(faultModule);
-        float enabledAnim = stateAnimById.compute(entry.getId(), (k, v) -> AnimationUtility.approach(v == null ? 0f : v, entry.enabled() ? 1f : 0f, 0.16f));
+        float enabledAnim = stateAnimById.compute(entry.getId(), (k, v) -> ScalarInterpolation.lerpClampedNativePrecision(v == null ? 0f : v, entry.enabled() ? 1f : 0f, 0.16f));
         boolean hovered = ClickGuiMath.insideRect(ClickGuiRenderer.getMouseX(), ClickGuiRenderer.getMouseY(), x, y, w, h);
         if (hovered) {
             hoverSoundCardIdThisFrame = entry.getId();
             if (!entry.getId().equals(lastHoverSoundCardId)) GuiSound.MODULE_HOVER.feedback(0.60);
         }
-        float hoverAnim = hoverAnimById.compute(entry.getId(), (k, v) -> AnimationUtility.approach(v == null ? 0f : v, hovered ? 1f : 0f, 0.18f));
+        float hoverAnim = hoverAnimById.compute(entry.getId(), (k, v) -> ScalarInterpolation.lerpClampedNativePrecision(v == null ? 0f : v, hovered ? 1f : 0f, 0.18f));
         Parallax parallax = computeParallax(ClickGuiRenderer.getMouseX(), ClickGuiRenderer.getMouseY(), x, y, w, h, hoverAnim);
         int brightnessOffset = Math.round(9f * enabledAnim);
         int alphaOffset = 150 + Math.round(105f * enabledAnim);
@@ -449,7 +449,7 @@ public final class ModuleComponent {
         float viewHeight = menuH - offsetY * 2f;
         scrollbarThumbH = Math.max(40f, viewHeight * (viewHeight / (contentHeight + viewHeight)));
         float scrollRatio = contentHeight <= 0f ? 0f : (-smoothedScroll / contentHeight);
-        scrollbarThumbY = scrollbarY + (scrollbarH - scrollbarThumbH) * AnimationUtility.clamp(scrollRatio, 0f, 1f);
+        scrollbarThumbY = scrollbarY + (scrollbarH - scrollbarThumbH) * ScalarInterpolation.clampIeee(scrollRatio, 0f, 1f);
     }
 
     private boolean isScrollbarHovered(float mx, float my) {
@@ -462,9 +462,9 @@ public final class ModuleComponent {
         if (!scrollbarVisible || scrollbarMaxScroll <= 0f) return;
         float span = scrollbarH - scrollbarThumbH;
         if (span <= 0.5f) return;
-        float thumbTop = AnimationUtility.clamp(my - scrollbarDragOffset, scrollbarY, scrollbarY + span);
+        float thumbTop = ScalarInterpolation.clampIeee(my - scrollbarDragOffset, scrollbarY, scrollbarY + span);
         float ratio = (thumbTop - scrollbarY) / span;
-        scroll = -scrollbarMaxScroll * AnimationUtility.clamp(ratio, 0f, 1f);
+        scroll = -scrollbarMaxScroll * ScalarInterpolation.clampIeee(ratio, 0f, 1f);
     }
 
     private float descriptionHeight(String description, float w) {

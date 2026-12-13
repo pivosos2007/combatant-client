@@ -9,6 +9,7 @@ import type { UiCollectionKey, UiVirtualCollectionProps } from './collection.js'
 import type { UiButtonActions, UiButtonDefinition, UiButtonSignal } from './control.js';
 import type { UiInlineStyle, UiSemanticComponent, UiNode } from './ui.js';
 import type { UiMotionDeclaration } from './interaction.js';
+import type { UiVirtualNavigationDeclaration } from './virtual-navigation.js';
 
 export type UiChoiceMode = 'single' | 'multiple';
 export type UiChoiceItem = Readonly<UiButtonActions & { id: UiCollectionKey; disabled?: boolean }>;
@@ -31,6 +32,11 @@ export type UiChoiceDefinition<T extends UiChoiceItem> = {
 /** Native window only; selection may include keys outside the window. */
 export type UiVirtualChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> =
   Omit<UiVirtualCollectionProps<T>, 'context'> & Pick<UiChoiceProps<M, T>, 'selected' | 'disabled' | 'readOnly' | 'reducedMotion'>;
+export type UiVirtualChoice<M extends UiChoiceMode, T extends UiChoiceItem> =
+  ((props: UiVirtualChoiceProps<M, T>) => UiNode) & Readonly<{
+    /** Static host handoff; reading it does not enable keyboard navigation. */
+    navigation: UiVirtualNavigationDeclaration & Readonly<{ axis: 'y' }>;
+  }>;
 export declare const choice: Readonly<{
   /** Each item's action requests a change from the external value owner. No JS selection store. */
   define<M extends UiChoiceMode, T extends UiChoiceItem = UiChoiceItem>(
@@ -39,5 +45,5 @@ export declare const choice: Readonly<{
   /** id must match the native index definition. Only the projected array is rendered. */
   virtual<M extends UiChoiceMode, T extends UiChoiceItem = UiChoiceItem>(
     id: string, mode: M, definition: UiChoiceDefinition<T>
-  ): (props: UiVirtualChoiceProps<M, T>) => UiNode;
+  ): UiVirtualChoice<M, T>;
 }>;

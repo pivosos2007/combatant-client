@@ -11,7 +11,9 @@ import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.theme.EditableClickGuiTheme;
 import combatant.client.features.theme.Themes;
 import combatant.client.input.InputKeys;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
@@ -60,14 +62,14 @@ public final class ThemeEditorPreviewComponent {
                        float my) {
         if (editor == null) {
             previewUnit = 0f;
-            previewAnim = AnimationUtility.approach(previewAnim, 0f, AnimationUtility.deltaTime(), 12f);
+            previewAnim = ScalarInterpolation.stepByRateIeee(previewAnim, 0f, FastFps.frameTiming().frameDeltaSeconds(), 12f);
             return;
         }
 
-        float dt = AnimationUtility.deltaTime();
-        previewAnim = AnimationUtility.approach(previewAnim, 1f, dt, 12f);
-        previewAnim = AnimationUtility.snap(previewAnim, 1f, 0.01f);
-        float alpha = AnimationUtility.easeInOutCubic(previewAnim);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        previewAnim = ScalarInterpolation.stepByRateIeee(previewAnim, 1f, dt, 12f);
+        previewAnim = ScalarInterpolation.snapWithinIeee(previewAnim, 1f, 0.01f);
+        float alpha = Easing.IN_OUT_CUBIC.applyClampedIeee(previewAnim);
         if (alpha <= 0.01f) return;
 
         float safePad = 44f;

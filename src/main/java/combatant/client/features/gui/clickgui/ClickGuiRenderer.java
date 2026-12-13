@@ -31,7 +31,7 @@ import combatant.client.input.InputModifiers;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
 import combatant.client.input.minecraft.CombatantTextInputTarget;
 import combatant.client.mixininterface.IGuiGraphics;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
@@ -933,8 +933,8 @@ public enum ClickGuiRenderer {
         if (dt < 0f) dt = 0f;
         float target = opening ? 1.0f : 0.0f;
         float speed = opening ? LIFECYCLE_OPEN_SPEED : LIFECYCLE_CLOSE_SPEED;
-        lifecycleAnim = AnimationUtility.approach(lifecycleAnim, target, dt, speed);
-        lifecycleAnim = AnimationUtility.snap(lifecycleAnim, target, 0.002f);
+        lifecycleAnim = ScalarInterpolation.stepByRateIeee(lifecycleAnim, target, dt, speed);
+        lifecycleAnim = ScalarInterpolation.snapWithinIeee(lifecycleAnim, target, 0.002f);
     }
 
     private static boolean sectionsClosed() {

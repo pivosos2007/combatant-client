@@ -5,10 +5,11 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { ui, guardComponentRoot } from './ui.js';
+import { ui, guardComponentRoot, componentBaseKey } from './ui.js';
 import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent } from './control.js';
 import { collection, readKeySet } from './collection.js';
 import { layout } from './layout.js';
+import { virtualNavigation } from './virtual-navigation.js';
 
 const ROW = layout.flow({ direction: 'row' });
 const COLUMN = layout.flow({ direction: 'column' });
@@ -63,7 +64,7 @@ function compileOptions(id, mode, definition) {
       selected: multiple ? context.selected.has(key) : context.selected === key,
       reducedMotion: context.reducedMotion });
   }
-  return { multiple, keyOf, render };
+  return { multiple, keyOf, render, Option };
 }
 
 function define(id, mode, definition) {
@@ -87,9 +88,9 @@ function define(id, mode, definition) {
 
 /** The ID is the native index ID, not a local key or action capability. */
 function defineVirtual(id, mode, definition) {
-  const { multiple, keyOf, render } = compileOptions(id, mode, definition);
+  const { multiple, keyOf, render, Option } = compileOptions(id, mode, definition);
   const Window = collection.virtual(id, 'y', keyOf, render);
-  return function virtualChoice(props) {
+  function virtualChoice(props) {
     if (!props || typeof props !== 'object' || Array.isArray(props)) throw new TypeError('Invalid virtual choice props.');
     if (Object.hasOwn(props, 'context')) throw new TypeError('Virtual choice owns its context.');
     const { selected, disabled = false, readOnly = false, reducedMotion = false, ...window } = props;
@@ -98,7 +99,13 @@ function defineVirtual(id, mode, definition) {
       reducedMotion: flag(reducedMotion, 'Choice reducedMotion'),
       selected: selection(selected, multiple),
     } });
-  };
+  }
+  // The indexed row wrapper is passive; its one direct native button is the target.
+  const navigation = Object.freeze({ axis: 'y', focusTarget: virtualNavigation.focusTarget([
+    { key: componentBaseKey(Option), type: 'button' },
+  ]) });
+  Object.defineProperty(virtualChoice, 'navigation', { value: navigation, enumerable: true });
+  return virtualChoice;
 }
 
 export const choice = Object.freeze({ define, virtual: defineVirtual });

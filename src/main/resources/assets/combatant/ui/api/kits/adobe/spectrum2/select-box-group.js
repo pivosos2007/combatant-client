@@ -4,23 +4,19 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-// TODO: Compose selectable cards using shared selection model and collection layout; preserve radio/checkbox semantics and visual variants.
+import { ui } from '../../../ui.js';
 import { SpectrumFoundation } from './foundation.js';
+import { choices, choiceTracks, choiceGrid, fieldSurface } from './selection-group-presentation.js';
 export class SpectrumSelectBoxGroup {
   static render(props={}) {
     const key=ui.str(props.key,'s2:select-box-group'),p=SpectrumFoundation.colors(props.colors);
-    const width=Math.max(170,ui.num(props.width,550)),items=Array.isArray(props.items)?props.items:[];
-    const selected=Array.isArray(props.selectedIds)?props.selectedIds:[];
-    const horizontal=props.orientation!=='vertical',gap=12;
-    const columns=horizontal?Math.min(items.length||1,Math.max(1,Math.floor((width+gap)/174))):1;
-    const w=(width-gap*(columns-1))/columns,cardH=106;
-    const children=[SpectrumFoundation.text(`${key}:label`,ui.str(props.label,'Choose an option'),
-      0,0,width,28,{size:17,strong:true})];
-    items.forEach((item,index)=>{
-      const id=ui.str(item.id,`option-${index}`),chosen=selected.includes(id),
-        disabled=!!props.disabled||!!item.disabled;
-      const x=(index%columns)*(w+gap),y=42+Math.floor(index/columns)*(cardH+gap);
-      const nodeKey=`${key}:item:${id}`;
+    const width=Math.max(170,ui.num(props.width,550)),cardH=106;
+    const mode=props.selectionMode??'single';
+    const entries=choices(props,mode,mode==='none'?[]:props.selectedIds);
+    const frame=choiceTracks(entries.length,width,cardH,162,props.orientation!=='vertical',12,12);
+    const grid=choiceGrid(key,entries,frame,0,42,(item,view)=>{
+      const {key:nodeKey,width:w,selected:chosen,disabled,onClick}=view;
+      const id=item.id;
       const border=chosen?p.accent:disabled?p.disabled:p.border;
       const childrenCard=[
         ui.shape({key:`${nodeKey}:surface`,shape:'box',style:ui.absolute(0,0,w,cardH),
@@ -44,12 +40,12 @@ export class SpectrumSelectBoxGroup {
         fill:'#00000000',stroke:p.focus,strokeWidth:2,interactive:false,
         stateSource:'parent',strokeReactive:{base:p.focus,alphaBase:0,
           alphaTerms:disabled?{}:{focusVisible:1}}}));
-      children.push(ui.button({key:nodeKey,class:ui.abs(x,y,w,cardH,SpectrumFoundation.cursor(disabled)),
+      return ui.button({key:nodeKey,class:SpectrumFoundation.cursor(disabled),
         stateValues:{selected:chosen,disabled},stateMotions:{hover:{durationMs:125,easing:'out-cubic'},
           focusVisible:{durationMs:100,easing:'out-cubic'}},
-        ...(disabled?{}:{onClick:item.onClick}),children:childrenCard}));
+        ...(disabled?{}:{onClick}),children:childrenCard});
     });
-    const rows=Math.ceil(items.length/columns);
-    return SpectrumFoundation.surface(key,width,42+rows*cardH+Math.max(0,rows-1)*gap,children);
+    return fieldSurface({key,width,height:42+frame.height,label:ui.str(props.label,'Choose an option'),
+      labelHeight:28,palette:p,disabled:!!props.disabled,grid});
   }
 }

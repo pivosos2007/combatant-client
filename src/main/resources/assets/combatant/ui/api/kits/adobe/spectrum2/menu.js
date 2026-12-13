@@ -6,45 +6,75 @@
  */
 
 /* Spectrum 2-inspired implementation; not Adobe source code. */
-// TODO: Style common UiMenu items, separators, selected/disabled states and nested content; delegate focus and overlay lifecycle to runtime.
+import { ui } from '../../../ui.js';
+import { control } from '../../../control.js';
+import { menu } from '../../../menu.js';
 import { SpectrumFoundation } from './foundation.js';
+import { navigationButton, navigationShell } from './navigation-presentation.js';
+
+const rowHeight = kind => kind === 'separator' ? 13 : kind === 'header' ? 30 : 42;
+function plan(props) {
+  const width = Math.max(190, ui.num(props.width, 264));
+  const items = props.items === undefined ? [] : props.items;
+  // The old dev host publishes an index into the unfiltered snapshot. Convert
+  // it once at this boundary; selection and real focus remain native-owned.
+  const index = ui.num(props.focusIndex, -1);
+  const focusKey = props.focusKey !== undefined ? props.focusKey :
+    (Array.isArray(items) && Number.isInteger(index) ? items[index]?.id ?? null : null);
+  const rows = menu.project(items, { selectionMode: props.selectionMode, selectedKeys: props.selectedIds,
+    disabled: props.disabled, readOnly: props.readOnly, focusKey });
+  for (const row of rows) if (typeof row.key !== 'string') throw new TypeError('Spectrum menu IDs must be stable strings.');
+  return { width, rows, height: 16 + rows.reduce((sum, row) => sum + rowHeight(row.kind), 0) };
+}
+
 export class SpectrumMenu {
-  static render(props={}) {
-    const key=ui.str(props.key,'s2:menu'),p=SpectrumFoundation.colors(props.colors);
-    const items=Array.isArray(props.items)?props.items:[];
-    const w=Math.max(190,ui.num(props.width,264)),rowH=42;
-    let y=8;
-    const children=[SpectrumFoundation.rect(`${key}:surface`,0,0,w,
-      16+items.reduce((sum,item)=>sum+(item.type==='separator'?13:item.type==='header'?30:rowH),0),
-      12,p.raised,p.border,1)];
-    for(const item of items) {
-      const id=ui.str(item.id,'item');
-      if(item.type==='separator'){
-        children.push(SpectrumFoundation.rect(`${key}:${id}:separator`,10,y+6,w-20,1,0,p.border));
-        y+=13;continue;
+  static height(props = {}) { return plan(props).height; }
+
+  /** Detached rectangular-anchor policy, not a request to open a portal. */
+  static opening(props = {}, options = {}) {
+    const { width, height } = plan(props);
+    return menu.opening(width, height, options);
+  }
+
+  static render(props = {}) {
+    const key = ui.str(props.key, 's2:menu'), p = SpectrumFoundation.colors(props.colors);
+    const { width: w, rows, height } = plan(props), inner = w - 16;
+    const surface = control.decoration(SpectrumFoundation.rect(`${key}:surface`, 0, 0, w, height, 12, p.raised, p.border, 1));
+    const headers = [], decorations = [surface];
+    const children = rows.map(entry => {
+      const id = entry.key, item = entry.item, h = rowHeight(entry.kind);
+      if (entry.kind !== 'item') {
+        const child = entry.kind === 'separator'
+          ? SpectrumFoundation.rect(`${key}:${id}:separator`, 2, 6, inner - 4, 1, 0, p.border)
+          : SpectrumFoundation.text(`${key}:${id}:heading`, ui.str(item.label, ''), 8, 0, inner - 14, h,
+            { size: 13, color: p.muted, strong: true });
+        const row = control.decoration(ui.stack({ key: `${key}:${id}:row`,
+          style: { width: inner, height: h, flexShrink: 0 }, interactive: false, children: child }));
+        decorations.push(row);
+        return row;
       }
-      if(item.type==='header'){
-        children.push(SpectrumFoundation.text(`${key}:${id}:heading`,item.label,16,y,w-30,30,
-          {size:13,color:p.muted,strong:true}));
-        y+=30;continue;
-      }
-      const disabled=!!item.disabled,focused=ui.num(props.focusIndex,-1)===items.indexOf(item);
-      children.push(ui.button({key:`${key}:item:${id}`,
-        ...(disabled?{}:{onClick:ui.str(item.onClick,'')}),
-        class:ui.abs(8,y,w-16,rowH,SpectrumFoundation.cursor(disabled)),
-        stateValues:{disabled,selected:focused},
-        stateMotions:{selected:{durationMs:90,easing:'out-cubic'},hover:{durationMs:90,easing:'out-cubic'}},
-        children:[
-          SpectrumFoundation.rect(`${key}:item:${id}:state`,0,1,w-16,rowH-2,6,'#00000000',undefined,0,{
-            stateSource:'parent',fillReactive:{base:p.text,alphaBase:0,
-              alphaTerms:disabled?{}:{hover:.08,selected:.09,press:.12}}}),
-          SpectrumFoundation.text(`${key}:item:${id}:label`,item.label,12,0,w-80,rowH,
-            {size:16,color:disabled?p.disabled:p.text}),
-          ...(item.shortcut?[SpectrumFoundation.text(`${key}:item:${id}:shortcut`,item.shortcut,w-98,0,77,rowH,
-            {size:13,color:p.muted,align:'right'})]:[])
-        ]}));
-      y+=rowH;
-    }
-    return SpectrumFoundation.surface(key,w,y+8,children);
+      const k = `${key}:item:${id}`, disabled = entry.blocked;
+      const shortcut = ui.str(item.shortcut, ''), shortcutW = shortcut ? Math.min(92, inner * .38) : 0;
+      const left = props.selectionMode && props.selectionMode !== 'none' ? 32 : 12;
+      const labelW = inner - left - 12 - (shortcutW ? shortcutW + 8 : 0);
+      const body = [SpectrumFoundation.rect(`${k}:state`, 0, 1, inner, h - 2, 6, '#00000000', undefined, 0, {
+        stateSource: 'parent', fillReactive: { base: p.text, alphaBase: entry.focused ? .09 : 0,
+          alphaTerms: disabled ? {} : { hover: .08, selected: .09, press: .12 } },
+      }), SpectrumFoundation.text(`${k}:label`, ui.str(item.label, id), left, 0, labelW, h,
+        { size: 16, color: disabled ? p.disabled : p.text })];
+      if (shortcut) body.push(SpectrumFoundation.text(`${k}:shortcut`, shortcut, inner - 12 - shortcutW,
+        0, shortcutW, h, { size: 13, color: disabled ? p.disabled : p.muted, align: 'right' }));
+      if (entry.selected) body.push(ui.svg({ key: `${k}:check`, asset: 'check',
+        tint: disabled ? p.disabled : p.accent, interactive: false, style: ui.absolute(8, (h - 16) / 2, 16, 16) }));
+      const row = navigationButton({ key: k, entry, children: body, reducedMotion: props.reducedMotion ?? false,
+        style: { width: inner, height: h, flexShrink: 0, clip: true, overflow: 'hidden' } });
+      headers.push(row);
+      return row;
+    });
+    const flow = ui.column({ key: `${key}:rows`, style: ui.absolute(8, 8, inner, height - 16),
+      interactive: false, pointerEvents: 'none', children });
+    const root = ui.stack({ key, style: { width: w, height }, interactive: false, pointerEvents: 'none',
+      children: [surface, flow] });
+    return navigationShell(root, headers, decorations, [flow]);
   }
 }

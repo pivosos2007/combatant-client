@@ -13,22 +13,43 @@ float roundedBoxSdf(vec2 p, vec2 halfSize, float radius) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
+float uiCornerExtent(float value) {
+    return (isnan(value) || isinf(value)) ? 0.0 : max(value, 0.0);
+}
+
 vec4 normalizeRadii(vec4 radii, vec2 size) {
-    float maxR = 0.5 * min(size.x, size.y);
-    vec4 r = clamp(radii, 0.0, maxR);
-    float scale = 1.0;
-    if (r.x + r.y > size.x) scale = min(scale, size.x / max(r.x + r.y, 0.0001));
-    if (r.w + r.z > size.x) scale = min(scale, size.x / max(r.w + r.z, 0.0001));
-    if (r.x + r.w > size.y) scale = min(scale, size.y / max(r.x + r.w, 0.0001));
-    if (r.y + r.z > size.y) scale = min(scale, size.y / max(r.y + r.z, 0.0001));
-    return r * scale;
+    vec4 r = vec4(uiCornerExtent(radii.x), uiCornerExtent(radii.y),
+            uiCornerExtent(radii.z), uiCornerExtent(radii.w));
+    if (min(size.x, size.y) <= 0.0) return vec4(0.0);
+    float maxR = max(max(r.x, r.y), max(r.z, r.w));
+    if (maxR <= 0.5 * min(size.x, size.y)) return r;
+    // Divide before summing to avoid overflow for large authored extents.
+    vec4 ratios = r / maxR;
+    float horizontal = max(ratios.x + ratios.y, ratios.w + ratios.z);
+    float vertical = max(ratios.x + ratios.w, ratios.y + ratios.z);
+    return ratios * min(maxR, min(size.x / horizontal, size.y / vertical));
+}
+
+float uiRoundedCornerDistance(vec2 inward, float radius) {
+    vec2 q = vec2(radius) - inward;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
 }
 
 float roundedCornersSdf(vec2 p, vec2 halfSize, vec4 radii) {
-    vec2 corner = p.x < 0.0 ? vec2(radii.x, radii.w) : vec2(radii.y, radii.z);
-    float radius = p.y < 0.0 ? corner.x : corner.y;
-    vec2 q = abs(p) - halfSize + radius;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
+    if (max(max(radii.x, radii.y), max(radii.z, radii.w)) <= min(halfSize.x, halfSize.y)) {
+        vec2 corner = p.x < 0.0 ? vec2(radii.x, radii.w) : vec2(radii.y, radii.z);
+        float radius = p.y < 0.0 ? corner.x : corner.y;
+        vec2 q = abs(p) - halfSize + radius;
+        return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
+    }
+    // A fitted corner may cross the box center. Intersect all four inward
+    // rounded half-plane pairs instead of selecting the radius by quadrant.
+    // The maximum is exact inside; outside it is a conservative distance to the intersection.
+    float tl = uiRoundedCornerDistance(halfSize + p, radii.x);
+    float tr = uiRoundedCornerDistance(halfSize + vec2(-p.x, p.y), radii.y);
+    float br = uiRoundedCornerDistance(halfSize - p, radii.z);
+    float bl = uiRoundedCornerDistance(halfSize + vec2(p.x, -p.y), radii.w);
+    return max(max(tl, tr), max(br, bl));
 }
 
 float squircleSdf(vec2 p, vec2 halfSize, float exponent) {

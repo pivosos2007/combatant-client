@@ -24,7 +24,9 @@ import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
@@ -411,7 +413,7 @@ public final class TargetHud extends DraggableHudElement {
 
     private static float tailFade(float visibleLength, float fadeLength) {
         if (fadeLength <= 0.0f) return visibleLength > 0.0f ? 1.0f : 0.0f;
-        return AnimationUtility.smoothstep(AnimationUtility.clamp01(visibleLength / fadeLength));
+        return Easing.SMOOTHSTEP.applyClampedIeee(ScalarInterpolation.clampUnitIeee(visibleLength / fadeLength));
     }
 
     private static float measureText(TextRenderer renderer, String text, float scale) {
@@ -504,7 +506,7 @@ public final class TargetHud extends DraggableHudElement {
             updateDisplayTarget(target, now);
 
             boolean shouldShow = shouldShow(target, now);
-            float dt = AnimationUtility.deltaTime();
+            float dt = FastFps.frameTiming().frameDeltaSeconds();
             visibilityAnimation = HudRenderUtil.animateVisibility(visibilityAnimation, shouldShow);
 
             if (!shouldShow && visibilityAnimation <= 0.001f) {
@@ -521,18 +523,18 @@ public final class TargetHud extends DraggableHudElement {
             updatePalette();
 
             float hudScale = HudScale.scale(screenW, screenH) * BASE_LAYOUT_SCALE * scale.get().floatValue();
-            float alphaFactor = AnimationUtility.easeOutCubic(visibilityAnimation);
+            float alphaFactor = Easing.OUT_CUBIC.applyClampedIeee(visibilityAnimation);
             float hitPulseFactor = computeHitPulse(now);
             EffectLayout boundsEffects = buildEffectLayout(displayTarget, preview, textRenderer, hudScale);
             boolean hasEffects = !boundsEffects.chips().isEmpty();
             float effectsTarget = hasEffects ? 1.0f : 0.0f;
-            effectsAnimation = AnimationUtility.approach(effectsAnimation, effectsTarget, dt, EQUIPMENT_SPEED);
-            effectsAnimation = AnimationUtility.snap(effectsAnimation, effectsTarget, 0.001f);
+            effectsAnimation = ScalarInterpolation.stepByRateIeee(effectsAnimation, effectsTarget, dt, EQUIPMENT_SPEED);
+            effectsAnimation = ScalarInterpolation.snapWithinIeee(effectsAnimation, effectsTarget, 0.001f);
             EquipmentLayout boundsEquipment = buildEquipmentLayout(displayTarget, preview, textRenderer, hudScale);
             boolean hasEquipment = !boundsEquipment.entries().isEmpty();
             float equipmentTarget = hasEquipment ? 1.0f : 0.0f;
-            equipmentAnimation = AnimationUtility.approach(equipmentAnimation, equipmentTarget, dt, EQUIPMENT_SPEED);
-            equipmentAnimation = AnimationUtility.snap(equipmentAnimation, equipmentTarget, 0.001f);
+            equipmentAnimation = ScalarInterpolation.stepByRateIeee(equipmentAnimation, equipmentTarget, dt, EQUIPMENT_SPEED);
+            equipmentAnimation = ScalarInterpolation.snapWithinIeee(equipmentAnimation, equipmentTarget, 0.001f);
             float scalePulse = hitAnim.get() && !isGlassEffect()
                     ? 1.0f + hitPulseFactor * 0.018f * hitPulse.get().floatValue()
                     : 1.0f;
@@ -810,10 +812,10 @@ public final class TargetHud extends DraggableHudElement {
         }
 
         float targetAnimation = snapshot != null && snapshot.visible() ? 1.0f : 0.0f;
-        totemPopAnimation = AnimationUtility.approach(totemPopAnimation, targetAnimation, dt, TOTEM_BADGE_ANIM_SPEED);
-        totemPopAnimation = AnimationUtility.snap(totemPopAnimation, targetAnimation, 0.001f);
-        totemPopTextPulse = AnimationUtility.approach(totemPopTextPulse, 0.0f, dt, TOTEM_BADGE_PULSE_SPEED);
-        totemPopTextPulse = AnimationUtility.snap(totemPopTextPulse, 0.0f, 0.001f);
+        totemPopAnimation = ScalarInterpolation.stepByRateIeee(totemPopAnimation, targetAnimation, dt, TOTEM_BADGE_ANIM_SPEED);
+        totemPopAnimation = ScalarInterpolation.snapWithinIeee(totemPopAnimation, targetAnimation, 0.001f);
+        totemPopTextPulse = ScalarInterpolation.stepByRateIeee(totemPopTextPulse, 0.0f, dt, TOTEM_BADGE_PULSE_SPEED);
+        totemPopTextPulse = ScalarInterpolation.snapWithinIeee(totemPopTextPulse, 0.0f, 0.001f);
     }
 
     private void drawTotemPopBadge(UiDrawContext renderer,
@@ -829,7 +831,7 @@ public final class TargetHud extends DraggableHudElement {
             return;
         }
 
-        float anim = AnimationUtility.easeInOutCubic(totemPopAnimation);
+        float anim = Easing.IN_OUT_CUBIC.applyClampedIeee(totemPopAnimation);
         float visualAlpha = alphaFactor * anim;
         if (visualAlpha <= 0.001f) {
             return;
@@ -837,7 +839,7 @@ public final class TargetHud extends DraggableHudElement {
 
         String text = "x" + snapshot.count();
         TextRenderer badgeRenderer = BuiltinFontCatalog.INTER_BOLD.renderer(textRenderer);
-        float pulse = AnimationUtility.easeOutBack(totemPopTextPulse, 1.12f);
+        float pulse = Easing.OUT_BACK.applyBackClampedIeee(totemPopTextPulse, 1.12f);
         float groupScale = (0.86f + 0.14f * anim) * (1.0f + 0.13f * pulse);
         float textScale = TOTEM_BADGE_TEXT_SCALE * scaleFactor * groupScale;
         float iconSize = Math.min(faceSize * 0.38f, TOTEM_BADGE_ICON_SIZE * scaleFactor * groupScale);
@@ -990,29 +992,29 @@ public final class TargetHud extends DraggableHudElement {
         float absorption = Math.max(0.0f, resolved.absorption());
 
         float targetDisplayHealth = health + absorption;
-        displayedHealth = AnimationUtility.approach(displayedHealth, targetDisplayHealth, dt, HEALTH_SPEED);
-        displayedHealth = AnimationUtility.snap(displayedHealth, targetDisplayHealth, 0.02f);
+        displayedHealth = ScalarInterpolation.stepByRateIeee(displayedHealth, targetDisplayHealth, dt, HEALTH_SPEED);
+        displayedHealth = ScalarInterpolation.snapWithinIeee(displayedHealth, targetDisplayHealth, 0.02f);
         if (targetDisplayHealth <= HEALTH_ZERO_CLAMP && displayedHealth <= HEALTH_ZERO_SNAP_THRESHOLD) {
             displayedHealth = 0.0f;
         }
 
-        float targetHealthFraction = AnimationUtility.clamp01(health / maxHealth);
-        float targetAbsorptionFraction = AnimationUtility.clamp01(absorption / maxHealth);
-        healthAnimation = AnimationUtility.approach(healthAnimation, targetHealthFraction, dt, BAR_SPEED);
-        healthAnimation = AnimationUtility.snap(healthAnimation, targetHealthFraction, PROGRESS_SNAP_EPSILON);
+        float targetHealthFraction = ScalarInterpolation.clampUnitIeee(health / maxHealth);
+        float targetAbsorptionFraction = ScalarInterpolation.clampUnitIeee(absorption / maxHealth);
+        healthAnimation = ScalarInterpolation.stepByRateIeee(healthAnimation, targetHealthFraction, dt, BAR_SPEED);
+        healthAnimation = ScalarInterpolation.snapWithinIeee(healthAnimation, targetHealthFraction, PROGRESS_SNAP_EPSILON);
         if (targetHealthFraction > trailAnimation) {
             trailAnimation = targetHealthFraction;
         }
-        trailAnimation = AnimationUtility.approach(trailAnimation, targetHealthFraction, dt, BAR_SPEED - 0.5f);
-        trailAnimation = AnimationUtility.snap(trailAnimation, targetHealthFraction, PROGRESS_SNAP_EPSILON);
-        absorptionAnimation = AnimationUtility.approach(absorptionAnimation, targetAbsorptionFraction, dt, BAR_SPEED);
-        absorptionAnimation = AnimationUtility.snap(absorptionAnimation, targetAbsorptionFraction, PROGRESS_SNAP_EPSILON);
+        trailAnimation = ScalarInterpolation.stepByRateIeee(trailAnimation, targetHealthFraction, dt, BAR_SPEED - 0.5f);
+        trailAnimation = ScalarInterpolation.snapWithinIeee(trailAnimation, targetHealthFraction, PROGRESS_SNAP_EPSILON);
+        absorptionAnimation = ScalarInterpolation.stepByRateIeee(absorptionAnimation, targetAbsorptionFraction, dt, BAR_SPEED);
+        absorptionAnimation = ScalarInterpolation.snapWithinIeee(absorptionAnimation, targetAbsorptionFraction, PROGRESS_SNAP_EPSILON);
 
         boolean selfTarget = target == mc.player;
         if (!selfTarget) {
             float targetDistance = mc.player != null ? mc.player.distanceTo(target) : 0.0f;
-            displayedDistance = AnimationUtility.approach(displayedDistance, targetDistance, dt, DISTANCE_SPEED);
-            displayedDistance = AnimationUtility.snap(displayedDistance, targetDistance, 0.01f);
+            displayedDistance = ScalarInterpolation.stepByRateIeee(displayedDistance, targetDistance, dt, DISTANCE_SPEED);
+            displayedDistance = ScalarInterpolation.snapWithinIeee(displayedDistance, targetDistance, 0.01f);
         }
 
         String hpText = formatHealth(formatDisplayHealth(displayedHealth));
@@ -1114,8 +1116,8 @@ public final class TargetHud extends DraggableHudElement {
                 HudRenderUtil.scaleAlpha(uiBarBackground, alphaFactor)
         ));
 
-        float trailPercent = AnimationUtility.clamp01(trailAnimation);
-        float healthPercent = AnimationUtility.clamp01(healthAnimation);
+        float trailPercent = ScalarInterpolation.clampUnitIeee(trailAnimation);
+        float healthPercent = ScalarInterpolation.clampUnitIeee(healthAnimation);
         if (trailPercent > healthPercent + 0.001f) {
             float trailFade = tailFade(BAR_WIDTH * trailPercent, BAR_TAIL_FADE_LENGTH);
             int trailColor = HudRenderUtil.scaleAlpha(uiTrail, alphaFactor * trailFade);
@@ -1136,7 +1138,7 @@ public final class TargetHud extends DraggableHudElement {
             );
         }
 
-        float absorptionPercent = AnimationUtility.clamp01(absorptionAnimation);
+        float absorptionPercent = ScalarInterpolation.clampUnitIeee(absorptionAnimation);
         if (absorptionPercent > 0.0001f) {
             float absorptionFade = tailFade(BAR_WIDTH * absorptionPercent, BAR_TAIL_FADE_LENGTH);
             int[] absorptionWave = buildWaveColors(elapsedMs, 1200f, alphaFactor * absorptionFade, uiAbsorptionStart, uiAbsorptionEnd);
@@ -1159,7 +1161,7 @@ public final class TargetHud extends DraggableHudElement {
             int endColor,
             float angle
     ) {
-        float clampedProgress = AnimationUtility.clamp01(progress);
+        float clampedProgress = ScalarInterpolation.clampUnitIeee(progress);
         if (clampedProgress <= 0.0001f) {
             return;
         }
@@ -1258,7 +1260,7 @@ public final class TargetHud extends DraggableHudElement {
         );
         renderer.submit(UiRadialComponent.arcStroke(centerX, centerY, radius, thickness, 0.0f, 360.0f, softness, ringBackground));
 
-        float healthPercent = AnimationUtility.clamp01(healthAnimation);
+        float healthPercent = ScalarInterpolation.clampUnitIeee(healthAnimation);
 
         float healthSweep = 360.0f * healthPercent;
         if (healthSweep > 0.001f) {
@@ -1282,7 +1284,7 @@ public final class TargetHud extends DraggableHudElement {
             );
         }
 
-        float absorptionPercent = AnimationUtility.clamp01(absorptionAnimation);
+        float absorptionPercent = ScalarInterpolation.clampUnitIeee(absorptionAnimation);
         float absorptionSweep = 360.0f * absorptionPercent;
         if (absorptionSweep > 0.001f) {
             float absorptionThickness = Math.max(1.6f * scaleFactor, thickness * 0.9f);
@@ -1532,15 +1534,15 @@ public final class TargetHud extends DraggableHudElement {
 
     private void drawGlass(float x, float y, float width, float height, float radius, float alphaFactor) {
         float glassScale = PANEL_RADIUS <= 0.0f ? 1.0f : radius / PANEL_RADIUS;
-        float hit = AnimationUtility.clamp01(glassHitLevel);
+        float hit = ScalarInterpolation.clampUnitIeee(glassHitLevel);
         if (hit > 0.0f) {
             mainGlassFluid.opticalActivity(hit);
         }
         UiGlassOpticsSpec optics = hit > 0.0f
                 ? TARGET_GLASS
-                        .withRefraction(AnimationUtility.lerp(TARGET_GLASS.refraction(), 0.032f, hit))
-                        .withBevel(AnimationUtility.lerp(TARGET_GLASS.bevelWidth(), 0.29f, hit),
-                                AnimationUtility.lerp(TARGET_GLASS.bevelDepth(), 0.092f, hit))
+                        .withRefraction(ScalarInterpolation.lerpClampedNativePrecision(TARGET_GLASS.refraction(), 0.032f, hit))
+                        .withBevel(ScalarInterpolation.lerpClampedNativePrecision(TARGET_GLASS.bevelWidth(), 0.29f, hit),
+                                ScalarInterpolation.lerpClampedNativePrecision(TARGET_GLASS.bevelDepth(), 0.092f, hit))
                 : TARGET_GLASS;
         optics = glassSettings.apply(optics);
         // Keep ice PBR intact. Its weather is an ordered climate overlay
@@ -1554,7 +1556,7 @@ public final class TargetHud extends DraggableHudElement {
         if (isGradientPanelStyle()) {
             float strength = themeGradientStrength.get() / 100.0f;
             HudRenderUtil.ThemeGradient panelGradient = HudRenderUtil.themePanelGradient(
-                    Math.round(72.0f * strength * AnimationUtility.clamp01(alphaFactor))
+                    Math.round(72.0f * strength * ScalarInterpolation.clampUnitIeee(alphaFactor))
             );
             CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradient(
                     x, y, width, height, radius, 1.0f,
@@ -1562,7 +1564,7 @@ public final class TargetHud extends DraggableHudElement {
             ));
         } else if (isAccentPanelStyle()) {
             HudRenderUtil.ThemeGradient accentGradient = HudRenderUtil.themeAccentGradient(
-                    Math.round(42.0f * AnimationUtility.clamp01(alphaFactor))
+                    Math.round(42.0f * ScalarInterpolation.clampUnitIeee(alphaFactor))
             );
             CombatantRenderSystem.ui().drawContext().submit(UiBoxComponent.roundedRectGradient(
                     x, y, width, height, radius, 1.0f,
@@ -1598,7 +1600,7 @@ public final class TargetHud extends DraggableHudElement {
         }
 
         double previousAlpha = renderer.colorOpacity();
-        renderer.colorOpacity(previousAlpha * AnimationUtility.clamp01(alphaFactor));
+        renderer.colorOpacity(previousAlpha * ScalarInterpolation.clampUnitIeee(alphaFactor));
         try {
             CombatantRenderSystem.ui().drawContext().submit(UiItemComponent.at(stack, x, y, itemScale, seed, UiItemComponent.ITEM_OVERLAY_NONE, null));
         } finally {
@@ -1617,7 +1619,7 @@ public final class TargetHud extends DraggableHudElement {
             return 0.0f;
         }
         float t = 1.0f - elapsed / HIT_FLASH_MS;
-        return AnimationUtility.easeOutCubic(AnimationUtility.clamp01(t));
+        return Easing.OUT_CUBIC.applyClampedIeee(ScalarInterpolation.clampUnitIeee(t));
     }
 
     private EquipmentLayout buildEquipmentLayout(LivingEntity target,

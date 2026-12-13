@@ -97,6 +97,11 @@ public interface AdvancedShaderBackend extends AutoCloseable {
         return false;
     }
 
+    /** Sampled textures, including sampled table transports, must fit the graphics-stage limits. */
+    default boolean supportsFragmentSampledTextures(int highestBinding, int count) {
+        return false;
+    }
+
     RhiStorageBuffer createStorageBuffer(StorageBufferDescriptor descriptor);
 
     RhiStorageImage createStorageImage(StorageImageDescriptor descriptor);

@@ -15,7 +15,7 @@ import combatant.client.input.InputDevice;
 import combatant.client.input.InputKeys;
 import combatant.client.input.InputModifierMask;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
@@ -834,7 +834,7 @@ public final class UiComponentLabSection implements ClickGuiSection {
         if (script == null) return;
         if (snackbar && System.nanoTime() - snackbarStarted > 5_000_000_000L)
             snackbar = false;
-        float dt = Math.max(0f, Math.min(.1f, AnimationUtility.deltaTime()));
+        float dt = Math.max(0f, Math.min(.1f, FastFps.frameTiming().frameDeltaSeconds()));
         animateAdobeToasts(dt);
         boolean tooltipReady = !adobeTooltipHover.isEmpty()
                 && "adobe".equals(kit) && "tooltip".equals(page) && overlay.isEmpty()

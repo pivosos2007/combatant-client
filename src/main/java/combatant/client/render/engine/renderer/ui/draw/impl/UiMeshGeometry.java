@@ -120,12 +120,6 @@ public final class UiMeshGeometry {
         return (float) Math.min(chamfer, max);
     }
 
-    public static float clampChamferAxis(double chamfer, double length) {
-        double max = Math.abs(length);
-        if (chamfer < 0.0 || max <= 0.0) return 0.0f;
-        return (float) Math.min(chamfer, max);
-    }
-
     private static float maxRoundedRadius(double width, double height) {
         double w = Math.abs(width);
         double h = Math.abs(height);
@@ -133,114 +127,6 @@ public final class UiMeshGeometry {
             return 0.0f;
         }
         return (float) (Math.min(w, h) * 0.5);
-    }
-
-    public static void normalizeCornerRadii(double width, double height,
-                                             float radiusTL, float radiusTR, float radiusBR, float radiusBL,
-                                             float[] out) {
-        if (out == null || out.length < 4) {
-            throw new IllegalArgumentException("Output array must have length >= 4");
-        }
-    
-        float w = (float) Math.abs(width);
-        float h = (float) Math.abs(height);
-        if (w <= 0.0f || h <= 0.0f) {
-            out[0] = 0.0f;
-            out[1] = 0.0f;
-            out[2] = 0.0f;
-            out[3] = 0.0f;
-            return;
-        }
-    
-        float maxRadius = Math.min(w, h) * 0.5f;
-        float tl = Math.max(0.0f, Math.min(radiusTL, maxRadius));
-        float tr = Math.max(0.0f, Math.min(radiusTR, maxRadius));
-        float br = Math.max(0.0f, Math.min(radiusBR, maxRadius));
-        float bl = Math.max(0.0f, Math.min(radiusBL, maxRadius));
-    
-        float scale = 1.0f;
-        float top = tl + tr;
-        if (top > w && top > 0.0f) {
-            scale = Math.min(scale, w / top);
-        }
-        float bottom = bl + br;
-        if (bottom > w && bottom > 0.0f) {
-            scale = Math.min(scale, w / bottom);
-        }
-        float left = tl + bl;
-        if (left > h && left > 0.0f) {
-            scale = Math.min(scale, h / left);
-        }
-        float right = tr + br;
-        if (right > h && right > 0.0f) {
-            scale = Math.min(scale, h / right);
-        }
-    
-        if (scale < 1.0f) {
-            tl *= scale;
-            tr *= scale;
-            br *= scale;
-            bl *= scale;
-        }
-    
-        out[0] = tl;
-        out[1] = tr;
-        out[2] = br;
-        out[3] = bl;
-    }
-
-    public static void normalizeChamfers(double width, double height,
-                                          float chamferTL, float chamferTR, float chamferBR, float chamferBL,
-                                          float[] out) {
-        if (out == null || out.length < 4) {
-            throw new IllegalArgumentException("Output array must have length >= 4");
-        }
-    
-        float w = (float) Math.abs(width);
-        float h = (float) Math.abs(height);
-        if (w <= 0.0f || h <= 0.0f) {
-            out[0] = 0.0f;
-            out[1] = 0.0f;
-            out[2] = 0.0f;
-            out[3] = 0.0f;
-            return;
-        }
-    
-        float max = Math.min(w, h);
-        float tl = Math.max(0.0f, Math.min(chamferTL, max));
-        float tr = Math.max(0.0f, Math.min(chamferTR, max));
-        float br = Math.max(0.0f, Math.min(chamferBR, max));
-        float bl = Math.max(0.0f, Math.min(chamferBL, max));
-    
-        float scale = 1.0f;
-        float top = tl + tr;
-        if (top > w && top > 0.0f) {
-            scale = Math.min(scale, w / top);
-        }
-        float bottom = bl + br;
-        if (bottom > w && bottom > 0.0f) {
-            scale = Math.min(scale, w / bottom);
-        }
-        float left = tl + bl;
-        if (left > h && left > 0.0f) {
-            scale = Math.min(scale, h / left);
-        }
-        float right = tr + br;
-        if (right > h && right > 0.0f) {
-            scale = Math.min(scale, h / right);
-        }
-    
-        if (scale < 1.0f) {
-            tl *= scale;
-            tr *= scale;
-            br *= scale;
-            bl *= scale;
-        }
-    
-        out[0] = tl;
-        out[1] = tr;
-        out[2] = br;
-        out[3] = bl;
     }
 
     public static float normalizeDegrees(float angleDeg) {
@@ -298,108 +184,109 @@ public final class UiMeshGeometry {
 
     public static void appendPolygon(MeshBuilder mesh, double[] points, int pointCount,
                                       int[] indices, int[] vertexIds, int argb) {
-        int safeCount = Math.min(pointCount, Math.min(points.length / 2, Math.min(indices.length, vertexIds.length)));
-        int triangles = safeCount - 2;
-        if (triangles <= 0) return;
-        mesh.ensureCapacity(safeCount, triangles * 3);
-    
-        for (int i = 0; i < safeCount; i++) {
-            indices[i] = i;
-            vertexIds[i] = appendFlatGeometryVertex(mesh, points[i * 2], points[i * 2 + 1], argb);
-        }
-    
-        double area = polygonArea(points, safeCount);
-        boolean reverseForUiCull = area >= 0.0;
-        if (isConvex(points, safeCount)) {
-            for (int i = 2; i < safeCount; i++) {
-                emitUiPolygonTriangle(mesh, vertexIds[0], vertexIds[i - 1], vertexIds[i], reverseForUiCull);
-            }
-            return;
-        }
-    
-        int remaining = safeCount;
-        double winding = area >= 0.0 ? 1.0 : -1.0;
-        int guard = safeCount * safeCount;
-        while (remaining > 2 && guard-- > 0) {
-            boolean clipped = false;
-            for (int i = 0; i < remaining; i++) {
-                int prev = i == 0 ? remaining - 1 : i - 1;
-                int next = i + 1 == remaining ? 0 : i + 1;
-                if (!isEar(points, indices, remaining, prev, i, next, winding)) continue;
-                emitUiPolygonTriangle(mesh, vertexIds[indices[prev]], vertexIds[indices[i]], vertexIds[indices[next]], reverseForUiCull);
-                for (int j = i; j < remaining - 1; j++) {
-                    indices[j] = indices[j + 1];
-                }
-                remaining--;
-                clipped = true;
-                break;
-            }
-            if (!clipped) {
-                for (int i = 2; i < remaining; i++) {
-                    emitUiPolygonTriangle(mesh, vertexIds[indices[0]], vertexIds[indices[i - 1]], vertexIds[indices[i]], reverseForUiCull);
-                }
-                return;
-            }
-        }
+        appendPolygon(mesh, points, pointCount, indices, vertexIds, argb, null);
     }
 
-    public static void appendPolygonGradient(MeshBuilder mesh, double[] points, int pointCount,
-                                              int[] indices, int[] vertexIds,
-                                              double x, double y, double width, double height,
-                                              int startArgb, int endArgb, float angleDeg, float offsetPx) {
+    public static void appendPaintedPolygon(MeshBuilder mesh, double[] points, int pointCount,
+                                             int[] indices, int[] vertexIds, UiMeshPaint paint) {
+        appendPolygon(mesh, points, pointCount, indices, vertexIds, 0, java.util.Objects.requireNonNull(paint));
+    }
+
+    private static void appendPolygon(MeshBuilder mesh, double[] points, int pointCount,
+                                      int[] indices, int[] vertexIds, int argb, UiMeshPaint paint) {
         int safeCount = Math.min(pointCount, Math.min(points.length / 2, Math.min(indices.length, vertexIds.length)));
+        if (safeCount > 2 && Math.abs(points[0] - points[(safeCount - 1) * 2]) < 0.0001
+                && Math.abs(points[1] - points[(safeCount - 1) * 2 + 1]) < 0.0001) safeCount--;
         int triangles = safeCount - 2;
         if (triangles <= 0) return;
         mesh.ensureCapacity(safeCount, triangles * 3);
-    
+
         for (int i = 0; i < safeCount; i++) {
             indices[i] = i;
-            int argb = linearGradientColorAt(
-                    points[i * 2] - x,
-                    points[i * 2 + 1] - y,
-                    width,
-                    height,
-                    startArgb,
-                    endArgb,
-                    angleDeg,
-                    offsetPx
-            );
-            vertexIds[i] = appendFlatGeometryVertex(mesh, points[i * 2], points[i * 2 + 1], argb);
+            double px = points[i * 2], py = points[i * 2 + 1];
+            vertexIds[i] = paint == null ? appendFlatGeometryVertex(mesh, px, py, argb)
+                    : paint.appendVertex(mesh, px, py, 0, 0);
         }
     
-        double area = polygonArea(points, safeCount);
+        triangulatePolygon(points, safeCount, indices, mesh, vertexIds, null);
+    }
+
+    /** Strict CPU preparation: no mesh writes and no triangle-fan approximation on failure.
+     * Input is a validated simple contour in bounds-local coordinates.
+     */
+    static int prepareSimplePolygon(double[] points, int count, int[] indices, int[] triangles) {
+        if (count < 3 || count > points.length / 2 || count > indices.length
+                || (long) (count - 2) * 3 > triangles.length)
+            throw new IllegalArgumentException("Invalid polygon preparation buffers");
+        for (int i = 0; i < count; i++) indices[i] = i;
+        int written = triangulatePolygon(points, count, indices, null, null, triangles);
+        if (written != (count - 2) * 3) throw new IllegalArgumentException("Incomplete polygon triangulation");
+        return written;
+    }
+
+    private static int triangulatePolygon(double[] points, int count, int[] indices,
+                                          MeshBuilder mesh, int[] vertexIds, int[] prepared) {
+        boolean strict = prepared != null;
+        double area = polygonArea(points, count);
+        if (strict && (!Double.isFinite(area) || Math.abs(area) < 1e-8))
+            throw new IllegalArgumentException("Degenerate polygon area");
         boolean reverseForUiCull = area >= 0.0;
-        if (isConvex(points, safeCount)) {
-            for (int i = 2; i < safeCount; i++) {
-                emitUiPolygonTriangle(mesh, vertexIds[0], vertexIds[i - 1], vertexIds[i], reverseForUiCull);
+        double winding = reverseForUiCull ? 1.0 : -1.0;
+        int written = 0;
+        // The ordinary fast path retains its existing convexity tolerance. Strict material
+        // preparation must not ignore a small reflex corner and emit an exterior fan triangle.
+        if (strict ? isConvexStrict(points, count, winding) : isConvex(points, count)) {
+            for (int i = 2; i < count; i++) {
+                written = emitPolygonTriangle(mesh, vertexIds, prepared, written, 0, i - 1, i, reverseForUiCull);
             }
-            return;
+            return written;
         }
-    
-        int remaining = safeCount;
-        double winding = area >= 0.0 ? 1.0 : -1.0;
-        int guard = safeCount * safeCount;
+
+        int remaining = count;
+        long guard = (long) count * count;
         while (remaining > 2 && guard-- > 0) {
             boolean clipped = false;
             for (int i = 0; i < remaining; i++) {
                 int prev = i == 0 ? remaining - 1 : i - 1;
                 int next = i + 1 == remaining ? 0 : i + 1;
                 if (!isEar(points, indices, remaining, prev, i, next, winding)) continue;
-                emitUiPolygonTriangle(mesh, vertexIds[indices[prev]], vertexIds[indices[i]], vertexIds[indices[next]], reverseForUiCull);
-                for (int j = i; j < remaining - 1; j++) {
-                    indices[j] = indices[j + 1];
-                }
+                written = emitPolygonTriangle(mesh, vertexIds, prepared, written,
+                        indices[prev], indices[i], indices[next], reverseForUiCull);
+                for (int j = i; j < remaining - 1; j++) indices[j] = indices[j + 1];
                 remaining--;
                 clipped = true;
                 break;
             }
             if (!clipped) {
+                if (strict) throw new IllegalArgumentException("Simple polygon ear clipping could not finish");
                 for (int i = 2; i < remaining; i++) {
-                    emitUiPolygonTriangle(mesh, vertexIds[indices[0]], vertexIds[indices[i - 1]], vertexIds[indices[i]], reverseForUiCull);
+                    written = emitPolygonTriangle(mesh, vertexIds, null, written,
+                            indices[0], indices[i - 1], indices[i], reverseForUiCull);
                 }
-                return;
+                return written;
             }
         }
+        if (strict && remaining > 2) throw new IllegalArgumentException("Polygon triangulation guard exhausted");
+        return written;
+    }
+
+    private static boolean isConvexStrict(double[] points, int count, double winding) {
+        for (int i = 0; i < count; i++) {
+            if (cross(points, i, (i + 1) % count, (i + 2) % count) * winding < 0.0) return false;
+        }
+        return true;
+    }
+
+    private static int emitPolygonTriangle(MeshBuilder mesh, int[] vertexIds, int[] prepared,
+                                           int offset, int a, int b, int c, boolean reverseForUiCull) {
+        if (prepared == null) {
+            emitUiPolygonTriangle(mesh, vertexIds[a], vertexIds[b], vertexIds[c], reverseForUiCull);
+        } else {
+            prepared[offset] = a;
+            prepared[offset + 1] = reverseForUiCull ? c : b;
+            prepared[offset + 2] = reverseForUiCull ? b : c;
+        }
+        return offset + 3;
     }
 
     public static void appendPolyline(MeshBuilder mesh, double[] points, int pointCount,

@@ -11,7 +11,6 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.effect.UiEffectStack;
 import combatant.client.render.engine.ui.effect.UiEffectScope;
 import combatant.client.render.engine.ui.effect.UiSurfaceRole;
-import combatant.client.render.engine.renderer.ui.runtime.animation.UiAnimationState;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRef;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetResolver;
@@ -159,7 +158,7 @@ public final class UiRenderer {
                     pc = tape.jump[pc] - 1;
                     continue;
                 }
-                UiBounds bounds = animatedBounds(node);
+                UiBounds bounds = paintBounds(node);
                 boolean clipped = (tape.flags[pc] & UiRenderProgram.CLIP) != 0;
                 if (clipped && (bounds.width() <= 0.0f || bounds.height() <= 0.0f)) {
                     pc = tape.jump[pc] - 1;
@@ -234,20 +233,10 @@ public final class UiRenderer {
         }
     }
 
-    private UiBounds animatedBounds(UiNode node) {
+    private UiBounds paintBounds(UiNode node) {
         UiBounds bounds = node.bounds();
-        var animations = node.state().animations();
-        if (animations.isEmpty() && bounds.width() >= 0.0f && bounds.height() >= 0.0f) {
-            return bounds;
-        }
-        UiAnimationState ax = animations.get("x");
-        UiAnimationState ay = animations.get("y");
-        UiAnimationState aw = animations.get("width");
-        UiAnimationState ah = animations.get("height");
-        float x = ax != null ? ax.value() : bounds.x();
-        float y = ay != null ? ay.value() : bounds.y();
-        float w = aw != null ? aw.value() : bounds.width();
-        float h = ah != null ? ah.value() : bounds.height();
-        return new UiBounds(x, y, Math.max(0.0f, w), Math.max(0.0f, h));
+        if (bounds.width() >= 0.0f && bounds.height() >= 0.0f) return bounds;
+        return new UiBounds(bounds.x(), bounds.y(), Math.max(0.0f, bounds.width()),
+                Math.max(0.0f, bounds.height()));
     }
 }

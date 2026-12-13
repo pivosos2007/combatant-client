@@ -28,7 +28,7 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleListInfoProvider;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.modules.combat.instacart.InstaCartPlanner;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
@@ -1032,7 +1032,7 @@ public final class InstaCart extends Module implements WorldRenderContributions.
         }
         Vec3 site = Vec3.atBottomCenterOf(displayed.support().above()).add(0, 0.015, 0);
         if (renderedSite == null || renderedLevel != mc.level || renderedMode != displayedMode) renderedSite = site;
-        else renderedSite = renderedSite.lerp(site, 1.0 - Math.exp(-18.0 * Math.max(0.0, AnimationUtility.deltaTime())));
+        else renderedSite = renderedSite.lerp(site, 1.0 - Math.exp(-18.0 * Math.max(0.0, FastFps.frameTiming().frameDeltaSeconds())));
         renderedLevel = mc.level;
         renderedMode = displayedMode;
         double x = renderedSite.x, y = renderedSite.y, z = renderedSite.z;

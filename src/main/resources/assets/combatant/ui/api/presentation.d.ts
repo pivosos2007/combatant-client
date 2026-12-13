@@ -8,6 +8,8 @@
 import type { UiInlineStyle, UiSemanticComponent } from './ui.js';
 import type { UiButtonDefinition, UiButtonKind, UiButtonProps, UiButtonSlot } from './control.js';
 
+export type UiLabelSlot = 'leading' | 'trailing';
+export type UiLabelRegion = 'root' | 'leading' | 'content' | 'trailing';
 export type UiPanelSlot = 'heading' | 'actions' | 'media' | 'footer';
 export type UiRowSlot = 'leading' | 'label' | 'description';
 export type UiPanelRegion = 'root' | 'header' | 'heading' | 'actions' | 'media' | 'body' | 'footer';
@@ -30,6 +32,13 @@ export type UiActionItemDefinition<K extends UiButtonKind, P extends object> = U
 };
 
 export declare const presentation: Readonly<{
+  /**
+   * Passive label, status or value presentation. Children and both slots must be decorative.
+   * The root is a native flow panel (row by default); style may select another layout.
+   * Region identity and passive input policy are preserved by the shared modifier guard.
+   */
+  defineLabel(id: string, definition?: UiPresentationDefinition<UiLabelRegion>):
+    UiSemanticComponent<UiPresentationProps<UiLabelRegion>, UiLabelSlot>;
   /** Passive panel/section container. Heading and media must be decorative; body/actions/footer may own input. */
   definePanel(id: string, definition?: UiPresentationDefinition<UiPanelRegion>):
     UiSemanticComponent<UiPresentationProps<UiPanelRegion>, UiPanelSlot>;

@@ -38,6 +38,13 @@ final class UiCaptureDrawStream implements AutoCloseable {
     List<RhiDrawCommand> ordinary() { return ordinary; }
 
     boolean appendBatch(DrawBatch batch, GpuTextureView color, GpuTextureView underlay) {
+        if (batch.hasTablePaint()) {
+            prepareStaging();
+            UiNativeTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, color, underlay,
+                    GlobalScissorState.snapshot(), stagedPrimary, stagedReplays);
+            commitNative();
+            return true;
+        }
         if (batch.type.usesClimate() || !batch.clipSnapshot.usesAnalyticPipeline()) return false;
         var scissor = GlobalScissorState.snapshot();
         if (!UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
@@ -46,6 +53,15 @@ final class UiCaptureDrawStream implements AutoCloseable {
                 scissor, stagedPrimary, stagedReplays)) return false;
         commitNative();
         return true;
+    }
+
+    /** Caller owns the capture barrier and flushes this reader before scratch reuse. */
+    void appendSceneMaterial(DrawBatch batch, GpuTextureView color, GpuTextureView replay,
+                             GpuTextureView scene, GpuSampler sampler) {
+        prepareStaging();
+        UiNativeTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, color, replay,
+                GlobalScissorState.snapshot(), stagedPrimary, stagedReplays, scene, sampler);
+        commitNative();
     }
 
     /** Climate inputs have already been prepared at the caller's capture barrier. */

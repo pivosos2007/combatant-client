@@ -12,16 +12,13 @@ import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.draw.UiFastShapeParams;
-import combatant.client.render.engine.ui.geometry.UiBoxForm;
-import combatant.client.render.engine.ui.geometry.UiCornerKind;
-import combatant.client.render.engine.ui.geometry.UiCornerSpec;
-import combatant.client.render.engine.ui.geometry.UiPathCap;
-import combatant.client.render.engine.ui.geometry.UiPathJoin;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiMeshPaint;
+import combatant.client.render.engine.renderer.ui.draw.impl.UiProjectedRaster;
+import combatant.client.render.engine.ui.geometry.UiCornerFit;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxPathBuilder;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.material.UiPaint;
-import combatant.client.render.engine.ui.material.UiPaintKind;
 import combatant.client.render.engine.ui.material.UiStroke;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import java.awt.Color;
@@ -29,16 +26,14 @@ import net.minecraft.util.Mth;
 
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.buildNotchedRect;
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.buildRoundedProgressRect;
-import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.clampChamferAxis;
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.clampRoundedRadius;
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.computeLinearGradientColors;
-import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.normalizeChamfers;
-import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.normalizeCornerRadii;
 
 public final class UiBoxEncoder {
     private final UiDrawContext context;
     private final int[] gradientTmp = new int[4];
-    private final float[] cornerRadiiTmp = new float[4];
+    private UiMeshPaint spatialPaint;
+    private final float[] cornerRadiiTmp = new float[8];
     private final double[] rectShapeTmp = new double[256];
     private final double[] connectorTmp = new double[64];
     private final double[] progressShapeTmp = new double[256];
@@ -61,35 +56,49 @@ public final class UiBoxEncoder {
 
     public void box(UiBoxShape box, UiPaint paint, UiStroke stroke, boolean fill) {
         if (box == null || paint == null) return;
+        UiRect b = box.bounds();
+        if (!Float.isFinite(b.x()) || !Float.isFinite(b.y()) || !Float.isFinite(b.width()) || !Float.isFinite(b.height())
+                || b.width() <= 0f || b.height() <= 0f) return;
+        UiMeshPaint.requireColorPaint(paint);
         UiStroke safeStroke = stroke == null ? UiStroke.NONE : stroke;
-        // Rounded/square per-corner boxes must not fall back to polygon fills and
-        // polyline strokes: the resulting segmented UI exhibits seams, jagged joins
-        // and nonuniform antialiasing. Use the existing analytic SHAPE GPU path.
-        // Complex corners/edges still require the flexible polygon path.
-        if (isAnalyticRoundedBox(box) && (fill || paint.isSolid())) {
-            UiRect b = box.bounds();
-            float tl = box.topLeft().radiusX();
-            float tr = box.topRight().radiusX();
-            float br = box.bottomRight().radiusX();
-            float bl = box.bottomLeft().radiusX();
-            if (fill) {
-                int cTL = paint.topLeft();
-                int cTR = paint.topRight();
-                int cBR = paint.bottomRight();
-                int cBL = paint.bottomLeft();
-                if (paint.kind() == UiPaintKind.LINEAR_GRADIENT) {
-                    computeLinearGradientColors((float) b.width(), (float) b.height(),
-                            paint.topLeft(), paint.topRight(), paint.angleDeg(), paint.offsetPx(), gradientTmp);
-                    cTL = gradientTmp[0];
-                    cTR = gradientTmp[1];
-                    cBR = gradientTmp[2];
-                    cBL = gradientTmp[3];
-                }
+        if (!fill && !safeStroke.enabled()) return;
+        boolean rounded = box.supportsCircularCorners() && (box.topLeft().radiusX() > 0f || box.topRight().radiusX() > 0f
+                || box.bottomRight().radiusX() > 0f || box.bottomLeft().radiusX() > 0f);
+        boolean chamfer = fill && box.supportsChamferCorners();
+        if (!fill && safeStroke.hasCustomStyle() && (rounded || box.isSquircle()))
+            throw new IllegalArgumentException("Custom stroke style requires a centerline contour; analytic box stroke alignment differs");
+        // A gradient must not change the analytic rounded outline into a centered mesh stroke.
+        // Square/chamfer strokes still use the contour path, retaining their requested joins.
+        if (!paint.isSolid() && (rounded || chamfer || box.isSquircle())) {
+            float thickness = fill ? 0f : safeStroke.thickness();
+            if (box.providesAnalyticBoxCoverage()) {
+                int kind = UiMeshPaint.writeBoxCoverage(box, cornerRadiiTmp);
+                submitSpatialPaint(b, paint, kind, 0f, thickness, fill, rounded,
+                        cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3],
+                        cornerRadiiTmp[4], cornerRadiiTmp[5], cornerRadiiTmp[6], cornerRadiiTmp[7]);
+            } else {
+                // Preserve the existing squircle-only paint path for non-straight authored edges.
+                // Such boxes do not advertise compatible coverage to material consumers.
+                submitSpatialPaint(b, paint, UiMeshPaint.SQUIRCLE, 0f, thickness, fill, false,
+                        box.squircleExponent(), 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            }
+            return;
+        }
+        if (rounded || chamfer) {
+            int color = paint.solidColor();
+            if (chamfer) {
+                chamferedRectQuadAxes(b.x(), b.y(), b.width(), b.height(),
+                        box.topLeft().cutX(), box.topLeft().cutY(), box.topRight().cutX(), box.topRight().cutY(),
+                        box.bottomRight().cutX(), box.bottomRight().cutY(), box.bottomLeft().cutX(), box.bottomLeft().cutY(),
+                        color, color, color, color);
+            } else if (fill) {
                 roundedRectCornersQuad(b.x(), b.y(), b.width(), b.height(),
-                        tl, tr, br, bl, 0.0f, cTL, cTR, cBR, cBL);
+                        box.topLeft().radiusX(), box.topRight().radiusX(), box.bottomRight().radiusX(), box.bottomLeft().radiusX(),
+                        0.0f, color, color, color, color);
             } else if (safeStroke.enabled()) {
                 roundedRectStrokeCorners(b.x(), b.y(), b.width(), b.height(),
-                        tl, tr, br, bl, 0.0f, safeStroke.thickness(), paint.solidColor());
+                        box.topLeft().radiusX(), box.topRight().radiusX(), box.bottomRight().radiusX(), box.bottomLeft().radiusX(),
+                        0.0f, safeStroke.thickness(), paint.solidColor());
             }
             return;
         }
@@ -101,17 +110,38 @@ public final class UiBoxEncoder {
         }
     }
 
-    private static boolean isAnalyticRoundedBox(UiBoxShape box) {
-        if (box.form() != UiBoxForm.RECT || !box.hasOnlyStraightEdges()) return false;
-        boolean rounded = false;
-        for (int i = 0; i < 4; i++) {
-            UiCornerSpec c = box.corner(i);
-            if (c.kind() == UiCornerKind.SQUARE) continue;
-            if (c.kind() != UiCornerKind.ROUNDED || Math.abs(c.radiusX() - c.radiusY()) > 0.001f)
-                return false;
-            rounded |= c.radiusX() > 0.001f;
+    private void submitSpatialPaint(UiRect bounds, UiPaint paint, int kind, float softness,
+                                    float thickness, boolean fill, boolean innerStroke,
+                                    float a0, float a1, float a2, float a3,
+                                    float b0, float b1, float b2, float b3) {
+        if (bounds.width() <= 0f || bounds.height() <= 0f || !Float.isFinite(bounds.x()) || !Float.isFinite(bounds.y())
+                || !Float.isFinite(bounds.width()) || !Float.isFinite(bounds.height())) return;
+        if (!fill && thickness <= 0f) return;
+        if (!Float.isFinite(thickness) || !Float.isFinite(softness) || !Float.isFinite(a0)
+                || !Float.isFinite(a1) || !Float.isFinite(a2) || !Float.isFinite(a3)
+                || !Float.isFinite(b0) || !Float.isFinite(b1) || !Float.isFinite(b2) || !Float.isFinite(b3)) {
+            throw new IllegalArgumentException("Nonfinite spatial analytic geometry");
         }
-        return rounded;
+        if (spatialPaint == null) spatialPaint = new UiMeshPaint();
+        spatialPaint.set(bounds, paint);
+        double outset = !fill && !innerStroke ? thickness * 0.5 : 0.0;
+        UiRect support = outset == 0.0 ? bounds : UiRect.of(bounds.x() - outset, bounds.y() - outset,
+                bounds.width() + 2.0 * outset, bounds.height() + 2.0 * outset);
+        UiRect raster = UiProjectedRaster.padded(support, Math.max(0f, softness));
+        context.record(UiCommandKind.SHAPE);
+        boolean auto = context.beginAutoBatch();
+        try {
+            DrawBatch batch = spatialPaint.gradientStops() == null
+                    ? context.batches().getOrCreateGeometry(UiBatchDescriptors.PRIMITIVE,
+                            raster.x(), raster.y(), (double) raster.x() + raster.width(), (double) raster.y() + raster.height())
+                    : context.batches().getOrCreateGradient(spatialPaint.gradientStops());
+            if (batch == null) return;
+            batch.mesh.alpha = drawOpacity();
+            spatialPaint.appendAnalyticQuad(batch.mesh, raster, kind, Math.max(0f, softness), thickness,
+                    fill, innerStroke, a0, a1, a2, a3, b0, b1, b2, b3);
+        } finally {
+            context.endAutoBatch(auto);
+        }
     }
 
     public void roundedRect(double x, double y, double w, double h,
@@ -228,7 +258,7 @@ public final class UiBoxEncoder {
                                     int cTopLeft, int cTopRight, int cBottomRight, int cBottomLeft) {
         context.record(UiCommandKind.SHAPE);
         boolean auto = context.beginAutoBatch();
-        normalizeCornerRadii(w, h, radiusTL, radiusTR, radiusBR, radiusBL, cornerRadiiTmp);
+        UiCornerFit.normalizeCircular(w, h, radiusTL, radiusTR, radiusBR, radiusBL, cornerRadiiTmp);
 
         UiRect bounds = UiRect.of(x, y, w, h);
         context.sdfMeshWriter().submitSdfQuad(context, x, y, w, h,
@@ -261,8 +291,13 @@ public final class UiBoxEncoder {
     public void roundedRectGradient(double x, double y, double w, double h,
                                     float radius, float softness,
                                     int startArgb, int endArgb, float angleDeg, float offsetPx) {
-        computeLinearGradientColors((float) w, (float) h, startArgb, endArgb, angleDeg, offsetPx, gradientTmp);
-        roundedRectGradientQuad(x, y, w, h, radius, softness, gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3]);
+        if (startArgb == endArgb) {
+            roundedRect(x, y, w, h, radius, softness, startArgb);
+            return;
+        }
+        float r = clampRoundedRadius(radius, w, h);
+        submitSpatialPaint(UiRect.of(x, y, w, h), UiPaint.linear(startArgb, endArgb, angleDeg, offsetPx),
+                UiMeshPaint.CIRCULAR_BOX, softness, 0f, true, true, r, r, r, r, 0f, 0f, 0f, 0f);
     }
 
     public void roundedRectGradient(double x, double y, double w, double h,
@@ -318,8 +353,14 @@ public final class UiBoxEncoder {
     public void roundedRectStrokeGradient(double x, double y, double w, double h,
                                           float radius, float softness, float thickness,
                                           int startArgb, int endArgb, float angleDeg, float offsetPx) {
-        computeLinearGradientColors((float) w, (float) h, startArgb, endArgb, angleDeg, offsetPx, gradientTmp);
-        roundedRectStrokeGradientQuad(x, y, w, h, radius, softness, thickness, gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3]);
+        if (thickness <= 0f) return;
+        if (startArgb == endArgb) {
+            roundedRectStrokeGradientQuad(x, y, w, h, radius, softness, thickness, startArgb, startArgb, startArgb, startArgb);
+            return;
+        }
+        float r = clampRoundedRadius(radius, w, h);
+        submitSpatialPaint(UiRect.of(x, y, w, h), UiPaint.linear(startArgb, endArgb, angleDeg, offsetPx),
+                UiMeshPaint.CIRCULAR_BOX, softness, thickness, false, true, r, r, r, r, 0f, 0f, 0f, 0f);
     }
 
     public void roundedRectStrokeGradient(double x, double y, double w, double h,
@@ -419,17 +460,22 @@ public final class UiBoxEncoder {
 
     public void chamferedRectGradient(double x, double y, double width, double height,
                                       double chamfer, int startArgb, int endArgb, float angleDeg, float offsetPx) {
-        computeLinearGradientColors((float) width, (float) height, startArgb, endArgb, angleDeg, offsetPx, gradientTmp);
-        chamferedRectQuad(x, y, width, height, chamfer, gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3]);
+        chamferedRectGradient(x, y, width, height, chamfer, chamfer, chamfer, chamfer,
+                startArgb, endArgb, angleDeg, offsetPx);
     }
 
     public void chamferedRectGradient(double x, double y, double width, double height,
                                       double chamferTL, double chamferTR, double chamferBR, double chamferBL,
                                       int startArgb, int endArgb, float angleDeg, float offsetPx) {
-        computeLinearGradientColors((float) width, (float) height, startArgb, endArgb, angleDeg, offsetPx, gradientTmp);
-        chamferedRectQuad(x, y, width, height,
-                chamferTL, chamferTR, chamferBR, chamferBL,
-                gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3]);
+        if (startArgb == endArgb) {
+            chamferedRect(x, y, width, height, chamferTL, chamferTR, chamferBR, chamferBL, startArgb);
+            return;
+        }
+        UiCornerFit.normalizeCircular(width, height, chamferTL, chamferTR, chamferBR, chamferBL, cornerRadiiTmp);
+        submitSpatialPaint(UiRect.of(x, y, width, height), UiPaint.linear(startArgb, endArgb, angleDeg, offsetPx),
+                UiMeshPaint.CHAMFER_BOX, 0f, 0f, true, true,
+                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3],
+                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3]);
     }
 
     public void chamferedRectStroke(double x, double y, double width, double height,
@@ -448,19 +494,24 @@ public final class UiBoxEncoder {
     public void chamferedRectStrokeGradient(double x, double y, double width, double height,
                                             double chamfer, double thickness,
                                             int startArgb, int endArgb, float angleDeg, float offsetPx) {
-        computeLinearGradientColors((float) width, (float) height, startArgb, endArgb, angleDeg, offsetPx, gradientTmp);
-        chamferedRectStrokeQuad(x, y, width, height, chamfer, thickness,
-                gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3]);
+        chamferedRectStrokeGradient(x, y, width, height, chamfer, chamfer, chamfer, chamfer,
+                thickness, startArgb, endArgb, angleDeg, offsetPx);
     }
 
     public void chamferedRectStrokeGradient(double x, double y, double width, double height,
                                             double chamferTL, double chamferTR, double chamferBR, double chamferBL,
                                             double thickness,
                                             int startArgb, int endArgb, float angleDeg, float offsetPx) {
-        computeLinearGradientColors((float) width, (float) height, startArgb, endArgb, angleDeg, offsetPx, gradientTmp);
-        chamferedRectStrokeQuad(x, y, width, height,
-                chamferTL, chamferTR, chamferBR, chamferBL,
-                thickness, gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3]);
+        if (thickness <= 0.0) return;
+        if (startArgb == endArgb) {
+            chamferedRectStroke(x, y, width, height, chamferTL, chamferTR, chamferBR, chamferBL, thickness, startArgb);
+            return;
+        }
+        UiCornerFit.normalizeCircular(width, height, chamferTL, chamferTR, chamferBR, chamferBL, cornerRadiiTmp);
+        submitSpatialPaint(UiRect.of(x, y, width, height), UiPaint.linear(startArgb, endArgb, angleDeg, offsetPx),
+                UiMeshPaint.CHAMFER_BOX, 0f, (float) thickness, false, true,
+                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3],
+                cornerRadiiTmp[0], cornerRadiiTmp[1], cornerRadiiTmp[2], cornerRadiiTmp[3]);
     }
 
     private void chamferedRectQuad(double x, double y, double w, double h,
@@ -474,17 +525,9 @@ public final class UiBoxEncoder {
     private void chamferedRectQuad(double x, double y, double w, double h,
                                   double chamferTL, double chamferTR, double chamferBR, double chamferBL,
                                   int cTopLeft, int cTopRight, int cBottomRight, int cBottomLeft) {
-        normalizeChamfers(w, h,
-                (float) chamferTL,
-                (float) chamferTR,
-                (float) chamferBR,
-                (float) chamferBL,
-                cornerRadiiTmp);
         chamferedRectQuadAxes(x, y, w, h,
-                cornerRadiiTmp[0], cornerRadiiTmp[0],
-                cornerRadiiTmp[1], cornerRadiiTmp[1],
-                cornerRadiiTmp[2], cornerRadiiTmp[2],
-                cornerRadiiTmp[3], cornerRadiiTmp[3],
+                chamferTL, chamferTL, chamferTR, chamferTR,
+                chamferBR, chamferBR, chamferBL, chamferBL,
                 cTopLeft, cTopRight, cBottomRight, cBottomLeft);
     }
 
@@ -523,14 +566,10 @@ public final class UiBoxEncoder {
         int blG = (cBottomLeft >>> 8) & 0xFF;
         int blB = cBottomLeft & 0xFF;
 
-        float tlX = clampChamferAxis(chamferTLX, w);
-        float trX = clampChamferAxis(chamferTRX, w);
-        float brX = clampChamferAxis(chamferBRX, w);
-        float blX = clampChamferAxis(chamferBLX, w);
-        float tlY = clampChamferAxis(chamferTLY, h);
-        float trY = clampChamferAxis(chamferTRY, h);
-        float brY = clampChamferAxis(chamferBRY, h);
-        float blY = clampChamferAxis(chamferBLY, h);
+        UiCornerFit.normalizeAxes(w, h, chamferTLX, chamferTLY, chamferTRX, chamferTRY,
+                chamferBRX, chamferBRY, chamferBLX, chamferBLY, cornerRadiiTmp);
+        float tlX = cornerRadiiTmp[0], trX = cornerRadiiTmp[1], brX = cornerRadiiTmp[2], blX = cornerRadiiTmp[3];
+        float tlY = cornerRadiiTmp[4], trY = cornerRadiiTmp[5], brY = cornerRadiiTmp[6], blY = cornerRadiiTmp[7];
 
         UiRect bounds = UiRect.of(x, y, w, h);
         int i1 = UiSdfMeshWriter.appendGeometryVertex(mesh, x, y, cTopLeft, bounds,
@@ -590,12 +629,7 @@ public final class UiBoxEncoder {
         int blR = (cBottomLeft >>> 16) & 0xFF;
         int blG = (cBottomLeft >>> 8) & 0xFF;
         int blB = cBottomLeft & 0xFF;
-        normalizeChamfers(w, h,
-                (float) chamferTL,
-                (float) chamferTR,
-                (float) chamferBR,
-                (float) chamferBL,
-                cornerRadiiTmp);
+        UiCornerFit.normalizeCircular(w, h, chamferTL, chamferTR, chamferBR, chamferBL, cornerRadiiTmp);
         float stroke = (float) Math.max(0.0, thickness);
 
         UiRect bounds = UiRect.of(x, y, w, h);
@@ -707,24 +741,10 @@ public final class UiBoxEncoder {
         if (box == null || paint == null) return;
         int count = UiBoxPathBuilder.write(box, rectShapeTmp, rectShapeTmp.length / 2);
         if (count < 3) return;
-
         if (fill) {
-            switch (paint.kind()) {
-                case LINEAR_GRADIENT ->
-                        context.pathMesh().polygonGradient(rectShapeTmp, count, box.bounds().x(), box.bounds().y(), box.bounds().width(), box.bounds().height(),
-                                paint.topLeft(), paint.topRight(), paint.angleDeg(), paint.offsetPx());
-                default -> context.pathMesh().polygon(rectShapeTmp, count, paint.solidColor());
-            }
+            context.pathMesh().polygonPaint(rectShapeTmp, count, box.bounds(), paint);
         } else if (stroke != null && stroke.enabled()) {
-            if (paint.kind() == UiPaintKind.LINEAR_GRADIENT) {
-                context.pathMesh().polylineLinearGradient(rectShapeTmp, count, stroke.thickness(), true,
-                        box.bounds().x(), box.bounds().y(), box.bounds().width(), box.bounds().height(),
-                        paint.topLeft(), paint.topRight(), paint.angleDeg(), paint.offsetPx(),
-                        stroke.join() == UiPathJoin.ROUND || stroke.cap() == UiPathCap.ROUND);
-            } else {
-                context.pathMesh().polyline(rectShapeTmp, count, stroke.thickness(), true, paint.solidColor(),
-                        stroke.join() == UiPathJoin.ROUND || stroke.cap() == UiPathCap.ROUND);
-            }
+            context.pathMesh().polylinePaint(rectShapeTmp, count, true, stroke, box.bounds(), paint);
         }
     }
 
@@ -738,22 +758,11 @@ public final class UiBoxEncoder {
         if (w <= 0.0 || h <= 0.0 || (!fill && (stroke == null || !stroke.enabled()))) return;
 
         boolean auto = context.beginAutoBatch();
-        int cTL = paint.topLeft();
-        int cTR = paint.topRight();
-        int cBR = paint.bottomRight();
-        int cBL = paint.bottomLeft();
-        if (paint.kind() == UiPaintKind.LINEAR_GRADIENT) {
-            computeLinearGradientColors((float) w, (float) h,
-                    paint.topLeft(), paint.topRight(), paint.angleDeg(), paint.offsetPx(), gradientTmp);
-            cTL = gradientTmp[0];
-            cTR = gradientTmp[1];
-            cBR = gradientTmp[2];
-            cBL = gradientTmp[3];
-        }
+        int color = paint.solidColor();
 
         UiFastShapeParams params = UiFastShapeParams.squircle(box, fill ? UiStroke.NONE : stroke, fill);
         double strokeOutset = !fill && stroke != null ? stroke.thickness() * 0.5 : 0.0;
-        context.sdfMeshWriter().submitSdfQuad(context, x, y, w, h, cTL, cTR, cBR, cBL,
+        context.sdfMeshWriter().submitSdfQuad(context, x, y, w, h, color, color, color, color,
                 bounds, params.kind(), params.shape(), params.strokeWidth(), params.flags(),
                 0f, 0f, 0f, 0f, true, 0f, strokeOutset);
         context.endAutoBatch(auto);

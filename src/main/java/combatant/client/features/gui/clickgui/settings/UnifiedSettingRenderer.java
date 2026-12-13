@@ -15,7 +15,9 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.PrecisionNumberValue;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
@@ -145,10 +147,10 @@ enum UnifiedSettingRenderer {
         ui.lastH = layout.rowH;
 
         boolean enabled = setting.get();
-        float dt = AnimationUtility.deltaTime();
-        ui.anim = AnimationUtility.approach(ui.anim, enabled ? 1f : 0f, dt, 13f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        ui.anim = ScalarInterpolation.stepByRateIeee(ui.anim, enabled ? 1f : 0f, dt, 13f);
         boolean hover = UnifiedSettingsSkin.inside(mx, my, x, y, w, layout.rowH);
-        ui.hoverAnim = AnimationUtility.approach(ui.hoverAnim, hover ? 1f : 0f, dt, 12f);
+        ui.hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnim, hover ? 1f : 0f, dt, 12f);
 
         TextRenderer font = modules() ? UnifiedSettingsSkin.fontRegular() : BuiltinFontCatalog.ONEST_MEDIUM.renderer();
         float labelSize = m(18f, 6.8f);
@@ -185,7 +187,7 @@ enum UnifiedSettingRenderer {
         LayoutRender2D.drawRoundedRectStroke(sx, sy, sw, sh, sh * 0.5f, m(0.65f, 0.42f), UnifiedSettingsSkin.withAlpha(UnifiedSettingsSkin.TEXT_FAINT, 50 + Math.round(ui.hoverAnim * 44f)));
 
         float knob = sh - m(4f, 2.4f);
-        float kx = sx + m(2f, 1.2f) + (sw - knob - m(4f, 2.4f)) * AnimationUtility.easeInOutCubic(ui.anim);
+        float kx = sx + m(2f, 1.2f) + (sw - knob - m(4f, 2.4f)) * Easing.IN_OUT_CUBIC.applyClampedIeee(ui.anim);
         float ky = sy + (sh - knob) * 0.5f;
         int knobCol = UnifiedSettingsSkin.mix(UnifiedSettingsSkin.mix(UnifiedSettingsSkin.TEXT_PRIMARY, UnifiedSettingsSkin.TEXT_MUTED, 0.18f) | 0xFF000000,
                 UnifiedSettingsSkin.CHECK_COLOR | 0xFF000000, ui.anim * 0.55f + ui.hoverAnim * 0.18f);
@@ -236,9 +238,9 @@ enum UnifiedSettingRenderer {
         float by = y + (rowH - box) * 0.5f;
         boolean hover = UnifiedSettingsSkin.inside(mx, my, x, y, w, rowH);
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
-        float dt = AnimationUtility.deltaTime();
-        ui.anim = AnimationUtility.approach(ui.anim, setting.get() ? 1f : 0f, dt, 15f);
-        ui.hoverAnim = AnimationUtility.approach(ui.hoverAnim, hover ? 1f : 0f, dt, 13f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        ui.anim = ScalarInterpolation.stepByRateIeee(ui.anim, setting.get() ? 1f : 0f, dt, 15f);
+        ui.hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnim, hover ? 1f : 0f, dt, 13f);
         ui.lastX = x; ui.lastY = y; ui.lastW = w; ui.lastH = rowH;
         ui.lastControlX = bx; ui.lastControlY = by; ui.lastControlW = box; ui.lastControlH = box;
 
@@ -314,7 +316,7 @@ enum UnifiedSettingRenderer {
         ui.lastY = y;
         ui.lastW = w;
 
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         if (ui.dragging && !ui.editing) {
             setSliderValueFromMouse(setting, mx, x + m(6f, 5f), Math.max(1f, w - m(6f, 5f) * 2f), min, max);
             val = value.get().doubleValue();
@@ -328,18 +330,18 @@ enum UnifiedSettingRenderer {
 
         float target = max == min ? 0f : (float) ((val - min) / (max - min));
         target = UnifiedSettingsSkin.clamp01(target);
-        ui.anim = AnimationUtility.approach(ui.anim, target, 0.40f);
+        ui.anim = ScalarInterpolation.lerpClampedNativePrecision(ui.anim, target, 0.40f);
         boolean trackHover = UnifiedSettingsSkin.inside(mx, my, trackX, trackY - m(6f, 2f), trackW, trackH + m(12f, 4f));
         if ((trackHover && !ui.editing) || ui.dragging) {
             SystemCursor.set(SystemCursor.CursorType.RESIZE_HORIZONTAL);
         }
-        ui.hoverAnim = AnimationUtility.approach(ui.hoverAnim, trackHover ? 1f : 0f, dt, 12f);
-        ui.editAnim = AnimationUtility.approach(ui.editAnim, ui.editing ? 1f : 0f, dt, ui.editing ? 22f : 30f);
+        ui.hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnim, trackHover ? 1f : 0f, dt, 12f);
+        ui.editAnim = ScalarInterpolation.stepByRateIeee(ui.editAnim, ui.editing ? 1f : 0f, dt, ui.editing ? 22f : 30f);
         if (!ui.editing && ui.editAnim < 0.015f) {
             ui.exitText = "";
             ui.exitWidth = 0f;
         }
-        ui.errorAnim = AnimationUtility.approach(ui.errorAnim, 0f, dt, 7.5f);
+        ui.errorAnim = ScalarInterpolation.stepByRateIeee(ui.errorAnim, 0f, dt, 7.5f);
         if (ui.editing) ui.cursorBlink += dt * 2.3f;
         else ui.cursorBlink = 0f;
 
@@ -366,10 +368,10 @@ enum UnifiedSettingRenderer {
         ui.valueW = valueW;
         ui.valueH = UnifiedSettingsSkin.textHeight(font, valueSize) + m(8f, 4f);
         boolean valueHover = UnifiedSettingsSkin.inside(mx, my, ui.valueX, ui.valueY, ui.valueW, ui.valueH);
-        ui.valueHoverAnim = AnimationUtility.approach(ui.valueHoverAnim, valueHover ? 1f : 0f, dt, 12f);
-        ui.inputHoverAnim = AnimationUtility.approach(ui.inputHoverAnim, valueHover ? 1f : 0f, dt, 15f);
-        ui.inputFocusGlowAnim = AnimationUtility.approach(ui.inputFocusGlowAnim, ui.editing ? 1f : 0f, dt, 12f);
-        ui.inputPressAnim = AnimationUtility.approach(ui.inputPressAnim, ui.editing ? 1f : 0f, dt, 10f);
+        ui.valueHoverAnim = ScalarInterpolation.stepByRateIeee(ui.valueHoverAnim, valueHover ? 1f : 0f, dt, 12f);
+        ui.inputHoverAnim = ScalarInterpolation.stepByRateIeee(ui.inputHoverAnim, valueHover ? 1f : 0f, dt, 15f);
+        ui.inputFocusGlowAnim = ScalarInterpolation.stepByRateIeee(ui.inputFocusGlowAnim, ui.editing ? 1f : 0f, dt, 12f);
+        ui.inputPressAnim = ScalarInterpolation.stepByRateIeee(ui.inputPressAnim, ui.editing ? 1f : 0f, dt, 10f);
 
         int textCol = UnifiedSettingsSkin.mix(UnifiedSettingsSkin.TEXT_PRIMARY, 0xFFFF7777, ui.errorAnim * 0.85f);
         float fieldAnim = Math.max(ui.inputHoverAnim * 0.62f, ui.inputFocusGlowAnim);
@@ -656,15 +658,15 @@ enum UnifiedSettingRenderer {
         boolean valueHover = UnifiedSettingsSkin.inside(mx, my, valueX, valueY, valueW, valueH);
         if (valueHover) SystemCursor.set(SystemCursor.CursorType.TEXT);
         else if (trackHover || ui.dragging) SystemCursor.set(SystemCursor.CursorType.RESIZE_HORIZONTAL);
-        float dt = AnimationUtility.deltaTime();
-        ui.hoverAnim = AnimationUtility.approach(ui.hoverAnim, trackHover ? 1f : 0f, dt, 13f);
-        ui.valueHoverAnim = AnimationUtility.approach(ui.valueHoverAnim, valueHover ? 1f : 0f, dt, 13f);
-        ui.editAnim = AnimationUtility.approach(ui.editAnim, ui.editing ? 1f : 0f, dt, ui.editing ? 22f : 30f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        ui.hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnim, trackHover ? 1f : 0f, dt, 13f);
+        ui.valueHoverAnim = ScalarInterpolation.stepByRateIeee(ui.valueHoverAnim, valueHover ? 1f : 0f, dt, 13f);
+        ui.editAnim = ScalarInterpolation.stepByRateIeee(ui.editAnim, ui.editing ? 1f : 0f, dt, ui.editing ? 22f : 30f);
         if (!ui.editing && ui.editAnim < 0.015f) {
             ui.exitText = "";
             ui.exitWidth = 0f;
         }
-        ui.errorAnim = AnimationUtility.approach(ui.errorAnim, 0f, dt, 7.5f);
+        ui.errorAnim = ScalarInterpolation.stepByRateIeee(ui.errorAnim, 0f, dt, 7.5f);
         if (ui.editing) ui.cursorBlink += dt * 2.3f; else ui.cursorBlink = 0f;
 
         float labelY = y;
@@ -725,7 +727,7 @@ enum UnifiedSettingRenderer {
 
         float target = max == min ? 0f : (float) ((val - min) / (max - min));
         target = UnifiedSettingsSkin.clamp01(target);
-        ui.anim = AnimationUtility.approach(ui.anim, target, dt, 16f);
+        ui.anim = ScalarInterpolation.stepByRateIeee(ui.anim, target, dt, 16f);
         UnifiedSettingsSkin.drawModernTrack(trackX, trackY, trackW, trackH, ui.hoverAnim);
         if (large) {
             // The full-length track must remain visible on dark PlayerModel panels even when
@@ -995,7 +997,7 @@ enum UnifiedSettingRenderer {
             float oy = y + opt.y();
             boolean active = opt.getId().equals(setting.selectedId());
             boolean hover = UnifiedSettingsSkin.inside(mx, my, ox - m(2f, 2f), oy - m(1f, 1f), opt.w() + m(4f, 4f), m(16f, 8f));
-            float hoverAnim = AnimationUtility.approach(ui.hoverAnims.getOrDefault(opt.getId(), 0f), hover ? 1f : 0f, 0.20f);
+            float hoverAnim = ScalarInterpolation.lerpClampedNativePrecision(ui.hoverAnims.getOrDefault(opt.getId(), 0f), hover ? 1f : 0f, 0.20f);
             ui.hoverAnims.put(opt.getId(), hoverAnim);
             int color = active ? UnifiedSettingsSkin.ACCENT : UnifiedSettingsSkin.mix(UnifiedSettingsSkin.TEXT_MUTED, UnifiedSettingsSkin.TEXT_PRIMARY, hoverAnim * 0.50f);
             LayoutRender2D.drawText(font, opt.label(), ox, oy, size, color, false);
@@ -1043,10 +1045,10 @@ enum UnifiedSettingRenderer {
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
         SettingOverlayHost host = overlayHost();
         boolean open = host != null && host.isActive(setting);
-        float dt = AnimationUtility.deltaTime();
-        float hoverAnim = AnimationUtility.approach(ui.hoverAnims.getOrDefault("__control", 0f), hover ? 1f : 0f, dt, 13f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        float hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnims.getOrDefault("__control", 0f), hover ? 1f : 0f, dt, 13f);
         ui.hoverAnims.put("__control", hoverAnim);
-        ui.openAnim = AnimationUtility.approach(ui.openAnim, open ? 1f : 0f, dt, 15f);
+        ui.openAnim = ScalarInterpolation.stepByRateIeee(ui.openAnim, open ? 1f : 0f, dt, 15f);
         ui.baseX = x; ui.baseY = y; ui.baseW = w;
         ui.selectX = cx; ui.selectY = cy; ui.selectW = controlW; ui.selectH = controlH;
 
@@ -1076,12 +1078,12 @@ enum UnifiedSettingRenderer {
         float actionX = cx + controlW - actionW;
         float actionInset = UnifiedSettingsSkin.modernMetric(3.3f, 3f);
         boolean actionHover = UnifiedSettingsSkin.inside(mx, my, actionX, cy, actionW, controlH);
-        float actionHoverAnim = AnimationUtility.approach(
+        float actionHoverAnim = ScalarInterpolation.stepByRateIeee(
                 ui.hoverAnims.getOrDefault("__action", 0f),
                 actionHover ? 1f : 0f, dt, actionHover ? 18f : 15f);
         ui.hoverAnims.put("__action", actionHoverAnim);
         float actionResponse = Math.max(actionHoverAnim, ui.openAnim);
-        float actionFade = AnimationUtility.smoothstep(UnifiedSettingsSkin.clamp01(actionResponse));
+        float actionFade = Easing.SMOOTHSTEP.applyClampedIeee(UnifiedSettingsSkin.clamp01(actionResponse));
         if (actionFade > 0.001f) {
             int actionSurface = UnifiedSettingsSkin.mix(
                     UnifiedSettingsSkin.modernInsetBg(),
@@ -1107,7 +1109,7 @@ enum UnifiedSettingRenderer {
         float arrow = UnifiedSettingsSkin.modernMetric(13.2f, 12f);
         float ax = actionX + (actionW - arrow) * 0.5f;
         float ay = cy + (controlH - arrow) * 0.5f;
-        float arrowT = AnimationUtility.easeInOutCubic(UnifiedSettingsSkin.clamp01(
+        float arrowT = Easing.IN_OUT_CUBIC.applyClampedIeee(UnifiedSettingsSkin.clamp01(
                 open && host != null ? Math.max(ui.openAnim, host.reveal()) : ui.openAnim));
         float arrowTravel = UnifiedSettingsSkin.modernMetric(1.98f, 1.8f);
         int arrowColor = UnifiedSettingsSkin.mix(UnifiedSettingsSkin.TEXT_MUTED,
@@ -1178,8 +1180,8 @@ enum UnifiedSettingRenderer {
             float oy = y + opt.y();
             boolean active = setting.value().get(opt.getId());
             boolean hover = UnifiedSettingsSkin.inside(mx, my, ox - m(2f, 2f), oy - m(1f, 1f), opt.w() + m(4f, 4f), m(16f, 8f));
-            float hoverAnim = AnimationUtility.approach(ui.hoverAnims.getOrDefault(opt.getId(), 0f), hover ? 1f : 0f, 0.20f);
-            float activeAnim = AnimationUtility.approach(ui.selectAnims.getOrDefault(opt.getId(), active ? 1f : 0f), active ? 1f : 0f, 0.22f);
+            float hoverAnim = ScalarInterpolation.lerpClampedNativePrecision(ui.hoverAnims.getOrDefault(opt.getId(), 0f), hover ? 1f : 0f, 0.20f);
+            float activeAnim = ScalarInterpolation.lerpClampedNativePrecision(ui.selectAnims.getOrDefault(opt.getId(), active ? 1f : 0f), active ? 1f : 0f, 0.22f);
             ui.hoverAnims.put(opt.getId(), hoverAnim);
             ui.selectAnims.put(opt.getId(), activeAnim);
             float indicator = m(6f, 4.5f);
@@ -1233,10 +1235,10 @@ enum UnifiedSettingRenderer {
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
         SettingOverlayHost host = overlayHost();
         boolean open = host != null && host.isActive(setting);
-        float dt = AnimationUtility.deltaTime();
-        float hoverAnim = AnimationUtility.approach(ui.hoverAnims.getOrDefault("__control", 0f), hover ? 1f : 0f, dt, 13f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        float hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnims.getOrDefault("__control", 0f), hover ? 1f : 0f, dt, 13f);
         ui.hoverAnims.put("__control", hoverAnim);
-        ui.openAnim = AnimationUtility.approach(ui.openAnim, open ? 1f : 0f, dt, 15f);
+        ui.openAnim = ScalarInterpolation.stepByRateIeee(ui.openAnim, open ? 1f : 0f, dt, 15f);
         ui.baseX = x;
         ui.baseY = y;
         ui.baseW = w;
@@ -1275,12 +1277,12 @@ enum UnifiedSettingRenderer {
         float actionX = cx + controlW - actionW;
         float actionInset = UnifiedSettingsSkin.modernMetric(3.3f, 3f);
         boolean actionHover = UnifiedSettingsSkin.inside(mx, my, actionX, cy, actionW, controlH);
-        float actionHoverAnim = AnimationUtility.approach(
+        float actionHoverAnim = ScalarInterpolation.stepByRateIeee(
                 ui.hoverAnims.getOrDefault("__action", 0f),
                 actionHover ? 1f : 0f, dt, actionHover ? 18f : 15f);
         ui.hoverAnims.put("__action", actionHoverAnim);
         float actionResponse = Math.max(actionHoverAnim, ui.openAnim);
-        float actionFade = AnimationUtility.smoothstep(UnifiedSettingsSkin.clamp01(actionResponse));
+        float actionFade = Easing.SMOOTHSTEP.applyClampedIeee(UnifiedSettingsSkin.clamp01(actionResponse));
         if (actionFade > 0.001f) {
             int actionSurface = UnifiedSettingsSkin.mix(
                     UnifiedSettingsSkin.modernInsetBg(),
@@ -1322,7 +1324,7 @@ enum UnifiedSettingRenderer {
         float arrow = UnifiedSettingsSkin.modernMetric(13.2f, 12f);
         float arrowX = actionX + (actionW - arrow) * 0.5f;
         float arrowY = cy + (controlH - arrow) * 0.5f;
-        float arrowT = AnimationUtility.easeInOutCubic(UnifiedSettingsSkin.clamp01(
+        float arrowT = Easing.IN_OUT_CUBIC.applyClampedIeee(UnifiedSettingsSkin.clamp01(
                 open && host != null ? Math.max(ui.openAnim, host.reveal()) : ui.openAnim));
         float arrowTravel = UnifiedSettingsSkin.modernMetric(1.98f, 1.8f);
         int arrowColor = UnifiedSettingsSkin.mix(UnifiedSettingsSkin.TEXT_MUTED,
@@ -1431,10 +1433,10 @@ enum UnifiedSettingRenderer {
         ui.fieldH = fh;
 
         boolean hover = UnifiedSettingsSkin.inside(mx, my, fx, fy, fw, fh);
-        float dt = AnimationUtility.deltaTime();
-        ui.hoverAnim = AnimationUtility.approach(ui.hoverAnim, hover ? 1f : 0f, dt, 13f);
-        ui.focusAnim = AnimationUtility.approach(ui.focusAnim, ui.editing ? 1f : 0f, dt, 12f);
-        ui.errorAnim = AnimationUtility.approach(ui.errorAnim, 0f, dt, 7f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        ui.hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnim, hover ? 1f : 0f, dt, 13f);
+        ui.focusAnim = ScalarInterpolation.stepByRateIeee(ui.focusAnim, ui.editing ? 1f : 0f, dt, 12f);
+        ui.errorAnim = ScalarInterpolation.stepByRateIeee(ui.errorAnim, 0f, dt, 7f);
         if (ui.editing) ui.cursorBlink += dt * 2.2f;
         else ui.cursorBlink = 0f;
 
@@ -1631,10 +1633,10 @@ enum UnifiedSettingRenderer {
 
         boolean hover = UnifiedSettingsSkin.inside(mx, my, fx, fy, fieldW, fieldH);
         if (hover) SystemCursor.set(SystemCursor.CursorType.TEXT);
-        float dt = AnimationUtility.deltaTime();
-        ui.hoverAnim = AnimationUtility.approach(ui.hoverAnim, hover ? 1f : 0f, dt, 13f);
-        ui.focusAnim = AnimationUtility.approach(ui.focusAnim, ui.editing ? 1f : 0f, dt, 13f);
-        ui.errorAnim = AnimationUtility.approach(ui.errorAnim, 0f, dt, 7f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        ui.hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnim, hover ? 1f : 0f, dt, 13f);
+        ui.focusAnim = ScalarInterpolation.stepByRateIeee(ui.focusAnim, ui.editing ? 1f : 0f, dt, 13f);
+        ui.errorAnim = ScalarInterpolation.stepByRateIeee(ui.errorAnim, 0f, dt, 7f);
         if (ui.editing) ui.cursorBlink += dt * 2.2f; else ui.cursorBlink = 0f;
 
         if (stacked) {
@@ -1850,7 +1852,7 @@ enum UnifiedSettingRenderer {
         ui.lastButtonW = editW;
         ui.lastButtonH = bh;
         boolean hover = UnifiedSettingsSkin.inside(mx, my, bx, by, editW, bh);
-        ui.moduleHoverAnim = AnimationUtility.approach(ui.moduleHoverAnim, hover ? 1f : 0f, AnimationUtility.deltaTime(), 13f);
+        ui.moduleHoverAnim = ScalarInterpolation.stepByRateIeee(ui.moduleHoverAnim, hover ? 1f : 0f, FastFps.frameTiming().frameDeltaSeconds(), 13f);
         float labelY = y + (rowH - textBlockH) * 0.5f;
         boolean truncatedLabel = labelLines.get(labelLines.size() - 1).endsWith("...");
         if (truncatedLabel && UnifiedSettingsSkin.inside(mx, my, x, y, w, rowH)) {
@@ -1884,10 +1886,10 @@ enum UnifiedSettingRenderer {
         ui.fieldW = fieldW;
         ui.fieldH = fieldH;
         boolean hover = UnifiedSettingsSkin.inside(mx, my, fieldX, fieldY, fieldW, fieldH);
-        float dt = AnimationUtility.deltaTime();
-        ui.fieldHoverAnim = AnimationUtility.approach(ui.fieldHoverAnim, hover ? 1f : 0f, dt, 13f);
-        ui.fieldFocusAnim = AnimationUtility.approach(ui.fieldFocusAnim, ui.editing ? 1f : 0f, dt, 12f);
-        ui.fieldErrorAnim = AnimationUtility.approach(ui.fieldErrorAnim, 0f, dt, 7f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        ui.fieldHoverAnim = ScalarInterpolation.stepByRateIeee(ui.fieldHoverAnim, hover ? 1f : 0f, dt, 13f);
+        ui.fieldFocusAnim = ScalarInterpolation.stepByRateIeee(ui.fieldFocusAnim, ui.editing ? 1f : 0f, dt, 12f);
+        ui.fieldErrorAnim = ScalarInterpolation.stepByRateIeee(ui.fieldErrorAnim, 0f, dt, 7f);
         if (ui.editing) ui.cursorBlink += dt * 2.2f;
         else ui.cursorBlink = 0f;
 
@@ -2080,7 +2082,7 @@ enum UnifiedSettingRenderer {
         float by = stacked ? y + UnifiedSettingsSkin.modernMetric(28.6f, 27f) : y + (rowH - buttonH) * 0.5f;
         boolean hover = UnifiedSettingsSkin.inside(mx, my, bx, by, buttonW, buttonH);
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
-        ui.moduleHoverAnim = AnimationUtility.approach(ui.moduleHoverAnim, hover ? 1f : 0f, AnimationUtility.deltaTime(), 13f);
+        ui.moduleHoverAnim = ScalarInterpolation.stepByRateIeee(ui.moduleHoverAnim, hover ? 1f : 0f, FastFps.frameTiming().frameDeltaSeconds(), 13f);
         ui.lastX = x;
         ui.lastY = y;
         ui.lastW = w;
@@ -2474,26 +2476,26 @@ enum UnifiedSettingRenderer {
     }
 
     private static float bindHoverAnim(Object uiObj, boolean hover) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         if (uiObj instanceof KeyBindSetting.UiState ui) {
-            ui.hoverAnim = AnimationUtility.approach(ui.hoverAnim, hover ? 1f : 0f, dt, 12f);
+            ui.hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnim, hover ? 1f : 0f, dt, 12f);
             return ui.hoverAnim;
         }
         if (uiObj instanceof FunctionBindSetting.UiState ui) {
-            ui.hoverAnim = AnimationUtility.approach(ui.hoverAnim, hover ? 1f : 0f, dt, 12f);
+            ui.hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnim, hover ? 1f : 0f, dt, 12f);
             return ui.hoverAnim;
         }
         return hover ? 1f : 0f;
     }
 
     private static float bindWaitAnim(Object uiObj, boolean waiting) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         if (uiObj instanceof KeyBindSetting.UiState ui) {
-            ui.waitAnim = AnimationUtility.approach(ui.waitAnim, waiting ? 1f : 0f, dt, 14f);
+            ui.waitAnim = ScalarInterpolation.stepByRateIeee(ui.waitAnim, waiting ? 1f : 0f, dt, 14f);
             return ui.waitAnim;
         }
         if (uiObj instanceof FunctionBindSetting.UiState ui) {
-            ui.waitAnim = AnimationUtility.approach(ui.waitAnim, waiting ? 1f : 0f, dt, 14f);
+            ui.waitAnim = ScalarInterpolation.stepByRateIeee(ui.waitAnim, waiting ? 1f : 0f, dt, 14f);
             return ui.waitAnim;
         }
         return waiting ? 1f : 0f;
@@ -2577,7 +2579,7 @@ enum UnifiedSettingRenderer {
                 labelSize, Math.max(1f, previewX - x - m(12f, 12f)),
                 UnifiedSettingsSkin.TEXT_PRIMARY, mx, my, x, y, w);
         renderColorPreview(previewX, previewY, previewW, previewH, value.getArgb(), m(3f, 3f));
-        ui.previewGlowAnim = AnimationUtility.approach(ui.previewGlowAnim, ui.editing ? 1f : UnifiedSettingsSkin.inside(mx, my, previewX, previewY, previewW, previewH) ? 0.55f : 0f, 0.20f);
+        ui.previewGlowAnim = ScalarInterpolation.lerpClampedNativePrecision(ui.previewGlowAnim, ui.editing ? 1f : UnifiedSettingsSkin.inside(mx, my, previewX, previewY, previewW, previewH) ? 0.55f : 0f, 0.20f);
 
         if (ui.expandAnim <= 0.001f) return;
         layoutColor(ui, x, y, w, hasAlpha);
@@ -2797,7 +2799,7 @@ enum UnifiedSettingRenderer {
         float listY = ui.presetListY + slide;
         if (!UnifiedSettingsSkin.inside(mx, my, ui.presetListX, listY, ui.presetListW, Math.max(1f, ui.presetListH)))
             return false;
-        ui.presetsScroll = AnimationUtility.clamp(ui.presetsScroll - (float) amount * m(16f, 12f), 0f, ui.presetsMaxScroll);
+        ui.presetsScroll = ScalarInterpolation.clampIeee(ui.presetsScroll - (float) amount * m(16f, 12f), 0f, ui.presetsMaxScroll);
         return true;
     }
 
@@ -2805,13 +2807,13 @@ enum UnifiedSettingRenderer {
         if (modern()) return UnifiedSettingsSkin.modernMetric(28.6f, 26f) + UnifiedSettingsSkin.controlHeight();
         ColorSetting.UiState ui = setting.ui();
         boolean hasAlpha = setting.value().supportsAlpha();
-        float dt = AnimationUtility.deltaTime();
-        ui.expandAnim = AnimationUtility.approach(ui.expandAnim, ui.editing ? 1f : 0f, dt, ui.editing ? 5.2f : 4.0f);
-        ui.expandAnim = AnimationUtility.snap(ui.expandAnim, ui.editing ? 1f : 0f, 0.001f);
-        ui.rgbExpandAnim = AnimationUtility.approach(ui.rgbExpandAnim, ui.showRgbBars ? 1f : 0f, dt, ui.showRgbBars ? 10f : 9f);
-        ui.rgbExpandAnim = AnimationUtility.snap(ui.rgbExpandAnim, ui.showRgbBars ? 1f : 0f, 0.002f);
-        ui.presetsExpandAnim = AnimationUtility.approach(ui.presetsExpandAnim, ui.presetsExpanded ? 1f : 0f, dt, ui.presetsExpanded ? 9.5f : 8.5f);
-        ui.presetsExpandAnim = AnimationUtility.snap(ui.presetsExpandAnim, ui.presetsExpanded ? 1f : 0f, 0.002f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        ui.expandAnim = ScalarInterpolation.stepByRateIeee(ui.expandAnim, ui.editing ? 1f : 0f, dt, ui.editing ? 5.2f : 4.0f);
+        ui.expandAnim = ScalarInterpolation.snapWithinIeee(ui.expandAnim, ui.editing ? 1f : 0f, 0.001f);
+        ui.rgbExpandAnim = ScalarInterpolation.stepByRateIeee(ui.rgbExpandAnim, ui.showRgbBars ? 1f : 0f, dt, ui.showRgbBars ? 10f : 9f);
+        ui.rgbExpandAnim = ScalarInterpolation.snapWithinIeee(ui.rgbExpandAnim, ui.showRgbBars ? 1f : 0f, 0.002f);
+        ui.presetsExpandAnim = ScalarInterpolation.stepByRateIeee(ui.presetsExpandAnim, ui.presetsExpanded ? 1f : 0f, dt, ui.presetsExpanded ? 9.5f : 8.5f);
+        ui.presetsExpandAnim = ScalarInterpolation.snapWithinIeee(ui.presetsExpandAnim, ui.presetsExpanded ? 1f : 0f, 0.002f);
         return colorHeaderH() + colorExpandedHeight(ui, hasAlpha) * colorLayoutAnim(ui);
     }
 
@@ -2836,10 +2838,10 @@ enum UnifiedSettingRenderer {
         boolean open = host != null && host.isActive(setting);
         boolean hover = UnifiedSettingsSkin.inside(mx, my, barX, barY, barW, barH);
         if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
-        ui.previewGlowAnim = AnimationUtility.approach(
+        ui.previewGlowAnim = ScalarInterpolation.stepByRateIeee(
                 ui.previewGlowAnim,
                 open ? 1f : hover ? 0.55f : 0f,
-                AnimationUtility.deltaTime(),
+                FastFps.frameTiming().frameDeltaSeconds(),
                 13f);
 
         renderModernTopLabel(setting, x, y, w, mx, my, w);
@@ -3113,10 +3115,10 @@ enum UnifiedSettingRenderer {
             renderPresetSwatch(px, y + (ui.presetH - swatch) * 0.5f, swatch, presetDisplayColor(value, color), hover, value.supportsAlpha());
         }
 
-        float dt = AnimationUtility.deltaTime();
-        ui.presetsToggleHoverAnim = AnimationUtility.approach(ui.presetsToggleHoverAnim, UnifiedSettingsSkin.inside(mx, my, ui.presetToggleX, y, ui.presetToggleW, ui.presetToggleH) ? 1f : 0f, dt, 14f);
-        ui.savePresetHoverAnim = AnimationUtility.approach(ui.savePresetHoverAnim, UnifiedSettingsSkin.inside(mx, my, ui.savePresetX, y, ui.savePresetW, ui.savePresetH) ? 1f : 0f, dt, 14f);
-        ui.deletePresetHoverAnim = AnimationUtility.approach(ui.deletePresetHoverAnim, UnifiedSettingsSkin.inside(mx, my, ui.deletePresetX, y, ui.deletePresetW, ui.deletePresetH) ? 1f : 0f, dt, 14f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        ui.presetsToggleHoverAnim = ScalarInterpolation.stepByRateIeee(ui.presetsToggleHoverAnim, UnifiedSettingsSkin.inside(mx, my, ui.presetToggleX, y, ui.presetToggleW, ui.presetToggleH) ? 1f : 0f, dt, 14f);
+        ui.savePresetHoverAnim = ScalarInterpolation.stepByRateIeee(ui.savePresetHoverAnim, UnifiedSettingsSkin.inside(mx, my, ui.savePresetX, y, ui.savePresetW, ui.savePresetH) ? 1f : 0f, dt, 14f);
+        ui.deletePresetHoverAnim = ScalarInterpolation.stepByRateIeee(ui.deletePresetHoverAnim, UnifiedSettingsSkin.inside(mx, my, ui.deletePresetX, y, ui.deletePresetW, ui.deletePresetH) ? 1f : 0f, dt, 14f);
         renderColorPresetActionGroup(ui, y);
 
         float reveal = colorPresetReveal(ui);
@@ -3149,7 +3151,7 @@ enum UnifiedSettingRenderer {
         ui.presetsContentH = Math.max(0f, rows * rowH - gap);
         ui.presetsViewportH = Math.max(1f, listH - pad * 2f);
         ui.presetsMaxScroll = Math.max(0f, ui.presetsContentH - ui.presetsViewportH);
-        ui.presetsScroll = AnimationUtility.clamp(ui.presetsScroll, 0f, ui.presetsMaxScroll);
+        ui.presetsScroll = ScalarInterpolation.clampIeee(ui.presetsScroll, 0f, ui.presetsMaxScroll);
 
         boolean clip = ScissorFunction.pushRaw(ui.presetListX + pad, listY + pad, Math.max(1f, ui.presetListW - pad * 2f - (ui.presetsMaxScroll > 0.5f ? m(5f, 4f) : 0f)), ui.presetsViewportH);
         for (int i = 0; i < presets.size(); i++) {
@@ -3171,7 +3173,7 @@ enum UnifiedSettingRenderer {
             ui.presetScrollbarHandleH = Math.max(m(12f, 8f), ui.presetScrollbarH * (ui.presetScrollbarH / (ui.presetScrollbarH + ui.presetsMaxScroll)));
             ui.presetScrollbarHandleY = ui.presetScrollbarY + (ui.presetScrollbarH - ui.presetScrollbarHandleH) * (ui.presetsScroll / Math.max(1f, ui.presetsMaxScroll));
             boolean barHover = UnifiedSettingsSkin.inside(mx, my, ui.presetScrollbarX - m(3f, 2f), ui.presetScrollbarY, ui.presetScrollbarW + m(6f, 4f), ui.presetScrollbarH) || ui.presetsScrollbarDragging;
-            ui.presetsScrollbarHoverAnim = AnimationUtility.approach(ui.presetsScrollbarHoverAnim, barHover ? 1f : 0f, dt, 14f);
+            ui.presetsScrollbarHoverAnim = ScalarInterpolation.stepByRateIeee(ui.presetsScrollbarHoverAnim, barHover ? 1f : 0f, dt, 14f);
             LayoutRender2D.drawRoundedRect(ui.presetScrollbarX, ui.presetScrollbarY, ui.presetScrollbarW, ui.presetScrollbarH, ui.presetScrollbarW * 0.5f, UnifiedSettingsSkin.withAlpha(UnifiedSettingsSkin.TEXT_FAINT, 42));
             LayoutRender2D.drawRoundedRect(ui.presetScrollbarX, ui.presetScrollbarHandleY, ui.presetScrollbarW, ui.presetScrollbarHandleH, ui.presetScrollbarW * 0.5f, UnifiedSettingsSkin.withAlpha(UnifiedSettingsSkin.TEXT_MUTED, 95 + Math.round(65f * ui.presetsScrollbarHoverAnim)));
             if (ui.presetsScrollbarDragging) {
@@ -3236,9 +3238,9 @@ enum UnifiedSettingRenderer {
     private static void renderHexInput(ColorSetting.UiState ui, ColorValue value, float mx, float my, float slide) {
         float y = ui.hexY + slide;
         boolean hover = UnifiedSettingsSkin.inside(mx, my, ui.hexX, y, ui.hexW, ui.hexH);
-        float dt = AnimationUtility.deltaTime();
-        ui.hexAnim = AnimationUtility.approach(ui.hexAnim, ui.hexFocused ? 1f : hover ? 0.55f : 0f, dt, 13f);
-        ui.hexErrorAnim = AnimationUtility.approach(ui.hexErrorAnim, 0f, dt, 7.5f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        ui.hexAnim = ScalarInterpolation.stepByRateIeee(ui.hexAnim, ui.hexFocused ? 1f : hover ? 0.55f : 0f, dt, 13f);
+        ui.hexErrorAnim = ScalarInterpolation.stepByRateIeee(ui.hexErrorAnim, 0f, dt, 7.5f);
         if (ui.hexFocused) ui.hexCursorBlink += dt * 2.2f;
         else ui.hexCursorBlink = 0f;
         int bg = UnifiedSettingsSkin.withAlpha(UnifiedSettingsSkin.mix(UnifiedSettingsSkin.SURFACE_SOFT, UnifiedSettingsSkin.SURFACE_HOVER, ui.hexAnim), 58 + Math.round(35f * ui.hexAnim));
@@ -3297,12 +3299,12 @@ enum UnifiedSettingRenderer {
     }
 
     private static void renderColorActions(ColorSetting.UiState ui, ColorValue value, float mx, float my, float slide) {
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         boolean rgbHover = UnifiedSettingsSkin.inside(mx, my, ui.sliderX, ui.sliderY + slide, ui.sliderW, ui.sliderH);
         boolean rnbHover = UnifiedSettingsSkin.inside(mx, my, ui.rnbX, ui.rnbY + slide, ui.rnbW, ui.rnbH);
-        ui.sliderHoverAnim = AnimationUtility.approach(ui.sliderHoverAnim, rgbHover ? 1f : 0f, dt, 14f);
-        ui.rnbHoverAnim = AnimationUtility.approach(ui.rnbHoverAnim, rnbHover ? 1f : 0f, dt, 14f);
-        ui.rnbOffAnim = AnimationUtility.approach(ui.rnbOffAnim, value.isRainbow() ? 0f : 1f, dt, 8f);
+        ui.sliderHoverAnim = ScalarInterpolation.stepByRateIeee(ui.sliderHoverAnim, rgbHover ? 1f : 0f, dt, 14f);
+        ui.rnbHoverAnim = ScalarInterpolation.stepByRateIeee(ui.rnbHoverAnim, rnbHover ? 1f : 0f, dt, 14f);
+        ui.rnbOffAnim = ScalarInterpolation.stepByRateIeee(ui.rnbOffAnim, value.isRainbow() ? 0f : 1f, dt, 8f);
         renderChipButton(ui.sliderX, ui.sliderY + slide, ui.sliderW, ui.sliderH, "RGB", ui.sliderHoverAnim, ui.showRgbBars);
         renderRainbowChipButton(ui.rnbX, ui.rnbY + slide, ui.rnbW, ui.rnbH, ui.rnbHoverAnim, value.isRainbow());
     }
@@ -3603,30 +3605,30 @@ enum UnifiedSettingRenderer {
     }
 
     private static float colorRgbReveal(ColorSetting.UiState ui) {
-        return AnimationUtility.easeInOutCubic(UnifiedSettingsSkin.clamp01(ui.rgbExpandAnim));
+        return Easing.IN_OUT_CUBIC.applyClampedIeee(UnifiedSettingsSkin.clamp01(ui.rgbExpandAnim));
     }
 
     private static float colorPresetReveal(ColorSetting.UiState ui) {
-        return AnimationUtility.easeInOutCubic(UnifiedSettingsSkin.clamp01(ui.presetsExpandAnim));
+        return Easing.IN_OUT_CUBIC.applyClampedIeee(UnifiedSettingsSkin.clamp01(ui.presetsExpandAnim));
     }
 
     private static void updatePresetScrollbarDrag(ColorSetting.UiState ui, float my) {
         if (ui.presetsMaxScroll <= 0.5f) return;
         float track = Math.max(1f, ui.presetScrollbarH - ui.presetScrollbarHandleH);
-        float handleY = AnimationUtility.clamp(my - ui.presetsScrollbarDragOffset, ui.presetScrollbarY, ui.presetScrollbarY + track);
+        float handleY = ScalarInterpolation.clampIeee(my - ui.presetsScrollbarDragOffset, ui.presetScrollbarY, ui.presetScrollbarY + track);
         float t = (handleY - ui.presetScrollbarY) / track;
-        ui.presetsScroll = AnimationUtility.clamp(t * ui.presetsMaxScroll, 0f, ui.presetsMaxScroll);
+        ui.presetsScroll = ScalarInterpolation.clampIeee(t * ui.presetsMaxScroll, 0f, ui.presetsMaxScroll);
     }
 
     private static float colorLayoutAnim(ColorSetting.UiState ui) {
         float t = UnifiedSettingsSkin.clamp01(ui.expandAnim);
-        return ui.editing ? AnimationUtility.clamp(AnimationUtility.easeOutBack(t, 0.42f), 0f, 1.02f) : 1f - AnimationUtility.easeInCubic(1f - t);
+        return ui.editing ? ScalarInterpolation.clampIeee(Easing.OUT_BACK.applyBackClampedIeee(t, 0.42f), 0f, 1.02f) : 1f - Easing.IN_CUBIC.applyClampedIeee(1f - t);
     }
 
     private static float colorReveal(ColorSetting.UiState ui) {
         float t = UnifiedSettingsSkin.clamp01(ui.expandAnim);
-        if (ui.editing) return AnimationUtility.easeInOutCubic(UnifiedSettingsSkin.clamp01((t - 0.08f) / 0.92f));
-        return 1f - AnimationUtility.easeInCubic(1f - t);
+        if (ui.editing) return Easing.IN_OUT_CUBIC.applyClampedIeee(UnifiedSettingsSkin.clamp01((t - 0.08f) / 0.92f));
+        return 1f - Easing.IN_CUBIC.applyClampedIeee(1f - t);
     }
 
     private static void syncColorFromValue(ColorSetting.UiState ui, ColorValue value) {
@@ -3777,14 +3779,14 @@ enum UnifiedSettingRenderer {
         if (setting instanceof ModeSetting mode) {
             ModeSetting.UiState ui = mode.ui();
             if (ui.popupMaxScroll <= 0f) return true;
-            ui.popupScroll = AnimationUtility.clamp(ui.popupScroll - (float) amount * UnifiedSettingsSkin.popupItemHeight() * 1.5f,
+            ui.popupScroll = ScalarInterpolation.clampIeee(ui.popupScroll - (float) amount * UnifiedSettingsSkin.popupItemHeight() * 1.5f,
                     0f, ui.popupMaxScroll);
             return true;
         }
         if (setting instanceof GroupSetting group) {
             GroupSetting.UiState ui = group.ui();
             if (ui.popupMaxScroll <= 0f) return true;
-            ui.popupScroll = AnimationUtility.clamp(ui.popupScroll - (float) amount * UnifiedSettingsSkin.popupItemHeight() * 1.5f,
+            ui.popupScroll = ScalarInterpolation.clampIeee(ui.popupScroll - (float) amount * UnifiedSettingsSkin.popupItemHeight() * 1.5f,
                     0f, ui.popupMaxScroll);
             return true;
         }
@@ -3812,9 +3814,9 @@ enum UnifiedSettingRenderer {
         ui.popupContentY = contentY;
         ui.popupContentH = contentH;
         ui.popupMaxScroll = Math.max(0f, count * itemH - contentH);
-        ui.popupScroll = AnimationUtility.clamp(ui.popupScroll, 0f, ui.popupMaxScroll);
+        ui.popupScroll = ScalarInterpolation.clampIeee(ui.popupScroll, 0f, ui.popupMaxScroll);
 
-        float eased = AnimationUtility.easeInOutCubic(UnifiedSettingsSkin.clamp01(reveal));
+        float eased = Easing.IN_OUT_CUBIC.applyClampedIeee(UnifiedSettingsSkin.clamp01(reveal));
         boolean above = py < host.anchorY();
         float clipH = Math.max(0.5f, ph * eased);
         float clipY = above ? py + ph - clipH : py;
@@ -3838,8 +3840,8 @@ enum UnifiedSettingRenderer {
             boolean selected = id.equals(setting.selectedId());
             boolean hover = UnifiedSettingsSkin.inside(mx, my, px + pad, iy, pw - pad * 2f, itemH);
             if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
-            float ha = AnimationUtility.approach(ui.hoverAnims.getOrDefault(id, 0f), hover ? 1f : 0f,
-                    AnimationUtility.deltaTime(), 14f);
+            float ha = ScalarInterpolation.stepByRateIeee(ui.hoverAnims.getOrDefault(id, 0f), hover ? 1f : 0f,
+                    FastFps.frameTiming().frameDeltaSeconds(), 14f);
             ui.hoverAnims.put(id, ha);
             if (ha > 0.01f || selected) {
                 int bg = selected
@@ -3886,9 +3888,9 @@ enum UnifiedSettingRenderer {
         ui.popupContentY = contentY;
         ui.popupContentH = contentH;
         ui.popupMaxScroll = Math.max(0f, visible.size() * itemH - contentH);
-        ui.popupScroll = AnimationUtility.clamp(ui.popupScroll, 0f, ui.popupMaxScroll);
+        ui.popupScroll = ScalarInterpolation.clampIeee(ui.popupScroll, 0f, ui.popupMaxScroll);
 
-        float eased = AnimationUtility.easeInOutCubic(UnifiedSettingsSkin.clamp01(reveal));
+        float eased = Easing.IN_OUT_CUBIC.applyClampedIeee(UnifiedSettingsSkin.clamp01(reveal));
         boolean above = py < host.anchorY();
         float clipH = Math.max(0.5f, ph * eased);
         float clipY = above ? py + ph - clipH : py;
@@ -3912,9 +3914,9 @@ enum UnifiedSettingRenderer {
             boolean selected = setting.value().get(id);
             boolean hover = UnifiedSettingsSkin.inside(mx, my, px + pad, iy, pw - pad * 2f, itemH);
             if (hover) SystemCursor.set(SystemCursor.CursorType.HAND);
-            float dt = AnimationUtility.deltaTime();
-            float ha = AnimationUtility.approach(ui.hoverAnims.getOrDefault(id, 0f), hover ? 1f : 0f, dt, 14f);
-            float sa = AnimationUtility.approach(ui.selectAnims.getOrDefault(id, selected ? 1f : 0f), selected ? 1f : 0f, dt, 15f);
+            float dt = FastFps.frameTiming().frameDeltaSeconds();
+            float ha = ScalarInterpolation.stepByRateIeee(ui.hoverAnims.getOrDefault(id, 0f), hover ? 1f : 0f, dt, 14f);
+            float sa = ScalarInterpolation.stepByRateIeee(ui.selectAnims.getOrDefault(id, selected ? 1f : 0f), selected ? 1f : 0f, dt, 15f);
             ui.hoverAnims.put(id, ha);
             ui.selectAnims.put(id, sa);
             if (ha > 0.01f || sa > 0.01f) {
@@ -4165,7 +4167,7 @@ enum UnifiedSettingRenderer {
         layoutModernColorOverlay(ui, px, py, pw, hasAlpha);
         updateModernColorDrag(ui, value, mx, my, hasAlpha);
 
-        float eased = AnimationUtility.easeInOutCubic(UnifiedSettingsSkin.clamp01(reveal));
+        float eased = Easing.IN_OUT_CUBIC.applyClampedIeee(UnifiedSettingsSkin.clamp01(reveal));
         boolean above = py < host.anchorY();
         float clipH = Math.max(0.5f, ph * eased);
         float clipY = above ? py + ph - clipH : py;

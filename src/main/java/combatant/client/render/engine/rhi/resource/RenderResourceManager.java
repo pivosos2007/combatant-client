@@ -13,6 +13,10 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import combatant.client.render.engine.msaa.MsaaFramebuffer;
 import combatant.client.render.engine.rhi.upload.Blaze3dFrameFence;
 import combatant.client.util.logging.DebugLog;
+import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
+import combatant.client.render.engine.rhi.shader.MeshPipelineDescriptor;
+
+import java.util.Collection;
 
 /**
  * Single lifecycle owner for Combatant render resources.
@@ -170,6 +174,13 @@ public final class RenderResourceManager implements AutoCloseable {
 
     public NativeMeshPipelineCache nativeMeshPipelines() {
         return nativeMeshPipelines;
+    }
+
+    /** Called at the resource publication boundary; the current frame cannot submit while
+     * the backend compiles the replacement generation. */
+    public NativeMeshPipelineCache.GenerationStats replaceNativePipelineGeneration(
+            AdvancedShaderBackend backend, Collection<MeshPipelineDescriptor> descriptors) {
+        return nativeMeshPipelines.replaceGeneration(backend, descriptors, retirementQueue);
     }
 
     public ReadOnlyTableArena readOnlyTables() {

@@ -33,6 +33,12 @@ public interface UiScriptEngine extends AutoCloseable {
         UiSettingEditCommand settingEditForOwner(UiScriptModule module, UiScriptRenderContext context,
                                                 long expectedOwnerRevision);
 
+        /** Lane-only exchange for the exact acknowledged publication; no native target access. */
+        default void exchangeAnimations(UiScriptModule module, UiScriptRenderResult.Publication publication,
+                                        UiScriptAnimationSession.Endpoint endpoint) {
+            throw new IllegalStateException("Script engine does not support animation exchange");
+        }
+
         @Override void close();
     }
 

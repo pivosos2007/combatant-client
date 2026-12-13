@@ -21,7 +21,7 @@ import combatant.client.input.InputDevice;
 import combatant.client.input.InputKeys;
 import combatant.client.input.InputModifierMask;
 import combatant.client.input.minecraft.CombatantTextInputBridge;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.math.HudScale;
@@ -370,7 +370,7 @@ public final class SchematicPanel {
         registerActions();
         if (litematicaSettingsMode) litematicaSettings.registerActions(runtime);
         runtime.render(new UiRenderContext(CombatantRenderSystem.ui().drawContext(), BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
-                        null, 0f, UiProjectionMode.CURRENT, AnimationUtility.easeOutCubic(openAnim)),
+                        null, 0f, UiProjectionMode.CURRENT, Easing.OUT_CUBIC.applyClampedIeee(openAnim)),
                 () -> {
                     animateRetainedDrawer();
                     if (litematicaSettingsMode) litematicaSettings.paintLiveColor(runtime);

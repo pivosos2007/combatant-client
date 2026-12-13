@@ -25,6 +25,7 @@ import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.renderer.ui.ItemBatchRenderer;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
+import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStatsSnapshot;
@@ -141,6 +142,8 @@ public enum CombatantRenderSystem {
         CombatantRhi previous = rhi;
         BackendKind previousKind = backendKind;
         // Never retire the previous backend using a fence from a replacement device.
+        UiDeferredScheduler.discardPending();
+        UI.discardPending();
         previous.prepareForClose();
         CombatantRhi next;
         try {
@@ -516,6 +519,8 @@ public enum CombatantRenderSystem {
     public static void prepareForShutdown() {
         if (!initialized) return;
         RenderSystem.assertOnRenderThread();
+        UiDeferredScheduler.discardPending();
+        UI.discardPending();
         rhi.prepareForClose();
     }
 

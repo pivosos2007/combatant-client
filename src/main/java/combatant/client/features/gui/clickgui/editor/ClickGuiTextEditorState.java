@@ -9,7 +9,8 @@ package combatant.client.features.gui.clickgui.editor;
 
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.settings.TextEditorOwner;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
@@ -398,7 +399,7 @@ public final class ClickGuiTextEditorState {
         String caretLine = caretPos[0] < lines.length ? lines[caretPos[0]] : "";
         float caretOffsetX = LayoutRender2D.textWidth(textFont, safeSubstring(caretLine, 0, caretPos[1]), fontSize);
         float cx = viewX + caretOffsetX;
-        if (AnimationUtility.blink(500L)) {
+        if (FastFps.frameTiming().blink(500L, VisualSource.FRAME)) {
             float drawY = caretLineTop + (LINE_H - LayoutRender2D.textHeight(textFont, fontSize)) * 0.5f;
             GuiTextCaret.draw(cx, drawY, textFont, fontSize, theme().textPrimary());
         }

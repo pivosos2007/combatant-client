@@ -24,7 +24,10 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.RenderWarpStack;
@@ -194,13 +197,13 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
     }
 
     public void render(float menuX, float menuY, float menuW, float menuH, float mx, float my, float width) {
-        float dt = AnimationUtility.deltaTime(AnimationUtility.Mode.MILLIS);
+        float dt = FastFps.frameTiming().visualDeltaSeconds(VisualSource.WALL);
         float openTargetValue = openTarget ? 1f : 0f;
-        openAnim = AnimationUtility.approach(openAnim, openTargetValue, dt, openTarget ? 16f : 18f);
-        openAnim = AnimationUtility.snap(openAnim, openTargetValue, 0.01f);
+        openAnim = ScalarInterpolation.stepByRateIeee(openAnim, openTargetValue, dt, openTarget ? 16f : 18f);
+        openAnim = ScalarInterpolation.snapWithinIeee(openAnim, openTargetValue, 0.01f);
         float pillTarget = hudPreviewMode == HudPreviewMode.ALL_ENABLED ? 0f : 1f;
-        pillActiveAnim = AnimationUtility.approach(pillActiveAnim, pillTarget, dt, 14f);
-        pillActiveAnim = AnimationUtility.snap(pillActiveAnim, pillTarget, 0.002f);
+        pillActiveAnim = ScalarInterpolation.stepByRateIeee(pillActiveAnim, pillTarget, dt, 14f);
+        pillActiveAnim = ScalarInterpolation.snapWithinIeee(pillActiveAnim, pillTarget, 0.002f);
 
         if (!openTarget && openAnim <= 0.001f) {
             openAnim = 0f;
@@ -224,16 +227,16 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
             baseY = manualY;
         }
         hudExtraTop = hudContext ? 20f * panelScale : 0f;
-        float targetH = AnimationUtility.clamp(
+        float targetH = ScalarInterpolation.clampIeee(
                 totalRowsHeight() + (DROPDOWN_HEADER_H + DROPDOWN_SEPARATOR_H) * panelScale + 5f * panelScale + hudExtraTop,
                 0f,
                 DROPDOWN_PANEL_H * panelScale
         );
-        panelHeight = AnimationUtility.approach(panelHeight, targetH, dt, 14f);
-        panelHeight = AnimationUtility.snap(panelHeight, targetH, 0.25f);
+        panelHeight = ScalarInterpolation.stepByRateIeee(panelHeight, targetH, dt, 14f);
+        panelHeight = ScalarInterpolation.snapWithinIeee(panelHeight, targetH, 0.25f);
 
-        float distanceProgress = AnimationUtility.easeOutCubic(openAnim);
-        float fadeProgress = AnimationUtility.easeOutCubic(openAnim);
+        float distanceProgress = Easing.OUT_CUBIC.applyClampedIeee(openAnim);
+        float fadeProgress = Easing.OUT_CUBIC.applyClampedIeee(openAnim);
         if (dragging) {
             manualPos = true;
             manualX = mx + dragOffsetX;
@@ -256,7 +259,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
             closeX = panelX + panelW - closeW - 5.5f * panelScale;
             closeY = panelY + (DROPDOWN_HEADER_H * panelScale - closeH) * 0.5f;
             boolean closeHover = inside(mx, my, closeX, closeY, closeW, closeH);
-            closeHoverAnim = AnimationUtility.approach(closeHoverAnim, closeHover ? 1f : 0f, dt, 10f);
+            closeHoverAnim = ScalarInterpolation.stepByRateIeee(closeHoverAnim, closeHover ? 1f : 0f, dt, 10f);
             if (closeHoverAnim > 0.08f) SystemCursor.set(SystemCursor.CursorType.HAND);
 
             if (hudContext) updateHudModePillBounds(panelScale);
@@ -275,9 +278,9 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
             contentH = Math.max(0f, panelY + panelH - contentY - 7.0f * panelScale);
 
             maxScroll = Math.max(0f, totalRowsHeight() - contentH);
-            scroll = AnimationUtility.clamp(scroll, -maxScroll, 0f);
-            smoothedScroll = AnimationUtility.approach(smoothedScroll, scroll, dt, 14f);
-            smoothedScroll = AnimationUtility.snap(smoothedScroll, scroll, 0.1f);
+            scroll = ScalarInterpolation.clampIeee(scroll, -maxScroll, 0f);
+            smoothedScroll = ScalarInterpolation.stepByRateIeee(smoothedScroll, scroll, dt, 14f);
+            smoothedScroll = ScalarInterpolation.snapWithinIeee(smoothedScroll, scroll, 0.1f);
 
             LayoutRender2D.flushRenderer();
             LayoutRender2D.drawBlur(panelX, panelY, panelW, panelH, 6f * panelScale,
@@ -660,7 +663,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
         props.put("closeHoverBg", hex(SettingsGuiPalette.withAlpha(
                 SettingsGuiPalette.mix(theme.surfaceHover(), theme.windowHeader(), 0.18f), 34)));
         props.put("hudMode", hudPreviewMode == HudPreviewMode.ONLY_CURRENT ? "only" : "enabled");
-        props.put("pillProgress", AnimationUtility.easeInOutCubic(pillActiveAnim));
+        props.put("pillProgress", Easing.IN_OUT_CUBIC.applyClampedIeee(pillActiveAnim));
         props.put("enabledHover", enabledHover);
         props.put("onlyHover", onlyHover);
 
@@ -779,7 +782,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
     private float panelScale(float menuScale) {
         float base = Math.max(0.25f, menuScale);
         if (renderSurface != SettingRenderSurface.MODULES) return base;
-        return AnimationUtility.clamp(base * 1.5f, 2.55f, 3.0f);
+        return ScalarInterpolation.clampIeee(base * 1.5f, 2.55f, 3.0f);
     }
 
     private float settingScale(float menuScale) {

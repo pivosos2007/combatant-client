@@ -51,6 +51,57 @@ final class UiNativePrimitiveClipShaderCompileTest {
                 compile(resources, compiler, options, id("native/clip_primitive.vert"), shaderc_vertex_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_primitive_storage.frag"), shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_primitive_sampled.frag"), shaderc_fragment_shader, vulkan);
+                var materialKey = new combatant.client.render.engine.ui.material.UiMaterialRegistry.Key<>(
+                        Identifier.fromNamespaceAndPath("combatant", "material/shader/tint-band"),
+                        combatant.client.render.engine.ui.material.UiShaderMaterialSpec.class);
+                var material = combatant.client.render.engine.ui.material.UiMaterialCatalog.registry()
+                        .instantiate(materialKey, java.util.Map.of()).value();
+                for (int gradient = -1; gradient <= 1; gradient++)
+                for (int clip = 0; clip < 3; clip++) for (boolean storage : new boolean[]{false, true}) {
+                    Identifier shader = material.fragmentVariant(clip, storage, gradient);
+                    compile(resources, compiler, options, shader, shaderc_fragment_shader, vulkan);
+                    compile(resources, compiler, options, CombatantShaderSources.surfaceEffectVariantId(shader,
+                            CombatantShaderSources.SurfaceOutput.FRAG_COLOR), shaderc_fragment_shader, vulkan);
+                    compile(resources, compiler, options, CombatantShaderSources.nativeStorageSurfaceEffectVariantId(shader,
+                            CombatantShaderSources.SurfaceOutput.FRAG_COLOR), shaderc_fragment_shader, vulkan);
+                }
+                var textureShader = id("materials/custom/texture_tint.glsl");
+                var textureLayout = java.util.List.of(
+                        new UiShaderMaterialContract.Slot("intensity", UiShaderMaterialContract.Kind.FLOAT),
+                        new UiShaderMaterialContract.Slot("pattern", UiShaderMaterialContract.Kind.TEXTURE));
+                String textureSignature = UiShaderMaterialContract.signature(textureLayout);
+                for (int gradient = -1; gradient <= 1; gradient++)
+                for (int clip = 0; clip < 3; clip++) for (boolean storage : new boolean[]{false, true}) {
+                    Identifier shader = UiShaderMaterialContract.variantId(textureShader, textureSignature, clip, storage, gradient);
+                    compile(resources, compiler, options, shader, shaderc_fragment_shader, vulkan);
+                    compile(resources, compiler, options, CombatantShaderSources.surfaceEffectVariantId(shader,
+                            CombatantShaderSources.SurfaceOutput.FRAG_COLOR), shaderc_fragment_shader, vulkan);
+                    compile(resources, compiler, options, CombatantShaderSources.nativeStorageSurfaceEffectVariantId(shader,
+                            CombatantShaderSources.SurfaceOutput.FRAG_COLOR), shaderc_fragment_shader, vulkan);
+                }
+                var sceneShader = id("materials/custom/scene_tint.glsl");
+                String sceneSignature = UiShaderMaterialContract.signature(java.util.List.of(
+                        new UiShaderMaterialContract.Slot("intensity", UiShaderMaterialContract.Kind.FLOAT),
+                        new UiShaderMaterialContract.Slot("backdrop", UiShaderMaterialContract.Kind.SCENE)));
+                for (int gradient = -1; gradient <= 1; gradient++)
+                for (int clip = 0; clip < 3; clip++) for (boolean storage : new boolean[]{false, true}) {
+                    Identifier shader = UiShaderMaterialContract.variantId(sceneShader, sceneSignature, clip, storage, gradient);
+                    compile(resources, compiler, options, shader, shaderc_fragment_shader, vulkan);
+                    compile(resources, compiler, options, CombatantShaderSources.surfaceEffectVariantId(shader,
+                            CombatantShaderSources.SurfaceOutput.FRAG_COLOR), shaderc_fragment_shader, vulkan);
+                    compile(resources, compiler, options, CombatantShaderSources.nativeStorageSurfaceEffectVariantId(shader,
+                            CombatantShaderSources.SurfaceOutput.FRAG_COLOR), shaderc_fragment_shader, vulkan);
+                }
+                for (String clip : new String[]{"none", "storage", "sampled"}) {
+                    for (String transport : new String[]{"storage", "sampled"}) {
+                        Identifier gradient = id("native/gradient_" + clip + "_" + transport + ".frag");
+                        compile(resources, compiler, options, gradient, shaderc_fragment_shader, vulkan);
+                        compile(resources, compiler, options, CombatantShaderSources.surfaceEffectVariantId(gradient,
+                                CombatantShaderSources.SurfaceOutput.FRAG_COLOR), shaderc_fragment_shader, vulkan);
+                        compile(resources, compiler, options, CombatantShaderSources.nativeStorageSurfaceEffectVariantId(gradient,
+                                CombatantShaderSources.SurfaceOutput.FRAG_COLOR), shaderc_fragment_shader, vulkan);
+                    }
+                }
             }
         } finally {
             if (options != 0L) shaderc_compile_options_release(options);

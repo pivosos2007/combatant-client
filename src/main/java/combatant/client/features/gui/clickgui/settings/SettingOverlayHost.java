@@ -7,7 +7,8 @@
 
 package combatant.client.features.gui.clickgui.settings;
 
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 
 /**
  * Shared ownership for setting popovers/dropdowns. Hosts keep a single instance and pass it through
@@ -110,9 +111,9 @@ public final class SettingOverlayHost {
 
     public void render(float mouseX, float mouseY) {
         if (active == null) return;
-        float dt = AnimationUtility.deltaTime();
-        reveal = AnimationUtility.approach(reveal, closing ? 0f : 1f, dt, closing ? 18f : 16f);
-        reveal = AnimationUtility.snap(reveal, closing ? 0f : 1f, 0.002f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        reveal = ScalarInterpolation.stepByRateIeee(reveal, closing ? 0f : 1f, dt, closing ? 18f : 16f);
+        reveal = ScalarInterpolation.snapWithinIeee(reveal, closing ? 0f : 1f, 0.002f);
         if (closing && reveal <= 0.001f) {
             closeImmediately();
             return;

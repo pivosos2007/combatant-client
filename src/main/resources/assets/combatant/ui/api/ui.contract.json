@@ -435,5 +435,85 @@
       "y": "scroll-y",
       "auto": "scroll"
     }
-  }
+  },
+  "portalOpening": [
+    {
+      "key": "mode",
+      "kind": "enum",
+      "values": [
+        "non-modal",
+        "modal"
+      ],
+      "default": "non-modal"
+    },
+    {
+      "key": "side",
+      "kind": "enum",
+      "values": [
+        "top",
+        "bottom",
+        "left",
+        "right"
+      ],
+      "default": "bottom"
+    },
+    {
+      "key": "alignment",
+      "kind": "enum",
+      "values": [
+        "start",
+        "center",
+        "end"
+      ],
+      "default": "start"
+    },
+    {
+      "key": "width",
+      "kind": "positiveFloat"
+    },
+    {
+      "key": "height",
+      "kind": "positiveFloat"
+    },
+    {
+      "key": "gap",
+      "kind": "nonnegativeFloat",
+      "default": 0
+    },
+    {
+      "key": "viewportInset",
+      "kind": "nonnegativeFloat",
+      "default": 0
+    },
+    {
+      "key": "flip",
+      "kind": "boolean",
+      "default": true
+    },
+    {
+      "key": "minAnchorWidth",
+      "kind": "boolean",
+      "default": false
+    },
+    {
+      "key": "minWidth",
+      "kind": "positiveFloat",
+      "default": 1
+    },
+    {
+      "key": "minHeight",
+      "kind": "positiveFloat",
+      "default": 1
+    },
+    {
+      "key": "escape",
+      "kind": "boolean",
+      "default": true
+    },
+    {
+      "key": "outsidePrimary",
+      "kind": "boolean",
+      "default": true
+    }
+  ]
 }

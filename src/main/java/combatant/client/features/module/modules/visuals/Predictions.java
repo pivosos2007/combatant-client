@@ -21,7 +21,7 @@ import combatant.client.features.module.Module;
 import combatant.client.mixins.accessors.PersistentProjectileEntityAccessor;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.TextureStorage;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
 import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
@@ -1332,9 +1332,9 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
 
     private static float aimTrajectoryAlpha(float progress) {
         float t = Mth.clamp(progress, 0.0f, 1.0f);
-        float headFade = AnimationUtility.smoothstep(Mth.clamp(t / 0.14f, 0.0f, 1.0f));
-        float tailFade = AnimationUtility.smoothstep(Mth.clamp((1.0f - t) / 0.12f, 0.0f, 1.0f));
-        float body = Mth.lerp(AnimationUtility.easeOutCubic(t), AIM_TRAJECTORY_ALPHA_MIN, AIM_TRAJECTORY_ALPHA_MAX);
+        float headFade = Easing.SMOOTHSTEP.applyClampedIeee(Mth.clamp(t / 0.14f, 0.0f, 1.0f));
+        float tailFade = Easing.SMOOTHSTEP.applyClampedIeee(Mth.clamp((1.0f - t) / 0.12f, 0.0f, 1.0f));
+        float body = Mth.lerp(Easing.OUT_CUBIC.applyClampedIeee(t), AIM_TRAJECTORY_ALPHA_MIN, AIM_TRAJECTORY_ALPHA_MAX);
         return body * headFade * tailFade;
     }
 
@@ -1352,7 +1352,7 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
         int color = pred.entity() != null ? HIT_ENTITY_COLOR : lineColorValue.getArgb();
         float pulseTime = (mc.level.getGameTime() + tickDelta) * 0.075f;
         float pulse01 = (float) ((Math.sin(pulseTime) + 1.0) * 0.5);
-        float pulse = 0.965f + 0.035f * AnimationUtility.smoothstep(pulse01);
+        float pulse = 0.965f + 0.035f * Easing.SMOOTHSTEP.applyClampedIeee(pulse01);
         Vec3 normal = pred.hitNormal() != null ? pred.hitNormal() : new Vec3(0.0, 1.0, 0.0);
         Vec3 incoming = impactDirection(pred.trajectory());
         addAimDecal(mesh, pred.hitPos(), normal, incoming, AIM_DECAL_RADIUS * pulse, color, pulse01);
@@ -1410,7 +1410,7 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
                     float stepT = step / (float) GLOW_SUBSTEPS;
                     Vec3 pos = from.lerp(to, stepT);
                     float segmentProgress = ((i - 1) + stepT) / Math.max(1.0f, totalSegments);
-                    float strength = 0.45f + 0.55f * AnimationUtility.easeOutCubic(segmentProgress);
+                    float strength = 0.45f + 0.55f * Easing.OUT_CUBIC.applyClampedIeee(segmentProgress);
                     float sizeBoost = 0.92f + 0.25f * strength;
 
                     addBillboardQuad(
@@ -1457,8 +1457,8 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
 
                     float startT = (i - 1) / (float) totalSegments;
                     float endT = i / (float) totalSegments;
-                    float startAlpha = Mth.lerp(AnimationUtility.easeOutCubic(startT), TRAJECTORY_LINE_ALPHA_START, TRAJECTORY_LINE_ALPHA_END);
-                    float endAlpha = Mth.lerp(AnimationUtility.easeOutCubic(endT), TRAJECTORY_LINE_ALPHA_START, TRAJECTORY_LINE_ALPHA_END);
+                    float startAlpha = Mth.lerp(Easing.OUT_CUBIC.applyClampedIeee(startT), TRAJECTORY_LINE_ALPHA_START, TRAJECTORY_LINE_ALPHA_END);
+                    float endAlpha = Mth.lerp(Easing.OUT_CUBIC.applyClampedIeee(endT), TRAJECTORY_LINE_ALPHA_START, TRAJECTORY_LINE_ALPHA_END);
 
                     addGradientLine(mesh, from, to, multiplyAlpha(color, startAlpha), multiplyAlpha(color, endAlpha));
                 }
@@ -1483,7 +1483,7 @@ public class Predictions extends Module implements WorldRenderContributions.Cont
                 if (impact != null && decalMesh != null) {
                     int color = res.argb() != 0 ? res.argb() : baseColor;
                     float pulseTime = (mc.level.getGameTime() + tickDelta) * 0.085f;
-                    float pulse = 0.85f + 0.15f * AnimationUtility.smoothstep((float) ((Math.sin(pulseTime) + 1.0) * 0.5));
+                    float pulse = 0.85f + 0.15f * Easing.SMOOTHSTEP.applyClampedIeee((float) ((Math.sin(pulseTime) + 1.0) * 0.5));
                     Vec3 normal = res.impactNormal() != null ? res.impactNormal() : new Vec3(0.0, 1.0, 0.0);
                     addImpactDecal(decalMesh, impact, normal, impactDirection(res), IMPACT_DECAL_RADIUS * pulse, color);
                 }

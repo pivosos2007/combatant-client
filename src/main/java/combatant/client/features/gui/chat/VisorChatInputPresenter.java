@@ -15,7 +15,10 @@ import combatant.client.notification.NotificationChannels;
 import combatant.client.notification.ClientNotificationChannel;
 import combatant.client.notification.NotificationMessage;
 import combatant.client.mixins.accessors.ChatScreenAccessor;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.clock.FrameAnimationClock.VisualSource;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
@@ -312,13 +315,13 @@ final class VisorChatInputPresenter {
             passwordRevealProgress = 0f;
             passwordInputSnapshot = current;
         }
-        passwordRevealProgress = AnimationUtility.approach(
+        passwordRevealProgress = ScalarInterpolation.stepByRateIeee(
                 passwordRevealProgress,
                 passwordReveal ? 1f : 0f,
-                AnimationUtility.deltaTime(),
+                FastFps.frameTiming().frameDeltaSeconds(),
                 12.0f
         );
-        passwordRevealProgress = AnimationUtility.snap(passwordRevealProgress, passwordReveal ? 1f : 0f, 0.015f);
+        passwordRevealProgress = ScalarInterpolation.snapWithinIeee(passwordRevealProgress, passwordReveal ? 1f : 0f, 0.015f);
     }
     void resetPasswordPrivacy() {
         passwordReveal = false;
@@ -332,7 +335,7 @@ final class VisorChatInputPresenter {
             if (!span.source().sensitive()) {
                 paint.drawLayout(tr, span.layout(), cursorX, lineY, fontSize, theme().textPrimary(), true);
             } else {
-                float easedReveal = passwordReveal ? AnimationUtility.smoothstep(passwordRevealProgress) : 0f;
+                float easedReveal = passwordReveal ? Easing.SMOOTHSTEP.applyClampedIeee(passwordRevealProgress) : 0f;
                 if (easedReveal > 0.01f) {
                     int textAlpha = Math.round(255f * easedReveal);
                     paint.drawLayout(tr, span.layout(), cursorX, lineY, fontSize,
@@ -353,7 +356,7 @@ final class VisorChatInputPresenter {
     void drawPasswordPrivacyMask(VisorChatPainter paint, float x, float y, float w, float h, float alpha) {
         paint.drawRect(x, y, w, h, mulAlpha(0xFF101820, alpha));
         paint.drawRect(x, y + h - 1f, w, 1f, mulAlpha(theme().accent(), alpha * 0.8f));
-        float phase = AnimationUtility.time(0.00022f) % 1f;
+        float phase = FastFps.frameTiming().phase(0.00022f, VisualSource.FRAME) % 1f;
         float highlightW = Math.min(w, Math.max(5f, w * 0.16f));
         float left = Math.max(x, x + (w + highlightW) * phase - highlightW);
         float right = Math.min(x + w, x + (w + highlightW) * phase);

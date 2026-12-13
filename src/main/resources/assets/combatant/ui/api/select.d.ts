@@ -8,7 +8,10 @@
 import type { UiChoiceItem, UiChoiceDefinition } from './choice.js';
 import type { UiButtonDefinition, UiButtonPresentation, UiButtonSlot } from './control.js';
 import type { UiActionRef, UiInlineStyle, UiNode, UiSemanticScope, UiModifier } from './ui.js';
-import type { UiVirtualCollectionProps } from './collection.js';
+import type { UiVirtualCollectionProps, UiCollectionKey } from './collection.js';
+import type { UiVirtualNavigationDeclaration } from './virtual-navigation.js';
+import type { UiMenuOpeningOptions } from './menu.js';
+import type { UiPortalOpening } from './ui.js';
 
 export type UiSelectProps<T extends UiChoiceItem, V extends boolean = false> = {
   key: string;
@@ -50,14 +53,39 @@ export type UiComboBoxDefinition<T extends UiChoiceItem, P extends object, V ext
     queryMotions?: QueryMotions;
     presentQuery(props: Readonly<P & UiComboBoxProps<T, V>>, scope: UiSemanticScope<UiButtonSlot>): UiButtonPresentation;
   };
+export type UiSelectAnchorState<K extends UiCollectionKey = UiCollectionKey> = Readonly<{
+  selected: K | null; open: boolean; disabled: boolean; readOnly: boolean; blocked: boolean; reducedMotion: boolean;
+}>;
+export type UiSelectAnchorInput<K extends UiCollectionKey = UiCollectionKey> = Pick<UiSelectAnchorState<K>, 'selected' | 'open'> &
+  Partial<Pick<UiSelectAnchorState<K>, 'disabled' | 'readOnly' | 'reducedMotion'>>;
+export type UiSelectSurfaceProps<T extends UiChoiceItem, V extends boolean = false> = Readonly<Pick<UiSelectProps<T, V>,
+  'key' | 'items' | 'selected' | 'disabled' | 'readOnly' | 'reducedMotion' | 'optionsStyle'>>;
+export type UiAnchoredSelect<T extends UiChoiceItem, P extends object, V extends boolean> = Readonly<{
+  /** Anchor is independently mounted; items are never rendered by this function. */
+  Anchor: (props: P) => UiNode;
+  /** Detached candidate surface. Rendering does not publish or open a Portal. */
+  Surface: (props: UiSelectSurfaceProps<T, V>) => UiNode;
+}> & (V extends true ? Readonly<{ navigation: UiVirtualNavigationDeclaration }> : Readonly<{ navigation?: never }>);
 export declare const select: Readonly<{
-  /** virtualId matches UiVirtualCollectionKeys on the host. No portal or automatic filtering. */
+  anchorState<K extends UiCollectionKey>(input: UiSelectAnchorInput<K>): UiSelectAnchorState<K>;
+  opening(width: number, height: number, options?: UiMenuOpeningOptions): UiPortalOpening;
+  defineAnchored<T extends UiChoiceItem, P extends object = Record<never, never>>(id: string, definition: UiSelectDefinition<T, P, true>):
+    UiAnchoredSelect<T, P & UiSelectProps<T, true>, true>;
+  defineAnchored<T extends UiChoiceItem = UiChoiceItem, P extends object = Record<never, never>>(id: string, definition: UiSelectDefinition<T, P, false>):
+    UiAnchoredSelect<T, P & UiSelectProps<T, false>, false>;
+  /** virtualId matches UiVirtualCollectionKeys on the host. No automatic filtering. */
   define<T extends UiChoiceItem, P extends object = Record<never, never>>(id: string, definition: UiSelectDefinition<T, P, true>):
     (props: P & UiSelectProps<T, true>) => UiNode;
   define<T extends UiChoiceItem = UiChoiceItem, P extends object = Record<never, never>>(id: string, definition: UiSelectDefinition<T, P, false>):
     (props: P & UiSelectProps<T, false>) => UiNode;
 }>;
 export declare const comboBox: Readonly<{
+  anchorState<K extends UiCollectionKey>(input: UiSelectAnchorInput<K>): UiSelectAnchorState<K>;
+  opening(width: number, height: number, options?: UiMenuOpeningOptions): UiPortalOpening;
+  defineAnchored<T extends UiChoiceItem, P extends object = Record<never, never>>(id: string, definition: UiComboBoxDefinition<T, P, true>):
+    UiAnchoredSelect<T, P & UiComboBoxProps<T, true>, true>;
+  defineAnchored<T extends UiChoiceItem = UiChoiceItem, P extends object = Record<never, never>>(id: string, definition: UiComboBoxDefinition<T, P, false>):
+    UiAnchoredSelect<T, P & UiComboBoxProps<T, false>, false>;
   define<T extends UiChoiceItem, P extends object = Record<never, never>>(id: string, definition: UiComboBoxDefinition<T, P, true>):
     (props: P & UiComboBoxProps<T, true>) => UiNode;
   define<T extends UiChoiceItem = UiChoiceItem, P extends object = Record<never, never>>(id: string, definition: UiComboBoxDefinition<T, P, false>):

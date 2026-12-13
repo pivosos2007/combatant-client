@@ -20,7 +20,7 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.FreeLook;
 import combatant.client.features.module.modules.visuals.Freecam;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.util.FastFps;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationTarget;
 import combatant.client.util.aiming.RotationUtil;
@@ -273,7 +273,7 @@ public final class AimAssist extends Module {
             return;
         }
         if (remainingSeconds <= 0.0f) return;
-        float dt = Mth.clamp(AnimationUtility.deltaTime(), 0.0f, MAX_FRAME_SECONDS);
+        float dt = Mth.clamp(FastFps.frameTiming().frameDeltaSeconds(), 0.0f, MAX_FRAME_SECONDS);
         if (dt <= 0.0f) return;
         float portion = Mth.clamp(dt / remainingSeconds, 0.0f, 1.0f);
         float yawSlice = pendingYaw * portion;

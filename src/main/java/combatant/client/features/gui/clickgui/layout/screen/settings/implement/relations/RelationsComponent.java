@@ -17,7 +17,8 @@ import combatant.client.features.module.modules.misc.DefineTarget;
 import combatant.client.features.relations.PlayerRelations;
 import combatant.client.features.relations.StaffHeuristicsConfig;
 import combatant.client.input.InputKeys;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.ui.draw.LayoutRender2D;
 import combatant.client.render.engine.renderer.ui.primitive.UiSvgComponent;
@@ -315,9 +316,9 @@ public final class RelationsComponent {
         float tabsWidth = 264f;
         pillTrack(x, y, tabsWidth, height, p);
         float segment = tabsWidth / 3f;
-        float dt = AnimationUtility.deltaTime();
-        modePosition = AnimationUtility.approach(modePosition, tab.ordinal(), dt, 12f);
-        modePosition = AnimationUtility.snap(modePosition, tab.ordinal(), .01f);
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
+        modePosition = ScalarInterpolation.stepByRateIeee(modePosition, tab.ordinal(), dt, 12f);
+        modePosition = ScalarInterpolation.snapWithinIeee(modePosition, tab.ordinal(), .01f);
         pillIndicator(x + 2.4f + (segment - 1.6f) * modePosition,
                 y + 2.4f, segment - 3.2f, height - 4.8f, p);
         String[] labels = {
@@ -340,10 +341,10 @@ public final class RelationsComponent {
         float height = 30f;
         pillTrack(x, y, width, height, p);
         float segment = width / 2f;
-        float dt = AnimationUtility.deltaTime();
+        float dt = FastFps.frameTiming().frameDeltaSeconds();
         float target = onlineView ? 1f : 0f;
-        viewPosition = AnimationUtility.approach(viewPosition, target, dt, 12f);
-        viewPosition = AnimationUtility.snap(viewPosition, target, .01f);
+        viewPosition = ScalarInterpolation.stepByRateIeee(viewPosition, target, dt, 12f);
+        viewPosition = ScalarInterpolation.snapWithinIeee(viewPosition, target, .01f);
         pillIndicator(x + 2.4f + (segment - 1.6f) * viewPosition,
                 y + 2.4f, segment - 3.2f, height - 4.8f, p);
         String[] labels = {
@@ -609,8 +610,8 @@ public final class RelationsComponent {
     private void updateScroll(float contentHeight, float viewHeight) {
         maxScroll = Math.max(0f, contentHeight - viewHeight);
         scroll = ClickGuiMath.clamp(scroll, -maxScroll, 0f);
-        smoothedScroll = AnimationUtility.approach(smoothedScroll, scroll, scrollbarDragging ? .55f : .2f);
-        smoothedScroll = AnimationUtility.snap(smoothedScroll, scroll, scrollbarDragging ? .01f : .05f);
+        smoothedScroll = ScalarInterpolation.lerpClampedNativePrecision(smoothedScroll, scroll, scrollbarDragging ? .55f : .2f);
+        smoothedScroll = ScalarInterpolation.snapWithinIeee(smoothedScroll, scroll, scrollbarDragging ? .01f : .05f);
         Rect r = listBounds;
         if (maxScroll <= .5f) { scrollbarTrack = scrollbarThumb = Rect.EMPTY; scrollbarDragging = false; return; }
         float width = 6f;
@@ -620,7 +621,7 @@ public final class RelationsComponent {
                 scrollbarTrack.h() * scrollbarTrack.h() / (maxScroll + scrollbarTrack.h())));
         float ratio = -smoothedScroll / maxScroll;
         scrollbarThumb = new Rect(scrollbarTrack.x(),
-                scrollbarTrack.y() + (scrollbarTrack.h() - thumbH) * AnimationUtility.clamp(ratio, 0f, 1f),
+                scrollbarTrack.y() + (scrollbarTrack.h() - thumbH) * ScalarInterpolation.clampIeee(ratio, 0f, 1f),
                 width, thumbH);
         if (scrollbarDragging) dragScrollbar(ClickGuiRenderer.getMouseY());
     }

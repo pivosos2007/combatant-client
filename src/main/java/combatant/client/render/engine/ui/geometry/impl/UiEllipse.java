@@ -8,9 +8,9 @@
 package combatant.client.render.engine.ui.geometry.impl;
 
 import combatant.client.render.engine.ui.geometry.UiRect;
-import combatant.client.render.engine.ui.geometry.UiShape;
+import combatant.client.render.engine.ui.geometry.UiAnalyticFieldCoverage;
 
-public final class UiEllipse implements UiShape {
+public final class UiEllipse implements UiAnalyticFieldCoverage {
     private final UiRect bounds;
     private final double centerX;
     private final double centerY;
@@ -32,4 +32,7 @@ public final class UiEllipse implements UiShape {
     public double radiusX() { return radiusX; }
     public double radiusY() { return radiusY; }
     @Override public UiRect bounds() { return bounds; }
+    @Override public void describeField(Sink sink) {
+        sink.ellipse(centerX, centerY, radiusX, radiusY);
+    }
 }

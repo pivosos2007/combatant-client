@@ -20,7 +20,13 @@ const { SpectrumMeter } = await import(new URL('meter.js', kit));
 
 let checks = 0;
 const eq = (actual, expected) => { assert.deepEqual(actual, expected); checks++; };
-const child = (node, key) => node.children.find(n => n.key === key);
+function child(node, key) {
+  if (node.key === key) return node;
+  for (const nested of node.children) {
+    const found = child(nested, key);
+    if (found) return found;
+  }
+}
 for (const [min, max, value, fraction] of [
   [0, 100, 50, 0.5], [0, 0.00005, 0.000025, 0.5], [5, 5, 8, 0], [5, 3, 4, 0],
   [0, 1, -1, 0], [0, 1, 2, 1], [-Number.MAX_VALUE, Number.MAX_VALUE, 0, 0.5],
@@ -31,13 +37,14 @@ for (const [min, max, value, fraction] of [
   eq(child(slider, 's:thumb').style.left, 2 + 176 * fraction);
   eq(slider.events.click, 'test:slider');
   const bar = SpectrumProgressBar.render({ key: 'b', width: 200, min, max, value });
-  eq(child(bar, 'b:fill').style.width, 200 * fraction);
+  eq(child(bar, 'b:paint:fill').style.width, 200 * fraction);
   eq(child(bar, 'b:value').props.text, Math.round(fraction * 100) + '%');
   const meter = SpectrumMeter.render({ key: 'm', width: 200, min, max, value });
-  eq(child(meter, 'm:fill').style.width, 200 * fraction);
+  eq(child(meter, 'm:paint:fill').style.width, 200 * fraction);
   const circle = SpectrumProgressCircle.render({ key: 'c', minValue: min, maxValue: max, value });
-  eq(circle.children.length, fraction === 0 ? 1 : 2);
-  if (fraction !== 0) eq(child(circle, 'c:value').props.endAngle, -90 + fraction * 360);
+  eq(circle.children.length, 2);
+  eq(child(circle, 'c:value').props.endAngle, -90 + fraction * 360);
+  if (fraction === 0) eq(child(circle, 'c:value').props.stroke, '#00000000');
 }
 const indeterminate = SpectrumProgressCircle.render({ key: 'i', minValue: 5, maxValue: 5, value: 5, indeterminate: true, phase: 0.25 });
 eq(indeterminate.children.length, 2);

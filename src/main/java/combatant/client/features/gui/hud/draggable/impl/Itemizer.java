@@ -25,7 +25,9 @@ import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.render.engine.hud.HudAnchor;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
-import combatant.client.render.engine.animation.AnimationUtility;
+import combatant.client.runtime.animation.easing.Easing;
+import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
+import combatant.client.util.FastFps;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
@@ -170,7 +172,7 @@ public final class Itemizer extends DraggableHudElement {
             return;
         }
 
-        float dt = Math.min(0.1f, Math.max(0.0f, AnimationUtility.deltaTime()));
+        float dt = Math.min(0.1f, Math.max(0.0f, FastFps.frameTiming().frameDeltaSeconds()));
         boolean chat = ClientScreen.current() instanceof ChatScreen;
         List<HudActionRegistry.Snapshot> states = mc != null && mc.player != null
                 ? HudActionRegistry.snapshots() : List.of();
@@ -242,7 +244,7 @@ public final class Itemizer extends DraggableHudElement {
             entry.advance(dt);
             boolean hot = entry.targetVisible && entry.snapshot != null
                     && (entry.snapshot.aware() || entry.snapshot.inProgress());
-            entry.heat = AnimationUtility.approach(entry.heat, hot ? 1.0f : 0.0f, dt, 10.0f);
+            entry.heat = ScalarInterpolation.stepByRateIeee(entry.heat, hot ? 1.0f : 0.0f, dt, 10.0f);
             entry.updateRenderGeometry();
         }
         entries.values().removeIf(entry -> !entry.targetVisible && entry.progress <= FADE_EPSILON);
@@ -515,11 +517,11 @@ public final class Itemizer extends DraggableHudElement {
         }
 
         void advance(float dt) {
-            progress = AnimationUtility.clamp01(progress + dt / (targetVisible ? ENTER_SECONDS : -EXIT_SECONDS));
+            progress = ScalarInterpolation.clampUnitIeee(progress + dt / (targetVisible ? ENTER_SECONDS : -EXIT_SECONDS));
             moveElapsed = Math.min(MOVE_SECONDS, moveElapsed + dt);
-            float move = AnimationUtility.easeInOutCubic(moveElapsed / MOVE_SECONDS);
-            x = AnimationUtility.lerp(moveFromX, moveTargetX, move);
-            y = AnimationUtility.lerp(moveFromY, moveTargetY, move);
+            float move = Easing.IN_OUT_CUBIC.applyClampedIeee(moveElapsed / MOVE_SECONDS);
+            x = ScalarInterpolation.lerpClampedNativePrecision(moveFromX, moveTargetX, move);
+            y = ScalarInterpolation.lerpClampedNativePrecision(moveFromY, moveTargetY, move);
             if (moveElapsed >= MOVE_SECONDS) {
                 x = moveTargetX;
                 y = moveTargetY;
@@ -530,15 +532,15 @@ public final class Itemizer extends DraggableHudElement {
             // Overshooting entry scale, shrinking exit scale and vertical travel
             // share the same progress; Java item icons use these exact bounds.
             float eased = targetVisible
-                    ? AnimationUtility.easeOutBack(progress, 1.25f)
-                    : AnimationUtility.easeInOutCubic(progress);
+                    ? Easing.OUT_BACK.applyBackClampedIeee(progress, 1.25f)
+                    : Easing.IN_OUT_CUBIC.applyClampedIeee(progress);
             cardScale = Math.max(0.0f, 0.78f + 0.22f * eased);
             renderW = w * cardScale;
             renderH = CARD_HEIGHT * cardScale;
             renderX = x + (w - renderW) * 0.5f;
             renderY = y + (CARD_HEIGHT - renderH) * 0.5f
-                    + (1.0f - AnimationUtility.easeOutCubic(progress)) * 7.0f;
-            renderAlpha = AnimationUtility.easeInOutCubic(progress);
+                    + (1.0f - Easing.OUT_CUBIC.applyClampedIeee(progress)) * 7.0f;
+            renderAlpha = Easing.IN_OUT_CUBIC.applyClampedIeee(progress);
         }
     }
 
@@ -561,8 +563,8 @@ public final class Itemizer extends DraggableHudElement {
                 elapsed = 0.0f;
             }
             elapsed = Math.min(MOVE_SECONDS, elapsed + dt);
-            current = AnimationUtility.lerp(from, target,
-                    AnimationUtility.easeInOutCubic(elapsed / MOVE_SECONDS));
+            current = ScalarInterpolation.lerpClampedNativePrecision(from, target,
+                    Easing.IN_OUT_CUBIC.applyClampedIeee(elapsed / MOVE_SECONDS));
             return current;
         }
     }

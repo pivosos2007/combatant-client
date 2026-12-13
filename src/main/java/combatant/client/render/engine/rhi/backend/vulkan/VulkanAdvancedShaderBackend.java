@@ -80,7 +80,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     }
 
     private record GraphicsLimits(ReadOnlyTableLimits tables, long uniformAlignment, long maxUniformRange,
-                                  int fragmentStorageTables) {}
+                                  int fragmentStorageTables, int fragmentSampledTextures) {}
 
     private GraphicsLimits graphicsLimits() {
         requireOpen();
@@ -101,7 +101,9 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             graphicsLimits = new GraphicsLimits(tables, Math.max(1L, limits.minUniformBufferOffsetAlignment()),
                     Integer.toUnsignedLong(limits.maxUniformBufferRange()),
                     storageSupported ? Math.min(limits.maxPerStageDescriptorStorageBuffers(),
-                            limits.maxDescriptorSetStorageBuffers()) : 0);
+                            limits.maxDescriptorSetStorageBuffers()) : 0,
+                    Math.min(Math.min(limits.maxPerStageDescriptorSamplers(), limits.maxPerStageDescriptorSampledImages()),
+                            Math.min(limits.maxDescriptorSetSamplers(), limits.maxDescriptorSetSampledImages())));
             return graphicsLimits;
         }
     }
@@ -115,6 +117,18 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             DebugLog.warnOnce("rhi.vk.fragment-storage.descriptor-limit",
                     "[RHI] Vulkan fragment SSBO rejected: requested {} descriptors (highest binding {}), available {}",
                     count, highestBinding, available);
+            return false;
+        }
+        return true;
+    }
+
+    @Override
+    public boolean supportsFragmentSampledTextures(int highestBinding, int count) {
+        if (highestBinding < 0 || count < 1) return false;
+        int available = graphicsLimits().fragmentSampledTextures();
+        if (count > available) {
+            DebugLog.warnOnce("rhi.vk.fragment-texture.limit",
+                    "[RHI] Vulkan fragment texture rejection: {} combined samplers, available {}", count, available);
             return false;
         }
         return true;

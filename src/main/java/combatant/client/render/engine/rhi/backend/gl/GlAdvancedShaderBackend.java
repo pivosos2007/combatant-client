@@ -70,6 +70,23 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
 
     private int fragmentStorageBlocks = -1;
     private int storageBindingPoints;
+    private int fragmentSampledTextures = -1;
+    private int combinedTextureUnits;
+
+    @Override
+    public boolean supportsFragmentSampledTextures(int highestBinding, int count) {
+        requireOpen();
+        if (highestBinding < 0 || count < 1) return false;
+        if (fragmentSampledTextures < 0) {
+            fragmentSampledTextures = GL11C.glGetInteger(GL20C.GL_MAX_TEXTURE_IMAGE_UNITS);
+            combinedTextureUnits = GL11C.glGetInteger(GL20C.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
+        }
+        boolean fits = count <= fragmentSampledTextures && highestBinding < combinedTextureUnits;
+        if (!fits) DebugLog.warnOnce("rhi.gl.fragment-texture.limit",
+                "[RHI] GL fragment texture rejection: highest binding {}, {} textures; available {} units, {} fragment textures",
+                highestBinding, count, combinedTextureUnits, fragmentSampledTextures);
+        return fits;
+    }
 
     @Override
     public boolean supportsFragmentStorageTables(int highestBinding, int count) {
