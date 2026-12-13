@@ -65,10 +65,43 @@ public final class MsdfFont implements GlyphFont {
         if (atlas == null) return null;
 
         GlyphFont[] fonts = new GlyphFont[FontRasterSelection.ATLAS_COUNT];
-        for (int i = 0; i < fonts.length; i++) {
-            fonts[i] = new MsdfFont(atlas, FontRasterSelection.atlasHeight(i));
+        try {
+            for (int i = 0; i < fonts.length; i++) {
+                fonts[i] = new MsdfFont(atlas, FontRasterSelection.atlasHeight(i));
+            }
+            return fonts;
+        } catch (RuntimeException | Error failure) {
+            boolean releasedViaFont = false;
+            for (GlyphFont font : fonts) {
+                if (font != null) {
+                    releasedViaFont = true;
+                    try {
+                        font.close();
+                    } catch (RuntimeException | Error suppressed) {
+                        failure.addSuppressed(suppressed);
+                    }
+                }
+            }
+            if (!releasedViaFont) {
+                try {
+                    atlas.release();
+                } catch (RuntimeException | Error suppressed) {
+                    failure.addSuppressed(suppressed);
+                }
+            }
+            throw failure;
         }
-        return fonts;
+    }
+
+    static int checkedRgbaBufferBytes(int width, int height) {
+        if (width <= 0 || height <= 0) {
+            throw new IllegalArgumentException("RGBA texture dimensions must be positive: " + width + "x" + height);
+        }
+        try {
+            return Math.multiplyExact(Math.multiplyExact(width, height), 4);
+        } catch (ArithmeticException overflow) {
+            throw new IllegalArgumentException("RGBA texture byte size overflows int: " + width + "x" + height, overflow);
+        }
     }
 
     public static String getLastError() {
@@ -805,115 +838,161 @@ public final class MsdfFont implements GlyphFont {
                 }
             }
             int outputHeight = atlasHeight + extraRows;
-            Int2ObjectOpenHashMap<Glyph> glyphs = new Int2ObjectOpenHashMap<>();
-            Int2ObjectOpenHashMap<Glyph> glyphIds = new Int2ObjectOpenHashMap<>();
-            JsonArray glyphArray = getArray(root, "glyphs");
-            int missingUnicode = 0;
-            int duplicateUnicode = 0;
-            if (glyphArray != null) {
-                float invW = 1f / atlasWidth;
-                float invH = 1f / outputHeight;
+            ByteBuffer[] uploadBacking = new ByteBuffer[1];
+            Texture texture = null;
+            boolean ownershipTransferred = false;
+            try {
+                Int2ObjectOpenHashMap<Glyph> glyphs = new Int2ObjectOpenHashMap<>();
+                Int2ObjectOpenHashMap<Glyph> glyphIds = new Int2ObjectOpenHashMap<>();
+                JsonArray glyphArray = getArray(root, "glyphs");
+                int missingUnicode = 0;
+                int duplicateUnicode = 0;
+                if (glyphArray != null) {
+                    float invW = 1f / atlasWidth;
+                    float invH = 1f / outputHeight;
 
-                for (JsonElement el : glyphArray) {
-                    if (!el.isJsonObject()) {
-                        missingUnicode++;
-                        continue;
+                    for (JsonElement el : glyphArray) {
+                        if (!el.isJsonObject()) {
+                            missingUnicode++;
+                            continue;
+                        }
+                        JsonObject g = el.getAsJsonObject();
+
+                        int codePoint = readUnicode(g.get("unicode"));
+                        int index = getInt(g, "index", -1);
+                        if (!isUnicodeScalar(codePoint) && index < 0) {
+                            missingUnicode++;
+                            continue;
+                        }
+
+                        float advance = getFloat(g, "advance", 0f);
+                        Bounds plane = readBounds(getObject(g, "planeBounds"));
+                        Bounds atlas = readBounds(getObject(g, "atlasBounds"));
+
+                        Glyph glyph = Glyph.from(advance, plane, atlas, yOriginBottom, atlasWidth, atlasHeight, invW, invH);
+                        if (isUnicodeScalar(codePoint)) {
+                            if (glyphs.put(codePoint, glyph) != null) duplicateUnicode++;
+                            // Unicode atlases may also be shaped when all resulting IDs
+                            // happen to be present; never assume all ligatures are packed.
+                            if (shaper != null) {
+                                int id = shaper.glyphId(codePoint);
+                                if (id >= 0) glyphIds.putIfAbsent(id, glyph);
+                            }
+                        }
+                        if (index >= 0) glyphIds.put(index, glyph);
                     }
-                    JsonObject g = el.getAsJsonObject();
+                }
 
-                    int codePoint = readUnicode(g.get("unicode"));
-                    int index = getInt(g, "index", -1);
-                    if (!isUnicodeScalar(codePoint) && index < 0) {
-                        missingUnicode++;
-                        continue;
+                if (missingUnicode > 0) {
+                    warnBadAtlas(jsonId, "unicode", "ignored " + missingUnicode
+                            + " glyph entries without a valid Unicode or glyph-index mapping");
+                }
+                if (duplicateUnicode > 0) {
+                    warnBadAtlas(jsonId, "unicode-duplicate", "contains " + duplicateUnicode
+                            + " duplicate Unicode mappings");
+                }
+
+                if (glyphs.isEmpty() && (shaper == null || glyphIds.isEmpty())) {
+                    if (nativeFontData != null) {
+                        MemoryUtil.memFree(nativeFontData);
+                        nativeFontData = null;
                     }
+                    setLastError("msdf glyphs empty/unresolvable: " + jsonId);
+                    warnBadAtlas(jsonId, "glyphs-empty", glyphArray == null
+                            ? "glyphs array is missing"
+                            : "no loadable Unicode mappings or resolvable glyph IDs were found");
+                    return null;
+                }
 
-                    float advance = getFloat(g, "advance", 0f);
-                    Bounds plane = readBounds(getObject(g, "planeBounds"));
-                    Bounds atlas = readBounds(getObject(g, "atlasBounds"));
-
-                    Glyph glyph = Glyph.from(advance, plane, atlas, yOriginBottom, atlasWidth, atlasHeight, invW, invH);
-                    if (isUnicodeScalar(codePoint)) {
-                        if (glyphs.put(codePoint, glyph) != null) duplicateUnicode++;
-                        // Unicode atlases may also be shaped when all resulting IDs
-                        // happen to be present; never assume all ligatures are packed.
-                        if (shaper != null) {
-                            int id = shaper.glyphId(codePoint);
-                            if (id >= 0) glyphIds.putIfAbsent(id, glyph);
+                // msdf-atlas-gen stores pair advances in em units, just like glyph advances.
+                // Old atlases without a kerning array remain valid; they simply retain legacy spacing.
+                Long2FloatOpenHashMap kerningPairs = new Long2FloatOpenHashMap();
+                JsonArray kerningArray = getArray(root, "kerning");
+                if (kerningArray != null) {
+                    for (JsonElement element : kerningArray) {
+                        if (!element.isJsonObject()) continue;
+                        JsonObject entry = element.getAsJsonObject();
+                        int left = readUnicode(entry.get("unicode1"));
+                        int right = readUnicode(entry.get("unicode2"));
+                        if (!isUnicodeScalar(left) || !isUnicodeScalar(right)
+                                || !glyphs.containsKey(left) || !glyphs.containsKey(right)) continue;
+                        float advance = getFloat(entry, "advance", 0f);
+                        if (Float.isFinite(advance) && advance != 0f) {
+                            kerningPairs.put(pairKey(left, right), advance);
                         }
                     }
-                    if (index >= 0) glyphIds.put(index, glyph);
                 }
-            }
 
-            if (missingUnicode > 0) {
-                warnBadAtlas(jsonId, "unicode", "ignored " + missingUnicode
-                        + " glyph entries without a valid Unicode or glyph-index mapping");
-            }
-            if (duplicateUnicode > 0) {
-                warnBadAtlas(jsonId, "unicode-duplicate", "contains " + duplicateUnicode
-                        + " duplicate Unicode mappings");
-            }
+                Glyph fallback = glyphs.get('?');
+                if (fallback == null) fallback = glyphs.get(32);
+                if (fallback == null && shaper != null) fallback = glyphIds.get(shaper.glyphId('?'));
 
-            if (glyphs.isEmpty() && (shaper == null || glyphIds.isEmpty())) {
-                if (nativeFontData != null) MemoryUtil.memFree(nativeFontData);
-                setLastError("msdf glyphs empty/unresolvable: " + jsonId);
-                warnBadAtlas(jsonId, "glyphs-empty", glyphArray == null
-                        ? "glyphs array is missing"
-                        : "no loadable Unicode mappings or resolvable glyph IDs were found");
-                return null;
-            }
+                texture = uploadTexture(image, extraRows, uploadBacking);
+                if (texture == null) {
+                    if (nativeFontData != null) {
+                        MemoryUtil.memFree(nativeFontData);
+                        nativeFontData = null;
+                    }
+                    setLastError("msdf texture upload failed: " + pngId);
+                    warnBadAtlas(jsonId, "texture-upload", "texture " + pngId + " could not be uploaded to the GPU");
+                    return null;
+                }
 
-            // msdf-atlas-gen stores pair advances in em units, just like glyph advances.
-            // Old atlases without a kerning array remain valid; they simply retain legacy spacing.
-            Long2FloatOpenHashMap kerningPairs = new Long2FloatOpenHashMap();
-            JsonArray kerningArray = getArray(root, "kerning");
-            if (kerningArray != null) {
-                for (JsonElement element : kerningArray) {
-                    if (!element.isJsonObject()) continue;
-                    JsonObject entry = element.getAsJsonObject();
-                    int left = readUnicode(entry.get("unicode1"));
-                    int right = readUnicode(entry.get("unicode2"));
-                    if (!isUnicodeScalar(left) || !isUnicodeScalar(right)
-                            || !glyphs.containsKey(left) || !glyphs.containsKey(right)) continue;
-                    float advance = getFloat(entry, "advance", 0f);
-                    if (Float.isFinite(advance) && advance != 0f) {
-                        kerningPairs.put(pairKey(left, right), advance);
+                int totalBytes = checkedRgbaBufferBytes(atlasWidth, outputHeight);
+                setLastError("");
+                TextRenderSystem.glyphAtlases().registerPage(texture, true);
+                TextRenderSystem.glyphAtlases().onDirtyRectUpload(glyphs.size(), totalBytes);
+                MsdfAtlas result = new MsdfAtlas(texture, distanceRange, atlasWidth, outputHeight, lineHeight, ascender,
+                        glyphs, glyphIds, shaper, kerningPairs, fallback,
+                        nativeFont, nativeFontData, uploadBacking[0], sdfEmScale, sdfAtlasSize, atlasHeight);
+                ownershipTransferred = true;
+                return result;
+            } catch (RuntimeException | Error failure) {
+                if (!ownershipTransferred) {
+                    if (texture != null) {
+                        try {
+                            TextRenderSystem.glyphAtlases().unregisterPage(texture);
+                        } catch (RuntimeException | Error suppressed) {
+                            failure.addSuppressed(suppressed);
+                        }
+                        try {
+                            texture.close();
+                        } catch (RuntimeException | Error suppressed) {
+                            failure.addSuppressed(suppressed);
+                        }
+                    }
+                    if (uploadBacking[0] != null) {
+                        MemoryUtil.memFree(uploadBacking[0]);
+                        uploadBacking[0] = null;
+                    }
+                    if (nativeFontData != null) {
+                        MemoryUtil.memFree(nativeFontData);
+                        nativeFontData = null;
                     }
                 }
+                throw failure;
             }
-
-            Glyph fallback = glyphs.get('?');
-            if (fallback == null) fallback = glyphs.get(32);
-            if (fallback == null && shaper != null) fallback = glyphIds.get(shaper.glyphId('?'));
-
-            ByteBuffer[] uploadBacking = new ByteBuffer[1];
-            Texture texture = uploadTexture(image, extraRows, uploadBacking);
-            if (texture == null) {
-                if (nativeFontData != null) MemoryUtil.memFree(nativeFontData);
-                setLastError("msdf texture upload failed: " + pngId);
-                warnBadAtlas(jsonId, "texture-upload", "texture " + pngId + " could not be uploaded to the GPU");
-                return null;
-            }
-
-            setLastError("");
-            TextRenderSystem.glyphAtlases().registerPage(texture, true);
-            TextRenderSystem.glyphAtlases().onDirtyRectUpload(glyphs.size(), atlasWidth * outputHeight * 4);
-            return new MsdfAtlas(texture, distanceRange, atlasWidth, outputHeight, lineHeight, ascender,
-                    glyphs, glyphIds, shaper, kerningPairs, fallback,
-                    nativeFont, nativeFontData, uploadBacking[0], sdfEmScale, sdfAtlasSize, atlasHeight);
         }
 
         private static Texture uploadTexture(BufferedImage image, int extraRows, ByteBuffer[] backing) {
             int w = image.getWidth();
             int h = image.getHeight();
+            int totalHeight;
+            int totalBytes;
+            try {
+                totalHeight = Math.addExact(h, Math.max(0, extraRows));
+                totalBytes = checkedRgbaBufferBytes(w, totalHeight);
+            } catch (RuntimeException ignored) {
+                return null;
+            }
 
-            ByteBuffer buffer = MemoryUtil.memCalloc(w * (h + extraRows) * 4);
+            ByteBuffer buffer = MemoryUtil.memCalloc(totalBytes);
+            Texture texture = null;
             try {
                 if (!copyInterleavedBytes(image, buffer)) {
                     // Generic path: getRGB converts every pixel through the ColorModel, which
                     // showed up as seconds of reload time for large atlases.
-                    int[] pixels = new int[w * h];
+                    int[] pixels = new int[Math.multiplyExact(w, h)];
                     image.getRGB(0, 0, w, h, pixels, 0, w);
                     for (int argb : pixels) {
                         buffer.put((byte) ((argb >> 16) & 0xFF));
@@ -927,18 +1006,28 @@ public final class MsdfFont implements GlyphFont {
 
                 // An atlas is not a tiled texture. CLAMP_TO_EDGE prevents bilinear
                 // samples at the last glyph row/column from wrapping into unrelated glyphs.
-                Texture texture = new Texture(w, h + extraRows, GpuFormat.RGBA8_UNORM,
+                texture = new Texture(w, totalHeight, GpuFormat.RGBA8_UNORM,
                         FilterMode.LINEAR, FilterMode.LINEAR, AddressMode.CLAMP_TO_EDGE);
                 texture.upload(buffer.duplicate());
                 // The initial atlas is already on the GPU. Only newly appended
                 // rows need CPU backing; keep no copy of the original PNG pixels.
-                backing[0] = extraRows > 0 ? MemoryUtil.memCalloc(w * extraRows * 4) : null;
-                return texture;
+                backing[0] = extraRows > 0 ? MemoryUtil.memCalloc(checkedRgbaBufferBytes(w, extraRows)) : null;
+                Texture uploaded = texture;
+                texture = null;
+                return uploaded;
             } catch (Exception ignored) {
-                if (backing[0] != null) MemoryUtil.memFree(backing[0]);
-                backing[0] = null;
+                if (backing[0] != null) {
+                    MemoryUtil.memFree(backing[0]);
+                    backing[0] = null;
+                }
                 return null;
             } finally {
+                if (texture != null) {
+                    try {
+                        texture.close();
+                    } catch (RuntimeException | Error ignored) {
+                    }
+                }
                 MemoryUtil.memFree(buffer);
             }
         }
@@ -1063,14 +1152,20 @@ public final class MsdfFont implements GlyphFont {
             refs--;
             if (refs <= 0 && !released) {
                 released = true;
-                if (texture != null) {
-                    TextRenderSystem.glyphAtlases().unregisterPage(texture);
-                    texture.close();
+                try {
+                    if (texture != null) {
+                        try {
+                            TextRenderSystem.glyphAtlases().unregisterPage(texture);
+                        } finally {
+                            texture.close();
+                        }
+                    }
+                } finally {
+                    if (uploadPixels != null) MemoryUtil.memFree(uploadPixels);
+                    // nativeFont comes from STBTTFontinfo.create(): a GC-owned buffer. Calling free() on it hands a
+                    // pointer jemalloc never allocated to je_free and corrupts the native heap.
+                    if (nativeFontData != null) MemoryUtil.memFree(nativeFontData);
                 }
-                if (uploadPixels != null) MemoryUtil.memFree(uploadPixels);
-                // nativeFont comes from STBTTFontinfo.create(): a GC-owned buffer. Calling free() on it hands a
-                // pointer jemalloc never allocated to je_free and corrupts the native heap.
-                if (nativeFontData != null) MemoryUtil.memFree(nativeFontData);
             }
         }
     }

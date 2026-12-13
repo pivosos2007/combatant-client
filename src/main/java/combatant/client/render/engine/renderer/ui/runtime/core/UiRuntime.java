@@ -102,6 +102,7 @@ public final class UiRuntime {
             diagnostics.counters().setStyleNanos(System.nanoTime() - styleStart);
             long reconcileStart = System.nanoTime();
             this.root = reconciler.reconcile(root, resolved);
+            inputDispatcher.reconcileMountedTree(this.root);
             rebuildKeyIndex();
             treeRevision++;
             renderer.compile(root);
@@ -116,6 +117,7 @@ public final class UiRuntime {
             if (UiRuntimeValidation.enabled() || errorPolicy == UiErrorPolicy.THROW) throw e;
             if (errorPolicy == UiErrorPolicy.KEEP_LAST_SUCCESSFUL) {
                 this.root = lastSuccessfulRoot;
+                inputDispatcher.reconcileMountedTree(this.root);
                 rebuildKeyIndex();
                 treeRevision++;
                 renderer.compile(root);

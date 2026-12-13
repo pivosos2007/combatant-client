@@ -78,4 +78,28 @@ class UiScriptSnapshotTest {
         positions[1] = 500;
         assertEquals(List.of(1, 2, 3), copy.get("positions"));
     }
+
+    @Test
+    void plainValueNormalizesContainersAndRejectsCycles() {
+        Map<String, Object> nested = new LinkedHashMap<>();
+        nested.put("count", 42L);
+        nested.put("items", List.of(10L, 9007199254740000L));
+        nested.put("pair", new Object[]{"a", 7L});
+
+        Object converted = JavetUiEngine.plainValue(nested);
+        assertInstanceOf(Map.class, converted);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> convertedMap = (Map<String, Object>) converted;
+        assertEquals(42, convertedMap.get("count"));
+        assertEquals(List.of(10, 9007199254740000.0), convertedMap.get("items"));
+        assertEquals(List.of("a", 7), convertedMap.get("pair"));
+
+        Map<String, Object> cyclicMap = new LinkedHashMap<>();
+        cyclicMap.put("self", cyclicMap);
+        assertThrows(IllegalArgumentException.class, () -> JavetUiEngine.plainValue(cyclicMap));
+
+        List<Object> cyclicList = new ArrayList<>();
+        cyclicList.add(cyclicList);
+        assertThrows(IllegalArgumentException.class, () -> JavetUiEngine.plainValue(cyclicList));
+    }
 }

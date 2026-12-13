@@ -203,13 +203,22 @@ final class GlyphMaskFont implements GlyphFont {
     @Override public void close() {
         if (closed) return;
         closed = true;
-        if (texture != null) {
-            TextRenderSystem.glyphAtlases().unregisterPage(texture);
-            texture.close();
-        }
-        if (pixels != null) MemoryUtil.memFree(pixels);
-        cache = null;
+        Texture currentTexture = texture;
+        ByteBuffer currentPixels = pixels;
+        texture = null;
         pixels = null;
+        cache = null;
+        try {
+            if (currentTexture != null) {
+                try {
+                    TextRenderSystem.glyphAtlases().unregisterPage(currentTexture);
+                } finally {
+                    currentTexture.close();
+                }
+            }
+        } finally {
+            if (currentPixels != null) MemoryUtil.memFree(currentPixels);
+        }
     }
 
     @FunctionalInterface private interface PositionedConsumer {

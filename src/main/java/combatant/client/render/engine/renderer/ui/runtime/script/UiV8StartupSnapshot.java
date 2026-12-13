@@ -24,6 +24,9 @@ final class UiV8StartupSnapshot {
     private UiV8StartupSnapshot() { }
 
     static synchronized PreparedRuntime createRuntime(AutoCloseable owner) throws JavetException {
+        if (JavetRuntimeBootstrap.isShuttingDown()) {
+            throw new IllegalStateException("Javet runtime is shutting down");
+        }
         if (!disabled && snapshot == null) initialize();
         if (snapshot != null) {
             JavetScriptSession session = null;
@@ -34,11 +37,13 @@ final class UiV8StartupSnapshot {
                 V8Runtime runtime = session.runtime();
                 // A native version or snapshot incompatibility may return an empty context
                 // without throwing. Verify the actual API before skipping the normal bootstrap.
-                if (!runtime.getExecutor("typeof ui === 'object' && "
-                        + "typeof ui.root === 'function' && "
-                        + "typeof __combatant_render_tracked === 'function' && "
-                        + "__combatant_render_tracked.length === 2").executeBoolean()) {
-                    throw new IllegalStateException("Snapshot restored without the Combatant UI API");
+                try (var guard = runtime.getGuard()) {
+                    if (!runtime.getExecutor("typeof ui === 'object' && "
+                            + "typeof ui.root === 'function' && "
+                            + "typeof __combatant_render_tracked === 'function' && "
+                            + "__combatant_render_tracked.length === 2").executeBoolean()) {
+                        throw new IllegalStateException("Snapshot restored without the Combatant UI API");
+                    }
                 }
                 return new PreparedRuntime(session, true);
             } catch (JavetException | RuntimeException | LinkageError error) {
@@ -50,11 +55,13 @@ final class UiV8StartupSnapshot {
     }
 
     private static void initialize() {
+        if (JavetRuntimeBootstrap.isShuttingDown()) return;
         try {
             JavetRuntimeBootstrap.installNativeLoader();
             V8RuntimeOptions options = new V8RuntimeOptions();
             options.setCreateSnapshotEnabled(true);
             try (V8Runtime runtime = V8Host.getV8Instance().createV8Runtime(options)) {
+                JavetRuntimeBootstrap.markNativeUsed();
                 JavetUiEngine.installCore(runtime);
                 byte[] created = runtime.createSnapshot();
                 if (created == null || created.length == 0) {

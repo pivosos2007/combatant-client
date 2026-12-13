@@ -7,11 +7,14 @@
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -26,6 +29,7 @@ final class UiScriptWorkerPool {
     private static final int LANES = BACKGROUND_LANES + 1;
     private static final int QUEUE_CAPACITY = 128;
     private static final AtomicInteger NEXT_LANE = new AtomicInteger();
+    private static final AtomicBoolean SHUTDOWN_STARTED = new AtomicBoolean();
     private static final ThreadPoolExecutor[] EXECUTORS = createExecutors();
     private static final ArrayList<Set<UiScriptEngine>> OWNED_ENGINES = createEngineSets();
 
@@ -59,24 +63,47 @@ final class UiScriptWorkerPool {
         OWNED_ENGINES.get(lane).remove(engine);
     }
 
+    static void closeOwnedEngines(Set<UiScriptEngine> engines) {
+        if (engines == null || engines.isEmpty()) return;
+        List<UiScriptEngine> snapshot = new ArrayList<>(engines);
+        engines.clear();
+        for (UiScriptEngine engine : snapshot) {
+            if (engine == null) continue;
+            try {
+                engine.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     /**
      * Drain then close V8 isolates on their owning lanes before native unload.
      * Called exclusively at process shutdown, never during a render frame.
      */
     static boolean shutdown() {
+        if (!SHUTDOWN_STARTED.compareAndSet(false, true)) {
+            boolean drained = true;
+            for (ThreadPoolExecutor executor : EXECUTORS) {
+                try {
+                    if (!executor.awaitTermination(10, TimeUnit.SECONDS)) drained = false;
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                    drained = false;
+                    break;
+                }
+            }
+            return drained;
+        }
         boolean scheduled = true;
         for (int lane = 0; lane < LANES; lane++) {
             int index = lane;
             ThreadPoolExecutor executor = EXECUTORS[lane];
+            if (executor.isShutdown()) continue;
             executor.prestartCoreThread();
             boolean accepted;
             try {
-                accepted = executor.getQueue().offer(() -> {
-                    for (UiScriptEngine engine : OWNED_ENGINES.get(index)) {
-                        try { engine.close(); } catch (Throwable ignored) {}
-                    }
-                    OWNED_ENGINES.get(index).clear();
-                }, 10, TimeUnit.SECONDS);
+                accepted = executor.getQueue().offer(
+                        () -> closeOwnedEngines(OWNED_ENGINES.get(index)), 10, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 accepted = false;
@@ -99,7 +126,7 @@ final class UiScriptWorkerPool {
 
     private static ArrayList<Set<UiScriptEngine>> createEngineSets() {
         ArrayList<Set<UiScriptEngine>> result = new ArrayList<>(LANES);
-        for (int i = 0; i < LANES; i++) result.add(new HashSet<>());
+        for (int i = 0; i < LANES; i++) result.add(Collections.newSetFromMap(new IdentityHashMap<>()));
         return result;
     }
 

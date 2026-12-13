@@ -57,6 +57,16 @@ public final class JavetScriptSession implements AutoCloseable {
         return !closed && !terminated && !runtime.isClosed();
     }
 
+    boolean globalBoolean(String name) throws JavetException {
+        requireUsable();
+        try (var guard = runtime.getGuard()) {
+            return Boolean.TRUE.equals(global.getBoolean(name));
+        } catch (JavetTerminatedException failure) {
+            terminated = true;
+            throw failure;
+        }
+    }
+
     private void requireUsable() {
         if (!isUsable()) throw new IllegalStateException("Script isolate generation is unavailable");
     }
@@ -186,6 +196,13 @@ public final class JavetScriptSession implements AutoCloseable {
                     retained.get(i).close();
                 } catch (Exception failure) {
                     DebugLog.warn("[Javet] Failed to release script handle: %s", failure);
+                }
+            }
+            if (global != null) {
+                try {
+                    global.close();
+                } catch (Exception failure) {
+                    DebugLog.warn("[Javet] Failed to release V8 global object: %s", failure);
                 }
             }
         } finally {

@@ -8,8 +8,12 @@ package combatant.client.render.engine.renderer.ui.runtime.script;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -54,5 +58,55 @@ class UiScriptWorkerPoolTest {
         assertTrue(done.await(3, TimeUnit.SECONDS));
         assertSame(first.get(), second.get());
         assertTrue(first.get().isDaemon());
+    }
+
+    @Test
+    void closeOwnedEnginesHandlesSelfUntrackingAndThrowingEnginesWithoutConcurrentModification() {
+        Set<UiScriptEngine> owned = Collections.newSetFromMap(new IdentityHashMap<>());
+        AtomicInteger closedCount = new AtomicInteger();
+
+        UiScriptEngine selfRemoving = new UiScriptEngine() {
+            @Override
+            public UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void close() {
+                owned.remove(this);
+                closedCount.incrementAndGet();
+            }
+        };
+        UiScriptEngine throwingEngine = new UiScriptEngine() {
+            @Override
+            public UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void close() {
+                closedCount.incrementAndGet();
+                throw new IllegalStateException("close failed");
+            }
+        };
+        UiScriptEngine trailingEngine = new UiScriptEngine() {
+            @Override
+            public UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void close() {
+                closedCount.incrementAndGet();
+            }
+        };
+
+        owned.add(selfRemoving);
+        owned.add(throwingEngine);
+        owned.add(trailingEngine);
+
+        assertDoesNotThrow(() -> UiScriptWorkerPool.closeOwnedEngines(owned));
+        assertEquals(3, closedCount.get());
+        assertTrue(owned.isEmpty());
     }
 }

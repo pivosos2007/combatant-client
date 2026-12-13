@@ -128,11 +128,21 @@ public final class UiInputDispatcher {
         UiHitResult cursorHit = hitTester.cursorHitTest(root, logicalEvent.x(), logicalEvent.y());
         if (cursorHit.node() != null && cursorHit.node().state().disabled()) {
             UiNode previous = state.pressedNode();
-            if (previous != null) previous.state().setActive(false);
+            if (previous != null) {
+                previous.state().setActive(false);
+                previous.state().endRipple(System.nanoTime());
+            }
             state.setPressedNode(null);
+            state.setPressedButton(-1);
             return true;
         }
+        UiNode previous = state.pressedNode();
+        if (previous != null && previous != hit.node()) {
+            previous.state().setActive(false);
+            previous.state().endRipple(System.nanoTime());
+        }
         state.setPressedNode(hit.node());
+        state.setPressedButton(hit.node() != null ? logicalEvent.button() : -1);
         if (hit.node() != null) {
             hit.node().state().setActive(true);
             if (logicalEvent.button() == 0 && hit.node().props().bool("materialRipple", false)) {
@@ -160,19 +170,26 @@ public final class UiInputDispatcher {
         }
 
         UiHitResult hit = updateHoverLogical(root, logicalEvent.x(), logicalEvent.y());
+        UiNode pressed = state.pressedNode();
+        if (pressed != null && state.pressedButton() != -1 && state.pressedButton() != logicalEvent.button()) {
+            return false;
+        }
         UiHitResult cursorHit = hitTester.cursorHitTest(root, logicalEvent.x(), logicalEvent.y());
         if (cursorHit.node() != null && cursorHit.node().state().disabled()) {
-            UiNode previous = state.pressedNode();
-            if (previous != null) previous.state().setActive(false);
+            if (pressed != null) {
+                pressed.state().setActive(false);
+                pressed.state().endRipple(System.nanoTime());
+            }
             state.setPressedNode(null);
+            state.setPressedButton(-1);
             return true;
         }
-        UiNode pressed = state.pressedNode();
         if (pressed != null) {
             pressed.state().setActive(false);
             if (logicalEvent.button() == 0) pressed.state().endRipple(System.nanoTime());
         }
         state.setPressedNode(null);
+        state.setPressedButton(-1);
         if (pressed != null && pressed == hit.node()) {
             String eventName = switch (logicalEvent.button()) {
                 case 1 -> "secondaryClick";
@@ -233,5 +250,58 @@ public final class UiInputDispatcher {
         float target = metrics.scrollForThumbY(thumbY);
         owner.state().setTargetScroll(owner.state().targetScrollX(), target);
         owner.state().markScrollInteraction(System.nanoTime());
+    }
+
+    /** Clears references and transient flags for any tracked nodes no longer mounted under {@code root}. */
+    public void reconcileMountedTree(UiNode root) {
+        UiNode hovered = state.hoveredNode();
+        if (hovered != null && !isMounted(root, hovered)) {
+            hovered.state().setHovered(false);
+            state.setHoveredNode(null);
+        }
+        UiNode pressed = state.pressedNode();
+        if (pressed != null && !isMounted(root, pressed)) {
+            pressed.state().setActive(false);
+            pressed.state().endRipple(System.nanoTime());
+            state.setPressedNode(null);
+            state.setPressedButton(-1);
+        }
+        UiNode focused = state.focusedNode() != null ? state.focusedNode() : focusManager.focused();
+        if (focused != null && !isMounted(root, focused)) {
+            focusManager.focus(null);
+            focused.state().setFocused(false);
+            focused.state().setFocusVisible(false);
+            state.setFocusedNode(null);
+        }
+        UiNode scrollOwner = state.scrollOwner();
+        if (scrollOwner != null && !isMounted(root, scrollOwner)) {
+            scrollOwner.state().setScrollbarDragging(false);
+            state.setScrollOwner(null);
+        }
+        UiNode scrollbarHover = state.scrollbarHoverNode();
+        if (scrollbarHover != null && !isMounted(root, scrollbarHover)) {
+            scrollbarHover.state().setScrollbarHovered(false);
+            state.setScrollbarHoverNode(null);
+        }
+    }
+
+    private static boolean isMounted(UiNode root, UiNode node) {
+        if (root == null || node == null) return false;
+        UiNode current = node;
+        while (current != root) {
+            UiNode parent = current.parent();
+            if (parent == null || !containsIdentity(parent.children(), current)) {
+                return false;
+            }
+            current = parent;
+        }
+        return true;
+    }
+
+    private static boolean containsIdentity(java.util.List<UiNode> children, UiNode target) {
+        for (int i = 0, size = children.size(); i < size; i++) {
+            if (children.get(i) == target) return true;
+        }
+        return false;
     }
 }

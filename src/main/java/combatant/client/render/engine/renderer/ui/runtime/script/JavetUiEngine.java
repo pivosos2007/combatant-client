@@ -120,7 +120,7 @@ final class JavetUiEngine implements UiScriptEngine {
             if (!prepared.hasUiCore()) installCore(runtime);
             candidate.execute(module.getId().toString(), executableSource(module));
             candidate.execute("combatant:ui/resolve-render", RESOLVE_RENDER_SOURCE);
-            if (!Boolean.TRUE.equals(runtime.getGlobalObject().getBoolean("__combatant_render_ready"))) {
+            if (!candidate.globalBoolean("__combatant_render_ready")) {
                 throw new IllegalStateException("Script module does not export render(ctx).");
             }
             var nextRender = candidate.function("__combatant_render");
@@ -180,28 +180,53 @@ final class JavetUiEngine implements UiScriptEngine {
     }
 
     static Object plainValue(Object value) {
+        return plainValue(value, new java.util.IdentityHashMap<>());
+    }
+
+    private static Object plainValue(Object value, java.util.IdentityHashMap<Object, Boolean> visiting) {
         if (value instanceof Map<?, ?> rawMap) {
-            Map<String, Object> map = new LinkedHashMap<>(rawMap.size());
-            for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
-                if (entry.getKey() != null) {
-                    map.put(String.valueOf(entry.getKey()), plainValue(entry.getValue()));
-                }
+            if (visiting.put(rawMap, Boolean.TRUE) != null) {
+                throw new IllegalArgumentException("Cyclic JS props cannot be converted.");
             }
-            return map;
+            try {
+                Map<String, Object> map = new LinkedHashMap<>(rawMap.size());
+                for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                    if (entry.getKey() != null) {
+                        map.put(String.valueOf(entry.getKey()), plainValue(entry.getValue(), visiting));
+                    }
+                }
+                return map;
+            } finally {
+                visiting.remove(rawMap);
+            }
         }
         if (value instanceof Iterable<?> iterable) {
-            List<Object> list = new ArrayList<>();
-            for (Object item : iterable) {
-                list.add(plainValue(item));
+            if (visiting.put(iterable, Boolean.TRUE) != null) {
+                throw new IllegalArgumentException("Cyclic JS props cannot be converted.");
             }
-            return list;
+            try {
+                List<Object> list = new ArrayList<>();
+                for (Object item : iterable) {
+                    list.add(plainValue(item, visiting));
+                }
+                return list;
+            } finally {
+                visiting.remove(iterable);
+            }
         }
         if (value instanceof Object[] array) {
-            List<Object> list = new ArrayList<>(array.length);
-            for (Object item : array) {
-                list.add(plainValue(item));
+            if (visiting.put(array, Boolean.TRUE) != null) {
+                throw new IllegalArgumentException("Cyclic JS props cannot be converted.");
             }
-            return list;
+            try {
+                List<Object> list = new ArrayList<>(array.length);
+                for (Object item : array) {
+                    list.add(plainValue(item, visiting));
+                }
+                return list;
+            } finally {
+                visiting.remove(array);
+            }
         }
         if (value instanceof Long number) {
             return jsNumber(number);

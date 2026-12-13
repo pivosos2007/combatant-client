@@ -633,7 +633,9 @@ public enum Themes {
             Map.entry(THEME_TROPICAL_ICE, TROPICAL_ICE_ENTRY)
     );
 
-    private static final ThemeStore STORE = ThemeStore.get();
+    private static ThemeStore store() {
+        return ThemeStore.get();
+    }
 
     private static volatile String currentId = THEME_CLASSIC;
     private static ThemeWave<Palette> wave = new ThemeWave<>(Palette.of(CLASSIC_ENTRY));
@@ -740,7 +742,7 @@ public enum Themes {
     }
 
     static List<ThemeEntry> themes() {
-        return STORE.getThemes();
+        return store().getThemes();
     }
 
     public static List<ThemeEntry> presetEntries() {
@@ -786,25 +788,35 @@ public enum Themes {
         return Collections.unmodifiableList(out);
     }
 
+    private static String normalizeId(String id) {
+        return id == null ? "" : id.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    static float normalizeAngle(float angle) {
+        if (!Float.isFinite(angle)) return 90.0f;
+        float wrapped = angle % 360.0f;
+        return wrapped < 0.0f ? wrapped + 360.0f : wrapped;
+    }
+
     public static ThemeEntry presetEntry(String id) {
         if (id == null) return null;
-        return PRESET_ENTRIES.get(id.toLowerCase());
+        return PRESET_ENTRIES.get(normalizeId(id));
     }
 
     static List<ThemeEntry> customThemes() {
-        return STORE.getCustomThemes();
+        return store().getCustomThemes();
     }
 
     static boolean isCustomTheme(String id) {
-        return STORE.isCustomId(id);
+        return store().isCustomId(id);
     }
 
     static String uniqueCustomId(String name) {
-        return STORE.uniqueCustomId(name);
+        return store().uniqueCustomId(name);
     }
 
     static ThemeEntry saveCustomTheme(ThemeEntry entry, boolean select) {
-        ThemeEntry saved = STORE.saveCustom(entry);
+        ThemeEntry saved = store().saveCustom(entry);
         if (saved != null && select) {
             setTheme(saved.getId());
         }
@@ -812,12 +824,14 @@ public enum Themes {
     }
 
     static ThemeEntry saveCustomTheme(ThemeEntry entry) {
-        return saveCustomTheme(entry, currentId != null && entry != null && currentId.equals(entry.getId()));
+        String normalizedCurrent = normalizeId(currentId);
+        String normalizedEntry = entry == null ? "" : normalizeId(entry.getId());
+        return saveCustomTheme(entry, !normalizedCurrent.isEmpty() && normalizedCurrent.equals(normalizedEntry));
     }
 
     static boolean deleteCustomTheme(String id) {
-        boolean removed = STORE.deleteCustom(id);
-        if (removed && (id == null || id.equals(currentId))) {
+        boolean removed = store().deleteCustom(id);
+        if (removed && (id == null || normalizeId(id).equals(normalizeId(currentId)))) {
             setTheme(THEME_CLASSIC);
         }
         return removed;
@@ -827,7 +841,7 @@ public enum Themes {
         ThemeEntry src = base != null ? base : targetEntry();
         if (src == null) src = CLASSIC_ENTRY;
         String displayName = name == null || name.isBlank() ? "Custom Theme" : name.trim();
-        String id = STORE.uniqueCustomId(displayName);
+        String id = store().uniqueCustomId(displayName);
         ThemeEntry entry = new ThemeEntry(
                 id,
                 displayName,
@@ -868,8 +882,8 @@ public enum Themes {
     }
 
     public static ThemeEntry fromProfileValues(String id, String fallbackName, Map<String, Object> values) {
-        String key = id == null || id.isBlank() ? uniqueCustomId(fallbackName) : id.toLowerCase();
-        ThemeEntry existing = STORE.getById(key);
+        String key = id == null || id.isBlank() ? uniqueCustomId(fallbackName) : normalizeId(id);
+        ThemeEntry existing = store().getById(key);
         ThemeEntry baseEntry = existing != null ? existing : CLASSIC_ENTRY;
         Theme base = baseEntry.theme();
         Map<String, Object> map = values == null ? Map.of() : values;
@@ -919,7 +933,9 @@ public enum Themes {
         boolean enabled = booleanValue(map.get(prefix + "GradientEnabled"), fb.enabled());
         int start = colorValue(map.get(prefix + "GradientStart"), fb.start());
         int end = colorValue(map.get(prefix + "GradientEnd"), fb.end());
-        float angle = floatValue(map.get(prefix + "GradientAngle"), fb.angleDeg());
+        float fallbackAngle = normalizeAngle(fb.angleDeg());
+        float rawAngle = floatValue(map.get(prefix + "GradientAngle"), fallbackAngle);
+        float angle = Float.isFinite(rawAngle) ? normalizeAngle(rawAngle) : fallbackAngle;
         return new GradientSpec(enabled, start, end, angle);
     }
 
@@ -960,12 +976,13 @@ public enum Themes {
     }
 
     static void setTheme(String id, float x, float y, float aspect) {
-        String key = id == null || id.isBlank() ? THEME_CLASSIC : id.toLowerCase(java.util.Locale.ROOT);
-        ThemeEntry entry = STORE.getById(key);
+        String normalized = normalizeId(id);
+        String key = normalized.isEmpty() ? THEME_CLASSIC : normalized;
+        ThemeEntry entry = store().getById(key);
         if (entry == null) entry = PRESET_ENTRIES.get(key);
         if (entry == null) entry = CLASSIC_ENTRY;
         applyThemeFromEntry(entry, true, x, y, aspect);
-        STORE.setCurrentId(entry.getId());
+        store().setCurrentId(entry.getId());
     }
 
     static void setTheme(Theme t) {
@@ -982,7 +999,7 @@ public enum Themes {
     static Theme classic() { return CLASSIC; }
 
     private static void applyThemeFromStore() {
-        ThemeEntry entry = STORE.getById(STORE.getCurrentId());
+        ThemeEntry entry = store().getById(store().getCurrentId());
         applyThemeFromEntry(entry == null ? CLASSIC_ENTRY : entry, false, 0.5f, 0.5f, 1f);
     }
 
@@ -1112,11 +1129,12 @@ public enum Themes {
         return (clampChannel(a) << 24) | (clampChannel(r) << 16) | (clampChannel(g) << 8) | clampChannel(b);
     }
 
-    private static float mixAngle(float from, float to, float t) {
-        float delta = ((to - from + 540.0f) % 360.0f) - 180.0f;
-        float out = from + delta * AnimationUtility.clamp01(t);
-        out %= 360.0f;
-        return out < 0.0f ? out + 360.0f : out;
+    static float mixAngle(float from, float to, float t) {
+        float start = normalizeAngle(from);
+        float end = normalizeAngle(to);
+        float delta = ((end - start + 540.0f) % 360.0f) - 180.0f;
+        float out = start + delta * AnimationUtility.clamp01(t);
+        return normalizeAngle(out);
     }
 
     private static ThemeEntry pairedPaletteEntry(String id, String name, int color1, int color2, boolean gradient) {

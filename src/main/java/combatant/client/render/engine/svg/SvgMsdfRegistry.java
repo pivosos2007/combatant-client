@@ -27,8 +27,10 @@ import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -39,15 +41,32 @@ public enum SvgMsdfRegistry {
     private static final Map<Identifier, Entry> CACHE = new HashMap<>();
     private static final Set<Identifier> MISSING = new HashSet<>();
 
+    static float sanitizePxRange(float pxRange) {
+        return !Float.isFinite(pxRange) || pxRange <= 0.0f ? 4.0f : pxRange;
+    }
+
     public static void clearCache() {
+        List<Entry> entries;
         synchronized (CACHE) {
-            for (Entry entry : CACHE.values()) {
-                entry.close();
-            }
+            entries = new ArrayList<>(CACHE.values());
             CACHE.clear();
         }
         synchronized (MISSING) {
             MISSING.clear();
+        }
+        for (Entry entry : entries) {
+            if (entry == null) continue;
+            try {
+                entry.close();
+            } catch (RuntimeException t) {
+                DebugLog.warnOnChange(
+                        "combatant.svg.cache.clear.failed",
+                        t.getClass().getSimpleName() + "|" + t.getMessage(),
+                        "[Combatant][SVG] failed to close cached MSDF entry: {}: {}",
+                        t.getClass().getSimpleName(),
+                        t.getMessage()
+                );
+            }
         }
     }
 
@@ -160,7 +179,7 @@ public enum SvgMsdfRegistry {
 
         int width = getInt(root, "width", image.getWidth());
         int height = getInt(root, "height", image.getHeight());
-        float pxRange = getFloat(root, "pxRange", 4.0f);
+        float pxRange = sanitizePxRange(getFloat(root, "pxRange", 4.0f));
         if (width <= 0) width = image.getWidth();
         if (height <= 0) height = image.getHeight();
 
@@ -184,10 +203,20 @@ public enum SvgMsdfRegistry {
     private static @Nullable Texture uploadTexture(BufferedImage image) {
         int w = image.getWidth();
         int h = image.getHeight();
-        int[] pixels = new int[w * h];
+        if (w <= 0 || h <= 0) return null;
+        int pixelCount;
+        int byteCount;
+        try {
+            pixelCount = Math.multiplyExact(w, h);
+            byteCount = Math.multiplyExact(pixelCount, 4);
+        } catch (ArithmeticException overflow) {
+            return null;
+        }
+        int[] pixels = new int[pixelCount];
         image.getRGB(0, 0, w, h, pixels, 0, w);
 
-        ByteBuffer buffer = MemoryUtil.memAlloc(w * h * 4);
+        ByteBuffer buffer = MemoryUtil.memAlloc(byteCount);
+        Texture texture = null;
         try {
             for (int argb : pixels) {
                 buffer.put((byte) ((argb >> 16) & 0xFF));
@@ -197,13 +226,21 @@ public enum SvgMsdfRegistry {
             }
             buffer.flip();
 
-            Texture texture = new Texture(w, h, GpuFormat.RGBA8_UNORM, FilterMode.LINEAR, FilterMode.LINEAR,
+            texture = new Texture(w, h, GpuFormat.RGBA8_UNORM, FilterMode.LINEAR, FilterMode.LINEAR,
                     AddressMode.CLAMP_TO_EDGE);
             texture.upload(buffer);
-            return texture;
+            Texture uploaded = texture;
+            texture = null;
+            return uploaded;
         } catch (Exception ignored) {
             return null;
         } finally {
+            if (texture != null) {
+                try {
+                    texture.close();
+                } catch (RuntimeException | Error ignored) {
+                }
+            }
             MemoryUtil.memFree(buffer);
         }
     }

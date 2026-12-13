@@ -13,6 +13,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 public final class UiInputState {
     private UiNode hoveredNode;
     private UiNode pressedNode;
+    private int pressedButton = -1;
     private UiNode focusedNode;
     private UiNode scrollOwner;
     private UiNode scrollbarHoverNode;
@@ -23,6 +24,10 @@ public final class UiInputState {
 
     public UiNode pressedNode() {
         return pressedNode;
+    }
+
+    public int pressedButton() {
+        return pressedButton;
     }
 
     public UiNode focusedNode() {
@@ -41,6 +46,10 @@ public final class UiInputState {
 
     public void setPressedNode(UiNode pressedNode) {
         this.pressedNode = pressedNode;
+    }
+
+    public void setPressedButton(int pressedButton) {
+        this.pressedButton = pressedButton;
     }
 
     public void setFocusedNode(UiNode focusedNode) {
