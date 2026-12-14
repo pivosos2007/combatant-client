@@ -24,8 +24,10 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.util.network.BlinkManager;
 
+import java.util.Iterator;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
 
 /**
  * Raises the ping the server measures by holding keep-alive replies before sending them.
@@ -47,42 +49,38 @@ public final class PingSpoof extends Module {
     // anticheat too, which is sometimes the point and sometimes a ban. Off by default.
     private final BooleanValue delayPongs = bool("delay_pongs", false);
 
-    private final ConcurrentLinkedQueue<Held> held = new ConcurrentLinkedQueue<>();
+    private final QueueController queue = new QueueController();
     private final Minecraft mc = Minecraft.getInstance();
 
     @Override
     public void onDisable() {
         // Release everything so the server does not time us out after toggling off.
-        Held next;
-        while ((next = held.poll()) != null) {
-            release(next);
-        }
+        queue.flushAll(this::release);
     }
 
     @EventHandler
     private void onPacketSend(PacketEvent.Send event) {
         if (event.isCancelled() || !event.isOriginal()) return;
         Packet<?> packet = event.getPacket();
-        boolean delay = packet instanceof ServerboundKeepAlivePacket
-                || (delayPongs.get() && packet instanceof ServerboundPongPacket);
-        if (!delay) return;
-
         int jitter = jitterMs.get();
         long wait = delayMs.get() + (jitter > 0 ? ThreadLocalRandom.current().nextInt(jitter + 1) : 0);
-        event.cancel();
-        held.add(new Held(packet, System.currentTimeMillis() + wait, currentConnection()));
+        boolean delayed = queue.onOutgoingPacket(
+                packet,
+                System.currentTimeMillis(),
+                wait,
+                delayPongs.get(),
+                currentConnection(),
+                this::release
+        );
+        if (delayed) {
+            event.cancel();
+        }
     }
 
     // Tick granularity (50 ms) is fine: the target ping is a rough number anyway.
     @EventHandler
     private void onGameTick(GameTickEvent event) {
-        long now = System.currentTimeMillis();
-        // Queue is FIFO and delays are near-constant, so stop at the first packet not yet due.
-        Held next;
-        while ((next = held.peek()) != null && next.sendAtMs() <= now) {
-            held.poll();
-            release(next);
-        }
+        queue.tick(System.currentTimeMillis(), delayPongs.get(), this::release);
     }
 
     private void release(Held packet) {
@@ -99,6 +97,80 @@ public final class PingSpoof extends Module {
         return listener != null ? listener.getConnection() : null;
     }
 
-    private record Held(Packet<?> packet, long sendAtMs, Connection connection) {
+    public record Held(Packet<?> packet, long sendAtMs, Connection connection) {
+    }
+
+    /**
+     * Deterministic FIFO queue controller enforcing monotonic release timestamps
+     * and immediate FIFO pong draining when pong delaying is disabled.
+     */
+    public static final class QueueController {
+        private final ConcurrentLinkedQueue<Held> held = new ConcurrentLinkedQueue<>();
+        private long lastQueuedSendAtMs;
+
+        public static long computeMonotonicSendAt(long nowMs, long waitMs, long previousSendAtMs) {
+            return Math.max(previousSendAtMs, nowMs + Math.max(0L, waitMs));
+        }
+
+        public boolean onOutgoingPacket(Packet<?> packet,
+                                        long nowMs,
+                                        long waitMs,
+                                        boolean delayPongs,
+                                        Connection connection,
+                                        Consumer<Held> releaser) {
+            if (packet instanceof ServerboundPongPacket && !delayPongs) {
+                flushHeldPongs(releaser);
+                if (held.isEmpty()) {
+                    lastQueuedSendAtMs = 0L;
+                }
+                return false;
+            }
+            boolean delay = packet instanceof ServerboundKeepAlivePacket
+                    || (delayPongs && packet instanceof ServerboundPongPacket);
+            if (!delay) {
+                return false;
+            }
+            long sendAt = computeMonotonicSendAt(nowMs, waitMs, lastQueuedSendAtMs);
+            lastQueuedSendAtMs = sendAt;
+            held.add(new Held(packet, sendAt, connection));
+            return true;
+        }
+
+        public void tick(long nowMs, boolean delayPongs, Consumer<Held> releaser) {
+            if (!delayPongs) {
+                flushHeldPongs(releaser);
+            }
+            Held next;
+            while ((next = held.peek()) != null && next.sendAtMs() <= nowMs) {
+                held.poll();
+                releaser.accept(next);
+            }
+            if (held.isEmpty()) {
+                lastQueuedSendAtMs = 0L;
+            }
+        }
+
+        public void flushHeldPongs(Consumer<Held> releaser) {
+            Iterator<Held> iterator = held.iterator();
+            while (iterator.hasNext()) {
+                Held entry = iterator.next();
+                if (entry.packet() instanceof ServerboundPongPacket) {
+                    iterator.remove();
+                    releaser.accept(entry);
+                }
+            }
+        }
+
+        public void flushAll(Consumer<Held> releaser) {
+            Held next;
+            while ((next = held.poll()) != null) {
+                releaser.accept(next);
+            }
+            lastQueuedSendAtMs = 0L;
+        }
+
+        public int size() {
+            return held.size();
+        }
     }
 }

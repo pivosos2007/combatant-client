@@ -175,6 +175,8 @@ public final class Velocity extends Module {
     private int intaveDelayCounter;
     private int vulcan297WindBurstPendingTicks;
     private int vulcan297WindBurstProtectTicks;
+    private int grim2371DelayTicks;
+    private static final int GRIM_2371_MAX_DELAY_TICKS = 5;
 
     private static List<BooleanGroupValue.Member> vulcan297ExemptDefaults() {
         return List.of(BooleanGroupValue.Member.of(VULCAN_EXEMPT_LIQUID, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FROZEN, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FALL_DAMAGE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_WEB, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_VOID, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SLOW_FALLING, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_TRAPDOOR, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SOUL_SAND, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SLIME, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FLIGHT, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_VEHICLE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_ELYTRA, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_FENCE, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_WALL, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_SWEET_BERRIES, true), BooleanGroupValue.Member.of(VULCAN_EXEMPT_NETHERITE_ARMOR, true));
@@ -248,7 +250,8 @@ public final class Velocity extends Module {
         if (mode.get() == Mode.GRIM_2371
                 && !grim2371WaitForUpdate
                 && grim2371Delay
-                && event.getOrigin() == TransferOrigin.INCOMING) {
+                && event.getOrigin() == TransferOrigin.INCOMING
+                && !(event.getPacket() instanceof ClientboundPingPacket)) {
             event.setAction(BlinkManager.Action.QUEUE);
         }
     }
@@ -598,6 +601,7 @@ public final class Velocity extends Module {
 
         if (grim2371HitResult != null) {
             grim2371Delay = false;
+            grim2371DelayTicks = 0;
             BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
 
             if (mc.gameMode != null) {
@@ -617,6 +621,15 @@ public final class Velocity extends Module {
             grim2371WaitForUpdate = true;
             grim2371HitResult = null;
             grim2371NeedClick = false;
+        } else if (grim2371Delay) {
+            if (++grim2371DelayTicks > GRIM_2371_MAX_DELAY_TICKS) {
+                grim2371Delay = false;
+                grim2371DelayTicks = 0;
+                grim2371NeedClick = false;
+                BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
+            }
+        } else {
+            grim2371DelayTicks = 0;
         }
 
         if (grim2371WaitForUpdate && ++grim2371FreezeTicks > 20) {
@@ -1024,6 +1037,7 @@ public final class Velocity extends Module {
         dexlandCount = 0;
         grim2371CancelNextVelocity = false;
         grim2371Delay = false;
+        grim2371DelayTicks = 0;
         grim2371NeedClick = false;
         grim2371WaitForPing = false;
         grim2371WaitForUpdate = false;

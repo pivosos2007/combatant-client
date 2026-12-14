@@ -233,14 +233,30 @@ public enum AttackUtil {
 
     public static void setSprinting(Minecraft mc, LocalPlayer player, boolean sprinting) {
         if (player == null) return;
-        if (player.isSprinting() == sprinting) return;
-        player.setSprinting(sprinting);
-        if (mc.getConnection() == null) return;
-        mc.getConnection().send(new ServerboundPlayerCommandPacket(
-                player,
-                sprinting ? ServerboundPlayerCommandPacket.Action.START_SPRINTING
-                        : ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
-        ));
+        if (player.isSprinting() != sprinting) {
+            player.setSprinting(sprinting);
+        }
+        if (mc == null || mc.getConnection() == null) return;
+        boolean wireSprinting = SprintController.INSTANCE.isWireServerSprinting();
+        if (sprinting && !wireSprinting) {
+            mc.getConnection().send(new ServerboundPlayerCommandPacket(
+                    player,
+                    ServerboundPlayerCommandPacket.Action.START_SPRINTING
+            ));
+            if (player instanceof LocalPlayerAccessor accessor) {
+                accessor.combatant$setLastSprinting(true);
+            }
+        } else if (!sprinting && wireSprinting) {
+            mc.getConnection().send(new ServerboundPlayerCommandPacket(
+                    player,
+                    ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
+            ));
+            if (player instanceof LocalPlayerAccessor accessor) {
+                accessor.combatant$setLastSprinting(false);
+            }
+        } else if (player instanceof LocalPlayerAccessor accessor) {
+            accessor.combatant$setLastSprinting(wireSprinting);
+        }
     }
 
     public static void sendStopSprinting(Minecraft mc, LocalPlayer player) {
@@ -248,15 +264,21 @@ public enum AttackUtil {
     }
 
     public static void sendStopSprinting(Minecraft mc, LocalPlayer player, boolean force) {
-        if (player == null || mc.getConnection() == null) return;
-        if (!force && !player.isSprinting() && !SprintController.INSTANCE.isServerSprinting(player)) return;
+        sendStopSprintingIfNeeded(mc, player);
+    }
+
+    public static boolean sendStopSprintingIfNeeded(Minecraft mc, LocalPlayer player) {
+        if (player == null) return false;
+        if (player instanceof LocalPlayerAccessor accessor) {
+            accessor.combatant$setLastSprinting(false);
+        }
+        if (mc == null || mc.getConnection() == null) return false;
+        if (!SprintController.INSTANCE.isWireServerSprinting()) return false;
         mc.getConnection().send(new ServerboundPlayerCommandPacket(
                 player,
                 ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
         ));
-        if (player instanceof LocalPlayerAccessor accessor) {
-            accessor.combatant$setLastSprinting(false);
-        }
+        return true;
     }
 
 }

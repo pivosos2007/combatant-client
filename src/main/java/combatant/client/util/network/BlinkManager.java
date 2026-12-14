@@ -19,6 +19,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
+import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ServerboundPongPacket;
 import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
@@ -34,6 +35,7 @@ import combatant.client.events.Events;
 import combatant.client.events.impl.BlinkPacketEvent;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.util.combat.SprintController;
 import combatant.client.util.player.inventory.PacketWindow;
 
 import java.util.ArrayList;
@@ -65,6 +67,18 @@ public final class BlinkManager {
         this.testReplayer = testReplayer;
     }
 
+    public static BlinkManager createForTesting(Consumer<PacketSnapshot> testReplayer) {
+        return new BlinkManager(testReplayer);
+    }
+
+    public void enqueueForTesting(PacketSnapshot snapshot) {
+        enqueueForTest(snapshot);
+    }
+
+    public static boolean shouldAlwaysPassPacket(Packet<?> packet) {
+        return shouldAlwaysPass(packet);
+    }
+
     public static boolean isSilentlyHandlingPackets() {
         return SILENT_PACKET_HANDLING.get();
     }
@@ -85,6 +99,8 @@ public final class BlinkManager {
             connection.send(packet);
             if (packet instanceof ServerboundMovePlayerPacket) {
                 PacketWindow.INSTANCE.noteReplayedMovement();
+            } else if (packet instanceof ServerboundPlayerCommandPacket command) {
+                SprintController.INSTANCE.noteSentPlayerCommand(command);
             }
         }
     }
@@ -125,12 +141,13 @@ public final class BlinkManager {
         return connection != null && connection.isConnected();
     }
 
-    private static boolean shouldAlwaysPass(Packet<?> packet) {
+    static boolean shouldAlwaysPass(Packet<?> packet) {
         return packet instanceof ClientIntentionPacket
                 || packet instanceof ServerboundStatusRequestPacket
                 || packet instanceof ServerboundPingRequestPacket
                 || packet instanceof ServerboundChatPacket
                 || packet instanceof ServerboundChatCommandPacket
+                || packet instanceof ClientboundPingPacket
                 || packet instanceof ServerboundPongPacket
                 // Never buffer a selected-hotbar change behind movement. The
                 // InventorySwap guard defers it until queued movement is flushed.
@@ -235,6 +252,7 @@ public final class BlinkManager {
             return;
         }
         if (action == Action.PASS || shouldAlwaysPass(packet)) {
+            flushQueuedTransactionBarrier(packet, origin);
             return;
         }
         if (shouldFlushAndPass(packet, origin)) {
@@ -244,6 +262,16 @@ public final class BlinkManager {
 
         event.cancel();
         packetQueue.add(new PacketSnapshot(packet, origin, System.currentTimeMillis()));
+    }
+
+    public void flushQueuedTransactionBarrier(Packet<?> passingPacket, TransferOrigin origin) {
+        if (passingPacket instanceof ClientboundPingPacket && origin == TransferOrigin.INCOMING) {
+            flush(snapshot -> snapshot.origin() == TransferOrigin.INCOMING
+                    && snapshot.packet() instanceof ClientboundPingPacket);
+        } else if (passingPacket instanceof ServerboundPongPacket && origin == TransferOrigin.OUTGOING) {
+            flush(snapshot -> snapshot.origin() == TransferOrigin.OUTGOING
+                    && snapshot.packet() instanceof ServerboundPongPacket);
+        }
     }
 
     public void flush(TransferOrigin origin) {

@@ -10,6 +10,8 @@ package combatant.client.mixins.security;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.net.ProtocolException;
 import java.net.URI;
 import java.net.URL;
@@ -18,19 +20,34 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class NetworkUtilsMixinTest {
 
+    private static URL resolveAndValidateRedirect(URL base, String location) throws IOException {
+        try {
+            Method method = NetworkUtilsMixin.class.getDeclaredMethod("resolveAndValidateRedirect", URL.class, String.class);
+            method.setAccessible(true);
+            return (URL) method.invoke(null, base, location);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException io) throw io;
+            if (cause instanceof RuntimeException rt) throw rt;
+            throw new AssertionError("Unexpected checked exception", cause);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("Failed to invoke NetworkUtilsMixin.resolveAndValidateRedirect", e);
+        }
+    }
+
     @Test
     void resolveAndValidateRedirectAllowsHttpAndHttpsAndRelativePaths() throws IOException {
         URL base = URI.create("https://cdn.example.com/packs/v1/pack.zip").toURL();
 
         assertEquals("https://other.example.org/new.zip",
-                NetworkUtilsMixin.resolveAndValidateRedirect(base, "https://other.example.org/new.zip").toString());
+                resolveAndValidateRedirect(base, "https://other.example.org/new.zip").toString());
         assertEquals("http://cdn.example.com/root-pack.zip",
-                NetworkUtilsMixin.resolveAndValidateRedirect(base, "HTTP://cdn.example.com/root-pack.zip").toString()
+                resolveAndValidateRedirect(base, "HTTP://cdn.example.com/root-pack.zip").toString()
                         .toLowerCase(java.util.Locale.ROOT));
         assertEquals("https://cdn.example.com/pack.zip",
-                NetworkUtilsMixin.resolveAndValidateRedirect(base, "/pack.zip").toString());
+                resolveAndValidateRedirect(base, "/pack.zip").toString());
         assertEquals("https://cdn.example.com/packs/other.zip",
-                NetworkUtilsMixin.resolveAndValidateRedirect(base, "../other.zip").toString());
+                resolveAndValidateRedirect(base, "../other.zip").toString());
     }
 
     @Test
@@ -38,18 +55,18 @@ final class NetworkUtilsMixinTest {
         URL base = URI.create("https://cdn.example.com/packs/v1/pack.zip").toURL();
 
         assertThrows(ProtocolException.class,
-                () -> NetworkUtilsMixin.resolveAndValidateRedirect(base, "file:///etc/passwd"));
+                () -> resolveAndValidateRedirect(base, "file:///etc/passwd"));
         assertThrows(ProtocolException.class,
-                () -> NetworkUtilsMixin.resolveAndValidateRedirect(base, "ftp://example.com/a.zip"));
+                () -> resolveAndValidateRedirect(base, "ftp://example.com/a.zip"));
         assertThrows(ProtocolException.class,
-                () -> NetworkUtilsMixin.resolveAndValidateRedirect(base, "jar:http://example.com/a.jar!/x"));
+                () -> resolveAndValidateRedirect(base, "jar:http://example.com/a.jar!/x"));
         assertThrows(ProtocolException.class,
-                () -> NetworkUtilsMixin.resolveAndValidateRedirect(base, null));
+                () -> resolveAndValidateRedirect(base, null));
         assertThrows(ProtocolException.class,
-                () -> NetworkUtilsMixin.resolveAndValidateRedirect(base, "   "));
+                () -> resolveAndValidateRedirect(base, "   "));
         assertThrows(ProtocolException.class,
-                () -> NetworkUtilsMixin.resolveAndValidateRedirect(base, "http://[::1"));
+                () -> resolveAndValidateRedirect(base, "http://[::1"));
         assertThrows(ProtocolException.class,
-                () -> NetworkUtilsMixin.resolveAndValidateRedirect(null, "https://example.com/a.zip"));
+                () -> resolveAndValidateRedirect(null, "https://example.com/a.zip"));
     }
 }

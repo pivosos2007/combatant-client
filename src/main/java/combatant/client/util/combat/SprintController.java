@@ -39,6 +39,10 @@ public final class SprintController {
     private SprintController() {
     }
 
+    public void resetSession() {
+        reset();
+    }
+
     void reset() {
         serverSprinting = false;
         blockSprintUntilAge = Integer.MIN_VALUE;
@@ -47,7 +51,7 @@ public final class SprintController {
         lastObservedTick = Integer.MIN_VALUE;
     }
 
-    void syncPlayerSession(Object playerIdentity, int tickCount) {
+    public void syncPlayerSession(Object playerIdentity, int tickCount) {
         if (playerIdentity == null) {
             reset();
             return;
@@ -89,6 +93,43 @@ public final class SprintController {
         return serverSprinting;
     }
 
+    public boolean isWireServerSprinting() {
+        return serverSprinting;
+    }
+
+    public boolean shouldAllowSprintCommand(ServerboundPlayerCommandPacket.Action action, boolean sprintBlocked) {
+        if (action == null) {
+            return true;
+        }
+        return switch (action) {
+            case START_SPRINTING -> !sprintBlocked && !serverSprinting;
+            case STOP_SPRINTING -> serverSprinting;
+            default -> true;
+        };
+    }
+
+    public void noteSentPlayerCommand(ServerboundPlayerCommandPacket command) {
+        if (command == null) {
+            return;
+        }
+        noteSentPlayerCommandAction(command.getAction());
+    }
+
+    public void noteSentPlayerCommandAction(ServerboundPlayerCommandPacket.Action action) {
+        if (action == null) {
+            return;
+        }
+        switch (action) {
+            case START_SPRINTING -> {
+                serverSprinting = true;
+                clearSprintBlock();
+            }
+            case STOP_SPRINTING -> serverSprinting = false;
+            default -> {
+            }
+        }
+    }
+
     public void requestLegitStop(Minecraft mc, LocalPlayer player, int blockTicks) {
         if (mc == null || player == null) {
             return;
@@ -96,13 +137,24 @@ public final class SprintController {
         syncPlayerSession(player, player.tickCount);
 
         int safeBlockTicks = Math.max(1, Math.min(MAX_LEGIT_BLOCK_TICKS, blockTicks));
+        boolean wasServerSprinting = serverSprinting;
 
-        serverSprinting = false;
         blockSprintUntilAge = Math.max(blockSprintUntilAge, player.tickCount + safeBlockTicks);
         requestedSprintInputUntilAge = Integer.MIN_VALUE;
 
         player.setSprinting(false);
-        AttackUtil.sendStopSprinting(mc, player, true);
+        if (wasServerSprinting) {
+            if (mc.getConnection() == null) {
+                serverSprinting = false;
+                if (player instanceof LocalPlayerAccessor accessor) {
+                    accessor.combatant$setLastSprinting(false);
+                }
+            } else {
+                AttackUtil.sendStopSprinting(mc, player, false);
+            }
+        } else if (player instanceof LocalPlayerAccessor accessor) {
+            accessor.combatant$setLastSprinting(false);
+        }
     }
 
     public boolean prepareLegitAttack(Minecraft mc, LocalPlayer player, int blockTicks) {
@@ -295,8 +347,20 @@ public final class SprintController {
             return;
         }
 
-        if (command.getAction() == ServerboundPlayerCommandPacket.Action.START_SPRINTING && shouldBlockSprint()) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player != null) {
+            syncPlayerSession(player, player.tickCount);
+        }
+
+        ServerboundPlayerCommandPacket.Action action = command.getAction();
+        if ((action == ServerboundPlayerCommandPacket.Action.START_SPRINTING
+                || action == ServerboundPlayerCommandPacket.Action.STOP_SPRINTING)
+                && !shouldAllowSprintCommand(action, shouldBlockSprint())) {
             event.cancel();
+            if (player instanceof LocalPlayerAccessor accessor) {
+                accessor.combatant$setLastSprinting(serverSprinting);
+            }
         }
     }
 
@@ -313,16 +377,7 @@ public final class SprintController {
             return;
         }
         syncPlayerSession(player, player.tickCount);
-
-        switch (command.getAction()) {
-            case START_SPRINTING -> {
-                serverSprinting = true;
-                clearSprintBlock();
-            }
-            case STOP_SPRINTING -> serverSprinting = false;
-            default -> {
-            }
-        }
+        noteSentPlayerCommand(command);
     }
 
     @EventHandler
