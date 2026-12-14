@@ -5,6 +5,8 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+import { ui, guardComponentRoot } from './ui.js';
+import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent, validateOwnedDecoration } from './control.js';
 import { readKeySet } from './collection.js';
 import { actionGroup } from './action-group.js';
 import { navigationRoute } from './navigation-route.js';
@@ -55,4 +57,71 @@ function tree(items, options = {}) {
   }));
 }
 
-export const collectionView = Object.freeze({ tree });
+const STATUS_KEY = '@collection:status';
+const FRAME_STYLE = Object.freeze({ display: 'flex', flexDirection: 'column' });
+const STATUS_STYLE = Object.freeze({ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0,
+  display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' });
+
+// A virtual window can be empty before or between native publications even when its source is not.
+function sourceStatus(source) {
+  if (!source || typeof source !== 'object' ||
+      (Object.getPrototypeOf(source) !== Object.prototype && Object.getPrototypeOf(source) !== null)) {
+    throw new TypeError('Collection source state must be a plain record.');
+  }
+  if (!Object.hasOwn(source, 'phase')) throw new TypeError('Missing collection source phase.');
+  const { phase, totalCount } = source;
+  const ready = phase === 'ready';
+  for (const key of Reflect.ownKeys(source)) {
+    if (key !== 'phase' && !(ready && key === 'totalCount')) throw new TypeError('Unknown collection source field.');
+  }
+  if (ready) {
+    if (!Object.hasOwn(source, 'totalCount') || !Number.isSafeInteger(totalCount) || totalCount < 0) throw new TypeError('Ready collection requires a nonnegative exact source count.');
+    return totalCount === 0 ? 'empty' : null;
+  }
+  if (phase === 'loading' || phase === 'failed' || phase === 'unavailable') return phase;
+  throw new TypeError('Unknown collection source phase.');
+}
+
+function guardFrame(node, expected) {
+  validateOwnedShell(node, expected);
+  revalidateOwnedComponent(node.children[0]);
+  if (node.children.length === 2) {
+    const status = node.children[1];
+    if (status.style.position !== 'absolute' || status.style.left !== 0 || status.style.top !== 0 ||
+        status.style.right !== 0 || status.style.bottom !== 0) {
+      throw new TypeError('Collection status must remain an out-of-flow overlay.');
+    }
+    validateOwnedDecoration(status);
+  }
+}
+
+/** A stable content owner with an optional, passive, out-of-flow status sibling.
+ * Source state is authoritative; neither the window length nor a selection implies emptiness. */
+function defineFrame(id, definition) {
+  if (!definition || typeof definition !== 'object' ||
+      (Object.getPrototypeOf(definition) !== Object.prototype && Object.getPrototypeOf(definition) !== null) ||
+      Reflect.ownKeys(definition).some(key => key !== 'presentStatus') ||
+      typeof definition.presentStatus !== 'function') {
+    throw new TypeError('Collection frame requires a status presentation.');
+  }
+  const { presentStatus } = definition;
+  return ui.component(id, {}, (props, scope) => {
+    if (!scope.localKey.trim()) throw new TypeError('Collection frame requires a stable key.');
+    if (scope.children.length !== 1 || Object.keys(scope.slots).length) {
+      throw new TypeError('Collection frame requires exactly one content root, without slots.');
+    }
+    const content = scope.children[0];
+    if (!content.key.trim() || content.key === STATUS_KEY) throw new TypeError('Collection content requires a distinct stable key.');
+    const status = sourceStatus(props.source);
+    const children = [content];
+    if (status !== null) {
+      children.push(control.decoration(ui.panel({ key: STATUS_KEY, style: STATUS_STYLE,
+        interactive: false, pointerEvents: 'none', children: presentStatus(status) })));
+    }
+    const root = ui.panel({ key: scope.key, class: props.class, style: ui.style(FRAME_STYLE, props.style),
+      interactive: false, pointerEvents: 'none', children });
+    return guardComponentRoot(root, guardFrame, captureOwnedChildren(root.children));
+  });
+}
+
+export const collectionView = Object.freeze({ tree, defineFrame });

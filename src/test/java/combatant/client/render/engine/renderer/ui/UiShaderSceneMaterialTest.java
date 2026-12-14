@@ -8,7 +8,7 @@ package combatant.client.render.engine.renderer.ui;
 
 import combatant.client.render.engine.rhi.shader.ShaderResourceKind;
 import combatant.client.render.engine.ui.material.UiMaterialLightingSpec.Source;
-import combatant.client.render.engine.ui.material.UiMaterialRegistry;
+import combatant.client.render.engine.ui.material.UiMaterialContract;
 import combatant.client.render.engine.ui.material.UiShaderMaterialSpec;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
@@ -17,10 +17,10 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class UiShaderSceneMaterialTest {
-    private static UiMaterialRegistry.Definition<UiShaderMaterialSpec> definition(Source source) {
+    private static UiMaterialContract.Definition<UiShaderMaterialSpec> definition(Source source) {
         return UiShaderMaterialSpec.definition(Identifier.fromNamespaceAndPath("test", "scene"),
                 Identifier.fromNamespaceAndPath("combatant", "shaders/ui/materials/custom/scene_tint.glsl"),
-                List.of(new UiShaderMaterialSpec.Scalar("intensity", UiMaterialRegistry.Unit.FRACTION, 0f, 1f, .5f)),
+                List.of(new UiShaderMaterialSpec.Scalar("intensity", UiMaterialContract.Unit.FRACTION, 0f, 1f, .5f)),
                 List.of(), new UiShaderMaterialSpec.Scene("backdrop", source));
     }
 

@@ -41,7 +41,7 @@ Combo({key:'combo',items,selected:null,selectedText:'',open:false,onToggle:'togg
 import { navigation } from '../../src/main/resources/assets/combatant/ui/api/navigation.js';
 const Disclosure = navigation.defineDisclosure('Disclosure', {
   presentHeader: p => ({children: p.disclosure.readOnly ? 'locked' : 'open'}),
-  presentContent: p => ui.button({onClick:'body',disabled:false,text:String(p.open)}),
+  presentContent: p => ui.button({onClick:'body',disabled:false},ui.text(String(p.open))),
 });
 Disclosure({key:'details',open:true,onToggle:'toggle',readOnly:true});
 // @ts-expect-error read-only policy must be a boolean

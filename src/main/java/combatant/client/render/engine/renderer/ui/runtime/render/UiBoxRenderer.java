@@ -12,18 +12,24 @@ import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiGlassComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiGlowComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
+import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.ui.geometry.UiRect;
+import combatant.client.render.engine.ui.geometry.UiShape;
 import combatant.client.render.engine.renderer.ui.effect.UiEffectStack;
 import combatant.client.render.engine.ui.effect.UiSurfaceRole;
 import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiGradientDescriptor;
+import combatant.client.render.engine.ui.material.UiPaint;
+import combatant.client.util.logging.DebugLog;
 
 // TODO: Support reusable control surface styles, material modifiers and interaction-driven visuals through current rendering primitives.
 final class UiBoxRenderer {
-    public void render(UiNode node, UiStyle style, UiBounds logicalBounds, UiRenderContext context) {
+    void render(UiNode node, UiStyle style, UiBounds logicalBounds, UiRenderContext context,
+                UiAssetRegistry registry, UiAssetTextureAccess assetAccess) {
         UiBounds bounds = context.renderBounds(logicalBounds);
         if (bounds.width() <= 0.0f || bounds.height() <= 0.0f) return;
 
@@ -126,7 +132,12 @@ final class UiBoxRenderer {
         }
 
         try (var role = role(context, UiSurfaceRole.BACKGROUND)) {
-            if (style.backgroundColor() != null) {
+            Object backgroundPaint = node.props().get("backgroundPaint");
+            Object backgroundMaterial = node.props().get("backgroundMaterial");
+            if (backgroundPaint != null || backgroundMaterial != null) {
+                renderNativeBackground(context, bounds, radius, style.backgroundColor(),
+                        backgroundPaint, backgroundMaterial, registry, assetAccess);
+            } else if (style.backgroundColor() != null) {
                 int background = UiColor.multiplyAlpha(style.backgroundColor(), lifecycleAlpha);
                 if (radius > 0.0f) {
                     context.commands().submit(UiBoxComponent.roundedRect(
@@ -164,6 +175,42 @@ final class UiBoxRenderer {
         }
 
     }
+    private static void renderNativeBackground(UiRenderContext context, UiBounds bounds, float radius,
+                                               Integer color, Object paintSlot, Object materialSlot,
+                                               UiAssetRegistry registry, UiAssetTextureAccess access) {
+        if (materialSlot != null && !(materialSlot instanceof UiRetainedMaterial<?>)) {
+            DebugLog.warnOnce("ui.background.material.unbound", "[UI] Background requires an owner-admitted material binding");
+            return;
+        }
+        if (paintSlot != null && !(paintSlot instanceof UiGradientDescriptor.Binding)) {
+            DebugLog.warnOnce("ui.background.paint.unbound", "[UI] Background paint requires a native gradient binding");
+            return;
+        }
+        if (!Float.isFinite(radius) || !Float.isFinite(bounds.x()) || !Float.isFinite(bounds.y())
+                || !Float.isFinite(bounds.width()) || !Float.isFinite(bounds.height())) return;
+        var geometry = UiShape.roundedRect(bounds.x(), bounds.y(), bounds.width(), bounds.height(), Math.max(0f, radius));
+        var paint = nativeBackgroundPaint(paintSlot, color, geometry.bounds(), context.transform().scale(), context.alpha());
+        if (paint == null) return;
+        if (materialSlot instanceof UiRetainedMaterial<?> material) {
+            material.draw(context.commands(), geometry, paint, registry, access);
+        } else {
+            context.commands().submit(UiBoxComponent.box(geometry, paint));
+        }
+    }
+
+    /** The native paint replaces the color slot; missing or transparent paint never activates a material. */
+    static UiPaint nativeBackgroundPaint(Object slot, Integer color, UiRect bounds, float scale, float alpha) {
+        UiPaint paint;
+        if (slot instanceof UiGradientDescriptor.Binding binding) {
+            paint = binding.resolve(bounds, scale, alpha);
+        } else if (slot == null && color != null) {
+            paint = UiPaint.solid(UiColor.multiplyAlpha(color, alpha));
+        } else {
+            return null;
+        }
+        return paint.hasVisibleAlpha() ? paint : null;
+    }
+
     private static UiEffectStack.Scope role(UiRenderContext context, UiSurfaceRole role) {
         var stack = context.commands().effects();
         return stack.active() ? stack.role(role) : null;

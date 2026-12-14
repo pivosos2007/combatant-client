@@ -21,8 +21,14 @@ const TEXT_REQUIRED = ['fontSize', 'lineHeight'];
 const DENSITIES = ['compact', 'regular', 'comfortable'];
 const METRICS = ['controlHeight', 'rowHeight', 'controlPaddingX', 'controlGap'];
 const INTERACTION = ['hoverAlpha', 'pressAlpha', 'disabledOpacity', 'focusRingWidth'];
-const GROUPS = ['colors', 'spacing', 'radii', 'typography', 'densities', 'interaction'];
+const GROUPS = ['colors', 'spacing', 'radii', 'typography', 'densities', 'interaction', 'variables'];
 const SCOPES = new WeakSet();
+const VARIABLE_DEFINITIONS = new WeakMap();
+const REFERENCES = new WeakMap();
+const EMPTY_VARIABLES = Object.freeze(Object.create(null));
+const MAX_VARIABLES = 256;
+const REFERENCE_GROUPS = Object.freeze({ colors: COLORS, spacing: SPACING,
+  radii: RADII, metrics: METRICS, interaction: INTERACTION, typography: TEXT_ROLES });
 const EMPTY = Object.freeze({});
 const own = (record, key) => Object.prototype.hasOwnProperty.call(record, key);
 const field = (record, key) => own(record, key) ? record[key] : undefined;
@@ -110,6 +116,65 @@ function interaction(value, key) {
   return result;
 }
 
+/** A reference is resolved against the effective scope, including density changes. */
+function ref(group, key, metric) {
+  if (typeof group !== 'string' || !own(REFERENCE_GROUPS, group) ||
+      typeof key !== 'string' || !REFERENCE_GROUPS[group].includes(key) ||
+      (group === 'typography' ? !TEXT_REQUIRED.includes(metric) : metric !== undefined)) {
+    throw new TypeError('Unknown theme token reference.');
+  }
+  const reference = Object.freeze(Object.create(null));
+  REFERENCES.set(reference, { group, key, metric });
+  return reference;
+}
+
+function variableLiteral(value, name) {
+  if (typeof value === 'string') return color.normalize(value, `Variable ${name}`);
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(Math.fround(value))) return value === 0 ? 0 : value;
+  throw new TypeError(`Invalid theme variable: ${name}`);
+}
+
+function variableDefinitions(base, patch) {
+  const prior = base ? VARIABLE_DEFINITIONS.get(base) : EMPTY_VARIABLES;
+  if (patch === undefined) return prior;
+  record(patch, 'Theme variables');
+  const names = Reflect.ownKeys(patch);
+  if (names.length > MAX_VARIABLES) throw new RangeError('Theme variable budget exceeded.');
+  let out = prior;
+  for (const name of names) {
+    const descriptor = Object.getOwnPropertyDescriptor(patch, name);
+    if (typeof name !== 'string' || !name.trim() || !descriptor.enumerable || !own(descriptor, 'value')) {
+      throw new TypeError('Theme variables require nonblank enumerable string data fields.');
+    }
+    if (base && !own(prior, name)) throw new TypeError(`Unknown theme variable: ${name}`);
+    const raw = descriptor.value;
+    if (raw === undefined && base) continue;
+    const value = REFERENCES.has(raw) ? raw : variableLiteral(raw, name);
+    if (own(prior, name) && Object.is(prior[name], value)) continue;
+    if (out === prior) out = Object.assign(Object.create(null), prior);
+    out[name] = value;
+  }
+  return out === prior ? prior : Object.freeze(out);
+}
+
+function resolveVariables(base, definitions, groups) {
+  const prior = base?.variables ?? EMPTY_VARIABLES;
+  let out = prior;
+  for (const name of Object.keys(definitions)) {
+    const raw = definitions[name], reference = REFERENCES.get(raw);
+    const value = reference === undefined ? raw : reference.group === 'typography'
+      ? groups.typography[reference.key][reference.metric] : groups[reference.group][reference.key];
+    if (own(prior, name)) {
+      if (typeof value !== typeof prior[name]) throw new TypeError(`Theme variable kind cannot change: ${name}`);
+      if (Object.is(prior[name], value)) continue;
+    }
+    if (out === prior) out = Object.assign(Object.create(null), prior);
+    out[name] = value;
+  }
+  return out === prior ? prior : Object.freeze(out);
+}
+
 function assemble(base, patch, density) {
   checkFields(patch, GROUPS, 'Theme');
   if (!DENSITIES.includes(density)) throw new TypeError(`Unknown density: ${density}`);
@@ -119,12 +184,16 @@ function assemble(base, patch, density) {
   const typography = mergeFields(base?.typography, field(patch, 'typography'), TEXT_ROLES, textProfile, 'Typography');
   const densities = mergeFields(base?.densities, field(patch, 'densities'), DENSITIES, densityProfile, 'Densities');
   const interactions = mergeFields(base?.interaction, field(patch, 'interaction'), INTERACTION, interaction, 'Interaction');
-  if (base && colors === base.colors && spacing === base.spacing && radii === base.radii &&
+  const definitions = variableDefinitions(base, field(patch, 'variables'));
+  const groups = { colors, spacing, radii, typography, densities,
+    density, metrics: densities[density], interaction: interactions };
+  const variables = resolveVariables(base, definitions, groups);
+  if (base && definitions === VARIABLE_DEFINITIONS.get(base) && colors === base.colors && spacing === base.spacing && radii === base.radii &&
       typography === base.typography && densities === base.densities &&
       interactions === base.interaction && density === base.density) return base;
-  const scope = Object.freeze({ colors, spacing, radii, typography, densities,
-    density, metrics: densities[density], interaction: interactions });
+  const scope = Object.freeze({ ...groups, variables });
   SCOPES.add(scope);
+  VARIABLE_DEFINITIONS.set(scope, definitions);
   return scope;
 }
 
@@ -154,4 +223,4 @@ function modifier(scope, factory) {
 }
 
 /** Explicit immutable authoring scopes. Compile recipes/modifiers when the scope changes. */
-export const theme = Object.freeze({ define, derive, recipe, modifier });
+export const theme = Object.freeze({ define, derive, ref, recipe, modifier });

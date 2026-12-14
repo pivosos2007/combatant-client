@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "shader": "combatant:shaders/ui/materials/custom/tint_band.glsl",
-  "parameters": [
-    {"name": "intensity", "type": "float", "unit": "FRACTION", "min": 0, "max": 1, "default": 0.25},
-    {"name": "tint", "type": "argb", "default": "#FF99BBFF"},
-    {"name": "enabled", "type": "bool", "default": true}
-  ]
-}

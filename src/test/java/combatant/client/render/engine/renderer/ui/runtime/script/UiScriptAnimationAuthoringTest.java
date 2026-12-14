@@ -106,7 +106,18 @@ class UiScriptAnimationAuthoringTest {
                 var endpoint = session.endpoint();
                 for (int i = 0; i < 6; i++) {
                     instance.exchangeAnimations(module, result.publication(), endpoint);
-                    assertEquals(i < 5 ? 1 : 0, session.pump(i * 1_000_000L));
+                    long now = (i < 2 ? i : 500L + i) * 1_000_000L;
+                    assertEquals(i < 5 ? 1 : 0, session.pump(now));
+                    if (i == 1) {
+                        for (int elapsed : new int[]{250, 500}) {
+                            runtime.root().state().beginMotionFrame(now + elapsed * 1_000_000L);
+                            try {
+                                assertEquals(elapsed / 1000f, runtime.root().props().number("opacity", -1), 0.0001f);
+                            } finally {
+                                runtime.root().state().endMotionFrame();
+                            }
+                        }
+                    }
                 }
             }
         } finally { runtime.releaseDocument(); }

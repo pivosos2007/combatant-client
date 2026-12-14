@@ -15,7 +15,7 @@ import combatant.client.render.engine.ui.material.UiStroke;
 import combatant.client.render.engine.ui.material.UiCellularStructureSpec;
 import combatant.client.render.engine.ui.material.UiMaterialClimateSpec;
 import combatant.client.render.engine.ui.material.UiMaterialSpec;
-import combatant.client.render.engine.ui.material.UiMaterialRegistry;
+import combatant.client.render.engine.ui.material.UiMaterialContract;
 import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.ui.material.UiShaderMaterialSpec;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiAssetTextureAccess;
@@ -31,13 +31,13 @@ public final class UiMaterialComponent {
     /** Submit a validated content instance through the existing material operation. Explicit
      * backdrop materials require the separate ordered backdrop operation, not a content draw. */
     public static UiDrawOperation material(UiShape geometry, UiPaint paint,
-            UiMaterialRegistry.Instance<? extends UiMaterialSpec.Content> instance) {
+            UiMaterialContract.Instance<? extends UiMaterialSpec.Content> instance) {
         requireContent(geometry, paint, instance);
         return materialPrimitive(geometry, paint, instance.value());
     }
 
     private static void requireContent(UiShape geometry, UiPaint paint,
-            UiMaterialRegistry.Instance<? extends UiMaterialSpec.Content> instance) {
+            UiMaterialContract.Instance<? extends UiMaterialSpec.Content> instance) {
         java.util.Objects.requireNonNull(geometry, "geometry");
         java.util.Objects.requireNonNull(paint, "paint");
         java.util.Objects.requireNonNull(instance, "instance");
@@ -49,7 +49,7 @@ public final class UiMaterialComponent {
     /** Document-owned ingress. Resolve metadata during encoding, before any batch is recorded.
      * Keep the deferred instance in the document; an unavailable input emits no draw this frame. */
     public static UiDrawOperation material(UiShape geometry, UiPaint paint,
-            UiMaterialRegistry.Instance<? extends UiMaterialSpec.Content> instance,
+            UiMaterialContract.Instance<? extends UiMaterialSpec.Content> instance,
             UiAssetTextureAccess access) {
         java.util.Objects.requireNonNull(access, "texture access");
         requireContent(geometry, paint, instance);
@@ -59,7 +59,7 @@ public final class UiMaterialComponent {
             var bound = shader.bindTextures(access);
             if (bound == null) {
                 DebugLog.warnOnce("ui.material.texture.unavailable." + instance.definition().key().id(),
-                        "[UI] Material {} not drawn: stale definition or unavailable document texture binding",
+                        "[UI] Material {} not drawn: unavailable document texture binding",
                         instance.definition().key().id());
                 return;
             }
@@ -69,12 +69,12 @@ public final class UiMaterialComponent {
 
     /** Path stroke is lowered as geometry through the same registered material target. */
     public static UiDrawOperation stroke(UiPathSource path, UiStroke stroke, UiPaint paint,
-            UiMaterialRegistry.Instance<? extends UiMaterialSpec.Content> instance) {
+            UiMaterialContract.Instance<? extends UiMaterialSpec.Content> instance) {
         return material(new UiStrokedPath(path, stroke), paint, instance);
     }
 
     public static UiDrawOperation stroke(UiPathSource path, UiStroke stroke, UiPaint paint,
-            UiMaterialRegistry.Instance<? extends UiMaterialSpec.Content> instance, UiAssetTextureAccess access) {
+            UiMaterialContract.Instance<? extends UiMaterialSpec.Content> instance, UiAssetTextureAccess access) {
         return material(new UiStrokedPath(path, stroke), paint, instance, access);
     }
 

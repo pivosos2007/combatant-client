@@ -41,10 +41,7 @@ class UiNativeTablePaintTest {
     }
 
     @Test void composedDescriptorsKeepFourTableSlotsIndependent() {
-        var key = new combatant.client.render.engine.ui.material.UiMaterialRegistry.Key<>(
-                net.minecraft.resources.Identifier.fromNamespaceAndPath("combatant", "material/shader/tint-band"),
-                combatant.client.render.engine.ui.material.UiShaderMaterialSpec.class);
-        var material = combatant.client.render.engine.ui.material.UiMaterialCatalog.registry().instantiate(key, java.util.Map.of());
+        var material = combatant.client.render.engine.ui.material.UiTintBandMaterial.DEFINITION.instantiate(java.util.Map.of());
         var changed = material.with(java.util.Map.of("intensity", .2f));
         var shaders = new java.util.HashSet<net.minecraft.resources.Identifier>();
         for (int clip = 0; clip < 3; clip++) for (int response = 0; response < 3; response++) {
@@ -66,10 +63,7 @@ class UiNativeTablePaintTest {
     }
 
     @Test void shaderMaterialUsesSameTableSlotsAndValueIndependentPipelineKey() {
-        var id = net.minecraft.resources.Identifier.fromNamespaceAndPath("combatant", "material/shader/tint-band");
-        var key = new combatant.client.render.engine.ui.material.UiMaterialRegistry.Key<>(id,
-                combatant.client.render.engine.ui.material.UiShaderMaterialSpec.class);
-        var original = combatant.client.render.engine.ui.material.UiMaterialCatalog.registry().instantiate(key, java.util.Map.of());
+        var original = combatant.client.render.engine.ui.material.UiTintBandMaterial.DEFINITION.instantiate(java.util.Map.of());
         var changed = original.with(java.util.Map.of("intensity", .1f));
         for (int clip = 0; clip < 3; clip++) for (boolean storage : new boolean[]{false, true}) {
             for (int response = 0; response < 3; response++) {
@@ -153,7 +147,7 @@ class UiNativeTablePaintTest {
         var resource = net.minecraft.resources.Identifier.fromNamespaceAndPath("combatant", "shaders/ui/materials/custom/texture_tint.glsl");
         var def = combatant.client.render.engine.ui.material.UiShaderMaterialSpec.definition(id, resource,
                 java.util.List.of(new combatant.client.render.engine.ui.material.UiShaderMaterialSpec.Scalar("intensity",
-                        combatant.client.render.engine.ui.material.UiMaterialRegistry.Unit.FRACTION, 0f, 1f, .5f)),
+                        combatant.client.render.engine.ui.material.UiMaterialContract.Unit.FRACTION, 0f, 1f, .5f)),
                 java.util.List.of(new combatant.client.render.engine.ui.material.UiShaderMaterialSpec.Texture("pattern", first)));
         var original = def.instantiate(java.util.Map.of());
         var changed = original.with(java.util.Map.of("pattern", second));

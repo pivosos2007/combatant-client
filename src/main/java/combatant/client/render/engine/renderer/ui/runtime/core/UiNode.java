@@ -142,6 +142,8 @@ public final class UiNode {
     private static final int MEASURE_DIRTY = 1, ASSIGN_DIRTY = 2;
     private int layoutDirty = MEASURE_DIRTY | ASSIGN_DIRTY;
     private int assignedDefiniteAxes = -1;
+    // Only semantic roots remember their last completed layout assignment, not paint overrides.
+    private UiBounds componentLayoutBounds;
 
     /** Geometry inputs changed on the owner thread; ancestors may depend on the result. */
     public void invalidateLayout() { invalidateLayout(MEASURE_DIRTY | ASSIGN_DIRTY); }
@@ -222,6 +224,11 @@ public final class UiNode {
     public void finishAssignment(int axes) {
         assignedDefiniteAxes = axes;
         layoutDirty &= ~ASSIGN_DIRTY;
+        if (!componentIdentities.isEmpty()) {
+            componentLayoutBounds = bounds;
+            for (int i = 0; i < componentIdentities.size(); i++)
+                componentIdentities.get(i).acceptLayoutGeometry(runtimeId, componentLayoutBounds);
+        }
     }
 
     public void finishAssignment() { finishAssignment(-1); }
@@ -333,9 +340,11 @@ public final class UiNode {
     /** Outermost-to-innermost logical identities of components sharing this native root. */
     public List<UiComponentIdentity> componentIdentities() { return componentIdentities; }
 
-    /** Reconciliation-only: publish the new suffix of the logical chain. */
+    /** Reconciliation-only: publish the new suffix and transfer geometry ownership at commit. */
     public void publishComponentIdentities(int retained) {
         for (int i = retained; i < componentIdentities.size(); i++) componentIdentities.get(i).mount();
+        for (int i = 0; i < componentIdentities.size(); i++)
+            componentIdentities.get(i).attachLayoutGeometry(runtimeId, componentLayoutBounds);
     }
 
     /** Reconciliation-only: disable the removed suffix before cleanup callbacks. */
@@ -499,10 +508,12 @@ public final class UiNode {
      * Replaces props without touching style, children, or interaction state.
      */
     public void setProps(UiProps props) {
+        UiProps previous = this.props;
         this.props = props != null ? props : UiProps.EMPTY;
         this.runtimePropsPrepared = false;
         invalidateLayout();
         syncDisabledState();
+        if (previous != this.props) UiComponentPublicationQueue.invalidateStorage(this);
     }
 
     /**
@@ -532,6 +543,11 @@ public final class UiNode {
             runtimePropsPrepared = true;
         }
         return props.bindRuntimeSlot(property);
+    }
+
+    /** Rebinds only if the node replaced its property storage without a tree revision. */
+    int resolveDynamicProperty(int slot, String property) {
+        return runtimePropsPrepared && props.hasRuntimeSlot(slot, property) ? slot : bindDynamicProperty(property);
     }
 
     /** Typed program writes bypass String lookup and Map mutation entirely. */

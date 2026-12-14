@@ -85,14 +85,15 @@ public final class UiRuntime {
     private long treeRevision;
     private long layoutRevision;
     private long renderProgramRevision;
-    private long legacyPropRevision;
     private final Thread ownerThread = Thread.currentThread();
     private boolean updatingTree;
     private boolean releaseRequested;
     private boolean released;
     private UiEnvironment documentEnvironment = UiEnvironment.EMPTY;
     private long environmentPaintRevision;
+    private long environmentBehaviorRevision;
     private boolean environmentLayoutDirty;
+    private UiComponentPublicationQueue componentPublications;
 
     /** Document-level overrides. Host changes are owner-thread transactions, never per-frame polling. */
     public void setEnvironment(UiEnvironment overrides) {
@@ -118,6 +119,8 @@ public final class UiRuntime {
     /** Changes only when an observed paint-affecting environment key changes. */
     public long environmentPaintRevision() { return environmentPaintRevision; }
 
+    long environmentBehaviorRevision() { return environmentBehaviorRevision; }
+
     private void requireEnvironmentMutation() {
         requireOwnerThread();
         if (released || releaseRequested || updatingTree) throw new IllegalStateException("UI environment is not mutable");
@@ -135,12 +138,164 @@ public final class UiRuntime {
         return null;
     }
 
+    /** Retain a primitive state-to-property writer for an existing finite Float on the logical component root.
+     * Automatically publishes at the next committed layout/render boundary; explicit publish remains available.
+     * It is an ordinary property writer, not a persistent animation lease or a second scheduler.
+     */
+    public UiComponentFloatBinding bindComponentFloat(UiComponentIdentity component,
+            UiComponentIdentity.StateKey<? extends UiComponentIdentity.LongValueCell> source,
+            String property, java.util.function.LongToDoubleFunction projection) {
+        java.util.Objects.requireNonNull(projection, "projection");
+        return bindComponentValue(component, source, property, null, cell -> () -> projection.applyAsDouble(cell.get()));
+    }
+
+    /** Explicit trusted host projection for dimensionless floating-point state only.
+     * Unit-bearing programs must use bindComponentScalar, with arithmetic in the expression compiler.
+     */
+    public UiComponentFloatBinding bindComponentDouble(UiComponentIdentity component,
+            UiComponentIdentity.StateKey<? extends UiComponentIdentity.DoubleValueCell> source,
+            String property, java.util.function.DoubleUnaryOperator projection) {
+        java.util.Objects.requireNonNull(projection, "projection");
+        return bindComponentValue(component, source, property, null, cell -> {
+            if (cell.unit() != UiScalarExpression.Unit.SCALAR)
+                throw new IllegalArgumentException("Unit-bearing state requires a typed UI scalar destination");
+            return () -> projection.applyAsDouble(cell.get());
+        });
+    }
+
+    /** Cold admission preflight: validate ownership and the actual typed native slot without allocating state. */
+    public void validateComponentScalarTarget(UiComponentIdentity component, UiScalarProperty destination) {
+        java.util.Objects.requireNonNull(destination, "destination");
+        UiComponentFloatBinding.requireFloat(requireComponentStateRoot(component), destination.property(), destination);
+    }
+
+    /** Publish a canonical scalar without a host conversion callback. The destination unit and
+     * native consumer are checked at admission and the consumer is rechecked on root replacement.
+     */
+    public UiComponentFloatBinding bindComponentScalar(UiComponentIdentity component,
+            UiComponentIdentity.StateKey<? extends UiComponentIdentity.DoubleValueCell> source,
+            UiScalarProperty destination) {
+        java.util.Objects.requireNonNull(destination, "destination");
+        return bindComponentValue(component, source, destination.property(), destination, cell -> cell::get);
+    }
+
+    /** Trusted owner-side replaceable scalar. The supplied scope must be a child lifetime
+     * owned and closed by the logical component; the writer and its receipt belong to it.
+     * The transient expression is never entered in the component declaration state table.
+     */
+    public UiComponentFloatBinding bindScopedComponentScalar(UiComponentIdentity component,
+            UiScalarExpression program,
+            java.util.List<UiComponentIdentity.StateKey<UiComponentIdentity.DoubleCell>> inputs,
+            UiScalarProperty destination, combatant.client.runtime.OwnerScope scope) {
+        var target = requireComponentStateRoot(component);
+        java.util.Objects.requireNonNull(destination, "destination");
+        java.util.Objects.requireNonNull(scope, "scope").requireOpen();
+        UiComponentFloatBinding.requireFloat(target, destination.property(), destination);
+        var cell = component.scopedScalarExpression(program, inputs);
+        return registerComponentBinding(component,
+                UiComponentFloatBinding.createScopedScalar(this, component, target, cell, destination, scope));
+    }
+
+    /** Acquire a read-only reference to a committed logical component in this document.
+     * The same reference survives compatible root replacements; no native node is exported.
+     */
+    public UiComponentIdentity.GeometryReference componentGeometry(UiComponentIdentity component) {
+        requireComponentStateRoot(component);
+        return component.layoutGeometryReference();
+    }
+
+    /** Declare a geometry input owned by the consumer, with both endpoints in this document.
+     * Retain the returned key with the consumer's declaration; it cannot be used by another owner.
+     */
+    public UiComponentIdentity.StateKey<UiComponentIdentity.ReferencedGeometryCell> componentGeometryInput(
+            UiComponentIdentity consumer, UiComponentIdentity.GeometryReference reference,
+            UiComponentIdentity.GeometryAxis axis) {
+        requireComponentStateRoot(consumer);
+        var source = java.util.Objects.requireNonNull(reference, "reference").sourceComponent();
+        if (source == null) throw new IllegalArgumentException("UI geometry source retired");
+        requireComponentStateRoot(source);
+        return UiComponentIdentity.referencedGeometryState(consumer.instanceId(), reference, axis);
+    }
+
+    /** Publish both intrinsic dimensions together, using one owner-local pair and receipt. */
+    public UiComponentFloatBinding bindComponentSize(UiComponentIdentity component,
+            UiComponentIdentity.StateKey<? extends UiComponentIdentity.DoublePairValueCell> source) {
+        var target = requireComponentStateRoot(component);
+        return registerComponentBinding(component, UiComponentFloatBinding.createSize(this, component, target, source));
+    }
+
+    /** Boolean-to-float mapping for native numeric properties; no coercion of semantic disabled state. */
+    public UiComponentFloatBinding bindComponentBoolean(UiComponentIdentity component,
+            UiComponentIdentity.StateKey<UiComponentIdentity.BooleanCell> source,
+            String property, float whenTrue, float whenFalse) {
+        if (!Float.isFinite(whenTrue) || !Float.isFinite(whenFalse))
+            throw new IllegalArgumentException("Non-finite UI boolean projection");
+        return bindComponentValue(component, source, property, null, cell -> () -> cell.get() ? whenTrue : whenFalse);
+    }
+
+    private <C extends UiComponentIdentity.Cell> UiComponentFloatBinding bindComponentValue(
+            UiComponentIdentity component, UiComponentIdentity.StateKey<C> source, String property,
+            UiScalarProperty contract, java.util.function.Function<C, java.util.function.DoubleSupplier> projection) {
+        var target = requireComponentStateRoot(component);
+        return registerComponentBinding(component,
+                UiComponentFloatBinding.create(this, component, target, source, property, contract, projection));
+    }
+
+    private UiNode requireComponentStateRoot(UiComponentIdentity component) {
+        if (!canPublishComponentState()) throw new IllegalStateException("UI component state is not publishable");
+        java.util.Objects.requireNonNull(component, "component");
+        UiNode target = componentStateRoot(component);
+        if (target == null || !component.acceptsInput())
+            throw new IllegalArgumentException("Component is not active in this document");
+        return target;
+    }
+
+    private UiComponentFloatBinding registerComponentBinding(UiComponentIdentity component, UiComponentFloatBinding binding) {
+        try {
+            if (componentPublications == null) componentPublications = new UiComponentPublicationQueue();
+            componentPublications.register(component, binding);
+            return binding;
+        } catch (RuntimeException | Error failure) {
+            binding.close();
+            throw failure;
+        }
+    }
+
+    boolean canPublishComponentState() {
+        requireOwnerThread();
+        return !released && !releaseRequested && !updatingTree;
+    }
+
+    /** Existing owner update boundary: a stable document performs no binding or tree traversal. */
+    int flushComponentStateBindings() {
+        if (componentPublications == null || !canPublishComponentState()) return 0;
+        return componentPublications.drain(this);
+    }
+
+    /** Completed layout/portal geometry may reach paint this frame, without another layout. */
+    int flushGeometryPaintBindings() {
+        if (componentPublications == null || !canPublishComponentState()) return 0;
+        return componentPublications.drainGeometryPaint(this);
+    }
+
+    void reportComponentPublicationFailure(RuntimeException failure) {
+        FailureBoundary.requireRecoverable(failure);
+        String message = failure.getMessage();
+        diagnostics.counters().setLastError(message == null || message.isBlank() ? failure.toString() : message);
+        if (UiRuntimeValidation.enabled() || errorPolicy == UiErrorPolicy.THROW) throw failure;
+    }
+
+    UiNode componentStateRoot(UiComponentIdentity component) {
+        return findComponentRoot(root, component);
+    }
+
     private void applyEnvironmentEffects(int effects, boolean layoutAlreadyInvalidated) {
         if ((effects & UiEnvironment.LAYOUT) != 0) {
             if (!layoutAlreadyInvalidated) layoutRevision++;
             environmentLayoutDirty = true;
         }
         if ((effects & UiEnvironment.PAINT) != 0) environmentPaintRevision++;
+        if ((effects & UiEnvironment.BEHAVIOR) != 0) environmentBehaviorRevision++;
     }
 
 
@@ -651,6 +806,8 @@ public final class UiRuntime {
 
     public void layout(TextRenderer fallbackTextRenderer, float x, float y, float width, float height) {
         if (released || releaseRequested) return;
+        flushComponentStateBindings();
+        if (released || releaseRequested) return;
         long start = System.nanoTime();
         layoutEngine.layout(root, fallbackTextRenderer, x, y, width, height);
         environmentLayoutDirty = false;
@@ -662,6 +819,7 @@ public final class UiRuntime {
         lastLayoutHeight = height;
         hasLayout = true;
         if (portalLayer != null) portalLayer.refresh(fallbackTextRenderer);
+        flushGeometryPaintBindings();
         diagnostics.counters().setLayoutNanos(System.nanoTime() - start);
     }
 
@@ -680,12 +838,7 @@ public final class UiRuntime {
         }
         long start = System.nanoTime();
         int patched = patchPropsByKeyIndexed(patches);
-        // A map-based patch may overwrite a cached typed slot. Invalidate
-        // optimistic value equality so the next typed write restores it.
-        if (patched != 0) {
-            legacyPropRevision++;
-            inputDispatcher.pruneInactive();
-        }
+        if (patched != 0) inputDispatcher.pruneInactive();
         diagnostics.counters().addPatchNanos(System.nanoTime() - start);
         diagnostics.counters().setPropPatchCount(patched);
         return patched;
@@ -744,9 +897,6 @@ public final class UiRuntime {
         return !released && !releaseRequested && !updatingTree && node != null && belongsToTree(node, root);
     }
 
-    // Ordinary dynamic writers must reassert their value after an animation changed a slot.
-    void animatedPropChanged() { legacyPropRevision++; }
-
     /** Applies a dynamic property patch and returns the number of changed properties. */
     public int applyDynamicProps(UiDynamicPatchBuffer patches) {
         propPatchRequiresLayout = false;
@@ -779,7 +929,6 @@ public final class UiRuntime {
     public long treeRevision() { return treeRevision; }
     public long layoutRevision() { return layoutRevision; }
     public long renderProgramRevision() { return renderProgramRevision; }
-    long legacyPropRevision() { return legacyPropRevision; }
 
     List<UiNode> nodesForDynamicPatch(String key, String kind) {
         ObjectArrayList<UiNode> nodes = nodesByKey.get(key);
@@ -894,6 +1043,8 @@ public final class UiRuntime {
         // observer may release or replace this document synchronously during the owner pump.
         inputDispatcher.pumpControls();
         if (released || releaseRequested) return;
+        flushComponentStateBindings();
+        if (released || releaseRequested) return;
         long start = System.nanoTime();
         UiNode paintRoot = root;
         UiState motionRoot = paintRoot == null ? null : paintRoot.state();
@@ -914,6 +1065,8 @@ public final class UiRuntime {
             if (afterScrollLayout != null) afterScrollLayout.run();
             if (released || releaseRequested || root != paintRoot) return;
             if (hasLayout && portalLayer != null) portalLayer.refresh(lastLayoutTextRenderer);
+            if (released || releaseRequested || root != paintRoot) return;
+            flushGeometryPaintBindings();
             if (released || releaseRequested || root != paintRoot) return;
             inputDispatcher.pruneInactive();
             renderer.render(paintRoot, context);

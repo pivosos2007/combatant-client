@@ -8,11 +8,10 @@
 package combatant.client.render.engine.renderer.ui;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.FrameLifecycle;
+import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiAssetTextureAccess;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.resource.RenderResourceManager;
@@ -30,6 +29,8 @@ final class UiNativeMaterialTextures implements AutoCloseable {
     private final RenderResourceManager resources;
     private final long frame;
     private final UiSubmissionPins ownership = new UiSubmissionPins();
+    private UiAssetTextureAccess documentAccess;
+    private UiAssetRegistry documentRegistry;
 
     UiNativeMaterialTextures(CombatantRhi rhi) {
         resources = rhi.resources();
@@ -41,39 +42,60 @@ final class UiNativeMaterialTextures implements AutoCloseable {
                 && CombatantRenderSystem.resources() == resources && resources.frameId() == frame;
     }
 
+    /** All named inputs of one material must be bound by the same document access. */
+    static boolean sameDocument(List<UiMaterialTextureInput> inputs) {
+        if (inputs.isEmpty()) return true;
+        var first = inputs.getFirst();
+        if (!first.isBound()) return false;
+        var access = first.access();
+        var registry = first.registry();
+        for (var input : inputs) {
+            if (!input.isBound() || input.access() != access || input.registry() != registry) return false;
+        }
+        return access.registry() == registry;
+    }
+
+    private boolean currentAuthority() {
+        return currentFrame() && (documentAccess == null || documentAccess.registry() == documentRegistry)
+                && currentFrame();
+    }
+
     boolean acquire(List<UiMaterialTextureInput> inputs, GpuTextureView color, GpuTextureView replay) {
-        if (!currentFrame()) return false;
+        if (!currentFrame() || !sameDocument(inputs)) return false;
+        if (!inputs.isEmpty()) {
+            documentAccess = inputs.getFirst().access();
+            documentRegistry = inputs.getFirst().registry();
+        }
+        // Preflight the complete binding set before invoking any provider acquisition.
         for (int i = 0; i < inputs.size(); i++) {
+            if (!currentAuthority()) return false;
             var input = inputs.get(i);
-            if (!input.isBound() || input.access().registry() != input.registry()) return false;
-            var lease = input.access().acquire(input.request(), input.expected(), resources);
+            var lease = documentAccess.acquire(input.request(), input.expected(), resources);
             if (lease == null) return false;
             ownership.retain(resources, lease);
             pins.add(lease);
             if (!valid(input, lease, color, replay)) return false;
-            var sampler = switch (input.expected().sampling()) {
-                case DEFAULT -> lease.sampler();
-                case NEAREST -> RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-                case LINEAR -> RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-            };
+            var sampler = UiAssetTextureAccess.colorSampler(lease, input.expected().sampling());
             if (sampler == null) return false;
             bindings.add(new SampledTextureBinding(UiShaderMaterialContract.textureBinding(i), lease.view(), sampler));
         }
         // A later acquisition may retire an earlier owner or change its content revision.
         for (int i = 0; i < inputs.size(); i++) {
             var lease = pins.get(i);
-            if (!valid(inputs.get(i), lease, color, replay) || lease.view() != bindings.get(i).texture()) return false;
+            var binding = bindings.get(i);
+            if (!valid(inputs.get(i), lease, color, replay) || lease.view() != binding.texture()
+                    || UiAssetTextureAccess.colorSampler(lease, inputs.get(i).expected().sampling()) != binding.sampler()) return false;
         }
-        return currentFrame();
+        return currentAuthority();
     }
 
     private boolean valid(UiMaterialTextureInput input, UiAssetTextureAccess.Lease lease,
                           GpuTextureView color, GpuTextureView replay) {
-        if (!currentFrame() || input.access().registry() != input.registry() || lease.resources() != resources
-                || !input.expected().equals(lease.reference()) || !lease.isCurrent()) return false;
+        if (!currentAuthority() || lease.resources() != resources
+                || !input.expected().equals(lease.reference()) || !lease.isCurrent()
+                || !currentAuthority()) return false;
         var view = lease.view();
-        return UiNativeClip.singleSample(view) && view.getWidth(0) > 0 && view.getHeight(0) > 0
-                && view.texture().getFormat() == GpuFormat.RGBA8_UNORM
+        return UiAssetTextureAccess.acceptsColorView(view)
                 && UiSceneResources.canSample(color, view)
                 && (replay == null || UiSceneResources.canSample(replay, view));
     }
@@ -81,7 +103,7 @@ final class UiNativeMaterialTextures implements AutoCloseable {
     List<SampledTextureBinding> bindings() { return List.copyOf(bindings); }
 
     void transfer() {
-        if (!currentFrame()) throw new IllegalStateException("Material texture frame changed before submission");
+        if (!currentAuthority()) throw new IllegalStateException("Material texture document or frame changed before submission");
         if (!ownership.transferTo(resources))
             throw new IllegalStateException("Material texture pins belong to another resource manager");
     }
@@ -91,6 +113,8 @@ final class UiNativeMaterialTextures implements AutoCloseable {
         finally {
             pins.clear();
             bindings.clear();
+            documentAccess = null;
+            documentRegistry = null;
         }
     }
 }

@@ -32,13 +32,11 @@ import static org.junit.jupiter.api.Assertions.*;
 final class UiShaderMaterialSpecTest {
     private static final Identifier ID = Identifier.fromNamespaceAndPath("combatant", "material/shader/tint-band");
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("combatant", "shaders/ui/materials/custom/tint_band.glsl");
-    private static final UiMaterialRegistry.Key<UiShaderMaterialSpec> KEY = new UiMaterialRegistry.Key<>(ID, UiShaderMaterialSpec.class);
 
     @Test void builtinIsAnOrdinaryTypedDefinitionAndProducesImmutableWords() {
-        var registry = UiMaterialCatalog.registry();
-        var original = registry.instantiate(KEY, Map.of());
+        var original = UiTintBandMaterial.DEFINITION.instantiate(Map.of());
         var changed = original.with(Map.of("intensity", .2f, "tint", 0x7fabcdef, "enabled", false));
-        assertEquals(UiMaterialRegistry.Inputs.NONE, changed.requiredInputs());
+        assertEquals(UiMaterialContract.Inputs.NONE, changed.requiredInputs());
         assertEquals(.65f, Float.intBitsToFloat(original.value().word(0)));
         assertEquals(.2f, Float.intBitsToFloat(changed.value().word(0)));
         assertEquals(0x7fabcdef, changed.value().word(1));
@@ -50,7 +48,7 @@ final class UiShaderMaterialSpecTest {
     }
 
     @Test void exactTableAbiAndPreflightBeforeWriting() {
-        var mat = UiMaterialCatalog.registry().instantiate(KEY, Map.of()).value();
+        var mat = UiTintBandMaterial.DEFINITION.instantiate(Map.of()).value();
         int bytes = UiShaderMaterialRecords.byteSize(mat);
         assertEquals(20, bytes);
         ByteBuffer out = ByteBuffer.allocate(bytes + 4).order(ByteOrder.LITTLE_ENDIAN);
@@ -79,7 +77,7 @@ final class UiShaderMaterialSpecTest {
     }
 
     @Test void multiContourUsesExistingMaterialTargetAndPaintContract() {
-        var instance = UiMaterialCatalog.registry().instantiate(KEY, Map.of());
+        var instance = UiTintBandMaterial.DEFINITION.instantiate(Map.of());
         var outer = new UiPointSequence(new double[]{0, 0, 20, 0, 20, 20, 0, 20}, 4);
         var hole = new UiPointSequence(new double[]{5, 5, 5, 15, 15, 15, 15, 5}, 4);
         var geometry = new UiMultiContour(List.of(outer, hole), UiFillRule.NON_ZERO);
@@ -94,7 +92,7 @@ final class UiShaderMaterialSpecTest {
     }
 
     @Test void strokedPathUsesExistingMaterialTargetAndOperation() {
-        var instance = UiMaterialCatalog.registry().instantiate(KEY, Map.of());
+        var instance = UiTintBandMaterial.DEFINITION.instantiate(Map.of());
         var path = UiShape.polyline(new double[]{0, 0, 20, 0}, 2, false);
         var stroke = UiStroke.of(4);
         var paint = UiPaint.linear(-1, 0xff000000, 0f, 0f);
@@ -109,7 +107,7 @@ final class UiShaderMaterialSpecTest {
     }
 
     @Test void actualMaterialOperationAdmitsBoxAndConvexPolygonButRejectsUnsupportedPaint() {
-        var instance = UiMaterialCatalog.registry().instantiate(KEY, Map.of());
+        var instance = UiTintBandMaterial.DEFINITION.instantiate(Map.of());
         var box = UiShape.roundedRect(0, 0, 100, 50, 8);
         var triangle = UiPrimitive.builder(0, 0, 50, 50).customConvex(0, 0, 1, 0, .5, 1).build();
         var solid = UiPaint.solid(-1);

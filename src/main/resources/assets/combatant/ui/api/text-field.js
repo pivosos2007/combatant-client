@@ -26,17 +26,21 @@ function requireAction(value) {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError('Text control requires a native action reference.');
 }
 
-function requireText(props) {
-  if (typeof props.value !== 'string' || typeof props.text !== 'string') {
-    throw new TypeError('Text control requires host value and draft strings.');
-  }
+function requireFocus(props) {
   requireAction(props.onFocus);
   for (const key of ['onClick', 'onSecondaryClick', 'onAuxiliaryClick']) {
     if (props[key] !== undefined) throw new TypeError('Reserved text control action: ' + key);
   }
 }
 
-function defineText(id, definition) {
+function requireText(props) {
+  if (typeof props.value !== 'string' || typeof props.text !== 'string') {
+    throw new TypeError('Text control requires host value and draft strings.');
+  }
+  requireFocus(props);
+}
+
+function defineText(id, definition, native = false) {
   record(definition, 'Text field definition');
   for (const key of Object.keys(definition)) {
     if (key !== 'present' && key !== 'motions') throw new TypeError('Unknown text field definition field: ' + key);
@@ -46,10 +50,18 @@ function defineText(id, definition) {
   const Focus = control.defineButton(id, 'action', { motions, present });
   return function textFieldPresentation(props) {
     record(props, 'Text field props');
-    requireText(props);
+    let editor;
+    if (native) {
+      requireFocus(props);
+      if (Object.hasOwn(props, 'value') || Object.hasOwn(props, 'text')) {
+        throw new TypeError('Native text field does not accept a value or draft.');
+      }
+      editor = readEditorState(props.editor);
+    } else requireText(props);
     const disabled = flag(props.disabled, 'disabled');
     const readOnly = flag(props.readOnly, 'readOnly');
-    return Focus({ ...props, readOnly, disabled: disabled || readOnly, onClick: props.onFocus });
+    return Focus({ ...props, ...(native ? { editor } : {}), readOnly,
+      disabled: disabled || readOnly, onClick: props.onFocus });
   };
 }
 
@@ -96,6 +108,75 @@ function defineSearch(id, definition) {
 }
 
 const MAX_TEXT_UNITS = 65536; // UiSettingEditCommand.MAX_TEXT_UNITS.
+const MAX_EDITOR_TEXT_UNITS = 16384; // UiControlEvent.Text.MAX_UTF16_UNITS.
+const MAX_I64 = (1n << 63n) - 1n;
+const EDITOR_REVISIONS = ['textRevision', 'shapeRevision', 'compositionRevision', 'sourceRevision'];
+const EDITOR_FLAGS = ['composing', 'dirty', 'canUndo', 'canRedo', 'leadingAffinity'];
+const EDITOR_ACTIVE = [...EDITOR_REVISIONS, 'anchor', 'caret', ...EDITOR_FLAGS];
+const EDITOR_RESULTS = new Set(['PREVIEWED', 'COMMITTED', 'CANCELLED', 'STALE', 'UNAVAILABLE',
+  'READ_ONLY', 'INVALID', 'NO_PREVIEW', 'FAILED', 'BEGUN', 'OUT_OF_ORDER', 'BUSY']);
+const NO_EDITOR = Object.freeze({ available: false, editing: false });
+
+function editorLong(value, positive = false) {
+  return typeof value === 'number' ? Number.isSafeInteger(value) && value >= (positive ? 1 : 0)
+    : typeof value === 'bigint' && value >= (positive ? 1n : 0n) && value <= MAX_I64;
+}
+
+function editorField(source, name) {
+  // Read the original tracked snapshot, including absent fields.
+  const value = source[name];
+  return Object.hasOwn(source, name) ? value : undefined;
+}
+
+/** Projects only native editor metadata, never a draft or preedit. A null source
+ * denotes retirement; an unavailable lease is distinct from a terminal lease. */
+function readEditorState(source) {
+  if (source === null) return null;
+  if (source === undefined || typeof source !== 'object' || Array.isArray(source)) {
+    throw new TypeError('Invalid native editor snapshot.');
+  }
+  const available = editorField(source, 'available');
+  const editing = editorField(source, 'editing');
+  const generation = editorField(source, 'generation');
+  const result = editorField(source, 'result');
+  if (typeof available !== 'boolean' || typeof editing !== 'boolean' || (!available && editing)) {
+    throw new TypeError('Invalid native editor lease state.');
+  }
+  if (!available) {
+    if (generation !== undefined || result !== undefined) throw new TypeError('Unavailable editor lease is not redacted.');
+  } else if (!editorLong(generation, true) || (result !== undefined && !EDITOR_RESULTS.has(result))) {
+    throw new TypeError('Invalid native editor generation or result.');
+  }
+  if (!editing) {
+    for (const name of EDITOR_ACTIVE) {
+      if (editorField(source, name) !== undefined) throw new TypeError('Inactive editor lease is not redacted.');
+    }
+    if (!available) return NO_EDITOR;
+  }
+  const view = { available, editing, generation };
+  if (result !== undefined) view.result = result;
+  if (editing) {
+    for (const name of EDITOR_REVISIONS) {
+      const value = editorField(source, name);
+      if (!editorLong(value, name !== 'sourceRevision')) throw new TypeError('Invalid native editor revision.');
+      view[name] = value;
+    }
+    for (const name of ['anchor', 'caret']) {
+      const value = editorField(source, name);
+      if (!Number.isInteger(value) || value < 0 || value > MAX_EDITOR_TEXT_UNITS) {
+        throw new TypeError('Invalid native editor selection offset.');
+      }
+      view[name] = value;
+    }
+    for (const name of EDITOR_FLAGS) {
+      const value = editorField(source, name);
+      if (typeof value !== 'boolean') throw new TypeError('Invalid native editor flag.');
+      view[name] = value;
+    }
+  }
+  return Object.freeze(view);
+}
+
 // In Unicode mode the surrogate range matches only unpaired UTF-16 code units.
 const UNPAIRED_SURROGATE = /[\ud800-\udfff]/u;
 
@@ -122,6 +203,7 @@ function replaceSelection(text, selection, insertion, maxUnits = MAX_TEXT_UNITS)
 }
 
 /** Text is supplied by the host. Native activation requests focus; it does not edit the draft. */
-export const textField = Object.freeze({ define: defineText, replaceSelection });
+export const textField = Object.freeze({ define: (id, definition) => defineText(id, definition),
+  defineNative: (id, definition) => defineText(id, definition, true), readEditorState, replaceSelection });
 /** The clear owner remains mounted while unavailable; canClear is authoritative host input. */
 export const searchField = Object.freeze({ define: defineSearch });

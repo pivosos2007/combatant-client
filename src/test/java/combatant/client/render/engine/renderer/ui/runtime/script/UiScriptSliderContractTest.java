@@ -45,7 +45,7 @@ class UiScriptSliderContractTest {
                 });
                 export function render(ctx) { return Slider(ctx.props); }
                 """);
-        for (String file : new String[]{"slider.js", "range.js", "control.js", "interaction.js"}) {
+        for (String file : new String[]{"slider.js", "range.js", "control.js", "interaction.js", "setting-control.js", "settings.js", "actions.js", "collection.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptSliderContractTest.class
                     .getResourceAsStream("/assets/combatant/ui/api/" + file))) {
                 sources.put(UiScriptModuleId.of("combatant:api/" + file),

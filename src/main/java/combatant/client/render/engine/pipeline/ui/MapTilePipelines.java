@@ -19,6 +19,8 @@ import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.render.engine.pipeline.DepthTestFunction;
 import combatant.client.render.engine.pipeline.ExtendedRenderPipelineBuilder;
 import combatant.client.render.engine.pipeline.PipelineRegister;
+import combatant.client.render.engine.pipeline.RenderPipelineContract;
+import combatant.client.render.engine.shader.CombatantShaderSources;
 import combatant.client.render.engine.vertex.CombatantVertexFormats;
 import net.minecraft.resources.Identifier;
 
@@ -52,6 +54,29 @@ public final class MapTilePipelines {
             .withBlend(BlendFunction.TRANSLUCENT)
             .withCull(true)
             .build();
+
+    @PipelineRegister
+    public static final RenderPipeline UI_MAP_TILE_LIGHT_ANALYTIC_CLIP = analyticClip("light");
+
+    @PipelineRegister
+    public static final RenderPipeline UI_MAP_TILE_OPAQUE_ANALYTIC_CLIP = analyticClip("opaque");
+
+    private static RenderPipeline analyticClip(String encoding) {
+        return new ExtendedRenderPipelineBuilder(MESH_UNIFORMS,
+                CombatantRenderPipelines.uiBatchUniforms(), CombatantRenderPipelines.uiAnalyticClipUniforms())
+                .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/analytic_clip/ui_map_tile_" + encoding))
+                .withVertexFormat(CombatantVertexFormats.POS2_TEXTURE_COLOR, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+                .withVertexShader(shader("common/geometry/pos2_tex_color.vert"))
+                .withFragmentShader(CombatantShaderSources.analyticClipVariantId(
+                        shader("features/clickgui/map_tile_" + encoding + ".frag")))
+                .withSampler("u_Texture")
+                .withContract(RenderPipelineContract.UI_EXTENDED)
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(false)
+                .withBlend(BlendFunction.TRANSLUCENT)
+                .withCull(true)
+                .build();
+    }
 
     private static Identifier shader(String path) {
         return Identifier.fromNamespaceAndPath("combatant", "shaders/" + path);

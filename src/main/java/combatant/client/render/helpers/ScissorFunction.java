@@ -26,8 +26,9 @@ public enum ScissorFunction {
     ;
 
     private static final Minecraft mc = Minecraft.getInstance();
-    private static final Deque<ScissorState> STACK = new ArrayDeque<>();
+    private static Deque<ScissorState> STACK = new ArrayDeque<>();
     private static ScissorState appliedScissor;
+    private static UiScissorSnapshot inheritedScissor = UiScissorSnapshot.NONE;
     private static long nextSnapshotId = 1L;
 
     /**
@@ -63,18 +64,7 @@ public enum ScissorFunction {
         int sh = fastRound(height);
 
         ScissorRect raw = new ScissorRect(sx, sy, sw, sh);
-        ScissorRect clipped = clampToFramebuffer(raw, fbw, fbh);
-
-        if (!STACK.isEmpty()) {
-            ScissorRect top = STACK.peek().rect;
-            clipped = intersect(top, clipped);
-            if (clipped.isEmpty()) {
-                // Completely outside the parent clip. Keep the parent scissor active and let
-                // the caller render normally; the parent clip will discard the geometry.
-                // False indicates that no clip was pushed and therefore none may be popped.
-                return false;
-            }
-        }
+        ScissorRect clipped = intersectParent(clampToFramebuffer(raw, fbw, fbh));
 
         if (clipped.isEmpty()) {
             return false;
@@ -145,7 +135,18 @@ public enum ScissorFunction {
 
     public static UiScissorSnapshot currentSnapshot() {
         ScissorState state = appliedScissor;
-        return state != null ? state.snapshot : UiScissorSnapshot.NONE;
+        if (state != null) return state.snapshot;
+        // Deferred replay can own the framebuffer scissor without a local UI scope.
+        var inherited = GlobalScissorState.logicalSnapshot();
+        if (inherited == null) {
+            inheritedScissor = UiScissorSnapshot.NONE;
+        } else if (!inheritedScissor.active() || inheritedScissor.x() != inherited.x()
+                || inheritedScissor.y() != inherited.y() || inheritedScissor.width() != inherited.width()
+                || inheritedScissor.height() != inherited.height()) {
+            inheritedScissor = new UiScissorSnapshot(allocateSnapshotId(), inherited.x(), inherited.y(),
+                    inherited.width(), inherited.height());
+        }
+        return inheritedScissor;
     }
 
     /**
@@ -160,9 +161,8 @@ public enum ScissorFunction {
      * @return {@code true} when an applied GPU scissor was suspended and must be restored.
      */
     public static boolean suspendAppliedGpuScissor() {
-        if (appliedScissor == null) return false;
-        // Do not pop: an ordered replay might own another, nested GPU scope.
-        // Mask the entire stack for this offscreen target, then resume it intact.
+        // The owner may be a deferred command rather than a local scissor scope.
+        // Mask the entire RHI stack for this offscreen target, then resume it intact.
         return GlobalScissorState.suspend();
     }
 
@@ -171,10 +171,31 @@ public enum ScissorFunction {
         if (suspended) GlobalScissorState.resume();
     }
 
+    /** A replay callback borrows the RHI scissor installed by its scheduler, not extraction scopes.
+     * Local pushes may narrow that base; neither local scopes nor GPU masks can leak on exit.
+     */
+    public static void withReplayScope(Runnable action) {
+        java.util.Objects.requireNonNull(action, "action");
+        Deque<ScissorState> previousStack = STACK;
+        ScissorState previousApplied = appliedScissor;
+        UiScissorSnapshot previousInherited = inheritedScissor;
+        STACK = new ArrayDeque<>();
+        appliedScissor = null;
+        inheritedScissor = UiScissorSnapshot.NONE;
+        try {
+            GlobalScissorState.withRestoredState(action);
+        } finally {
+            STACK = previousStack;
+            appliedScissor = previousApplied;
+            inheritedScissor = previousInherited;
+        }
+    }
+
     /** Discard stale extraction scopes if the previous HUD renderer threw. */
     public static void resetForNewFrame() {
         STACK.clear();
         appliedScissor = null;
+        inheritedScissor = UiScissorSnapshot.NONE;
     }
 
     public static void pop() {
@@ -226,6 +247,15 @@ public enum ScissorFunction {
         return new ScissorRect(x1, y1, x2 - x1, y2 - y1);
     }
 
+    /** The candidate is already in framebuffer coordinates. Never widen an inherited replay scissor. */
+    static ScissorRect intersectParent(ScissorRect candidate) {
+        ScissorState parent = STACK.peek();
+        if (parent != null) return intersect(parent.rect, candidate);
+        var inherited = GlobalScissorState.logicalSnapshot();
+        if (inherited == null) return candidate;
+        return intersect(new ScissorRect(inherited.x(), inherited.y(), inherited.width(), inherited.height()), candidate);
+    }
+
     private static ScissorRect intersect(ScissorRect a, ScissorRect b) {
         int x1 = Math.max(a.x, b.x);
         int y1 = Math.max(a.y, b.y);
@@ -255,7 +285,7 @@ public enum ScissorFunction {
         );
     }
 
-    private record ScissorRect(int x, int y, int w, int h) {
+    record ScissorRect(int x, int y, int w, int h) {
         boolean isEmpty() {
             return w <= 0 || h <= 0;
         }

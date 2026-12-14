@@ -65,13 +65,28 @@ vec4 combatantApplySurfaceEffect(vec4 source) {
 #else
             source.rgb = mix(source.rgb, target, coverage * value);
 #endif
-        } else if (op == 2u) {
-            float opacity = mix(1.0, value, coverage);
+        } else if (op == 2u || op == 6u) {
+            // A mask consumes the final coverage fold, so inversion is after all boolean terms.
+            float opacity = op == 6u ? (value > 0.5 ? 1.0 - coverage : coverage)
+                                     : mix(1.0, value, coverage);
 #ifdef COMBATANT_SURFACE_EFFECT_PREMULTIPLIED
             source *= opacity;
 #else
             source.a *= opacity;
 #endif
+        } else if (op >= 3u && op <= 5u) {
+            float factor = 1.0 + (value - 1.0) * coverage;
+            if (factor != 1.0) {
+#ifdef COMBATANT_SURFACE_EFFECT_PREMULTIPLIED
+                float limit = source.a;
+#else
+                float limit = 1.0;
+#endif
+                // Premultiplication commutes with these RGB transforms when the pivot and clamp scale with alpha.
+                float pivot = op == 3u ? dot(source.rgb, vec3(0.2126, 0.7152, 0.0722))
+                            : op == 5u ? 0.5 * limit : 0.0;
+                source.rgb = clamp(vec3(pivot) + (source.rgb - vec3(pivot)) * factor, vec3(0.0), vec3(limit));
+            }
         }
         word += 4 + terms * COMBATANT_FIELD_RECORD_WORDS;
     }

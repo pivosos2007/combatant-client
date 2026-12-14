@@ -11,45 +11,6 @@ const s = ui.fmt;
 const cls = ui.cls;
 const abs = ui.abs;
 
-const layout = {
-  iconX: 5.0,
-  dividerX: 21.0,
-  dividerXById: {
-    game_time: 23.5,
-    system_time: 23.5,
-  },
-  dividerY: 4.0,
-  dividerW: 0.6,
-  textX: 26.0,
-  textXById: {
-    game_time: 28.5,
-    system_time: 28.5,
-  },
-  rightPad: 5.0,
-  rightPadById: {
-    speed_bps: 3.5,
-    tps: 3.5,
-  },
-  valueSlots: {
-    fps: [14.0, 21.0, 28.0, 36.0],
-    ping: [16.0, 23.0, 31.0, 40.0],
-    tps: [17.0, 24.0, 31.0, 39.0],
-    memory: [24.0, 42.0, 58.0, 74.0],
-    speed_bps: [18.0, 23.0, 29.0, 36.0],
-    game_time: [10.0, 18.0, 27.0, 36.0, 45.0],
-    system_time: [10.0, 18.0, 27.0, 36.0, 45.0, 52.0, 59.0, 66.0],
-    default: [18.0, 26.0, 34.0, 42.0],
-  },
-  unitSlots: {
-    fps: 17.0,
-    ping: 16.0,
-    tps: 15.0,
-    memory: 17.0,
-    speed_bps: 20.0,
-    default: 18.0,
-  },
-};
-
 const alpha = ui.color.alpha;
 
 function withAlpha(hex, amount) {
@@ -77,55 +38,9 @@ function textNode(key, text, x, y, w, h, family, fontSize, color, extra, props =
   });
 }
 
-function slot(map, id, measured, fallback) {
-  const base = Object.prototype.hasOwnProperty.call(map, id) ? map[id] : fallback;
-  return Math.max(n(measured, 0), n(base, fallback));
-}
-
-function valueSlot(p, measured, scale) {
-  const slots = Object.prototype.hasOwnProperty.call(layout.valueSlots, p.id || "")
-    ? layout.valueSlots[p.id]
-    : layout.valueSlots.default;
-  const text = String(p.valueText || "");
-  const len = Math.max(1, text.length);
-  const index = Math.min(slots.length - 1, Math.max(0, len - 1));
-  return Math.max(n(measured, 0), n(slots[index], slots[slots.length - 1]));
-}
-
-function measuredValueW(p, scale) {
-  return Math.max(1, n(p.valueW, 12) / Math.max(0.001, scale) * scale);
-}
-
-function layoutValue(map, id, fallback) {
-  return Object.prototype.hasOwnProperty.call(map, id || "") ? map[id] : fallback;
-}
-
-function rightPad(p) {
-  return layoutValue(layout.rightPadById, p.id || "", layout.rightPad);
-}
-
-function requiredWidth(p) {
-  const scale = n(p.scale, 1);
-  if (p.id === "xyz") return n(p.width, 92);
-  const valueX = layoutValue(layout.textXById, p.id || "", layout.textX) * scale;
-  const valueW = p.valueVisible === true
-    ? valueSlot(p, n(p.valueW, 12) / Math.max(0.001, scale), scale) * scale
-    : 0;
-  const unitGap = p.unitVisible === true ? Math.max(1, 2 * scale) : 0;
-  const unitW = p.unitVisible === true
-    ? slot(layout.unitSlots, p.id || "", n(p.unitW, 10) / Math.max(0.001, scale), layout.unitSlots.default) * scale
-    : 0;
-  const extraGap = p.extraVisible === true ? Math.max(2, 4 * scale) : 0;
-  const extraW = p.extraVisible === true ? n(p.extraW, 0) : 0;
-  return valueX + valueW + unitGap + unitW + extraGap + extraW + rightPad(p) * scale;
-}
-
 function visualWidth(p, width) {
-  const scale = n(p.scale, 1);
-  const required = requiredWidth(p);
-  if (p.id === "speed_bps") return Math.max(required, width - 1.5 * scale);
-  if (p.id === "xyz" && p.showNether === true) return Math.max(1, width - 4.0 * scale);
-  return Math.max(width, required);
+  if (p.id === "xyz" && p.showNether === true) return Math.max(1, width - 4.0 * n(p.scale, 1));
+  return width;
 }
 
 function shell(p) {
@@ -186,8 +101,8 @@ function icon(p) {
   if (p.iconVisible !== true) return null;
   const w = n(p.iconW, 12);
   const h = n(p.iconH, w);
-  const x = layout.iconX * n(p.scale, 1);
-  const y = Math.max(0, (n(p.height, 20) - h) * 0.5);
+  const x = n(p.iconX, 0);
+  const y = n(p.iconY, 0);
   const color = c(p.iconColor, "#FFFFFFFF");
   if (p.iconKind === "glyph") {
     return textNode("icon:glyph", p.iconGlyph || "", x, y, w, h, p.iconFont || "WeatherIcons", n(p.iconFontSize, 18), color, "text-align-center");
@@ -205,14 +120,12 @@ function icon(p) {
 
 function divider(p) {
   if (p.dividerVisible !== true) return null;
-  const scale = n(p.scale, 1);
-  const h = Math.max(0.5, n(p.height, 20) - 2 * layout.dividerY * scale);
-  const w = Math.max(0.5, layout.dividerW * scale);
-  const dividerX = layoutValue(layout.dividerXById, p.id || "", layout.dividerX);
+  const h = n(p.dividerH, 0);
+  const w = n(p.dividerW, 0);
   return ui.shape({
     key: "divider",
     shape: "rounded",
-    class: abs(dividerX * scale, layout.dividerY * scale, w, h),
+    class: abs(n(p.dividerX, 0), n(p.dividerY, 0), w, h),
     radius: Math.max(0.5, w * 0.5),
     softness: 0.65,
     fill: c(p.dividerColor, "#44FFFFFF"),
@@ -221,22 +134,15 @@ function divider(p) {
 
 function compactTextRow(p) {
   const children = [];
-  const scale = n(p.scale, 1);
-  const valueX = layoutValue(layout.textXById, p.id || "", layout.textX) * scale;
-  const valueY = n(p.valueY, 4);
-  const valueW = measuredValueW(p, scale);
-  const unitGap = Math.max(1, 2 * scale);
-  const unitX = valueX + valueW + unitGap;
-  const unitW = Math.max(1, slot(layout.unitSlots, p.id || "", n(p.unitW, 10) / Math.max(0.001, scale), layout.unitSlots.default) * scale);
-  const extraX = unitX + unitW + Math.max(2, 4 * scale);
+  const h = Math.max(8, n(p.height, 20));
   if (p.valueVisible === true) {
-    children.push(textNode("value", p.valueText || "", valueX, valueY, valueW, Math.max(8, n(p.height, 20)), p.valueFont, n(p.valueFontSize, 18), c(p.valueColor, "#FFFFFFFF")));
+    children.push(textNode("value", p.valueText || "", n(p.valueX, 0), n(p.valueY, 4), n(p.valueW, 0), h, p.valueFont, n(p.valueFontSize, 18), c(p.valueColor, "#FFFFFFFF")));
   }
   if (p.unitVisible === true) {
-    children.push(textNode("unit", p.unitText || "", unitX, valueY, unitW, Math.max(8, n(p.height, 20)), p.unitFont, n(p.unitFontSize, n(p.valueFontSize, 18)), c(p.unitColor, "#99FFFFFF")));
+    children.push(textNode("unit", p.unitText || "", n(p.unitX, 0), n(p.unitY, 4), n(p.unitW, 0), h, p.unitFont, n(p.unitFontSize, n(p.valueFontSize, 18)), c(p.unitColor, "#99FFFFFF")));
   }
   if (p.extraVisible === true) {
-    children.push(textNode("extra", p.extraText || "", extraX, valueY, Math.max(1, n(p.extraW, 10)), Math.max(8, n(p.height, 20)), p.extraFont, n(p.extraFontSize, n(p.valueFontSize, 18)), c(p.extraColor, "#77FFFFFF")));
+    children.push(textNode("extra", p.extraText || "", n(p.extraX, 0), n(p.extraY, 4), n(p.extraW, 0), h, p.extraFont, n(p.extraFontSize, n(p.valueFontSize, 18)), c(p.extraColor, "#77FFFFFF")));
   }
   return ui.stack({
     key: "text:layer",
@@ -246,7 +152,7 @@ function compactTextRow(p) {
 }
 
 function coordinatesRow(p) {
-  const x = layoutValue(layout.textXById, p.id || "", layout.textX) * n(p.scale, 1);
+  const x = n(p.valueX, 0);
   const y = n(p.valueY, 4);
   const h = Math.max(8, n(p.height, 20) - y);
   const fontSize = n(p.valueFontSize, 18 * n(p.scale, 1));
@@ -281,11 +187,9 @@ function digitLayer(p) {
   if (p.digitAnimation !== true) return compactTextRow(p);
   const progress = Math.max(0, Math.min(1, n(p.digitProgress, 1)));
   const offset = n(p.digitOffset, 8) * (1 - progress);
-  const scale = n(p.scale, 1);
-  const valueX = layoutValue(layout.textXById, p.id || "", layout.textX) * scale;
+  const valueX = n(p.valueX, 0);
   const valueY = n(p.valueY, 4);
-  const valueW = measuredValueW(p, scale);
-  const unitX = valueX + valueW + Math.max(1, 2 * scale);
+  const valueW = n(p.valueW, 0);
   const currentY = -offset + 2;
   const previousY = n(p.digitOffset, 8) * progress + 2;
   const children = [
@@ -299,10 +203,10 @@ function digitLayer(p) {
     }),
   ];
   if (p.unitVisible === true) {
-    children.push(textNode("unit", p.unitText || "", unitX, valueY, Math.max(1, slot(layout.unitSlots, p.id || "", n(p.unitW, 10) / Math.max(0.001, scale), layout.unitSlots.default) * scale), Math.max(8, n(p.height, 20)), p.unitFont, n(p.unitFontSize, n(p.valueFontSize, 18)), c(p.unitColor, "#99FFFFFF")));
+    children.push(textNode("unit", p.unitText || "", n(p.unitX, 0), n(p.unitY, valueY), n(p.unitW, 0), Math.max(8, n(p.height, 20)), p.unitFont, n(p.unitFontSize, n(p.valueFontSize, 18)), c(p.unitColor, "#99FFFFFF")));
   }
   if (p.extraVisible === true) {
-    children.push(textNode("extra", p.extraText || "", n(p.extraX, 0), n(p.extraY, valueY), Math.max(1, n(p.extraW, 10)), Math.max(8, n(p.height, 20)), p.extraFont, n(p.extraFontSize, n(p.valueFontSize, 18)), c(p.extraColor, "#77FFFFFF")));
+    children.push(textNode("extra", p.extraText || "", n(p.extraX, 0), n(p.extraY, valueY), n(p.extraW, 0), Math.max(8, n(p.height, 20)), p.extraFont, n(p.extraFontSize, n(p.valueFontSize, 18)), c(p.extraColor, "#77FFFFFF")));
   }
   return ui.stack({
     key: "digit:layer",

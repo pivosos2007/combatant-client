@@ -64,6 +64,20 @@ public record UiCoverageProgram(List<Term> terms) {
         return new UiCoverageProgram(next);
     }
 
+    /** Rebase all terms together, preserving their ordered boolean/coverage composition. */
+    public UiCoverageProgram rebase(float x, float y, float scaleX, float scaleY) {
+        // Validate even for the identity transform; invalid coordinate input is never a no-op.
+        UiCoverageField first = terms.getFirst().field().rebase(x, y, scaleX, scaleY);
+        if (first == terms.getFirst().field()) return this;
+        var next = new ArrayList<Term>(terms.size());
+        next.add(new Term(Combine.REPLACE, first));
+        for (int i = 1; i < terms.size(); i++) {
+            Term term = terms.get(i);
+            next.add(new Term(term.combine(), term.field().rebase(x, y, scaleX, scaleY)));
+        }
+        return new UiCoverageProgram(next);
+    }
+
     public float sample(float logicalX, float logicalY) {
         float coverage = terms.getFirst().field().sample(logicalX, logicalY);
         for (int i = 1; i < terms.size(); i++) {

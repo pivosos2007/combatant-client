@@ -90,10 +90,15 @@ public enum ClipFunction {
     }
 
     public static void pop() {
-        if (STACK.depth() == 0) return;
+        if (!STACK.canPop()) return;
         // Flush while the closing scope is still current so deferred submit metadata captures it.
         UiRenderDispatcher.flushBatch(UiFlushReason.SCISSOR);
         STACK.pop();
+    }
+
+    /** Restores the extraction clip for synchronous deferred UI recording and submission. */
+    public static void withCapturedSnapshot(UiClipSnapshot snapshot, Runnable action) {
+        STACK.withCaptured(snapshot, action);
     }
 
     public static void resetForNewFrame() {

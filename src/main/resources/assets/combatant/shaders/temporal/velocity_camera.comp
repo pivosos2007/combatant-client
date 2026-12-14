@@ -41,14 +41,15 @@ void main() {
 
     // Minecraft uses reversed-Z; zero is the clear/far value and contains no geometry motion.
     float depth = texelFetch(u_ResolvedDepth, pixel, 0).r;
-    if (depth <= 0.0) {
+    if (isnan(depth) || isinf(depth) || depth <= 0.0 || depth > 1.0) {
         storeInvalid(pixel);
         return;
     }
 
     float gbufferDepth = texelFetch(u_GbufferDepth, pixel, 0).r;
     float ownershipTolerance = max(1e-6, abs(gbufferDepth) * 1e-5);
-    if (gbufferDepth <= 0.0 || abs(depth - gbufferDepth) > ownershipTolerance) {
+    if (isnan(gbufferDepth) || isinf(gbufferDepth) || gbufferDepth <= 0.0 || gbufferDepth > 1.0
+            || abs(depth - gbufferDepth) > ownershipTolerance) {
         // Forward/object geometry has no previous object transform in the shared contract yet.
         // Zero velocity would falsely mean stationary+valid, so publish invalid motion instead.
         storeInvalid(pixel);
@@ -60,26 +61,31 @@ void main() {
     float ndcZ = depth * u_Camera.depthNdcTransform.x + u_Camera.depthNdcTransform.y;
 
     vec4 currentViewH = u_Camera.currentInverseProjection * vec4(ndcXY, ndcZ, 1.0);
-    if (abs(currentViewH.w) < 1e-7) {
+    if (any(isnan(currentViewH)) || any(isinf(currentViewH)) || abs(currentViewH.w) < 1e-7) {
         storeInvalid(pixel);
         return;
     }
     vec3 currentViewPosition = currentViewH.xyz / currentViewH.w;
 
-    // Captured world matrices are camera-relative. Restore world-relative position, then express
-    // the same point from the previous camera before projecting with the previous frame matrices.
-    vec3 currentWorldRelative = (u_Camera.currentInverseView * vec4(currentViewPosition, 0.0)).xyz;
+    // A depth sample reconstructs a point, not a direction. Preserve inverse-view translation.
+    // Convert that point to the previous camera-relative origin before reprojection.
+    vec3 currentWorldRelative = (u_Camera.currentInverseView * vec4(currentViewPosition, 1.0)).xyz;
     vec3 previousWorldRelative = currentWorldRelative + u_Camera.cameraDelta.xyz;
     vec4 previousClip = u_Camera.previousProjection * u_Camera.previousView * vec4(previousWorldRelative, 1.0);
 
-    if (abs(previousClip.w) < 1e-7) {
+    if (any(isnan(previousClip)) || any(isinf(previousClip)) || previousClip.w <= 1e-7) {
         storeInvalid(pixel);
         return;
     }
 
     vec2 previousUv = (previousClip.xy / previousClip.w) * 0.5 + 0.5;
-    // Canonical contract: velocity = currentUV - previousUV.
+    // Both endpoints use the current raster jitter; it cancels in their UV difference.
     vec2 velocity = uv - previousUv;
+    // Do not publish a non-finite or unrepresentable RG16F value as valid motion.
+    if (any(isnan(velocity)) || any(isinf(velocity)) || any(greaterThan(abs(velocity), vec2(65504.0)))) {
+        storeInvalid(pixel);
+        return;
+    }
     imageStore(u_Velocity, pixel, vec4(velocity, 0.0, 0.0));
     imageStore(u_MotionValidity, pixel, vec4(1.0, 0.0, 0.0, 0.0));
 }

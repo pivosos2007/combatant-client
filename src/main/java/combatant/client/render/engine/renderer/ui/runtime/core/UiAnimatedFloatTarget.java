@@ -42,7 +42,7 @@ final class UiAnimatedFloatTarget {
     boolean publish(Object lease, float value) {
         if (!isCurrent(lease)) return false;
         if (!Float.isFinite(value)) throw new IllegalArgumentException("Non-finite animated output");
-        if (node.patchAnimatedFloat(props, slot, lease, value)) runtime.animatedPropChanged();
+        node.patchAnimatedFloat(props, slot, lease, value);
         return true;
     }
 

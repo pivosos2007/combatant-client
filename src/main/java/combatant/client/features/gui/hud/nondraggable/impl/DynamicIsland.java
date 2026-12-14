@@ -724,11 +724,12 @@ public final class DynamicIsland extends AbstractHudElement {
                 width,
                 height,
                 props::asMap,
-                () -> islandRuntimePatches(props),
-                () -> islandBoundsPatches(props)
+                () -> islandRuntimePatches(props)
         );
         if (baked == null) return false;
-        baked.render(new UiRenderContext(renderer, textRenderer, ctx, tickDelta, UiProjectionMode.UNSCALED_LOGICAL));
+        // Apply animated geometry after runtime layout, which can restore the authored bounds.
+        baked.render(new UiRenderContext(renderer, textRenderer, ctx, tickDelta, UiProjectionMode.UNSCALED_LOGICAL),
+                () -> baked.patchBoundsByKey(islandBoundsPatches(props)));
         return true;
     }
 

@@ -46,9 +46,22 @@ public final class UiScriptSources implements ClientServiceProvider {
         return source;
     }
 
-    /** Private per-instance source; never participates in class-based provider discovery. */
+    /** Registers an owner-local projection without granting scalar state authority. */
     static Registration registerMounted(OwnerScope owner, UiScriptDataStore.Schema schema,
                                         BiConsumer<Registration, UiScriptDataStore.Snapshot> refresh) {
+        return registerMountedProjection(owner, schema, refresh, null);
+    }
+
+    /** Registers a projection with the exact native component-state capability. */
+    static Registration registerMounted(OwnerScope owner, UiScriptDataStore.Schema schema,
+                                        BiConsumer<Registration, UiScriptDataStore.Snapshot> refresh,
+                                        UiMountedState.Binding binding) {
+        return registerMountedProjection(owner, schema, refresh, Objects.requireNonNull(binding));
+    }
+
+    private static Registration registerMountedProjection(OwnerScope owner, UiScriptDataStore.Schema schema,
+                                        BiConsumer<Registration, UiScriptDataStore.Snapshot> refresh,
+                                        UiMountedState.Binding binding) {
         owner.requireOpen();
         Registry registry = active;
         if (registry == null) throw new IllegalStateException("UI sources inactive");
@@ -56,6 +69,7 @@ public final class UiScriptSources implements ClientServiceProvider {
         registry.owner.requireOpen();
         if (!owner.isActive()) throw new IllegalStateException("Mounted UI source owner inactive");
         Registration source = new Registration(registry, owner, schema, Objects.requireNonNull(refresh));
+        source.mountedBinding = binding;
         owner.own(source);
         registry.mounted.put(source, Boolean.TRUE);
         return source;
@@ -103,6 +117,7 @@ public final class UiScriptSources implements ClientServiceProvider {
         private Subscription subscriptions;
         private BiConsumer<Registration, UiScriptDataStore.Snapshot> refresh;
         private final boolean mounted;
+        private UiMountedState.Binding mountedBinding;
 
         private Registration(Registry registry, OwnerScope owner, UiScriptDataStore.Schema schema,
                              BiConsumer<Registration, UiScriptDataStore.Snapshot> refresh) {
@@ -150,7 +165,7 @@ public final class UiScriptSources implements ClientServiceProvider {
         private void retire() {
             while (subscriptions != null) subscriptions.detach();
             store.close();
-            store = null; owner = null; registry = null; refresh = null;
+            store = null; owner = null; registry = null; refresh = null; mountedBinding = null;
         }
     }
 
@@ -160,6 +175,12 @@ public final class UiScriptSources implements ClientServiceProvider {
     public static final class ReadView {
         private final Registration source;
         private ReadView(Registration source) { this.source = source; }
+        /** Owner-side only; this capability never enters a detached snapshot. */
+        UiMountedState.Binding mountedBinding() {
+            source.checkThread();
+            return source.available() ? source.mountedBinding : null;
+        }
+
         public UiScriptDataStore.Snapshot snapshot() {
             source.checkThread();
             if (!source.available()) return null;

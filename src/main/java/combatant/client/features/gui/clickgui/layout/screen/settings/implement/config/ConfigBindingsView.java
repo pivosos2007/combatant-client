@@ -27,7 +27,9 @@ public final class ConfigBindingsView {
         Map<?, ?> labels = (Map<?, ?>) props.get("labels");
         String selected = (String) props.get("context");
         boolean local = Boolean.TRUE.equals(props.get("local"));
-        boolean editing = Boolean.TRUE.equals(props.get("fieldEditing"));
+        boolean fieldDisabled = Boolean.TRUE.equals(props.get("fieldDisabled"))
+                || Boolean.TRUE.equals(props.get("pendingRemoval"));
+        boolean editing = !fieldDisabled && Boolean.TRUE.equals(props.get("fieldEditing"));
         text("profile_name", props.get("profileName"));
         text("edit_mode", labels.get(Boolean.TRUE.equals(props.get("pendingRemoval"))
                 ? "deleting_assignment" : Boolean.TRUE.equals(props.get("editingExisting"))
@@ -37,9 +39,15 @@ public final class ConfigBindingsView {
         String value = (String) props.get("value");
         text("address:value", editing ? "" : value.isEmpty()
                 ? labels.get(local ? "world_hint" : "server_hint") : value);
-        patch("address:value", Map.of("color", color(value.isEmpty() ? "muted" : "text")));
-        patch("address", Map.of("stateValues", Map.of("focusVisual", editing,
-                "disabled", Boolean.TRUE.equals(props.get("fieldDisabled")))));
+        patch("address:value", Map.of("color", color(fieldDisabled ? "disabled" : value.isEmpty() ? "muted" : "text")));
+        patch("address", Map.of("disabled", fieldDisabled,
+                "stateValues", Map.of("focusVisual", editing, "disabled", fieldDisabled)));
+        // The script tree may have been baked while removal was pending. Update the
+        // same chrome as initial authoring, including the reactive stroke's base.
+        Object fieldStroke = color(fieldDisabled ? "disabled" : "border");
+        patch("address:background", Map.of("fill", color(fieldDisabled ? "disabledSurface" : "field"),
+                "stroke", fieldStroke, "strokeReactive", Map.of("base", fieldStroke,
+                        "mix", color("accent"), "mixTerms", Map.of("focusVisual", 1))));
         button("save", Boolean.TRUE.equals(props.get("canSave")));
         button("cancel", Boolean.TRUE.equals(props.get("canCancel")));
         text("save:label", props.get("saveLabel"));

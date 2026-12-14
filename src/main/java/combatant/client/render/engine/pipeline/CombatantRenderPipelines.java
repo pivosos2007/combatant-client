@@ -19,6 +19,7 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import combatant.client.render.engine.pipeline.entity.RigRenderPipelines;
+import combatant.client.render.engine.pipeline.ui.MapTilePipelines;
 import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
 import combatant.client.render.engine.pipeline.ui.UiTexturePipelines;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
@@ -194,6 +195,14 @@ public enum CombatantRenderPipelines {
     }
 
     public static RenderPipeline analyticClipTexturedPipeline(RenderPipeline pipeline) {
+        if (pipeline == MapTilePipelines.UI_MAP_TILE_LIGHT
+                || pipeline == MapTilePipelines.UI_MAP_TILE_LIGHT_ANALYTIC_CLIP) {
+            return MapTilePipelines.UI_MAP_TILE_LIGHT_ANALYTIC_CLIP;
+        }
+        if (pipeline == MapTilePipelines.UI_MAP_TILE_OPAQUE
+                || pipeline == MapTilePipelines.UI_MAP_TILE_OPAQUE_ANALYTIC_CLIP) {
+            return MapTilePipelines.UI_MAP_TILE_OPAQUE_ANALYTIC_CLIP;
+        }
         if (pipeline == UiTexturePipelines.UI_TEXTURED) return UiTexturePipelines.UI_TEXTURED_ANALYTIC_CLIP;
         if (pipeline == UiTexturePipelines.UI_TEXTURED_FAST) {
             return UiTexturePipelines.UI_TEXTURED_FAST_ANALYTIC_CLIP;

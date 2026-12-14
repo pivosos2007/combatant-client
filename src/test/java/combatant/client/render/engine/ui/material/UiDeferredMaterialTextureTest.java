@@ -56,7 +56,7 @@ final class UiDeferredMaterialTextureTest {
 
     private static UiShaderMaterialSpec material(UiMaterialTextureInput input) {
         return UiShaderMaterialSpec.definition(ID, SHADER,
-                List.of(new UiShaderMaterialSpec.Scalar("intensity", UiMaterialRegistry.Unit.FRACTION, 0f, 1f, .5f)),
+                List.of(new UiShaderMaterialSpec.Scalar("intensity", UiMaterialContract.Unit.FRACTION, 0f, 1f, .5f)),
                 List.of(new UiShaderMaterialSpec.Texture("pattern", input))).defaults();
     }
 
@@ -170,7 +170,7 @@ final class UiDeferredMaterialTextureTest {
         var deferred = UiMaterialTextureInput.deferred(REQUEST);
         var different = UiMaterialTextureInput.deferred(Map.of("assetType", "material-pattern", "asset", "different"));
         var def = UiShaderMaterialSpec.definition(ID, SHADER,
-                List.of(new UiShaderMaterialSpec.Scalar("intensity", UiMaterialRegistry.Unit.FRACTION, 0, 1, .5f)),
+                List.of(new UiShaderMaterialSpec.Scalar("intensity", UiMaterialContract.Unit.FRACTION, 0, 1, .5f)),
                 List.of(new UiShaderMaterialSpec.Texture("pattern", deferred)));
         var original = def.instantiate(Map.of());
         var changed = original.with(Map.of("pattern", different));

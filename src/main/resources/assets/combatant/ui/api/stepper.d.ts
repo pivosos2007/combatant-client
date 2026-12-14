@@ -7,6 +7,8 @@
 
 import type { UiButtonDefinition, UiButtonPresentation, UiValueControlProps } from './control.js';
 import type { UiTextControlProps } from './text-field.js';
+import type { UiSettingCallbackProps, UiSettingFocusedInputProps, UiSettingFocusedCommand,
+  UiSettingScalarApply, UiSettingScalarPreview, UiSettingWireScalarMap } from './setting-control.js';
 import type { UiActionRef, UiInlineStyle, UiNode, UiSemanticComponent, UiSemanticOptions, UiSemanticScope } from './ui.js';
 
 export type UiStepperSlot = 'leading' | 'label' | 'trailing';
@@ -47,7 +49,18 @@ export type UiNumberFieldDefinition<P extends object, A extends 'inline' | 'stac
   presentValue(props: UiNumberFieldSnapshot<P, A>, scope: UiSemanticScope<UiStepperSlot>): UiButtonPresentation;
   presentStep: UiButtonDefinition<'action', { direction: UiStepperDirection; stepper: UiNumberFieldSnapshot<P, A> }>['present'];
 };
+export type UiNumericEditorKind = 'i32' | 'i64' | 'f32' | 'f64';
+/** Apply/preview text is the complete token from the editor, not an input fragment. */
+export type UiNumericEditorDecision = Readonly<{ type: 'apply'; text: string }> |
+  Readonly<{ type: 'preview'; text: string | null }> | Readonly<{ type: 'begin' | 'commit' | 'cancel' }>;
 export declare const numberField: Readonly<{
+  /** Mounted numeric edit callback. Invalid Apply emits no command; invalid or null Preview
+   * clears the admitted native draft. i64 remains exact. The editor supplies complete text and
+   * semantic decisions; focus, caret/IME, model normalization and commit admission remain native.
+   * This callback does not change the binary64 presentation contract of define(). */
+  focused<K extends UiNumericEditorKind>(props: UiSettingCallbackProps<NoInfer<UiSettingWireScalarMap[K]>>,
+    kind: K, decide: (current: UiSettingFocusedInputProps<NoInfer<UiSettingWireScalarMap[K]>>) =>
+      UiNumericEditorDecision | null): UiSettingFocusedCommand<UiSettingScalarApply<K>, UiSettingScalarPreview<K>> | null;
   /** Controlled presentation; text editing and IME remain host-owned. */
   define<P extends object = Record<never, never>>(id: string, definition: UiNumberFieldDefinition<P, 'inline'> &
     { arrangement?: 'inline' }): UiSemanticComponent<UiNumberFieldProps & P & { stepGroupStyle?: never }, UiStepperSlot>;

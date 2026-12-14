@@ -583,6 +583,7 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
     @Inject(method = "renderLevel", at = @At("HEAD"))
     private void combatant$beginWorldMsaa(CallbackInfo ci) {
         PreTranslucentDepth.reset();
+        WorldSceneDepth.reset();
         SeeInvisiblesVisualDepth.reset();
         VanillaBeforeTranslucentPass.reset();
         combatant.client.render.engine.world.EarlyShockwavePass.reset();
@@ -630,8 +631,13 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
                                                       boolean renderTerrain) {
         if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
         renderer.render(resources, renderBlockOutline, camera, fog, clearColor, renderSky, renderTerrain);
-        // A snapshot taken here would be AFTER translucent rendering and violate PRE_DEPTH.
-        // If the early capture failed, do not replace it with misleading final-world depth.
+        // This is the completed world, before the hand stage can clear its depth.
+        // Preserve the framegraph snapshot; only supply a missing main-world capture.
+        if (!IrisRuntime.isShaderpackRendererActive() && combatant$needsResolvedMainDepth()) {
+            WorldSceneDepth.captureResolvedMain(minecraft.gameRenderer.mainRenderTarget());
+        }
+        // A PRE_DEPTH snapshot taken here would be AFTER translucent rendering.
+        // If the early opaque capture failed, do not replace it with final-world depth.
         if (!IrisRuntime.isShaderpackRendererActive() && !PreTranslucentDepth.hasCapturedThisFrame()) {
             DebugLog.warnOnChange("pretranslucent-depth.no-opaque-snapshot", "vanilla-world",
                     "[PreTranslucentDepth] no opaque depth snapshot: vanilla capture hook missing or failed");
@@ -723,17 +729,9 @@ public abstract class GameRendererMixin implements IrisFinalizedSceneRenderer {
     private void combatant$renderPreHandPostProcess(DeltaTracker tickCounter) {
         {
             if (minecraft != null) {
-                {
-                    boolean needsResolvedDepth = !IrisRuntime.isShaderpackRendererActive()
-                            && combatant$needsResolvedMainDepth();
-                    boolean capturedMsaaDepth = needsResolvedDepth
-                            && MsaaWorldTarget.isActive()
-                            && WorldSceneDepth.captureResolvedMain(MsaaWorldTarget.getMsaaFramebuffer());
-                    MsaaWorldTarget.resolveToMain(minecraft);
-                    if (needsResolvedDepth && !capturedMsaaDepth) {
-                        WorldSceneDepth.captureResolvedMain(minecraft.gameRenderer.mainRenderTarget());
-                    }
-                }
+                // World depth was captured before entering the hand stage. Resolving
+                // color/depth here must not overwrite that snapshot.
+                MsaaWorldTarget.resolveToMain(minecraft);
             }
             try (RenderPhaseScope combatant$postPreHandPhase = CombatantRenderSystem.phase(RenderPhase.WORLD_POST_PRE_HAND)) {
                 float postTickDelta = tickCounter.getGameTimeDeltaPartialTick(true);

@@ -44,7 +44,7 @@ class UiScriptNumericStepperTest {
         var entry = UiScriptModuleId.of("combatant:test/numeric-stepper.js");
         var sources = new HashMap<UiScriptModuleId, String>();
         sources.put(entry, SOURCE);
-        for (String file : new String[]{"settings.js", "actions.js", "stepper.js", "control.js", "interaction.js"}) {
+        for (String file : new String[]{"settings.js", "actions.js", "stepper.js", "control.js", "interaction.js", "range.js", "setting-control.js", "collection.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptNumericStepperTest.class
                     .getResourceAsStream("/assets/combatant/ui/api/" + file))) {
                 sources.put(UiScriptModuleId.of("combatant:api/" + file),

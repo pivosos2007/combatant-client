@@ -16,5 +16,6 @@ public enum UiFlushReason {
     UI_TEXTURE,
     TEXTURED_DIRECT,
     AUTO_BATCH,
-    RENDER_END
+    RENDER_END,
+    DEFERRED_ACTION
 }

@@ -40,6 +40,7 @@ public final class UiScriptObjectConverter {
     }
 
     UiNodeSpec fragment(List<UiNodeSpec> children) {
+        UiScriptScalarDeclaration.validateNestedKeys(children);
         return UiNodeSpec.fromDetachedSnapshot("root", UiNodeType.ROOT, UiProps.EMPTY, UiStyle.DEFAULT, "",
                 UiInlineStyle.EMPTY, Map.of(), Map.of(), children);
     }
@@ -101,6 +102,8 @@ public final class UiScriptObjectConverter {
             // Explicit props override shorthand fields, including explicit null values.
             mergeRecord(props, explicitProps);
         }
+        Map<String, Object> metadata = UiScriptScalarDeclaration.prepareAuthoredSlot(mapObject(map.get("meta")), props);
+        UiScriptScalarDeclaration.validateNestedKeys(children);
         Map<String, Object> style = inlineStyle(map, type);
 
         return UiNodeSpec.fromDetachedSnapshot(
@@ -111,7 +114,7 @@ public final class UiScriptObjectConverter {
                 styleClass(map),
                 style.isEmpty() ? UiInlineStyle.EMPTY : new UiInlineStyle(style),
                 events(map),
-                mapObject(map.get("meta")),
+                metadata,
                 children
         );
     }

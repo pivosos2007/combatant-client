@@ -154,8 +154,6 @@ final class UiNativeTablePaint {
                                List<RhiGraphicsCommand> replays, GpuTextureView scene, GpuSampler sceneSampler) {
         if (batch.shaderMaterial != null && !RenderResourceReadiness.isReady())
             throw unsupported("shader material resources not published");
-        if (batch.shaderMaterial != null && !batch.shaderMaterial.isCurrentDefinition())
-            throw unsupported("stale resource material definition");
         if (batch.shaderMaterial != null && !batch.shaderMaterial.texturesBound())
             throw unsupported("unbound material texture request");
         ViewportContext viewport = UiNativeClip.compatibleViewport();

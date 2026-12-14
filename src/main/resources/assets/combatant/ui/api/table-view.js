@@ -113,7 +113,7 @@ function virtualFrame(table, { key, contentKey = 'content', headerKey = 'header'
   const snapshot = widths === undefined ? undefined : Object.freeze(widths.slice());
   const contentWidth = Math.max(viewportWidth, snapshot === undefined ? table.contentWidth : table.contentWidthFor(snapshot));
   positive(contentWidth, 'Table content width');
-  const header = table.Header === null ? null : table.Header({ key: headerKey, widths: snapshot, context });
+  const header = table.Header === null ? null : table.Header({ key: headerKey, widths: snapshot, height: headerHeight, context });
   const body = table.Body({ key: bodyKey, items, widths: snapshot, context,
     style: { width: contentWidth, height: positive(viewportHeight - headerHeight, 'Body height'), flexGrow: 0, flexShrink: 0 },
     scrollbar, smoothScroll });
