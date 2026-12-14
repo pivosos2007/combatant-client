@@ -32,6 +32,8 @@ import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.render.engine.RenderState;
 import combatant.client.render.engine.renderer.Renderer3D;
+import combatant.client.util.block.interaction.BlockInteractionPipeline;
+import combatant.client.util.block.interaction.FaceVisibility;
 
 @ModuleInfo(
         id = "airplace",
@@ -203,11 +205,17 @@ public class AirPlace extends Module implements WorldRenderContributions.Contrib
 
         if (mc.player.connection == null) return;
 
+        // The named UP face sits at lastPos.y + 1: a cursor inside the cell is off the face,
+        // and a face whose plane the eyes are behind at either measured position is hidden.
+        if (!FaceVisibility.isVisible(player, lastPos, Direction.UP)) return;
+
         Vec3 hitVec = new Vec3(
                 lastPos.getX() + 0.5,
-                lastPos.getY() + 0.5,
+                lastPos.getY() + 1.0,
                 lastPos.getZ() + 0.5
         );
+
+        if (!BlockInteractionPipeline.pointWithinReach(player, hitVec, player.blockInteractionRange())) return;
 
         BlockHitResult hit = new BlockHitResult(
                 hitVec, Direction.UP, lastPos, false

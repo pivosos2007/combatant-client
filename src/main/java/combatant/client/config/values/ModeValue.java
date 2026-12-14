@@ -145,6 +145,9 @@ public class ModeValue extends ConfigValue<String> implements Selection {
         }
         if (!validDynamic(s)) return LoadResult.invalid(Reason.of("value.option_unknown", getName(), s));
         LoadResult applied = applyLoaded(s);
+        if (applied.status() == LoadResult.Status.FAILED || applied.status() == LoadResult.Status.INVALID) {
+            return applied;
+        }
         final List<String> available;
         try {
             available = dynamicOptions.get();

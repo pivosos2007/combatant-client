@@ -102,8 +102,7 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
         if (key == null || value.contains(key)) return false;
         var next = new LinkedHashSet<>(value);
         next.add(key);
-        set(next);
-        return true;
+        return set(next).isApplied();
     }
 
     public boolean removeId(String id) {
@@ -111,8 +110,7 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
         if (key == null || !value.contains(key)) return false;
         var next = new LinkedHashSet<>(value);
         next.remove(key);
-        set(next);
-        return true;
+        return set(next).isApplied();
     }
 
     @Override
@@ -122,6 +120,12 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
 
     @Override
     public LoadResult fromJson(Object json) {
+        checkOwnerThread();
+        if (disposed()) return LoadResult.failed(combatant.client.config.model.Reason.of("value.disposed", getName()), null);
+        if (!combatant.client.config.model.SettingFailure.canRun(this)) {
+            var reason = combatant.client.config.model.SettingFailure.healthReason(this);
+            return LoadResult.failed(reason != null ? reason : combatant.client.config.model.Reason.of("value.unhealthy", getName()), null);
+        }
         if (!(json instanceof List<?> list)) {
             return LoadResult.ignored();
         }
@@ -135,7 +139,10 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
         var next = Collections.unmodifiableSet(copy);
         if (sameOrder(value, next)) return LoadResult.unchanged();
         writeValue(next);
-        changed();
+        String incident = notifyChanged();
+        if (incident != null) {
+            return LoadResult.failedAfterMutation(combatant.client.config.model.Reason.of("value.observer_failed", getName(), incident), incident);
+        }
         return LoadResult.applied();
     }
 }

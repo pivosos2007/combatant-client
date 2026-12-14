@@ -201,6 +201,12 @@ public final class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCo
 
     @Override
     public LoadResult fromJson(Object json) {
+        checkOwnerThread();
+        if (disposed()) return LoadResult.failed(combatant.client.config.model.Reason.of("value.disposed", getName()), null);
+        if (!combatant.client.config.model.SettingFailure.canRun(this)) {
+            var reason = combatant.client.config.model.SettingFailure.healthReason(this);
+            return LoadResult.failed(reason != null ? reason : combatant.client.config.model.Reason.of("value.unhealthy", getName()), null);
+        }
         if (!(json instanceof Map map)) return LoadResult.ignored();
 
         // A persisted map is an authoritative ordered membership snapshot, not an overlay.

@@ -6789,5 +6789,17 @@
   "typography.import.status.scanning": "Проверка импортированных шрифтов…",
   "typography.import.status.importing": "Проверка и импорт шрифта…",
   "typography.import.status.ready": "Доступно импортированных начертаний: %s",
-  "typography.import.status.error": "Ошибка импорта / проверки (доступно начертаний: %s)"
+  "typography.import.status.error": "Ошибка импорта / проверки (доступно начертаний: %s)",
+  "value.disposed": "Настройка %s больше не активна",
+  "value.invalid": "Недопустимое значение для %s: %s",
+  "value.restricted": "Настройка %s сейчас заблокирована",
+  "value.restriction_failed": "Ошибка проверки доступности для %s (%s)",
+  "value.not_applicable": "Настройка %s неприменима в текущем контексте",
+  "value.hidden": "Настройка %s скрыта",
+  "value.unhealthy": "Сбой настройки на этапе %s: %s",
+  "value.failed": "Не удалось обновить %s (%s)",
+  "value.observer_failed": "Сбой наблюдателя после обновления %s (%s)",
+  "value.wrong_thread": "Настройку %s можно изменять только в потоке владельца",
+  "value.unknown_member": "Неизвестный параметр %s для %s",
+  "value.option_unknown": "Неизвестный вариант %s для %s"
 }

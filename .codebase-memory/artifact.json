@@ -1,0 +1,11 @@
+{
+    "schema_version": 2,
+    "commit": "3512a305ce3162b13f48c2cc7c7b8dc2bcb6073c",
+    "indexed_at": "2026-12-14T14:26:41Z",
+    "project": "combatant-client",
+    "nodes": 204471,
+    "edges": 1004006,
+    "original_size": 594018304,
+    "compressed_size": 73118078,
+    "compression_level": 9
+}

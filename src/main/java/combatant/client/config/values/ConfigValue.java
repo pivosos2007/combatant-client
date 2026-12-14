@@ -37,10 +37,20 @@ import java.util.function.Supplier;
  */
 public abstract class ConfigValue<T> {
 
+    public enum ObserverPolicy {
+        /** Failure is reported as an incident without rejecting the mutation or detaching the observer. */
+        OPTIONAL,
+        /** Failure is reported as an incident and causes mutate/applyLoaded to return FAILED (stateChanged=true). */
+        REQUIRED
+    }
+
+    private record Subscription(LongConsumer listener, ObserverPolicy policy) {
+    }
+
     private final String name;
     protected T value;
     private long revision;
-    private CopyOnWriteArrayList<LongConsumer> listeners;
+    private CopyOnWriteArrayList<Subscription> listeners;
     private boolean sensitive;
     private List<Restriction> restrictions;
     private BooleanSupplier visibility;
@@ -48,7 +58,9 @@ public abstract class ConfigValue<T> {
     private BooleanSupplier applicability;
     private Reason inapplicableReason;
     private Supplier<String> inapplicableReasonSupplier;
+    private Supplier<Reason> inapplicableTypedReasonSupplier;
     private SettingOwner owner;
+    private volatile Thread ownerThread = Thread.currentThread();
     private boolean disposed;
 
     public ConfigValue(String name, T def) {
@@ -72,20 +84,58 @@ public abstract class ConfigValue<T> {
         return mutate(v);
     }
 
+    /** Rebinds the model owner thread when ownership migrates during initialization. */
+    public final void bindOwnerThread(Thread thread) {
+        this.ownerThread = Objects.requireNonNull(thread, "thread");
+    }
+
+    protected final void checkOwnerThread() {
+        if (Thread.currentThread() != ownerThread) {
+            throw new IllegalStateException("ConfigValue owner thread required: " + name);
+        }
+    }
+
+    private Reason healthReasonOrDefault() {
+        Reason reason = SettingFailure.healthReason(this);
+        return reason != null ? reason : Reason.of("value.unhealthy", name);
+    }
+
     /** Interactive mutation: validate, check restrictions, apply, invalidate. */
     public final MutationResult mutate(T candidate) {
+        checkOwnerThread();
         if (disposed) return MutationResult.prohibited(Reason.of("value.disposed", name));
+        if (!SettingFailure.canRun(this)) return MutationResult.prohibited(healthReasonOrDefault());
         final T next;
         try {
             next = normalizeValue(candidate);
-        } catch (RuntimeException ex) {
+        } catch (IllegalArgumentException ex) {
             return MutationResult.invalid(Reason.of("value.invalid", name, message(ex)));
+        } catch (NullPointerException ex) {
+            if (candidate == null) {
+                return MutationResult.invalid(Reason.of("value.invalid", name, message(ex)));
+            }
+            FailureBoundary.requireRecoverable(ex);
+            String incident = SettingFailure.report(this, "normalize", ex);
+            return MutationResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
+        } catch (RuntimeException ex) {
+            FailureBoundary.requireRecoverable(ex);
+            String incident = SettingFailure.report(this, "normalize", ex);
+            return MutationResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
         }
         Reason refusal = editRefusal();
         if (refusal != null) return MutationResult.prohibited(refusal);
         if (Objects.equals(get(), next)) return MutationResult.unchanged();
-        writeValue(next);
-        changed();
+        try {
+            writeValue(next);
+        } catch (RuntimeException ex) {
+            FailureBoundary.requireRecoverable(ex);
+            String incident = SettingFailure.report(this, "write", ex);
+            return MutationResult.failedAfterMutation(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
+        }
+        String observerIncident = notifyChanged();
+        if (observerIncident != null) {
+            return MutationResult.failedAfterMutation(Reason.of("value.observer_failed", name, observerIncident), observerIncident);
+        }
         return MutationResult.applied();
     }
 
@@ -99,15 +149,40 @@ public abstract class ConfigValue<T> {
      * A rejected payload leaves the previous valid value in place.
      */
     protected final LoadResult applyLoaded(T candidate) {
+        checkOwnerThread();
+        if (disposed) return LoadResult.failed(Reason.of("value.disposed", name), null);
         final T next;
         try {
             next = normalizeValue(candidate);
-        } catch (RuntimeException ex) {
+        } catch (IllegalArgumentException ex) {
             return LoadResult.invalid(Reason.of("value.invalid", name, message(ex)));
+        } catch (NullPointerException ex) {
+            if (candidate == null) {
+                return LoadResult.invalid(Reason.of("value.invalid", name, message(ex)));
+            }
+            FailureBoundary.requireRecoverable(ex);
+            String incident = SettingFailure.report(this, "normalize", ex);
+            return LoadResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
+        } catch (RuntimeException ex) {
+            FailureBoundary.requireRecoverable(ex);
+            String incident = SettingFailure.report(this, "normalize", ex);
+            return LoadResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
+        }
+        if (!SettingFailure.canRun(this)) {
+            return LoadResult.failed(healthReasonOrDefault(), null);
         }
         if (Objects.equals(get(), next)) return LoadResult.unchanged();
-        writeValue(next);
-        changed();
+        try {
+            writeValue(next);
+        } catch (RuntimeException ex) {
+            FailureBoundary.requireRecoverable(ex);
+            String incident = SettingFailure.report(this, "write", ex);
+            return LoadResult.failedAfterMutation(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
+        }
+        String observerIncident = notifyChanged();
+        if (observerIncident != null) {
+            return LoadResult.failedAfterMutation(Reason.of("value.observer_failed", name, observerIncident), observerIncident);
+        }
         return LoadResult.applied();
     }
 
@@ -116,7 +191,9 @@ public abstract class ConfigValue<T> {
      * Returns null when the mutation may proceed.
      */
     protected final MutationResult editGate() {
+        checkOwnerThread();
         if (disposed) return MutationResult.prohibited(Reason.of("value.disposed", name));
+        if (!SettingFailure.canRun(this)) return MutationResult.prohibited(healthReasonOrDefault());
         Reason refusal = editRefusal();
         return refusal == null ? null : MutationResult.prohibited(refusal);
     }
@@ -129,6 +206,7 @@ public abstract class ConfigValue<T> {
             try {
                 reason = restriction.refuse();
             } catch (RuntimeException ex) {
+                FailureBoundary.requireRecoverable(ex);
                 String incident = SettingFailure.report(this, "restriction " + restriction.id(), ex);
                 return Reason.of("value.restriction_failed", restriction.id(), incident == null ? "" : incident);
             }
@@ -141,10 +219,20 @@ public abstract class ConfigValue<T> {
 
     /** The callback is an invalidation signal; read the current value on the model owner thread. */
     public final AutoCloseable subscribe(LongConsumer listener) {
-        Objects.requireNonNull(listener);
+        return subscribe(listener, ObserverPolicy.OPTIONAL);
+    }
+
+    public final AutoCloseable subscribeRequired(LongConsumer listener) {
+        return subscribe(listener, ObserverPolicy.REQUIRED);
+    }
+
+    public final AutoCloseable subscribe(LongConsumer listener, ObserverPolicy policy) {
+        Objects.requireNonNull(listener, "listener");
+        Objects.requireNonNull(policy, "policy");
+        checkOwnerThread();
         if (disposed) throw new IllegalStateException("Value disposed: " + name);
         if (listeners == null) listeners = new CopyOnWriteArrayList<>();
-        LongConsumer registration = listener::accept;
+        Subscription registration = new Subscription(listener::accept, policy);
         var subscriptions = listeners;
         subscriptions.add(registration);
         return () -> subscriptions.remove(registration);
@@ -152,16 +240,31 @@ public abstract class ConfigValue<T> {
 
     /** For composite values, call only after the entire mutation is consistent. */
     protected final void changed() {
+        notifyChanged();
+    }
+
+    /**
+     * Advances revision and invokes all observers without detaching failing observers.
+     * Returns the first incident id from a {@link ObserverPolicy#REQUIRED} observer failure, or null.
+     */
+    protected final String notifyChanged() {
         long next = ++revision;
-        if (listeners == null) return;
-        for (LongConsumer listener : listeners) {
-            try { listener.accept(next); }
-            catch (RuntimeException ex) {
+        if (listeners == null) return null;
+        String requiredFailureIncident = null;
+        for (Subscription sub : listeners) {
+            try {
+                sub.listener().accept(next);
+            } catch (RuntimeException ex) {
                 FailureBoundary.requireRecoverable(ex);
-                listeners.remove(listener);
-                DebugLog.error("Config observer detached after exception", ex);
+                String phase = sub.policy() == ObserverPolicy.REQUIRED ? "observer.required" : "observer";
+                String incident = SettingFailure.report(this, phase, ex);
+                DebugLog.error("Config observer threw exception (policy=" + sub.policy() + ")", ex);
+                if (sub.policy() == ObserverPolicy.REQUIRED && requiredFailureIncident == null) {
+                    requiredFailureIncident = incident == null ? "" : incident;
+                }
             }
         }
+        return requiredFailureIncident;
     }
 
     // ---- declaration -------------------------------------------------------------------------
@@ -182,11 +285,36 @@ public abstract class ConfigValue<T> {
         return restrict(Restriction.when("editable", blocked, refusal));
     }
 
+    public final <V extends ConfigValue<T>> V editableWhen(BooleanSupplier blocked, Supplier<Reason> refusalSupplier) {
+        return restrict(Restriction.when("editable", blocked, refusalSupplier));
+    }
+
     /** Marks the value as not applicable to the current context; it stays readable. */
     public final <V extends ConfigValue<T>> V applicableWhen(BooleanSupplier applicable, Reason inapplicableReason) {
         this.applicability = Objects.requireNonNull(applicable, "applicable");
         this.inapplicableReason = inapplicableReason;
         this.inapplicableReasonSupplier = null;
+        this.inapplicableTypedReasonSupplier = null;
+        return self();
+    }
+
+    /** Availability driven by a fixed typed reason. */
+    public final <V extends ConfigValue<T>> V unavailableWhen(BooleanSupplier unavailable, Reason reason) {
+        Objects.requireNonNull(unavailable, "unavailable");
+        this.applicability = () -> !unavailable.getAsBoolean();
+        this.inapplicableReason = reason;
+        this.inapplicableReasonSupplier = null;
+        this.inapplicableTypedReasonSupplier = null;
+        return self();
+    }
+
+    /** Availability driven by a typed reason supplier; fail-closed if null/throwing. */
+    public final <V extends ConfigValue<T>> V unavailableWhenReason(BooleanSupplier unavailable, Supplier<Reason> reason) {
+        Objects.requireNonNull(unavailable, "unavailable");
+        this.applicability = () -> !unavailable.getAsBoolean();
+        this.inapplicableReason = null;
+        this.inapplicableReasonSupplier = null;
+        this.inapplicableTypedReasonSupplier = reason;
         return self();
     }
 
@@ -196,6 +324,7 @@ public abstract class ConfigValue<T> {
         this.applicability = () -> !unavailable.getAsBoolean();
         this.inapplicableReason = null;
         this.inapplicableReasonSupplier = reason;
+        this.inapplicableTypedReasonSupplier = null;
         return self();
     }
 
@@ -211,29 +340,52 @@ public abstract class ConfigValue<T> {
         return evaluated != null && evaluated;
     }
 
-    /** Fail-closed availability: inapplicable or unhealthy values are unavailable. */
+    /** Single-dimension applicability check without evaluating visibility or edit restrictions. */
+    public final boolean isApplicable() {
+        if (applicability == null) return true;
+        Boolean evaluated = evaluate(applicability, "applicability");
+        return evaluated != null && evaluated;
+    }
+
+    /** Single-dimension editability check without evaluating visibility or applicability. */
+    public final boolean isEditable() {
+        return editRefusalReason() == null;
+    }
+
+    /** Single-dimension edit refusal reason, or null when editable. */
+    public final Reason editRefusalReason() {
+        if (disposed) return Reason.of("value.disposed", name);
+        return editRefusal();
+    }
+
+    /** Fail-closed availability: inapplicable, uneditable, or unhealthy values are unavailable. */
     public final boolean isAvailable() {
         return unavailableReason() == null;
     }
 
-    /** Evaluated unavailable reason text, or null when available. */
+    /** Evaluated unavailable reason text, or null when available (includes edit refusal). */
     public final String unavailableReason() {
-        SettingStatus status = status();
-        if (!status.applicable()) {
-            return status.inapplicableReason() == null ? "value.restricted" : status.inapplicableReason().code();
-        }
-        if (status.health() != SettingStatus.Health.OPERATIONAL) {
-            return status.healthReason() == null ? "value.unhealthy" : status.healthReason().code();
-        }
-        return null;
+        Reason blocking = status().blockingReason();
+        return blocking == null ? null : blocking.code();
     }
 
     private Reason evaluateInapplicableReason() {
+        if (inapplicableTypedReasonSupplier != null) {
+            try {
+                Reason supplied = inapplicableTypedReasonSupplier.get();
+                return supplied != null ? supplied : Reason.of("value.not_applicable", name);
+            } catch (RuntimeException ex) {
+                FailureBoundary.requireRecoverable(ex);
+                SettingFailure.report(this, "applicability", ex);
+                return Reason.of("value.restriction_failed", name);
+            }
+        }
         if (inapplicableReasonSupplier != null) {
             try {
                 String text = (String) inapplicableReasonSupplier.get();
                 return text == null || text.isBlank() ? Reason.of("value.restricted", name) : Reason.of(text);
             } catch (RuntimeException ex) {
+                FailureBoundary.requireRecoverable(ex);
                 SettingFailure.report(this, "applicability", ex);
                 return Reason.of("value.restriction_failed", name);
             }
@@ -283,7 +435,7 @@ public abstract class ConfigValue<T> {
                 inapplicable = evaluateInapplicableReason();
             }
         }
-        Reason refusal = editRefusal();
+        Reason refusal = editRefusalReason();
         return SettingStatus.of(visible, hidden, refusal == null, refusal,
                 applicable, inapplicable, SettingFailure.health(this), SettingFailure.healthReason(this));
     }
@@ -292,6 +444,7 @@ public abstract class ConfigValue<T> {
         try {
             return supplier.getAsBoolean();
         } catch (RuntimeException ex) {
+            FailureBoundary.requireRecoverable(ex);
             SettingFailure.report(this, phase, ex);
             return null;
         }
@@ -310,14 +463,17 @@ public abstract class ConfigValue<T> {
 
     public final boolean disposed() { return disposed; }
 
-    /** Releases observers and restrictions; later mutations are refused instead of silently applied. */
+    /** Releases observers, restrictions, and failure incidents; later mutations are refused. */
     public final void dispose() {
         disposed = true;
         restrictions = null;
         visibility = null;
         applicability = null;
+        inapplicableReason = null;
         inapplicableReasonSupplier = null;
+        inapplicableTypedReasonSupplier = null;
         if (listeners != null) listeners.clear();
+        SettingFailure.unregister(this);
     }
 
     // ---- serialization -----------------------------------------------------------------------

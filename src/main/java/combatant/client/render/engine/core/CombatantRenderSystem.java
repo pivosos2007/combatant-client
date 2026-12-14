@@ -181,6 +181,8 @@ public enum CombatantRenderSystem {
                 combatant.client.render.engine.rhi.RhiDrawSupport.step(
                         "UNIFORMS", UNIFORMS::close),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "Fonts", combatant.client.render.engine.text.Fonts::onBackendChanged),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
                         "previousRhi", () -> {
                             if (previous != null) previous.close();
                         })

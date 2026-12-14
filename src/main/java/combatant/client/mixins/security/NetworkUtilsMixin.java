@@ -105,7 +105,7 @@ public abstract class NetworkUtilsMixin {
     }
 
     @Unique
-    static URL resolveAndValidateRedirect(URL base, String location) throws IOException {
+    private static URL resolveAndValidateRedirect(URL base, String location) throws IOException {
         if (base == null) {
             throw new ProtocolException("Missing base URL for redirect");
         }

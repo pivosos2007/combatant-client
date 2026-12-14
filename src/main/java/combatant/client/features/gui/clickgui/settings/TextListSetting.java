@@ -84,8 +84,7 @@ public class TextListSetting extends Setting implements TextEditorOwner {
                 .map(this::normalizeEntry)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
-        value.set(parsed);
-        if (getParent() != null) getParent().saveConfig();
+        if (value.set(parsed).isApplied() && getParent() != null) getParent().saveConfig();
     }
 
     public Set<String> getValueSet() {
@@ -95,8 +94,9 @@ public class TextListSetting extends Setting implements TextEditorOwner {
     }
 
     public void setValueSet(Set<String> next) {
-        value.set(next == null ? new LinkedHashSet<>() : next);
-        if (getParent() != null) getParent().saveConfig();
+        if (value.set(next == null ? new LinkedHashSet<>() : next).isApplied() && getParent() != null) {
+            getParent().saveConfig();
+        }
     }
 
     public PickerMode getPickerMode() {

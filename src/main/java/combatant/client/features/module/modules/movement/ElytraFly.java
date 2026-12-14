@@ -243,7 +243,6 @@ public class ElytraFly extends Module {
 
         if (shouldStopOperating(player) && player.isFallFlying()) {
             player.stopFallFlying();
-            sendStartGlidingPacket(player);
             needsToRestart = false;
             return;
         }
@@ -253,7 +252,6 @@ public class ElytraFly extends Module {
             applyTickMode(player);
 
             if (durabilityExploit.get() && shouldRunDurabilityExploit()) {
-                sendStartGlidingPacket(player);
                 needsToRestart = true;
             }
         } else if (needsToRestart && durabilityExploit.get()) {
@@ -681,12 +679,14 @@ public class ElytraFly extends Module {
     }
 
     /**
-     * Reproduces the vanilla rocket boost ({@code v += look * 0.1 + (look * 1.5 - v) * 0.5}) but with the
-     * rotation the server actually knows (silent rotation), so Grim's prediction sees the same look vector.
+     * The event replaces the rocket's input velocity; vanilla then applies
+     * {@code 0.5 * input + 0.85 * look} using the movement rotation. Velocity
+     * control therefore offsets the input by twice the boost delta instead of
+     * applying the rocket formula itself.
      */
     @EventHandler
     private void onFirework(FireworkEvent event) {
-        if (!isEnabled() || mode.get() != Mode.FIREWORK) return;
+        if (!isEnabled() || mode.get() != Mode.FIREWORK || !fireworkVelocityControl.get()) return;
 
         LocalPlayer player = mc.player;
         if (player == null || !player.isFallFlying()) return;
@@ -696,20 +696,12 @@ public class ElytraFly extends Module {
             return;
         }
 
-        Vec3 currentVelocity = event.getVector();
-        Rotation moveRotation = RotationManager.INSTANCE.getMovementRotation();
-        Vec3 lookVector = moveRotation.directionVector();
-        Vec3 wantedFireworkVelocity = lookVector.scale(1.5);
+        double boost = VANILLA_FIREWORK_BOOST * fireworkVelocityFactor.get();
+        double inputDelta = 2.0D * (boost - VANILLA_FIREWORK_BOOST);
+        if (inputDelta == 0.0D) return;
 
-        double boost = fireworkVelocityControl.get()
-                ? VANILLA_FIREWORK_BOOST * fireworkVelocityFactor.get()
-                : VANILLA_FIREWORK_BOOST;
-
-        event.setVector(currentVelocity.add(
-                lookVector.x * boost + (wantedFireworkVelocity.x - currentVelocity.x) * 0.5,
-                lookVector.y * boost + (wantedFireworkVelocity.y - currentVelocity.y) * 0.5,
-                lookVector.z * boost + (wantedFireworkVelocity.z - currentVelocity.z) * 0.5
-        ));
+        Vec3 lookVector = RotationManager.INSTANCE.getMovementRotation().directionVector();
+        event.setVector(event.getVector().add(lookVector.scale(inputDelta)));
     }
 
     @EventHandler(priority = -1000)
@@ -979,6 +971,7 @@ public class ElytraFly extends Module {
         vulcanProjectedRapid = 0.0D;
         vulcanProjectedAscending = 0.0D;
         vulcanCorrectionCooldown = 0;
+        vulcanLastGlideTick = Integer.MIN_VALUE;
     }
 
     private static final class VulcanBuffer {

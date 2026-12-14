@@ -344,6 +344,7 @@ public final class EntityControl extends Module {
             previousJumpDown = false;
             pendingWaterJump = false;
             waterJumpCooldown = 0;
+            fallGroundController.reset();
             return;
         }
 
@@ -353,6 +354,7 @@ public final class EntityControl extends Module {
             pendingWaterJump = false;
             waterJumpCooldown = 0;
             previousJumpDown = jumpDown;
+            fallGroundController.reset();
         } else {
             if (jumpDown && !previousJumpDown) pendingWaterJump = true;
             if (!jumpDown) pendingWaterJump = false;

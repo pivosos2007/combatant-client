@@ -115,8 +115,7 @@ public class TextSetting extends Setting implements TextEditorOwner {
     @Override
     public void applyEditorText(String rawText) {
         String next = normalizeSingleLine(rawText);
-        value.set(next);
-        if (getParent() != null) getParent().saveConfig();
+        if (value.set(next).isApplied() && getParent() != null) getParent().saveConfig();
     }
 
     @Override

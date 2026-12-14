@@ -33,8 +33,7 @@ public final class ProtocolHeuristicsSetting extends TextListSetting {
 
     public void setSourceEnabled(String key, boolean enabled) {
         if (sources == null || key == null) return;
-        sources.set(key, enabled);
-        if (getParent() != null) getParent().saveConfig();
+        if (sources.set(key, enabled).isApplied() && getParent() != null) getParent().saveConfig();
     }
 
     @Override

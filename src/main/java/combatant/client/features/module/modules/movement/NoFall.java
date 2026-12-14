@@ -168,11 +168,6 @@ public class NoFall extends Module {
 
         switch (mode.get()) {
             case GROUD_SPOOF -> {
-                if (isDangerousFall(player)) {
-                    client.getConnection().send(
-                            new ServerboundMovePlayerPacket.StatusOnly(true, player.horizontalCollision)
-                    );
-                }
             }
             case PACKET_JUMP -> {
                 packetJumpFalling = !player.onGround() && player.fallDistance > packetJumpFallDistance.get();
@@ -254,8 +249,17 @@ public class NoFall extends Module {
         }
 
         switch (mode.get()) {
+            // The spoof rides the tick's single vanilla move packet; a second StatusOnly in the same
+            // tick would reach the server before that packet and flip onGround back within one tick.
+            case GROUD_SPOOF -> {
+                if (isDangerousFall(player)) {
+                    ((ServerboundMovePlayerPacketAccessor) packet).combatant$setOnGround(true);
+                }
+            }
             case PACKET_JUMP -> {
-                packetJumpFalling = !player.onGround() && player.fallDistance > packetJumpFallDistance.get();
+                // packetJumpFalling is tracked on GameTick while airborne. Recomputing it here from
+                // player.onGround() would clear it on the landing tick, exactly when the landing
+                // packet (onGround=true because the player just landed) needs it.
                 if (packetJumpTiming.get() == PacketJumpTiming.LANDING
                         && packet.isOnGround()
                         && packetJumpFalling) {

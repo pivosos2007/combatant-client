@@ -6789,5 +6789,17 @@
   "typography.import.status.scanning": "Scanning imported fonts…",
   "typography.import.status.importing": "Validating and importing font…",
   "typography.import.status.ready": "Available imported faces: %s",
-  "typography.import.status.error": "Import / scan issue (available faces: %s)"
+  "typography.import.status.error": "Import / scan issue (available faces: %s)",
+  "value.disposed": "Setting %s is no longer active",
+  "value.invalid": "Invalid value for %s: %s",
+  "value.restricted": "Setting %s is currently locked",
+  "value.restriction_failed": "Availability check failed for %s (%s)",
+  "value.not_applicable": "Setting %s is not applicable here",
+  "value.hidden": "Setting %s is hidden",
+  "value.unhealthy": "Setting failed during %s: %s",
+  "value.failed": "Could not update %s (%s)",
+  "value.observer_failed": "Observer failed after updating %s (%s)",
+  "value.wrong_thread": "Setting %s must be modified on its owner thread",
+  "value.unknown_member": "Unknown option %s for %s",
+  "value.option_unknown": "Unknown choice %s for %s"
 }

@@ -48,8 +48,8 @@ public class KeyBindSetting extends Setting {
     public BindMode mode() { return displayMode; }
     UiState ui() { return ui; }
 
-    public void setKeyByName(String name) {
-        bind.set(name);
+    public combatant.client.config.model.MutationResult setKeyByName(String name) {
+        return bind.set(name);
     }
 
     @Override
@@ -94,20 +94,23 @@ public class KeyBindSetting extends Setting {
 
     public void onKeySelected(String comboString) {
         boolean wasBound = !bind.value().isNone();
+        combatant.client.config.model.MutationResult result;
         if (comboString == null || comboString.equalsIgnoreCase("NONE")) {
-            bind.set("NONE");
-            GuiSound.BINDING_NULL.feedback();
+            result = bind.set("NONE");
+            if (result.isApplied()) GuiSound.BINDING_NULL.feedback();
         } else {
-            bind.set(comboString);
-            if (wasBound) {
-                GuiSound.BIND_RESET.feedback();
-            } else {
-                GuiSound.BINDING.feedback();
+            result = bind.set(comboString);
+            if (result.isApplied()) {
+                if (wasBound) {
+                    GuiSound.BIND_RESET.feedback();
+                } else {
+                    GuiSound.BINDING.feedback();
+                }
             }
         }
 
         ui.waiting = false;
-        if (getParent() != null) getParent().saveConfig();
+        if (result.isApplied() && getParent() != null) getParent().saveConfig();
     }
 
     static final class UiState {

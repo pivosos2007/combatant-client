@@ -222,7 +222,7 @@ enum UnifiedSettingRenderer {
         if (modern()) {
             if (!UnifiedSettingsSkin.inside(mx, my, ui.lastX, ui.lastY, ui.lastW, ui.lastH)) return;
         } else if (!UnifiedSettingsSkin.inside(mx, my, ui.lastX, ui.lastY, ui.lastW, ui.lastH)) return;
-        setting.set(!setting.get());
+        if (!setting.set(!setting.get()).isApplied()) return;
         GuiSound.booleanFeedback(setting.get());
         if (setting.getParent() != null) setting.getParent().saveConfig();
     }
@@ -800,7 +800,11 @@ enum UnifiedSettingRenderer {
             if (sliderInteger(setting)) parsed = Math.round(parsed);
             else parsed = roundSliderNumber(setting.value(), parsed, 3);
             N next = setting.value().castToType(parsed);
-            setting.value().set(next);
+            var result = setting.value().set(next);
+            if (result.isRejected()) {
+                pulseSliderError(ui);
+                return;
+            }
             ui.exitText = ui.editBuffer;
             ui.exitWidth = ui.valueW;
             ui.editing = false;
@@ -808,7 +812,7 @@ enum UnifiedSettingRenderer {
             ui.editCursor = 0;
             ui.editSelection.clear();
             ui.editScrollX = 0f;
-            if (save && setting.getParent() != null) setting.getParent().saveConfig();
+            if (save && result.isApplied() && setting.getParent() != null) setting.getParent().saveConfig();
         } catch (Throwable ignored) {
             pulseSliderError(ui);
         }
@@ -970,8 +974,9 @@ enum UnifiedSettingRenderer {
         N current = setting.value().get();
         N next = setting.value().castToType(nextRaw);
         if (Double.compare(current.doubleValue(), next.doubleValue()) != 0) {
-            setting.value().set(next);
-            GuiSound.SLIDER_MOVE.feedback();
+            if (setting.value().set(next).isApplied()) {
+                GuiSound.SLIDER_MOVE.feedback();
+            }
         }
     }
 
@@ -2167,10 +2172,10 @@ enum UnifiedSettingRenderer {
         String raw = ui.editBuffer == null ? "" : ui.editBuffer.trim();
         java.util.LinkedHashSet<String> next = new java.util.LinkedHashSet<>();
         if (!raw.isEmpty()) next.add(setting.normalizeEntry(raw));
-        setting.value().set(next);
+        var result = setting.value().set(next);
         ui.editing = false;
         ui.editSelection.clear();
-        if (save && setting.getParent() != null) setting.getParent().saveConfig();
+        if (save && result.isApplied() && setting.getParent() != null) setting.getParent().saveConfig();
     }
 
     private static void setTextListCursorFromMouse(TextListSetting setting, float mx, boolean shift) {
@@ -2612,11 +2617,13 @@ enum UnifiedSettingRenderer {
             return;
         }
         if (UnifiedSettingsSkin.inside(mx, my, ui.rnbX, ui.rnbY, ui.rnbW, ui.rnbH)) {
-            value.set(value.isRainbow() ? value.rainbowFallbackHex() : value.toRainbowValue());
+            var result = value.set(value.isRainbow() ? value.rainbowFallbackHex() : value.toRainbowValue());
             syncColorFromValue(ui, value);
             clearColorFocus(ui);
-            GuiSound.COLOR_SELECT.feedback();
-            if (setting.getParent() != null) setting.getParent().saveConfig();
+            if (result.isApplied()) {
+                GuiSound.COLOR_SELECT.feedback();
+                if (setting.getParent() != null) setting.getParent().saveConfig();
+            }
             return;
         }
         if (value.isRainbow()) return;
@@ -3616,16 +3623,16 @@ enum UnifiedSettingRenderer {
         applyColor(value, ((value.supportsAlpha() ? ui.alpha : 255) << 24) | (ui.red << 16) | (ui.green << 8) | ui.blue);
     }
 
-    private static void applyColor(ColorValue value, int argb) {
+    private static combatant.client.config.model.MutationResult applyColor(ColorValue value, int argb) {
         if (value.supportsAlpha())
-            value.set(String.format("#%02X%02X%02X%02X", (argb >>> 24) & 0xFF, (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
-        else value.set(String.format("#%02X%02X%02X", (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
+            return value.set(String.format("#%02X%02X%02X%02X", (argb >>> 24) & 0xFF, (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
+        else return value.set(String.format("#%02X%02X%02X", (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
     }
 
     private static void pasteColor(ColorSetting setting, ColorValue value) {
-        applyColor(value, ClickGuiRenderer.getColorClipboard());
+        var result = applyColor(value, ClickGuiRenderer.getColorClipboard());
         syncColorFromValue(setting.ui(), value);
-        if (setting.getParent() != null) setting.getParent().saveConfig();
+        if (result.isApplied() && setting.getParent() != null) setting.getParent().saveConfig();
     }
 
     private static boolean colorDragActive(ColorSetting.UiState ui) {

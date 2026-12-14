@@ -494,8 +494,9 @@ public final class ColorListSetting extends TextListSetting implements PickerDet
         void sync(String id) {
             String current = value.get();
             if (!current.equals(synced)) {
-                colors.setOverride(id, current);
-                dirty = true;
+                if (colors.setOverride(id, current).isApplied()) {
+                    dirty = true;
+                }
             }
             String target = colors.hexFor(id);
             if (!target.equals(current) && !setting.ui().busy()) {

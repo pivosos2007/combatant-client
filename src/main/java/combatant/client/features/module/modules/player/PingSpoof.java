@@ -34,7 +34,7 @@ import java.util.function.Consumer;
  *
  * <p>Held replies go out through {@link BlinkManager#sendSilently}, which skips packet events,
  * so they are not caught and delayed a second time. Delay stays well under the vanilla
- * 15-second keep-alive timeout by construction (max 1000 ms).</p>
+ * 15-second keep-alive timeout by construction (max 1200 ms: 1000 ms delay plus 200 ms jitter).</p>
  */
 @ModuleInfo(
         id = "pingspoof",

@@ -138,7 +138,12 @@ public class WindJump extends Module {
         if (!isEnabled()) return;
 
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gameMode == null) return;
+        if (mc.player == null || mc.gameMode == null) {
+            pendingUse = null;
+            nextAllowedUseTick = 0;
+            lastJumpAge = Integer.MIN_VALUE;
+            return;
+        }
 
         LocalPlayer player = mc.player;
         boolean windthrowHeld = isActionHeld(ACTION_WINDTHROW);

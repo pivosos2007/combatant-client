@@ -58,6 +58,14 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
     private Vec3 startPos;
     private long lastPulseTime;
     private boolean correctionShutdown;
+    private boolean draining;
+
+    // Bounded per-tick release while draining a held queue. Releasing the whole
+    // queue in one tick sends every held movement packet back to back, which no
+    // vanilla client emits (one movement packet per tick). Two per tick empties
+    // a pulse-sized queue in bounded ticks despite one new packet arriving per
+    // tick; one per tick would never catch up while queueing continues.
+    private static final int DRAIN_MOVES_PER_TICK = 2;
 
     @Override
     public void onEnable() {
@@ -71,6 +79,7 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
             fakeLag.setEnabled(false);
         }
         correctionShutdown = false;
+        draining = false;
         startPos = player.position();
         lastPulseTime = System.currentTimeMillis();
     }
@@ -88,6 +97,7 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
             BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
         }
         correctionShutdown = false;
+        draining = false;
         startPos = null;
     }
 
@@ -100,26 +110,56 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
             return;
         }
 
-        long queued = BlinkManager.INSTANCE.getPacketQueue().stream()
-                .filter(snapshot -> snapshot.origin() == TransferOrigin.OUTGOING)
-                .count();
-        if (queued >= limit.get()) {
+        long queued = countOutgoing();
+        if (!draining && queued >= limit.get()) {
             if (limitAction.get() == LimitAction.DISABLE) {
                 setEnabled(false);
                 return;
             }
-            BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
-            startPos = player.position();
+            draining = true;
         }
 
-        if (pulse.get()) {
+        if (!draining && pulse.get()) {
             long now = System.currentTimeMillis();
             if (now - lastPulseTime >= pulseDelayMs.get()) {
-                BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
-                startPos = player.position();
-                lastPulseTime = now;
+                draining = true;
             }
         }
+
+        if (draining) {
+            // flushMovePackets replays snapshots of both origins, so it must not
+            // run while another consumer (e.g. Backtrack) holds incoming packets
+            // in the shared queue; fall back to an origin-filtered flush there.
+            if (hasIncomingQueued()) {
+                BlinkManager.INSTANCE.flush(TransferOrigin.OUTGOING);
+            } else {
+                BlinkManager.INSTANCE.flushMovePackets(DRAIN_MOVES_PER_TICK);
+            }
+            if (countOutgoing() == 0) {
+                draining = false;
+                startPos = player.position();
+                lastPulseTime = System.currentTimeMillis();
+            }
+        }
+    }
+
+    private boolean hasIncomingQueued() {
+        for (var snapshot : BlinkManager.INSTANCE.getPacketQueue()) {
+            if (snapshot.origin() == TransferOrigin.INCOMING) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private long countOutgoing() {
+        long count = 0;
+        for (var snapshot : BlinkManager.INSTANCE.getPacketQueue()) {
+            if (snapshot.origin() == TransferOrigin.OUTGOING) {
+                count++;
+            }
+        }
+        return count;
     }
 
     @EventHandler(priority = 100)
@@ -149,11 +189,9 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
     @Override
     public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
         if (!isEnabled() || mc.player == null) return;
-        List<Vec3> positions = BlinkManager.INSTANCE.getQueuedMovePositions();
         Vec3 serverPos = startPos;
         // The queued packet positions are tick snapshots; only the live player
         // endpoint has a render-frame position. Never join the trail to getX/Y/Z.
-        Vec3 playerPos = mc.player.getPosition(tickDelta);
         if (serverPos == null) return;
 
         if (renderGhost.get()) {
@@ -163,6 +201,8 @@ public final class Blink extends Module implements WorldRenderContributions.Cont
         }
 
         if (renderTrail.get()) {
+            var positions = BlinkManager.INSTANCE.getQueuedMovePositions();
+            Vec3 playerPos = mc.player.getPosition(tickDelta);
             int argb = lineColor.getArgb();
             int a = argb >>> 24 & 0xFF;
             int r = argb >>> 16 & 0xFF;

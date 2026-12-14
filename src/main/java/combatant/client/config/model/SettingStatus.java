@@ -25,4 +25,26 @@ public record SettingStatus(boolean visible, Reason hiddenReason,
         return new SettingStatus(visible, hiddenReason, editable, editRefusal,
                 applicable, inapplicableReason, health, healthReason);
     }
+
+    /** True only when the value is applicable, editable, and operational. */
+    public boolean canEdit() {
+        return applicable && editable && health == Health.OPERATIONAL;
+    }
+
+    /**
+     * Deterministic blocking reason with precedence: health -> inapplicable -> editRefusal.
+     * Returns null when {@link #canEdit()} is true.
+     */
+    public Reason blockingReason() {
+        if (health != Health.OPERATIONAL) {
+            return healthReason != null ? healthReason : Reason.of("value.unhealthy");
+        }
+        if (!applicable) {
+            return inapplicableReason != null ? inapplicableReason : Reason.of("value.not_applicable");
+        }
+        if (!editable) {
+            return editRefusal != null ? editRefusal : Reason.of("value.restricted");
+        }
+        return null;
+    }
 }

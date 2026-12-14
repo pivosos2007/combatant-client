@@ -171,7 +171,9 @@ public final class ColorListValue extends ItemIdSetValue {
      * Rejects duplicate normalized IDs and invalid colour literals before changing any field.
      * RGB overrides accept six hex digits; alpha-capable overrides also accept eight.
      */
-    public void replaceEntries(List<Entry> entries) {
+    public MutationResult replaceEntries(List<Entry> entries) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         Objects.requireNonNull(entries);
         Set<String> ids = new LinkedHashSet<>();
         Map<String, ColorValue> colors = new LinkedHashMap<>();
@@ -188,7 +190,7 @@ public final class ColorListValue extends ItemIdSetValue {
                 colors.put(id, newColor(color));
             }
         }
-        publish(Collections.unmodifiableSet(ids), colors);
+        return publish(Collections.unmodifiableSet(ids), colors);
     }
 
     /** Null override inherits the independent fallback; explicit white is not inheritance. */
@@ -258,9 +260,11 @@ public final class ColorListValue extends ItemIdSetValue {
 
     /** Replaces only the list, retaining the independently owned fallback. A semantically unchanged
      * explicit override keeps its stored literal, including legacy RGBA channel order. */
-    public void replaceColorEntries(List<ColorEntry> proposal) {
+    public MutationResult replaceColorEntries(List<ColorEntry> proposal) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
         List<ColorEntry> entries = prepareColorEntries(proposal);
-        if (entries == null) throw new IllegalArgumentException("Invalid color-list proposal");
+        if (entries == null) return MutationResult.invalid(Reason.of("value.invalid", getName(), "Invalid color-list proposal"));
         boolean alpha = supportsAlpha();
         var ids = new LinkedHashSet<String>();
         var colors = new LinkedHashMap<String, ColorValue>();
@@ -275,7 +279,7 @@ public final class ColorListValue extends ItemIdSetValue {
                 colors.put(entry.id(), newColor(color.literal(alpha)));
             }
         }
-        publish(Collections.unmodifiableSet(ids), colors);
+        return publish(Collections.unmodifiableSet(ids), colors);
     }
 
     @Override
@@ -292,9 +296,9 @@ public final class ColorListValue extends ItemIdSetValue {
         editorSnapshot = null;
     }
 
-    private void publish(Set<String> ids, Map<String, ColorValue> next) {
+    private MutationResult publish(Set<String> ids, Map<String, ColorValue> next) {
         boolean sameIds = sameOrder(value, ids);
-        if (sameIds && sameOverrides(next)) return;
+        if (sameIds && sameOverrides(next)) return MutationResult.unchanged();
         Map<String, ColorValue> snapshot = next.isEmpty() ? Map.of() : Collections.unmodifiableMap(next);
         overrides = new LinkedHashMap(next);
         if (!sameIds) value = new LinkedHashSet(ids);
@@ -302,7 +306,11 @@ public final class ColorListValue extends ItemIdSetValue {
         semanticEntries = null;
         semanticEntriesRead = false;
         editorSnapshot = null;
-        changed();
+        String incident = notifyChanged();
+        if (incident != null) {
+            return MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident);
+        }
+        return MutationResult.applied();
     }
 
     private boolean sameOverrides(Map<String, ColorValue> next) {
@@ -333,6 +341,12 @@ public final class ColorListValue extends ItemIdSetValue {
 
     @Override
     public LoadResult fromJson(Object json) {
+        checkOwnerThread();
+        if (disposed()) return LoadResult.failed(Reason.of("value.disposed", getName()), null);
+        if (!combatant.client.config.model.SettingFailure.canRun(this)) {
+            Reason reason = combatant.client.config.model.SettingFailure.healthReason(this);
+            return LoadResult.failed(reason != null ? reason : Reason.of("value.unhealthy", getName()), null);
+        }
         LinkedHashSet<String> ids = new LinkedHashSet<>();
         Map<String, String> colors = new LinkedHashMap<>();
         if (json instanceof List<?> list) {

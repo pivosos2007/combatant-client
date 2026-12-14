@@ -33,6 +33,12 @@ public final class SettingFailure {
         return ErrorHandler.canRun(value);
     }
 
+    public static void unregister(ConfigValue<?> value) {
+        if (value != null) {
+            ErrorHandler.unregister(value);
+        }
+    }
+
     public static SettingStatus.Health health(ConfigValue<?> value) {
         Failure failure = ErrorHandler.failure(value);
         if (failure == null) return SettingStatus.Health.OPERATIONAL;
@@ -57,6 +63,7 @@ public final class SettingFailure {
             LoadResult loaded = value.fromJson(value.toJson());
             SettingStatus status = value.status();
             boolean ok = loaded.status() != LoadResult.Status.INVALID
+                    && loaded.status() != LoadResult.Status.FAILED
                     && (status.health() == SettingStatus.Health.OPERATIONAL
                         || ErrorHandler.isRecovering(value));
             if (!ok) {

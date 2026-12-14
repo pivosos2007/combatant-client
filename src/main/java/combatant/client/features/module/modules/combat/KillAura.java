@@ -601,34 +601,26 @@ public class KillAura extends Module {
             if (current != null) {
                 rotation = current;
             } else {
-                RotationWithVector rot = findAttackRotation(target);
-                if (rot != null) {
-                    rotation = rot.rotation();
-                } else {
-                    Rotation server = RotationManager.INSTANCE.getServerRotation();
-                    rotation = server != null ? server : new Rotation(mc.player.getYRot(), mc.player.getXRot(), true);
-                }
+                Rotation server = RotationManager.INSTANCE.getServerRotation();
+                rotation = server != null && server != Rotation.ZERO
+                        ? server
+                        : new Rotation(mc.player.getYRot(), mc.player.getXRot(), true);
             }
         } else {
             Rotation current = RotationManager.INSTANCE.getCurrentRotation();
             if (current != null) {
                 rotation = current;
-            } else if (lastRotation != null && lastAimEntityId == target.getId()) {
-                rotation = lastRotation;
             } else {
-                RotationWithVector rot = findAttackRotation(target);
-                if (rot == null) {
+                Rotation server = RotationManager.INSTANCE.getServerRotation();
+                if (server != null && server != Rotation.ZERO) {
+                    rotation = server;
+                } else {
                     ElytraTarget elytraTarget = Modules.get(ElytraTarget.class);
                     if (elytraTarget != null && elytraTarget.canIgnoreKillAuraRotations()) {
-                        Rotation server = RotationManager.INSTANCE.getServerRotation();
                         rotation = server;
                     } else {
                         return null;
                     }
-                } else {
-                    lastRotation = rot.rotation();
-                    lastRotationTick = mc.player.tickCount;
-                    rotation = rot.rotation();
                 }
             }
         }

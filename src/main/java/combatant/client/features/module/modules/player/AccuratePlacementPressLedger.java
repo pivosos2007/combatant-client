@@ -12,15 +12,21 @@ package combatant.client.features.module.modules.player;
  */
 final class AccuratePlacementPressLedger {
     private int observed;
+    private boolean baselinePending;
 
     int observe(int queuedPresses) {
         int count = Math.max(0, queuedPresses);
+        if (baselinePending) {
+            baselinePending = false;
+            observed = count;
+            return 0;
+        }
         int fresh = Math.max(0, count - observed);
         observed = count;
         return fresh;
     }
 
     void reset() {
-        observed = 0;
+        baselinePending = true;
     }
 }

@@ -51,16 +51,23 @@ public final class AntiVoid extends Module {
 
     private Vec3 lastSafe;
     private int cooldown;
+    private LocalPlayer trackedPlayer;
+    private ClientLevel trackedLevel;
 
     @Override
     public void onEnable() {
         lastSafe = null;
         cooldown = 0;
+        trackedPlayer = null;
+        trackedLevel = null;
     }
 
     @Override
     public void onDisable() {
         lastSafe = null;
+        cooldown = 0;
+        trackedPlayer = null;
+        trackedLevel = null;
     }
 
     @Override
@@ -72,7 +79,15 @@ public final class AntiVoid extends Module {
         if (player == null || level == null) {
             lastSafe = null;
             cooldown = 0;
+            trackedPlayer = null;
+            trackedLevel = null;
             return;
+        }
+        if (trackedPlayer != player || trackedLevel != level) {
+            trackedPlayer = player;
+            trackedLevel = level;
+            lastSafe = null;
+            cooldown = 0;
         }
         if (cooldown > 0) cooldown--;
 

@@ -13,7 +13,7 @@ import java.util.Objects;
  * Outcome of applying persisted data.
  * Load enforces hard invariants but never interactive edit restrictions.
  */
-public record LoadResult(Status status, Reason reason, String incidentId) {
+public record LoadResult(Status status, Reason reason, String incidentId, boolean stateChanged) {
 
     public enum Status {
         /** Persisted data replaced the current value. */
@@ -25,30 +25,40 @@ public record LoadResult(Status status, Reason reason, String incidentId) {
         /** Persisted intent was kept even though the value cannot honour it right now. */
         PRESERVED_INTENT,
         /** Persisted data violated a hard invariant; the previous valid value is retained. */
-        INVALID
+        INVALID,
+        /** Persisted load could not be completed due to an implementation, health, or observer failure. */
+        FAILED
+    }
+
+    public LoadResult(Status status, Reason reason, String incidentId) {
+        this(status, reason, incidentId, status == Status.APPLIED);
     }
 
     public LoadResult {
         Objects.requireNonNull(status, "status");
     }
 
-    public static LoadResult applied() { return new LoadResult(Status.APPLIED, null, null); }
+    public static LoadResult applied() { return new LoadResult(Status.APPLIED, null, null, true); }
 
-    public static LoadResult unchanged() { return new LoadResult(Status.UNCHANGED, null, null); }
+    public static LoadResult unchanged() { return new LoadResult(Status.UNCHANGED, null, null, false); }
 
-    public static LoadResult ignored() { return new LoadResult(Status.IGNORED, null, null); }
+    public static LoadResult ignored() { return new LoadResult(Status.IGNORED, null, null, false); }
 
     public static LoadResult preservedIntent(Reason reason) {
-        return new LoadResult(Status.PRESERVED_INTENT, Objects.requireNonNull(reason), null);
+        return new LoadResult(Status.PRESERVED_INTENT, Objects.requireNonNull(reason), null, false);
     }
 
     public static LoadResult invalid(Reason reason) {
-        return new LoadResult(Status.INVALID, Objects.requireNonNull(reason), null);
+        return new LoadResult(Status.INVALID, Objects.requireNonNull(reason), null, false);
     }
 
     public static LoadResult failed(Reason reason, String incidentId) {
-        return new LoadResult(Status.INVALID, Objects.requireNonNull(reason), incidentId);
+        return new LoadResult(Status.FAILED, Objects.requireNonNull(reason), incidentId, false);
     }
 
-    public boolean changed() { return status == Status.APPLIED; }
+    public static LoadResult failedAfterMutation(Reason reason, String incidentId) {
+        return new LoadResult(Status.FAILED, Objects.requireNonNull(reason), incidentId, true);
+    }
+
+    public boolean changed() { return stateChanged; }
 }

@@ -168,6 +168,8 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
 
     @Override
     public LoadResult fromJson(Object json) {
+        checkOwnerThread();
+        if (disposed()) return LoadResult.failed(Reason.of("value.disposed", getName()), null);
         if (!(json instanceof String text)) return LoadResult.ignored();
         String id = text.trim();
         if (!containsId(id)) {

@@ -7,6 +7,7 @@
 
 package combatant.client.config;
 
+import combatant.client.config.model.Reason;
 import combatant.client.config.values.*;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -301,7 +302,50 @@ public final class SettingDef {
 
     public SettingDef visibleWhen(Supplier<Boolean> supplier) {
         if (value != null) {
-            value.visibleWhen(() -> supplier == null || (Boolean) supplier.get());
+            value.visibleWhen(() -> supplier == null || Boolean.TRUE.equals(supplier.get()));
+        }
+        return this;
+    }
+
+    public SettingDef editableWhen(Supplier<Boolean> blocked, Reason refusal) {
+        if (value != null && blocked != null) {
+            value.editableWhen(() -> Boolean.TRUE.equals(blocked.get()), refusal);
+        }
+        return this;
+    }
+
+    public SettingDef editableWhen(Supplier<Boolean> blocked, Supplier<Reason> refusalSupplier) {
+        if (value != null && blocked != null) {
+            value.editableWhen(() -> Boolean.TRUE.equals(blocked.get()), refusalSupplier);
+        }
+        return this;
+    }
+
+    public SettingDef applicableWhen(Supplier<Boolean> applicable, Reason inapplicableReason) {
+        if (value != null) {
+            value.applicableWhen(() -> applicable == null || Boolean.TRUE.equals(applicable.get()), inapplicableReason);
+        }
+        return this;
+    }
+
+    public SettingDef unavailableWhen(Supplier<Boolean> supplier, Reason reason) {
+        if (value != null) {
+            if (supplier == null) {
+                value.applicableWhen(() -> true, reason);
+            } else {
+                value.unavailableWhen(() -> Boolean.TRUE.equals(supplier.get()), reason);
+            }
+        }
+        return this;
+    }
+
+    public SettingDef unavailableWhenReason(Supplier<Boolean> supplier, Supplier<Reason> reason) {
+        if (value != null) {
+            if (supplier == null) {
+                value.applicableWhen(() -> true, null);
+            } else {
+                value.unavailableWhenReason(() -> Boolean.TRUE.equals(supplier.get()), reason);
+            }
         }
         return this;
     }
@@ -315,7 +359,7 @@ public final class SettingDef {
             if (supplier == null) {
                 value.availableWhen(() -> true, reason);
             } else {
-                value.unavailableWhen(() -> (Boolean) supplier.get(), reason);
+                value.unavailableWhen(() -> Boolean.TRUE.equals(supplier.get()), reason);
             }
         }
         return this;
@@ -330,7 +374,7 @@ public final class SettingDef {
             if (supplier == null) {
                 value.availableWhen(() -> true, reasonWhenUnavailable);
             } else {
-                value.availableWhen(() -> (Boolean) supplier.get(), reasonWhenUnavailable);
+                value.availableWhen(() -> Boolean.TRUE.equals(supplier.get()), reasonWhenUnavailable);
             }
         }
         return this;

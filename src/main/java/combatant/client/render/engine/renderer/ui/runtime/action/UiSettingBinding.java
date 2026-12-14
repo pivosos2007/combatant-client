@@ -6,6 +6,7 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.action;
 
+import combatant.client.config.model.MutationResult;
 import combatant.client.config.values.BooleanMapValue;
 import combatant.client.config.values.ColorListValue;
 import combatant.client.config.values.ColorValue;
@@ -90,7 +91,14 @@ public final class UiSettingBinding<T> implements AutoCloseable {
     private T draft;
     private boolean checking;
     private boolean committing;
+    private MutationResult lastMutationResult;
     private Map<String, String> projectedOptions;
+
+    /** Last model {@link MutationResult} observed by a write attempt, cleared on begin/close. */
+    public MutationResult lastMutationResult() {
+        checkThread();
+        return lastMutationResult;
+    }
 
     private enum Access { UNAVAILABLE, READ_ONLY, WRITABLE }
 
@@ -284,6 +292,7 @@ public final class UiSettingBinding<T> implements AutoCloseable {
     /** Starts a new edit at the displayed model revision; supersedes an earlier local edit. */
     public Edit begin(long expectedRevision) {
         checkThread();
+        lastMutationResult = null;
         return start(expectedRevision) == Result.BEGUN ? active : null;
     }
 
@@ -689,7 +698,7 @@ public final class UiSettingBinding<T> implements AutoCloseable {
     private interface Model<T> {
         ConfigValue<?> authority();
         T get();
-        void set(T value);
+        MutationResult set(T value);
         long revision();
         boolean isSensitive();
         AutoCloseable subscribe(LongConsumer listener);
@@ -697,7 +706,7 @@ public final class UiSettingBinding<T> implements AutoCloseable {
 
     private record DirectModel<T>(ConfigValue<T> authority) implements Model<T> {
         @Override public T get() { return authority.get(); }
-        @Override public void set(T value) { authority.set(value); }
+        @Override public MutationResult set(T value) { return authority.set(value); }
         @Override public long revision() { return authority.revision(); }
         @Override public boolean isSensitive() { return authority.isSensitive(); }
         @Override public AutoCloseable subscribe(LongConsumer listener) { return authority.subscribe(listener); }
@@ -711,7 +720,7 @@ public final class UiSettingBinding<T> implements AutoCloseable {
             return snapshot == null ? null : snapshot.entries();
         }
 
-        @Override public void set(List<ColorListValue.ColorEntry> value) { authority.replaceColorEntries(value); }
+        @Override public MutationResult set(List<ColorListValue.ColorEntry> value) { return authority.replaceColorEntries(value); }
 
         // Both models publish monotonically; any change, including an ABA, advances the fence.
         @Override public long revision() { return Math.addExact(authority.revision(), fallback.revision()); }
@@ -1297,9 +1306,24 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         if (proposed == null) return absent;
         committing = true;
         try {
-            model.set(proposed);
-            return Result.COMMITTED;
+            MutationResult result = model.set(proposed);
+            if (result == null) {
+                result = MutationResult.applied();
+            }
+            lastMutationResult = result;
+            return switch (result.outcome()) {
+                case APPLIED, UNCHANGED -> Result.COMMITTED;
+                case PROHIBITED -> {
+                    String code = result.reason() == null ? null : result.reason().code();
+                    yield ("value.disposed".equals(code) || "value.unhealthy".equals(code))
+                            ? Result.UNAVAILABLE
+                            : Result.READ_ONLY;
+                }
+                case INVALID -> Result.INVALID;
+                case FAILED -> Result.FAILED;
+            };
         } catch (RuntimeException failure) {
+            lastMutationResult = null;
             scope.reportFailure("ui-setting-commit", failure);
             return Result.FAILED;
         } finally {
@@ -1371,6 +1395,7 @@ public final class UiSettingBinding<T> implements AutoCloseable {
         checkThread();
         if (source == null) return;
         clearEdit();
+        lastMutationResult = null;
         AutoCloseable listener = subscription;
         subscription = null;
         source = null;

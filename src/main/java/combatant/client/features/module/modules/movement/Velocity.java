@@ -131,7 +131,6 @@ public final class Velocity extends Module {
     private final BooleanValue lagJumpReset = visibleWhen(bool("velocityLagJumpReset", "lag_jump_reset", false), () -> mode.get() == Mode.LAG);
     private final NumberValue<Float> dexlandHReduce = visibleWhen(num("velocityDexlandHReduce", "dexland_h_reduce", 0.3f, 0.0f, 1.0f), () -> mode.get() == Mode.DEXLAND);
     private final NumberValue<Integer> dexlandAttacksToWork = visibleWhen(num("velocityDexlandAttacksToWork", "dexland_attacks_to_work", 4, 1, 10), () -> mode.get() == Mode.DEXLAND);
-    private final BooleanValue grim2344AlternativeBypass = visibleWhen(bool("velocityGrim2344AlternativeBypass", "grim2344_alternative_bypass", true), () -> mode.get() == Mode.GRIM_2344);
     private final NumberValue<Float> aacReduce = visibleWhen(num("velocityAACReduce", "aac_reduce", 0.62f, 0.0f, 1.0f), () -> mode.get() == Mode.AAC_442);
     private final BooleanValue intaveReduceOnAttack = visibleWhen(bool("velocityIntaveReduceOnAttack", "intave_reduce_on_attack", true), () -> mode.get() == Mode.INTAVE);
     private final NumberValue<Float> intaveReduceFactor = visibleWhen(num("velocityIntaveReduceFactor", "intave_reduce_factor", 0.6f, 0.6f, 1.0f), () -> mode.get() == Mode.INTAVE);
@@ -190,6 +189,7 @@ public final class Velocity extends Module {
     @Override
     public void onDisable() {
         BlinkManager.INSTANCE.flush(TransferOrigin.INCOMING);
+        flushDelayedPackets();
         resetState();
     }
 
@@ -648,10 +648,7 @@ public final class Velocity extends Module {
 
         if (isLocalPlayerVelocity(packet) && grim2344CanCancel) {
             event.cancel();
-            int repeats = grim2344AlternativeBypass.get() ? 4 : 1;
-            for (int i = 0; i < repeats; i++) {
-                sendFullMovePacket(player());
-            }
+            sendFullMovePacket(player());
             sendStopDestroyBlock(player());
             grim2344CanCancel = false;
         }
@@ -850,6 +847,26 @@ public final class Velocity extends Module {
 
     private boolean isZeroVelocity(Vec3 velocity) {
         return velocity.x == 0.0 && velocity.y == 0.0 && velocity.z == 0.0;
+    }
+
+    // Delayed packets were already received from the server; dropping them on disable would leave
+    // the server's motion state applied to a player that never saw it. Deliver them like processDelayedPackets does.
+    private void flushDelayedPackets() {
+        Connection current = mc.getConnection() != null ? mc.getConnection().getConnection() : null;
+        if (mc.player == null || mc.level == null || current == null || current != delayedConnection) {
+            delayedPackets.clear();
+            delayedConnection = null;
+            return;
+        }
+        DelayedPacket delayed;
+        while ((delayed = delayedPackets.poll()) != null) {
+            PacketEvent.Receive packetEvent = new PacketEvent.Receive(delayed.packet, false);
+            Events.BUS.post(packetEvent);
+            if (!packetEvent.isCancelled()) {
+                handleIncomingPacket(delayed.packet);
+            }
+        }
+        delayedConnection = null;
     }
 
     private void processDelayedPackets() {

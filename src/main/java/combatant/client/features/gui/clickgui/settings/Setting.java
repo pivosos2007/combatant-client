@@ -14,6 +14,7 @@ import net.minecraft.client.resources.language.I18n;
 import combatant.client.config.ConfigLang;
 import combatant.client.config.SettingOwner;
 import combatant.client.config.model.LoadResult;
+import combatant.client.config.model.Reason;
 import combatant.client.config.model.SettingStatus;
 import combatant.client.config.values.ConfigValue;
 
@@ -363,6 +364,36 @@ public abstract class Setting {
         return this;
     }
 
+    public SettingStatus getStatus() {
+        if (value != null) {
+            return value.status();
+        }
+        String reasonText = null;
+        try {
+            String raw = unavailableReason.get();
+            reasonText = raw == null || raw.isBlank() ? null : raw.trim();
+        } catch (RuntimeException e) {
+            FailureIsolation.reportSetting(this, "availability", e);
+            reasonText = "setting.failed";
+        }
+        return SettingStatus.of(
+                isVisible(), null,
+                true, null,
+                reasonText == null, reasonText == null ? null : Reason.of(reasonText),
+                SettingStatus.Health.OPERATIONAL, null
+        );
+    }
+
+    public Reason getBlockingReason() {
+        return value != null ? value.status().blockingReason() : null;
+    }
+
+    public boolean isEditable() {
+        return !FailureIsolation.settingBlocked(this)
+                && (value == null || value.status().canEdit())
+                && getUnavailableReason().isEmpty();
+    }
+
     public boolean isAvailable() {
         return !FailureIsolation.settingBlocked(this) && getUnavailableReason().isEmpty();
     }
@@ -370,8 +401,8 @@ public abstract class Setting {
     public String getUnavailableReason() {
         if (FailureIsolation.settingBlocked(this)) return FailureText.tr("setting.blocked");
         if (value != null) {
-            String valueReason = value.unavailableReason();
-            if (valueReason != null) return valueReason.trim();
+            Reason blocking = value.status().blockingReason();
+            if (blocking != null) return localizeReason(blocking);
         }
         try {
             String reason = unavailableReason.get();
@@ -380,6 +411,23 @@ public abstract class Setting {
             FailureIsolation.reportSetting(this, "availability", e);
             return FailureText.tr("setting.failed");
         }
+    }
+
+    private static String localizeReason(Reason reason) {
+        String code = reason.code();
+        if (code == null || code.isBlank()) return "";
+        try {
+            String formatted = reason.args().isEmpty()
+                    ? I18n.get(code)
+                    : I18n.get(code, reason.args().toArray());
+            if (formatted != null && !formatted.isBlank()
+                    && !formatted.equals(code) && !formatted.startsWith("Format error:")) {
+                return formatted.trim();
+            }
+        } catch (RuntimeException ignored) {
+            // Headless unit test environments without initialized Minecraft I18n fall back to the reason code.
+        }
+        return code.trim();
     }
 
     /** Isolated setting boundary. Renderer/native failures are propagated. */

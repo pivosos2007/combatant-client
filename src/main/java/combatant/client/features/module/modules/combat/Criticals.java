@@ -44,6 +44,10 @@ import combatant.client.mixins.accessors.ServerboundMovePlayerPacketAccessor;
 import combatant.client.util.click.ClickScheduler;
 import combatant.client.util.click.AttackPressing;
 import combatant.client.util.target.TargetManager;
+import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.RotationUtil;
+import combatant.client.util.aiming.data.Rotation;
+import net.minecraft.util.Mth;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -440,8 +444,8 @@ public final class Criticals extends Module {
 
         if (getMode() == Mode.NO_GROUND && event.getPacket() instanceof ServerboundMovePlayerPacket move) {
             LocalPlayer player = currentPlayer();
-            // Keep grounded movement packets intact when no jump has been requested.
-            if (player != null && (!player.onGround() || lastJumpInputAge == player.tickCount)) {
+            // A grounded packet matches client state; only a stale onGround=true packet sent while airborne is corrected.
+            if (player != null && !player.onGround()) {
                 ((ServerboundMovePlayerPacketAccessor) move).combatant$setOnGround(false);
             }
         }
@@ -781,18 +785,34 @@ public final class Criticals extends Module {
                     onGround,
                     player.horizontalCollision
             );
-            case FULL -> new ServerboundMovePlayerPacket.PosRot(
-                    player.getX(),
-                    player.getY() + yOffset,
-                    player.getZ(),
-                    player.getYRot(),
-                    player.getXRot(),
-                    onGround,
-                    player.horizontalCollision
-            );
+            case FULL -> {
+                Rotation sent = sentRotation(player);
+                Rotation server = RotationManager.INSTANCE.getServerRotation();
+                float yaw = sent.yaw();
+                if (server != null && server != Rotation.ZERO) {
+                    yaw = RotationUtil.withFixedYaw(yaw, server.yaw());
+                }
+                yield new ServerboundMovePlayerPacket.PosRot(
+                        player.getX(),
+                        player.getY() + yOffset,
+                        player.getZ(),
+                        yaw,
+                        Mth.clamp(sent.pitch(), -90.0f, 90.0f),
+                        onGround,
+                        player.horizontalCollision
+                );
+            }
         };
 
         mc.getConnection().send(packet);
+    }
+
+    private Rotation sentRotation(LocalPlayer player) {
+        Rotation current = RotationManager.INSTANCE.getCurrentRotation();
+        if (current != null) return current;
+        Rotation server = RotationManager.INSTANCE.getServerRotation();
+        if (server != null && server != Rotation.ZERO) return server;
+        return new Rotation(player.getYRot(), player.getXRot(), true);
     }
 
     private boolean isAttackAlreadyPrepared(LocalPlayer player, Entity target) {
