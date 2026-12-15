@@ -15,11 +15,16 @@ import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.Level;
 
+/** Registry-backed enchantment level queries using the supplied world's registry. */
 public enum EnchantUtil {
     ;
 
     /**
-     * Checks if the provided enchantment level exceeds its max level.
+     * Compares a positive level against the definition held by {@code enchant}.
+     * This does not validate item compatibility or other enchantment rules.
+     *
+     * @return true only when the holder is non-null and the level exceeds its maximum
+     * @throws IllegalStateException if a reference holder is unbound
      */
     public static boolean isInvalidLevel(Holder<Enchantment> enchant, int level) {
         if (enchant == null || level <= 0) return false;
@@ -28,13 +33,23 @@ public enum EnchantUtil {
         return level > max;
     }
 
-    /** The registry holder for {@code key} in {@code level}'s enchantment registry, or null. */
+    /**
+     * Looks up a holder in the supplied world's registry, without caching across worlds.
+     *
+     * @return the holder, or null if either argument or the entry is absent
+     * @throws IllegalStateException if the enchantment registry is unavailable
+     */
     public static Holder<Enchantment> holder(Level level, ResourceKey<Enchantment> key) {
         if (level == null || key == null) return null;
         return level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).get(key).orElse(null);
     }
 
-    /** Level of {@code key} on {@code stack}, 0 when absent or unknown. */
+    /**
+     * Queries the stack through Minecraft's item enchantment helper. The registry
+     * lookup precedes the null-stack check; an unavailable registry still fails.
+     *
+     * @return the level, or zero when the holder, stack or enchantment is absent
+     */
     public static int level(Level level, ResourceKey<Enchantment> key, ItemStack stack) {
         Holder<Enchantment> holder = holder(level, key);
         return holder == null || stack == null ? 0 : EnchantmentHelper.getItemEnchantmentLevel(holder, stack);

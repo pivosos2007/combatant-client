@@ -233,6 +233,24 @@ public final class UiRuntime {
         return bindComponentValue(component, source, property, null, cell -> () -> cell.get() ? whenTrue : whenFalse);
     }
 
+    /** Registers one native effect for a stable mounted declaration. Setup runs on the next
+     * ordinary owner publication boundary, not during admission or reconciliation. Up to 32
+     * distinct stored or pure computed state dependencies are admitted; an empty set runs once
+     * per registration. Computed dependencies restart only on an effective revision change.
+     * Clear the returned slot before rebinding. Geometry and host operators are not admitted.
+     * Setup and cleanup must be owner-local; no callback crosses the script transport.
+     */
+    public UiComponentIdentity.EffectCell bindComponentEffect(UiComponentIdentity component,
+            UiComponentIdentity.StateKey<UiComponentIdentity.EffectCell> effect,
+            java.util.List<? extends UiComponentIdentity.StateKey<? extends UiComponentIdentity.Cell>> dependencies,
+            java.util.function.Consumer<combatant.client.runtime.OwnerScope> setup) {
+        requireComponentStateRoot(component);
+        var slot = component.state(effect);
+        if (componentPublications == null) componentPublications = new UiComponentPublicationQueue();
+        slot.track(componentPublications, component, dependencies, setup);
+        return slot;
+    }
+
     private <C extends UiComponentIdentity.Cell> UiComponentFloatBinding bindComponentValue(
             UiComponentIdentity component, UiComponentIdentity.StateKey<C> source, String property,
             UiScalarProperty contract, java.util.function.Function<C, java.util.function.DoubleSupplier> projection) {
@@ -330,7 +348,16 @@ public final class UiRuntime {
     }
 
     public void setTree(UiNodeSpec spec) {
-        setTree(spec, null, null, 0.0f);
+        setTree(spec, null, null, 0.0f, null);
+    }
+
+    /** Owner-side publication with a final admission check while reconciliation is reversible.
+     * The check must not mutate the runtime, expose provisional nodes or run script/refresh callbacks.
+     * A false result rolls back the candidate without changing the committed tree or its revisions.
+     * Returns false on denial or a recoverable reconciliation failure (reported in diagnostics).
+     */
+    public boolean trySetTree(UiNodeSpec spec, java.util.function.BooleanSupplier admission) {
+        return setTree(spec, null, null, 0.0f, java.util.Objects.requireNonNull(admission));
     }
 
     /**
@@ -341,10 +368,19 @@ public final class UiRuntime {
     public void setVirtualTree(UiNode owner, UiVirtualViewport.Window ticket, UiNodeSpec spec, float overscan) {
         requireOwnerThread();
         if (liveVirtualViewport(owner) == null || ticket == null) throw new IllegalArgumentException("Invalid virtual owner or ticket");
-        setTree(spec, owner, ticket, overscan);
+        setTree(spec, owner, ticket, overscan, null);
     }
 
-    private void setTree(UiNodeSpec spec, UiNode virtualOwner, UiVirtualViewport.Window ticket, float overscan) {
+    /** Same admission boundary as trySetTree, including the provisional virtual index. */
+    public boolean trySetVirtualTree(UiNode owner, UiVirtualViewport.Window ticket, UiNodeSpec spec, float overscan,
+                                     java.util.function.BooleanSupplier admission) {
+        requireOwnerThread();
+        if (liveVirtualViewport(owner) == null || ticket == null) throw new IllegalArgumentException("Invalid virtual owner or ticket");
+        return setTree(spec, owner, ticket, overscan, java.util.Objects.requireNonNull(admission));
+    }
+
+    private boolean setTree(UiNodeSpec spec, UiNode virtualOwner, UiVirtualViewport.Window ticket, float overscan,
+                            java.util.function.BooleanSupplier admission) {
         requireOwnerThread();
         if (released || releaseRequested) throw new IllegalStateException("UI document is released");
         if (updatingTree) throw new IllegalStateException("UI tree update is already active");
@@ -385,12 +421,18 @@ public final class UiRuntime {
                     indexNode(next, nextIndex);
                     nodeCount = countNodes(next);
                 }
-                // The old tape references live nodes and remains valid for paint/layout-only changes.
-                // compile publishes its tape only after construction succeeds.
-                if (transaction.renderProgramChanged()) {
-                    renderer.compile(next);
-                    renderProgramRevision++;
+                // Finish building the tape before checking the final owner lease. The old tape
+                // references live nodes and must survive any veto or preparation failure.
+                boolean renderChanged = transaction.renderProgramChanged();
+                java.util.function.BooleanSupplier finalAdmission = () -> !releaseRequested
+                        && (admission == null || admission.getAsBoolean()) && !releaseRequested;
+                boolean admitted = renderChanged ? renderer.tryCompile(next, finalAdmission)
+                        : finalAdmission.getAsBoolean();
+                if (!admitted) {
+                    diagnostics.counters().setLastError("");
+                    return false;
                 }
+                if (renderChanged) renderProgramRevision++;
                 if (nextIndex != null) {
                     nodesByKey = nextIndex;
                     diagnostics.counters().setNodeCount(nodeCount);
@@ -425,10 +467,16 @@ public final class UiRuntime {
                 if (releaseRequested) releaseDocument();
             } finally {
                 inputDispatcher.endTreeUpdate();
-                if (portalLayer != null) portalLayer.prune();
-                if (published) completeVirtualFocus(focusRequest, virtualOwner, ticket);
+                // Publication-driven portal and focus updates are commit effects, not rollback
+                // effects. An independently stale opening is checked by the next normal
+                // layout/paint/input boundary; a denied candidate must not retire its lease.
+                if (published) {
+                    if (portalLayer != null) portalLayer.prune();
+                    completeVirtualFocus(focusRequest, virtualOwner, ticket);
+                }
             }
         }
+        return published;
     }
 
     /**

@@ -48,6 +48,11 @@ assert.throws(() => s.sources({a: {field: 0, unit: 'px'}, b: {field: 0, unit: 'p
 assert.throws(() => s.sources({a: {field: 0, unit: 'ms'}}), TypeError);
 assert.throws(() => s.sources({a: {field: 0, unit: 'px', capability: true}}), TypeError);
 assert.throws(() => s.sources([]), TypeError);
+// A cold schema cannot execute accessors or accept hidden input declarations.
+assert.throws(() => s.sources({get x(){throw new Error('schema getter executed');}}), TypeError);
+assert.throws(() => s.sources({x:{get field(){throw new Error('index getter executed');},unit:'px'}}), TypeError);
+assert.throws(() => s.sources({x:{field:0,get unit(){throw new Error('unit getter executed');}}}), TypeError);
+assert.throws(() => s.sources({x:Object.defineProperty({unit:'px'},'field',{value:0})}), TypeError);
 assert.throws(() => s.add(fields.width, fields.opacity), TypeError);
 assert.throws(() => s.multiply(fields.width, fields.width), TypeError);
 assert.throws(() => s.divide(fields.opacity, fields.width), TypeError);
@@ -57,6 +62,11 @@ assert.throws(() => s.bind('unknown', fields.opacity), TypeError);
 assert.throws(() => s.bind('runtimeOpacity', {unit: 'scalar'}), TypeError);
 const alias = s.sources({also: {field: 7, unit: 'scalar'}}).also;
 assert.throws(() => s.bind('intrinsicWidth', s.multiply(fields.width, alias)), TypeError);
+const foreign = s.sources({opacity:{field:2,unit:'scalar'}, other:{field:8,unit:'px'}});
+assert.throws(() => s.bind('runtimeOpacity',s.add(fields.opacity,foreign.opacity)), /different mounted source/);
+assert.throws(() => s.bind('intrinsicWidth',s.add(fields.width,foreign.other)), /different mounted source/);
+assert.deepEqual(s.bind('runtimeOpacity',fields.opacity),s.bind('runtimeOpacity',foreign.opacity));
+assert.deepEqual(s.bind('runtimeOpacity',s.add(s.literal(1),fields.opacity)).nativeScalar.inputs,[[2,'scalar']]);
 const many = s.sources(Object.fromEntries(Array.from({length: 33}, (_, field) => [`f${field}`, {field, unit: 'scalar'}])));
 const values = Object.values(many);
 assert.equal(s.bind('runtimeOpacity', values.slice(0, 32).reduce(s.add)).nativeScalar.inputs.length, 32);
@@ -122,6 +132,17 @@ for (const entry of authoredSet.nativeScalars) {
   assert.ok(entry.declaration.inputs.every(Object.isFrozen) && entry.declaration.instructions.every(Object.isFrozen));
 }
 assert.deepEqual(s.bindAll([heightBinding,sizeBinding,fadeBinding]).nativeScalars, [...authoredSet.nativeScalars].reverse());
+const foreignSize = {...sizeBinding,expression:foreign.other};
+assert.throws(() => s.bindAll([fadeBinding,foreignSize]), /different mounted source/);
+assert.throws(() => s.bindAll([foreignSize,fadeBinding]), /different mounted source/);
+const literalHeight = {...heightBinding,expression:s.literal(4,'px')};
+assert.throws(() => s.bindAll([literalHeight,fadeBinding,foreignSize]), /different mounted source/);
+assert.equal(s.bindAll([literalHeight,fadeBinding,sizeBinding]).nativeScalars.length,3);
+assert.equal(s.bindAll([fadeBinding,sizeBinding,literalHeight]).nativeScalars.length,3);
+assert.equal(s.bindAll([literalHeight,{...fadeBinding,expression:s.literal(.5)}]).nativeScalars.length,2);
+assert.throws(() => s.bindAll(Object.assign([fadeBinding],{extra:true})), TypeError);
+assert.throws(() => s.bindAll(Object.assign([fadeBinding],{[Symbol('extra')]:true})), TypeError);
+assert.throws(() => s.bindAll(Object.defineProperty([fadeBinding],'0',{enumerable:false})), TypeError);
 assert.deepEqual(s.bindAll([{...fadeBinding,id:'nativeScalar'}]).nativeScalars[0].declaration,
   s.bind('runtimeOpacity',fields.opacity).nativeScalar);
 assert.equal(s.bindAll([{...fadeBinding,id:'x'.repeat(128)}]).nativeScalars[0].id.length,128);
@@ -319,3 +340,216 @@ const computedProgram = mounted.program({name:'computed'}, {opacity:{field:0,uni
 const selectRevision = computedProgram.select(['revision'], value => value);
 assert.equal(selectRevision({computed:{revision:9007199254740993n}}), 9007199254740993n);
 assert.equal(selectRevision({}), undefined);
+
+// A Boolean observation selects a subset of the original compiled native writers.
+// No scalar value is sampled and every fallback survives bootstrap and retirement.
+const gateSchema = {opacity:{field:0,unit:'scalar'},width:{field:1,unit:'px'},
+  height:{field:2,unit:'px'},enabled:'boolean',reduce:'reducedMotion',preview:'preview'};
+const gateBuild = ({opacity,width,height}) => ({
+  fade:{destination:'runtimeOpacity',expression:opacity,fallback:1,when:{field:'enabled',equals:true}},
+  size:{destination:'intrinsicWidth',expression:width,fallback:30,when:{field:'reduce',equals:false}},
+  height:{destination:'intrinsicHeight',expression:height,fallback:20,when:{field:'preview',equals:true}},
+});
+const gated = mounted.program({name:'gated'},gateSchema,gateBuild);
+const fallbackAttributes = gated.attributes({});
+const gatePrepared = gated.prepare({key:'stable',meta:{trace:'gated'}});
+const gateAbsent = gatePrepared({});
+const idsOf = attributes => attributes.meta.nativeScalars?.map(entry => entry.id) ?? [];
+for (let bits = 0; bits < 8; bits++) {
+  const enabled = Boolean(bits & 1), reduce = Boolean(bits & 2), preview = Boolean(bits & 4);
+  const source = {enabled,reduce,preview};
+  const snapshot = {gated:source};
+  const expected = [...(enabled ? ['fade'] : []),...(!reduce ? ['size'] : []),...(preview ? ['height'] : [])];
+  const attributes = gated.attributes(snapshot);
+  assert.deepEqual(idsOf(attributes),expected);
+  assert.equal(attributes.props,fallbackAttributes.props);
+  assert.equal(gated.attributes({gated:{...source,opacity:NaN,width:Infinity}}),attributes);
+  assert.equal(gatePrepared(snapshot),gatePrepared({gated:{...source}}));
+  assert.deepEqual(gatePrepared(snapshot),gated.apply(snapshot,{key:'stable',meta:{trace:'gated'}}));
+  assert.deepEqual(idsOf(gatePrepared(snapshot)),expected);
+  assert.deepEqual(attributes.props,{runtimeOpacity:1,intrinsicWidth:30,intrinsicHeight:20});
+  if (expected.length === 0) {
+    assert.equal(attributes,fallbackAttributes);
+    assert.equal(gatePrepared(snapshot),gateAbsent);
+  }
+}
+const both = gated.attributes({gated:{enabled:true,reduce:false,preview:false}});
+const onlyWidth = gated.attributes({gated:{enabled:false,reduce:false,preview:false}});
+assert.equal(both.meta.nativeScalars[1],onlyWidth.meta.nativeScalars[0]);
+assert.ok(Object.isFrozen(onlyWidth.meta.nativeScalars));
+assert.deepEqual(idsOf(both),['fade','size']);
+assert.throws(() => gated.attributes({gated:{enabled:1,reduce:false,preview:true}}),TypeError);
+assert.throws(() => gated.attributes({gated:{enabled:true,reduce:false}}),TypeError);
+const sharedGate = mounted.program({name:'shared'},{enabled:'boolean'}, () => ({
+  fade:{destination:'runtimeOpacity',expression:s.literal(.5),fallback:1,when:{field:'enabled',equals:true}},
+  size:{destination:'intrinsicWidth',expression:s.literal(80,'px'),fallback:30,when:{field:'enabled',equals:false}},
+  height:{destination:'intrinsicHeight',expression:s.literal(40,'px'),fallback:20},
+}));
+let reads = 0;
+const sharedSnapshot = {shared:new Proxy({enabled:true},{get(target,key){reads++;return target[key];}})};
+assert.deepEqual(idsOf(sharedGate.attributes(sharedSnapshot)),['fade','height']);
+assert.equal(reads,1);
+assert.deepEqual(idsOf(sharedGate.attributes({shared:{enabled:false}})),['size','height']);
+const {renderTracked} = await import(new URL('dependency_tracking.js', api));
+const trackedGates = renderTracked(ctx => gated.attributes(ctx.props),{props:{gated:{enabled:true,reduce:false,preview:false,
+  get opacity(){throw new Error('must not sample native inputs');}}}});
+assert.deepEqual(idsOf(trackedGates.tree),['fade','size']);
+assert.deepEqual(trackedGates.dependencies,[['value',['props','gated']],['value',['props','gated','enabled']],
+  ['value',['props','gated','reduce']],['value',['props','gated','preview']]]);
+const gateRow = mounted.program({prefix:'gated:'},gateSchema,gateBuild);
+const exactGateKey = collection.virtualKey('list',9007199254740993n);
+const otherGateKey = collection.virtualKey('list','9007199254740993');
+const gateRows = {[`gated:${exactGateKey}`]:{enabled:true,reduce:true,preview:false},
+  [`gated:${otherGateKey}`]:{enabled:false,reduce:false,preview:false}};
+assert.deepEqual(idsOf(gateRow.attributes(gateRows,exactGateKey)),['fade']);
+assert.deepEqual(idsOf(gateRow.attributes(gateRows,otherGateKey)),['size']);
+assert.deepEqual(idsOf(gateRow.attributes({},exactGateKey)),[]);
+for (const when of [null,{}, {field:'missing',equals:true},{field:'opacity',equals:true},
+  {field:'enabled',equals:1},{field:'enabled'},{field:'enabled',equals:true,extra:1},
+  {get field(){throw new Error('must not run');},equals:true}]) {
+  assert.throws(() => mounted.program({name:'invalid'},gateSchema,({opacity}) => ({
+    fade:{destination:'runtimeOpacity',expression:opacity,fallback:1,when},
+  })),TypeError);
+}
+// Even mutually exclusive conditions cannot assign competing identities to a destination.
+assert.throws(() => mounted.program({name:'conflict'},{enabled:'boolean'},() => ({
+  a:{destination:'runtimeOpacity',expression:s.literal(.5),fallback:1,when:{field:'enabled',equals:true}},
+  b:{destination:'runtimeOpacity',expression:s.literal(.7),fallback:1,when:{field:'enabled',equals:false}},
+})),TypeError);
+
+// Compound conditions select canonical writer subsets, not Boolean assignment variants.
+const eq = (field, equals) => ({field,equals});
+const compound = mounted.program({name:'compound'}, {
+  enabled:'boolean', reduced:'reducedMotion', preview:'preview', ready:'boolean', spare:'boolean',
+}, () => ({
+  fade:{destination:'runtimeOpacity',expression:s.literal(.5),fallback:1,
+    when:{all:[eq('enabled',true),eq('reduced',false)]}},
+  size:{destination:'intrinsicWidth',expression:s.literal(80,'px'),fallback:30,
+    when:{any:[eq('preview',true),eq('ready',true),eq('enabled',false)]}},
+  height:{destination:'intrinsicHeight',expression:s.literal(40,'px'),fallback:20,
+    when:{all:[eq('enabled',true),eq('ready',true)]}},
+}));
+const bySubset = new Map(), byPreparedSubset = new Map();
+const preparedCompound = compound.prepare({key:'stable',meta:{trace:'compound'}});
+for (let bits = 0; bits < 16; bits++) {
+  const enabled = !!(bits & 1), reduced = !!(bits & 2), preview = !!(bits & 4), ready = !!(bits & 8);
+  const expected = [...(enabled && !reduced ? ['fade'] : []),
+    ...(preview || ready || !enabled ? ['size'] : []),...(enabled && ready ? ['height'] : [])];
+  const snap = {compound:{enabled,reduced,preview,ready}};
+  const attributes = compound.attributes(snap), prepared = preparedCompound(snap);
+  assert.deepEqual(idsOf(attributes),expected);
+  assert.deepEqual(idsOf(prepared),expected);
+  assert.equal(attributes.props,compound.attributes({}).props);
+  const key = expected.join(',');
+  if (bySubset.has(key)) {
+    assert.equal(attributes,bySubset.get(key));
+    assert.equal(prepared,byPreparedSubset.get(key));
+  } else {
+    bySubset.set(key,attributes); byPreparedSubset.set(key,prepared);
+  }
+}
+assert.ok(bySubset.size <= 8);
+const compoundReads = [];
+compound.attributes({compound:new Proxy({enabled:false,reduced:true,preview:true,ready:false}, {
+  get(target,key){compoundReads.push(key);return target[key];},
+})});
+assert.deepEqual(compoundReads,['enabled','reduced','preview','ready']);
+assert.throws(() => compound.attributes({compound:{enabled:false,reduced:true,preview:true}}),TypeError);
+const compoundTracked = renderTracked(ctx=>compound.attributes(ctx.props), {
+  props:{compound:{enabled:false,reduced:true,preview:true,ready:false,spare:true}},
+});
+assert.deepEqual(compoundTracked.dependencies,[['value',['props','compound']],
+  ...['enabled','reduced','preview','ready'].map(name=>['value',['props','compound',name]])]);
+const invalidCompound = when => mounted.program({name:'invalid'},{enabled:'boolean',ready:'boolean'},()=>({
+  fade:{destination:'runtimeOpacity',expression:s.literal(.5),fallback:1,when},
+}));
+for (const condition of [{all:[]},{any:[]},{all:[eq('enabled',true)],any:[eq('ready',true)]},
+  {all:[eq('enabled',true)],field:'enabled',equals:true},{any:[eq('enabled',true),eq('enabled',false)]},
+  {all:[eq('missing',true)]},{all:[{any:[eq('enabled',true)]}]},{any:new Array(1)},
+  {all:Object.assign([eq('enabled',true)],{extra:true})},
+  {any:Array(9).fill(eq('enabled',true))},
+  {all:Object.defineProperty([],0,{enumerable:true,get(){throw new Error('must not run');}})}]) {
+  assert.throws(()=>invalidCompound(condition),TypeError);
+}
+// Exercise the highest observation bit without enumerating 2^24 combinations.
+const flags = Object.fromEntries(Array.from({length:24},(_,i)=>[`f${i}`,'boolean']));
+const manyConditions = mounted.program({name:'flags'},flags,()=>({
+  fade:{destination:'runtimeOpacity',expression:s.literal(.5),fallback:1,
+    when:{all:Array.from({length:8},(_,i)=>eq(`f${i}`,true))}},
+  size:{destination:'intrinsicWidth',expression:s.literal(80,'px'),fallback:30,
+    when:{any:Array.from({length:8},(_,i)=>eq(`f${i+8}`,false))}},
+  height:{destination:'intrinsicHeight',expression:s.literal(40,'px'),fallback:20,
+    when:{all:Array.from({length:8},(_,i)=>eq(`f${i+16}`,true))}},
+}));
+const allFlags = Object.fromEntries(Object.keys(flags).map(name=>[name,true]));
+assert.deepEqual(idsOf(manyConditions.attributes({flags:allFlags})),['fade','height']);
+assert.deepEqual(idsOf(manyConditions.attributes({flags:{...allFlags,f23:false,f15:false}})),['fade','size']);
+
+// Native I32/F32 projections preserve their domains, without local state or coercion.
+const narrow = mounted.project({name:'narrow'},{index:'int',fraction:'float',enabled:'boolean'});
+const selectNarrow = narrow.select(['index','fraction'],(index,fraction)=>[index,fraction]);
+for (const index of [-2147483648,0,2147483647]) {
+  for (const fraction of [-0,0,Math.fround(.1),Math.fround(2**-149),Infinity,-Infinity,NaN]) {
+    const values = selectNarrow({narrow:{index,fraction,enabled:true}});
+    assert.equal(values[0],index);
+    assert.ok(Object.is(values[1],fraction));
+  }
+}
+assert.equal(selectNarrow({}),undefined);
+for (const index of [-2147483649,2147483648,-0,.5,NaN,Infinity,'1',1n]) {
+  assert.throws(()=>selectNarrow({narrow:{index,fraction:0}}),TypeError);
+}
+for (const fraction of [.1,2**-150,Number.MAX_VALUE,'1',1n,null]) {
+  assert.throws(()=>selectNarrow({narrow:{index:0,fraction}}),TypeError);
+}
+assert.throws(()=>selectNarrow({narrow:{index:0}}),TypeError);
+const narrowTracked = renderTracked(ctx=>selectNarrow(ctx.props), {
+  props:{narrow:{index:7,fraction:Math.fround(.1),enabled:true}},
+});
+assert.deepEqual(narrowTracked.dependencies,[['value',['props','narrow']],
+  ['value',['props','narrow','index']],['value',['props','narrow','fraction']]]);
+const narrowRow = mounted.project({prefix:'row:'},{index:'int',fraction:'float'});
+assert.deepEqual(narrowRow.select(['index','fraction'],(i,f)=>[i,f])({'row:key':{index:7,fraction:.5}},'key'),[7,.5]);
+const narrowProgram = mounted.program({name:'narrow'}, {
+  index:'int',fraction:'float',opacity:{field:2,unit:'scalar'},enabled:'boolean',
+}, ({opacity})=>({fade:{destination:'runtimeOpacity',expression:opacity,fallback:1,when:{field:'enabled',equals:true}}}));
+assert.deepEqual(idsOf(narrowProgram.attributes({narrow:{enabled:true}})),['fade']);
+assert.deepEqual(narrowProgram.select(['index','fraction'],(i,f)=>[i,f])({narrow:{index:2,fraction:.25}}),[2,.25]);
+assert.throws(()=>mounted.program({name:'narrow'},{index:'int'},()=>({
+  fade:{destination:'runtimeOpacity',expression:s.literal(1),fallback:1,when:{field:'index',equals:true}},
+})),TypeError);
+
+// Cold reader declarations must not execute getters; keep native field spelling unchanged.
+let readerDeclarationGetterCalls = 0;
+const readerGetter = {get index(){readerDeclarationGetterCalls++; return 'int';}};
+assert.throws(()=>mounted.define(readerGetter),TypeError);
+assert.throws(()=>mounted.project({name:'invalid'},readerGetter),TypeError);
+assert.equal(readerDeclarationGetterCalls,0);
+const exactNames = mounted.define(Object.assign(Object.create(null),{'':'int',['__proto__']:'float'}));
+const exactSnapshot = Object.assign(Object.create(null),{'':7,['__proto__']:-0});
+assert.equal(exactNames[''](exactSnapshot),7);
+assert.ok(Object.is(exactNames['__proto__'](exactSnapshot),-0));
+const decoratedDependencies = ['index']; decoratedDependencies.extra = true;
+const symbolDependencies = ['index']; symbolDependencies[Symbol('extra')] = true;
+for (const dependencies of [decoratedDependencies,symbolDependencies,
+  Object.defineProperty(['index'],'0',{enumerable:false})]) {
+  assert.throws(()=>narrow.select(dependencies,index=>index),TypeError);
+}
+const mutableDependencies = ['index','fraction'];
+const retainedSelector = narrow.select(mutableDependencies,(index,fraction)=>[index,fraction]);
+mutableDependencies.reverse();
+assert.deepEqual(retainedSelector({narrow:{index:7,fraction:.25}}),[7,.25]);
+
+// Lexical action references use the same cold declaration policy as mounted programs.
+const {actions: mountedActions} = await import(new URL('actions.js', api));
+let actionGetterCalls = 0;
+for (const options of [
+  {get hops(){actionGetterCalls++; return 1;}},
+  {get argument(){actionGetterCalls++; return 'set';}},
+  Object.defineProperty({},'hops',{value:1}),
+  {[Symbol('extra')]:true},
+]) assert.throws(()=>mountedActions.mounted('set',options),TypeError);
+assert.equal(actionGetterCalls,0);
+assert.equal(mountedActions.mounted('set',Object.assign(Object.create(null),{hops:2,argument:'a:b'})),
+  '@mounted.2.set:a:b');
+assert.equal(mountedActions.mounted('set',{hops:undefined,argument:undefined}),'@mounted.set');

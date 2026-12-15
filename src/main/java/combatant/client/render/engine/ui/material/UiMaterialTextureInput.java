@@ -24,6 +24,13 @@ public final class UiMaterialTextureInput {
     private final Binding binding;
     private final UiProps request;
 
+    /**
+     * Captures a detached request for an already resolved, document-owned reference.
+     * Optional intrinsic dimensions must be finite nonnegative numbers representable as floats.
+     * This constructor does not acquire or validate a GPU lease.
+     *
+     * @throws IllegalArgumentException if the request or reference is incompatible
+     */
     public UiMaterialTextureInput(UiAssetTextureAccess access, UiAssetRef expected, Map<String, Object> request) {
         this(snapshot(request), checkedBinding(access, expected));
     }
@@ -35,10 +42,7 @@ public final class UiMaterialTextureInput {
 
     /** Resource definitions retain only immutable provider request properties. */
     public static UiMaterialTextureInput deferred(Map<String, Object> request) {
-        var detached = snapshot(request);
-        validateDimension(detached.values(), "intrinsicWidth");
-        validateDimension(detached.values(), "intrinsicHeight");
-        return new UiMaterialTextureInput(detached, null);
+        return new UiMaterialTextureInput(snapshot(request), null);
     }
 
     private static Binding checkedBinding(UiAssetTextureAccess access, UiAssetRef expected) {
@@ -67,6 +71,8 @@ public final class UiMaterialTextureInput {
         if (!(snapshot.get("assetType") instanceof String type) || type.isBlank()
                 || !(snapshot.get("asset") instanceof String id) || id.isBlank())
             throw new IllegalArgumentException("Material texture request requires original assetType and asset");
+        validateDimension(snapshot, "intrinsicWidth");
+        validateDimension(snapshot, "intrinsicHeight");
         return UiProps.fromDetachedSnapshot(snapshot);
     }
 
@@ -92,7 +98,12 @@ public final class UiMaterialTextureInput {
      * input is never reinterpreted in a different document or refreshed by a raw ID. */
     public UiMaterialTextureInput bind(UiAssetTextureAccess access) {
         Objects.requireNonNull(access, "texture access");
-        var registry = Objects.requireNonNull(access.registry(), "texture registry");
+        return bind(access, Objects.requireNonNull(access.registry(), "texture registry"));
+    }
+
+    /** Resolves only within the registry selected by the enclosing material binding operation. */
+    UiMaterialTextureInput bind(UiAssetTextureAccess access, UiAssetRegistry registry) {
+        if (access.registry() != registry) return null;
         if (binding != null)
             return binding.access() == access && binding.registry() == registry ? this : null;
         var expected = new UiAssetResolver(registry).resolveReference(request);

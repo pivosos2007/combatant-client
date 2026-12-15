@@ -27,9 +27,19 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Collects current module, HUD and theme configuration into profile snapshots.
+ * Captures live module, HUD or theme configuration into profile data without saving
+ * or applying it. Collection traverses the current registries and reads their values
+ * directly; it does not coordinate a transaction across owners or deep-copy arbitrary
+ * serialized setting values.
  */
 public final class ConfigProfileCollector {
+    /**
+     * Captures a new profile with an ID derived from its display name, the current
+     * wall-clock time for both timestamps and the current binary format version.
+     * @param type the category to collect; null selects modules
+     * @param name the display name; null or blank selects the category default
+     * @return the captured snapshot, not yet persisted
+     */
     public ConfigProfileSnapshot collect(ConfigProfileType type, String name) {
         long now = System.currentTimeMillis();
         String safeName = (name == null || name.isBlank()) ? defaultName(type) : name.trim();
@@ -46,11 +56,25 @@ public final class ConfigProfileCollector {
         return new ConfigProfileSnapshot(meta, collectEntries(type));
     }
 
+    /**
+     * Captures current entries of the category specified by existing metadata.
+     * The supplied metadata, including its timestamps, is retained unchanged.
+     * @param meta the profile metadata
+     * @return a snapshot containing the supplied metadata and newly collected entries
+     * @throws IllegalArgumentException if {@code meta} is null
+     */
     public ConfigProfileSnapshot collectWithMeta(ConfigProfileMeta meta) {
         if (meta == null) throw new IllegalArgumentException("profile meta is null");
         return new ConfigProfileSnapshot(meta, collectEntries(meta.type()));
     }
 
+    /**
+     * Captures entries from the selected category. HUD entries contain draggable
+     * elements followed by static elements. Theme entries start with the active
+     * theme ID and then contain custom themes. Module entries follow the module registry.
+     * @param type the category to collect; null selects modules
+     * @return a new mutable list in collection order
+     */
     public List<ConfigProfileEntry> collectEntries(ConfigProfileType type) {
         List<ConfigProfileEntry> entries = new ArrayList<>();
         if (type == ConfigProfileType.HUD) {
@@ -78,17 +102,29 @@ public final class ConfigProfileCollector {
         return entries;
     }
 
-    /** The current settings of one module, in the same entry shape a modules profile stores. */
+    /**
+     * Captures the module's named, non-sensitive settings using its addon-aware profile identity.
+     * @param module the module to capture
+     * @return the module's profile entry
+     * @throws IllegalArgumentException if {@code module} is null
+     */
     public ConfigProfileEntry collectModule(Module module) {
         if (module == null) throw new IllegalArgumentException("module is null");
         String ownerId = AddonManager.moduleProfileOwnerId(module.name());
         return entry(ownerId, AddonManager.profileDisplayName(ownerId, module.getDisplayName()), module);
     }
 
+    /** Returns the current client username, or {@code Unknown} if it cannot be obtained. */
     public String authorName() {
         return currentAuthorName();
     }
 
+    /**
+     * Serializes named, non-sensitive values from an owner. Null values in the
+     * settings list and settings with null names are skipped; repeated names replace
+     * earlier entries. A null owner produces an empty map. Serialized objects are not
+     * recursively copied here, and serialization failures are not suppressed.
+     */
     private ConfigProfileEntry entry(String ownerId, String displayName, ConfigObject owner) {
         Map<String, Object> values = new LinkedHashMap<>();
         if (owner != null) {
@@ -101,6 +137,7 @@ public final class ConfigProfileCollector {
         return new ConfigProfileEntry(ownerId, displayName, values);
     }
 
+    /** Returns a nonblank session username, falling back to {@code Unknown} even if lookup throws. */
     private String currentAuthorName() {
         try {
             Minecraft mc = Minecraft.getInstance();
@@ -113,6 +150,7 @@ public final class ConfigProfileCollector {
         return "Unknown";
     }
 
+    /** Returns the default display name for the category; null uses the module default. */
     private String defaultName(ConfigProfileType type) {
         return type == ConfigProfileType.HUD ? "Hud Config" : type == ConfigProfileType.THEMES ? "Themes Config" : "Modules Config";
     }

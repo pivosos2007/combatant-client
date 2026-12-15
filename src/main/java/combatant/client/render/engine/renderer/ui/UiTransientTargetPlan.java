@@ -26,7 +26,8 @@ final class UiTransientTargetPlan {
     private static final Domain[] DOMAINS = Domain.values();
     private static final Attachment[] ATTACHMENTS = Attachment.values();
     private static final int LEVELS = UiBlurQuality.ULTRA.iterations;
-    private static final int BLUR_SLOTS = DOMAINS.length * LEVELS;
+    private static final int DOMAIN_SLOTS = LEVELS + 2;
+    private static final int BLUR_SLOTS = DOMAINS.length * DOMAIN_SLOTS;
     private static final int SLOT_COUNT = BLUR_SLOTS + ATTACHMENTS.length;
     private static final int FRAGMENT_LIMIT = 4;
 
@@ -54,8 +55,18 @@ final class UiTransientTargetPlan {
 
     void requireBlur(Domain domain, int iterations) {
         int levels = Math.max(1, Math.min(LEVELS, iterations));
-        int base = domain.ordinal() * LEVELS;
+        int base = domain.ordinal() * DOMAIN_SLOTS;
         for (int i = 0; i < levels; i++) requireSlot(base + i);
+    }
+
+    void requireBlur(Domain domain, UiBlurQuality quality) {
+        if (quality == UiBlurQuality.FINE) {
+            int base = domain.ordinal() * DOMAIN_SLOTS + LEVELS;
+            requireSlot(base);
+            requireSlot(base + 1);
+        } else {
+            requireBlur(domain, quality.iterations);
+        }
     }
 
     /** Text optics use one scene input; the secondary UI mix is not sampled by the text pipeline. */
@@ -67,7 +78,7 @@ final class UiTransientTargetPlan {
             case UI_UNDERLAY -> Domain.UI_UNDERLAY;
             case NONE -> null;
         };
-        if (domain != null) requireBlur(domain, request.sceneBlur().quality().iterations);
+        if (domain != null) requireBlur(domain, request.sceneBlur().quality());
     }
 
     /** Potential read isolation for captured-scene or underlay text replay. Actual allocation
@@ -75,7 +86,7 @@ final class UiTransientTargetPlan {
     void requireTextReplaySnapshot(UiBackdropRequest request) {
         if (!request.requiresCapturedScene() && !request.usesUiUnderlayAsScene()) return;
         require(Attachment.CURRENT_TARGET_SNAPSHOT);
-        if (request.sceneBlur().enabled()) requireBlur(Domain.CURRENT_TARGET, request.sceneBlur().quality().iterations);
+        if (request.sceneBlur().enabled()) requireBlur(Domain.CURRENT_TARGET, request.sceneBlur().quality());
     }
 
     void require(Attachment attachment) {
@@ -115,9 +126,10 @@ final class UiTransientTargetPlan {
 
     private TransientTargetDescriptor create(int slot) {
         if (slot < BLUR_SLOTS) {
-            Domain domain = DOMAINS[slot / LEVELS];
-            int level = slot % LEVELS;
-            return domain.descriptor(width, height, level);
+            Domain domain = DOMAINS[slot / DOMAIN_SLOTS];
+            int level = slot % DOMAIN_SLOTS;
+            return level < LEVELS ? domain.descriptor(width, height, level)
+                    : domain.fineDescriptor(width, height, level == LEVELS + 1);
         }
         Attachment attachment = ATTACHMENTS[slot - BLUR_SLOTS];
         return attachment.descriptor(width, height);

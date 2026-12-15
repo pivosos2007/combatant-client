@@ -27,6 +27,10 @@ public final class BuildOrder {
     public static final int BANDS = 3;
     public static final int NO_DEPENDENCY = -1;
 
+    private static final byte VISITING = 1;
+    private static final byte ACYCLIC = 2;
+    private static final byte ORDERED = 3;
+
     private final Schematic schematic;
     private final int[] cells;
     private final byte[] order;
@@ -39,15 +43,22 @@ public final class BuildOrder {
         this.dependency = dependency;
     }
 
-    /** @param cells the non-air schematic indices, ascending */
+    /**
+     * Computes placement phases and dependencies for a stable schematic. The cell array is retained,
+     * not copied, and must remain unchanged for the lifetime of the result.
+     *
+     * @param schematic the source schematic
+     * @param cells the non-air schematic indices, strictly ascending
+     * @return the placement order, indexed by position in {@code cells}
+     */
     public static BuildOrder compute(Schematic schematic, int[] cells) {
         int count = cells.length;
-        byte[] base = new byte[count];
+        byte[] order = new byte[count];
         int[] dependency = new int[count];
         boolean[] watchesChange = new boolean[count];
         for (int cell = 0; cell < count; cell++) {
             BlockState state = schematic.paletteState(schematic.paletteIndexAt(cells[cell]));
-            base[cell] = (byte) RedstoneRules.baseOrder(state);
+            order[cell] = (byte) RedstoneRules.baseOrder(state);
             Direction toDependency = dependencyDirection(state);
             dependency[cell] = toDependency == null ? NO_DEPENDENCY : neighbour(schematic, cells, cells[cell], toDependency);
             if (dependency[cell] != NO_DEPENDENCY && RedstoneRules.observedDirection(state) != null) {
@@ -56,8 +67,10 @@ public final class BuildOrder {
             }
         }
         keepLookFree(schematic, cells, dependency);
-        breakCycles(dependency);
-        return new BuildOrder(schematic, cells, propagate(base, dependency, watchesChange), dependency);
+        byte[] marks = new byte[count];
+        breakCycles(dependency, marks);
+        propagate(order, dependency, watchesChange, marks);
+        return new BuildOrder(schematic, cells, order, dependency);
     }
 
     private static Direction dependencyDirection(BlockState state) {
@@ -100,41 +113,43 @@ public final class BuildOrder {
     /**
      * Every cell has at most one dependency, so the graph is a set of chains that may end in a loop (two
      * observers watching each other). A loop would wait forever; its closing edge is dropped.
+     * The zero-initialized mark buffer is left in the {@link #ACYCLIC} state for every cell.
      */
-    private static void breakCycles(int[] dependency) {
+    private static void breakCycles(int[] dependency, byte[] mark) {
         int count = dependency.length;
-        byte[] mark = new byte[count];
         for (int start = 0; start < count; start++) {
             if (mark[start] != 0) continue;
             int cell = start;
             while (cell != NO_DEPENDENCY && mark[cell] == 0) {
-                mark[cell] = 1;
+                mark[cell] = VISITING;
                 int next = dependency[cell];
-                if (next != NO_DEPENDENCY && mark[next] == 1) {
+                if (next != NO_DEPENDENCY && mark[next] == VISITING) {
                     dependency[cell] = NO_DEPENDENCY;
                     next = NO_DEPENDENCY;
                 }
                 cell = next;
             }
-            for (cell = start; cell != NO_DEPENDENCY && mark[cell] == 1; cell = dependency[cell]) mark[cell] = 2;
+            for (cell = start; cell != NO_DEPENDENCY && mark[cell] == VISITING; cell = dependency[cell]) mark[cell] = ACYCLIC;
         }
     }
 
-    /** A cell goes no earlier than what it depends on; an observer of a changing block waits for power to settle. */
-    private static byte[] propagate(byte[] base, int[] dependency, boolean[] watchesChange) {
-        int count = base.length;
-        byte[] order = new byte[count];
-        boolean[] done = new boolean[count];
+    /**
+     * Resolves the final phase of each cell in place after cycle removal. Walking each chain backwards
+     * ensures that a dependency has its final phase before the dependent reads it. The cycle marks
+     * are reused: {@link #ACYCLIC} becomes {@link #ORDERED} once the phase is final.
+     */
+    private static void propagate(byte[] order, int[] dependency, boolean[] watchesChange, byte[] mark) {
+        int count = order.length;
         int[] chain = new int[16];
         for (int start = 0; start < count; start++) {
             int length = 0;
-            for (int cell = start; cell != NO_DEPENDENCY && !done[cell]; cell = dependency[cell]) {
+            for (int cell = start; cell != NO_DEPENDENCY && mark[cell] != ORDERED; cell = dependency[cell]) {
                 if (length == chain.length) chain = Arrays.copyOf(chain, length * 2);
                 chain[length++] = cell;
             }
             for (int i = length - 1; i >= 0; i--) {
                 int cell = chain[i];
-                int value = base[cell];
+                int value = order[cell];
                 int dep = dependency[cell];
                 if (dep != NO_DEPENDENCY) {
                     value = Math.max(value, order[dep]);
@@ -143,12 +158,15 @@ public final class BuildOrder {
                     }
                 }
                 order[cell] = (byte) value;
-                done[cell] = true;
+                mark[cell] = ORDERED;
             }
         }
-        return order;
     }
 
+    /**
+     * @param order the placement phase as defined by {@link RedstoneRules}
+     * @return the support, power, or late band (0, 1, or 2 respectively)
+     */
     public static int band(int order) {
         if (order >= RedstoneRules.LATE) return 2;
         return order >= RedstoneRules.POWER ? 1 : 0;
@@ -166,10 +184,18 @@ public final class BuildOrder {
         return band(order[cell]);
     }
 
+    /**
+     * @param cell the position in the occupied-cell array
+     * @return the dependency's position in that array, or {@link #NO_DEPENDENCY}
+     */
     public int dependency(int cell) {
         return dependency[cell];
     }
 
+    /**
+     * @param cell the position in the occupied-cell array
+     * @return the zero-based local Y coordinate of the cell
+     */
     public int layerOf(int cell) {
         return schematic.yOf(cells[cell]);
     }

@@ -37,6 +37,17 @@ export type UiCornerStroke = Readonly<{
   strokeBottomLeftColor: UiResolvedColor;
 }>;
 export type UiStrokePaint = UiLinearStroke | UiCornerStroke;
+/** Explicitly selects solid text even when old gradient properties are present. */
+export type UiSolidTextPaint = Readonly<{ color: UiResolvedColor; textGradient: false }>;
+/** Native line-local gradient; color is the solid start-color fallback. */
+export type UiLinearTextPaint = Readonly<{
+  color: UiResolvedColor;
+  textGradient: true;
+  gradientStartColor: UiResolvedColor;
+  gradientEndColor: UiResolvedColor;
+  gradientAngle: number;
+}>;
+export type UiTextPaint = UiSolidTextPaint | UiLinearTextPaint;
 /** Straight RGB bytes (not premultiplied), in red/green/blue order. */
 export type UiRgb = [red: number, green: number, blue: number];
 /** Straight RGBA bytes, with alpha last in this tuple only. */
@@ -70,7 +81,7 @@ export declare const color: Readonly<{
   toHsv(value: UiResolvedColor, achromaticHue?: number): UiHsva;
 }>;
 
-/** Spread one complete fill and/or stroke fragment into a fresh native ui.box init. */
+/** Complete paint fragments for native boxes, strokes and text. */
 export declare const paint: Readonly<{
   /** Lower one complete fill fragment to independent stroke properties for native flexible boxes,
    * primitives and compounds. Supply strokeWidth separately. Do not mix with other stroke
@@ -79,6 +90,14 @@ export declare const paint: Readonly<{
   stroke(fill: UiLinearFill): UiLinearStroke;
   stroke(fill: UiSolidFill | UiCornerFill): UiCornerStroke;
   stroke(fill: UiFillPaint): UiStrokePaint;
+  /** Lower one fill to native ui.text props. Spread into the props bag of a fresh text node.
+   * Linear gradients are evaluated separately for each line; nonzero offsets and corner
+   * fills are unsupported. Single-line fade, marquee and horizontal offset can select the
+   * native solid-color path instead of gradient rendering; color then uses the start color.
+   * Do not mix with other text color/gradient declarations or colorReactive. */
+  text(fill: UiSolidFill): UiSolidTextPaint;
+  text(fill: UiLinearFill): UiLinearTextPaint;
+  text(fill: UiSolidFill | UiLinearFill): UiTextPaint;
   solid(value: UiResolvedColor): UiSolidFill;
   /** Angle uses native degrees (0 = right, 90 = down); offset uses logical UI units. */
   linear(start: UiResolvedColor, end: UiResolvedColor, angle?: number, offset?: number): UiLinearFill;

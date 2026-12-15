@@ -27,17 +27,18 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * Combatant-owned Vulkan storage buffer allocated from Mojang's existing VMA allocator.
+ * Vulkan storage allocated from the owning device's VMA allocator.
  *
- * <p>The allocation is persistently mapped when VMA can provide host-visible memory. This is the
- * first native-storage layer only; descriptor/pipeline/dispatch ownership remains separate.</p>
+ * <p>CPU snapshot uploads and append-only uploads use persistently mapped storage.
+ * Static uploads use a staging copy; GPU-owned storage uses submission-local slots.
+ * The render thread owns upload and binding state. Recorded commands may retain an earlier
+ * allocation after snapshot storage grows; that allocation is retired through the encoder.</p>
  */
 final class VulkanStorageBuffer implements RhiStorageBuffer {
     // Match Mojang's own in-flight submission limit. The extra slot means a submit-local
@@ -51,10 +52,8 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
     private NativeAllocation storage;
     private final long logicalSize;
     private final long uploadStride;
-    private long activeSubmitIndex = Long.MIN_VALUE;
-    private final long[] submitRingOwners = new long[SUBMIT_RING_SIZE];
-    private final VulkanStorageUploadRing uploads =
-            new VulkanStorageUploadRing(SUBMIT_RING_SIZE, INITIAL_UPLOADS_PER_SUBMIT);
+    /** Null for static and append-only allocations, which have a stable physical address. */
+    private final VulkanStorageUploadRing submissionRing;
     private long currentUploadBase;
     private final AtomicBoolean closed = new AtomicBoolean();
     private boolean staticUploaded;
@@ -71,7 +70,6 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
         }
         this.descriptor = descriptor;
         this.stats = stats;
-        Arrays.fill(this.submitRingOwners, Long.MIN_VALUE);
         this.ownerDevice = device;
         this.allocator = backend.combatant$vma();
 
@@ -79,8 +77,11 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
         if (logicalSize <= 0L) throw new IllegalArgumentException("Storage buffer size must be positive");
         long alignment = Math.max(1L, backend.combatant$minStorageBufferOffsetAlignment());
         this.uploadStride = align(logicalSize, alignment);
-        long ringSlots = descriptor.staticUpload() || descriptor.appendOnly() ? 1L : descriptor.gpuOwned() ? SUBMIT_RING_SIZE
-                : Math.multiplyExact((long) SUBMIT_RING_SIZE, INITIAL_UPLOADS_PER_SUBMIT);
+        boolean singleAllocation = descriptor.staticUpload() || descriptor.appendOnly();
+        int snapshotsPerSubmit = descriptor.gpuOwned() ? 1 : INITIAL_UPLOADS_PER_SUBMIT;
+        this.submissionRing = singleAllocation ? null
+                : new VulkanStorageUploadRing(SUBMIT_RING_SIZE, snapshotsPerSubmit);
+        long ringSlots = singleAllocation ? 1L : (long) SUBMIT_RING_SIZE * snapshotsPerSubmit;
         long physicalSize = Math.multiplyExact(uploadStride, ringSlots);
         this.storage = allocate(physicalSize);
     }
@@ -162,28 +163,38 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
         return descriptor;
     }
 
+    /**
+     * Uploads the source's remaining bytes without changing its position.
+     *
+     * <p>For snapshot storage, an upload at offset zero or the first nonempty upload reserves
+     * a snapshot. Later nonzero-offset uploads may only extend it in the same recording submission;
+     * the caller must finish assembling the snapshot before recording commands that consume it.
+     * Bytes outside the uploaded ranges are not copied from the preceding snapshot.
+     * Static and append-only allocations do not use this snapshot rule.
+     *
+     * @param source source bytes; {@code null} is ignored by this backend
+     * @param destinationOffset logical byte offset within the buffer
+     * @throws IllegalStateException if the buffer is closed or GPU-owned, the snapshot belongs
+     *                               to a different submission, or static storage was already uploaded
+     * @throws IllegalArgumentException if the offset is negative or a static upload is incomplete
+     * @throws IndexOutOfBoundsException if the upload exceeds the logical capacity
+     */
     @Override
     public void upload(ByteBuffer source, long destinationOffset) {
         ensureOpen();
         if (source == null) return;
         if (descriptor.gpuOwned()) throw new IllegalStateException("GPU-owned buffer cannot accept CPU snapshot uploads");
-        if (destinationOffset < 0L) throw new IllegalArgumentException("destinationOffset");
-
         ByteBuffer src = source.duplicate();
         long bytes = src.remaining();
+        descriptor.checkUploadRange(destinationOffset, bytes);
         if (bytes == 0L) return;
-        long end = Math.addExact(destinationOffset, bytes);
-        if (end > logicalSize) {
-            throw new IndexOutOfBoundsException("Storage upload exceeds buffer: end=" + end
-                    + " capacity=" + logicalSize + " label=" + descriptor.label());
-        }
         if (descriptor.staticUpload()) {
             uploadStaticOnce(src, destinationOffset, bytes);
             return;
         }
 
-        if (!descriptor.appendOnly() && (destinationOffset == 0L || !uploads.hasSnapshot())) {
-            beginUploadSnapshot();
+        if (!descriptor.appendOnly()) {
+            prepareUploadSnapshot(destinationOffset);
         }
         long physicalOffset = Math.addExact(currentUploadBase, destinationOffset);
         ByteBuffer destination = MemoryUtil.memByteBuffer(storage.mappedAddress() + physicalOffset, (int) bytes);
@@ -255,28 +266,32 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
         }
     }
 
+    /** Selects a stable GPU-owned slot for the recording submission without reserving a CPU snapshot. */
     private void selectGpuOwnedSubmitSlot() {
         VulkanCommandEncoder encoder = ownerDevice.createCommandEncoder();
         if (!(encoder instanceof IVulkanCommandEncoderAccess access))
             throw new IllegalStateException("Vulkan command encoder submit access unavailable");
-        long submitIndex = access.combatant$currentSubmitIndex();
-        if (submitIndex == activeSubmitIndex) return;
-        int slot = Math.floorMod(submitIndex, SUBMIT_RING_SIZE);
-        long previousOwner = submitRingOwners[slot];
-        if (previousOwner != Long.MIN_VALUE && previousOwner > access.combatant$completedSubmitIndex())
-            throw new IllegalStateException("GPU-owned SSBO submit slot is still in flight: " + descriptor.label());
-        submitRingOwners[slot] = submitIndex;
-        activeSubmitIndex = submitIndex;
+        int slot = submissionRing.selectSubmissionSlot(access.combatant$currentSubmitIndex(),
+                access.combatant$completedSubmitIndex());
         currentUploadBase = Math.multiplyExact((long) slot, uploadStride);
     }
 
-    private void beginUploadSnapshot() {
+    /**
+     * Selects a new snapshot for an offset-zero or initial upload, or validates that a partial
+     * upload still belongs to the current recording submission before touching mapped memory.
+     */
+    private void prepareUploadSnapshot(long destinationOffset) {
         VulkanCommandEncoder encoder = ownerDevice.createCommandEncoder();
         if (!(encoder instanceof IVulkanCommandEncoderAccess access)) {
             throw new IllegalStateException("Vulkan command encoder bridge is unavailable for storage upload");
         }
-        long slot = uploads.beginSnapshot(access.combatant$currentSubmitIndex(),
-                access.combatant$completedSubmitIndex(), this::growUploadStorage);
+        long submit = access.combatant$currentSubmitIndex();
+        long completed = access.combatant$completedSubmitIndex();
+        if (destinationOffset != 0L && submissionRing.hasSnapshot()) {
+            submissionRing.requireCurrentSnapshot(submit, completed);
+            return;
+        }
+        long slot = submissionRing.beginSnapshot(submit, completed, this::growUploadStorage);
         currentUploadBase = Math.multiplyExact(slot, uploadStride);
     }
 

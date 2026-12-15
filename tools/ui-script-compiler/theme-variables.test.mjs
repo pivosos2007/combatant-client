@@ -84,3 +84,75 @@ assert.equal(hostileName.variables.__proto__, 1);
 assert.equal(hostileName.variables.constructor, true);
 assert.equal(theme.define(input).variables.padding, undefined);
 console.log('theme variable fixtures passed');
+
+// A theme owns immutable timing values, not the node's state or native playback.
+// A child with an equal normalized replacement must not invalidate scope-based recipes.
+const { interaction } = await import(new URL('interaction.js', api));
+const authoredMotions = { quick: 120, settle: { durationMs: 260, easing: 'ease-out-back' }, instant: -0 };
+const motionScope = theme.define({ ...input, variables: aliases, motions: authoredMotions });
+assert.deepEqual({ ...motionScope.motions }, {
+  quick: { durationMs: 120, easing: 'ease-out-cubic' },
+  settle: { durationMs: 260, easing: 'ease-out-back' },
+  instant: { durationMs: 0, easing: 'ease-out-cubic' },
+});
+assert.ok(Object.isFrozen(motionScope.motions));
+assert.equal(Object.getPrototypeOf(motionScope.motions), null);
+assert.ok(Object.values(motionScope.motions).every(Object.isFrozen));
+assert.equal(theme.derive(motionScope), motionScope);
+assert.equal(theme.derive(motionScope, { motions: { quick: { durationMs: 120 }, instant: 0, settle: undefined } }), motionScope);
+assert.equal(theme.derive(motionScope, {}, 'compact').motions, motionScope.motions);
+const faster = theme.derive(motionScope, { motions: { quick: { durationMs: 75, easing: 'linear' } } });
+assert.notEqual(faster, motionScope);
+assert.equal(faster.motions.settle, motionScope.motions.settle);
+assert.equal(faster.variables, motionScope.variables);
+assert.deepEqual(faster.motions.quick, { durationMs: 75, easing: 'linear' });
+assert.equal(motionScope.motions.quick.durationMs, 120);
+assert.equal(theme.derive(faster, { motions: { quick: 75 } }).motions.quick.easing, 'ease-out-cubic');
+authoredMotions.quick = 1;
+authoredMotions.settle.durationMs = 1;
+assert.equal(motionScope.motions.quick.durationMs, 120);
+assert.equal(motionScope.motions.settle.durationMs, 260);
+
+// Token values feed the existing retained interaction compiler; reduced-motion
+// policy still zeroes native and custom channels without changing the theme.
+const timing = interaction.motionProfile({ motions: { hover: faster.motions.quick, selected: faster.motions.settle },
+  signals: ['disabled', 'selected'] });
+const state = Object.freeze({ disabled: false, selected: true });
+const motionNode = ui.button({ key: 'timed', onClick: 'activate', disabled: false, stateValues: state });
+const normal = ui.modify(motionNode, timing());
+assert.deepEqual(normal.props.stateMotions.hover, faster.motions.quick);
+assert.deepEqual(normal.props.stateMotions.selected, faster.motions.settle);
+assert.equal(normal.props.stateValues, motionNode.props.stateValues);
+assert.equal(normal.events.click, 'activate');
+assert.equal(normal.key, motionNode.key);
+const reduced = ui.modify(motionNode, timing(true));
+for (const name of ['hover', 'press', 'focus', 'focusVisible', 'selected', 'disabled']) {
+  assert.equal(reduced.props.stateMotions[name].durationMs, 0);
+}
+assert.equal(faster.motions.quick.durationMs, 75);
+assert.equal(timing(), timing(false));
+assert.equal(timing(true), timing(true));
+assert.equal(ui.modify(normal, timing()), normal);
+assert.throws(() => ui.modify(normal, timing(true)), TypeError);
+
+for (const invalid of [-1, 0.5, 2 ** 24 + 1, NaN, Infinity, null, undefined,
+  { easing: 'linear' }, { durationMs: 12, easing: 'spring' }, { durationMs: 12, extra: true },
+  { durationMs: 12, [Symbol('extra')]: true }, Object.defineProperty({ durationMs: 12 }, 'easing', { value: 'linear' })]) {
+  assert.throws(() => theme.define({ ...input, motions: { quick: invalid } }), TypeError);
+}
+assert.equal(theme.define({ ...input, motions: { last: 2 ** 24 } }).motions.last.durationMs, 2 ** 24);
+assert.throws(() => theme.derive(motionScope, { motions: { unknown: 12 } }), TypeError);
+assert.throws(() => theme.derive(theme.define(input), { motions: { quick: 12 } }), TypeError);
+assert.throws(() => theme.derive(motionScope, { motions: { quick: null } }), TypeError);
+assert.throws(() => theme.define({ ...input, motions: Object.fromEntries(Array.from({ length: 257 }, (_, i) => [`m${i}`, 0])) }), RangeError);
+let reads = 0;
+const motionAccessor = { get durationMs() { reads++; return 20; } };
+assert.throws(() => theme.define({ ...input, motions: { quick: motionAccessor } }), TypeError);
+assert.throws(() => interaction.motionProfile({ motions: { hover: motionAccessor } }), TypeError);
+assert.throws(() => theme.define({ ...input, motions: { get quick() { reads++; return 20; } } }), TypeError);
+assert.equal(reads, 0);
+const specialMotions = theme.define({ ...input, motions: { ['__proto__']: 0, constructor: 12 } });
+assert.equal(specialMotions.motions.__proto__.durationMs, 0);
+assert.equal(specialMotions.motions.constructor.durationMs, 12);
+assert.equal(Object.getPrototypeOf(specialMotions.motions), null);
+assert.equal(Object.keys(theme.define(input).motions).length, 0);

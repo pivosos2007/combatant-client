@@ -21,13 +21,10 @@ import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
 import combatant.client.render.engine.renderer.ui.UiRenderDispatcher;
 import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
-import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.resource.GlyphAtlasManager;
 import combatant.client.render.engine.text.backend.*;
-import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import combatant.client.render.engine.uniform.impl.MsdfTextUniforms;
@@ -94,106 +91,6 @@ public enum TextRenderSystem {
 
     public static void noteDirectAdjacentTextBatch(int commands) {
         STATS.directAdjacentTextBatch(commands);
-    }
-
-    public static void submitLiquidGlassGlyphMesh(String label,
-                                                   GlyphFont font,
-                                                   MeshBuilder mesh,
-                                                   RenderPipeline pipeline,
-                                                   TextPlacementMode placement,
-                                                   double boundsX,
-                                                   double boundsY,
-                                                   double boundsWidth,
-                                                   double boundsHeight) {
-        submitLiquidGlassGlyphMesh(label, font, mesh, pipeline, placement,
-                boundsX, boundsY, boundsWidth, boundsHeight, null);
-    }
-
-    public static void submitLiquidGlassGlyphMesh(String label,
-                                                   GlyphFont font,
-                                                   MeshBuilder mesh,
-                                                   RenderPipeline pipeline,
-                                                   TextPlacementMode placement,
-                                                   double boundsX,
-                                                   double boundsY,
-                                                   double boundsWidth,
-                                                   double boundsHeight,
-                                                   UiBackdropRequest backdrop) {
-        if (font == null || mesh == null || pipeline == null) return;
-        if (mesh.isBuilding()) mesh.end();
-        if (mesh.getIndicesCount() <= 0) return;
-
-        UiRect bounds = UiRect.of(boundsX, boundsY, boundsWidth, boundsHeight);
-        TextPlacementMode uiPlacement = placement != null ? placement : TextPlacementMode.UI;
-        if (uiPlacement == TextPlacementMode.UI || uiPlacement == TextPlacementMode.SCREEN_SPACE) {
-            if (UiRenderDispatcher.enqueueLiquidGlassTextMesh(
-                    label, font, mesh, pipeline, uiPlacement, bounds, null, backdrop)) {
-                return;
-            }
-            boolean auto = UiRenderDispatcher.beginAutoBatch();
-            if (auto) {
-                try {
-                    if (UiRenderDispatcher.enqueueLiquidGlassTextMesh(
-                            label, font, mesh, pipeline, uiPlacement, bounds, null, backdrop)) {
-                        return;
-                    }
-                } finally {
-                    UiRenderDispatcher.endAutoBatch(true);
-                }
-            }
-        }
-
-        submitGlyphMeshImmediate(label, font, mesh,
-                font instanceof GlyphMaskFont ? UiTextPipelines.UI_TEXT_MASK_FAST
-                        : (font.isMsdf() ? UiTextPipelines.UI_TEXT_MSDF_FAST : UiTextPipelines.UI_TEXT_FAST),
-                uiPlacement);
-    }
-
-    public static void submitLiquidGlassBlendGlyphMesh(String label,
-                                                        GlyphFont font,
-                                                        MeshBuilder mesh,
-                                                        TextPlacementMode placement,
-                                                        double boundsX,
-                                                        double boundsY,
-                                                        double boundsWidth,
-                                                        double boundsHeight,
-                                                        UiBackdropBlendSpec blend,
-                                                        UiBackdropRequest backdrop) {
-        if (font == null || mesh == null) return;
-        if (mesh.isBuilding()) mesh.end();
-        if (mesh.getIndicesCount() <= 0) return;
-
-        UiRect bounds = UiRect.of(boundsX, boundsY, boundsWidth, boundsHeight);
-        UiBackdropRequest request = backdrop != null
-                ? backdrop.withCaptureBounds(bounds)
-                : UiBackdropRequest.currentTargetGlass(
-                bounds, UiBlurQuality.LIQUID_GLASS, UiBlurQuality.GLASS_OFFSET_PX);
-        UiBackdropBlendSpec material = blend != null ? blend : UiBackdropBlendSpec.NORMAL;
-        TextPlacementMode uiPlacement = placement != null ? placement : TextPlacementMode.UI;
-        RenderPipeline pipeline = UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST;
-
-        if (uiPlacement == TextPlacementMode.UI || uiPlacement == TextPlacementMode.SCREEN_SPACE) {
-            if (UiRenderDispatcher.enqueueLiquidGlassTextMesh(
-                    label, font, mesh, pipeline, uiPlacement, bounds, material, request)) {
-                return;
-            }
-            boolean auto = UiRenderDispatcher.beginAutoBatch();
-            if (auto) {
-                try {
-                    if (UiRenderDispatcher.enqueueLiquidGlassTextMesh(
-                            label, font, mesh, pipeline, uiPlacement, bounds, material, request)) {
-                        return;
-                    }
-                } finally {
-                    UiRenderDispatcher.endAutoBatch(true);
-                }
-            }
-        }
-
-        submitGlyphMeshImmediate(label, font, mesh,
-                font instanceof GlyphMaskFont ? UiTextPipelines.UI_TEXT_MASK_FAST
-                        : (font.isMsdf() ? UiTextPipelines.UI_TEXT_MSDF_FAST : UiTextPipelines.UI_TEXT_FAST),
-                uiPlacement);
     }
 
     public static void submitGlyphMesh(String label,

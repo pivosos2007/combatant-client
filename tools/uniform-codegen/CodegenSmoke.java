@@ -414,7 +414,7 @@ public final class CodegenSmoke {
                     .replace("vec4 motion", "vec3 motion"));
             runExpectFailure(workspace, "Incompatible GLSL layout for block RainVisible@std430",
                     cacheCommand);
-            List<String> compile = new ArrayList<>(List.of(javacCommand(), "--release", "17", "-d", classes.toString(),
+            List<String> compile = new ArrayList<>(List.of(javacCommand(), "--release", Integer.toString(Runtime.version().feature()), "-d", classes.toString(),
                     type.toString(), struct.toString(), runtime.toString()));
             try (Stream<Path> sources = Files.walk(temp)) {
                 sources.filter(p -> p.toString().endsWith(".java")).sorted()

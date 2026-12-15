@@ -60,6 +60,77 @@ class UiMountedStateTest {
         return java.util.Arrays.stream(fields).map(field -> new UiScriptDependencies.Dependency("value", List.of("props", field))).toList();
     }
 
+    @Test void callbackFreeAdmissionRejectsUnprojectedNativeChanges() {
+        try (var services = sources()) {
+            var runtime = new UiRuntime();
+            try {
+                runtime.setTree(row(A, UiNodeType.ROW));
+                var c = component(runtime.root());
+                var view = STATE.bind(c).view();
+                var first = view.snapshot();
+                assertTrue(view.isPublished(first));
+                assertTrue(view.acceptsPublishedMountedPublication(first, reads("count"), false));
+                c.state(LONG).set(42);
+                assertFalse(view.isPublished(first));
+                assertFalse(view.acceptsPublishedMountedPublication(first, reads("count"), true));
+                assertFalse(view.acceptsPublishedMountedPublication(first, reads("count"), false));
+                // Returning to the original value before refresh must not create a new store revision.
+                c.state(LONG).set(INITIAL);
+                assertSame(first, view.snapshot());
+                assertTrue(view.isPublished(first));
+                c.state(DOUBLE).set(.5);
+                assertFalse(view.isPublished(first));
+                var second = view.snapshot();
+                assertNotSame(first, second);
+                assertTrue(view.acceptsPublishedMountedPublication(first, reads("count"), false));
+                assertFalse(view.acceptsPublishedMountedPublication(first, reads("amount"), false));
+                assertFalse(view.acceptsPublishedMountedPublication(first, reads("count"), true));
+                assertTrue(view.isPublished(second));
+                runtime.setEnvironment(UiEnvironment.EMPTY.with(UiEnvironment.LOCALE, Locale.JAPAN));
+                assertFalse(view.isPublished(second));
+                assertFalse(view.acceptsPublishedMountedPublication(second, reads("locale"), false));
+                var third = view.snapshot();
+                assertTrue(view.isPublished(third));
+                assertFalse(view.acceptsPublishedMountedPublication(second, reads("locale"), false));
+            } finally { runtime.releaseDocument(); }
+        }
+    }
+
+    @Test void staleNativeProjectionVetoesRemovalWithoutRetiringComponent() {
+        try (var services = sources()) {
+            var runtime = new UiRuntime();
+            try {
+                var original = UiNodeSpec.root(row(A, UiNodeType.ROW), row(B, UiNodeType.ROW));
+                runtime.setTree(original);
+                var root = runtime.root();
+                var child = root.children().getFirst();
+                var c = component(child);
+                var binding = STATE.bind(c);
+                var scope = c.owner();
+                var projections = List.of(new UiScriptScalarMount.SourceProjection("left", List.of(A), binding.view()));
+                var capture = UiScriptScalarMount.captureSources(runtime, projections);
+                assertNotNull(capture);
+                assertTrue(capture.snapshotsStillPublished());
+                long tree = runtime.treeRevision(), tape = runtime.renderProgramRevision();
+                c.state(LONG).set(42);
+                var replacement = UiNodeSpec.root(row(B, UiNodeType.ROW));
+                assertFalse(runtime.trySetTree(replacement, capture::snapshotsStillPublished));
+                assertSame(root, runtime.root());
+                assertSame(child, root.children().getFirst());
+                assertSame(c, component(child));
+                assertTrue(scope.isActive());
+                assertEquals(tree, runtime.treeRevision());
+                assertEquals(tape, runtime.renderProgramRevision());
+                assertEquals(42, binding.view().snapshot().getLong(0));
+                var fresh = UiScriptScalarMount.captureSources(runtime, projections);
+                assertNotNull(fresh);
+                assertTrue(runtime.trySetTree(replacement, fresh::snapshotsStillPublished));
+                assertFalse(scope.isActive());
+                assertNull(binding.view().snapshot());
+            } finally { runtime.releaseDocument(); }
+        }
+    }
+
     @Test void cannotBindProvisionalIdentity() {
         try (var services = sources()) {
             var reconciler = new UiReconciler();
@@ -153,6 +224,147 @@ class UiMountedStateTest {
                 rev = b.view().snapshot().revision();
                 assertEquals(APPLIED, b.writeBoolean(id, rev, 2, false));
                 assertFalse(c.state(FLAG).get());
+            } finally { reconciler.reconcile(root, null); }
+        }
+    }
+
+    @Test void typedBatchPublishesOneRevisionAndRejectsPartialEdits() {
+        try (var services = sources(); var subscriber = new OwnerScope(UiMountedStateTest.class,
+                OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            var reconciler = new UiReconciler();
+            var root = reconciler.reconcile(null, row(A, UiNodeType.ROW));
+            try {
+                var c = component(root);
+                var binding = STATE.bind(c);
+                var view = binding.view();
+                var before = view.snapshot();
+                long id = binding.instanceId(), rev = before.revision();
+                var count = new UiMountedState.LongEdit(0, Long.MAX_VALUE);
+                var amount = new UiMountedState.DoubleEdit(1, -0.0);
+                var flag = new UiMountedState.BooleanEdit(2, false);
+                try (var subscription = view.subscribeTracked(subscriber, before, reads("count", "amount", "enabled"))) {
+                    assertEquals(STALE, binding.writeBatch(id + 1, rev, List.of(count, amount, flag)));
+                    assertEquals(WRONG_TYPE, binding.writeBatch(id, rev, List.of(count, new UiMountedState.LongEdit(1, 7))));
+                    assertEquals(READ_ONLY, binding.writeBatch(id, rev, List.of(count, new UiMountedState.BooleanEdit(4, true))));
+                    assertEquals(UNKNOWN_FIELD, binding.writeBatch(id, rev, List.of(count, new UiMountedState.LongEdit(99, 7))));
+                    assertThrows(IllegalArgumentException.class, () -> binding.writeBatch(id, rev, List.of(count, count)));
+                    assertSame(before, view.snapshot());
+                    assertEquals(INITIAL, c.state(LONG).get());
+                    assertFalse(subscription.isDirty());
+                    assertEquals(APPLIED, binding.writeBatch(id, rev, List.of(count, amount, flag)));
+                    var after = view.snapshot();
+                    assertEquals(rev + 1, after.revision());
+                    assertEquals(3, after.changedCount());
+                    assertEquals(Long.MAX_VALUE, after.getLong(0));
+                    assertEquals(Double.doubleToRawLongBits(-0.0), Double.doubleToRawLongBits(after.getDouble(1)));
+                    assertFalse(after.getBoolean(2));
+                    assertEquals(INITIAL, before.getLong(0));
+                    assertTrue(before.getBoolean(2));
+                    assertTrue(subscription.isDirty());
+                    subscription.replaceTracked(after, reads("count", "amount", "enabled"));
+                    assertEquals(STALE, binding.writeBatch(id, rev, List.of(count)));
+                    assertEquals(UNCHANGED, binding.writeBatch(id, after.revision(), List.of(count, amount, flag)));
+                    assertEquals(UNCHANGED, binding.writeBatch(id, after.revision(), List.of()));
+                    assertSame(after, view.snapshot());
+                    assertFalse(subscription.isDirty());
+                }
+            } finally { reconciler.reconcile(root, null); }
+        }
+    }
+
+    @Test void typedBatchRejectsAliasesAndRetiredBindings() {
+        try (var services = sources()) {
+            var reconciler = new UiReconciler();
+            var root = reconciler.reconcile(null, row(A, UiNodeType.ROW));
+            try {
+                var c = component(root);
+                var definition = new UiMountedState.Definition(new UiMountedState.LongField("a", LONG),
+                        new UiMountedState.LongField("alias", LONG));
+                var binding = definition.bind(c);
+                var before = binding.view().snapshot();
+                long id = binding.instanceId(), rev = before.revision();
+                var first = new UiMountedState.LongEdit(0, 17);
+                var second = new UiMountedState.LongEdit(1, 18);
+                assertThrows(IllegalArgumentException.class, () -> binding.writeBatch(id, rev, List.of(first, second)));
+                assertThrows(IllegalArgumentException.class, () -> binding.writeBatch(id, rev, List.of(first, second, first)));
+                assertSame(before, binding.view().snapshot());
+                assertEquals(INITIAL, c.state(LONG).get());
+                assertEquals(APPLIED, binding.writeBatch(id, rev, List.of(first)));
+                var after = binding.view().snapshot();
+                assertEquals(17, after.getLong(0));
+                assertEquals(17, after.getLong(1));
+                reconciler.reconcile(root, null);
+                assertEquals(INACTIVE, binding.writeBatch(id, after.revision(), List.of(first)));
+                root = null;
+            } finally { if (root != null) reconciler.reconcile(root, null); }
+        }
+    }
+
+    @Test void narrowPrimitiveCellsPreserveTypesAndAtomicMixedEdits() {
+        try (var services = sources(); var subscriber = new OwnerScope(UiMountedStateTest.class,
+                OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            var reconciler = new UiReconciler();
+            var root = reconciler.reconcile(null, row(A, UiNodeType.ROW));
+            try {
+                var c = component(root);
+                var integer = UiComponentIdentity.intState(Integer.MIN_VALUE);
+                var fraction = UiComponentIdentity.floatState(0f);
+                var definition = new UiMountedState.Definition(
+                        new UiMountedState.IntField("index", integer),
+                        new UiMountedState.FloatField("fraction", fraction),
+                        new UiMountedState.LongField("count", LONG),
+                        new UiMountedState.DoubleField("amount", DOUBLE),
+                        new UiMountedState.BooleanField("enabled", FLAG));
+                var binding = definition.bind(c);
+                var view = binding.view();
+                var before = view.snapshot();
+                long id = binding.instanceId(), rev = before.revision();
+                assertEquals(Integer.MIN_VALUE, before.getInt(0));
+                assertEquals(0f, before.getFloat(1));
+                try (var subscription = view.subscribeTracked(subscriber, before, reads("index", "fraction"))) {
+                    assertEquals(WRONG_TYPE, binding.writeLong(id, rev, 0, 7));
+                    assertEquals(WRONG_TYPE, binding.writeDouble(id, rev, 1, 7));
+                    assertEquals(WRONG_TYPE, binding.writeInt(id, rev, 2, 7));
+                    assertEquals(WRONG_TYPE, binding.writeFloat(id, rev, 3, 7));
+                    assertEquals(WRONG_TYPE, binding.writeBatch(id, rev, List.of(
+                            new UiMountedState.IntEdit(0, 7), new UiMountedState.DoubleEdit(1, 1))));
+                    assertSame(before, view.snapshot());
+                    assertFalse(subscription.isDirty());
+                    var edits = List.of(new UiMountedState.IntEdit(0, Integer.MAX_VALUE),
+                            new UiMountedState.FloatEdit(1, -0f), new UiMountedState.LongEdit(2, Long.MAX_VALUE),
+                            new UiMountedState.DoubleEdit(3, .25), new UiMountedState.BooleanEdit(4, false));
+                    assertEquals(APPLIED, binding.writeBatch(id, rev, edits));
+                    var after = view.snapshot();
+                    assertEquals(rev + 1, after.revision());
+                    assertEquals(5, after.changedCount());
+                    assertEquals(Integer.MAX_VALUE, after.getInt(0));
+                    assertEquals(Float.floatToRawIntBits(-0f), Float.floatToRawIntBits(after.getFloat(1)));
+                    assertEquals(Long.MAX_VALUE, after.getLong(2));
+                    assertEquals(.25, after.getDouble(3));
+                    assertFalse(after.getBoolean(4));
+                    assertEquals(Integer.MIN_VALUE, before.getInt(0));
+                    assertTrue(subscription.isDirty());
+                    subscription.replaceTracked(after, reads("index", "fraction"));
+                    assertEquals(STALE, binding.writeInt(id, rev, 0, 7));
+                    assertEquals(UNCHANGED, binding.writeBatch(id, after.revision(), edits));
+                    assertSame(after, view.snapshot());
+                    assertFalse(subscription.isDirty());
+                    assertEquals(APPLIED, binding.writeInt(id, after.revision(), 0, 7));
+                    var next = view.snapshot();
+                    assertEquals(7, c.state(integer).get());
+                    assertEquals(7, next.getInt(0));
+                    assertEquals(APPLIED, binding.writeFloat(id, next.revision(), 1, .5f));
+                    var last = view.snapshot();
+                    assertEquals(.5f, c.state(fraction).get());
+                    assertEquals(.5f, last.getFloat(1));
+                    subscription.replaceTracked(last, reads("index", "fraction"));
+                    assertTrue(c.state(fraction).set(Float.intBitsToFloat(0x7fc00001)));
+                    var nan = view.snapshot();
+                    assertEquals(0x7fc00001, Float.floatToRawIntBits(nan.getFloat(1)));
+                    assertTrue(subscription.isDirty());
+                    assertFalse(c.state(fraction).set(Float.intBitsToFloat(0x7fc00001)));
+                    assertSame(nan, view.snapshot());
+                }
             } finally { reconciler.reconcile(root, null); }
         }
     }

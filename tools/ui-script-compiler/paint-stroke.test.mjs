@@ -48,6 +48,32 @@ for (const input of [null, [], {}, {fill:'#123456',...fill}, {fill:'#bad'},
 let reads=0;
 bad(()=>paint.stroke({get fill(){reads++;return '#123456'}})); eq(reads,0);
 bad(()=>paint.stroke(new Proxy(fill,{get(t,k,r){return k==='angle'?12:Reflect.get(t,k,r)}})));
+// Text paint uses the same fill validation but a distinct native props channel.
+const solidText = paint.text(paint.solid('#123456'));
+eq(solidText,{color:'#FF123456',textGradient:false});
+eq(Object.isFrozen(solidText),true);
+const linearText = paint.text(paint.linear('#80123456','#00abcdef',37.2));
+eq(linearText,{color:'#80123456',textGradient:true,gradientStartColor:'#80123456',
+  gradientEndColor:'#00ABCDEF',gradientAngle:Math.fround(37.2)});
+eq(Object.isFrozen(linearText),true);
+const textNode = ui.text({key:'painted',text:'label',props:linearText});
+eq(textNode.type,'text'); eq(textNode.key,'painted');
+eq(textNode.props,{text:'label',...linearText});
+const cleared = ui.text({text:'label',props:{...linearText,...solidText}});
+eq(cleared.props.textGradient,false); eq(cleared.props.color,'#FF123456');
+const trackedText = renderTracked(ctx=>ui.text({text:'label',props:paint.text(ctx.props.fill)}),{props:{fill}});
+for (const field of Object.keys(fill)) eq(trackedText.dependencies.some(([kind,path]) =>
+  kind==='value' && path.join('.')==='props.fill.'+field),true);
+eq(trackedText.tree.props.gradientEndColor,'#FF654321');
+eq(paint.text({...fill,offset:-0}).gradientAngle,90);
+for (const input of [null, [], {}, paint.corners('#000000','#FFFFFF','#FF0000','#00FF00'),
+  paint.stroke(paint.solid('#123456')), {...fill,offset:1}, {...fill,offset:-1},
+  {...fill,offset:Number.MIN_VALUE}, {...fill,offset:'0'}, {...fill,angle:Infinity},
+  {...fill,endColor:'#bad'}, {...fill,extra:1}, {...fill,[Symbol('extra')]:1},
+  Object.defineProperty({},'fill',{value:'#123456'}),Object.create({fill:'#123456'})]) bad(()=>paint.text(input));
+reads=0;
+bad(()=>paint.text({get fill(){reads++;return '#123456'}})); eq(reads,0);
+bad(()=>paint.text(new Proxy(fill,{get(t,k,r){return k==='angle'?12:Reflect.get(t,k,r)}})));
 // Exercise the real SettingsPanel publication, not just a synthetic fragment.
 for (const [a,b] of [['#00123456','#FF654321'],['#FF123456','#00654321'],['#00123456','#00654321']]) {
   for (const open of [0,.5,1]) {

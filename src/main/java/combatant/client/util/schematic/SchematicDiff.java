@@ -18,7 +18,12 @@ import java.util.Arrays;
  *
  * <p>Cells are kept in schematic index order, which is y-major, so every layer is one contiguous range of
  * {@link #cellCount()}. Each tick checks part of the focused layer window and part of the whole build, so
- * the layers being worked on converge within a few ticks while the rest of the build still catches up.</p>
+ * the focused layers are sampled more frequently than the rest of the build. The two budgets are
+ * independent and can sample the same cell in one tick.</p>
+ *
+ * <p>Instances own mutable comparison state and a reusable position; access must be confined to one
+ * thread or externally serialized. The schematic and its placement must remain stable for the lifetime
+ * of this comparison.</p>
  */
 public final class SchematicDiff {
 
@@ -37,6 +42,7 @@ public final class SchematicDiff {
     private final int[] missing;
     private final int[] wrong;
     private final BuildOrder order;
+    private final int[] initialOpenPerBand;
     /** Cells per band that are neither correct nor wrong: what still holds a band's gate shut. */
     private final int[] openPerBand = new int[BuildOrder.BANDS];
     private final BlockPos.MutableBlockPos scratch = new BlockPos.MutableBlockPos();
@@ -46,6 +52,12 @@ public final class SchematicDiff {
     private int focusHigh = -1;
     private int revision;
 
+    /**
+     * Indexes the non-air cells and transforms the palette once. Every indexed cell starts unchecked.
+     *
+     * @param schematic the stable source schematic
+     * @param placement the fixed world transform
+     */
     public SchematicDiff(Schematic schematic, SchematicPlacement placement) {
         this.schematic = schematic;
         this.placement = placement;
@@ -77,6 +89,7 @@ public final class SchematicDiff {
         this.wrong = new int[sizeY];
         this.order = BuildOrder.compute(schematic, cells);
         for (int cell = 0; cell < count; cell++) openPerBand[order.cellBand(cell)]++;
+        initialOpenPerBand = openPerBand.clone();
     }
 
     public Schematic schematic() {
@@ -117,9 +130,35 @@ public final class SchematicDiff {
         return order;
     }
 
-    /** Cells of each band still missing or unchecked. */
+    /**
+     * Returns an independent snapshot of missing and unchecked counts, indexed by placement band.
+     * Use {@link #openInBand(int)} for allocation-free reads of individual counts.
+     *
+     * @return a caller-owned array of {@link BuildOrder#BANDS} counts
+     */
     public int[] openPerBand() {
-        return openPerBand;
+        return openPerBand.clone();
+    }
+
+    /**
+     * Returns the current number of missing or unchecked cells in one band.
+     *
+     * @param band a band index in the range from zero (inclusive) to {@link BuildOrder#BANDS} (exclusive)
+     * @return the number of open cells
+     * @throws IndexOutOfBoundsException if the band index is out of range
+     */
+    public int openInBand(int band) {
+        return openPerBand[band];
+    }
+
+    /**
+     * Computes the currently open placement band using the live counts without allocating a snapshot.
+     *
+     * @param forced the minimum band explicitly opened by the caller
+     * @return the highest open band, as defined by {@link BuildOrder#openBand(int[], int)}
+     */
+    public int openBand(int forced) {
+        return BuildOrder.openBand(openPerBand, forced);
     }
 
     public int openTotal() {
@@ -167,9 +206,17 @@ public final class SchematicDiff {
         focusCursor = layerStart(low);
     }
 
+    /**
+     * Writes an indexed cell's transformed world position into the supplied mutable position.
+     *
+     * @param cell the compact non-air cell index, not the dense schematic index
+     * @param out the position to overwrite
+     * @return {@code out}
+     */
     public BlockPos.MutableBlockPos worldPos(int cell, BlockPos.MutableBlockPos out) {
         int index = cells[cell];
-        return placement.toWorld(schematic.xOf(index), schematic.yOf(index), schematic.zOf(index), out);
+        int row = index / schematic.sizeX();
+        return placement.toWorld(index % schematic.sizeX(), row / schematic.sizeZ(), row % schematic.sizeZ(), out);
     }
 
     /** Checks up to {@code focusBudget} cells of the focus window and {@code globalBudget} cells of the whole build. */
@@ -238,13 +285,17 @@ public final class SchematicDiff {
         }
     }
 
+    /**
+     * Marks every indexed cell unchecked, restores initial band counts and restarts the sampling cursors.
+     * The indexed cells, build order and focused layer range are retained. The revision is incremented
+     * even if all cells were already unchecked.
+     */
     public void reset() {
         Arrays.fill(status, UNKNOWN);
         Arrays.fill(correct, 0);
         Arrays.fill(missing, 0);
         Arrays.fill(wrong, 0);
-        Arrays.fill(openPerBand, 0);
-        for (int cell = 0; cell < cells.length; cell++) openPerBand[order.cellBand(cell)]++;
+        System.arraycopy(initialOpenPerBand, 0, openPerBand, 0, BuildOrder.BANDS);
         globalCursor = 0;
         focusCursor = layerStart(Math.max(0, focusLow));
         revision++;

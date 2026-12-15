@@ -9,7 +9,25 @@ package combatant.client.render.engine.rhi.shader;
 
 import java.util.List;
 
-/** Backend-neutral dependency lowered to glMemoryBarrier or a Vulkan pipeline barrier. */
+/**
+ * Describes a dependency between earlier and later GPU operations in the active backend's command stream.
+ * This is not a CPU completion fence, queue-family ownership transfer or general resource state transition.
+ *
+ * <p>Empty resource lists collectively request a global dependency. On Vulkan, nonempty lists
+ * select whole buffer allocations and all declared color mip levels of the listed images and volumes.
+ * The image barriers use GENERAL layout; volume preparation may first establish that layout.
+ * OpenGL selects global memory-barrier bits from the destination stage and resource categories,
+ * rather than restricting visibility to individual objects. Baseline GL may omit a raster/transfer
+ * barrier or reject a shader-memory dependency when the required entry point is unavailable.</p>
+ *
+ * @param sourceStage stage scope of preceding operations
+ * @param sourceAccess access scope of preceding operations
+ * @param destinationStage stage scope of subsequent operations
+ * @param destinationAccess access scope of subsequent operations
+ * @param buffers borrowed storage buffers; null is equivalent to an empty list
+ * @param images borrowed storage images; null is equivalent to an empty list
+ * @param volumes borrowed storage volumes; null is equivalent to an empty list
+ */
 public record RhiResourceBarrier(Stage sourceStage,
                                  Access sourceAccess,
                                  Stage destinationStage,
@@ -17,9 +35,36 @@ public record RhiResourceBarrier(Stage sourceStage,
                                  List<RhiStorageBuffer> buffers,
                                  List<RhiStorageImage> images,
                                  List<RhiStorageVolume> volumes) {
-    public enum Stage { COMPUTE, GRAPHICS, INDIRECT, TRANSFER, ALL }
-    public enum Access { READ, WRITE, READ_WRITE }
+    /** Execution scope, not an individual shader stage or a queue identifier. */
+    public enum Stage {
+        /** Compute shader execution. */
+        COMPUTE,
+        /** Graphics pipeline execution, including attachment operations. */
+        GRAPHICS,
+        /** Indirect command consumption; Vulkan lowers this scope to indirect-command reads. */
+        INDIRECT,
+        /** Transfer operations. */
+        TRANSFER,
+        /** All command stages; does not by itself make a resource-specific dependency global. */
+        ALL
+    }
+    /** Requested memory access scope; the backend may lower it to a broader or stage-specific mask. */
+    public enum Access {
+        /** Read accesses. */
+        READ,
+        /** Write accesses. */
+        WRITE,
+        /** Both read and write accesses. */
+        READ_WRITE
+    }
 
+    /**
+     * Snapshots the resource lists without acquiring ownership of their elements.
+     * Resource liveness and backend affinity are checked by the consumer, not by this constructor.
+     *
+     * @throws IllegalArgumentException if any stage or access scope is null
+     * @throws NullPointerException if a resource list contains a null element
+     */
     public RhiResourceBarrier {
         if (sourceStage == null || sourceAccess == null
                 || destinationStage == null || destinationAccess == null) {
@@ -30,6 +75,10 @@ public record RhiResourceBarrier(Stage sourceStage,
         volumes = volumes == null || volumes.isEmpty() ? List.of() : List.copyOf(volumes);
     }
 
+    /**
+     * Creates a dependency without explicitly listed volume resources.
+     * An empty buffer and image list still requests a global dependency.
+     */
     public RhiResourceBarrier(Stage sourceStage,
                               Access sourceAccess,
                               Stage destinationStage,

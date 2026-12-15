@@ -9,8 +9,12 @@ import type { UiInt64 } from './ui.js';
 
 /** Value kinds projected by a native UiMountedState.Definition. */
 export type UiMountedFieldValues = Readonly<{
+  /** Signed i32, including both endpoints; negative zero is not an integer packet value. */
+  int: number;
   /** Signed i64; the native transport uses number for safe integers and bigint otherwise. */
   long: UiInt64;
+  /** Binary32 widened exactly to number, including nonfinite values and signed zero. */
+  float: number;
   /** Binary64, including nonfinite values and signed zero. */
   double: number;
   boolean: boolean;
@@ -78,7 +82,9 @@ export type UiScalarSetMetadata = Readonly<{
 }>;
 type Scalar = UiScalarExpression<'scalar'>;
 export interface UiMountedScalarAuthoring {
-  /** Define once against explicit host double-field indices and units. */
+  /** Define one source schema once, with explicit host double-field indices and units.
+   * All nonconstant inputs of a binding or binding set must come from this same call.
+   * Even equivalent declarations have distinct authoring identities; no native authority is granted. */
   sources<const S extends UiScalarSourceSchema>(fields: S): UiScalarSources<S>;
   literal(value: number): Scalar;
   literal<U extends UiScalarUnit>(value: number, unit: U): UiScalarExpression<U>;
@@ -95,10 +101,12 @@ export interface UiMountedScalarAuthoring {
   clamp<U extends UiScalarUnit>(value: UiScalarExpression<U>, lower: UiScalarExpression<NoInfer<U>>, upper: UiScalarExpression<NoInfer<U>>): UiScalarExpression<U>;
   lerp<U extends UiScalarUnit>(from: UiScalarExpression<U>, to: UiScalarExpression<NoInfer<U>>, fraction: Scalar): UiScalarExpression<U>;
   smoothstep<U extends UiScalarUnit>(lower: UiScalarExpression<U>, upper: UiScalarExpression<NoInfer<U>>, value: UiScalarExpression<NoInfer<U>>): Scalar;
-  /** Compile once for the admitted source. Keep a finite fallback prop and omit metadata
-   * during bootstrap or retirement. The singleton's local identity is `nativeScalar`. */
+  /** Compile once for the admitted source. Mixed source schemas are rejected at runtime.
+   * Keep a finite fallback prop and omit metadata during bootstrap or retirement.
+   * The singleton's local identity is `nativeScalar`. */
   bind<D extends UiScalarDestination>(destination: D, expression: UiScalarExpression<UiScalarDestinationUnit<NoInfer<D>>>): UiScalarMetadata<D>;
-  /** Compile one nonempty declaration set for a single source. IDs and destinations must be unique.
+  /** Compile one nonempty dense declaration set. All input-bearing expressions must use the
+   * same source schema; constant-only writers are source-independent. IDs and destinations must be unique.
    * Keep each finite fallback prop. Omit metadata to remove all writers; do not merge with bind().
    * A new ID cannot take a live destination before acknowledged removal. */
   bindAll(bindings: UiScalarBindings): UiScalarSetMetadata;
@@ -121,7 +129,8 @@ export type UiMountedProjection<S extends UiMountedSchema, Row extends boolean =
   read: Row extends true
     ? (props: Readonly<Record<string, unknown>>, completeRowKey: string) => UiMountedProps<UiMountedReaders<S>> | null
     : (props: Readonly<Record<string, unknown>>) => UiMountedProps<UiMountedReaders<S>> | null;
-  /** Declare once. Read only the chosen fields in order from the current host snapshot.
+  /** Declare once with a nonempty dense list of distinct field names (no extra own fields).
+   * Read only the chosen fields in order from the current host snapshot.
    * Compute runs only when invoked during JS evaluation with a present source; no memo,
    * subscription, native execution or effect lifecycle. Return undefined for an absent source. */
   select<const K extends UiMountedDependencies<S>, R>(fields: K,
@@ -137,12 +146,32 @@ export type UiMountedProgramInputs<S extends UiMountedProgramSchema> = {
   readonly [K in keyof S as S[K] extends {unit: UiScalarUnit} ? K : never]:
     S[K] extends {unit: infer U extends UiScalarUnit} ? UiScalarExpression<U> : never;
 };
-export type UiMountedProgramBinding = {
+/** Names of Boolean fields from the same host projection, including environment flags. */
+export type UiMountedProgramBooleanField<S extends UiMountedProgramSchema> = Extract<{
+  [K in keyof S]-?: Extract<S[K], 'boolean' | 'reducedMotion' | 'preview'> extends never ? never : K;
+}[keyof S], string>;
+export type UiMountedProgramConditionTerm<S extends UiMountedProgramSchema = UiMountedProgramSchema> = Readonly<{
+  field: UiMountedProgramBooleanField<S>;
+  equals: boolean;
+}>;
+/** One Boolean equality, or a nonempty group of up to eight distinct equalities.
+ * Groups are flat and all fields must belong to this projection. */
+export type UiMountedProgramCondition<S extends UiMountedProgramSchema = UiMountedProgramSchema> = Readonly<
+  (UiMountedProgramConditionTerm<S> & {all?: never; any?: never}) |
+  {all: readonly [UiMountedProgramConditionTerm<S>, ...UiMountedProgramConditionTerm<S>[]]; any?: never; field?: never; equals?: never} |
+  {any: readonly [UiMountedProgramConditionTerm<S>, ...UiMountedProgramConditionTerm<S>[]]; all?: never; field?: never; equals?: never}
+>;
+export type UiMountedProgramBinding<S extends UiMountedProgramSchema = UiMountedProgramSchema> = {
   [D in UiScalarDestination]: Readonly<{
     destination: D;
     expression: UiScalarExpression<UiScalarDestinationUnit<D>>;
-    /** Finite native float fallback, retained even while the source is absent. */
+    /** Finite native float fallback, retained even while the source or writer is absent. */
     fallback: number;
+    /** Publish this writer only when its Boolean equality or group matches.
+     * Removal/restoration occurs through native publication and ACK, not a local effect.
+     * All bindings still reserve distinct declaration IDs and destinations.
+     * Each condition field is observed once per source read, including nonmatching terms. */
+    when?: UiMountedProgramCondition<S>;
   }>;
 }[UiScalarDestination];
 export type UiMountedProgramAttributes = Readonly<{
@@ -164,8 +193,9 @@ export type UiMountedPreparedInit<I, Row extends boolean> = Row extends true
   : (props: Readonly<Record<string, unknown>>) => UiMountedAppliedInit<I>;
 export type UiMountedProgram<S extends UiMountedProgramSchema, Row extends boolean = false> =
   UiMountedProjection<UiMountedProgramKinds<S>, Row> & Readonly<{
-    /** Reuse one of two immutable attribute snapshots based on the exact source's presence.
-     * Spread into a stable keyed native node; preserve its fallback props on retirement. */
+    /** Reuse a precompiled immutable attribute snapshot based on exact source presence
+     * and declared Boolean conditions. Reads only the condition fields, not scalar inputs.
+     * Spread into a stable keyed native node; preserve fallback props on retirement. */
     attributes: Row extends true
       ? (props: Readonly<Record<string, unknown>>, completeRowKey: string) => UiMountedProgramAttributes
       : (props: Readonly<Record<string, unknown>>) => UiMountedProgramAttributes;
@@ -174,7 +204,7 @@ export type UiMountedProgram<S extends UiMountedProgramSchema, Row extends boole
     apply: Row extends true
       ? <I extends object>(props: Readonly<Record<string, unknown>>, init: I & UiMountedProgramInit, completeRowKey: string) => UiMountedAppliedInit<I>
       : <I extends object>(props: Readonly<Record<string, unknown>>, init: I & UiMountedProgramInit) => UiMountedAppliedInit<I>;
-    /** Prepare invariant node init once; the reader reuses two shallow immutable results.
+    /** Prepare invariant node init once; the reader reuses shallow immutable results.
      * Do not pass frame-local values or mutable nested data that must be snapshotted. */
     prepare<I extends object>(init: I & UiMountedProgramInit): UiMountedPreparedInit<I, Row>;
   }>;
@@ -194,9 +224,9 @@ export declare const mounted: Readonly<{
   project<const S extends UiMountedSchema>(address: Readonly<{prefix: string; name?: never}>, fields: S): UiMountedProjection<S, true>;
   /** Compile once at module scope against one host-declared fixed source. Declaration keys are local writer IDs. */
   program<const S extends UiMountedProgramSchema>(address: Readonly<{name: string; prefix?: never}>, fields: S,
-    build: (inputs: UiMountedProgramInputs<NoInfer<S>>) => Readonly<Record<string, UiMountedProgramBinding>>): UiMountedProgram<S>;
+    build: (inputs: UiMountedProgramInputs<NoInfer<S>>) => Readonly<Record<string, UiMountedProgramBinding<NoInfer<S>>>>): UiMountedProgram<S>;
   /** One reusable program for virtual rows; each row needs its own native-granted complete key. */
   program<const S extends UiMountedProgramSchema>(address: Readonly<{prefix: string; name?: never}>, fields: S,
-    build: (inputs: UiMountedProgramInputs<NoInfer<S>>) => Readonly<Record<string, UiMountedProgramBinding>>): UiMountedProgram<S, true>;
+    build: (inputs: UiMountedProgramInputs<NoInfer<S>>) => Readonly<Record<string, UiMountedProgramBinding<NoInfer<S>>>>): UiMountedProgram<S, true>;
   readonly scalar: Readonly<UiMountedScalarAuthoring>;
 }>;

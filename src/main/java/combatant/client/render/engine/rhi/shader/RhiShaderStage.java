@@ -7,7 +7,12 @@
 
 package combatant.client.render.engine.rhi.shader;
 
-/** Shader stages supported by the Combatant RHI roadmap. */
+/**
+ * Shader stage identifiers used by native pipeline declarations and backend capability queries.
+ * Presence in this enumeration does not imply support on the current device; callers must
+ * consult the active backend's stage set before selecting an optional stage.
+ * These identifiers are distinct from the execution scopes of {@link RhiResourceBarrier}.
+ */
 public enum RhiShaderStage {
     VERTEX,
     TESS_CONTROL,

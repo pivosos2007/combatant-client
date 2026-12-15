@@ -21,11 +21,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpongeSchematicReaderTest {
 
@@ -122,6 +124,59 @@ class SpongeSchematicReaderTest {
         Path file = dir.resolve("short.schem");
         NbtIo.writeCompressed(root, file);
         assertThrows(java.io.IOException.class, () -> SchematicFormats.read(file));
+    }
+
+    /** Creates a one-cell schematic to isolate palette and block-data decoding. */
+    private static CompoundTag singleCell(CompoundTag palette, byte[] data) {
+        CompoundTag root = new CompoundTag();
+        root.putShort("Width", (short) 1);
+        root.putShort("Height", (short) 1);
+        root.putShort("Length", (short) 1);
+        root.put("Palette", palette);
+        root.putByteArray("BlockData", data);
+        return root;
+    }
+
+    @Test
+    void sparseMaximumIdentifierDoesNotRequireDenseAllocation() throws IOException {
+        CompoundTag palette = new CompoundTag();
+        palette.putInt("minecraft:stone", Integer.MAX_VALUE);
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        writeVarInt(data, Integer.MAX_VALUE);
+        Schematic schematic = SpongeSchematicReader.parse(singleCell(palette, data.toByteArray()),
+                "sparse", LitematicReader::resolveState);
+        assertEquals(1, schematic.totalBlocks());
+        assertSame(Blocks.STONE, schematic.state(0, 0, 0).getBlock());
+    }
+
+    @Test
+    void undefinedIdentifierInsideSparsePaletteProducesWarning() throws IOException {
+        Schematic schematic = SpongeSchematicReader.parse(singleCell(palette(300), new byte[]{2}),
+                "missing", LitematicReader::resolveState);
+        assertEquals(0, schematic.totalBlocks());
+        assertEquals(0, schematic.paletteIndexAt(0));
+        assertTrue(schematic.warnings().stream().anyMatch(warning -> warning.contains("outside the palette")));
+    }
+
+    @Test
+    void rejectsDuplicatePaletteIdentifiers() {
+        assertThrows(IOException.class, () -> SpongeSchematicReader.parse(singleCell(palette(1), new byte[]{1}),
+                "duplicate", LitematicReader::resolveState));
+    }
+
+    @Test
+    void rejectsNegativePaletteIdentifiers() {
+        assertThrows(IOException.class, () -> SpongeSchematicReader.parse(singleCell(palette(-1), new byte[]{1}),
+                "negative", LitematicReader::resolveState));
+    }
+
+    @Test
+    void rejectsFifthByteSignOverflowAndContinuation() {
+        for (int last : new int[]{8, 16, 127, 128}) {
+            byte[] data = {(byte) 0x81, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) last};
+            assertThrows(IOException.class, () -> SpongeSchematicReader.parse(singleCell(palette(300), data),
+                    "overflow", LitematicReader::resolveState), "fifth byte: " + last);
+        }
     }
 
     @Test

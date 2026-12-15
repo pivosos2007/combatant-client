@@ -519,15 +519,33 @@
   "materialParameterKinds": {
     "float": {
       "valueType": "number",
-      "range": true
+      "range": true,
+      "units": [
+        "SCALAR",
+        "FRACTION",
+        "LOGICAL_PX",
+        "DEGREES",
+        "NANOMETRES"
+      ]
     },
     "argb": {
       "valueType": "number",
-      "range": false
+      "range": false,
+      "units": [
+        "ARGB"
+      ]
     },
     "bool": {
       "valueType": "boolean",
-      "range": false
+      "range": false,
+      "units": [
+        "VALUE"
+      ]
     }
-  }
+  },
+  "materialLightingSources": [
+    "NONE",
+    "CAPTURED_SCENE",
+    "CURRENT_TARGET"
+  ]
 }

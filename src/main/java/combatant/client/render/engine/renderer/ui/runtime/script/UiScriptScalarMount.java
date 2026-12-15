@@ -78,7 +78,6 @@ final class UiScriptScalarMount {
     private final List<NamedDeclaration> requested;
     private List<PendingRemoval> removals;
     private List<Live> live;
-    private float[] liveBridge;
     private enum AdmissionState { PENDING, SETTLED, REJECTED }
 
     private AdmissionState admissionState;
@@ -86,7 +85,7 @@ final class UiScriptScalarMount {
 
     private UiScriptScalarMount(UiScriptRenderResult.Publication publication, UiMountedState.Binding mounted,
                                 String rootKey, List<String> componentPath, List<NamedDeclaration> requested,
-                                List<Live> live, List<PendingRemoval> removals, float[] liveBridge) {
+                                List<Live> live, List<PendingRemoval> removals) {
         this.publication = publication;
         this.mounted = mounted;
         this.rootKey = rootKey;
@@ -94,7 +93,6 @@ final class UiScriptScalarMount {
         this.requested = requested;
         this.live = live;
         this.removals = removals;
-        this.liveBridge = liveBridge;
         admissionState = !requested.isEmpty() && sameDeclarations(requested, live)
                 ? AdmissionState.SETTLED : AdmissionState.PENDING;
     }
@@ -366,23 +364,64 @@ final class UiScriptScalarMount {
         }
 
         boolean current(UiRuntime runtime) {
-            return current(runtime, false);
+            return current(runtime, false, null);
         }
 
-        /** Structural disposal has already retired sources at absent paths. Remaining
-         * sources must still match the exact snapshot before any writer is admitted. */
+        /** Final precommit check after path ownership was validated against the committed tree.
+         * Reconciliation may have provisionally removed rows; do not resolve paths or refresh
+         * sources until the transaction has either committed or restored its before-images.
+         */
+        boolean snapshotsStillPublished() {
+            for (var entry : sources) {
+                if (!entry.projection().source().isPublished(entry.snapshot())) return false;
+            }
+            return true;
+        }
+
+        /** Structural disposal may retire sources at absent paths. Pending writer admission
+         * requires exact snapshots; null dependencies retain the same conservative policy. */
         boolean currentAfterCommit(UiRuntime runtime) {
-            return current(runtime, true);
+            return currentAfterCommit(runtime, null);
         }
 
-        private boolean current(UiRuntime runtime, boolean committed) {
+        /** Settled declarations can reuse the captured source generation when every
+         * observed JS field remains current. Native writer inputs are tracked separately. */
+        boolean currentAfterCommit(UiRuntime runtime, List<UiScriptDependencies.Dependency> dependencies) {
+            return current(runtime, true, dependencies);
+        }
+
+        private boolean current(UiRuntime runtime, boolean committed,
+                                List<UiScriptDependencies.Dependency> dependencies) {
             for (var entry : sources) {
                 var projection = entry.projection();
                 var owner = projection.source().mountedBinding();
                 var root = resolveNode(runtime.root(), projection.path());
                 if (committed && runtime.root() != null && root == null && owner == null) continue;
-                if (owner == null || !owner.ownsRoot(root)
-                        || projection.source().snapshot() != entry.snapshot()) return false;
+                if (owner == null || !owner.ownsRoot(root)) return false;
+                var observed = entry.snapshot();
+                var latest = projection.source().snapshot();
+                if (latest != observed && !projectedFieldsUnchanged(projection.prop(), observed, latest, dependencies))
+                    return false;
+            }
+            return true;
+        }
+
+        /** A projection path is data, never an owner capability. Compare schema-local field
+         * revisions only after generation and owner checks. Whole-record or untracked reads
+         * conservatively require the exact snapshot. */
+        private static boolean projectedFieldsUnchanged(String prop, UiScriptDataStore.Snapshot before,
+                UiScriptDataStore.Snapshot after, List<UiScriptDependencies.Dependency> dependencies) {
+            if (dependencies == null || after == null || before.schema() != after.schema()
+                    || !before.sameSource(after)) return false;
+            for (var dependency : dependencies) {
+                var path = dependency.path();
+                if (path.isEmpty()) return false;
+                if (!"props".equals(path.getFirst())) continue;
+                if (path.size() == 1) return false;
+                if (!prop.equals(path.get(1))) continue;
+                if (path.size() == 2) return false;
+                int field = before.schema().fieldId(path.get(2));
+                if (field >= 0 && before.fieldRevision(field) != after.fieldRevision(field)) return false;
             }
             return true;
         }
@@ -582,6 +621,7 @@ final class UiScriptScalarMount {
             throw new IllegalArgumentException("Scalar replacement requires the same live root");
         var identities = new HashSet<String>();
         var destinations = EnumSet.noneOf(UiScalarProperty.class);
+        int additionalWriters = 0;
         for (var declaration : requested) {
             var descriptor = declaration.descriptor();
             var destination = descriptor.destination();
@@ -596,19 +636,19 @@ final class UiScriptScalarMount {
                     || !mounted.ownsDetachedScalar(runtime, declaration.localId(), old.declaration().descriptor(), claim)))
                 throw new IllegalArgumentException("Scalar replacement requires the same live destination and receipt");
             UiComponentFloatBinding.requireScalarDestinationAvailable(current, destination, claim);
-            mounted.validateDetachedMount(runtime, declaration.localId(), descriptor, claim);
             if (claim == null) mounted.requireNewDetachedScalar(descriptor);
+            boolean changed = old == null || !old.declaration().equals(declaration);
+            mounted.validateDetachedMount(runtime, declaration.localId(), descriptor, claim, changed);
+            if (changed) additionalWriters++;
         }
-        // The reconciler can replace authored props even while the old receipt remains live.
-        // Capture every owned destination, not just those scheduled for removal.
-        var liveBridge = new float[live.size()];
+        mounted.requireDetachedCapacity(additionalWriters);
+        // The native reconciler preserves effective scoped outputs in candidate storage.
+        // Validate every existing destination and prepare only the authored removal values here.
         var removals = new ArrayList<PendingRemoval>();
-        for (int i = 0; i < live.size(); i++) {
-            var old = live.get(i);
+        for (var old : live) {
             var property = old.declaration().descriptor().destination().property();
             if (!(current.props().get(property) instanceof Float effective) || !Float.isFinite(effective))
                 throw new IllegalArgumentException("Live scalar requires a finite effective value");
-            liveBridge[i] = effective;
             var declaration = old.declaration();
             if (identities.contains(declaration.localId())) continue;
             var descriptor = declaration.descriptor();
@@ -623,7 +663,7 @@ final class UiScriptScalarMount {
             removals.add(new PendingRemoval(old, authored.floatValue()));
         }
         return new UiScriptScalarMount(publication, mounted, next.key(), componentPath, requested, live,
-                List.copyOf(removals), liveBridge);
+                List.copyOf(removals));
     }
 
     private static UiNodeSpec resolveSpec(UiNodeSpec node, List<String> path) {
@@ -661,29 +701,20 @@ final class UiScriptScalarMount {
                 || UiPropLayoutDependency.affectsLayout(spec.type(), destination.property());
     }
 
-    /** Transfers live receipts after reconciliation. The previous effective values remain
-     * visible until the owner admits the next publication or the existing writers drain.
+    /** Transfers live receipts after reconciliation. Compatible scoped outputs have already
+     * been preserved by native reconciliation before the tree became visible.
      */
     void retireAfterCommit(UiScriptScalarMount next, UiRuntime runtime, UiNodeSpec authored) {
         if (live.isEmpty()) {
             // A superseded first admission has no writer to retire, but its ACK must not activate one.
             reject();
             removals = List.of();
-            liveBridge = null;
             return;
         }
         var root = resolveNode(runtime.root(), componentPath);
         var authoredTarget = resolveSpec(authored, componentPath);
-        if (next != null && next.componentPath.equals(componentPath) && next.live == live
-                && next.mounted.ownsRoot(root) && next.rootKey.equals(root.key())) {
-            for (int i = 0; i < live.size(); i++) {
-                var entry = live.get(i);
-                var declaration = entry.declaration();
-                if (mounted.ownsDetachedScalar(runtime, declaration.localId(), declaration.descriptor(), entry.writer()))
-                    root.patchFloatProp(declaration.descriptor().destination().property(), next.liveBridge[i]);
-            }
-            next.liveBridge = null;
-        } else {
+        if (!(next != null && next.componentPath.equals(componentPath) && next.live == live
+                && next.mounted.ownsRoot(root) && next.rootKey.equals(root.key()))) {
             for (var entry : live) {
                 var descriptor = entry.declaration().descriptor();
                 if (mounted.retireDetachedScalar(descriptor, entry.writer()) && authoredTarget != null
@@ -696,7 +727,6 @@ final class UiScriptScalarMount {
         }
         live = List.of();
         removals = List.of();
-        liveBridge = null;
         reject();
     }
 
@@ -706,6 +736,11 @@ final class UiScriptScalarMount {
         return (!requested.isEmpty() || !live.isEmpty()) && mounted.ownsRoot(resolveNode(runtime.root(), componentPath));
     }
     boolean pending() { return admissionState == AdmissionState.PENDING; }
+
+    /** True only when this publication's complete declaration set has been admitted.
+     * A rejected set may still own live receipts from its predecessor.
+     */
+    boolean settled() { return admissionState == AdmissionState.SETTLED; }
 
     /** The singleton tracked path must authorize the same snapshot as a document batch.
      * Unchanged live declarations need no new admission or snapshot lease. */
@@ -733,6 +768,23 @@ final class UiScriptScalarMount {
                 && publication.equals(expected) && mounted == owner && requested.getFirst().descriptor().equals(descriptor);
     }
 
+    /** Borrow the exact live singleton receipt without reopening its admission transaction.
+     * A stale or retired capability cannot consume another publication's authorization.
+     */
+    UiComponentFloatBinding settledSingletonWriter(UiRuntime runtime) {
+        if (!settled() || requested.size() != 1 || live.size() != 1
+                || !requested.getFirst().equals(live.getFirst().declaration()))
+            throw new IllegalStateException("Scalar singleton publication is not settled");
+        var root = resolveNode(runtime.root(), componentPath);
+        var entry = live.getFirst();
+        var declaration = entry.declaration();
+        if (source().mountedBinding() != mounted || !mounted.ownsRoot(root)
+                || !rootKey.equals(root.key())
+                || !mounted.ownsDetachedScalar(runtime, declaration.localId(), declaration.descriptor(), entry.writer()))
+            throw new IllegalStateException("Scalar singleton receipt is stale");
+        return entry.writer();
+    }
+
     /** Singleton compatibility entry for the current wire ingress. */
     UiComponentFloatBinding mount(UiRuntime runtime) {
         if (requested.size() > 1) throw new IllegalStateException("Scalar set requires batch admission");
@@ -751,6 +803,16 @@ final class UiScriptScalarMount {
      */
     static List<List<UiComponentFloatBinding>> mountDocument(UiRuntime runtime,
             UiScriptRenderResult.Publication acknowledged, List<UiScriptScalarMount> preparedSets) {
+        return mountDocument(runtime, acknowledged, preparedSets, null);
+    }
+
+    /** The optional owner check runs after all reservations, before replacing any live receipt.
+     * It must be nonblocking and must not mutate the tree or invoke script/refresh callbacks.
+     * Denial rolls back staged writers and rejects the candidate, retaining predecessor receipts.
+     */
+    static List<List<UiComponentFloatBinding>> mountDocument(UiRuntime runtime,
+            UiScriptRenderResult.Publication acknowledged, List<UiScriptScalarMount> preparedSets,
+            java.util.function.BooleanSupplier stillAdmitted) {
         Objects.requireNonNull(runtime);
         Objects.requireNonNull(acknowledged);
         if (preparedSets.size() > MAX_ADMISSIONS) throw new IllegalArgumentException("Scalar set capacity");
@@ -801,7 +863,13 @@ final class UiScriptScalarMount {
                     retired.add(new Removal(set.receipt(removal.live(), root), removal.fallback()));
             }
             if (runtime.treeRevision() != tree) throw new IllegalStateException("Scalar publication tree changed");
-            var writers = reconcileAll(runtime, requests, retained, retired, replacements);
+            var writers = reconcileAll(runtime, requests, retained, retired, replacements, () -> {
+                for (var set : sets) {
+                    if (set.authorizedSnapshot != null && !set.source().isPublished(set.authorizedSnapshot))
+                        return false;
+                }
+                return stillAdmitted == null || stillAdmitted.getAsBoolean();
+            });
             var result = new ArrayList<List<UiComponentFloatBinding>>(sets.size());
             int offset = 0;
             for (var set : sets) {
@@ -810,7 +878,6 @@ final class UiScriptScalarMount {
                 for (int i = 0; i < group.size(); i++) next.add(new Live(set.requested.get(i), group.get(i)));
                 set.live = List.copyOf(next);
                 set.removals = List.of();
-                set.liveBridge = null;
                 result.add(List.copyOf(group));
                 offset += group.size();
             }
@@ -862,6 +929,17 @@ final class UiScriptScalarMount {
     static List<UiComponentFloatBinding> reconcileAll(UiRuntime runtime, List<Admission> requests,
                                                       List<Retained> previous, List<Removal> removals,
                                                       List<Replacement> replacements) {
+        return reconcileAll(runtime, requests, previous, removals, replacements, null);
+    }
+
+    /** A normal publication supersession, distinct from a reservation or cleanup failure. */
+    static final class PublicationRevoked extends IllegalStateException {
+        private PublicationRevoked() { super("Scalar publication revoked before receipt commit"); }
+    }
+
+    private static List<UiComponentFloatBinding> reconcileAll(UiRuntime runtime, List<Admission> requests,
+            List<Retained> previous, List<Removal> removals, List<Replacement> replacements,
+            java.util.function.BooleanSupplier stillAdmitted) {
         Objects.requireNonNull(runtime);
         if (requests.size() > MAX_ADMISSIONS || previous.size() > MAX_ADMISSIONS
                 || removals.size() > MAX_ADMISSIONS - previous.size()
@@ -883,7 +961,10 @@ final class UiScriptScalarMount {
             if (retained.containsKey(key) || replacing.putIfAbsent(key, receipt) != null)
                 throw new IllegalArgumentException("Duplicate scalar replacement identity");
         }
-        if (admissions.isEmpty() && retained.isEmpty() && retiring.isEmpty() && replacing.isEmpty()) return List.of();
+        if (admissions.isEmpty() && retained.isEmpty() && retiring.isEmpty() && replacing.isEmpty()) {
+            if (stillAdmitted != null && !stillAdmitted.getAsBoolean()) throw new PublicationRevoked();
+            return List.of();
+        }
         long tree = runtime.treeRevision();
         var removedKeys = new HashSet<DeclarationKey>();
         for (var removal : retiring) {
@@ -934,7 +1015,7 @@ final class UiScriptScalarMount {
             }
             var claim = replacement == null ? writers[i] : replacement.writer();
             UiComponentFloatBinding.requireScalarDestinationAvailable(target, destination, claim);
-            owner.validateDetachedMount(runtime, admission.localId(), declaration, claim);
+            owner.validateDetachedMount(runtime, admission.localId(), declaration, claim, false);
             if (claim == null) owner.requireNewDetachedScalar(declaration);
         }
         if (!retained.isEmpty() || !replacing.isEmpty())
@@ -964,6 +1045,9 @@ final class UiScriptScalarMount {
             for (var removal : retiring) validateRemoval(runtime, removal);
             for (var reservation : prepared) if (reservation != null) reservation.prepareCommit();
             accepted = List.of(writers);
+            // No old scope has been retired yet. Use the same rollback as reservation failures.
+            if (stillAdmitted != null && !stillAdmitted.getAsBoolean()) throw new PublicationRevoked();
+            if (runtime.treeRevision() != tree) throw new IllegalStateException("Scalar admission tree changed");
         } catch (RuntimeException | Error failure) {
             for (int i = prepared.length - 1; i >= 0; i--) {
                 if (prepared[i] == null) continue;

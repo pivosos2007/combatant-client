@@ -114,23 +114,26 @@ public final class CachedUiScriptRuntime {
                         && state.bindingEpoch == epoch && state.workerThread == lane
                         && state.treeModule == module && handle.module() == module && !handle.isRuntimeBlocked()
                         && module.sources().generation() == sourceGeneration
+                        && state.appliedTreeRevision == state.runtime.treeRevision()
                         && publication.equals(state.appliedPublication)
-                        && publication.equals(state.acknowledgedPublication),
+                        && publication.equals(state.acknowledgedPublication)
+                        && lanePublicationLive(state, publication),
                 lane, routes, commands, slots, inputBytes, outputBytes);
         state.animationSession = session;
         state.animationLane = new AnimationLane(module, publication, session.endpoint());
         return session;
     }
 
-    /** The lane ACK must settle before the owner admits writers, and the next evaluation
-     * must wait until this fence is released. Only the owner mutates the prepared receipts.
+    /** The lane ACK must settle before the owner admits writers, mounted sources or virtual windows.
+     * Publications with no new writers still validate the exact source lease and window ticket.
+     * The next evaluation waits until this owner-only fence is released.
      */
     private void finishScalarAdmission(State state, UiScriptModuleHandle handle, UiScriptModule module) {
         var fence = state.scalarAdmissionFence;
         if (fence == null || state.awaitingOwner) return;
         var sets = state.scalarMounts;
         try {
-            if (sets.stream().noneMatch(UiScriptScalarMount::pending)) return;
+            boolean pendingWriters = sets.stream().anyMatch(UiScriptScalarMount::pending);
             if (!acknowledgedPublicationCurrent(state, handle, module, fence)) {
                 // A failed ACK is not a successful tracked evaluation, even if its JS
                 // dependencies still compare equal. Preserve live receipts and retry.
@@ -138,34 +141,55 @@ public final class CachedUiScriptRuntime {
                 return;
             }
             if (state.virtualBinding != null && state.committedWindow != state.virtualWindow) {
-                // The worker ACK belongs to a superseded window. Keep only the live receipts
-                // and evaluate the current ticket instead of activating speculative writers.
-                state.invalidateBinding();
+                // The tree was acknowledged, but its window is no longer the requested one.
+                // Preserve the committed window and retry native admission with the current ticket.
+                state.rejectStaleScalarAdmission();
                 return;
             }
             if (state.appliedScalarCapture != null) {
-                if (!state.appliedScalarCapture.currentAfterCommit(state.runtime)) {
-                    // A fresh capture must be evaluated even if the JS read set was unchanged.
-                    state.invalidateBinding();
+                // Pending writers need exact native inputs. Settled writers already track
+                // their native dependencies; only the projected JS read fields must be current.
+                if (!state.appliedScalarCapture.currentAfterCommit(state.runtime,
+                        pendingWriters ? null : state.trackedDependencies)) {
+                    // Reject stale owner grants before authorizing the publication.
+                    state.rejectStaleScalarAdmission();
                     return;
                 }
-            } else {
+            } else if (pendingWriters) {
                 var scalar = sets.getFirst();
                 if (sets.size() != 1 || state.source != scalar.source() || !state.sourceAvailable
                         || !scalar.pendingSnapshotCurrent()) {
                     // A change to a native-only input may leave the JS read set equal.
                     // Invalidate the evaluation baseline so the denied admission retries.
-                    state.invalidateBinding();
+                    state.rejectStaleScalarAdmission();
+                    return;
+                }
+            } else if (state.source != null) {
+                // A singleton mounted source can have only settled writers (or none).
+                // Recheck the JS fields, not the entire revision: existing native writers
+                // already track their own input fields independently of a visual evaluation.
+                if (!state.sourceAvailable || state.source.mountedBinding() == null
+                        || state.trackedCommittedContext == null
+                        || !(state.trackedCommittedContext.props().values() instanceof UiScriptDataStore.Snapshot observed)
+                        || !state.source.acceptsMountedPublication(observed, state.trackedDependencies)) {
+                    state.rejectStaleScalarAdmission();
                     return;
                 }
             }
             if (state.virtualSource != null && !state.virtualSource.acceptsScalarPublication(state.committedWindow)) {
-                state.invalidateBinding();
+                state.rejectStaleScalarAdmission();
                 return;
             }
-            UiScriptScalarMount.mountDocument(state.runtime, fence, sets);
+            if (pendingWriters) UiScriptScalarMount.mountDocument(state.runtime, fence, sets,
+                    () -> acknowledgedPublicationCurrent(state, handle, module, fence)
+                            && (state.virtualBinding == null || state.committedWindow == state.virtualWindow));
             state.clearScalarRetry();
         } catch (RuntimeException failure) {
+            if (failure instanceof UiScriptScalarMount.PublicationRevoked && failure.getSuppressed().length == 0) {
+                state.rejectStaleScalarAdmission();
+                return;
+            }
+            state.sourceAdmissionRejected = true;
             sets.forEach(UiScriptScalarMount::reject);
             FailureBoundary.requireRecoverable(failure);
             state.deferScalarRetry(module, System.nanoTime());
@@ -178,9 +202,10 @@ public final class CachedUiScriptRuntime {
         }
     }
 
-    /** Cold owner admission for a detached declaration associated with an exact acknowledged
-     * publication. Never accept native capabilities or execute script callbacks from the lane.
-     * The caller must pass the mounted source and the actual declaration from this publication.
+    /** Returns the existing singleton writer for an exact, acknowledged and settled publication.
+     * The source and declaration must match the admitted receipt. Pending admission is completed
+     * only by the owner bake boundary, never by a capability lookup. This method does not install,
+     * replace or reactivate a writer.
      */
     public combatant.client.render.engine.renderer.ui.runtime.core.UiComponentFloatBinding bindMountedScalar(
             String key, UiScriptModuleHandle handle, UiScriptRenderResult.Publication expected,
@@ -189,7 +214,7 @@ public final class CachedUiScriptRuntime {
         if (!ownerActive() || handle == null || expected == null || mounted == null || declaration == null)
             throw new IllegalStateException("No current mounted scalar publication");
         State state = states.get(key != null && !key.isEmpty() ? key : "default");
-        if (state == null || !acknowledgedPublicationCurrent(state, handle, handle.module(), expected)
+        if (state == null || !editPublicationCurrent(state, handle, handle.module(), expected)
                 || state.source != mounted.view() || !state.sourceAvailable
                 || state.trackedCommittedContext == null
                 || !(state.trackedCommittedContext.props().values() instanceof UiScriptDataStore.Snapshot observed)
@@ -198,8 +223,7 @@ public final class CachedUiScriptRuntime {
         var scalar = state.scalarMounts.size() == 1 ? state.scalarMounts.getFirst() : null;
         if (scalar == null || !scalar.matches(expected, mounted, declaration))
             throw new IllegalArgumentException("Scalar declaration was not in the acknowledged root");
-        finishScalarAdmission(state, handle, handle.module());
-        return scalar.mount(state.runtime);
+        return scalar.settledSingletonWriter(state.runtime);
     }
 
     void attachSettingControls(String key, UiScriptSettingControls catalog) {
@@ -610,13 +634,11 @@ public final class CachedUiScriptRuntime {
             throw new IllegalArgumentException("Mounted source definitions must remain stable until reset");
         }
         var projections = state.scalarSources;
-        if (state.scalarAdmissionFence == null
-                && acknowledgedPublicationCurrent(state, handle, module, state.appliedPublication)) {
+        if (editPublicationCurrent(state, handle, module, state.appliedPublication)) {
             long revision = state.runtime.treeRevision();
             var window = rowRules.isEmpty() ? null : state.committedWindow;
             if (state.scalarDefinitionTree != revision || state.scalarDefinitionWindow != window) {
-                // The bootstrap ACK authorizes the scroll owner, not speculative rows.
-                // Expand row definitions only after the actual window has committed.
+                // Resolve new source owners only after both lane ACK and native admission.
                 var resolved = !rowRules.isEmpty() && window != null && state.virtualBinding != null
                         && state.virtualBinding.owns(virtualOwner)
                         ? UiScriptScalarMount.resolveVirtualSourceDefinitions(state.runtime, virtualOwner,
@@ -631,10 +653,9 @@ public final class CachedUiScriptRuntime {
             }
         } else if (state.treeReady && state.treeModule == module && !state.awaitingOwner
                 && state.scalarAdmissionFence == null && !state.blocked && !handle.isRuntimeBlocked()
-                && state.appliedPublication != null
-                && !state.appliedPublication.equals(state.acknowledgedPublication)) {
+                && appliedPublicationStale(state)) {
             // Retry only with previously authorized, still live sources. Never bind a
-            // new identity from a tree whose lane ACK failed.
+            // new identity from an unacknowledged or superseded native tree.
             projections = projections.stream().filter(p -> p.source().mountedBinding() != null).toList();
             state.invalidateBinding();
         } else if (state.treeReady && state.treeModule == null && !state.awaitingOwner
@@ -789,6 +810,9 @@ public final class CachedUiScriptRuntime {
         }
         acceptCompleted(state, handle, module, key);
         if (state.disposed) return;
+        // Do not sample a catalog between native reconciliation and owner admission. Even
+        // if the lane ACK arrives now, its topology has not yet been synchronized.
+        if (catalogSource && state.catalogSyncDeferred) return;
         // Publication can mount a new catalog slot or consume an edit receipt. Read the
         // combined source after that boundary, instead of dispatching a pre-commit snapshot.
         if (catalogSource) {
@@ -808,14 +832,21 @@ public final class CachedUiScriptRuntime {
         try {
             // The typed source already owns an immutable snapshot. Ordinary factories
             // still run on the UI owner and are detached only on dispatch.
-            // The just-applied tree may have retired sources. Wait for the next owner
-            // call to resolve its acknowledged identities before capturing another request.
+            var projections = state.scalarSources;
             if (state.hasDeclaredSources() && state.treeModule == module
                     && (state.scalarDefinitionTree != state.runtime.treeRevision()
-                        || !state.scalarRowSources.isEmpty() && state.scalarDefinitionWindow != state.committedWindow)) return;
-            var scalarCapture = state.scalarSources.isEmpty() && !state.hasDeclaredSources() ? null
-                    : UiScriptScalarMount.captureSources(state.runtime, state.scalarSources);
-            if (!state.scalarSources.isEmpty() || state.hasDeclaredSources()) {
+                        || !state.scalarRowSources.isEmpty() && state.scalarDefinitionWindow != state.committedWindow)) {
+                // A rejected scalar batch must be retried without admitting source owners
+                // from its new topology. Normally the next owner call resolves the sources.
+                if (state.awaitingOwner || state.scalarAdmissionFence != null
+                        || !state.sourceAdmissionRejected) return;
+                // Drop only retired grants from this capture. Keep the definition checkpoint
+                // and binding epoch unchanged until an admitted publication can expand them.
+                projections = projections.stream().filter(p -> p.source().mountedBinding() != null).toList();
+            }
+            var scalarCapture = projections.isEmpty() && !state.hasDeclaredSources() ? null
+                    : UiScriptScalarMount.captureSources(state.runtime, projections);
+            if (!projections.isEmpty() || state.hasDeclaredSources()) {
                 if (scalarCapture == null) {
                     state.suspendSource();
                     return;
@@ -826,7 +857,7 @@ public final class CachedUiScriptRuntime {
             if (projection != null) {
                 var windowSnapshot = projection.project(state.virtualWindow);
                 if (windowSnapshot == null) throw new IllegalStateException("Virtual projection must supply a typed snapshot");
-                if (scalarCapture != null && state.virtualSource != null
+                if (state.virtualSource != null
                         && !state.virtualSource.acceptsScalarPublication(state.virtualWindow)) return;
                 live = scalarCapture == null ? windowSnapshot : scalarCapture.withWindowSnapshot(windowSnapshot);
             } else {
@@ -843,6 +874,9 @@ public final class CachedUiScriptRuntime {
                     : UiScriptDependencies.Inputs.from(state.trackedCommittedContext);
             FRAME_STATS.trackedComparisons++;
             boolean cleanSource = sourceSnapshot != null && state.sourceSubscription != null
+                    && state.sourceReadSet != null
+                    && state.appliedPublication != null
+                    && state.appliedPublication.equals(state.sourceAcknowledgedPublication)
                     && !state.sourceSubscription.isDirty() && state.trackedDependencies != null;
             boolean sameTree = state.treeReady && state.treeModule == module
                     && state.committedWindow == state.virtualWindow
@@ -861,8 +895,9 @@ public final class CachedUiScriptRuntime {
                     state.requestedScalarCapture = null;
                     state.mailbox.set(null);
                 }
-                if (sourceSnapshot != null && !cleanSource) {
-                    // Exact equivalence permits acknowledging a newer revision without evaluation.
+                if (sourceSnapshot != null && !cleanSource
+                        && editPublicationCurrent(state, handle, module, state.appliedPublication)) {
+                    // Exact equivalence permits advancing only an admitted source receipt.
                     acknowledgeSource(state, sourceSnapshot, state.trackedDependencies);
                 }
                 return;
@@ -1066,6 +1101,11 @@ public final class CachedUiScriptRuntime {
      */
     private TreeUpdate acceptCompleted(State state, UiScriptModuleHandle handle, UiScriptModule module, String key) {
         finishScalarAdmission(state, handle, module);
+        // A native tree replacement invalidates the applied publication even while a lane
+        // result is outstanding. Advance the binding epoch before consuming that result.
+        if (state.treeReady && state.treeModule != null && appliedPublicationStale(state)) {
+            state.invalidateBinding();
+        }
         TreeUpdate update = acceptCompletedInternal(state, handle, module, key);
         var animation = state.animationSession;
         if (animation != null) {
@@ -1087,10 +1127,19 @@ public final class CachedUiScriptRuntime {
             }
         }
         var catalog = state.settingControls;
+        state.catalogSyncDeferred = false;
         if (catalog != null && !state.disposed) {
             try {
-                catalog.sync(state.treeReady && !state.blocked && state.treeModule == module
-                        && catalog.matches(handle, module) ? state.runtime : null);
+                if (!state.treeReady || state.blocked || state.treeModule != module
+                        || !catalog.matches(handle, module)) {
+                    catalog.sync(null);
+                } else if (state.awaitingOwner || state.scalarAdmissionFence != null) {
+                    // Preserve existing slots; new topology must not acquire model bindings
+                    // until the exact lane ACK and native scalar admission have settled.
+                    state.catalogSyncDeferred = true;
+                } else if (editPublicationCurrent(state, handle, module, state.appliedPublication)) {
+                    catalog.sync(state.runtime);
+                }
             } catch (RuntimeException failure) {
                 FailureBoundary.requireRecoverable(failure);
                 catalog.sync(null);
@@ -1098,6 +1147,15 @@ public final class CachedUiScriptRuntime {
                         "[UI Scripts] Setting catalog synchronization failed: %s", failure.getMessage(), failure);
                 if (UiRuntimeValidation.enabled()) throw failure;
             }
+        }
+        // The source read set belongs to the admitted publication, not just the native
+        // reconciliation. Retain the previous subscription through pending or rejected ACKs.
+        if (state.source != null && state.sourceAvailable && !state.catalogSyncDeferred
+                && state.trackedCommittedContext != null
+                && !java.util.Objects.equals(state.sourceAcknowledgedPublication, state.appliedPublication)
+                && editPublicationCurrent(state, handle, module, state.appliedPublication)
+                && state.trackedCommittedContext.props().values() instanceof UiScriptDataStore.Snapshot observed) {
+            acknowledgeSource(state, observed, state.trackedDependencies);
         }
         return state.disposed ? TreeUpdate.FAILED : update;
     }
@@ -1208,20 +1266,46 @@ public final class CachedUiScriptRuntime {
                             }
                             scalars = scalar == null ? java.util.List.of() : java.util.List.of(scalar);
                         }
-                        if (scalarCapture != null && state.virtualSource != null
+                        if (state.virtualSource != null
                                 && !state.virtualSource.acceptsScalarPublication(completed.window)) {
                             state.requestedModule = null;
                             state.trackedRequestedContext = null;
                             return TreeUpdate.UNCHANGED;
                         }
-                        // Reconciliation can invalidate native property routes even if it fails.
-                        state.retireAnimationSession();
-                        if (completed.window != null) state.virtualBinding.publish(completed.window, result.root());
-                        else state.runtime.setTree(result.root());
+                        // Capture provenance before reconciliation, which can retire the source owner.
+                        boolean singletonMountedSource = completed.tracked && state.source != null
+                                && state.source.mountedBinding() != null;
+                        // Revalidate the exact source leases before the native transaction publishes
+                        // topology, render tape, virtual index or lifecycle scopes. No refresh or JS
+                        // callbacks may run while the reconciler holds provisional node fields.
+                        var capture = scalarCapture;
+                        var observed = completed.context.props().values() instanceof UiScriptDataStore.Snapshot snapshot
+                                ? snapshot : null;
+                        boolean pendingWriters = scalars.stream().anyMatch(UiScriptScalarMount::pending);
+                        java.util.function.BooleanSupplier admission = () -> !state.disposed && !state.blocked
+                                && completed.generation == generation && completed.bindingEpoch == state.bindingEpoch
+                                && completed.module == state.requestedModule && handle.module() == module
+                                && !handle.isRuntimeBlocked() && completed.window == state.virtualWindow
+                                && (capture == null || capture.snapshotsStillPublished())
+                                && (state.source == null || state.source.acceptsPublishedMountedPublication(
+                                        observed, result.dependencies(), pendingWriters))
+                                && (state.virtualSource == null || state.virtualSource.acceptsScalarPublication(completed.window))
+                                && lanePublicationLive(state, result.publication());
+                        boolean published = completed.window != null
+                                ? state.virtualBinding.tryPublish(completed.window, result.root(), admission)
+                                : state.runtime.trySetTree(result.root(), admission);
                         if (state.disposed) return TreeUpdate.FAILED;
                         String reconcileError = state.runtime.diagnostics().counters().lastError();
                         if (reconcileError != null && !reconcileError.isBlank()) {
                             throw new IllegalStateException(reconcileError);
+                        }
+                        if (!published) {
+                            // Transient lease denial: keep the predecessor and the staged virtual
+                            // candidate. The existing negative ACK and request retry own recovery.
+                            state.requestedModule = null;
+                            state.trackedRequestedContext = null;
+                            state.requestedScalarCapture = null;
+                            return TreeUpdate.UNCHANGED;
                         }
                         // Retire changed declarations only after native reconciliation succeeds.
                         // New writers still require the exact lane ACK; authored values bridge the gap.
@@ -1243,21 +1327,33 @@ public final class CachedUiScriptRuntime {
                         state.failedModule = null;
                         state.failedSignature = Long.MIN_VALUE;
                         state.scalarMounts = scalars;
-                        state.scalarAdmissionFence = !scalars.isEmpty() && scalars.stream().anyMatch(UiScriptScalarMount::pending)
+                        state.sourceAdmissionRejected = false;
+                        boolean capturedSources = scalarCapture != null && !scalarCapture.props().isEmpty();
+                        // A virtual ticket is an owner capability even without mounted scalar sources.
+                        state.scalarAdmissionFence = (completed.window != null || capturedSources
+                                || singletonMountedSource || scalars.stream().anyMatch(UiScriptScalarMount::pending))
                                 ? result.publication() : null;
                         state.appliedScalarCapture = state.scalarAdmissionFence == null ? null : scalarCapture;
                         if (state.scalarAdmissionFence == null) state.clearScalarRetry();
+                        state.appliedTreeRevision = state.runtime.treeRevision();
                         state.appliedPublication = result.publication();
                         applied = true;
-                        if (state.source != null && completed.context.props().values() instanceof UiScriptDataStore.Snapshot observed) {
-                            acknowledgeSource(state, observed, result.dependencies());
-                        }
                         return TreeUpdate.REBUILT;
                     } catch (RuntimeException error) {
                         FailureBoundary.requireRecoverable(error);
                         if (state.disposed) return TreeUpdate.FAILED;
-                        if (completed.window != null && state.virtualBinding.reject(completed.window)) state.virtualWindow = null;
                         FRAME_STATS.failedRenders++;
+                        if (error instanceof UiMountedState.InitialScalarOutputRejected
+                                || error instanceof UiMountedState.ScalarCapacityDeferred) {
+                            // The source may have acknowledged its staged index already. A temporary
+                            // scalar denial must not cancel that candidate and strand its revision.
+                            state.deferScalarRetry(module, System.nanoTime());
+                            reportTreeError(state, handle, new UiScriptRuntimeError(
+                                    module.getId(), "reconcile", error.getMessage(), error));
+                            if (UiRuntimeValidation.enabled()) throw error;
+                            return TreeUpdate.UNCHANGED;
+                        }
+                        if (completed.window != null && state.virtualBinding.reject(completed.window)) state.virtualWindow = null;
                         reportTreeError(state, handle, new UiScriptRuntimeError(
                                 module.getId(), "reconcile", error.getMessage(), error));
                         if (UiRuntimeValidation.enabled()) throw error;
@@ -1287,6 +1383,7 @@ public final class CachedUiScriptRuntime {
                 state.sourceSubscription.replace(observed, readSet.fields);
             }
             state.sourceReadSet = readSet;
+            state.sourceAcknowledgedPublication = state.appliedPublication;
         } catch (RuntimeException failure) {
             // The retained tree may already be committed. Lose only the subscription shortcut,
             // not the publication acknowledgement or the exact dependency comparison.
@@ -1458,7 +1555,30 @@ public final class CachedUiScriptRuntime {
 
     private static boolean editPublicationCurrent(State state, UiScriptModuleHandle handle, UiScriptModule module,
             UiScriptRenderResult.Publication publication) {
-        return state.scalarAdmissionFence == null && acknowledgedPublicationCurrent(state, handle, module, publication);
+        if (state.scalarAdmissionFence != null || state.sourceAdmissionRejected
+                || !acknowledgedPublicationCurrent(state, handle, module, publication))
+            return false;
+        // A lane ACK confirms the detached tree, not the native scalar transaction.
+        // Rejected batches keep predecessor writers but cannot authorize new interaction.
+        for (var set : state.scalarMounts) {
+            if (!set.settled()) return false;
+        }
+        return true;
+    }
+
+    private static boolean lanePublicationLive(State state, UiScriptRenderResult.Publication publication) {
+        var instance = state.workerInstance;
+        return instance != null && instance.ownsPublication(publication);
+    }
+
+    /** Owner-only baseline check. An outstanding lane ACK is not itself a failure, but
+     * a superseded native tree must never authorize the previous publication.
+     */
+    private static boolean appliedPublicationStale(State state) {
+        return state.appliedPublication != null
+                && (state.appliedTreeRevision != state.runtime.treeRevision()
+                    || !state.awaitingOwner && (!state.appliedPublication.equals(state.acknowledgedPublication)
+                        || !lanePublicationLive(state, state.appliedPublication)));
     }
 
     private static boolean acknowledgedPublicationCurrent(State state, UiScriptModuleHandle handle, UiScriptModule module,
@@ -1466,7 +1586,9 @@ public final class CachedUiScriptRuntime {
         return !state.disposed && !state.blocked && state.treeReady && !state.awaitingOwner
                 && module != null && handle.module() == module && !handle.isRuntimeBlocked()
                 && state.treeModule == module && publication != null && publication.revision() > 0
-                && publication.equals(state.appliedPublication) && publication.equals(state.acknowledgedPublication);
+                && state.appliedTreeRevision == state.runtime.treeRevision()
+                && publication.equals(state.appliedPublication) && publication.equals(state.acknowledgedPublication)
+                && lanePublicationLive(state, state.appliedPublication);
     }
 
     private void evaluateSettingEdit(State state, SettingEditRequest request,
@@ -2015,6 +2137,9 @@ public final class CachedUiScriptRuntime {
         private final AtomicReference<OwnerDecision> ownerDecision = new AtomicReference<>();
         private volatile UiScriptRenderResult.Publication decodedPublication, acknowledgedPublication;
         private UiScriptRenderResult.Publication appliedPublication;
+        // A rejected captured-source lease can have zero scalar receipts to mark rejected.
+        private boolean sourceAdmissionRejected;
+        private long appliedTreeRevision = Long.MIN_VALUE;
         private java.util.List<UiScriptScalarMount> scalarMounts = java.util.List.of();
         private java.util.List<UiScriptScalarMount.SourceProjection> scalarSources = java.util.List.of();
         private java.util.List<UiScriptScalarMount.SourceDefinition> scalarDefinitions = java.util.List.of();
@@ -2029,13 +2154,14 @@ public final class CachedUiScriptRuntime {
         private int scalarRetryFailures;
         // A running evaluation may enqueue its single successor before leaving TaskScope.execute().
         private final TaskScope tasks = new TaskScope(2, () -> !disposed);
-        private UiScriptEngine.Instance workerInstance;
+        private volatile UiScriptEngine.Instance workerInstance;
         private volatile Thread workerThread;
         private UiScriptAnimationSession animationSession;
         private volatile AnimationLane animationLane;
         private final AtomicBoolean animationRequested = new AtomicBoolean();
         private final UiRuntime runtime = new UiRuntime();
         private UiScriptSettingControls settingControls;
+        private boolean catalogSyncDeferred;
         private final UiDynamicPatchBuffer dynamicPatches = new UiDynamicPatchBuffer();
         private final AtomicReference<RenderRequest> mailbox = new AtomicReference<>();
         private final AtomicReference<Completed> completed = new AtomicReference<>();
@@ -2068,6 +2194,7 @@ public final class CachedUiScriptRuntime {
         private UiScriptSources.ReadView source;
         private UiScriptSources.Subscription sourceSubscription;
         private UiScriptDependencies.FieldReadSet sourceReadSet;
+        private UiScriptRenderResult.Publication sourceAcknowledgedPublication;
         private boolean sourceAvailable;
         private UiVirtualWindowBinding virtualBinding;
         private UiVirtualCollectionSource.Binding virtualSource;
@@ -2145,14 +2272,32 @@ public final class CachedUiScriptRuntime {
             if (retired != null) retired.close();
         }
 
+        /** A successful lane ACK does not authorize stale native grants. Retain the committed
+         * tree/window and source bindings while forcing an evaluation of the current inputs.
+         * Normal source/window supersession is not a resource failure and needs no backoff.
+         */
+        private void rejectStaleScalarAdmission() {
+            sourceAdmissionRejected = true;
+            scalarMounts.forEach(UiScriptScalarMount::reject);
+            discardScalarEvaluation();
+            clearScalarRetry();
+        }
+
         /** Discards the failed evaluation baseline without retiring the committed tree or live writers. */
-        private void deferScalarRetry(UiScriptModule module, long now) {
+        private void discardScalarEvaluation() {
             mailbox.set(null);
             requestedModule = null;
             trackedRequestedContext = null;
             requestedScalarCapture = null;
             trackedCommittedContext = null;
             trackedDependencies = null;
+            trackedFailedContext = null;
+            failedModule = null;
+            failedSignature = Long.MIN_VALUE;
+        }
+
+        private void deferScalarRetry(UiScriptModule module, long now) {
+            discardScalarEvaluation();
             if (scalarRetryModule != module) clearScalarRetry();
             scalarRetryModule = module;
             scalarRetryStartedAt = now;
@@ -2217,6 +2362,7 @@ public final class CachedUiScriptRuntime {
             if (sourceSubscription != null) sourceSubscription.close();
             sourceSubscription = null;
             sourceReadSet = null;
+            sourceAcknowledgedPublication = null;
         }
 
         private void noteMemoryDenial(UiScriptModule module, long now) {

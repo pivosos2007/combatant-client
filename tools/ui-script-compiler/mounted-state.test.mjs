@@ -54,17 +54,18 @@ const special = mounted.define({ ['__proto__']: 'theme', constructor: 'boolean',
 const exact = { ['__proto__']: '', constructor: false, '': 1, '界😀': 42 };
 for (const name of Object.keys(exact)) eq(special[name](exact), exact[name]);
 for (const value of [null, undefined, [], 'x', 1, new Date(), Object.create({ count: 'long' }),
-  { count: 'constructor' }, { count: 'toString' }, { count: 'float' }, { count: null }, { count: {} },
+  { count: 'constructor' }, { count: 'toString' }, { count: null }, { count: {} },
   { [Symbol('field')]: 'long' }, Object.defineProperty({}, 'hidden', { value: 'long' })]) reject(() => mounted.define(value));
 reject(() => mounted.define({}), RangeError);
 const max = Object.fromEntries(Array.from({ length: 128 }, (_, i) => [`f${i}`, 'long']));
 eq(Object.keys(mounted.define(max)).length, 128);
 reject(() => mounted.define({ ...max, overflow: 'boolean' }), RangeError);
 let definitions = 0;
-const compiled = mounted.define({ get count() { definitions++; return 'long'; } });
+reject(() => mounted.define({ get count() { definitions++; return 'long'; } }));
+eq(definitions, 0);
+const compiled = mounted.define({ count: 'long' });
 eq(compiled.count(props), props.count);
 eq(compiled.count({ count: 3 }), 3);
-eq(definitions, 1);
 
 // Exercise the real tracker, with an independent unused-field trap and two snapshots.
 const render = ctx => ({ text: `${read.enabled(ctx.props) ? read.count(ctx.props) : 'off'}:${read.language(ctx.props)}` });

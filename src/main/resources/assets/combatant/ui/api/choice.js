@@ -58,10 +58,13 @@ function compileOptions(id, mode, definition) {
   function render(item, key, context) {
     const optionDisabled = item.disabled;
     const disabled = optionDisabled === undefined ? false : flag(optionDisabled, 'Option disabled');
+    const selected = multiple ? context.selected.has(key)
+      : context.selectedRoot === undefined ? context.selected === key
+      : context.selectedRoot !== null && context.selectedRoot === collection.virtualKey(id, key);
     return Option({ item, onClick: item.onClick, onSecondaryClick: item.onSecondaryClick,
       onAuxiliaryClick: item.onAuxiliaryClick, readOnly: context.readOnly,
       disabled: context.disabled || context.readOnly || disabled,
-      selected: multiple ? context.selected.has(key) : context.selected === key,
+      selected,
       reducedMotion: context.reducedMotion });
   }
   return { multiple, keyOf, render, Option };
@@ -93,11 +96,18 @@ function defineVirtual(id, mode, definition) {
   function virtualChoice(props) {
     if (!props || typeof props !== 'object' || Array.isArray(props)) throw new TypeError('Invalid virtual choice props.');
     if (Object.hasOwn(props, 'context')) throw new TypeError('Virtual choice owns its context.');
-    const { selected, disabled = false, readOnly = false, reducedMotion = false, ...window } = props;
+    const { selected, selectionView, disabled = false, readOnly = false, reducedMotion = false, ...window } = props;
+    // The full indexed key is a read-side projection, not a native Selection receipt.
+    // Null represents bootstrap/absence; never infer or persist selection from visible rows.
+    const projected = selectionView !== undefined;
+    if (projected && (multiple || selected !== undefined)) {
+      throw new TypeError('Virtual selection view requires single choice without selected keys.');
+    }
+    const selectedRoot = projected ? (selectionView === null ? null : virtualNavigation.selectionView(selectionView).key) : undefined;
     return Window({ ...window, context: {
       disabled: flag(disabled, 'Choice disabled'), readOnly: flag(readOnly, 'Choice readOnly'),
       reducedMotion: flag(reducedMotion, 'Choice reducedMotion'),
-      selected: selection(selected, multiple),
+      selected: projected ? null : selection(selected, multiple), selectedRoot,
     } });
   }
   // The indexed row wrapper is passive; its one direct native button is the target.

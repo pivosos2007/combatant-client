@@ -11,6 +11,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.runtime.OwnerScope;
 
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -53,6 +54,16 @@ public final class UiAssetRegistry {
      * Names are normalized exactly as legacy names; built-in aliases are not provider aliases.
      */
     public Registration registerScoped(String type, UiAssetKind kind, OwnerScope owner, UiAssetProvider provider) {
+        return registerScoped(type, kind, owner, provider, null);
+    }
+
+    /**
+     * Registers an internally owned provider with a retirement action. The action runs once,
+     * on the owner thread, after revoking the slot and dropping its provider reference.
+     * It must release provider ownership without revoking independently acquired pins.
+     */
+    Registration registerScoped(String type, UiAssetKind kind, OwnerScope owner, UiAssetProvider provider,
+                                Runnable onRetired) {
         checkThread();
         if (type == null || type.isBlank()) throw new IllegalArgumentException("Missing asset type");
         Objects.requireNonNull(kind);
@@ -68,7 +79,7 @@ public final class UiAssetRegistry {
             throw new IllegalStateException("Conflicting asset type: " + key);
         }
         long generation = Math.incrementExact(nextGeneration);
-        Registration registration = owner.own(new Registration(this, slot, generation));
+        Registration registration = owner.own(new Registration(this, slot, generation, onRetired));
         nextGeneration = generation;
         slot.generation = generation;
         slot.owner = owner;
@@ -88,28 +99,55 @@ public final class UiAssetRegistry {
         Slot slot = providers.get(key);
         if (slot == null) return;
         if (slot.kind == null) providers.remove(key);
-        else retire(slot);
+        else runRetirement(detach(slot));
     }
 
-    /** Releases providers and their owner references; scoped names remain reserved. */
+    /**
+     * Revokes all registrations present at entry; scoped names remain reserved.
+     * All slots are detached before invoking cleanup, and every detached cleanup is attempted
+     * even if another fails. The first failure is propagated with subsequent failures suppressed.
+     */
     public void clear() {
         checkThread();
+        var actions = new ArrayList<Runnable>();
         var iterator = providers.values().iterator();
         while (iterator.hasNext()) {
             Slot slot = iterator.next();
             if (slot.kind == null) iterator.remove();
-            else retire(slot);
+            else {
+                Runnable action = detach(slot);
+                if (action != null) actions.add(action);
+            }
         }
+        Throwable failure = null;
+        for (Runnable action : actions) {
+            try { action.run(); }
+            catch (RuntimeException | Error error) {
+                if (failure == null) failure = error;
+                else if (failure != error) failure.addSuppressed(error);
+            }
+        }
+        if (failure instanceof RuntimeException error) throw error;
+        if (failure instanceof Error error) throw error;
     }
 
-    private static void retire(Slot slot) {
+    private static Runnable detach(Slot slot) {
+        Runnable action = null;
         if (slot.registration != null) {
-            slot.registration.registry = null;
-            slot.registration.slot = null;
+            var registration = slot.registration;
+            action = registration.onRetired;
+            registration.onRetired = null;
+            registration.registry = null;
+            registration.slot = null;
         }
         slot.registration = null;
         slot.owner = null;
         slot.provider = null;
+        return action;
+    }
+
+    private static void runRetirement(Runnable action) {
+        if (action != null) action.run();
     }
 
     /** Null permits built-in fallback. Scoped results, including unavailable results, never delegate. */
@@ -147,6 +185,45 @@ public final class UiAssetRegistry {
         }
     }
 
+    /**
+     * Returns the native capability of the active scoped provider for an admitted generation.
+     * The caller must use the original request type and this registry's reference. This does not
+     * resolve metadata or authorize a content revision; the capability must verify the request
+     * and revision itself. Legacy providers and retired registrations are never eligible.
+     */
+    public <P extends UiAssetProvider> P scopedProvider(String type, UiAssetRef expected, Class<P> capability) {
+        checkThread();
+        Objects.requireNonNull(capability, "capability");
+        if (type == null || type.isBlank() || expected == null || !expected.isReady()
+                || expected.generation() <= 0) return null;
+        Slot slot = providers.get(normalize(type));
+        if (slot == null || slot.kind != expected.kind() || slot.generation != expected.generation()
+                || slot.registration == null || !capability.isInstance(slot.provider)) return null;
+        Registration registration = slot.registration;
+        UiAssetProvider provider = slot.provider;
+        return current(slot, registration, slot.owner) ? capability.cast(provider) : null;
+    }
+
+    /**
+     * Reports a recoverable failure from native pin acquisition to the registration that
+     * authorized the call. Does not invoke activation or resolve metadata again. If the
+     * provider or its generation was replaced during acquisition, returns false without
+     * reporting to the replacement owner. The caller must propagate an unattributed failure.
+     * Only use before a pin has been transferred to the renderer; shared recording and
+     * cleanup failures are not isolated by this boundary.
+     */
+    public boolean reportScopedAcquisitionFailure(String type, UiAssetRef expected,
+                                                   UiAssetProvider provider, RuntimeException failure) {
+        checkThread();
+        Objects.requireNonNull(failure, "failure");
+        if (type == null || type.isBlank() || expected == null || provider == null) return false;
+        Slot slot = providers.get(normalize(type));
+        if (slot == null || slot.registration == null || slot.provider != provider
+                || slot.kind != expected.kind() || slot.generation != expected.generation()) return false;
+        slot.owner.reportFailure("ui.asset.acquire", failure);
+        return true;
+    }
+
     private static boolean current(Slot slot, Registration registration, OwnerScope owner) {
         return slot.registration == registration && owner.isActive() && slot.registration == registration;
     }
@@ -173,19 +250,28 @@ public final class UiAssetRegistry {
         private UiAssetRegistry registry;
         private Slot slot;
         private final long generation;
+        private Runnable onRetired;
 
-        private Registration(UiAssetRegistry registry, Slot slot, long generation) {
+        private Registration(UiAssetRegistry registry, Slot slot, long generation, Runnable onRetired) {
             this.registry = registry;
             this.slot = slot;
             this.generation = generation;
+            this.onRetired = onRetired;
         }
 
         public long generation() { return generation; }
 
+        /** Whether this registration still owns its slot; does not evaluate owner activation. */
+        boolean isRegistered() {
+            if (registry == null) return false;
+            registry.checkThread();
+            return slot.registration == this;
+        }
+
         @Override public void close() {
             if (registry == null) return;
             registry.checkThread();
-            if (slot.registration == this) retire(slot);
+            if (slot.registration == this) runRetirement(detach(slot));
         }
     }
 }

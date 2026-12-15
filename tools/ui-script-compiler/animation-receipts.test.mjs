@@ -75,7 +75,77 @@ const cases = [
   ['playback-only code in control', 'collect', [{code:7}], false],
   ['cancel cannot emit completion', 'cancel-keep', [ack, completion], false],
   ['forget cannot report output full', 'forget', [{code:3,a:2}], false],
+  ['collect can report inactive pending group', 'collect', [{code:2}], true],
+  ['collect cannot report active', 'collect', [{code:4}], false],
+  ['cancel keep can report inactive', 'cancel-keep', [{code:2}], true],
+  ['cancel restore can report inactive', 'cancel-restore', [{code:2}], true],
+  ['cancel keep cannot report active', 'cancel-keep', [{code:4}], false],
+  ['cancel restore cannot report active', 'cancel-restore', [{code:4}], false],
+  ['forget can report active', 'forget', [{code:4}], true],
+  ['forget can report stale', 'forget', [{code:1}], true],
+  ['forget cannot report inactive', 'forget', [{code:2}], false],
 ];
+
+// Header revision is separate from the per-command target revision in the receipt.
+for (const kind of ['install','playback','control']) test(`${kind} reply revision must match the mailbox contract`,()=>{
+  let calls=0;
+  const tableRevision=9007199254740993n;
+  const exchange=createAnimationExchange(x=>{
+    ++calls;
+    const address={session:x.session,token:TOKEN,revision:REVISION};
+    if (calls===1) x.install(tableRevision,[],[]);
+    else if (calls===2) {
+      assert.equal(x.definitionRevision,tableRevision);
+      assert.equal(x.reply.definitionRevision,tableRevision);
+      if (kind==='install') x.install(tableRevision+1n,[],[]);
+      else if (kind==='playback') x.playback([{kind:'play',address,definition:1n,tableRevision}]);
+      else x.control([{kind:'collect',address}]);
+    } else {
+      assert.equal(x.reply.status,'ok');
+      assert.equal(x.definitionRevision,kind==='install'?tableRevision+1n:tableRevision);
+      assert.equal(x.reply.definitionRevision,x.definitionRevision);
+    }
+  });
+  exchange(packet());
+  assert.throws(()=>exchange(packet(SESSION,1n,[],1,0n)),/definition revision/);
+  assert.throws(()=>exchange(packet(SESSION,1n,[],1,tableRevision+1n)),/definition revision/);
+  assert.equal(calls,1);
+  exchange(packet(SESSION,1n,[],1,tableRevision));
+  const records=kind==='install'?[]:kind==='playback'?[{c:REVISION+1n}]:[ack];
+  for (const status of [2,3,4]) {
+    assert.throws(()=>exchange(packet(SESSION,2n,[],status,tableRevision)),/definition revision/);
+    assert.equal(calls,2);
+  }
+  assert.throws(()=>exchange(packet(SESSION,2n,records,1,tableRevision)),/definition revision/);
+  assert.equal(calls,2);
+  exchange(packet(SESSION,2n,records,1,kind==='install'?tableRevision+1n:0n));
+  assert.equal(calls,3);
+});
+
+test('valid rejected install and command leave the acknowledged table revision unchanged',()=>{
+  let calls=0;
+  const exchange=createAnimationExchange(x=>{
+    const address={session:x.session,token:TOKEN,revision:REVISION};
+    switch (++calls) {
+      case 1: x.install(1n,[],[]); break;
+      case 2: assert.equal(x.definitionRevision,1n); x.install(2n,[],[]); break;
+      case 3:
+        assert.equal(x.reply.status,'rejected'); assert.equal(x.definitionRevision,1n);
+        assert.equal(x.control([{kind:'collect',address}]),1n); break;
+      case 4:
+        assert.equal(x.reply.status,'capacity'); assert.equal(x.reply.definitionRevision,1n);
+        assert.equal(x.control([{kind:'collect',address}]),2n); break;
+      case 5: assert.equal(x.reply.records[0].request,2n); assert.equal(x.definitionRevision,1n); break;
+      default: assert.fail('unexpected callback');
+    }
+  });
+  exchange(packet());
+  exchange(packet(SESSION,1n,[],1,1n));
+  exchange(packet(SESSION,2n,[],4));
+  exchange(packet(SESSION,3n,[],3));
+  exchange(packet(SESSION,4n,[{request:2n}]));
+  assert.equal(calls,5);
+});
 
 for (const [name, kind, records, accepted] of cases) test(name, () => {
   let calls = 0, reply;

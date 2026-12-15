@@ -83,6 +83,19 @@ function curve(value, where) {
     }
     const c = record(value, null, where);
     switch (c.kind) {
+        case 'back': {
+            record(c, ['kind', 'variant', 'overshoot'], where);
+            const variant = choice(c.variant, ['IN_BACK', 'OUT_BACK', 'IN_OUT_BACK'], `${where}.variant`);
+            return Object.freeze({kind:c.kind, variant:Easing[variant],
+                overshoot:scalar(number(c.overshoot, `${where}.overshoot`, 0), `${where}.overshoot`)});
+        }
+        case 'elastic': {
+            record(c, ['kind', 'direction', 'amplitude', 'period'], where);
+            const direction = choice(c.direction, ['in', 'out', 'in-out'], `${where}.direction`);
+            return Object.freeze({kind:c.kind, direction,
+                amplitude:scalar(number(c.amplitude, `${where}.amplitude`, 1, 3.4028234663852886e38 / 2), `${where}.amplitude`),
+                period:scalar(number(c.period, `${where}.period`, 0.0001, 10000), `${where}.period`)});
+        }
         case 'bezier': {
             record(c, ['kind', 'x1', 'y1', 'x2', 'y2'], where);
             return Object.freeze({kind:c.kind,
@@ -247,7 +260,8 @@ function define(specs) {
     function easing(value, where) {
         const c = curve(optional(value, 'LINEAR'), where);
         if (typeof c === 'number' && builtins.has(c)) return builtins.get(c);
-        const size = 2 + (typeof c === 'number' ? 0 : c.kind === 'bezier' ? 4 : c.kind === 'steps' ? 2 : c.samples.length);
+        const size = 2 + (typeof c === 'number' ? 0 : c.kind === 'bezier' ? 4 :
+            c.kind === 'elastic' ? 3 : c.kind === 'sampled' ? c.samples.length : 2);
         if (easings.length >= 65536 || words + size > 1048576) throw new RangeError(`${where}: easing budget exceeded`);
         words += size;
         bytes += size * 4;
@@ -376,11 +390,16 @@ function transition(catalog, states) {
 
 function nativeAddress(value, session, where) {
     const a = record(value, ['session', 'token', 'revision'], where);
-    if (a.session !== session) throw new RangeError(`${where}: Stale animation address`);
+    // UiScriptPacket projects safe i64 values as numbers, all others as bigint.
+    // Normalize before identity lookup so mixed representations cannot alias a second target.
     for (const key of ['session', 'token', 'revision']) {
-        if (typeof a[key] !== 'bigint' || a[key] < 1n || a[key] > MAX_I64)
+        let n = a[key];
+        if (typeof n === 'number' && Number.isSafeInteger(n)) n = BigInt(n);
+        if (typeof n !== 'bigint' || n < 1n || n > MAX_I64)
             throw new RangeError(`${where}: invalid native ${key}`);
+        a[key] = n;
     }
+    if (a.session !== session) throw new RangeError(`${where}: Stale animation address`);
     return Object.freeze({session:a.session, token:a.token, revision:a.revision});
 }
 
@@ -490,12 +509,17 @@ function exchange(catalog, handler) {
             if (Object.hasOwn(c, 'target')) {
                 const entry = handles.get(c.target);
                 if (entry === undefined) throw new TypeError(`${where}: stale or foreign motion target`);
-                if (seen.has(entry)) throw new TypeError(`${where}: duplicate managed target in batch`);
-                seen.add(entry);
-                return {entry, address:entry.address};
+                const address = entry.address;
+                if (seen.has(address.token)) throw new TypeError(`${where}: duplicate managed target in batch`);
+                seen.add(address.token);
+                return {entry, address};
             }
             const address = nativeAddress(c.address, x.session, where);
             if (targets.has(address.token)) throw new TypeError(`${where}: use the bound motion target`);
+            // A revision is a receipt, not a second destination. Do not send speculative
+            // sequential operations against the same owner token in one authoring batch.
+            if (seen.has(address.token)) throw new TypeError(`${where}: duplicate native target in batch`);
+            seen.add(address.token);
             return {address};
         }
         function requireWriter() {

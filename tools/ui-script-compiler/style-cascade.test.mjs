@@ -11,6 +11,7 @@ globalThis.__combatant_ui_contract = JSON.parse(await readFile(new URL('ui.contr
 globalThis.__combatant_ui_validation = process.argv.includes('--strict');
 const { ui } = await import(new URL('ui.js', api));
 const { styleCascade } = await import(new URL('style-cascade.js', api));
+const { renderTracked } = await import(new URL('dependency_tracking.js', api));
 
 const high = { paddingLeft: 9, fontSize: 18 };
 const base = { padding: 2, fontSize: 10 };
@@ -117,3 +118,94 @@ assert.throws(() => prepared({ get hovered() { throw Error('accessor must not ex
 const preparedReset = reset.prepare();
 assert.deepEqual(preparedReset()(shadow).style, reset()(shadow).style);
 assert.equal(preparedReset(), preparedReset({ unrelated: true }));
+
+// Nearest-parent and any-ancestor constraints are independent; specificity is
+// additive and both paths use the same matcher in prepared and direct selection.
+const structural = styleCascade.define([
+  { when: {}, style: { padding: 1 } },
+  { when: { ancestor: { classes: ['toolbar'] } }, style: { padding: 2 } },
+  { when: { parent: { classes: ['toolbar'] } }, style: { padding: 3 } },
+  { when: { parent: { classes: ['toolbar'] }, ancestor: { scope: 'dark' } }, style: { padding: 4 } },
+  { when: { parent: { classes: ['toolbar'] }, ancestor: { scope: 'dark' }, states: { hovered: true } }, style: { padding: 5 } },
+]);
+const near = { classes: ['toolbar'], scopes: ['light'] };
+const far = { classes: ['shell'], scopes: ['dark'] };
+const nearOnly = { ancestors: [near] };
+const nested = { ancestors: [near, far] };
+const reversed = { ancestors: [far, near] };
+const expectedPadding = (context, padding) => {
+  assert.equal(structural(context)(node).style.paddingLeft, padding);
+  const { states, ...fixedContext } = context;
+  assert.equal(structural.prepare(fixedContext)(states)(node).style.paddingLeft, padding);
+};
+expectedPadding({}, 1);
+expectedPadding(nearOnly, 3);
+expectedPadding(nested, 4);
+expectedPadding(reversed, 2);
+expectedPadding({ ...nested, states: { hovered: true } }, 5);
+expectedPadding({ ancestors: [{ classes: ['toolbar'], scopes: ['dark'] }] }, 4);
+reject({ parent: { parent: {} } });
+reject({ parent: { ancestor: {} } });
+reject({ parent: null });
+
+// Track values of token/ancestor slots, not merely the array length or outer
+// reference. Use ordinary mutable input records as produced by the V8 decoder.
+const trackedCascade = styleCascade.define([
+  { when: { classes: ['action'], scope: 'dense', parent: { classes: ['toolbar'], states: { open: true } },
+      ancestor: { scope: 'dark' } }, style: { padding: 15 } },
+]);
+const snapshot = { classes: ['action'], scopes: ['dense'], ancestors: [
+  { classes: ['toolbar'], states: { open: true } }, { scopes: ['dark'] },
+] };
+const evaluate = context => renderTracked(ctx => trackedCascade(ctx.props.cascade)(node), { props: { cascade: context } });
+const result = evaluate(snapshot);
+assert.equal(result.tree.style.paddingLeft, 15);
+for (const path of ['classes.0', 'scopes.0', 'ancestors.0', 'ancestors.0.classes.0', 'ancestors.0.states.open', 'ancestors.1.scopes.0']) {
+  assert.ok(result.dependencies.some(([kind, segments]) => kind === 'value' && segments.join('.') === `props.cascade.${path}`), path);
+}
+snapshot.ancestors[0].classes[0] = 'other';
+assert.equal(evaluate(snapshot).tree.style.paddingLeft, 100);
+const preparedTracked = renderTracked(ctx => trackedCascade.prepare(ctx.props.cascade)()(node), { props: { cascade: snapshot } });
+assert.ok(preparedTracked.dependencies.some(([kind, path]) => kind === 'value' && path.join('.') === 'props.cascade.ancestors.0.classes.0'));
+let invoked = 0;
+const getter = Object.defineProperty([], '0', { enumerable: true, get() { invoked++; return 'action'; } });
+assert.throws(() => trackedCascade({ classes: getter }), TypeError);
+assert.equal(invoked, 0);
+const inconsistent = new Proxy(['action'], { get(target, key) { return key === '0' ? 'other' : Reflect.get(target, key); } });
+assert.throws(() => trackedCascade({ classes: inconsistent }), TypeError);
+
+// Type specificity is subordinate to class/state/scope terms even when all
+// three structural contexts contribute types. Equal ranks retain source order.
+const typed = styleCascade.define([
+  { when: { classes: ['action'] }, style: { padding: 9 } },
+  { when: { type: 'panel', parent: { type: 'row' }, ancestor: { type: 'column' } }, style: { padding: 4 } },
+  { when: { type: 'panel' }, style: { padding: 2 } },
+  { when: {}, style: { padding: 1 } },
+  { when: { type: 'panel' }, style: { padding: 3 } },
+]);
+const typeContext = { type: 'panel', ancestors: [{ type: 'row' }, { type: 'column' }] };
+const typedPadding = (ctx, padding, target = node) => {
+  assert.equal(typed(ctx)(target).style.paddingLeft, padding);
+  assert.equal(typed.prepare(ctx)()(target).style.paddingLeft, padding);
+};
+typedPadding({}, 1);
+typedPadding({ type: 'panel' }, 3);
+typedPadding(typeContext, 4);
+typedPadding({ ...typeContext, classes: ['action'] }, 9);
+typedPadding({ ...typeContext, ancestors: [{ type: 'column' }, { type: 'row' }] }, 3);
+typedPadding({ ...typeContext, type: 'text' }, 1, ui.text('label'));
+const typePrepared = typed.prepare(typeContext);
+typeContext.ancestors[0].type = 'text';
+assert.equal(typePrepared()(node).style.paddingLeft, 4);
+assert.equal(typed(typeContext)(node).style.paddingLeft, 3);
+for (const type of ['unknown', 'PANEL', null, 1]) {
+  reject({ type }); reject({ parent: { type } }); reject({ ancestor: { type } });
+  assert.throws(() => typed({ type }), TypeError);
+  assert.throws(() => typed.prepare({ ancestors: [{ type }] }), TypeError);
+}
+const typeTracked = renderTracked(ctx => typed(ctx.props.cascade)(node), { props: { cascade: typeContext } });
+for (const path of ['type', 'ancestors.0.type', 'ancestors.1.type']) {
+  assert.ok(typeTracked.dependencies.some(([kind, segments]) => kind === 'value' && segments.join('.') === `props.cascade.${path}`), path);
+}
+const fixedTypeTracked = renderTracked(ctx => typed.prepare(ctx.props.cascade)()(node), { props: { cascade: typeContext } });
+assert.ok(fixedTypeTracked.dependencies.some(([kind, segments]) => kind === 'value' && segments.join('.') === 'props.cascade.type'));

@@ -21,13 +21,16 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 /**
- * Reads prices and sellers from common inventory-menu lore formats, and
- * recognises those menus by title. Everything here is pure text work except {@link #lore(ItemStack)} and
- * {@link #itemId(ItemStack)}, so the parsing rules stay testable.
+ * Text heuristics for server inventory-menu titles, item lore and monetary amounts.
+ *
+ * <p>These parsers recognize selected English labels and abbreviations. A match does
+ * not establish the identity of a server, menu or transaction. Monetary values use
+ * the server's unspecified currency; no currency conversion is performed.</p>
  */
 public final class AuctionMenuParser {
 
     private static final Pattern FORMATTING = Pattern.compile("§.");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private static final Pattern MONEY = Pattern.compile(
             "\\$?[ \\t]*([0-9][0-9,]*(?:\\.[0-9]+)?)[ \\t]*([kmbt])?(?![a-z0-9])");
     private static final Pattern DOLLAR_MONEY = Pattern.compile(
@@ -41,20 +44,34 @@ public final class AuctionMenuParser {
     }
 
     /**
-     * One parsed menu entry. Prices are -1 when the lore did not state them; {@code unitPrice} is derived from the
-     * total and the stack size when the lore only gives a total.
+     * Price and descriptive fields extracted from one menu entry.
+     * When only one price is present, the parser derives the other from the stack size.
+     * When both are present, their consistency is not checked.
+     *
+     * @param seller normalized seller token, or an empty string if absent
+     * @param totalPrice price for the entire stack
+     * @param unitPrice price for one item
+     * @param count stack size, at least one for parsed entries
+     * @param timeLeft normalized expiry text, or an empty string if absent
      */
     public record Listing(String seller, double totalPrice, double unitPrice, int count, String timeLeft) {
 
+        /** Returns whether the stored unit price is strictly positive. */
         public boolean priced() {
             return unitPrice > 0.0;
         }
     }
 
-    /** A money amount; {@code exact} is false when it was abbreviated ("1.5m") and is a rounded-down lower bound. */
+    /**
+     * Monetary value extracted from a balance report.
+     * @param value amount truncated toward zero to two decimal places without a suffix,
+     *              or to whole units after the abbreviated-value adjustment
+     * @param exact whether the source had no magnitude suffix; not a guarantee of server accuracy
+     */
     public record Amount(BigDecimal value, boolean exact) {
     }
 
+    /** Title classifications produced by the parser, not verified container types. */
     public enum Menu {
         AUCTION,
         AUCTION_CONFIRM,
@@ -64,7 +81,13 @@ public final class AuctionMenuParser {
         OTHER
     }
 
-    /** Lower-case text without colour codes, with small-caps letters and arrows folded to ASCII. */
+    /**
+     * Normalizes text for case-insensitive label matching. Removes matched section-sign
+     * formatting pairs, folds the supported small-cap characters and two arrow symbols,
+     * lowercases with {@link Locale#ROOT}, collapses default-regex whitespace and trims.
+     * @param raw source text, possibly {@code null}
+     * @return normalized text, or an empty string for {@code null}
+     */
     public static String normalize(String raw) {
         if (raw == null) return "";
         String text = FORMATTING.matcher(raw).replaceAll("");
@@ -80,10 +103,15 @@ public final class AuctionMenuParser {
                 out.append(c);
             }
         }
-        return out.toString().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim();
+        return WHITESPACE.matcher(out.toString().toLowerCase(Locale.ROOT)).replaceAll(" ").trim();
     }
 
-    /** Classifies a container screen by its title. */
+    /**
+     * Classifies a title using ordered substring heuristics. An otherwise unrecognized
+     * title containing {@code confirm} is classified as {@link Menu#AUCTION_CONFIRM}.
+     * @param title title text, possibly {@code null}
+     * @return inferred classification, or {@link Menu#OTHER} if unmatched
+     */
     public static Menu menuOf(String title) {
         String t = normalize(title);
         if (t.isEmpty()) return Menu.OTHER;
@@ -97,6 +125,11 @@ public final class AuctionMenuParser {
         return confirm ? Menu.AUCTION_CONFIRM : Menu.OTHER;
     }
 
+    /**
+     * Extracts plain text from the stack's lore component, in component order.
+     * @param stack source stack, possibly {@code null} or empty
+     * @return independent mutable list, empty if the stack or lore is absent
+     */
     public static List<String> lore(ItemStack stack) {
         List<String> out = new ArrayList<>();
         if (stack == null || stack.isEmpty()) return out;
@@ -106,19 +139,34 @@ public final class AuctionMenuParser {
         return out;
     }
 
+    /**
+     * Returns the registered item identifier rather than its display name.
+     * @param stack non-null stack whose item is registered
+     * @return registry identifier including namespace
+     */
     public static String itemId(ItemStack stack) {
         return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
     }
 
-    /** Parses a menu item's lore, or returns null when the item has no recognisable price line. */
+    /**
+     * Parses a stack's lore using its current item count.
+     * @param stack source stack, possibly {@code null} or empty
+     * @return parsed listing, or {@code null} for an absent stack or unrecognized price
+     */
     public static Listing parse(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return null;
         return parseLines(lore(stack), stack.getCount());
     }
 
     /**
-     * Parses lore lines. A price line mentioning "each" / "per item" / "/ea" is a unit price; any other price line
-     * is a total, split over {@code count}. Balance/wallet lines are never read as prices.
+     * Extracts the first positive unit and total prices from recognized price lines.
+     * The substrings {@code each}, {@code per item}, {@code /ea} and {@code per unit}
+     * identify unit prices. Lines containing known balance or wallet markers are excluded.
+     * Later matching seller or expiry lines replace earlier values.
+     * @param lines non-null list of lore lines; null elements are ignored
+     * @param count stack size, clamped to at least one
+     * @return listing with both finite prices populated, or {@code null} if neither price
+     *         was found or the derived total exceeds double precision range
      */
     public static Listing parseLines(List<String> lines, int count) {
         int stackSize = Math.max(1, count);
@@ -161,6 +209,7 @@ public final class AuctionMenuParser {
         if (unit < 0.0 && total < 0.0) return null;
         if (total < 0.0) total = unit * stackSize;
         if (unit < 0.0) unit = total / stackSize;
+        if (!Double.isFinite(total)) return null;
         return new Listing(seller, total, unit, stackSize, timeLeft);
     }
 
@@ -177,6 +226,7 @@ public final class AuctionMenuParser {
         return text.substring(start);
     }
 
+    /** Scans dollar-prefixed matches if any dollar sign occurs, otherwise general money matches. */
     private static double firstMoney(String line) {
         Matcher m = (line.contains("$") ? DOLLAR_MONEY : MONEY).matcher(line);
         while (m.find()) {
@@ -186,7 +236,14 @@ public final class AuctionMenuParser {
         return -1.0;
     }
 
-    /** Parses a user-typed amount such as {@code 50m}, {@code 1.5k}, {@code $1,200}. Returns -1 when invalid. */
+    /**
+     * Parses a complete nonnegative amount with optional dollar sign, commas, decimal
+     * fraction and magnitude suffix ({@code k}, {@code m}, {@code b}, {@code t}).
+     * Comma grouping is not validated. Decimal conversion uses double precision.
+     * @param raw amount text, possibly {@code null}
+     * @return finite parsed amount, or {@code -1.0} for a syntax or conversion failure
+     *         (including overflow)
+     */
     public static double parseMoney(String raw) {
         if (raw == null) return -1.0;
         String text = raw.trim().toLowerCase(Locale.ROOT);
@@ -196,9 +253,15 @@ public final class AuctionMenuParser {
     }
 
     /**
-     * Reads the balance out of a chat line like {@code Balance: $1.5M}. Returns null if the line is not a balance
-     * report. Abbreviated values become a lower bound (rounded down by half the shown precision) so paying the
-     * result can never overdraw.
+     * Extracts the first matching amount from a normalized line containing a balance,
+     * money or dollar marker. This heuristic does not verify that the line is a balance report.
+     *
+     * <p>For a magnitude suffix, subtracts half the last displayed decimal unit,
+     * clamps at zero, applies the suffix and truncates to whole currency units. This
+     * estimates a lower bound if the server rounds to the nearest displayed unit;
+     * it does not guarantee that the reported balance is current or spendable.</p>
+     * @param message source chat text, possibly {@code null}
+     * @return parsed amount, or {@code null} when no accepted match can be converted
      */
     public static Amount parseBalance(String message) {
         String line = normalize(message);
@@ -225,7 +288,8 @@ public final class AuctionMenuParser {
         } catch (NumberFormatException e) {
             return -1.0;
         }
-        return suffix == null ? value : value * multiplier(suffix);
+        double scaled = suffix == null ? value : value * multiplier(suffix);
+        return Double.isFinite(scaled) ? scaled : -1.0;
     }
 
     private static long multiplier(String suffix) {

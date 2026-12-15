@@ -535,12 +535,12 @@ public final class UiPassCompiler {
                                 && batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.CURRENT_TARGET
                         ? UiEffectTargets.Domain.CURRENT_TARGET
                         : UiEffectTargets.Domain.SURFACE;
-                transientPlan.requireBlur(sceneDomain, batch.blurQuality.iterations);
+                transientPlan.requireBlur(sceneDomain, batch.blurQuality);
             }
             if (batch.type.usesPreparedGlass()
                     && batch.backdropRequest.uiUnderlayMode() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.UiUnderlayMode.BLUR) {
                 transientPlan.requireBlur(UiEffectTargets.Domain.UI_UNDERLAY,
-                        batch.backdropRequest.uiBlur().quality().iterations);
+                        batch.backdropRequest.uiBlur().quality());
             }
         }
         if (needsMaterialOutput) transientPlan.require(UiEffectTargets.Attachment.MATERIAL_OUTPUT);

@@ -19,8 +19,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.render.engine.core.ViewportContext;
 import combatant.client.render.engine.pipeline.ui.UiTextPipelines;
 import combatant.client.render.engine.renderer.RenderWarpStack;
-import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendSpec;
-import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.text.backend.TextPlacementMode;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.helpers.ScissorFunction;
@@ -35,7 +33,6 @@ public class CustomTextRenderer implements TextRenderer {
     private final MeshBuilder mesh = new MeshBuilder(UiTextPipelines.UI_TEXT);
     private final MeshBuilder outlineMesh = new MeshBuilder(UiTextPipelines.UI_TEXT_OUTLINE_FAST);
     private boolean outlineStarted;
-    private final MeshBuilder liquidGlassMesh = new MeshBuilder(UiTextPipelines.UI_TEXT_MSDF_GLASS_FAST);
     private GlyphFont[] fonts;
     private int failedRasterSlots;
     private GlyphFont font;
@@ -363,24 +360,6 @@ public class CustomTextRenderer implements TextRenderer {
             smallBitmapUnavailable = true;
             return null; // Atlas-only/missing TrueType must never disable MSDF.
         }
-    }
-
-    /**
-     * Glass glyphs must use the RGB distance-field atlas, even while an active UI
-     * run is using its smaller R8 bitmap. Never change {@link #font} here: the
-     * ordinary mesh may already contain vertices from that bitmap atlas, and
-     * later plain text in the same begin/end block still needs the same source.
-     */
-    private GlyphFont liquidGlassFont() {
-        GlyphFont atlasFont = fonts[fontIndex];
-        return atlasFont != null && atlasFont.isMsdf() && atlasFont.isReady() && !RenderWarpStack.active()
-                ? atlasFont : null;
-    }
-
-    private double liquidGlassGlyphScale(GlyphFont atlasFont) {
-        // Compute the geometry scale from the actual MSDF nominal size, not
-        // from the selected bitmap's nominal size.
-        return requestedScale / (atlasFont.height() / 27.0) / 1.5;
     }
 
     /**
@@ -715,126 +694,6 @@ public class CustomTextRenderer implements TextRenderer {
         return width;
     }
 
-    @Override
-    public double renderLiquidGlassQuadGradient(String text,
-                                                 double x,
-                                                 double y,
-                                                 Font.GlyphQuadGradient gradient,
-                                                 double boundsX,
-                                                 double boundsY,
-                                                 double boundsWidth,
-                                                 double boundsHeight) {
-        return renderLiquidGlassQuadGradient(text, x, y, gradient, boundsX, boundsY, boundsWidth, boundsHeight, null);
-    }
-
-    @Override
-    public double renderLiquidGlassQuadGradient(String text,
-                                                 double x,
-                                                 double y,
-                                                 Font.GlyphQuadGradient gradient,
-                                                 double boundsX,
-                                                 double boundsY,
-                                                 double boundsWidth,
-                                                 double boundsHeight,
-                                                 RenderPipeline pipelineOverride) {
-        return renderLiquidGlassQuadGradient(text, x, y, gradient, boundsX, boundsY,
-                boundsWidth, boundsHeight, pipelineOverride, null);
-    }
-
-    @Override
-    public double renderLiquidGlassQuadGradient(String text,
-                                                 double x,
-                                                 double y,
-                                                 Font.GlyphQuadGradient gradient,
-                                                 double boundsX,
-                                                 double boundsY,
-                                                 double boundsWidth,
-                                                 double boundsHeight,
-                                                 RenderPipeline pipelineOverride,
-                                                 UiBackdropRequest backdrop) {
-        if (text == null || text.isEmpty() || gradient == null) return x;
-        if (glyphSink != null) throw new UnsupportedOperationException("Prepared glyph session cannot capture backdrop text");
-        boolean wasBuilding = building;
-        if (!wasBuilding) begin();
-        try {
-            GlyphFont glassFont = liquidGlassFont();
-            if (glassFont == null || !covers(glassFont, text)) {
-                return renderQuadGradient(text, x, y, gradient, false);
-            }
-
-            // Preserve draw order: submit preceding ordinary glyphs before a
-            // separately composited Liquid Glass draw, without changing their atlas.
-            flushActiveMesh();
-            if (liquidGlassMesh.isBuilding()) liquidGlassMesh.end();
-            liquidGlassMesh.begin();
-            double width = glassFont.renderQuadGradient(
-                    liquidGlassMesh, text, x, y, liquidGlassGlyphScale(glassFont), gradient);
-            liquidGlassMesh.end();
-
-            TextRenderSystem.submitLiquidGlassGlyphMesh(
-                    "Combatant UI Liquid Glass Text",
-                    glassFont,
-                    liquidGlassMesh,
-                    pipelineOverride != null ? pipelineOverride : UiTextPipelines.UI_TEXT_MSDF_GLASS_FAST,
-                    TextPlacementMode.UI,
-                    boundsX,
-                    boundsY,
-                    boundsWidth,
-                    boundsHeight,
-                    backdrop
-            );
-            return width;
-        } finally {
-            if (!wasBuilding) end();
-        }
-    }
-
-    @Override
-    public double renderLiquidGlassBlendQuadGradient(String text,
-                                                      double x,
-                                                      double y,
-                                                      Font.GlyphQuadGradient gradient,
-                                                      double boundsX,
-                                                      double boundsY,
-                                                      double boundsWidth,
-                                                      double boundsHeight,
-                                                      UiBackdropBlendSpec blend,
-                                                      UiBackdropRequest backdrop) {
-        if (text == null || text.isEmpty() || gradient == null) return x;
-        if (glyphSink != null) throw new UnsupportedOperationException("Prepared glyph session cannot capture backdrop text");
-        boolean wasBuilding = building;
-        if (!wasBuilding) begin();
-        try {
-            GlyphFont glassFont = liquidGlassFont();
-            if (glassFont == null || !covers(glassFont, text)) {
-                return renderQuadGradient(text, x, y, gradient, false);
-            }
-
-            flushActiveMesh();
-            if (liquidGlassMesh.isBuilding()) liquidGlassMesh.end();
-            liquidGlassMesh.begin();
-            double width = glassFont.renderQuadGradient(
-                    liquidGlassMesh, text, x, y, liquidGlassGlyphScale(glassFont), gradient);
-            liquidGlassMesh.end();
-
-            TextRenderSystem.submitLiquidGlassBlendGlyphMesh(
-                    "Combatant UI Backdrop Blend Text",
-                    glassFont,
-                    liquidGlassMesh,
-                    TextPlacementMode.UI,
-                    boundsX,
-                    boundsY,
-                    boundsWidth,
-                    boundsHeight,
-                    blend,
-                    backdrop
-            );
-            return width;
-        } finally {
-            if (!wasBuilding) end();
-        }
-    }
-
     public double renderHorizontalFade(String text,
                                        double x,
                                        double y,
@@ -956,9 +815,8 @@ public class CustomTextRenderer implements TextRenderer {
     }
 
     /**
-     * Finish only the current ordinary glyph run. A glass pass may appear
-     * between two ordinary runs inside one begin/end pair; both ordinary runs
-     * must retain their original font, texture and pipeline.
+     * Submits pending ordinary glyph geometry against its original atlas and pipeline.
+     * A later run in the same begin/end pair may select a different source.
      */
     private void flushActiveMesh() {
         flushOutlineMesh();
@@ -1003,7 +861,6 @@ public class CustomTextRenderer implements TextRenderer {
     /** Preallocates the text mesh so the first glyph draw does not allocate native buffers. */
     public void prewarmBuffers() {
         mesh.prewarmDefaultCapacity();
-        liquidGlassMesh.reserve(256, 384);
     }
 
     private void ensureMeshStarted() {
@@ -1028,7 +885,6 @@ public class CustomTextRenderer implements TextRenderer {
     public void destroy() {
         mesh.close();
         outlineMesh.close();
-        liquidGlassMesh.close();
         GlyphFont[] current = this.fonts;
         this.fonts = null;
         if (current != null) {

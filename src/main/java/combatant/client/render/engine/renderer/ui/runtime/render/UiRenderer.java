@@ -26,6 +26,7 @@ public final class UiRenderer {
     private final UiRuntimeScissorStack clipStack = new UiRuntimeScissorStack();
     private final UiAssetResolver assetResolver;
     private final UiAssetRegistry assetRegistry;
+    private final UiAssetTextureAccess scopedAssetAccess;
     private final UiImageRendererBridge imageRenderer;
     private final UiItemRendererBridge itemRenderer = new UiItemRendererBridge();
     private final UiShapeRenderer shapeRenderer = new UiShapeRenderer();
@@ -76,6 +77,7 @@ public final class UiRenderer {
         this.textRenderer = textRenderer;
         this.textNodeRenderer = new UiTextNodeRenderer(textRenderer);
         this.assetRegistry = assetRegistry;
+        this.scopedAssetAccess = assetRegistry == null ? null : new UiScopedAssetTextureAccess(assetRegistry);
         this.assetResolver = new UiAssetResolver(assetRegistry);
         this.imageRenderer = new UiImageRendererBridge(assetRegistry);
     }
@@ -83,6 +85,18 @@ public final class UiRenderer {
     /** Pre-bake the instruction tape after reconciliation (never during a frame). */
     public void compile(UiNode root) {
         program = UiRenderProgram.compile(root);
+    }
+
+    /** Builds a candidate tape without replacing the live tape until the final owner check succeeds.
+     * A denied or throwing check leaves the previous tape installed, including for a null root.
+     * The check must not mutate this renderer or the provisional tree.
+     */
+    public boolean tryCompile(UiNode root, java.util.function.BooleanSupplier admission) {
+        java.util.Objects.requireNonNull(admission);
+        var candidate = UiRenderProgram.compile(root);
+        if (!admission.getAsBoolean()) return false;
+        program = candidate;
+        return true;
     }
 
     public void render(UiNode root, UiRenderContext context) {
@@ -95,10 +109,11 @@ public final class UiRenderer {
      * The caller must fence tree publication and host ownership for the synchronous render call.
      */
     public boolean render(UiNode root, UiRenderContext context, NativeEditorPaint editor) {
-        return render(root, context, editor, null);
+        return render(root, context, editor, scopedAssetAccess);
     }
 
-    /** The asset access is borrowed for this render call from the same document as the registry. */
+    /** Explicit access overrides the document-scoped default for this call. Null disables versioned
+     * texture acquisition; non-null access must belong to the same registry. */
     public boolean render(UiNode root, UiRenderContext context, NativeEditorPaint editor,
                           UiAssetTextureAccess assetAccess) {
         if (root == null || context == null || context.commands() == null) return false;

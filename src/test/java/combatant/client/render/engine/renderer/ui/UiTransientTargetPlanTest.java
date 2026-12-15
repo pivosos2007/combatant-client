@@ -157,12 +157,14 @@ final class UiTransientTargetPlanTest {
                     case UI_UNDERLAY -> "ui-underlay";
                     case NONE -> null;
                 };
-                assertEquals(domain == null ? 0 : quality.iterations, targets.size());
+                boolean fine = quality == UiBlurQuality.FINE;
+                assertEquals(domain == null ? 0 : fine ? 2 : quality.iterations, targets.size());
                 for (int i = 0; i < targets.size(); i++) {
                     var target = targets.get(i);
-                    assertEquals("UiPassCompiler.blur|ui-blur-" + domain + "-level-" + i, target.logicalKey());
-                    assertEquals(Math.max(1, 1919 >> (i + 1)), target.width());
-                    assertEquals(Math.max(1, 1079 >> (i + 1)), target.height());
+                    String suffix = fine ? (i == 0 ? "-fine-horizontal" : "-fine-vertical") : "-level-" + i;
+                    assertEquals("UiPassCompiler.blur|ui-blur-" + domain + suffix, target.logicalKey());
+                    assertEquals(fine ? 1919 : Math.max(1, 1919 >> (i + 1)), target.width());
+                    assertEquals(fine ? 1079 : Math.max(1, 1079 >> (i + 1)), target.height());
                 }
             }
         }

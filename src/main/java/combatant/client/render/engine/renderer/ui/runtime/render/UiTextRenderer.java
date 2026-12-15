@@ -17,7 +17,9 @@ import combatant.client.render.engine.text.RuntimeTextLayout;
 import combatant.client.render.engine.text.TextEffectSpec;
 import combatant.client.render.engine.text.TextRenderer;
 
+import java.text.BreakIterator;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -126,12 +128,13 @@ public final class UiTextRenderer {
             } else {
                 String[] paragraphs = preserveWhitespace ? safe.split("\n", -1) : new String[]{safe};
                 for (String paragraph : paragraphs) {
+                    if (!preserveWhitespace) paragraph = collapseNormalWhitespace(paragraph);
                     if (!Float.isFinite(constraint)) {
                         lines.add(paragraph);
                     } else if (preserveWhitespace) {
                         wrapPreformattedParagraph(renderer, paragraph, constraint, shadow, breakWords, lines);
                     } else {
-                        wrapParagraph(renderer, paragraph, constraint, shadow, breakWords, lines);
+                        wrapParagraph(renderer, paragraph, constraint, shadow, breakWords, request.locale(), lines);
                     }
                 }
             }
@@ -166,42 +169,72 @@ public final class UiTextRenderer {
         }
     }
 
-    private void wrapParagraph(TextRenderer renderer,
-                               String paragraph,
-                               float maxWidth,
-                               boolean shadow,
-                               boolean breakWords,
-                               List<String> out) {
-        int before = out.size();
+    private static String collapseNormalWhitespace(String text) {
+        String trimmed = text.trim();
+        return trimmed.contains("  ") ? trimmed.replaceAll(" +", " ") : trimmed;
+    }
+
+    /**
+     * Appends normal-whitespace lines using locale-specific line opportunities that coincide
+     * with grapheme boundaries. Width is measured by the active text renderer in logical units.
+     * Without emergency wrapping an unbreakable segment may exceed the available width.
+     */
+    private static void wrapParagraph(TextRenderer renderer,
+                                      String paragraph,
+                                      float maxWidth,
+                                      boolean shadow,
+                                      boolean breakWords,
+                                      Locale locale,
+                                      List<String> out) {
         if (paragraph.isEmpty()) {
             out.add("");
             return;
         }
-        String[] words = paragraph.trim().split("\\s+");
-        StringBuilder line = new StringBuilder();
-        for (String word : words) {
-            if (word.isEmpty()) continue;
-            String candidate = line.isEmpty() ? word : line + " " + word;
-            if (renderer.getWidth(candidate, shadow) <= maxWidth || line.isEmpty()) {
-                if (line.isEmpty() && renderer.getWidth(word, shadow) > maxWidth
-                        && breakWords) {
-                    appendBrokenWord(renderer, word, maxWidth, shadow, out, line);
-                } else {
-                    line.setLength(0);
-                    line.append(candidate);
+
+        BreakIterator breaks = BreakIterator.getLineInstance(locale);
+        breaks.setText(paragraph);
+        int[] clusters = RuntimeTextLayout.clusterEnds(paragraph);
+        int before = out.size();
+        int start = 0;
+        int previous = 0;
+        for (int end = breaks.next(); end != BreakIterator.DONE; end = breaks.next()) {
+            // A locale's line iterator must not split an extended grapheme.
+            if (Arrays.binarySearch(clusters, end) < 0) continue;
+            String candidate = normalLine(paragraph, start, end);
+            if (renderer.getWidth(candidate, shadow) > maxWidth) {
+                if (previous > start) {
+                    appendNormalLine(paragraph, start, previous, out);
+                    start = previous;
+                    candidate = normalLine(paragraph, start, end);
                 }
-                continue;
+                if (breakWords && renderer.getWidth(candidate, shadow) > maxWidth) {
+                    int contentEnd = end;
+                    while (contentEnd > start && paragraph.charAt(contentEnd - 1) == ' ') contentEnd--;
+                    for (int cursor = start; cursor < contentEnd; ) {
+                        int next = RuntimeTextLayout.nextClusterEnd(paragraph, cursor);
+                        if (cursor > start && renderer.getWidth(normalLine(paragraph, start, next), shadow) > maxWidth) {
+                            appendNormalLine(paragraph, start, cursor, out);
+                            start = cursor;
+                        }
+                        cursor = next;
+                    }
+                }
             }
-            out.add(line.toString());
-            line.setLength(0);
-            if (renderer.getWidth(word, shadow) > maxWidth && breakWords) {
-                appendBrokenWord(renderer, word, maxWidth, shadow, out, line);
-            } else {
-                line.append(word);
-            }
+            previous = end;
         }
-        if (!line.isEmpty()) out.add(line.toString());
+        appendNormalLine(paragraph, start, paragraph.length(), out);
         if (out.size() == before) out.add("");
+    }
+
+    private static String normalLine(String paragraph, int start, int end) {
+        while (start < end && paragraph.charAt(start) == ' ') start++;
+        while (end > start && paragraph.charAt(end - 1) == ' ') end--;
+        return paragraph.substring(start, end);
+    }
+
+    private static void appendNormalLine(String paragraph, int start, int end, List<String> out) {
+        String line = normalLine(paragraph, start, end);
+        if (!line.isEmpty()) out.add(line);
     }
 
     /** CSS-like pre-wrap: preserve authored whitespace/newlines, wrap at whitespace when possible. */
@@ -262,31 +295,12 @@ public final class UiTextRenderer {
         return last;
     }
 
-    private static void appendBrokenWord(TextRenderer renderer,
-                                         String word,
-                                         float maxWidth,
-                                         boolean shadow,
-                                         List<String> out,
-                                         StringBuilder remainder) {
-        StringBuilder part = new StringBuilder();
-        int offset = 0;
-        for (int end : RuntimeTextLayout.clusterEnds(word)) {
-            String next = part.toString() + word.substring(offset, end);
-            if (!part.isEmpty() && renderer.getWidth(next, shadow) > maxWidth) {
-                out.add(part.toString());
-                part.setLength(0);
-            }
-            part.append(word, offset, end);
-            offset = end;
-        }
-        remainder.append(part);
-    }
-
     private static float textConstraint(UiStyle style) {
-        if (style.maxTextWidth() > 0.0f) return style.maxTextWidth();
-        if (style.width() != null) return Math.max(0.0f, style.width() - style.paddingX());
-        if (style.maxWidth() != null) return Math.max(0.0f, style.maxWidth() - style.paddingX());
-        return Float.POSITIVE_INFINITY;
+        float width = style.width() == null ? Float.POSITIVE_INFINITY
+                : Math.max(0.0f, style.width() - style.paddingX());
+        if (style.maxWidth() != null) width = Math.min(width, Math.max(0.0f, style.maxWidth() - style.paddingX()));
+        if (style.maxTextWidth() > 0.0f) width = Math.min(width, style.maxTextWidth());
+        return width;
     }
 
     private static String ellipsize(TextRenderer renderer, String text, float constraint,

@@ -274,6 +274,59 @@ class UiScalarExpressionTest {
         } finally { runtime.releaseDocument(); }
     }
 
+    @Test void preparedTransferRejectsStateChangeBeforeRetiringPredecessor() {
+        var divisor = UiComponentIdentity.doubleState(2);
+        var runtime = runtime();
+        try (var before = new OwnerScope(UiScalarExpressionTest.class, OwnerScope.Lifetime.DOCUMENT, () -> true);
+             var after = new OwnerScope(UiScalarExpressionTest.class, OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            var node = runtime.root();
+            var component = node.componentIdentities().getFirst();
+            var writer = runtime.bindScopedComponentScalar(component,
+                    compile(new Unit[0], constant(4, Unit.LOGICAL_PX)), List.of(),
+                    UiScalarProperty.INTRINSIC_WIDTH, before);
+            assertEquals(1, runtime.flushComponentStateBindings());
+            var successor = writer.reserveScopedReplacement(compile(new Unit[]{Unit.SCALAR},
+                    constant(12, Unit.LOGICAL_PX), input(0), binary(DIVIDE, 0, 1)), List.of(divisor), after);
+            var transfer = writer.prepareReservedReplacement(successor);
+            component.state(divisor).set(0);
+            assertThrows(IllegalStateException.class, transfer::commit);
+            assertTrue(writer.isActive());
+            assertFalse(successor.isActive());
+            assertEquals(4f, node.props().number("intrinsicWidth", -1));
+            component.state(divisor).set(2);
+            var retry = writer.prepareReservedReplacement(successor);
+            retry.commit();
+            assertThrows(IllegalStateException.class, retry::commit);
+            assertFalse(writer.isActive());
+            assertTrue(successor.isActive());
+            assertEquals(1, runtime.flushComponentStateBindings());
+            assertEquals(6f, node.props().number("intrinsicWidth", -1));
+        } finally { runtime.releaseDocument(); }
+    }
+
+    @Test void preparedTransferRejectsInterveningDrainWithoutLosingLiveWriter() {
+        var runtime = runtime();
+        try (var before = new OwnerScope(UiScalarExpressionTest.class, OwnerScope.Lifetime.DOCUMENT, () -> true);
+             var after = new OwnerScope(UiScalarExpressionTest.class, OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            var node = runtime.root();
+            var component = node.componentIdentities().getFirst();
+            var writer = runtime.bindScopedComponentScalar(component,
+                    compile(new Unit[0], constant(4, Unit.LOGICAL_PX)), List.of(),
+                    UiScalarProperty.INTRINSIC_WIDTH, before);
+            assertEquals(1, runtime.flushComponentStateBindings());
+            var successor = writer.reserveScopedReplacement(
+                    compile(new Unit[0], constant(9, Unit.LOGICAL_PX)), List.of(), after);
+            var transfer = writer.prepareReservedReplacement(successor);
+            assertEquals(0, runtime.flushComponentStateBindings());
+            assertThrows(IllegalStateException.class, transfer::commit);
+            assertTrue(writer.isActive());
+            assertFalse(successor.isActive());
+            writer.prepareReservedReplacement(successor).commit();
+            assertEquals(1, runtime.flushComponentStateBindings());
+            assertEquals(9f, node.props().number("intrinsicWidth", -1));
+        } finally { runtime.releaseDocument(); }
+    }
+
     @Test void constantBranchStillReindexesWhenSelectorChanges() {
         var flag = UiComponentIdentity.booleanState(false);
         var variable = UiComponentIdentity.doubleState(2);

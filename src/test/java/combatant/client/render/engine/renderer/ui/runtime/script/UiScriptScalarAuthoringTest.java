@@ -343,4 +343,61 @@ class UiScriptScalarAuthoringTest {
             }
         }
     }
+
+    @Test void conditionalProgramPublishesOnlySelectedNativeDeclarations() throws Exception {
+        var entry = UiScriptModuleId.of("combatant:test/conditional-program.js");
+        var api = UiScriptModuleId.of("combatant:api/mounted.js");
+        String source;
+        try (var stream = getClass().getResourceAsStream("/" + api.resourcePath())) {
+            assertNotNull(stream);
+            source = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        var module = UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(api, source, entry, """
+                import {mounted} from '../api/mounted.js';
+                const program = mounted.program({name:'panel'}, {
+                    opacity:{field:0,unit:'scalar'},width:{field:1,unit:'px'},enabled:'boolean'
+                }, ({opacity,width}) => ({
+                    fade:{destination:'runtimeOpacity',expression:opacity,fallback:1,
+                        when:{field:'enabled',equals:true}},
+                    size:{destination:'intrinsicWidth',expression:width,fallback:30}
+                }));
+                const prepared = program.prepare({key:'stable',meta:{trace:'gated'}});
+                const Part = ui.component('Part', {}, (props, scope) =>
+                    ui.node('shape',{...prepared(props.snapshot),key:scope.key}));
+                export function render(ctx) { return Part({key:'part',snapshot:ctx.props}); }
+                """)), entry);
+        List<Map<String, Object>> snapshots = List.of(Map.of(),
+                Map.of("panel", Map.of("opacity", .5, "width", 80.0, "enabled", true)),
+                Map.of("panel", Map.of("opacity", .7, "width", 90.0, "enabled", false)),
+                Map.of("panel", Map.of("opacity", .2, "width", 100.0, "enabled", true)), Map.of());
+        List<List<String>> expected = List.of(List.of(), List.of("fade", "size"), List.of("size"),
+                List.of("fade", "size"), List.of());
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            String key = null;
+            UiScriptScalarDeclaration fade = null, size = null;
+            for (int i = 0; i < snapshots.size(); i++) {
+                var result = instance.renderTracked(module, new UiScriptRenderContext(i + 1, 0, 0, 100, 40,
+                        UiProps.fromDetachedSnapshot(snapshots.get(i))));
+                assertTrue(result.success(), () -> String.valueOf(result.error()));
+                var root = result.root();
+                if (key == null) key = root.key();
+                else assertEquals(key, root.key());
+                assertEquals(1.0, ((Number) root.props().get("runtimeOpacity")).doubleValue());
+                assertEquals(30.0, ((Number) root.props().get("intrinsicWidth")).doubleValue());
+                assertEquals("gated", root.metadata().get("trace"));
+                var declarations = UiScriptScalarDeclaration.decodeSet(root.metadata());
+                assertEquals(expected.get(i), declarations.stream()
+                        .map(UiScriptScalarDeclaration.NamedDeclaration::localId).toList());
+                if (i == 1) {
+                    fade = declarations.getFirst().descriptor();
+                    size = declarations.getLast().descriptor();
+                } else if (i == 2) {
+                    assertEquals(size, declarations.getFirst().descriptor());
+                } else if (i == 3) {
+                    assertEquals(fade, declarations.getFirst().descriptor());
+                    assertEquals(size, declarations.getLast().descriptor());
+                }
+            }
+        }
+    }
 }

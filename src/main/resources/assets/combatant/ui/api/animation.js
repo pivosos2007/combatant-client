@@ -177,6 +177,9 @@ function receipts(v, bytes, session, pending) {
             if (index !== BigInt(acknowledgements)) throw new Error('Unordered animation ACK');
             const playback = pending.kind === 2;
             integer(status,0,playback ? 7 : 4);
+            // Native control dispatch reports ACTIVE only for FORGET; FORGET never reports INACTIVE.
+            if (!playback && ((status === 4 && opcode !== 4) || (status === 2 && opcode === 4)))
+                throw new Error('Invalid animation control ACK status');
             const advances = playback && status === 0 && (opcode === 1 || opcode === 3);
             const outputFull = !playback && opcode === 1 && status === 3;
             if (b !== 0 || d !== 0n || c !== (advances ? revision + 1n : 0n)
@@ -235,15 +238,19 @@ export function createAnimationExchange(handler) {
             if (ticket !== 0n || revision !== 0n || bytes !== 0 || pending !== null) throw new Error('Missing animation response');
         } else {
             if (pending === null || ticket <= lastTicket) throw new Error('Unexpected animation response');
+            const installed = status === 1 && pending.kind === 1;
+            // Match AnimationCommandMailbox.complete and installDefinitions: no revision
+            // on failures or command replies; a table ACK identifies the exact submitted revision.
+            if (revision !== (installed ? pending.definitionRevision : 0n))
+                throw new Error('Invalid animation response definition revision');
             const records = status === 1 && pending.kind !== 1 ? receipts(v,bytes,session,pending) : [];
             if ((status !== 1 || pending.kind === 1) && bytes !== 0) throw new Error('Unexpected animation response payload');
             lastTicket = ticket;
-            // Only a successful table installation reports a definition revision; command ACKs carry zero.
-            if (pending.kind === 1 && status === 1) definitionRevision = revision;
+            if (installed) definitionRevision = revision;
             reply = {ticket, status:['none','ok','invalid-packet','capacity','rejected'][status], definitionRevision, records}; pending = null;
         }
         let sent = false; active = true;
-        function send(kind, encode, count = 0) {
+        function send(kind, encode, count = 0, requestedRevision = 0n) {
             if (!active || v === null || sent) throw new Error('Animation writer unavailable');
             if (kind !== 1 && count > (kind === 2 ? capacity.playback : capacity.control))
                 throw new RangeError('Animation batch exceeds mailbox command/ACK capacity');
@@ -254,12 +261,12 @@ export function createAnimationExchange(handler) {
                 addresses.push([v.getBigInt64(p+8,true), v.getBigInt64(p+16,true),
                     v.getInt32(p+(kind === 2 ? 40 : 24),true)]);
             v.setInt32(48,kind,true); v.setInt32(52,w.p-64,true);
-            sent = true; pending = {kind,first,count,addresses}; nextRequest += BigInt(count);
+            sent = true; pending = {kind,first,count,addresses,definitionRevision:requestedRevision}; nextRequest += BigInt(count);
             return first;
         }
         try {
             const result = handler({session, changed, definitionRevision, reply, capacity,
-                install: (revision,easings,definitions) => { if (long(revision,1n) <= definitionRevision) throw new RangeError('Stale definition revision'); send(1,w=>writeDefinitions(w,session,revision,easings,definitions)); },
+                install: (revision,easings,definitions) => { if (long(revision,1n) <= definitionRevision) throw new RangeError('Stale definition revision'); send(1,w=>writeDefinitions(w,session,revision,easings,definitions),0,revision); },
                 playback: commands => send(2,(w,first)=>writeCommands(w,session,commands,true,first),commands.length),
                 control: commands => send(3,(w,first)=>writeCommands(w,session,commands,false,first),commands.length)});
             if (result !== undefined) throw new TypeError('Animation handler must return undefined synchronously');

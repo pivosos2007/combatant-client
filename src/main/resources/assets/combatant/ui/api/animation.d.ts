@@ -78,7 +78,9 @@ export interface AnimationExchange {
     readonly definitionRevision:bigint;
     readonly reply:Reply|null;
     readonly capacity:AnimationBatchCapacity;
-    /** One packet per invocation. Definitions replace the complete installed table. */
+    /** One packet per invocation. Definitions replace the complete installed table.
+     * A successful response must acknowledge this exact revision. Command and failure
+     * replies carry no wire revision; definitionRevision retains the last valid installation. */
     install(revision:bigint, easings:readonly Curve[], definitions:readonly Definition[]):void;
     /** Returns the first request ID; subsequent IDs are consecutive.
      * Batches exceeding the wire-space command/ACK capacity are rejected locally. */
@@ -86,5 +88,6 @@ export interface AnimationExchange {
     control(commands:readonly ControlCommand[]):bigint;
 }
 /** Export the returned function as animationExchange. Use its writer only during the synchronous
- * callback. No automatic retries, scheduling, native target admission or JS sampling. */
+ * callback. Malformed reply metadata or incompatible ACK statuses throw before the
+ * handler is invoked. No automatic retries, scheduling, native target admission or JS sampling. */
 export function createAnimationExchange(handler:(exchange:AnimationExchange)=>void):(buffer:ArrayBuffer)=>void;

@@ -200,15 +200,7 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         }
         int bytes = source.remaining();
         if (preference == Preference.AUTO && !storageUnavailable && limits.supportsStorage(bytes)) {
-            Page page;
-            try {
-                page = acquireStorage(bytes);
-            } catch (UnsupportedOperationException unsupported) {
-                // A missing feature is a valid fallback; allocation/device failures must propagate.
-                storageUnavailable = true;
-                storageUnavailableReason = unsupported.getMessage();
-                page = null;
-            }
+            Page page = acquireStorage(bytes);
             if (page != null) {
                 long offset = align(page.cursor, limits.storageOffsetAlignment());
                 page.cursor = Math.addExact(offset, bytes);
@@ -234,6 +226,14 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         return new Slice(this, page, epoch, (long) row * page.width, words);
     }
 
+    /**
+     * Acquires an append-only storage page or records that native storage creation is unsupported.
+     * Reclamation and other failures propagate without changing transport availability.
+     *
+     * @param bytes required payload size in bytes, positive and word-aligned
+     * @return an active page with sufficient aligned capacity, or {@code null} if the backend
+     *         rejects storage-buffer creation as unsupported
+     */
     private Page acquireStorage(int bytes) {
         for (int i = active.size() - 1; i >= 0; i--) {
             Page page = active.get(i);
@@ -247,8 +247,16 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         }
         long max = Math.min(limits.maxStorageRange(), Integer.MAX_VALUE & ~3L) & ~3L;
         int capacity = Math.toIntExact(grow(bytes, INITIAL_BYTES, max));
-        RhiStorageBuffer buffer = backend.createStorageBuffer(StorageBufferDescriptor.appendOnly(
-                "RHI.readOnlyTable", WORD_LAYOUT, capacity / 4));
+        var descriptor = StorageBufferDescriptor.appendOnly("RHI.readOnlyTable", WORD_LAYOUT, capacity / 4);
+        RhiStorageBuffer buffer;
+        try {
+            buffer = backend.createStorageBuffer(descriptor);
+        } catch (UnsupportedOperationException unsupported) {
+            // Reclaim can also throw this exception; only creation may degrade the transport.
+            storageUnavailable = true;
+            storageUnavailableReason = unsupported.getMessage();
+            return null;
+        }
         Page page = new Page(buffer, capacity);
         registerNewPage(page);
         return page;
@@ -282,13 +290,40 @@ public final class ReadOnlyTableArena implements AutoCloseable {
             registerNewPage(page);
             return page;
         } catch (RuntimeException | Error failure) {
-            try {
-                if (view != null) view.close();
-            } finally {
-                texture.close();
-            }
+            rollbackTexture(texture, view, failure);
             throw failure;
         }
+    }
+
+    /**
+     * Releases a sampled page's unpublished resources after allocation or setup fails.
+     * Attempts the view before the texture, even when the first close fails. Cleanup
+     * failures are attached to the original failure, which the caller must propagate.
+     * A failed native close is not retried here; the handle may already be invalid.
+     *
+     * @param texture the allocated texture, not yet published to the arena
+     * @param view the allocated view, or {@code null} if view creation failed
+     * @param failure the original allocation or setup failure
+     */
+    static void rollbackTexture(GpuTexture texture, GpuTextureView view, Throwable failure) {
+        if (view != null) {
+            try {
+                view.close();
+            } catch (RuntimeException | Error closeFailure) {
+                appendFailure(failure, closeFailure);
+            }
+        }
+        try {
+            texture.close();
+        } catch (RuntimeException | Error closeFailure) {
+            appendFailure(failure, closeFailure);
+        }
+    }
+
+    private static Throwable appendFailure(Throwable failure, Throwable next) {
+        if (failure == null) return next;
+        if (failure != next) failure.addSuppressed(next);
+        return failure;
     }
 
     private static void uploadTexture(Page page, int row, int words, ByteBuffer source) {
@@ -322,14 +357,27 @@ public final class ReadOnlyTableArena implements AutoCloseable {
 
     public boolean hasActivePages() { return !active.isEmpty(); }
 
-    /** Called once for the frame's shared fence, after the last consumer submission. */
+    /**
+     * Transfers active pages to the retired queue behind the frame's shared fence and
+     * invalidates the current frame's slices. An empty arena does not retain the fence.
+     * If fence acquisition is refused, the active pages, queue and slice epoch are unchanged.
+     * The caller must complete retirement with a valid fence before further frame uploads.
+     *
+     * @param fence the live fence covering the last GPU use of every active page
+     * @throws IllegalArgumentException if active pages exist and the fence is null
+     * @throws IllegalStateException if encoding is in progress or the fence has no live reference
+     * @throws ArithmeticException if retaining the required references would overflow
+     */
     public void seal(Blaze3dFrameFence fence) {
         if (encoding) throw new IllegalStateException("Frame seal during immutable table encoding");
         if (active.isEmpty()) return;
         if (fence == null) throw new IllegalArgumentException("Frame fence is required");
+        // Reserve all references before publishing any page or changing the epoch.
+        fence.retain(active.size());
         for (int i = 0; i < active.size(); i++) {
             Page page = active.get(i);
-            page.fence = fence.retain();
+            page.fence = fence;
+            page.fenceCompleted = false;
             retired.addLast(page);
         }
         active.clear();
@@ -338,27 +386,44 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         if (encodingScratch != null && encodingScratch.capacity() > MAX_RETAINED_SCRATCH) releaseEncodingScratch();
     }
 
-    /** Nonblocking reclamation. Idle budget is independent of the maximum live table size. */
+    /**
+     * Reclaims completed pages in FIFO order without waiting for GPU completion.
+     * A failed fence release retains the page and retries cleanup without polling that fence again.
+     * A failed resource eviction retains its capacity in the retired queue and prevents reuse;
+     * later reclamation reports that failure instead of retrying an unsafe native close.
+     * The idle budget is independent of the maximum live table size.
+     *
+     * @param budget maximum number of pages to process; nonpositive values do nothing
+     * @throws RuntimeException if fence or resource cleanup fails, or a previous eviction failed
+     */
     public void reclaim(int budget) {
         while (budget-- > 0 && !retired.isEmpty()) {
             Page page = retired.peekFirst();
-            if (!page.fence.isCompleted()) return;
-            retired.removeFirst();
-            page.fence.release();
-            page.fence = null;
+            page.requireNoFailedEviction();
+            if (!page.releaseCompletedFence()) return;
             if (page.capacityBytes <= IDLE_BUDGET - idleBytes) {
                 idle.add(page);
                 idleBytes += page.capacityBytes;
             } else {
+                try {
+                    page.close();
+                } catch (RuntimeException | Error failure) {
+                    // Native close can invalidate its handle before throwing. Do not retry
+                    // destruction or let a later change in the idle budget admit this page.
+                    page.evictionFailure = failure;
+                    throw failure;
+                }
                 reservedGpuBytes -= page.capacityBytes;
-                page.close();
             }
+            retired.removeFirst();
         }
     }
 
     /**
      * Page capacity in logical GPU bytes (excluding driver allocation overhead). Retired pages
      * remain unavailable for reuse until reclaimed, even if their fence has already signaled.
+     * A failed eviction remains charged at its original logical capacity until arena teardown;
+     * this accounting does not prove that the native allocation still exists.
      * Occupied bytes include alignment, row padding and abandoned reservations after failed uploads.
      */
     public record TransportMemory(long activeReservedBytes, long retiredReservedBytes, long reusableBytes,
@@ -411,7 +476,12 @@ public final class ReadOnlyTableArena implements AutoCloseable {
     public int retiredPages() { return retired.size(); }
     public long idleBytes() { return idleBytes; }
 
-    /** Backend teardown; the device owner must finish or retire outstanding submissions. */
+    /**
+     * Terminates this arena after the device owner finishes or retires outstanding submissions.
+     * Attempts every tracked page, reports cleanup failures and clears the arena's accounting;
+     * an earlier failed eviction is reported without another native destruction attempt.
+     * A failed terminal close does not leave a reusable arena or a general resource retry queue.
+     */
     @Override
     public void close() {
         if (closed) return;
@@ -470,6 +540,8 @@ public final class ReadOnlyTableArena implements AutoCloseable {
         long cursor;
         long payloadBytes;
         Blaze3dFrameFence fence;
+        boolean fenceCompleted;
+        Throwable evictionFailure;
 
         long occupiedBytes() { return storage != null ? cursor : cursor * width * 4; }
 
@@ -492,19 +564,59 @@ public final class ReadOnlyTableArena implements AutoCloseable {
             capacityBytes = (long) width * height * 4;
         }
 
+        /** Rejects a page whose native destruction failed and may have had partial effects. */
+        void requireNoFailedEviction() {
+            if (evictionFailure != null)
+                throw new IllegalStateException("Read-only table page eviction previously failed", evictionFailure);
+        }
+
+        /**
+         * Releases a completed page's fence reference. Positive completion is recorded before
+         * release, since a failed final release leaves the shared wrapper without a live reference.
+         *
+         * @return whether the page no longer owns a fence reference
+         */
+        boolean releaseCompletedFence() {
+            if (fence == null) return true;
+            if (!fenceCompleted) {
+                if (!fence.isCompleted()) return false;
+                fenceCompleted = true;
+            }
+            fence.release();
+            fence = null;
+            return true;
+        }
+
+        /**
+         * Attempts all owned native resources and the fence reference, preserving the first
+         * failure. The cached sampler is borrowed and is not closed by this page.
+         */
         @Override public void close() {
+            requireNoFailedEviction();
+            Throwable failure = null;
             try {
                 if (storage != null) storage.close();
-                else {
-                    try { view.close(); }
-                    finally { texture.close(); }
-                }
-            } finally {
-                if (fence != null) {
-                    fence.release();
-                    fence = null;
+                else view.close();
+            } catch (RuntimeException | Error closeFailure) {
+                failure = closeFailure;
+            }
+            if (texture != null) {
+                try {
+                    texture.close();
+                } catch (RuntimeException | Error closeFailure) {
+                    failure = appendFailure(failure, closeFailure);
                 }
             }
+            if (fence != null) {
+                try {
+                    fence.release();
+                    fence = null;
+                } catch (RuntimeException | Error closeFailure) {
+                    failure = appendFailure(failure, closeFailure);
+                }
+            }
+            if (failure instanceof RuntimeException exception) throw exception;
+            if (failure instanceof Error error) throw error;
         }
     }
 

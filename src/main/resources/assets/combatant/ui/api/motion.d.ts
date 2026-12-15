@@ -5,9 +5,17 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import type { AnimationAddress, AnimationBatchCapacity, ControlCommand, Easing, Reply } from './animation.js';
+import type { AnimationBatchCapacity, ControlCommand, Easing, Reply } from './animation.js';
+import type { UiInt64 } from './ui.js';
 
+/** Native easing of normalized progress; output may overshoot [0, 1].
+ * Custom coefficients are converted to binary32 when the catalog is compiled. */
 export type MotionEasing = keyof typeof Easing
+    /** Overshoot coefficient must be finite, non-negative and representable as binary32. */
+    | Readonly<{kind:'back'; variant:'IN_BACK'|'OUT_BACK'|'IN_OUT_BACK'; overshoot:number}>
+    /** Amplitude is in [1, Float.MAX_VALUE / 2]; period is in [0.0001, 10000],
+     * measured in normalized progress of one segment (half the interval for in-out). */
+    | Readonly<{kind:'elastic'; direction:'in'|'out'|'in-out'; amplitude:number; period:number}>
     | Readonly<{kind:'bezier'; x1:number; y1:number; x2:number; y2:number}>
     | Readonly<{kind:'steps'; count:number; position:'jump-start'|'jump-end'|'jump-none'|'jump-both'}>
     | Readonly<{kind:'sampled'; samples:readonly number[]}>;
@@ -74,8 +82,12 @@ export interface MotionCatalog<Name extends string, D extends MotionDefinitions 
 declare const targetBrand: unique symbol;
 /** Exchange-local reference to an explicitly owner-admitted native target. */
 export interface MotionTarget {readonly [targetBrand]: never}
+/** Host-projected native address. Safe integer numbers and bigint are accepted;
+ * every field must be an exact positive signed i64. Numbers are normalized before
+ * token comparison and transport; the low-level AnimationAddress remains bigint-only. */
+export type MotionAddress = Readonly<{session:UiInt64; token:UiInt64; revision:UiInt64}>;
 export type MotionDestination = Readonly<
-    {target:MotionTarget; address?:never} | {address:AnimationAddress; target?:never}>;
+    {target:MotionTarget; address?:never} | {address:MotionAddress; target?:never}>;
 export type MotionPlayback<Name extends string> = MotionDestination & Readonly<{name:Name}>;
 export type MotionControl = MotionDestination & Readonly<{kind:ControlCommand['kind']}>;
 declare const transitionBrand: unique symbol;
@@ -105,14 +117,18 @@ export type MotionContext<Name extends string> = Readonly<
        capacity:AnimationBatchCapacity;
        /** Bind a host-projected address once. Successful play ACKs advance its private revision;
         * stale ACKs, successful forget, session changes and rejected packets retire the handle.
-        * This is not native target admission. Only one managed command per target per batch. */
-       bind(address:AnimationAddress):MotionTarget;
+        * This is not native target admission. */
+       bind(address:MotionAddress):MotionTarget;
        /** One batch per callback; play, retarget or play-timeline follows the named definition.
         * Once bound, a target must be addressed through its handle. A successful
         * timeline play consumes the native group; its handle then supports control
         * only. A new timeline requires a new owner-admitted group.
-        * Explicit batches exceeding the wire-space capacity are rejected before sending. */
+        * Each native token may occur only once, whether addressed directly or by a handle;
+        * a different revision of the same token is not another target. Invalid or oversized
+        * batches are rejected before sending. Use a later callback and the native receipt
+        * for a subsequent operation on that target. */
        playback(commands:readonly MotionPlayback<Name>[]):bigint;
+       /** Same single-token and wire-capacity rules as playback. */
        control(commands:readonly MotionControl[]):bigint;
        /** Submit observations from any plans compiled against this catalog in one native batch.
         * An empty observation array is a no-op. Each target occurs at most once, even when unchanged.

@@ -51,15 +51,14 @@ final class BuildSafety {
     }
 
     int openBand(SchematicDiff diff) {
-        return BuildOrder.openBand(diff.openPerBand(), forcedBand);
+        return diff.openBand(forcedBand);
     }
 
     /** Whether a later band still waits behind the open one. */
     boolean gated(SchematicDiff diff) {
         int open = openBand(diff);
-        int[] perBand = diff.openPerBand();
-        for (int band = open + 1; band < perBand.length; band++) {
-            if (perBand[band] > 0) return true;
+        for (int band = open + 1; band < BuildOrder.BANDS; band++) {
+            if (diff.openInBand(band) > 0) return true;
         }
         return false;
     }

@@ -14,9 +14,13 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * Dispatches audio work to the thread that owns Minecraft's active sound Library.
- * Executor attachment and Library opening establish a generation; queued work from
- * earlier generations is ignored after a close or reinitialization.
+ * Dispatches work to the thread that owns Minecraft's active sound Library.
+ *
+ * <p>Each attachment, opening and closing advances a generation. Tasks check
+ * their captured generation and the executing thread before invoking user code.
+ * The executor, owner thread and readiness flag are published separately;
+ * callers must serialize lifecycle transitions rather than treat readiness as
+ * an atomic reservation. The bridge does not own or shut down the executor.
  */
 final class SoundThreadBridge {
     private volatile Executor executor;
@@ -24,6 +28,12 @@ final class SoundThreadBridge {
     private volatile boolean ready;
     private final AtomicLong generation = new AtomicLong();
 
+    /**
+     * Installs a borrowed executor before the Library is opened.
+     * @param executor the executor that dispatches work to the Library owner
+     * @throws NullPointerException if the executor is null
+     * @throws IllegalStateException if the Library is marked ready
+     */
     void attach(Executor executor) {
         Objects.requireNonNull(executor, "executor");
         if (ready) throw new IllegalStateException("Cannot replace a live audio executor");
@@ -31,6 +41,11 @@ final class SoundThreadBridge {
         generation.incrementAndGet();
     }
 
+    /**
+     * Marks the calling thread as the owner after the Library has initialized.
+     * Work captured under earlier generations is invalidated.
+     * @throws IllegalStateException if no executor has been attached
+     */
     void opened() {
         if (executor == null) throw new IllegalStateException("Minecraft audio executor is not attached");
         audioThread = Thread.currentThread();
@@ -38,6 +53,13 @@ final class SoundThreadBridge {
         ready = true;
     }
 
+    /**
+     * Invalidates admitted work before running cleanup on the current owner.
+     * The owner thread is cleared even if cleanup throws; the executor is retained.
+     * @param cleanup work that must run while the old native context still exists
+     * @throws NullPointerException if cleanup is null
+     * @throws IllegalStateException if called from a thread other than the owner
+     */
     void close(Runnable cleanup) {
         Objects.requireNonNull(cleanup, "cleanup");
         if (audioThread != Thread.currentThread()) {
@@ -49,13 +71,24 @@ final class SoundThreadBridge {
         finally { audioThread = null; }
     }
 
+    /** Returns an instantaneous readiness observation, not a reservation of the context. */
     boolean isReady() { return ready && executor != null && audioThread != null; }
     boolean isAudioThread() { return Thread.currentThread() == audioThread; }
 
     /**
-     * Runs on the owning audio thread and waits for the result when called elsewhere.
-     * Returns {@code fallback} while the Library is unavailable, stale or the
-     * waiting thread is interrupted; exceptions from the action are propagated.
+     * Runs an action inline on the owner, or submits it and waits without a timeout.
+     *
+     * <p>An interrupted wait restores the interrupt flag and returns the fallback,
+     * but does not cancel the submitted task. The action may still have effects
+     * after the caller returns. Do not call while holding a resource needed by
+     * the audio executor. Executor submission failures propagate to the caller.
+     *
+     * @param action work that requires the current audio context
+     * @param fallback result for unavailable or invalidated work, or an interrupted wait
+     * @param <T> result type
+     * @return the action result or the supplied fallback
+     * @throws NullPointerException if the action is null
+     * @throws IllegalStateException if a submitted action fails with a checked exception
      */
     <T> T call(Supplier<T> action, T fallback) {
         Objects.requireNonNull(action, "action");
@@ -78,6 +111,16 @@ final class SoundThreadBridge {
         }
     }
 
+    /**
+     * Runs an action inline on the owner or submits it without waiting for completion.
+     *
+     * <p>Unavailable or invalidated work is silently skipped. Runtime exceptions
+     * from the action are passed to the error consumer on the execution thread;
+     * errors and submission failures are not handled by that consumer.
+     * @param action work that requires the current audio context
+     * @param onError non-null consumer for exceptions thrown by the action
+     * @throws NullPointerException if the action is null
+     */
     void execute(Runnable action, Consumer<RuntimeException> onError) {
         Objects.requireNonNull(action, "action");
         if (!isReady()) return;
@@ -91,6 +134,7 @@ final class SoundThreadBridge {
         else executor.execute(guarded);
     }
 
+    /** Checks whether a task may execute on the current thread at this point. */
     private boolean valid(long expected) {
         return isReady() && generation.get() == expected && isAudioThread();
     }

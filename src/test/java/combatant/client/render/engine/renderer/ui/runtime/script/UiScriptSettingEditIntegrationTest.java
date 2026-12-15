@@ -101,6 +101,34 @@ class UiScriptSettingEditIntegrationTest {
         }
     }
 
+    @Test void unchangedCatalogRefreshKeepsAcknowledgedSettingEditAndLinkedState() throws Exception {
+        var module = module();
+        var none = context(Map.of("op", "none"));
+        var unrelated = UiScriptModuleId.of("combatant:test/unrelated_setting_edit.js");
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var first = instance.renderForOwner(module, context(Map.of()), true);
+            assertTrue(first.success(), () -> String.valueOf(first.error()));
+            var fresh = UiScriptModuleLoader.load(new UiScriptModuleLoader.SourceSet(Map.of(
+                    module.id(), module.source(), unrelated, "export const value = 2;")), module.id());
+            assertTrue(module.refreshIfUnchanged(fresh));
+            assertNotEquals(first.publication().generation(), module.sources().generation());
+            // A catalog-only reload between decode and ACK must not reset the linked namespace.
+            assertTrue(instance.completeOwnerRender(first, true));
+            long revision = first.publication().revision();
+            assertNull(instance.settingEditForOwner(module, none, revision));
+            assertThrows(IllegalStateException.class, () -> instance.settingEditForOwner(fresh, none, revision));
+
+            var next = instance.renderForOwner(module, context(Map.of()), true);
+            assertTrue(next.success(), () -> String.valueOf(next.error()));
+            assertEquals("1", next.root().props().string("text", ""));
+            assertEquals(first.publication().generation(), next.publication().generation());
+            assertEquals(revision, next.publication().baseRevision());
+            assertTrue(instance.completeOwnerRender(next, true));
+            assertThrows(IllegalStateException.class, () -> instance.settingEditForOwner(module, none, revision));
+            assertNull(instance.settingEditForOwner(module, none, next.publication().revision()));
+        }
+    }
+
     @Test void exactPayloadsAndFailureDoNotReplaceVisualCodecBase() throws Exception {
         var module = module();
         long binding = Long.MAX_VALUE;

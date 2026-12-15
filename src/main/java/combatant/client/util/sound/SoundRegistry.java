@@ -20,9 +20,21 @@ import java.util.Map;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.regex.Pattern;
 
-/** Thread-safe lazy registry for annotated enum catalogs. */
+/**
+ * Process-wide registry of immutable sound definitions declared by annotated enums.
+ * Resolving an uncached enum constant registers its declaring catalog. Lookup by identifier
+ * does not trigger discovery. Keys are compared by identity; identifiers by equality.
+ *
+ * <p>Catalog registration and discovery serialize on this registry. Individual map accesses
+ * are synchronized, but an entire catalog is not published atomically: a failing registration
+ * can leave earlier constants registered, and concurrent lookups can observe those entries.
+ * Equal definitions with the same identifier share the first registered definition. There is
+ * no unregister operation or resource-file existence check.</p>
+ */
 public final class SoundRegistry {
+    private static final Pattern PATH_EDGE_SLASHES = Pattern.compile("^/+|/+$");
     private static final SoundRegistry INSTANCE = new SoundRegistry();
 
     private final Map<SoundKey, SoundDefinition> byKey = Collections.synchronizedMap(new IdentityHashMap<>());
@@ -36,6 +48,13 @@ public final class SoundRegistry {
         return INSTANCE;
     }
 
+    /**
+     * Resolves a constant, registering its declaring enum when the key is not cached.
+     * @param key constant from an enum annotated with {@link SoundCatalog}
+     * @return the registered immutable definition, possibly shared with another key
+     * @throws IllegalArgumentException if the key is null or its catalog metadata is invalid
+     * @throws IllegalStateException if registration encounters a conflicting definition for an existing id
+     */
     public SoundDefinition resolve(SoundKey key) {
         if (key == null) throw new IllegalArgumentException("Sound key cannot be null");
         SoundDefinition found = byKey.get(key);
@@ -49,10 +68,16 @@ public final class SoundRegistry {
         return found;
     }
 
+    /**
+     * Looks up an already registered identifier without loading a catalog.
+     * @param id the logical sound identifier; may be null
+     * @return the definition, or null if absent or the identifier is null
+     */
     public SoundDefinition find(Identifier id) {
         return id == null ? null : byId.get(id);
     }
 
+    /** Registers previously unknown constants in declaration order without rolling back earlier entries on failure. */
     private synchronized void registerCatalog(Class<?> type) {
         if (type == null || !type.isEnum() || !SoundKey.class.isAssignableFrom(type)) {
             throw new IllegalArgumentException("Sound catalog must be an enum implementing SoundKey");
@@ -79,7 +104,17 @@ public final class SoundRegistry {
         }
     }
 
-    /** Registers annotated catalogs listed by the compile-time generated index. */
+    /**
+     * Registers matching catalogs listed by the generated sound index. Null and blank
+     * scope entries are ignored; an empty effective scope selects the entire index.
+     * A nonblank scope matches an exact class name or a dot-delimited prefix.
+     *
+     * <p>A completed scope is not scanned again. Individual catalog failures are logged
+     * and do not invalidate the scope; a failure escaping the scan removes its scope marker
+     * for a subsequent attempt. Previously registered entries are not rolled back.</p>
+     * @param basePackages package prefixes or exact class names, or null for all indexed catalogs
+     * @throws IllegalStateException if an error escapes the discovery scan
+     */
     public synchronized void discover(String... basePackages) {
         String[] packages = basePackages == null ? new String[0] : Arrays.stream(basePackages)
                 .filter(value -> value != null && !value.isBlank())
@@ -89,8 +124,7 @@ public final class SoundRegistry {
         if (discoveredScopes.contains("*") || !discoveredScopes.add(scope)) return;
         try {
             for (String className : CombatantIndex.classNames(CombatantIndex.Kind.SOUND)) {
-                if (packages.length > 0 && Arrays.stream(packages).noneMatch(
-                        pkg -> className.equals(pkg) || className.startsWith(pkg + "."))) {
+                if (!matchesScope(className, packages)) {
                     continue;
                 }
                 try {
@@ -106,12 +140,29 @@ public final class SoundRegistry {
         }
     }
 
+    /** Matches a class name against the filtered, nonblank scope prefixes; an empty scope matches all. */
+    static boolean matchesScope(String className, String[] packages) {
+        if (packages.length == 0) return true;
+        for (String prefix : packages) {
+            if (className.startsWith(prefix)
+                    && (className.length() == prefix.length() || className.charAt(prefix.length()) == '.')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Copies the registered identifier mapping at the time of the call.
+     * @return an unmodifiable snapshot with no iteration-order guarantee; values are immutable definitions
+     */
     public Map<Identifier, SoundDefinition> snapshot() {
         synchronized (byId) {
             return Map.copyOf(byId);
         }
     }
 
+    /** Reads the required runtime annotation from the enum's public constant field. */
     private static SoundAsset annotation(Class<?> type, String fieldName) {
         try {
             Field field = type.getField(fieldName);
@@ -125,6 +176,7 @@ public final class SoundRegistry {
         }
     }
 
+    /** Constructs logical and resource identifiers independently and applies the definition's parameter normalization. */
     private static SoundDefinition definition(SoundCatalog catalog, SoundAsset asset, String fieldName) {
         String localId = asset.id().isBlank() ? fieldName.toLowerCase(Locale.ROOT) : asset.id();
         String idPath = join(catalog.idPrefix(), localId);
@@ -135,9 +187,14 @@ public final class SoundRegistry {
                 asset.rolloff(), asset.referenceDistance(), asset.maxDistance());
     }
 
-    private static String join(String left, String right) {
-        String a = left == null ? "" : left.replace('\\', '/').replaceAll("^/+|/+$", "");
-        String b = right == null ? "" : right.replace('\\', '/').replaceAll("^/+|/+$", "");
+    /** Normalizes separators and joins nonempty path fragments without collapsing internal slashes. */
+    static String join(String left, String right) {
+        String a = normalizePathFragment(left);
+        String b = normalizePathFragment(right);
         return a.isEmpty() ? b : b.isEmpty() ? a : a + "/" + b;
+    }
+
+    private static String normalizePathFragment(String value) {
+        return value == null ? "" : PATH_EDGE_SLASHES.matcher(value.replace('\\', '/')).replaceAll("");
     }
 }

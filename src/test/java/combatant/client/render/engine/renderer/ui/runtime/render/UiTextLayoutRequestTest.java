@@ -69,6 +69,45 @@ class UiTextLayoutRequestTest {
         assertEquals(List.of("a\u0301", "б"), strings(renderer.layout(font, "a\u0301б", style, 2)));
     }
 
+    @Test void normalWrappingUsesLocaleLineOpportunities() {
+        var style = UiStyle.builder().whiteSpace("normal").overflowWrap("normal").build();
+        var request = renderer.request(font, "日本語文字", style, 2, Locale.JAPAN, "base");
+        var layout = renderer.layout(request);
+        assertEquals(List.of("日本", "語文", "字"), strings(layout));
+        assertEquals(2f, layout.width());
+        assertEquals(30f, layout.height());
+        assertEquals(List.of("a\u00a0b"), strings(renderer.layout(font, "a\u00a0b", style, 1)));
+    }
+
+    @Test void emergencyWrappingPreservesExtendedGraphemesAndOverlongSegments() {
+        var normal = UiStyle.builder().whiteSpace("normal").overflowWrap("normal").build();
+        var anywhere = UiStyle.builder(normal).overflowWrap("anywhere").build();
+        assertEquals(List.of("abcdef", "gh"), strings(renderer.layout(font, "abcdef gh", normal, 3)));
+        assertEquals(List.of("abc", "def", "gh"), strings(renderer.layout(font, "abcdef gh", anywhere, 3)));
+        assertEquals(List.of("a\u0301", "b"), strings(renderer.layout(font, "a\u0301b", anywhere, 1)));
+        assertEquals(List.of("a", "b"), strings(renderer.layout(font, "a b", anywhere, 0)));
+        assertEquals(List.of("a\u0301", "b\u0301"), strings(renderer.layout(font, "a\u0301b\u0301", anywhere, 2)));
+        assertEquals(List.of("👩‍💻", "x"), strings(renderer.layout(font, "👩‍💻x", anywhere, 1)));
+        assertEquals(List.of("a", "b"), strings(renderer.layout(font, "ab", anywhere, 0)));
+    }
+
+    @Test void normalWhitespaceIsIndependentOfWhetherWidthIsAllocated() {
+        var style = UiStyle.builder().whiteSpace("normal").build();
+        assertEquals(List.of("ab cd"), strings(renderer.layout(font, "  ab   cd  ", style, Float.POSITIVE_INFINITY)));
+        assertEquals(List.of("ab", "cd"), strings(renderer.layout(font, "  ab   cd  ", style, 2)));
+        assertEquals(List.of(""), strings(renderer.layout(font, "   ", style, 2)));
+        assertEquals(List.of(""), strings(renderer.layout(font, "   ", style, Float.POSITIVE_INFINITY)));
+    }
+
+    @Test void intrinsicWidthIntersectsBoxConstraintsAndIndependentTextCap() {
+        var style = UiStyle.builder().width(4).maxTextWidth(20).whiteSpace("normal").build();
+        assertEquals(4f, renderer.request(font, "abc def", style, Locale.ROOT, "base").contentWidth());
+        assertEquals(List.of("abc", "def"), strings(renderer.layout(font, "abc def", style)));
+        assertEquals(12f, renderer.request(font, "abc def", style, 12, Locale.ROOT, "base").contentWidth());
+        var capped = UiStyle.builder().width(20).maxWidth(5).maxTextWidth(10).build();
+        assertEquals(5f, renderer.request(font, "abc def", capped, Locale.ROOT, "base").contentWidth());
+    }
+
     @Test void requestIdentityExcludesPaintColorButTracksMeasurementInputs() {
         var style = UiStyle.builder().whiteSpace("normal").build();
         var key = renderer.request(font, "abc", style, 4, Locale.ROOT, "base");

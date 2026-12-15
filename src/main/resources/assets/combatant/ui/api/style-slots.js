@@ -13,6 +13,11 @@ const own = (map, key) => Object.hasOwn(map, key);
 const field = (map, key) => own(map, key) ? map[key] : undefined;
 const fallback = (value, defaultValue) => value === undefined ? defaultValue : value;
 
+/**
+ * Checks a plain record's own fields before a consumer reads them.
+ * @returns {object} Original record; this check does not copy or freeze it.
+ * @throws {TypeError} For non-records, empty keys, symbols, hidden fields or accessors.
+ */
 function record(value, label) {
   if (value === null || typeof value !== 'object' ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
@@ -27,6 +32,7 @@ function record(value, label) {
   return value;
 }
 
+/** Rejects unknown fields after checking the data-record envelope. Returns the original record. */
 function fields(value, allowed, label) {
   for (const key of Object.keys(record(value, label))) {
     if (!allowed.includes(key)) throw new TypeError(`Unknown ${label} field: ${key}`);
@@ -34,6 +40,11 @@ function fields(value, allowed, label) {
   return value;
 }
 
+/**
+ * Checks a sparse region-to-style map. An absent map uses a shared empty record;
+ * declared maps retain their original references until their styles are compiled.
+ * @throws {TypeError} If a region is unknown or its style is not a data record.
+ */
 function slotLayers(value, names, label) {
   if (value === undefined) return EMPTY;
   fields(value, names, label);
@@ -41,8 +52,17 @@ function slotLayers(value, names, label) {
   return value;
 }
 
-/** Compiles independent region recipes over one shared selection. Styles retain
- * native layer precedence; regions neither create nodes nor own interaction state. */
+/**
+ * Compiles independent region recipes over one shared variant selection.
+ * Region names label styles, not native nodes; no node ownership, native state subscription
+ * or layout evaluation is established. Every region receives the same axes and options.
+ * @param {object} definition - 1–32 unique regions, sparse base styles, up to 32 axes,
+ * 256 total options and 256 compound conditions. Axis order and compound order determine precedence.
+ * @returns {function} Resolver producing a frozen region map of fresh style records;
+ * its modifiers method instead captures ordered style operations for existing nodes.
+ * @throws {TypeError} If a definition field, region, style or selection is invalid.
+ * @throws {RangeError} If an axis is empty or a region/axis/option/compound limit is exceeded.
+ */
 function define(definition) {
   fields(definition, ['slots', 'base', 'variants', 'defaults', 'compound'], 'Slot recipe');
   const authored = field(definition, 'slots');
@@ -88,7 +108,8 @@ function define(definition) {
     return ui.styleRecipe({ base: field(base, name), variants: local, defaults,
       compound: compounds.map(entry => ({ when: entry.when, style: field(entry.slots, name) ?? EMPTY })) });
   });
-  return (selection, layers = EMPTY) => {
+  /** Resolves every region before returning a map. No style is applied during resolution. */
+  function resolveSlots(selection, layers, asModifiers) {
     if (selection !== undefined) record(selection, 'Slot selection');
     fields(layers, ['theme', 'override'], 'Slot layers');
     const theme = slotLayers(field(layers, 'theme'), names, 'Slot theme');
@@ -96,10 +117,17 @@ function define(definition) {
     const result = Object.create(null);
     for (let i = 0; i < names.length; i++) {
       const name = names[i];
-      result[name] = recipes[i](selection, { theme: field(theme, name), override: field(override, name) });
+      const local = { theme: field(theme, name), override: field(override, name) };
+      const recipe = recipes[i];
+      result[name] = asModifiers ? recipe.modifier(selection, local) : recipe(selection, local);
     }
     return Object.freeze(result);
-  };
+  }
+  const resolve = (selection, layers = EMPTY) => resolveSlots(selection, layers, false);
+  /** Captures independent ordered modifiers for each region without retaining node references. */
+  resolve.modifiers = (selection, layers = EMPTY) => resolveSlots(selection, layers, true);
+  return resolve;
 }
 
+/** Shared multi-region style authoring over the canonical recipe compiler. */
 export const styleSlots = Object.freeze({ define });

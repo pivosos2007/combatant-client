@@ -1839,13 +1839,7 @@ public final class OrderedUiBatcher {
     }
 
     private static UiBlurQuality rendererQuality(UiBlurQuality quality) {
-        return switch (quality != null ? quality : UiBlurQuality.LOW) {
-            case LOW -> UiBlurQuality.LOW;
-            case MEDIUM -> UiBlurQuality.MEDIUM;
-            case HIGH -> UiBlurQuality.HIGH;
-            case ULTRA -> UiBlurQuality.ULTRA;
-            case LIQUID_GLASS -> UiBlurQuality.LIQUID_GLASS;
-        };
+        return quality != null ? quality : UiBlurQuality.LOW;
     }
 
     private static void bindAnalyticClip(MeshRenderer builder, DrawBatch batch) {
@@ -1953,7 +1947,7 @@ public final class OrderedUiBatcher {
         int sourceH = Math.max(1, Math.round(screenH));
         float normalizedOffset = Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : UiBlurQuality.DEFAULT_OFFSET_PX;
         UiBlurRegion requestedRegion = UiBlurResources.blurRegion(blurBounds, sourceW, sourceH,
-                Math.max(1, normalizedQuality.iterations), normalizedOffset);
+                normalizedQuality, normalizedOffset);
         FrameBlurCacheEntry cachedBlur = UiBlurResources.findReusable(
                 UiBlurResources.currentFrameId(),
                 UiBlurResources.currentPhase(),
@@ -2047,11 +2041,14 @@ public final class OrderedUiBatcher {
         }
         UiBlurQuality quality = blurQuality != null ? blurQuality : UiBlurQuality.DEFAULT;
         int iterations = Math.max(1, quality.iterations);
+        boolean fine = quality == UiBlurQuality.FINE;
         float passOffset = Float.isFinite(offsetPx) ? Math.max(0.0f, offsetPx) : UiBlurQuality.DEFAULT_OFFSET_PX;
+        if (fine && passOffset > UiBlurQuality.FINE_MAX_SIGMA_PX)
+            throw new IllegalArgumentException("Fine blur sigma exceeds supported range");
         int fullWidth = Math.max(1, Math.round(screenW));
         int fullHeight = Math.max(1, Math.round(screenH));
         UiBlurRegion requestedRegion = UiBlurResources.blurRegion(
-                blurBounds, fullWidth, fullHeight, iterations, passOffset);
+                blurBounds, fullWidth, fullHeight, quality, passOffset);
 
         reusable &= UiBlurResources.permitsBlurReuse(sourceView);
         if (reusable && matchingSharedBlurView(sourceView, sourceSampler) != null
@@ -2102,7 +2099,9 @@ public final class OrderedUiBatcher {
             // Both implementations overwrite domain-local scratch. Invalidate previous results
             // before the first dispatch, including attempts that fail partway through.
             long writeRevision = UiBlurResources.beginBlurWrite(sourceView);
-            UiComputeBlurBackend.Result computeResult = UiBlurResources.tryComputeBlur(
+            // The compute pipeline implements only opaque Dual Kawase. FINE uses the
+            // common raster backend on GL/Vulkan, with an explicit full-size intermediate.
+            UiComputeBlurBackend.Result computeResult = fine ? null : UiBlurResources.tryComputeBlur(
                     sourceView, sourceSampler, sourceW, sourceH, iterations, passOffset, requestedRegion);
             if (computeResult != null && computeResult.view() != null && computeResult.sampler() != null) {
                 sharedBlurSourceView = sourceView;
@@ -2124,11 +2123,14 @@ public final class OrderedUiBatcher {
             GpuSampler currentSampler = sourceSampler;
             int drawCalls = 0;
 
-            for (int level = 0; level < iterations; level++) {
-                TextureTarget target = UiBlurResources.ensureKawaseDown(mc, level, sourceView);
+            int downPasses = fine ? 2 : iterations;
+            for (int level = 0; level < downPasses; level++) {
+                TextureTarget target = fine
+                        ? UiBlurResources.ensureFineBlur(fullWidth, fullHeight, sourceView, level == 1)
+                        : UiBlurResources.ensureKawaseDown(mc, level, sourceView);
                 if (target == null) return 0;
-                if (!drawKawasePass(target, currentView, currentSampler, sourceW, sourceH, passOffset, false,
-                        requestedRegion, fullWidth, fullHeight)) {
+                if (!drawBlurPass(target, currentView, currentSampler, sourceW, sourceH, passOffset, fine && level == 1,
+                        requestedRegion, fullWidth, fullHeight, fine)) {
                     return 0;
                 }
 
@@ -2140,11 +2142,11 @@ public final class OrderedUiBatcher {
                 if (currentView == null) return 0;
             }
 
-            for (int level = iterations - 2; level >= 0; level--) {
+            for (int level = fine ? -1 : iterations - 2; level >= 0; level--) {
                 TextureTarget target = UiBlurResources.ensureKawaseUp(mc, level, sourceView);
                 if (target == null) return 0;
-                if (!drawKawasePass(target, currentView, currentSampler, sourceW, sourceH, passOffset, true,
-                        requestedRegion, fullWidth, fullHeight)) {
+                if (!drawBlurPass(target, currentView, currentSampler, sourceW, sourceH, passOffset, true,
+                        requestedRegion, fullWidth, fullHeight, false)) {
                     return 0;
                 }
 
@@ -2209,16 +2211,17 @@ public final class OrderedUiBatcher {
         return localBlurPlan.bounds(batch.blurQuality.id, batch.blurOffsetPx, own);
     }
 
-    private static boolean drawKawasePass(TextureTarget target,
-                                          GpuTextureView sourceView,
-                                          GpuSampler sourceSampler,
-                                          int sourceW,
-                                          int sourceH,
-                                          float passOffset,
-                                          boolean upPass,
-                                          UiBlurRegion fullRegion,
-                                          int fullWidth,
-                                          int fullHeight) {
+    private static boolean drawBlurPass(TextureTarget target,
+                                        GpuTextureView sourceView,
+                                        GpuSampler sourceSampler,
+                                        int sourceW,
+                                        int sourceH,
+                                        float passOffset,
+                                        boolean upOrVertical,
+                                        UiBlurRegion fullRegion,
+                                        int fullWidth,
+                                        int fullHeight,
+                                        boolean fine) {
         if (target == null || sourceSampler == null || fullRegion == null
                 || !UiSceneResources.canSample(target.getColorTextureView(), sourceView)) return false;
         UiBlurRegion targetRegion = fullRegion.scaleTo(fullWidth, fullHeight, target.width, target.height);
@@ -2243,7 +2246,7 @@ public final class OrderedUiBatcher {
                     .vec4("uInputResolution", sourceW, sourceH, 0.0f, 0.0f)
                     .vec4("uSize", target.width, target.height, 0.0f, 0.0f)
                     .vec4("uLocation", 0.0f, 0.0f, 0.0f, 0.0f)
-                    .vec4("uParams", passOffset, upPass ? 1.0f : 0.0f, 1.0f, 1.0f)
+                    .vec4("uParams", passOffset, upOrVertical ? 1.0f : 0.0f, 1.0f, fine ? 2.0f : 1.0f)
                     .vec4("uColor1", 1.0f, 1.0f, 1.0f, 1.0f)
                     .upload(64);
             MeshRenderer.begin()

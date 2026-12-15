@@ -13,6 +13,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
+import combatant.client.render.engine.renderer.ui.runtime.error.UiErrorPolicy;
 import combatant.client.render.engine.renderer.ui.runtime.layout.UiOverlayPlacement;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiOverflow;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
@@ -351,6 +352,62 @@ class UiPortalLayerTest {
             assertTrue(portal.isClosed());
             assertFalse(f.surface.state().visible());
             assertNotSame(f.surface, f.runtime.root().children().getLast());
+        }
+    }
+
+    @Test void deniedPublicationDoesNotPrunePortalOrChangeModalFocus() {
+        try (var f = new Fixture()) {
+            var input = f.runtime.input();
+            input.focus(f.anchor);
+            var portal = f.open(UiPortalLayer.Mode.MODAL);
+            f.layer.refresh(null);
+            input.focus(f.content);
+            assertTrue(portal.presented());
+            assertSame(f.content, input.state().focusedNode());
+            var placement = portal.placement();
+            long revision = f.runtime.treeRevision();
+            // Make the existing anchor temporarily ineligible, independently of the candidate.
+            // A denied structural publication must not itself consume the opening.
+            f.anchor.state().setVisible(false);
+            var replacement = tree("replacement", "portal", true);
+            assertFalse(f.runtime.trySetTree(replacement, () -> false));
+            assertSame(f.root, f.runtime.root());
+            assertSame(f.anchor, f.container.children().getFirst());
+            assertTrue(input.hasCommittedRoot(f.root));
+            assertEquals(revision, f.runtime.treeRevision());
+            assertTrue(portal.presented());
+            assertSame(placement, portal.placement());
+            assertSame(f.content, input.state().focusedNode());
+            // The ordinary portal boundary still validates live visibility. Restoring it before
+            // that boundary allows the exact opening and its trap to survive the denied update.
+            f.anchor.state().setVisible(true);
+            f.layer.refresh(null);
+            assertTrue(portal.presented());
+            input.focus(f.outside);
+            assertSame(f.content, input.state().focusedNode());
+            assertTrue(f.runtime.trySetTree(replacement, () -> true));
+            assertTrue(portal.isClosed());
+            assertFalse(f.surface.state().visible());
+        }
+    }
+
+    @Test void failedAdmissionDoesNotPruneButOrdinaryPortalBoundaryStillDoes() {
+        try (var f = new Fixture()) {
+            var portal = f.open(UiPortalLayer.Mode.NON_MODAL);
+            f.layer.refresh(null);
+            assertTrue(portal.presented());
+            f.anchor.state().setVisible(false);
+            f.runtime.setErrorPolicy(UiErrorPolicy.THROW);
+            long revision = f.runtime.treeRevision();
+            var failure = new IllegalStateException("injected admission failure");
+            assertSame(failure, assertThrows(IllegalStateException.class, () ->
+                    f.runtime.trySetTree(tree("replacement", "portal", true), () -> { throw failure; })));
+            assertEquals(revision, f.runtime.treeRevision());
+            assertSame(f.anchor, f.container.children().getFirst());
+            assertTrue(portal.presented());
+            f.layer.prune();
+            assertTrue(portal.isClosed());
+            assertFalse(f.surface.state().visible());
         }
     }
 

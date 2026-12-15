@@ -14,35 +14,40 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Text share codes for profiles and single-module settings.
+ * Encodes configuration snapshots as text for transfer without applying them to live settings.
  *
- * <p>A code is {@code <prefix><base64url>}, where the body is exactly the {@code .cbcfg} encoding
- * ({@link ConfigProfileBinaryCodec}: deflated payload + CRC). The prefix carries the kind and the code
- * format revision, so a code never silently decodes as something it is not and old builds reject
- * newer revisions explicitly. Because the body is the file encoding, a code decodes to the same snapshot
- * a {@code .cbcfg} file would.
+ * <p>The format consists of a kind and revision prefix followed by the URL-safe Base64
+ * encoding of the {@code .cbcfg} bytes produced by {@link ConfigProfileBinaryCodec}.
+ * The encoder omits Base64 padding. The decoder additionally checks the entry count
+ * and, for module codes, the snapshot category. The prefix is not an authentication
+ * mechanism and the payload is not encrypted.
  */
 public final class ConfigShareCodec {
+    /** Prefix for full-profile codes in text format revision 1. */
     public static final String PROFILE_PREFIX = "CBCFG1:";
+    /** Prefix for single-module codes in text format revision 1. */
     public static final String MODULE_PREFIX = "CBMOD1:";
-    /** Upper bound for pasted text; far above any real profile, stops pathological clipboards. */
+    /** Maximum UTF-16 code-unit count after outer stripping, before internal whitespace removal. */
     private static final int MAX_CODE_CHARS = 2 * 1024 * 1024;
     private static final String FAMILY_PROFILE = "CBCFG";
     private static final String FAMILY_MODULE = "CBMOD";
 
+    /** The kind indicated by the accepted text prefix, independent of the binary format revision. */
     public enum Kind {PROFILE, MODULE}
 
+    /** Classification of a rejected text code. */
     public enum Failure {
-        /** Clipboard text is not a Combatant share code. */
+        /** Missing, oversized or unrecognized text, including a nonnumeric revision. */
         NOT_A_CODE,
-        /** A Combatant code, but written by a newer, unknown revision. */
+        /** A recognized family with a numeric revision other than the literal {@code 1}. */
         UNSUPPORTED_VERSION,
-        /** Prefix is fine but the body is truncated, altered or fails its checksum. */
+        /** Empty or undecodable body, binary decode failure or invalid module snapshot shape. */
         CORRUPT,
-        /** Decoded fine, but holds nothing importable. */
+        /** The binary snapshot contains no entries. */
         EMPTY
     }
 
+    /** Checked decode rejection carrying the failure classification and any underlying codec exception. */
     public static final class ShareCodeException extends Exception {
         private final Failure failure;
 
@@ -56,16 +61,35 @@ public final class ConfigShareCodec {
         }
     }
 
+    /**
+     * The accepted code kind and decoded snapshot, before any storage or application step.
+     * @param kind the kind identified by the prefix
+     * @param snapshot the decoded profile data
+     */
     public record Decoded(Kind kind, ConfigProfileSnapshot snapshot) {
     }
 
     private final ConfigProfileBinaryCodec codec = new ConfigProfileBinaryCodec();
 
+    /**
+     * Encodes a snapshot with the full-profile prefix. No nonempty-entry or text-length
+     * check is performed here; the decoder may reject the result.
+     * @param snapshot the profile data to serialize
+     * @return the revision-1 profile share code
+     * @throws IOException if binary serialization fails
+     */
     public String encodeProfile(ConfigProfileSnapshot snapshot) throws IOException {
         return PROFILE_PREFIX + body(snapshot);
     }
 
-    /** Wraps one module's entry into a single-entry modules snapshot and encodes it. */
+    /**
+     * Encodes one module entry in a modules snapshot with a derived ID, the current
+     * wall-clock time for both timestamps and the current build version if available.
+     * @param entry the module entry to serialize
+     * @param author the recorded author; null or blank becomes {@code Unknown}
+     * @return the revision-1 module share code
+     * @throws IOException if binary serialization fails
+     */
     public String encodeModule(ConfigProfileEntry entry, String author) throws IOException {
         long now = System.currentTimeMillis();
         ConfigProfileMeta meta = new ConfigProfileMeta(
@@ -81,6 +105,14 @@ public final class ConfigShareCodec {
         return MODULE_PREFIX + body(new ConfigProfileSnapshot(meta, List.of(entry)));
     }
 
+    /**
+     * Parses a share code without importing or applying its settings. Prefix matching
+     * is case-insensitive; the Base64 body remains case-sensitive. Whitespace is
+     * removed before prefix and body parsing, subject to the input length limit.
+     * @param text the pasted text; null is rejected as not a code
+     * @return the decoded nonempty snapshot and prefix kind; a module code contains exactly one modules entry
+     * @throws ShareCodeException if the text, revision, payload or snapshot shape is rejected
+     */
     public Decoded decode(String text) throws ShareCodeException {
         String code = clean(text);
         int colon = code.indexOf(':');
@@ -115,13 +147,22 @@ public final class ConfigShareCodec {
         return new Decoded(kind, snapshot);
     }
 
-    /** True when the text looks like one of our codes (cheap pre-check, no decoding). */
+    /**
+     * Checks for a recognized family prefix after text cleanup, without validating
+     * the revision, delimiter, payload or snapshot.
+     * @param text the candidate text, possibly null
+     * @return true if the cleaned text starts with either family name, ignoring case
+     */
     public static boolean looksLikeCode(String text) {
         String code = clean(text);
         return code.regionMatches(true, 0, FAMILY_PROFILE, 0, FAMILY_PROFILE.length())
                 || code.regionMatches(true, 0, FAMILY_MODULE, 0, FAMILY_MODULE.length());
     }
 
+    /**
+     * Requires the literal revision {@code 1} after a recognized family name.
+     * @throws ShareCodeException for an unsupported numeric revision or malformed suffix
+     */
     private static void requireRevision(String family, String base) throws ShareCodeException {
         String revision = family.substring(base.length());
         if (!revision.equals("1")) {
@@ -134,7 +175,10 @@ public final class ConfigShareCodec {
         return new String(Base64.getUrlEncoder().withoutPadding().encode(codec.write(snapshot)), StandardCharsets.US_ASCII);
     }
 
-    /** Strips whitespace/newlines a chat or paste site may have inserted, and bounds the length. */
+    /**
+     * Removes whitespace after stripping outer whitespace and checking the stripped length.
+     * @return cleaned text, or an empty string for null or over-limit input
+     */
     private static String clean(String text) {
         if (text == null) return "";
         String trimmed = text.strip();
@@ -147,6 +191,7 @@ public final class ConfigShareCodec {
         return out.toString();
     }
 
+    /** Returns the running build version, or an empty string if version lookup throws. */
     private static String currentVersion() {
         try {
             return combatant.client.runtime.CombatantBuild.version();

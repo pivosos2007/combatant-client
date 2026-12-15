@@ -10,15 +10,16 @@ package combatant.client.util.player;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
-/**
- * Calculates movement speed in blocks per second.
- * 
- */
+/** Estimates movement speed from an entity's current velocity rather than position history. */
 public enum PlayerSpeedUtil {
     ;
 
     /**
-     * Returns absolute speed in blocks per second for the provided entity (XYZ magnitude).
+     * Returns the magnitude of the entity's movement vector, using its vehicle when mounted.
+     * The vertical component is ignored while the selected entity is on the ground.
+     *
+     * @param entity the entity to inspect, or {@code null}
+     * @return estimated blocks per second at a nominal 20 ticks per second, or zero for {@code null}
      */
     public static float getBps(Entity entity) {
         if (entity == null) return 0f;

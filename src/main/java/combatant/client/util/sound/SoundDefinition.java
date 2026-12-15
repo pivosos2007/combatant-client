@@ -9,7 +9,21 @@ package combatant.client.util.sound;
 
 import net.minecraft.resources.Identifier;
 
-/** Immutable registered sound metadata. */
+/**
+ * Immutable defaults for a logical sound and its encoded resource.
+ * Playback options may override flags and multiply gain and pitch. Construction
+ * does not resolve the resource or check backend capabilities.
+ *
+ * @param id logical registry identity, not null
+ * @param resource resource identifier used for decoding, not null
+ * @param gain linear gain multiplier, floored at zero
+ * @param pitch playback-rate multiplier, floored at 0.01
+ * @param looping whether playback repeats by default
+ * @param spatial whether the source is spatial by default
+ * @param rolloff distance-attenuation factor, floored at zero
+ * @param referenceDistance reference distance in world units, floored at 0.01
+ * @param maxDistance maximum attenuation distance in world units, raised to at least the reference distance
+ */
 public record SoundDefinition(
         Identifier id,
         Identifier resource,
@@ -21,6 +35,11 @@ public record SoundDefinition(
         float referenceDistance,
         float maxDistance
 ) {
+    /**
+     * Normalizes the lower bounds of scalar defaults. Callers must supply finite
+     * values; the bounds do not reject NaN or positive infinity.
+     * @throws IllegalArgumentException if either identifier is null
+     */
     public SoundDefinition {
         if (id == null) throw new IllegalArgumentException("Sound id cannot be null");
         if (resource == null) throw new IllegalArgumentException("Sound resource cannot be null");
@@ -31,6 +50,11 @@ public record SoundDefinition(
         maxDistance = Math.max(referenceDistance, maxDistance);
     }
 
+    /**
+     * Creates non-looping, non-spatial defaults without consulting the registry.
+     * @param resource resource identifier, also used as the logical id
+     * @return definition with unit gain and pitch and a maximum distance of 64
+     */
     public static SoundDefinition direct(Identifier resource) {
         return new SoundDefinition(resource, resource, 1.0f, 1.0f, false, false, 1.0f, 1.0f, 64.0f);
     }

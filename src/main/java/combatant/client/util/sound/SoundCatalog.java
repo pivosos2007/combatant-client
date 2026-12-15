@@ -12,13 +12,20 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/** Declares the namespace and resource root of an enum-based sound catalog. */
+/**
+ * Runtime metadata for an enum implementing {@link SoundKey}. Each constant must declare
+ * a {@link SoundAsset}. The namespace is shared by the logical identifiers and resource paths;
+ * their prefixes are independent. Identifier validity is checked when the registry constructs them.
+ */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
 public @interface SoundCatalog {
+    /** Namespace of both the logical sound identifier and the asset resource. */
     String namespace();
 
+    /** Resource path prefix, relative to the namespace asset root. */
     String root() default "sounds";
 
+    /** Prefix of the logical identifier path, independent of the resource root. */
     String idPrefix() default "";
 }

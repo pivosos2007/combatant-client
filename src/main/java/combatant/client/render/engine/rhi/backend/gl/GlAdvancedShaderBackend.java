@@ -1401,14 +1401,9 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         public void upload(ByteBuffer source, long destinationOffset) {
             if (closed) throw new IllegalStateException("Storage buffer is closed: " + descriptor.label());
             if (source == null) throw new IllegalArgumentException("source");
-            if (destinationOffset < 0L) throw new IllegalArgumentException("destinationOffset");
             ByteBuffer data = source.duplicate();
             long bytes = data.remaining();
-            if (destinationOffset + bytes > descriptor.byteSize()) {
-                throw new IndexOutOfBoundsException("SSBO upload exceeds " + descriptor.label()
-                        + ": offset=" + destinationOffset + " bytes=" + bytes
-                        + " capacity=" + descriptor.byteSize());
-            }
+            descriptor.checkUploadRange(destinationOffset, bytes);
             if (bytes == 0L) return;
 
             if (dsa) ARBDirectStateAccess.glNamedBufferSubData(id, destinationOffset, data);

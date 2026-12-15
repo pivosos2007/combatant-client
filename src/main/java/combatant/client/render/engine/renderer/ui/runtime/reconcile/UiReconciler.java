@@ -17,6 +17,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiPropLayoutDependency;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiStyleLayoutDependency;
 
+import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.util.logging.DebugLog;
 
 import java.util.ArrayList;
@@ -136,11 +137,30 @@ public final class UiReconciler {
             }
             int environmentEffects = root != null && topologyChanged()
                     ? root.refreshEnvironmentTree(documentEnvironment, true) : 0;
+            // The new identities and environment must be visible before any retirement
+            // callback. A recoverable motion cleanup failure cannot abort this commit.
+            retireMotionAfterCommit();
             if (retiredComponents != null) {
                 for (ComponentChange change : retiredComponents) change.node().disposeComponentIdentities(change.retained());
                 retiredComponents.clear();
             }
             return environmentEffects;
+        }
+
+        private void retireMotionAfterCommit() {
+            if (retiredMotionNodes == null) return;
+            try {
+                for (UiNode node : retiredMotionNodes) {
+                    try {
+                        node.state().retireMotion();
+                    } catch (RuntimeException failure) {
+                        FailureBoundary.requireRecoverable(failure);
+                        DebugLog.error("UI motion disposal failed: " + node.runtimeId(), failure);
+                    }
+                }
+            } finally {
+                retiredMotionNodes.clear();
+            }
         }
 
         private void invalidateLayoutOnCommit(UiNode node) {
@@ -167,10 +187,6 @@ public final class UiReconciler {
                 retiredRoots.clear();
             }
             try {
-                if (retiredMotionNodes != null) {
-                    for (UiNode node : retiredMotionNodes) node.state().retireMotion();
-                    retiredMotionNodes.clear();
-                }
                 int environmentEffects = publishComponents(documentEnvironment);
                 if (events != null) {
                     for (LifecycleEvent event : events) {
@@ -181,6 +197,7 @@ public final class UiReconciler {
                                 case UNMOUNT -> context.lifecycle().onUnmount(event.node());
                             }
                         } catch (RuntimeException failure) {
+                            FailureBoundary.requireRecoverable(failure);
                             DebugLog.error("UI lifecycle callback failed: " + event.kind(), failure);
                         }
                     }

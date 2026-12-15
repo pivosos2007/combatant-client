@@ -14,7 +14,15 @@ const family = materials.define({
     { name: 'enabled', unit: 'VALUE', kind: 'bool', defaultValue: true, range: null },
   ], defaultInputs: { lighting: 'NONE', explicitBackdrop: false, materialTexture: false },
 });
-family.overrides({ strength: .25, tint: '#80123456', enabled: false });
+const decoded = family.overrides({ strength: .25, tint: '#80123456', enabled: false });
+const amount: number | undefined = decoded.strength;
+const color: number | undefined = decoded.tint;
+const enabled: boolean | undefined = decoded.enabled;
+// @ts-expect-error a normalized ARGB value is not a string
+const invalidColor: string | undefined = decoded.tint;
+// @ts-expect-error a normalized boolean cannot become a numeric parameter
+const invalidFlag: number | undefined = decoded.enabled;
+void amount; void color; void enabled; void invalidColor; void invalidFlag;
 family.overrides();
 // @ts-expect-error unknown family parameter
 family.overrides({ texture: 'other' });
@@ -28,6 +36,8 @@ family.overrides({ strength: 1 }).strength = 0;
 family.metadata.defaultInputs.explicitBackdrop = true;
 function dynamic(metadata: UiMaterialMetadata) {
   // A dynamic descriptor has runtime names and still receives strict runtime validation.
-  return materials.define(metadata).overrides({ any: 1 });
+  const decoded = materials.define(metadata).overrides({ any: 1 });
+  const value: number | boolean | undefined = decoded.any;
+  return value;
 }
 void dynamic;

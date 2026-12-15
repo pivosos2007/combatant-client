@@ -14,6 +14,7 @@ globalThis.__combatant_ui_validation = process.argv.includes('--strict');
 // Older Spectrum skins use the loader's shared ui binding.
 globalThis.ui = (await import(new URL('ui.js', api))).ui;
 const { actionGroup: A } = await import(new URL('action-group.js', api));
+const { collectionActions: C } = await import(new URL('collection-actions.js', api));
 const kit = new URL('kits/adobe/spectrum2/', api);
 const { SpectrumButtonGroup: B } = await import(new URL('button-group.js', kit));
 const { SpectrumActionGroup: G } = await import(new URL('action-group.js', kit));
@@ -38,6 +39,35 @@ for (const f of [() => A.project([item('x'), item('x')]), () => A.project([item(
   () => A.project([,]), () => A.project([item('x', { readOnly: 1, onClick: undefined })]),
   () => A.project([item('x', { onClick: '' })]), () => A.project([], { selectionMode: 'single', selectedKeys: ['a', 'b'] }),
   () => A.project([], { selectedKeys: ['a'] }), () => A.project([], { readOnly: null })]) assert.throws(f, TypeError);
+
+// A group is projected directly from array indices. Its action policy must not
+// depend on an overridden iterator or read the unrelated removal fields.
+const indexed = [item('first'), item('second', { onClick: undefined }), item('third')];
+Object.defineProperty(indexed, Symbol.iterator, { value() { throw new Error('unexpected iterator'); } });
+for (const entry of indexed.slice()) {
+  Object.defineProperty(entry, 'onRemove', { get() { throw new Error('unexpected removal read'); } });
+}
+const direct = A.project(indexed, { selectionMode: 'multiple', selectedKeys: ['second', 'offscreen'] });
+assert.deepEqual(direct.map(row => row.key), ['first', 'second', 'third']);
+assert.deepEqual(direct.map(row => row.selected), [false, true, false]);
+assert.deepEqual(direct.map(row => row.action), ['act:first', null, 'act:third']);
+assert.equal(direct[1].readOnly, true);
+assert.equal(direct[1].disabled, false);
+assert.equal(direct[0].item, indexed[0]);
+assert.equal(Object.isFrozen(indexed[0]), false);
+assert.deepEqual(Object.keys(direct[0]), ['item', 'key', 'selected', 'disabled', 'readOnly', 'blocked', 'action']);
+assert.throws(() => A.project([item('valid'), , item('later')]), TypeError);
+assert.throws(() => A.project([item('invalid', { onClick: null, disabled: true })]), TypeError);
+// Both public families retain independent selection and blocking; ordinary
+// collections must still reject missing required selection/removal actions.
+const ordinary = C.project([{id:'first',onSelect:'act:first',removable:true,onRemove:'remove:first'},
+  {id:'second',disabled:true,removable:true}], {selectionMode:'multiple',selectedKeys:['second']});
+assert.deepEqual(ordinary.map(row=>[row.selected,row.selectionAction,row.removalAction]),
+  [[false,'act:first','remove:first'],[true,null,null]]);
+assert.throws(()=>C.project([{id:'missing'}], {selectionMode:'single'}),TypeError);
+assert.throws(()=>C.project([{id:'missing',removable:true}]),TypeError);
+assert.equal(C.project([{id:'plain',onSelect:'act'}])[0].selectionAction,null);
+assert.equal(A.project([item('plain')])[0].action,'act:plain');
 
 const entries = A.project(Array.from({ length: 25 }, (_, i) => item(String(i), { width: 44 + i * 4 })));
 for (const width of [64, 85, 100, 235, 380, 441.5]) for (const gap of [0, 7, 12, 120]) {

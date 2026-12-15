@@ -115,6 +115,12 @@ final class UiVirtualWindowBinding {
         runtime.setVirtualTree(owner, ticket, root, overscan);
     }
 
+    /** The lease check runs inside the existing native transaction before its index is published. */
+    boolean tryPublish(UiVirtualViewport.Window ticket, UiNodeSpec root, java.util.function.BooleanSupplier admission) {
+        if (!accepts(ticket, root)) throw new IllegalArgumentException("Virtual result does not match the live requested window");
+        return runtime.trySetVirtualTree(owner, ticket, root, overscan, admission);
+    }
+
     /** Deterministically rejected current source candidates can be released without touching the live index. */
     boolean reject(UiVirtualViewport.Window ticket) {
         return ticket != null && owns(owner) && viewport.cancelReplacement(ticket);

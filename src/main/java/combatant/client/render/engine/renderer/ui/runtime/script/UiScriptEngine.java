@@ -13,7 +13,7 @@ import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCo
 public interface UiScriptEngine extends AutoCloseable {
     Instance openInstance();
 
-    /** All methods, including disposal, run on the engine's owning thread. */
+    /** Except for publication liveness, methods including disposal run on the engine's owning thread. */
     interface Instance extends AutoCloseable {
         UiScriptRenderResult render(UiScriptModule module, UiScriptRenderContext context);
         UiScriptRenderResult renderTracked(UiScriptModule module, UiScriptRenderContext context);
@@ -22,6 +22,13 @@ public interface UiScriptEngine extends AutoCloseable {
 
         /** Resolves the exact pending result; true only for an applied, live publication. */
         boolean completeOwnerRender(UiScriptRenderResult result, boolean applied);
+
+        /**
+         * Tests the exact pending or acknowledged detached publication object without entering V8.
+         * Safe on the document owner thread; a false result is terminal for that publication.
+         * A true result is not an ACK or permission to dispatch an action.
+         */
+        boolean ownsPublication(UiScriptRenderResult.Publication publication);
 
         /** Last successful deferred owner acknowledgement, not the current codec base. */
         long acknowledgedOwnerRevision();

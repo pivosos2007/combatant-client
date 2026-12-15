@@ -89,6 +89,41 @@ test('curve samples are detached and only builtin easing indices are reused', ()
     assert.deepEqual(table.map(r=>r.payload.getInt32(40,true)),[0,1,1]);
 });
 
+test('parameterized back and elastic use native curve words for tween and keyframe tracks', () => {
+    const back={kind:'back',variant:'OUT_BACK',overshoot:2.5};
+    const elastic={kind:'elastic',direction:'in-out',amplitude:1.75,period:0.45};
+    const catalog=motion.define({a:{...tween,easing:back},b:{kind:'keyframes',durationMs:100,
+        keys:[{atMs:0,value:0,easing:elastic},{atMs:100,value:1}]}});
+    back.overshoot=9; elastic.period=0.8;
+    const initial=packet(); motion.exchange(catalog,()=>{})(initial);
+    const v=new DataView(initial), table=records(initial);
+    assert.equal(v.getInt32(76,true),11);
+    assert.equal(v.getInt32(100,true),2);
+    assert.deepEqual([104,108,112].map(p=>v.getInt32(p,true)),[256,2,26]);
+    assert.equal(v.getFloat32(116,true),2.5);
+    assert.deepEqual([120,124,128].map(p=>v.getInt32(p,true)),[257,3,3]);
+    assert.equal(v.getFloat32(132,true),1.75);
+    assert.equal(v.getFloat32(136,true),Math.fround(0.45));
+    assert.equal(table[0].payload.getInt32(40,true),0);
+    assert.equal(table[1].payload.getInt32(64,true),1);
+});
+
+test('parameterized easing rejects coefficients and directions outside native admission', () => {
+    const back={kind:'back',variant:'IN_BACK',overshoot:0};
+    const elastic={kind:'elastic',direction:'out',amplitude:1,period:0.0001};
+    for (const easing of [{...back,variant:'LINEAR'},{...back,overshoot:-1},
+        {...back,overshoot:Infinity},{...back,overshoot:1e40},{...back,overshoot:'2'},
+        {...back,extra:true},{...elastic,direction:'reverse'},{...elastic,amplitude:0.99},
+        {...elastic,amplitude:2e38},{...elastic,period:0},{...elastic,period:0.00009},
+        {...elastic,period:10001},{...elastic,period:NaN}]) {
+        assert.throws(()=>motion.define({bad:{...tween,easing}}));
+    }
+    const catalog=motion.define({a:{...tween,easing:back},b:{...tween,easing:elastic},
+        c:{...tween,easing:{...elastic,amplitude:3.4028234663852886e38/2,period:10000}}});
+    const initial=packet(); motion.exchange(catalog,()=>{})(initial);
+    assert.equal(records(initial).length,3);
+});
+
 test('admitted table ACK gates named playback, retarget and native control', () => {
     let calls=0;
     const catalog=motion.define({fade:tween, move:{kind:'retarget-spring',to:3,...spring}});
@@ -116,11 +151,22 @@ test('admitted table ACK gates named playback, retarget and native control', () 
     assert.equal(calls,3);
 });
 
-for (const [label,status,revision] of [['rejected',4,0n],['wrong revision',1,2n]]) test(`${label} does not expose a playback writer`,()=>{
+test('rejected definition table does not expose a playback writer',()=>{
+    let calls=0;
     const x=motion.exchange(motion.define({fade:tween}),ctx=>{
+        ++calls;
         assert.equal(ctx.ready,false); assert.equal(ctx.playback,undefined); assert.equal(ctx.control,undefined);
     });
-    x(packet()); const response=packet({ticket:1n,status,revision}); x(response);
+    x(packet()); const response=packet({ticket:1n,status:4,revision:0n}); x(response);
+    assert.equal(calls,1);
+    assert.equal(new DataView(response).getInt32(48,true),0);
+});
+
+test('wrong table ACK revision fails before exposing the motion context',()=>{
+    const x=motion.exchange(motion.define({fade:tween}),()=>assert.fail('malformed reply reached handler'));
+    x(packet());
+    const response=packet({ticket:1n,status:1,revision:2n});
+    assert.throws(()=>x(response),/definition revision/);
     assert.equal(new DataView(response).getInt32(48,true),0);
 });
 
@@ -229,6 +275,49 @@ test('timeline rejects unknown/forward/infinite track references and invalid ble
     assert.throws(()=>motion.define({fade:{...finite,durationMs:1e9,iterations:9000},combo:timeline({kind:'rate',numerator:1,denominator:2,child:track})}),/duration overflow/);
 });
 
+for (const method of ['playback','control']) test(`projected i64 addresses normalize exactly for ${method}`,()=>{
+    const catalog=motion.define({fade:tween});
+    const small={session:1,token:2,revision:3};
+    const large={session:1n,token:9007199254740993n,revision:9223372036854775807n};
+    let calls=0;
+    const x=motion.exchange(catalog,ctx=>{
+        assert(ctx.ready);
+        if (++calls===2) {
+            assert.deepEqual(ctx.reply.records.map(r=>r.address),[
+                {session:1n,token:2n,revision:3n},large]);
+            return;
+        }
+        const target=ctx.bind(small);
+        assert.equal(ctx.bind({session:1n,token:2n,revision:3n}),target);
+        assert.throws(()=>ctx.bind({...small,revision:4}),/conflicting native revision/);
+        const cmd=method==='playback'?{name:'fade'}:{kind:'collect'};
+        const direct=a=>({...cmd,address:a});
+        assert.throws(()=>ctx[method]([direct({session:1n,token:2n,revision:3n})]),/use the bound motion target/);
+        const other={session:1,token:Number.MAX_SAFE_INTEGER,revision:1};
+        assert.throws(()=>ctx[method]([direct(other),direct({...other,token:BigInt(other.token)})]),/duplicate native target/);
+        for (const key of ['session','token','revision']) {
+            for (const invalid of [0,-0,-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1,'1',true,0n,1n<<63n]) {
+                assert.throws(()=>ctx.bind({...small,[key]:invalid}),/invalid native/);
+                assert.throws(()=>ctx[method]([direct({...small,[key]:invalid})]),/invalid native/);
+            }
+        }
+        assert.throws(()=>ctx.bind({...small,session:2}),/Stale animation address/);
+        assert.throws(()=>ctx[method]([direct({...large,session:2n})]),/Stale animation address/);
+        assert.throws(()=>ctx.bind({...small,get token(){assert.fail('address getter ran');}}),TypeError);
+        assert.equal(ctx[method]([{...cmd,target},direct(large)]),1n);
+    });
+    x(packet({session:1n}));
+    const request=packet({session:1n,ticket:1n,revision:1n}); x(request);
+    const v=new DataView(request), stride=method==='playback'?48:32;
+    assert.equal(v.getBigInt64(96,true),2n); assert.equal(v.getBigInt64(104,true),3n);
+    assert.equal(v.getBigInt64(96+stride,true),large.token);
+    assert.equal(v.getBigInt64(104+stride,true),large.revision);
+    const secondCode=method==='playback'?1:0; // A maximum revision cannot advance on play.
+    x(packet({session:1n,ticket:2n,records:[{request:1n,token:2n,revision:3n,c:method==='playback'?4n:0n},
+        {request:2n,token:large.token,revision:large.revision,code:secondCode}]}));
+    assert.equal(calls,2);
+});
+
 test('managed targets advance only from native play ACK and retire after forget',()=>{
     const catalog=motion.define({fade:tween, move:{kind:'retarget-spring',to:3,...spring}});
     let target, calls=0, prior;
@@ -293,6 +382,43 @@ test('handles cannot cross exchange instances even in the same native session',(
         assert.notEqual(ctx.bind(address),target);
     });
     second(packet()); second(packet({ticket:1n,revision:1n}));
+});
+
+for (const method of ['playback','control']) test(`explicit ${method} batches reject repeated native tokens before sending`,()=>{
+    const catalog=motion.define({fade:tween});
+    const direct={...address,token:TOKEN+1n};
+    const other={...address,token:TOKEN+2n};
+    let calls=0;
+    const x=motion.exchange(catalog,ctx=>{
+        assert(ctx.ready);
+        if (++calls!==1) {
+            assert.equal(ctx.reply.records.length,3);
+            assert.deepEqual(ctx.reply.records.map(r=>r.request),[1n,2n,3n]);
+            return;
+        }
+        const target=ctx.bind(address);
+        const command=method==='playback'?{name:'fade'}:{kind:'cancel-keep'};
+        const byAddress=a=>({...command,address:a});
+        const managed={...command,target};
+        assert.throws(()=>ctx[method]([byAddress(direct),byAddress({...direct})]),/duplicate native target/);
+        assert.throws(()=>ctx[method]([byAddress(direct),byAddress({...direct,revision:REVISION+1n})]),/duplicate native target/);
+        assert.throws(()=>ctx[method]([managed,byAddress(direct),byAddress(direct)]),/duplicate native target/);
+        assert.throws(()=>ctx[method]([byAddress(direct),managed,managed]),/duplicate managed target/);
+        assert.throws(()=>ctx[method]([managed,byAddress(address)]),/use the bound motion target/);
+        assert.throws(()=>ctx[method]([byAddress(address),managed]),/use the bound motion target/);
+        // Rejected batches neither consume the callback writer nor allocate request IDs.
+        assert.equal(ctx[method]([byAddress(direct),managed,byAddress(other)]),1n);
+    });
+    x(packet());
+    const request=packet({ticket:1n,revision:1n}); x(request);
+    const v=new DataView(request), stride=method==='playback'?48:32;
+    assert.equal(v.getInt32(48,true),method==='playback'?2:3);
+    assert.equal(v.getInt32(72,true),3);
+    assert.deepEqual([0,1,2].map(i=>v.getBigInt64(96+i*stride,true)),[TOKEN+1n,TOKEN,TOKEN+2n]);
+    assert.deepEqual([0,1,2].map(i=>v.getBigInt64(88+i*stride,true)),[1n,2n,3n]);
+    const c=method==='playback'?REVISION+1n:0n;
+    x(packet({ticket:2n,records:[{request:1n,token:TOKEN+1n,c},{request:2n,c},{request:3n,token:TOKEN+2n,c}]}));
+    assert.equal(calls,2);
 });
 
 test('transition snapshots mappings and replaces scalar playback only after terminal receipt',()=>{

@@ -314,6 +314,8 @@ public final class UiNode {
         UiNode node = new UiNode(spec.key(), spec.type(),
                 previousComponentRoot == null ? List.of() : previousComponentRoot.componentIdentities);
         node.updateFromSpec(spec);
+        if (previousComponentRoot != null && node.key.equals(previousComponentRoot.key))
+            UiComponentPublicationQueue.preserveScopedOutputs(node, previousComponentRoot.props);
         return node;
     }
 
@@ -666,14 +668,29 @@ public final class UiNode {
                     || appliedSnapshot.props().values().equals(spec.props().values()));
         appliedSnapshot = null;
         if (!keepRuntimeProps) {
+            var previous = this.props;
             this.props = spec.props();
             this.runtimePropsPrepared = false;
+            UiComponentPublicationQueue.preserveScopedOutputs(this, previous);
         }
         this.style = spec.style();
         this.styleClass = spec.styleClass();
         this.events = spec.events();
         this.metadata = spec.metadata();
         syncDisabledState();
+    }
+
+    /** Writes only into provisional storage, never the journaled live props. The reconciler
+     * compares the completed candidate's layout inputs and publishes invalidation on commit.
+     */
+    void stageScopedScalar(String property, float value) {
+        if (props.get(property) instanceof Float current
+                && Float.floatToIntBits(current) == Float.floatToIntBits(value)) return;
+        if (!runtimePropsPrepared) {
+            props = props.runtimeCopy(1);
+            runtimePropsPrepared = true;
+        }
+        props.updateRuntimeFloat(property, value);
     }
 
     private void syncDisabledState() {

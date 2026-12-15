@@ -8,10 +8,27 @@ package combatant.client.render.engine.rhi.shader;
 
 import com.mojang.renderpearl.api.textures.GpuSampler;
 
-/** Combined sampler3D binding. The view may expose one mip or a sampled mip range. */
+/**
+ * Combined sampler3D binding borrowing a typed volume view and a sampler.
+ * The view may expose one mip or a contiguous sampled mip range. Neither resource
+ * is retained by this record; they must remain valid through GPU use. Construction
+ * does not perform native binding, layout transitions or memory synchronization.
+ *
+ * @param binding nonnegative index in the pipeline's native resource namespace
+ * @param view live view declared for sampled usage
+ * @param sampler sampler compatible with the native backend and intended sampling
+ */
 public record SampledVolumeBinding(int binding,
                                    RhiVolumeView view,
                                    GpuSampler sampler) {
+    /**
+     * Checks the logical sampled-view contract. Native ownership, shader slot and
+     * format compatibility are checked when the backend consumes the binding.
+     *
+     * @throws IllegalArgumentException if the index is negative, either reference is null,
+     *                                  or the view does not have sampled usage
+     * @throws IllegalStateException if the view references a closed volume
+     */
     public SampledVolumeBinding {
         if (binding < 0) throw new IllegalArgumentException("binding");
         if (view == null || sampler == null) throw new IllegalArgumentException("view/sampler");
@@ -21,6 +38,17 @@ public record SampledVolumeBinding(int binding,
         }
     }
 
+    /**
+     * Uses the volume's full sampled view, including every declared mip.
+     *
+     * @param binding nonnegative native binding index
+     * @param volume live volume created for sampled usage
+     * @param sampler sampler for the combined binding
+     * @throws NullPointerException if the volume is null
+     * @throws IllegalArgumentException if the volume lacks sampled usage, the index is
+     *                                  negative or the sampler is null
+     * @throws IllegalStateException if the volume is closed
+     */
     public SampledVolumeBinding(int binding, RhiStorageVolume volume, GpuSampler sampler) {
         this(binding, volume.sampledView(), sampler);
     }

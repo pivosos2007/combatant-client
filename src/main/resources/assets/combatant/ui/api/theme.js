@@ -7,6 +7,7 @@
 
 import { ui } from './ui.js';
 import { color } from './paint.js';
+import { normalizeInteractionMotion } from './interaction.js';
 
 const COLORS = [
   'background', 'surface', 'raised', 'field', 'border', 'muted', 'text',
@@ -21,12 +22,16 @@ const TEXT_REQUIRED = ['fontSize', 'lineHeight'];
 const DENSITIES = ['compact', 'regular', 'comfortable'];
 const METRICS = ['controlHeight', 'rowHeight', 'controlPaddingX', 'controlGap'];
 const INTERACTION = ['hoverAlpha', 'pressAlpha', 'disabledOpacity', 'focusRingWidth'];
-const GROUPS = ['colors', 'spacing', 'radii', 'typography', 'densities', 'interaction', 'variables'];
+const GROUPS = ['colors', 'spacing', 'radii', 'typography', 'densities', 'interaction', 'variables', 'motions'];
+// Weak identity tables distinguish compiled scopes and reference tokens from detached lookalikes.
+// They do not own any native resource or mounted component lifetime.
 const SCOPES = new WeakSet();
 const VARIABLE_DEFINITIONS = new WeakMap();
 const REFERENCES = new WeakMap();
 const EMPTY_VARIABLES = Object.freeze(Object.create(null));
 const MAX_VARIABLES = 256;
+const EMPTY_MOTIONS = Object.freeze(Object.create(null));
+const MAX_MOTIONS = 256;
 const REFERENCE_GROUPS = Object.freeze({ colors: COLORS, spacing: SPACING,
   radii: RADII, metrics: METRICS, interaction: INTERACTION, typography: TEXT_ROLES });
 const EMPTY = Object.freeze({});
@@ -47,6 +52,12 @@ function checkFields(value, fields, label) {
   }
 }
 
+/**
+ * Applies sparse own enumerable fields to a previously resolved group. Undefined
+ * inherits; the decoder may return undefined to clear an optional field. Required
+ * fields must exist after merging. Returns the original group if unchanged, else
+ * a new frozen group. The base is never mutated.
+ */
 function mergeFields(base, patch, fields, read, label, required = fields) {
   if (patch === undefined && base !== undefined) return base;
   checkFields(patch, fields, label);
@@ -67,6 +78,11 @@ function mergeFields(base, patch, fields, read, label, required = fields) {
   return out === base ? base : Object.freeze(out);
 }
 
+/**
+ * Validates a logical size or fraction against finite binary32 representation.
+ * Positive values must remain positive after narrowing. Retains the authored
+ * binary64 value (except signed zero) for subsequent canonical style lowering.
+ */
 function nativeFloat(value, key, positive = false) {
   if (typeof value !== 'number' || value < 0 || !Number.isFinite(Math.fround(value)) ||
       (positive && Math.fround(value) <= 0)) {
@@ -77,6 +93,7 @@ function nativeFloat(value, key, positive = false) {
 
 function size(value, key) { return nativeFloat(value, key); }
 
+/** Decodes one typography field. Null removes an optional font override, not a required metric. */
 function textField(value, key) {
   switch (key) {
     case 'fontSize':
@@ -97,11 +114,13 @@ function textField(value, key) {
   throw new TypeError(`Invalid typography ${key}.`);
 }
 
+/** Resolves a role's positive font size/line height and optional font overrides, retaining its native fontRole. */
 function textProfile(value, role, base) {
   const result = mergeFields(base, value, TEXT_FIELDS, textField, `Typography ${role}`, TEXT_REQUIRED);
   return base === undefined ? Object.freeze({ ...result, fontRole: role }) : result;
 }
 
+/** Control/row heights are positive logical units; horizontal padding and gap may be zero. */
 function densityMetric(value, key) {
   return nativeFloat(value, key, key === 'controlHeight' || key === 'rowHeight');
 }
@@ -110,13 +129,22 @@ function densityProfile(value, name, base) {
   return mergeFields(base, value, METRICS, densityMetric, `Density ${name}`);
 }
 
+/** Validates interaction opacity/alpha fractions in [0,1] or nonnegative logical focus-ring width. */
 function interaction(value, key) {
   const result = nativeFloat(value, key);
   if (key !== 'focusRingWidth' && result > 1) throw new RangeError(`${key} must be in [0, 1].`);
   return result;
 }
 
-/** A reference is resolved against the effective scope, including density changes. */
+/**
+ * Creates an opaque reference to a built-in token, resolved when a scope is assembled.
+ * @param {string} group Built-in token group; metrics uses the effective density.
+ * @param {string} key Declared role in that group.
+ * @param {string} [metric] Required fontSize or lineHeight only for typography.
+ * @returns {object} Frozen reference recognized by this module; not a resolved value or a native handle.
+ * @throws {TypeError} For unknown groups, roles or incompatible metric selection.
+ * References cannot point to custom variables or motion tokens.
+ */
 function ref(group, key, metric) {
   if (typeof group !== 'string' || !own(REFERENCE_GROUPS, group) ||
       typeof key !== 'string' || !REFERENCE_GROUPS[group].includes(key) ||
@@ -128,6 +156,7 @@ function ref(group, key, metric) {
   return reference;
 }
 
+/** Decodes a custom variable literal: resolved alpha-first color, boolean or finite native-representable number. */
 function variableLiteral(value, name) {
   if (typeof value === 'string') return color.normalize(value, `Variable ${name}`);
   if (typeof value === 'boolean') return value;
@@ -135,6 +164,12 @@ function variableLiteral(value, name) {
   throw new TypeError(`Invalid theme variable: ${name}`);
 }
 
+/**
+ * Resolves the definition map, retaining opaque references rather than their current values.
+ * A child may replace only a declared name; undefined inherits in a child. Names
+ * are bounded to 256 own enumerable nonblank string data entries. The returned
+ * frozen map is shared if definitions are unchanged, independently of resolved values.
+ */
 function variableDefinitions(base, patch) {
   const prior = base ? VARIABLE_DEFINITIONS.get(base) : EMPTY_VARIABLES;
   if (patch === undefined) return prior;
@@ -158,6 +193,11 @@ function variableDefinitions(base, patch) {
   return out === prior ? prior : Object.freeze(out);
 }
 
+/**
+ * Resolves literals and built-in references using the effective token groups and density.
+ * Rejects a kind change in a child; shares the previous frozen value map if every
+ * resolved value is equal. Definition identity remains separately significant for future derives.
+ */
 function resolveVariables(base, definitions, groups) {
   const prior = base?.variables ?? EMPTY_VARIABLES;
   let out = prior;
@@ -175,6 +215,47 @@ function resolveVariables(base, definitions, groups) {
   return out === prior ? prior : Object.freeze(out);
 }
 
+/**
+ * Merges named retained-interaction transitions. Unlike scalar variables these
+ * are complete duration/easing values, not token references. A child may replace
+ * existing names only; omitted/undefined entries inherit. Equal normalized pairs
+ * reuse their predecessors, including when a shorthand and explicit default agree.
+ * @param {object|undefined} base Previous validated scope, absent at root definition.
+ * @param {object|undefined} patch Up to 256 own enumerable nonblank string data entries.
+ * @returns {object} Frozen null-prototype map containing frozen transition pairs.
+ * @throws {TypeError} For malformed names/records, undeclared child names or invalid transitions.
+ * @throws {RangeError} If the entry budget is exceeded.
+ */
+function motionTokens(base, patch) {
+  const prior = base?.motions ?? EMPTY_MOTIONS;
+  if (patch === undefined) return prior;
+  record(patch, 'Theme motions');
+  const names = Reflect.ownKeys(patch);
+  if (names.length > MAX_MOTIONS) throw new RangeError('Theme motion token budget exceeded.');
+  let out = prior;
+  for (const name of names) {
+    const descriptor = Object.getOwnPropertyDescriptor(patch, name);
+    if (typeof name !== 'string' || !name.trim() || !descriptor?.enumerable || !own(descriptor, 'value')) {
+      throw new TypeError('Theme motions require nonblank enumerable string data fields.');
+    }
+    if (base && !own(prior, name)) throw new TypeError(`Unknown theme motion token: ${name}`);
+    // Preserve tracked snapshot reads when a producer supplies the declaration from host props.
+    const raw = patch[name];
+    if (raw === undefined && base) continue;
+    const value = normalizeInteractionMotion(raw, name);
+    const previous = prior[name];
+    if (previous !== undefined && previous.durationMs === value.durationMs && previous.easing === value.easing) continue;
+    if (out === prior) out = Object.assign(Object.create(null), prior);
+    out[name] = value;
+  }
+  return out === prior ? prior : Object.freeze(out);
+}
+
+/**
+ * Constructs one immutable effective scope, or returns its parent if all groups,
+ * density and variable definitions are unchanged. Validates before publishing its
+ * identity; no global theme is installed and no existing scope is changed.
+ */
 function assemble(base, patch, density) {
   checkFields(patch, GROUPS, 'Theme');
   if (!DENSITIES.includes(density)) throw new TypeError(`Unknown density: ${density}`);
@@ -185,42 +266,80 @@ function assemble(base, patch, density) {
   const densities = mergeFields(base?.densities, field(patch, 'densities'), DENSITIES, densityProfile, 'Densities');
   const interactions = mergeFields(base?.interaction, field(patch, 'interaction'), INTERACTION, interaction, 'Interaction');
   const definitions = variableDefinitions(base, field(patch, 'variables'));
+  const motions = motionTokens(base, field(patch, 'motions'));
   const groups = { colors, spacing, radii, typography, densities,
-    density, metrics: densities[density], interaction: interactions };
+    density, metrics: densities[density], interaction: interactions, motions };
   const variables = resolveVariables(base, definitions, groups);
   if (base && definitions === VARIABLE_DEFINITIONS.get(base) && colors === base.colors && spacing === base.spacing && radii === base.radii &&
       typography === base.typography && densities === base.densities &&
-      interactions === base.interaction && density === base.density) return base;
+      interactions === base.interaction && motions === base.motions && density === base.density) return base;
   const scope = Object.freeze({ ...groups, variables });
   SCOPES.add(scope);
   VARIABLE_DEFINITIONS.set(scope, definitions);
   return scope;
 }
 
+/** Rejects detached, copied or foreign module scope objects; scope identity is local authoring provenance. */
 function requireScope(scope) {
   if (!SCOPES.has(scope)) throw new TypeError('Expected a theme scope from this authoring module.');
 }
 
+/**
+ * Creates a complete immutable theme scope from authored token groups.
+ * @param {object} definition Required palette, spacing, radii, typography, density and interaction groups;
+ * optional custom variables and named retained-interaction motions.
+ * @param {string} [density='regular'] Effective density profile.
+ * @returns {object} Resolved scope; token groups are frozen and detached from the authored records.
+ * @throws {TypeError} For missing required values, unknown fields, invalid tokens or density.
+ * @throws {RangeError} For out-of-range alpha or exceeded custom token budgets.
+ */
 function define(definition, density = 'regular') {
   return assemble(undefined, definition, density);
 }
 
+/**
+ * Derives a nested scope without modifying its parent.
+ * @param {object} scope Validated scope from this module.
+ * @param {object} [overrides] Sparse token replacements; undefined inherits. Only optional
+ * font fields accept null to clear; custom variables and motions retain their declared names.
+ * @param {string} [density] Effective density, inherited when omitted.
+ * @returns {object} Parent if unchanged, otherwise a new scope sharing unchanged groups and profiles.
+ * @throws {TypeError} For an unknown scope, invalid override or custom variable kind change.
+ * @throws {RangeError} For invalid alpha or exceeded token budgets.
+ */
 function derive(scope, overrides = EMPTY, density = undefined) {
   requireScope(scope);
   return assemble(scope, overrides, density === undefined ? scope.density : density);
 }
 
+/**
+ * Evaluates a recipe factory synchronously for the supplied effective scope and
+ * delegates its result to ui.styleRecipe. The factory runs once per call, not on
+ * later recipe selection. Recompile when the scope changes; no subscription or cache.
+ * @throws {TypeError} For an unknown scope, non-function factory or invalid recipe.
+ */
 function recipe(scope, factory) {
   requireScope(scope);
   if (typeof factory !== 'function') throw new TypeError('Theme recipe factory must be a function.');
   return ui.styleRecipe(factory(scope));
 }
 
+/**
+ * Evaluates a style factory synchronously and compiles its sparse result through
+ * ui.styleModifier. The returned modifier is tied to these resolved values, not
+ * future theme changes. Factory errors propagate to the caller.
+ * @throws {TypeError} For an unknown scope, non-function factory or invalid style.
+ */
 function modifier(scope, factory) {
   requireScope(scope);
   if (typeof factory !== 'function') throw new TypeError('Theme modifier factory must be a function.');
   return ui.styleModifier(factory(scope));
 }
 
-/** Explicit immutable authoring scopes. Compile recipes/modifiers when the scope changes. */
+/**
+ * Immutable explicit authoring scopes for token resolution and retained style compilation.
+ * No implicit scope discovery, native registration, model mutation or animation clock is provided.
+ * Motion tokens may be passed directly to interaction.motionProfile/source or control definitions;
+ * reduced-motion selection remains the responsibility of those contracts and their host inputs.
+ */
 export const theme = Object.freeze({ define, derive, ref, recipe, modifier });

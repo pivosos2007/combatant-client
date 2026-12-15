@@ -181,6 +181,88 @@ class UiScriptScalarMountTest {
         }
     }
 
+    @Test void revokedPublicationRollsBackMixedStagedScalarReceipts() {
+        guardedMixedScalarAdmission(false);
+    }
+
+    @Test void throwingFinalAdmissionRollsBackMixedScalarReceipts() {
+        guardedMixedScalarAdmission(true);
+    }
+
+    private void guardedMixedScalarAdmission(boolean throwing) {
+        try (var services = sources()) {
+            var runtime = new UiRuntime();
+            try {
+                String third = "@component:3:Row:1:c:";
+                runtime.setTree(nestedDocument("wrapper", authoredRow(KEY, false),
+                        authoredRow(OTHER, false), authoredRow(third, false)));
+                var a = runtime.root().children().getFirst();
+                var b = runtime.root().children().get(1);
+                var c = runtime.root().children().getLast();
+                var am = STATE.bind(a.componentIdentities().getFirst());
+                var bm = STATE.bind(b.componentIdentities().getFirst());
+                var cm = STATE.bind(c.componentIdentities().getFirst());
+                var initial = result(nestedDocument("wrapper", authoredRow(KEY, true),
+                        authoredRow(OTHER, true), authoredRow(third, false)), 1);
+                var first = UiScriptScalarMount.prepareAuthorizedDocument(List.of(), runtime, initial, true,
+                        List.of(authorize(initial, KEY, am), authorize(initial, OTHER, bm)));
+                runtime.setTree(initial.root());
+                var writers = UiScriptScalarMount.mountDocument(runtime, initial.publication(), first);
+                var oldA = writers.getFirst().getFirst();
+                var oldB = writers.getLast().getFirst();
+                runtime.layout(null, 0, 0, 100, 100);
+                var changed = Map.<String, Object>of("key", KEY, "type", "shape",
+                        "props", Map.of("runtimeOpacity", 1), "meta", Map.of("nativeScalar", descriptor(3)));
+                var candidate = result(nestedDocument("wrapper", changed, authoredRow(OTHER, false),
+                        authoredRow(third, true)), 2);
+                var prepared = UiScriptScalarMount.prepareAuthorizedDocument(first, runtime, candidate, true,
+                        List.of(authorize(candidate, KEY, am), authorize(candidate, OTHER, bm),
+                                authorize(candidate, third, cm)));
+                runtime.setTree(candidate.root());
+                UiScriptScalarMount.retireDocumentAfterCommit(first, prepared, runtime, candidate.root());
+                long tree = runtime.treeRevision();
+                var checks = new java.util.concurrent.atomic.AtomicInteger();
+                var declaration = UiScriptScalarDeclaration.decode(descriptor(2));
+                var injected = new IllegalStateException("injected admission failure");
+                var failure = assertThrows(IllegalStateException.class,
+                        () -> UiScriptScalarMount.mountDocument(runtime, candidate.publication(), prepared, () -> {
+                            checks.incrementAndGet();
+                            assertTrue(oldA.isActive());
+                            assertTrue(oldB.isActive());
+                            // The addition is staged by this point, but is not yet a committed receipt.
+                            assertThrows(IllegalArgumentException.class, () -> cm.requireNewDetachedScalar(declaration));
+                            if (throwing) throw injected;
+                            return false;
+                        }));
+                if (throwing) assertSame(injected, failure);
+                else assertInstanceOf(UiScriptScalarMount.PublicationRevoked.class, failure);
+                assertEquals(1, checks.get());
+                assertEquals(tree, runtime.treeRevision());
+                assertTrue(oldA.isActive());
+                assertTrue(oldB.isActive());
+                assertDoesNotThrow(() -> cm.requireNewDetachedScalar(declaration));
+                assertTrue(prepared.stream().noneMatch(UiScriptScalarMount::settled));
+                runtime.layout(null, 0, 0, 100, 100);
+                assertEquals(.4f, a.props().number("runtimeOpacity", -1));
+                assertEquals(.4f, b.props().number("runtimeOpacity", -1));
+                assertEquals(1f, c.props().number("runtimeOpacity", -1));
+
+                var retry = result(candidate.root(), 3);
+                var next = UiScriptScalarMount.prepareAuthorizedDocument(prepared, runtime, retry, true,
+                        List.of(authorize(retry, KEY, am), authorize(retry, OTHER, bm), authorize(retry, third, cm)));
+                runtime.setTree(retry.root());
+                UiScriptScalarMount.retireDocumentAfterCommit(prepared, next, runtime, retry.root());
+                UiScriptScalarMount.mountDocument(runtime, retry.publication(), next, () -> true);
+                runtime.layout(null, 0, 0, 100, 100);
+                assertFalse(oldA.isActive());
+                assertFalse(oldB.isActive());
+                assertEquals(.6f, a.props().number("runtimeOpacity", -1), 0.00001f);
+                assertEquals(1f, b.props().number("runtimeOpacity", -1));
+                assertEquals(.4f, c.props().number("runtimeOpacity", -1));
+            } finally { runtime.releaseDocument(); }
+        }
+    }
+
     @Test void authorizedDetachedDocumentRejectsMissingForeignDuplicateAndStaleSources() {
         try (var services = sources()) {
             var runtime = new UiRuntime();
@@ -603,6 +685,117 @@ class UiScriptScalarMountTest {
         return UiNodeSpec.fromDetachedSnapshot(key, UiNodeType.SHAPE,
                 UiProps.fromDetachedSnapshot(Map.of("runtimeOpacity", 1f, "intrinsicWidth", 1f)),
                 UiStyle.DEFAULT, "", null, Map.of(), Map.of(), List.of());
+    }
+
+    @Test void retiringMountedSourceRevokesDetachedWritersButKeepsIndependentNativeBindings() {
+        try (var services = sources()) {
+            var runtime = new UiRuntime();
+            try {
+                runtime.setTree(detachedBranch("document", nativeLeaf(KEY), nativeLeaf(OTHER)));
+                var target = runtime.root().children().getFirst();
+                var component = target.componentIdentities().getFirst();
+                var sourceKey = UiComponentIdentity.doubleState(.2);
+                var definition = new UiMountedState.Definition(new UiMountedState.DoubleField("value", sourceKey));
+                var mounted = definition.bind(component);
+                var previous = UiScriptScalarDeclaration.decode(descriptor(2));
+                var next = UiScriptScalarDeclaration.decode(descriptor(3));
+                var writer = mounted.bindDetachedScalar(runtime, "fade", previous);
+                var independent = runtime.root().children().getLast();
+                var independentComponent = independent.componentIdentities().getFirst();
+                var nativeKey = UiComponentIdentity.doubleState(.4);
+                var nativeWriter = runtime.bindComponentScalar(independentComponent, nativeKey,
+                        combatant.client.render.engine.renderer.ui.runtime.core.UiScalarProperty.RUNTIME_OPACITY);
+                runtime.layout(null, 0, 0, 100, 100);
+                assertEquals(.4f, target.props().number("runtimeOpacity", -1));
+                try (var reservation = mounted.reserveDetachedReplacement(runtime, "fade", previous, writer, next)) {
+                    reservation.prepareCommit();
+                    var observed = mounted.view().snapshot();
+                    services.close();
+                    assertTrue(component.acceptsInput());
+                    assertNull(mounted.view().snapshot());
+                    assertNull(mounted.view().mountedBinding());
+                    assertFalse(writer.isActive());
+                    assertFalse(mounted.ownsDetachedScalar(runtime, "fade", previous, writer));
+                    assertThrows(IllegalStateException.class, reservation::commit);
+                    assertEquals(UiMountedState.WriteResult.INACTIVE,
+                            mounted.writeDouble(mounted.instanceId(), observed.revision(), 0, .35));
+                    assertTrue(nativeWriter.isActive());
+                    component.state(sourceKey).set(.35);
+                    independentComponent.state(nativeKey).set(.6);
+                    runtime.layout(null, 0, 0, 100, 100);
+                    assertEquals(.4f, target.props().number("runtimeOpacity", -1));
+                    assertEquals(.6f, independent.props().number("runtimeOpacity", -1));
+                }
+                assertThrows(IllegalStateException.class,
+                        () -> mounted.bindDetachedScalar(runtime, "fade", next));
+            } finally { runtime.releaseDocument(); }
+        }
+    }
+
+    @Test void scopedOutputsArePreservedInsideReconciliationAndRollbackRestoresStorage() {
+        try (var services = sources()) {
+            var runtime = new UiRuntime();
+            try {
+                runtime.setTree(detachedBranch("document", nativeLeaf(KEY), nativeLeaf(OTHER)));
+                var originalRoot = runtime.root();
+                var left = originalRoot.children().getFirst();
+                var right = originalRoot.children().getLast();
+                var lm = STATE.bind(left.componentIdentities().getFirst());
+                var rm = STATE.bind(right.componentIdentities().getFirst());
+                var lw = lm.bindDetachedScalar(runtime, "fade", UiScriptScalarDeclaration.decode(descriptor(2)));
+                var rw = rm.bindDetachedScalar(runtime, "fade", UiScriptScalarDeclaration.decode(descriptor(3)));
+                var widthWriter = lm.bindDetachedScalar(runtime, "size", width(24));
+                runtime.layout(null, 0, 0, 100, 100);
+                var leftStorage = left.props();
+                var rightStorage = right.props();
+                long revision = runtime.treeRevision();
+                long layoutRevision = runtime.layoutRevision();
+                long programRevision = runtime.renderProgramRevision();
+                var leftSpec = UiNodeSpec.fromDetachedSnapshot(KEY, UiNodeType.SHAPE,
+                        UiProps.fromDetachedSnapshot(Map.of("runtimeOpacity", .9f, "intrinsicWidth", 2f)),
+                        UiStyle.DEFAULT, "", null, Map.of(), Map.of(), List.of());
+                var rightSpec = UiNodeSpec.fromDetachedSnapshot(OTHER, UiNodeType.IMAGE,
+                        UiProps.fromDetachedSnapshot(Map.of("runtimeOpacity", .8f)),
+                        UiStyle.DEFAULT, "", null, Map.of(), Map.of(), List.of());
+                var candidate = detachedBranch("document", rightSpec, leftSpec);
+                var reconciler = new combatant.client.render.engine.renderer.ui.runtime.reconcile.UiReconciler();
+                try (var transaction = reconciler.begin(originalRoot, candidate)) {
+                    var next = transaction.root();
+                    assertSame(left, next.children().getLast());
+                    assertNotSame(right, next.children().getFirst());
+                    assertSame(right.componentIdentities().getFirst(), next.children().getFirst().componentIdentities().getFirst());
+                    assertEquals(.4f, left.props().number("runtimeOpacity", -1));
+                    assertEquals(.6f, next.children().getFirst().props().number("runtimeOpacity", -1));
+                    assertEquals(24f, left.props().number("intrinsicWidth", -1));
+                    assertNotSame(leftStorage, left.props());
+                    // Closing without commit must restore the exact live storage and child order.
+                }
+                assertSame(originalRoot, runtime.root());
+                assertSame(left, originalRoot.children().getFirst());
+                assertSame(right, originalRoot.children().getLast());
+                assertSame(leftStorage, left.props());
+                assertSame(rightStorage, right.props());
+                assertEquals(revision, runtime.treeRevision());
+                assertEquals(layoutRevision, runtime.layoutRevision());
+                assertEquals(programRevision, runtime.renderProgramRevision());
+                assertTrue(widthWriter.isActive());
+                assertTrue(lw.isActive());
+                assertTrue(rw.isActive());
+                assertEquals(.9f, leftSpec.props().number("runtimeOpacity", -1));
+                assertEquals(2f, leftSpec.props().number("intrinsicWidth", -1));
+                assertEquals(.8f, rightSpec.props().number("runtimeOpacity", -1));
+
+                runtime.setTree(candidate);
+                var movedRight = runtime.root().children().getFirst();
+                assertEquals(.4f, left.props().number("runtimeOpacity", -1));
+                assertEquals(.6f, movedRight.props().number("runtimeOpacity", -1));
+                assertEquals(24f, left.props().number("intrinsicWidth", -1));
+                assertEquals(APPLIED, rm.writeDouble(rm.instanceId(), rm.view().snapshot().revision(), 0, .3));
+                runtime.layout(null, 0, 0, 100, 100);
+                assertEquals(.9f, movedRight.props().number("runtimeOpacity", -1));
+                assertTrue(rw.isActive());
+            } finally { runtime.releaseDocument(); }
+        }
     }
 
     private static UiScriptScalarDeclaration width(double value) {
@@ -1209,6 +1402,64 @@ class UiScriptScalarMountTest {
                 var same = authorizeFixture(UiScriptScalarMount.prepareComponentSet(null, runtime, bm.view(), initial,
                         true, List.of(OTHER), List.of(namedAlpha("fade", 3))));
                 assertEquals(2, UiScriptScalarMount.mountDocument(runtime, initial.publication(), List.of(a, same)).size());
+            } finally { runtime.releaseDocument(); }
+        }
+    }
+
+    @Test void scalarPreflightCountsConcurrentSuccessorsBeforeTreeMutation() {
+        try (var services = sources()) {
+            var runtime = new UiRuntime();
+            try {
+                var document = detachedBranch("document", nativeLeaf(KEY), nativeLeaf(OTHER));
+                var initial = result(document, 1);
+                runtime.setTree(document);
+                var a = runtime.root().children().getFirst();
+                var component = a.componentIdentities().getFirst();
+                var mounted = STATE.bind(component);
+                var fade = namedAlpha("fade", 2);
+                var first = authorizeFixture(UiScriptScalarMount.prepareComponentSet(null, runtime,
+                        mounted.view(), initial, true, List.of(KEY), List.of(fade)));
+                var writer = first.mountAll(runtime).getFirst();
+                runtime.layout(null, 0, 0, 100, 100);
+                long tree = runtime.treeRevision();
+                var candidate = result(detachedBranch("document", nativeLeaf(OTHER), nativeLeaf(KEY)), 2);
+                var requested = List.of(namedAlpha("fade", 3), namedWidth("size", 48));
+                try (var blocked = new OwnerScope(UiScriptScalarMountTest.class,
+                        OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+                    var cell = component.state(UiComponentIdentity.doubleState(1));
+                    for (int i = 0; i < 254; i++) cell.subscribe(blocked);
+                    assertTrue(component.hasStateSubscriptionCapacity(1));
+                    assertFalse(component.hasStateSubscriptionCapacity(2));
+                    assertThrows(UiMountedState.ScalarCapacityDeferred.class, () ->
+                            UiScriptScalarMount.prepareComponentSet(first, runtime, mounted.view(), candidate,
+                                    true, List.of(KEY), requested));
+                    assertEquals(tree, runtime.treeRevision());
+                    assertSame(a, runtime.root().children().getFirst());
+                    assertTrue(writer.isActive());
+                    assertEquals(.4f, a.props().number("runtimeOpacity", -1));
+                    assertEquals(1f, a.props().number("intrinsicWidth", -1));
+                    assertTrue(component.hasStateSubscriptionCapacity(1));
+                    cell.subscribe(blocked);
+                    assertFalse(component.hasStateSubscriptionCapacity(1));
+                    var unchanged = UiScriptScalarMount.prepareComponentSet(first, runtime, mounted.view(),
+                            candidate, true, List.of(KEY), List.of(fade));
+                    assertFalse(unchanged.pending());
+                    var removal = UiScriptScalarMount.prepareComponentSet(first, runtime, mounted.view(),
+                            candidate, true, List.of(KEY), List.of());
+                    assertTrue(removal.pending());
+                    assertTrue(writer.isActive());
+                }
+                // No source write is needed after the consumer releases subscription capacity.
+                var next = authorizeFixture(UiScriptScalarMount.prepareComponentSet(first, runtime, mounted.view(),
+                        candidate, true, List.of(KEY), requested));
+                runtime.setTree(candidate.root());
+                first.retireAfterCommit(next, runtime, candidate.root());
+                assertEquals(2, next.mountAll(runtime).size());
+                runtime.layout(null, 0, 0, 100, 100);
+                assertSame(a, runtime.root().children().getLast());
+                assertFalse(writer.isActive());
+                assertEquals(.6f, a.props().number("runtimeOpacity", -1));
+                assertEquals(48f, a.props().number("intrinsicWidth", -1));
             } finally { runtime.releaseDocument(); }
         }
     }
@@ -1908,6 +2159,63 @@ class UiScriptScalarMountTest {
         }
     }
 
+    @Test void invalidProspectiveScalarRejectsReorderedDocumentBeforeTreeMutation() {
+        try (var services = sources()) {
+            var runtime = new UiRuntime();
+            try {
+                runtime.setTree(nestedDocument("wrapper", authoredSet(KEY, List.of()), authoredSet(OTHER, List.of())));
+                var a = runtime.root().children().getFirst();
+                var b = runtime.root().children().getLast();
+                var am = STATE.bind(a.componentIdentities().getFirst());
+                var bm = STATE.bind(b.componentIdentities().getFirst());
+                var fade = namedWire("fade", descriptor(2));
+                var initial = result(nestedDocument("wrapper", authoredSet(KEY, List.of(fade)),
+                        authoredSet(OTHER, List.of(fade))), 1);
+                var first = UiScriptScalarMount.prepareAuthorizedDocument(List.of(), runtime, initial, true,
+                        List.of(authorize(initial, KEY, am), authorize(initial, OTHER, bm)));
+                runtime.setTree(initial.root());
+                var writers = UiScriptScalarMount.mountDocument(runtime, initial.publication(), first);
+                runtime.layout(null, 0, 0, 100, 100);
+                long tree = runtime.treeRevision();
+                var changed = namedWire("fade", descriptor(3));
+                var divide = namedWire("fade", Map.of("destination", "runtimeOpacity",
+                        "inputs", List.of(List.of(0, "scalar")),
+                        "instructions", List.of(List.of(CONSTANT, -1, -1, -1, .2, "scalar"),
+                                List.of(INPUT, 0, -1, -1, 0, "scalar"),
+                                List.of(DIVIDE, 0, 1, -1, 0, "scalar"))));
+                var candidate = result(nestedDocument("wrapper", authoredSet(OTHER, List.of(changed)),
+                        authoredSet(KEY, List.of(divide))), 2);
+                assertEquals(APPLIED, am.writeDouble(am.instanceId(), am.view().snapshot().revision(), 0, 0));
+                runtime.layout(null, 0, 0, 100, 100);
+                assertThrows(UiMountedState.InitialScalarOutputRejected.class, () ->
+                        UiScriptScalarMount.prepareAuthorizedDocument(first, runtime, candidate, true,
+                                List.of(authorize(candidate, KEY, am), authorize(candidate, OTHER, bm))));
+                assertEquals(tree, runtime.treeRevision());
+                assertSame(a, runtime.root().children().getFirst());
+                assertSame(b, runtime.root().children().getLast());
+                assertTrue(writers.getFirst().getFirst().isActive());
+                assertTrue(writers.getLast().getFirst().isActive());
+                assertEquals(0f, a.props().number("runtimeOpacity", -1));
+                assertEquals(.4f, b.props().number("runtimeOpacity", -1));
+
+                // Recovery of a native-only input permits a fresh preparation of the same declarations.
+                assertEquals(APPLIED, am.writeDouble(am.instanceId(), am.view().snapshot().revision(), 0, .4));
+                var retry = result(candidate.root(), 3);
+                var next = UiScriptScalarMount.prepareAuthorizedDocument(first, runtime, retry, true,
+                        List.of(authorize(retry, KEY, am), authorize(retry, OTHER, bm)));
+                runtime.setTree(retry.root());
+                UiScriptScalarMount.retireDocumentAfterCommit(first, next, runtime, retry.root());
+                UiScriptScalarMount.mountDocument(runtime, retry.publication(), next);
+                runtime.layout(null, 0, 0, 100, 100);
+                assertSame(b, runtime.root().children().getFirst());
+                assertFalse(writers.getFirst().getFirst().isActive());
+                assertFalse(writers.getLast().getFirst().isActive());
+                assertEquals(.5f, a.props().number("runtimeOpacity", -1));
+                assertEquals(.6f, b.props().number("runtimeOpacity", -1));
+            } finally { runtime.releaseDocument(); }
+        }
+    }
+
     @Test void invalidFirstScalarOutputDoesNotAcquireDestination() {
         try (var services = sources()) {
             var runtime = new UiRuntime();
@@ -2332,29 +2640,391 @@ class UiScriptScalarMountTest {
     }
 
     @Test void cachedAuthoritativeVirtualRowsUseCollectionAndMountedSourceInOnePublication() throws Exception {
+        cachedAuthoritativeVirtualRows(false, false, false);
+    }
+
+    @Test void cachedVirtualCandidateSurvivesScalarCapacityDeferral() throws Exception {
+        cachedAuthoritativeVirtualRows(true, false, false);
+    }
+
+    @Test void cachedVirtualStaleNativeAckPreservesCommittedWindow() throws Exception {
+        cachedAuthoritativeVirtualRows(false, true, false);
+    }
+
+    @Test void cachedRejectedVirtualPublicationPreservesAnimationAndComponentScope() throws Exception {
+        cachedAuthoritativeVirtualRows(false, false, true);
+    }
+
+    @Test void cachedVirtualUnchangedScalarDeclarationsStillRequireCurrentSourceAck() throws Exception {
+        cachedAuthoritativeVirtualRows(false, true, false, false);
+    }
+
+    @Test void nativeAdmissionVetoRestoresTopologyAndPreservesMountedOwner() {
+        try (var services = sources()) {
+            var runtime = new UiRuntime();
+            try {
+                runtime.setTree(nestedDocument("wrapper", authoredRow(KEY, false), authoredRow(OTHER, false)));
+                var root = runtime.root();
+                var left = root.children().getFirst();
+                var right = root.children().getLast();
+                var identity = left.componentIdentities().getFirst();
+                var mounted = STATE.bind(identity);
+                var capture = UiScriptScalarMount.captureSources(runtime, List.of(
+                        new UiScriptScalarMount.SourceProjection("left", List.of(KEY), mounted.view())));
+                assertNotNull(capture);
+                var scope = identity.owner();
+                var closes = new java.util.concurrent.atomic.AtomicInteger();
+                scope.own(closes::incrementAndGet);
+                long revision = runtime.treeRevision();
+                long layout = runtime.layoutRevision();
+                long program = runtime.renderProgramRevision();
+                var oldProps = left.props();
+                var rightProps = right.props();
+                var changed = new java.util.LinkedHashMap<>(authoredRow(OTHER, false));
+                changed.put("props", Map.of("runtimeOpacity", .75f, "disabled", true));
+                var next = nestedDocument("wrapper", changed);
+                assertFalse(runtime.trySetTree(next, () -> false));
+                assertSame(root, runtime.root());
+                assertEquals(List.of(left, right), root.children());
+                assertSame(root, left.parent());
+                assertSame(oldProps, left.props());
+                assertSame(rightProps, right.props());
+                assertFalse(right.state().disabled());
+                assertSame(identity, left.componentIdentities().getFirst());
+                assertEquals(revision, runtime.treeRevision());
+                assertEquals(layout, runtime.layoutRevision());
+                assertEquals(program, runtime.renderProgramRevision());
+                assertTrue(scope.isActive());
+                assertEquals(0, closes.get());
+                assertTrue(capture.current(runtime));
+                assertTrue(capture.snapshotsStillPublished());
+                assertEquals(APPLIED, mounted.writeDouble(mounted.instanceId(), mounted.view().snapshot().revision(), 0, .35));
+                assertFalse(capture.snapshotsStillPublished());
+                assertFalse(runtime.trySetTree(next, capture::snapshotsStillPublished));
+                assertEquals(List.of(left, right), root.children());
+                assertEquals(0, closes.get());
+                assertTrue(runtime.trySetTree(next, () -> true));
+                assertEquals(List.of(right), root.children());
+                assertTrue(right.state().disabled());
+                assertEquals(1, closes.get());
+                assertFalse(scope.isActive());
+            } finally { runtime.releaseDocument(); }
+        }
+    }
+
+    @Test void nativeAdmissionVetoPreservesStagedVirtualIndexAndPreviousRows() {
+        try (var services = sources()) {
+            var runtime = new UiRuntime();
+            try {
+                runtime.setTree(virtualScalarTree(null, false));
+                var scroll = runtime.root().children().getFirst();
+                scroll.setBounds(new UiBounds(0, 0, 100, 40));
+                var viewport = scroll.state().virtualViewport(false);
+                viewport.replace(new String[]{KEY, OTHER}, new float[]{20, 20}, 0, false, 40);
+                var binding = new UiVirtualWindowBinding(runtime, scroll, 0);
+                var first = binding.sample();
+                binding.publish(first, virtualScalarTree(first, false));
+                var left = scroll.children().getFirst();
+                var right = scroll.children().getLast();
+                var identity = left.componentIdentities().getFirst();
+                var scope = identity.owner();
+                var closes = new java.util.concurrent.atomic.AtomicInteger();
+                scope.own(closes::incrementAndGet);
+                long generation = viewport.generation();
+                long revision = runtime.treeRevision();
+                long layout = runtime.layoutRevision();
+                long program = runtime.renderProgramRevision();
+                long staged = viewport.stageReplacement(new String[]{OTHER, "row:c"},
+                        new float[]{20, 20}, 0, true);
+                var next = binding.sample();
+                assertFalse(binding.tryPublish(next, virtualScalarTree(next, false), () -> false));
+                assertEquals(generation, viewport.generation());
+                assertEquals(staged, viewport.pendingGeneration());
+                assertEquals(revision, runtime.treeRevision());
+                assertEquals(layout, runtime.layoutRevision());
+                assertEquals(program, runtime.renderProgramRevision());
+                assertEquals(List.of(left, right), scroll.children());
+                assertTrue(scope.isActive());
+                assertEquals(0, closes.get());
+                assertSame(next, binding.sample());
+                assertTrue(binding.tryPublish(next, virtualScalarTree(next, false), () -> true));
+                assertEquals(staged, viewport.generation());
+                assertEquals(0L, viewport.pendingGeneration());
+                assertSame(right, scroll.children().getFirst());
+                assertFalse(scope.isActive());
+                assertEquals(1, closes.get());
+            } finally { runtime.releaseDocument(); }
+        }
+    }
+
+    @Test void settledProjectionReadSetsIgnoreNativeOnlyChangesWithoutWeakeningExactGrants() {
+        try (var services = sources()) {
+            var runtime = new UiRuntime();
+            try {
+                runtime.setTree(nestedDocument("wrapper", authoredRow(KEY, false), authoredRow(OTHER, false)));
+                var left = STATE.bind(runtime.root().children().getFirst().componentIdentities().getFirst());
+                var right = STATE.bind(runtime.root().children().getLast().componentIdentities().getFirst());
+                var capture = UiScriptScalarMount.captureSources(runtime, List.of(
+                        new UiScriptScalarMount.SourceProjection("left", List.of(KEY), left.view()),
+                        new UiScriptScalarMount.SourceProjection("right", List.of(OTHER), right.view())));
+                assertNotNull(capture);
+                var reads = List.of(new UiScriptDependencies.Dependency("value", List.of("props", "left", "alternate")),
+                        new UiScriptDependencies.Dependency("value", List.of("props", "right", "useNative")));
+                assertTrue(capture.current(runtime));
+                assertEquals(APPLIED, left.writeDouble(left.instanceId(), left.view().snapshot().revision(), 0, .35));
+                assertEquals(APPLIED, right.writeDouble(right.instanceId(), right.view().snapshot().revision(), 0, .45));
+                assertFalse(capture.current(runtime));
+                assertFalse(capture.currentAfterCommit(runtime));
+                assertTrue(capture.currentAfterCommit(runtime, reads));
+                assertFalse(capture.currentAfterCommit(runtime, List.of(
+                        new UiScriptDependencies.Dependency("value", List.of("props", "left")))));
+                assertFalse(capture.currentAfterCommit(runtime, List.of(
+                        new UiScriptDependencies.Dependency("value", List.of("props")))));
+                assertEquals(APPLIED, right.writeBoolean(right.instanceId(), right.view().snapshot().revision(), 1, false));
+                assertFalse(capture.currentAfterCommit(runtime, reads));
+                assertTrue(capture.currentAfterCommit(runtime, List.of(
+                        new UiScriptDependencies.Dependency("value", List.of("props", "left", "alternate")))));
+                assertEquals(APPLIED, left.writeBoolean(left.instanceId(), left.view().snapshot().revision(), 2, true));
+                assertFalse(capture.currentAfterCommit(runtime, reads));
+            } finally { runtime.releaseDocument(); }
+        }
+    }
+
+    @Test void cachedSingletonWithoutScalarReceiptsRequiresCurrentReadSet() throws Exception {
+        cachedSingletonReadSetAdmission(false);
+    }
+
+    @Test void cachedSingletonWithSettledWriterRequiresCurrentReadSet() throws Exception {
+        cachedSingletonReadSetAdmission(true);
+    }
+
+    private void cachedSingletonReadSetAdmission(boolean nativeWriter) throws Exception {
+        var id = UiScriptModuleId.of("combatant:test/singleton_read_set_admission.js");
+        var handle = new UiScriptModuleHandle(id);
+        var modules = new UiScriptModuleLoader.SourceSet(Map.of(id, """
+                const Row = ui.component('Row', {}, (props, scope) => ui.node('shape', {
+                    key: scope.key, style:{width:props.alternate ? 20 : 10},
+                    props:{runtimeOpacity:1}, meta:props.useNative && %s ? {nativeScalar:{
+                        destination:'runtimeOpacity', inputs:[[0,'scalar']],
+                        instructions:[[0,0,-1,-1,0,'scalar'],[1,-1,-1,-1,2,'scalar'],[6,0,1,-1,0,'scalar']]
+                    }} : {}
+                }));
+                export function render(ctx) {
+                    return Row({key:'a', useNative:ctx.props.useNative === true,
+                        alternate:ctx.props.alternate === true});
+                }
+                """.formatted(nativeWriter)));
+        assertEquals(UiScriptModuleHandle.ReloadResult.CHANGED, handle.reload(modules));
+        TextRenderer text = (TextRenderer) Proxy.newProxyInstance(TextRenderer.class.getClassLoader(),
+                new Class<?>[]{TextRenderer.class}, (proxy, method, args) -> {
+                    if (method.getReturnType() == double.class) return 10.0;
+                    if (method.getReturnType() == boolean.class) return false;
+                    return null;
+                });
+        try (var services = sources(); var owner = new OwnerScope(UiScriptScalarMountTest.class,
+                OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            var cached = new CachedUiScriptRuntime(null, true, owner);
+            try {
+                var runtime = await(() -> {
+                    var next = cached.bake(handle, handle.module(), "read-set", 1, 100, 100,
+                            text, 0, 0, 100, 100, Map::of);
+                    var progress = cached.ownerProgress("read-set");
+                    return next != null && progress != null && progress.applied() != null
+                            && progress.applied().equals(progress.acknowledged()) ? next : null;
+                });
+                var root = runtime.root();
+                var component = root.componentIdentities().getFirst();
+                var mounted = STATE.bind(component);
+                var bootstrap = cached.ownerProgress("read-set").applied();
+                Supplier<UiRuntime> pump = () -> cached.bakeTrackedSource(handle, handle.module(), "read-set",
+                        100, 100, text, 0, 0, 100, 100, mounted.view(), null, null);
+                var admitted = await(() -> {
+                    pump.get();
+                    var progress = cached.ownerProgress("read-set");
+                    return progress.applied() != null && !bootstrap.equals(progress.applied())
+                            && progress.applied().equals(progress.acknowledged()) && !progress.scalarAdmissionPending()
+                            ? progress.applied() : null;
+                });
+                var state = cachedStateForFixture(cached, "read-set");
+                var descriptor = UiScriptScalarDeclaration.decode(descriptor(2));
+                var writer = nativeWriter ? cached.bindMountedScalar("read-set", handle, admitted, mounted, descriptor) : null;
+                assertEquals(APPLIED, mounted.writeBoolean(mounted.instanceId(), mounted.view().snapshot().revision(), 2, true));
+                var unchanged = await(() -> {
+                    pump.get();
+                    var progress = cached.ownerProgress("read-set");
+                    return progress.scalarAdmissionPending() && !admitted.equals(progress.applied()) ? progress.applied() : null;
+                });
+                await(() -> unchanged.equals(cached.ownerProgress("read-set").acknowledged())
+                        && !((Boolean) fixtureField(state, "awaitingOwner")) ? unchanged : null);
+                // value is not read by JS; a settled writer, if present, owns this dependency.
+                assertEquals(APPLIED, mounted.writeDouble(mounted.instanceId(), mounted.view().snapshot().revision(), 0, .35));
+                pump.get();
+                assertFalse(cached.ownerProgress("read-set").scalarAdmissionPending());
+                assertEquals(Boolean.FALSE, fixtureField(state, "sourceAdmissionRejected"));
+                assertEquals(unchanged, fixtureField(state, "sourceAcknowledgedPublication"));
+                if (nativeWriter) {
+                    assertSame(writer, cached.bindMountedScalar("read-set", handle, unchanged, mounted, descriptor));
+                    runtime.render(null);
+                    assertEquals(.7f, root.props().number("runtimeOpacity", -1));
+                }
+                assertEquals(APPLIED, mounted.writeBoolean(mounted.instanceId(), mounted.view().snapshot().revision(), 2, false));
+                var stale = await(() -> {
+                    pump.get();
+                    var progress = cached.ownerProgress("read-set");
+                    return progress.scalarAdmissionPending() && !unchanged.equals(progress.applied()) ? progress.applied() : null;
+                });
+                await(() -> stale.equals(cached.ownerProgress("read-set").acknowledged())
+                        && !((Boolean) fixtureField(state, "awaitingOwner")) ? stale : null);
+                var epoch = fixtureField(state, "bindingEpoch");
+                var subscription = fixtureField(state, "sourceSubscription");
+                assertEquals(APPLIED, mounted.writeBoolean(mounted.instanceId(), mounted.view().snapshot().revision(), 2, true));
+                pump.get();
+                assertEquals(Boolean.TRUE, fixtureField(state, "sourceAdmissionRejected"));
+                assertEquals(epoch, fixtureField(state, "bindingEpoch"));
+                assertSame(subscription, fixtureField(state, "sourceSubscription"));
+                assertEquals(unchanged, fixtureField(state, "sourceAcknowledgedPublication"));
+                assertSame(root, runtime.root());
+                assertSame(component, root.componentIdentities().getFirst());
+                if (nativeWriter) assertTrue(writer.isActive());
+                else assertTrue(((List<?>) fixtureField(state, "scalarMounts")).isEmpty());
+                assertThrows(IllegalStateException.class, () -> cached.openAnimationSession(
+                        "read-set", handle, 4, 4, 2, 4096, 4096));
+                var recovered = await(() -> {
+                    pump.get();
+                    var progress = cached.ownerProgress("read-set");
+                    return progress.applied() != null && !stale.equals(progress.applied())
+                            && progress.applied().equals(progress.acknowledged()) && !progress.scalarAdmissionPending()
+                            && Boolean.FALSE.equals(fixtureField(state, "sourceAdmissionRejected")) ? progress.applied() : null;
+                });
+                assertEquals(recovered, fixtureField(state, "sourceAcknowledgedPublication"));
+                if (nativeWriter) assertSame(writer, cached.bindMountedScalar("read-set", handle, recovered, mounted, descriptor));
+                else assertTrue(((List<?>) fixtureField(state, "scalarMounts")).isEmpty());
+            } finally { cached.reset(); }
+        }
+    }
+
+    @Test void cachedVirtualWithoutScalarReceiptsRejectsSupersededAck() throws Exception {
+        var id = UiScriptModuleId.of("combatant:test/virtual_without_scalar_receipts.js");
+        var handle = new UiScriptModuleHandle(id);
+        var modules = new UiScriptModuleLoader.SourceSet(Map.of(id, """
+                export function render(ctx) {
+                    return {type:'panel', key:'root', children:[{type:'scroll', key:'list',
+                        style:{width:100,height:40,overflow:'scroll-y'},
+                        children:(ctx.props.rows ?? []).map(key => ({type:'panel',key,style:{height:20}}))
+                    }]};
+                }
+                """));
+        assertEquals(UiScriptModuleHandle.ReloadResult.CHANGED, handle.reload(modules));
+        TextRenderer text = (TextRenderer) Proxy.newProxyInstance(TextRenderer.class.getClassLoader(),
+                new Class<?>[]{TextRenderer.class}, (proxy, method, args) -> {
+                    if (method.getReturnType() == double.class) return 10.0;
+                    if (method.getReturnType() == boolean.class) return false;
+                    return null;
+                });
+        try (var services = sources(); var producer = new OwnerScope(UiScriptScalarMountTest.class,
+                OwnerScope.Lifetime.FEATURE, () -> true); var owner = new OwnerScope(UiRuntime.class,
+                OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+            var schema = new UiScriptDataStore.Schema(new UiScriptDataStore.Field("rows", UiScriptDataStore.Kind.VALUE));
+            var registration = UiScriptSources.register(producer, schema);
+            try (var update = registration.begin(0)) {
+                update.setValue(0, List.of("a", "b"));
+                update.commit();
+            }
+            var collection = new UiVirtualCollectionSource(registration.view(), 0, new int[0], new int[0], observed -> {
+                var keys = observed.orderedCollection(0).stream().map(String.class::cast).toArray(String[]::new);
+                float[] estimates = new float[keys.length];
+                java.util.Arrays.fill(estimates, 20);
+                return new UiVirtualCollectionSource.Index(keys, estimates, 0, true);
+            });
+            var cached = new CachedUiScriptRuntime(null, true, owner);
+            try {
+                var runtime = await(() -> {
+                    var next = cached.bakeTracked(handle, handle.module(), "plain-virtual", 100, 40,
+                            text, 0, 0, 100, 40, Map::of);
+                    var progress = cached.ownerProgress("plain-virtual");
+                    return next != null && progress != null && progress.applied() != null
+                            && progress.applied().equals(progress.acknowledged()) ? next : null;
+                });
+                var scroll = runtime.root().children().getFirst();
+                scroll.state().virtualViewport(false).replace(new String[0], new float[0], 0, false, 40);
+                Supplier<UiRuntime> pump = () -> cached.bakeTrackedVirtualSource(handle, handle.module(),
+                        "plain-virtual", 100, 40, text, 0, 0, 100, 40, scroll, 0, collection);
+                var state = cachedStateForFixture(cached, "plain-virtual");
+                var pending = await(() -> {
+                    pump.get();
+                    var progress = cached.ownerProgress("plain-virtual");
+                    return progress.scalarAdmissionPending() ? progress.applied() : null;
+                });
+                assertTrue(((List<?>) fixtureField(state, "scalarMounts")).isEmpty());
+                await(() -> pending.equals(cached.ownerProgress("plain-virtual").acknowledged())
+                        && !((Boolean) fixtureField(state, "awaitingOwner")) ? pending : null);
+                var epoch = fixtureField(state, "bindingEpoch");
+                var committedWindow = fixtureField(state, "committedWindow");
+                assertNotNull(committedWindow);
+                try (var update = registration.begin(registration.view().snapshot().revision())) {
+                    update.setValue(0, List.of("b", "c"));
+                    update.commit();
+                }
+                // The old ticket has an ACK, but the authoritative collection superseded it.
+                pump.get();
+                assertEquals(Boolean.TRUE, fixtureField(state, "sourceAdmissionRejected"));
+                assertEquals(epoch, fixtureField(state, "bindingEpoch"));
+                assertSame(committedWindow, fixtureField(state, "committedWindow"));
+                assertSame(scroll, runtime.root().children().getFirst());
+                assertThrows(IllegalStateException.class, () -> cached.openAnimationSession(
+                        "plain-virtual", handle, 4, 4, 2, 4096, 4096));
+                var recovered = await(() -> {
+                    pump.get();
+                    var progress = cached.ownerProgress("plain-virtual");
+                    if (progress.applied() == null || pending.equals(progress.applied())
+                            || !progress.applied().equals(progress.acknowledged()) || progress.scalarAdmissionPending()
+                            || !Boolean.FALSE.equals(fixtureField(state, "sourceAdmissionRejected"))) return null;
+                    return scroll.children().stream().map(UiNode::key).toList().equals(List.of("b", "c"))
+                            ? progress.applied() : null;
+                });
+                assertNotEquals(pending, recovered);
+                assertTrue(((List<?>) fixtureField(state, "scalarMounts")).isEmpty());
+                try (var session = cached.openAnimationSession("plain-virtual", handle, 4, 4, 2, 4096, 4096)) {
+                    assertEquals(recovered, session.publication());
+                }
+            } finally { cached.reset(); }
+        }
+    }
+
+    private void cachedAuthoritativeVirtualRows(boolean deferReplacement, boolean staleAfterAck,
+            boolean rejectReplacement) throws Exception {
+        cachedAuthoritativeVirtualRows(deferReplacement, staleAfterAck, rejectReplacement, true);
+    }
+
+    private void cachedAuthoritativeVirtualRows(boolean deferReplacement, boolean staleAfterAck,
+            boolean rejectReplacement, boolean changeDeclarations) throws Exception {
         var id = UiScriptModuleId.of("combatant:test/authoritative_virtual_native_scalar.js");
         var handle = new UiScriptModuleHandle(id);
         var modules = new UiScriptModuleLoader.SourceSet(Map.of(id, """
-                const meta = enabled => enabled ? {nativeScalar: {
+                export function animationExchange() {}
+                const meta = (enabled, alternate = false) => enabled ? {nativeScalar: {
                     destination:'runtimeOpacity', inputs:[[0,'scalar']],
-                    instructions:[[0,0,-1,-1,0,'scalar'],[1,-1,-1,-1,2,'scalar'],[6,0,1,-1,0,'scalar']]
+                    instructions:[[0,0,-1,-1,0,'scalar'],[1,-1,-1,-1,alternate ? 1 : 2,'scalar'],[6,0,1,-1,0,'scalar']]
                 }} : {};
                 const Detail = ui.component('Detail', {}, (props, scope) => ui.node('shape', {
                     key: scope.key, style:{height:10}, props:{runtimeOpacity:1}, meta:meta(props.useNative)
                 }));
                 const Row = ui.component('Row', {}, (props, scope) => ui.node('panel', {
-                    key: scope.key, style:{height:20}, props:{runtimeOpacity:1}, meta:meta(props.useNative),
+                    key: scope.key, style:{height:20, marginTop:props.invalid ? 1 : 0},
+                    props:{runtimeOpacity:1}, meta:meta(props.useNative, props.alternate),
                     children:[Detail({key:'x', useNative:props.detailNative})]
                 }));
                 export function render(ctx) {
                     return {type:'panel', key:'root', children:[{type:'scroll', key:'list',
                         style:{width:100,height:40,overflow:'scroll-y'},
                         children:(ctx.props.rows ?? []).map(key => Row({key,
+                            alternate:%s && key === 'b' && ctx.props.rows[0] === 'b',
+                            invalid:%s && key === 'c',
                             useNative:ctx.props['row:@component:3:Row:'+key.length+':'+key+':']?.useNative === true,
                             detailNative:ctx.props['detail:@component:3:Row:'+key.length+':'+key+':']?.useNative === true}))
                     }]};
                 }
-                """));
+                """.formatted(deferReplacement || staleAfterAck && changeDeclarations, rejectReplacement)));
         assertEquals(UiScriptModuleHandle.ReloadResult.CHANGED, handle.reload(modules));
         TextRenderer text = (TextRenderer) Proxy.newProxyInstance(TextRenderer.class.getClassLoader(),
                 new Class<?>[]{TextRenderer.class}, (proxy, method, args) -> {
@@ -2420,9 +3090,160 @@ class UiScriptScalarMountTest {
                 runtime.render(null);
                 assertEquals(.7f, scroll.children().getLast().props().number("runtimeOpacity", -1));
                 assertEquals(.4f, scroll.children().getLast().children().getFirst().props().number("runtimeOpacity", -1));
-                try (var update = registration.begin(registration.view().snapshot().revision())) {
-                    update.setValue(0, List.of("b", "c"));
-                    update.commit();
+                var viewport = scroll.state().existingVirtualViewport();
+                long originalGeneration = viewport.generation();
+                var originalPublication = cached.ownerProgress("collection").applied();
+                var originalFirst = scroll.children().getFirst();
+                var originalLast = scroll.children().getLast();
+                if (rejectReplacement) {
+                    var originalRoot = runtime.root();
+                    long originalTreeRevision = runtime.treeRevision();
+                    var ownerState = cachedStateForFixture(cached, "collection");
+                    var closes = new java.util.concurrent.atomic.AtomicInteger();
+                    var effect = originalFirst.componentIdentities().getFirst()
+                            .state(UiComponentIdentity.effectState());
+                    assertTrue(effect.update(1, scope -> scope.own(closes::incrementAndGet)));
+                    try (var session = cached.openAnimationSession("collection", handle, 4, 4, 2, 4096, 4096)) {
+                        var endpoint = session.endpoint();
+                        try (var update = registration.begin(registration.view().snapshot().revision())) {
+                            update.setValue(0, List.of("b", "c"));
+                            update.commit();
+                        }
+                        // The row margin is valid UI style but invalid for an indexed window.
+                        // Wait for the owner's negative decision, not just worker decode.
+                        await(() -> {
+                            try { pump.get(); }
+                            catch (IllegalArgumentException rejection) {
+                                assertEquals("Virtual result does not match the live requested window", rejection.getMessage());
+                                return Boolean.TRUE;
+                            }
+                            return fixtureField(ownerState, "failedModule") == handle.module() ? Boolean.TRUE : null;
+                        });
+                        await(() -> !((Boolean) fixtureField(ownerState, "awaitingOwner")) ? Boolean.TRUE : null);
+                        var progress = cached.ownerProgress("collection");
+                        assertNotEquals(originalPublication, progress.decoded());
+                        assertEquals(originalPublication, progress.applied());
+                        assertEquals(originalPublication, progress.acknowledged());
+                        assertSame(originalRoot, runtime.root());
+                        assertEquals(originalTreeRevision, runtime.treeRevision());
+                        assertEquals(originalGeneration, viewport.generation());
+                        assertSame(originalFirst, scroll.children().getFirst());
+                        assertSame(originalLast, scroll.children().getLast());
+                        assertNotNull(retired.snapshot());
+                        assertEquals(0, closes.get());
+                        assertFalse(effect.update(1, scope -> fail("Retained effect restarted")));
+                        assertSame(endpoint, session.endpoint());
+                        assertTrue(session.isCurrent());
+                        runtime.render(null);
+                        assertEquals(.7f, originalLast.props().number("runtimeOpacity", -1));
+                    }
+                    return;
+                }
+                long candidateGeneration = 0;
+                try (var blocked = new OwnerScope(UiScriptScalarMountTest.class,
+                        OwnerScope.Lifetime.DOCUMENT, () -> true)) {
+                    if (deferReplacement) {
+                        var component = originalLast.componentIdentities().getFirst();
+                        var cell = component.state(UiComponentIdentity.doubleState(1));
+                        for (int i = 0; i < 255; i++) cell.subscribe(blocked);
+                    }
+                    try (var update = registration.begin(registration.view().snapshot().revision())) {
+                        update.setValue(0, List.of("b", "c"));
+                        update.commit();
+                    }
+                    if (deferReplacement) {
+                        Supplier<UiRuntime> retryPump = () -> {
+                            try { return pump.get(); }
+                            catch (UiMountedState.ScalarCapacityDeferred expected) { return runtime; }
+                        };
+                        candidateGeneration = await(() -> {
+                            retryPump.get();
+                            long pending = viewport.pendingGeneration();
+                            return pending != 0 ? pending : null;
+                        });
+                        final long expectedGeneration = candidateGeneration;
+                        var firstAttempt = await(() -> {
+                            retryPump.get();
+                            var progress = cached.ownerProgress("collection");
+                            assertEquals(expectedGeneration, viewport.pendingGeneration());
+                            assertEquals(originalGeneration, viewport.generation());
+                            assertEquals(originalPublication, progress.applied());
+                            return progress.decoded() != null && !originalPublication.equals(progress.decoded())
+                                    ? progress.decoded() : null;
+                        });
+                        // A second decoded publication proves the first negative owner decision
+                        // was consumed and a retry was dispatched while capacity was still exhausted.
+                        await(() -> {
+                            retryPump.get();
+                            var progress = cached.ownerProgress("collection");
+                            assertEquals(expectedGeneration, viewport.pendingGeneration());
+                            assertEquals(originalGeneration, viewport.generation());
+                            assertEquals(originalPublication, progress.applied());
+                            return progress.decoded() != null && !firstAttempt.equals(progress.decoded())
+                                    ? progress.decoded() : null;
+                        });
+                        assertSame(originalFirst, scroll.children().getFirst());
+                        assertSame(originalLast, scroll.children().getLast());
+                        assertNotNull(retired.snapshot());
+                        assertEquals(.7f, originalLast.props().number("runtimeOpacity", -1));
+                    }
+                }
+                long collectionRevision = registration.view().snapshot().revision();
+                if (staleAfterAck) {
+                    var pending = await(() -> {
+                        pump.get();
+                        var progress = cached.ownerProgress("collection");
+                        return viewport.generation() != originalGeneration && progress.scalarAdmissionPending()
+                                ? progress.applied() : null;
+                    });
+                    var ownerState = cachedStateForFixture(cached, "collection");
+                    await(() -> pending.equals(cached.ownerProgress("collection").acknowledged())
+                            && !((Boolean) fixtureField(ownerState, "awaitingOwner")) ? pending : null);
+                    if (!changeDeclarations) {
+                        var sets = (List<?>) fixtureField(ownerState, "scalarMounts");
+                        assertFalse(sets.isEmpty());
+                        assertTrue(sets.stream().map(UiScriptScalarMount.class::cast)
+                                .allMatch(UiScriptScalarMount::settled));
+                    }
+                    var committedWindow = fixtureField(ownerState, "committedWindow");
+                    assertNotNull(committedWindow);
+                    var epoch = fixtureField(ownerState, "bindingEpoch");
+                    long committedGeneration = viewport.generation();
+                    var previousProjections = fixtureField(ownerState, "scalarSources");
+                    var previousDefinitionTree = fixtureField(ownerState, "scalarDefinitionTree");
+                    var previousDefinitionWindow = fixtureField(ownerState, "scalarDefinitionWindow");
+                    assertSame(originalLast, scroll.children().getFirst());
+                    assertEquals(APPLIED, mounted.writeDouble(mounted.instanceId(), retained.snapshot().revision(), 0, .45));
+                    // Pending replacements require the exact native input. Settled declarations
+                    // reject an observed JS field change, not an unrelated native-only update.
+                    if (!changeDeclarations) {
+                        assertEquals(APPLIED, mounted.writeBoolean(mounted.instanceId(), retained.snapshot().revision(), 1, false));
+                    }
+                    pump.get();
+                    if (!changeDeclarations) {
+                        assertEquals(APPLIED, mounted.writeBoolean(mounted.instanceId(), retained.snapshot().revision(), 1, true));
+                    }
+                    assertFalse(cached.ownerProgress("collection").scalarAdmissionPending());
+                    assertEquals(Boolean.TRUE, fixtureField(ownerState, "sourceAdmissionRejected"));
+                    assertThrows(IllegalStateException.class, () -> cached.openAnimationSession(
+                            "collection", handle, 4, 4, 2, 4096, 4096));
+                    assertEquals(pending, cached.ownerProgress("collection").applied());
+                    assertEquals(pending, cached.ownerProgress("collection").acknowledged());
+                    assertSame(committedWindow, fixtureField(ownerState, "committedWindow"));
+                    assertSame(handle.module(), fixtureField(ownerState, "treeModule"));
+                    assertEquals(epoch, fixtureField(ownerState, "bindingEpoch"));
+                    assertEquals(committedGeneration, viewport.generation());
+                    assertEquals(collectionRevision, registration.view().snapshot().revision());
+                    assertSame(originalLast, scroll.children().getFirst());
+                    runtime.render(null);
+                    assertEquals(.9f, originalLast.props().number("runtimeOpacity", -1));
+                    // The next owner call must not expand the rejected publication's row
+                    // sources, even though its lane ACK and native tree revision match.
+                    pump.get();
+                    assertSame(previousProjections, fixtureField(ownerState, "scalarSources"));
+                    assertEquals(previousDefinitionTree, fixtureField(ownerState, "scalarDefinitionTree"));
+                    assertSame(previousDefinitionWindow, fixtureField(ownerState, "scalarDefinitionWindow"));
+                    assertEquals(epoch, fixtureField(ownerState, "bindingEpoch"));
                 }
                 await(() -> {
                     var next = pump.get();
@@ -2432,11 +3253,18 @@ class UiScriptScalarMountTest {
                     next.render(null);
                     return scroll.children().size() == 2
                             && OTHER.equals(scroll.children().getFirst().key())
-                            && scroll.children().getFirst().props().number("runtimeOpacity", -1) == .7f
+                            && scroll.children().getFirst().props().number("runtimeOpacity", -1)
+                                    == (staleAfterAck ? (changeDeclarations ? .45f : .9f) : deferReplacement ? .35f : .7f)
                             && scroll.children().getLast().props().number("runtimeOpacity", -1) == .4f
                             && scroll.children().getFirst().children().getFirst().props().number("runtimeOpacity", -1) == .4f
                             && scroll.children().getLast().children().getFirst().props().number("runtimeOpacity", -1) == .4f ? next : null;
                 });
+                if (deferReplacement) {
+                    assertEquals(candidateGeneration, viewport.generation());
+                    assertEquals(0L, viewport.pendingGeneration());
+                    assertEquals(collectionRevision, registration.view().snapshot().revision());
+                    assertSame(originalLast, scroll.children().getFirst());
+                }
                 assertNull(retired.snapshot());
                 assertNull(retiredDetail.snapshot());
                 var moved = UiScriptScalarMount.resolveVirtualSourceDefinitions(runtime, scroll, List.of(), rules);
@@ -2884,11 +3712,60 @@ class UiScriptScalarMountTest {
         cachedJavetPublication(false, false, true);
     }
 
+    @Test void actualCachedJavetRetriesUnacknowledgedCacheHitsWithoutReplacingLiveWriter() throws Exception {
+        cachedJavetPublication(false, false, false, true);
+    }
+
+    @Test void actualCachedJavetRetriesWhenNativeTreeChangesBeforeOrAfterAdmission() throws Exception {
+        cachedJavetPublication(false, false, false, false, true);
+    }
+
+    private static Object cachedStateForFixture(CachedUiScriptRuntime cached, String key) {
+        var state = ((Map<?, ?>) fixtureField(cached, "states")).get(key);
+        assertNotNull(state);
+        return state;
+    }
+
+    private static Object fixtureField(Object owner, String name) {
+        try {
+            var field = owner.getClass().getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(owner);
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    /** Simulates the owner-visible ACK loss reported by resolveOwnerDecision on lane failure. */
+    private static void loseOwnerAckForFixture(CachedUiScriptRuntime cached, String key) throws Exception {
+        var state = cachedStateForFixture(cached, key);
+        var awaiting = state.getClass().getDeclaredField("awaitingOwner");
+        awaiting.setAccessible(true);
+        await(() -> {
+            try { return awaiting.getBoolean(state) ? null : Boolean.TRUE; }
+            catch (IllegalAccessException failure) { throw new AssertionError(failure); }
+        });
+        var ack = state.getClass().getDeclaredField("acknowledgedPublication");
+        ack.setAccessible(true);
+        assertNotNull(ack.get(state));
+        ack.set(state, null);
+    }
+
     private static UiNode scalarTarget(UiRuntime runtime, boolean nested) {
         return nested ? runtime.root().children().getFirst() : runtime.root();
     }
 
     private void cachedJavetPublication(boolean nested, boolean staleDuringAck, boolean reservationFailure) throws Exception {
+        cachedJavetPublication(nested, staleDuringAck, reservationFailure, false);
+    }
+
+    private void cachedJavetPublication(boolean nested, boolean staleDuringAck, boolean reservationFailure,
+            boolean lostAck) throws Exception {
+        cachedJavetPublication(nested, staleDuringAck, reservationFailure, lostAck, false);
+    }
+
+    private void cachedJavetPublication(boolean nested, boolean staleDuringAck, boolean reservationFailure,
+            boolean lostAck, boolean changedNativeTree) throws Exception {
         var id = UiScriptModuleId.of("combatant:test/native_scalar_mount.js");
         var handle = new UiScriptModuleHandle(id);
         var modules = new UiScriptModuleLoader.SourceSet(Map.of(id, """
@@ -2923,6 +3800,20 @@ class UiScriptScalarMountTest {
                     return next != null && progress != null && progress.applied() != null
                             && progress.applied().equals(progress.acknowledged()) ? next : null;
                 });
+                if (lostAck) {
+                    var first = cached.ownerProgress("scalar").applied();
+                    var root = runtime.root();
+                    loseOwnerAckForFixture(cached, "scalar");
+                    await(() -> {
+                        var next = cached.bake(handle, handle.module(), "scalar", 1, 100, 100,
+                                text, 0, 0, 100, 100, Map::of);
+                        var progress = cached.ownerProgress("scalar");
+                        assertSame(runtime, next);
+                        assertSame(root, next.root());
+                        return progress.applied() != null && !first.equals(progress.applied())
+                                && progress.applied().equals(progress.acknowledged()) ? progress : null;
+                    });
+                }
                 var component = scalarTarget(runtime, nested).componentIdentities().getFirst();
                 var mounted = STATE.bind(component);
                 var bootstrap = cached.ownerProgress("scalar").applied();
@@ -2936,17 +3827,45 @@ class UiScriptScalarMountTest {
                 // Poll diagnostics only: the worker ACK must not release the owner admission fence.
                 await(() -> {
                     var progress = cached.ownerProgress("scalar");
-                    return pending.equals(progress.acknowledged()) ? progress : null;
+                    return pending.equals(progress.acknowledged())
+                            && !((Boolean) fixtureField(cachedStateForFixture(cached, "scalar"), "awaitingOwner"))
+                            ? progress : null;
                 });
                 assertTrue(cached.ownerProgress("scalar").scalarAdmissionPending());
                 assertEquals(pending, cached.ownerProgress("scalar").decoded());
+                var pendingSourceState = cachedStateForFixture(cached, "scalar");
+                assertNull(fixtureField(pendingSourceState, "sourceSubscription"));
+                assertNull(fixtureField(pendingSourceState, "sourceAcknowledgedPublication"));
+                // The exact ACK alone is not permission to bypass the owner admission boundary.
+                assertThrows(IllegalStateException.class, () -> cached.bindMountedScalar("scalar", handle, pending,
+                        mounted, UiScriptScalarDeclaration.decode(descriptor(2))));
+                assertTrue(cached.ownerProgress("scalar").scalarAdmissionPending());
+                assertEquals(1f, scalarTarget(runtime, nested).props().number("runtimeOpacity", -1));
+                if (changedNativeTree) {
+                    var target = runtime.root();
+                    long revision = runtime.treeRevision();
+                    // Same semantic owner and source snapshot, but another native tree.
+                    runtime.setTree(nativeLeaf(KEY));
+                    assertSame(target, runtime.root());
+                    assertTrue(runtime.treeRevision() > revision);
+                    cached.bakeTrackedSource(handle, handle.module(), "scalar", 100, 100,
+                            text, 0, 0, 100, 100, mounted.view(), null, null);
+                    assertFalse(cached.ownerProgress("scalar").scalarAdmissionPending());
+                    runtime.render(null);
+                    assertEquals(1f, target.props().number("runtimeOpacity", -1));
+                }
                 if (staleDuringAck) {
                     // The scalar input is not read by JS; ordinary tracked equivalence
                     // alone must not consume this denied admission or suppress the retry.
+                    var ownerState = cachedStateForFixture(cached, "scalar");
+                    var epoch = fixtureField(ownerState, "bindingEpoch");
                     var observed = mounted.view().snapshot();
                     assertEquals(APPLIED, mounted.writeDouble(mounted.instanceId(), observed.revision(), 0, .35));
                     cached.bakeTrackedSource(handle, handle.module(), "scalar", 100, 100,
                             text, 0, 0, 100, 100, mounted.view(), null, null);
+                    assertFalse(cached.ownerProgress("scalar").scalarAdmissionPending());
+                    assertEquals(epoch, fixtureField(ownerState, "bindingEpoch"));
+                    assertSame(handle.module(), fixtureField(ownerState, "treeModule"));
                     runtime.render(null);
                     assertEquals(1f, scalarTarget(runtime, nested).props().number("runtimeOpacity", -1));
                 }
@@ -2958,7 +3877,7 @@ class UiScriptScalarMountTest {
                     next.render(null);
                     return progress != null && progress.applied() != null && !bootstrap.equals(progress.applied())
                             && progress.applied().equals(progress.acknowledged())
-                            && (!staleDuringAck || !pending.equals(progress.applied()))
+                            && (!(staleDuringAck || changedNativeTree) || !pending.equals(progress.applied()))
                             && scalarTarget(next, nested).props().number("runtimeOpacity", -1)
                                     == (staleDuringAck ? .7f : .4f) ? next : null;
                 });
@@ -2970,6 +3889,48 @@ class UiScriptScalarMountTest {
                 }
                 assertSame(component, scalarTarget(runtime, nested).componentIdentities().getFirst());
                 assertFalse(cached.ownerProgress("scalar").scalarAdmissionPending());
+                if (lostAck || changedNativeTree) {
+                    var first = cached.ownerProgress("scalar").acknowledged();
+                    var descriptor = UiScriptScalarDeclaration.decode(descriptor(2));
+                    var writer = cached.bindMountedScalar("scalar", handle, first, mounted, descriptor);
+                    var target = scalarTarget(runtime, nested);
+                    if (changedNativeTree) {
+                        long revision = runtime.treeRevision();
+                        runtime.setTree(nativeLeaf(KEY));
+                        assertSame(target, runtime.root());
+                        assertTrue(runtime.treeRevision() > revision);
+                        assertThrows(IllegalStateException.class, () -> cached.bindMountedScalar(
+                                "scalar", handle, first, mounted, descriptor));
+                        assertThrows(IllegalStateException.class, () -> cached.openAnimationSession(
+                                "scalar", handle, 1, 1, 1, 256, 256));
+                        assertTrue(writer.isActive());
+                        assertEquals(.4f, target.props().number("runtimeOpacity", -1));
+                    } else {
+                        loseOwnerAckForFixture(cached, "scalar");
+                    }
+                    var recovered = await(() -> {
+                        var next = cached.bakeTrackedSource(handle, handle.module(), "scalar", 100, 100,
+                                text, 0, 0, 100, 100, mounted.view(), null, null);
+                        assertSame(runtime, next);
+                        assertSame(target, scalarTarget(next, nested));
+                        assertTrue(writer.isActive());
+                        next.render(null);
+                        assertEquals(.4f, target.props().number("runtimeOpacity", -1));
+                        var progress = cached.ownerProgress("scalar");
+                        return progress.applied() != null && !first.equals(progress.applied())
+                                && progress.applied().equals(progress.acknowledged())
+                                && !progress.scalarAdmissionPending() ? progress.acknowledged() : null;
+                    });
+                    // The lane's volatile ACK is written just before its owner fence is released.
+                    // Pump until the owner consumes the fresh acknowledged baseline.
+                    await(() -> {
+                        cached.bakeTrackedSource(handle, handle.module(), "scalar", 100, 100,
+                                text, 0, 0, 100, 100, mounted.view(), null, null);
+                        try { return cached.bindMountedScalar("scalar", handle, recovered, mounted, descriptor); }
+                        catch (IllegalStateException awaitingAck) { return null; }
+                    });
+                    assertSame(writer, cached.bindMountedScalar("scalar", handle, recovered, mounted, descriptor));
+                }
                 var token = cached.ownerProgress("scalar").acknowledged();
                 assertThrows(IllegalArgumentException.class, () -> cached.bindMountedScalar("scalar", handle, token,
                         mounted, UiScriptScalarDeclaration.decode(descriptor(3))));
@@ -2981,13 +3942,21 @@ class UiScriptScalarMountTest {
                 assertEquals(token, cached.ownerProgress("scalar").acknowledged());
                 var original = cached.bindMountedScalar("scalar", handle, token, mounted,
                         UiScriptScalarDeclaration.decode(descriptor(2)));
+                assertSame(original, cached.bindMountedScalar("scalar", handle, token, mounted,
+                        UiScriptScalarDeclaration.decode(descriptor(2))));
+                assertEquals(token, cached.ownerProgress("scalar").acknowledged());
+                assertFalse(cached.ownerProgress("scalar").scalarAdmissionPending());
+                var admittedSourceState = cachedStateForFixture(cached, "scalar");
+                var predecessorSubscription = fixtureField(admittedSourceState, "sourceSubscription");
+                assertNotNull(predecessorSubscription);
+                var predecessorReadSet = fixtureField(admittedSourceState, "sourceReadSet");
+                var predecessorRevision = fixtureField(predecessorSubscription, "observedRevision");
+                assertEquals(token, fixtureField(admittedSourceState, "sourceAcknowledgedPublication"));
                 observed = mounted.view().snapshot();
                 assertEquals(APPLIED, mounted.writeBoolean(mounted.instanceId(), observed.revision(), 2, true));
                 if (reservationFailure) {
                     try (var blocked = new OwnerScope(UiScriptScalarMountTest.class,
                             OwnerScope.Lifetime.DOCUMENT, () -> true)) {
-                        var cell = component.state(UiComponentIdentity.doubleState(1));
-                        for (int i = 0; i < 255; i++) cell.subscribe(blocked);
                         var rejectedPublication = await(() -> {
                             cached.bakeTrackedSource(handle, handle.module(), "scalar", 100, 100,
                                     text, 0, 0, 100, 100, mounted.view(), null, null);
@@ -2995,6 +3964,9 @@ class UiScriptScalarMountTest {
                             return progress != null && progress.scalarAdmissionPending()
                                     && !token.equals(progress.applied()) ? progress.applied() : null;
                         });
+                        // Exhaust capacity after preflight so this still exercises the ACK-time failure.
+                        var cell = component.state(UiComponentIdentity.doubleState(1));
+                        for (int i = 0; i < 255; i++) cell.subscribe(blocked);
                         await(() -> rejectedPublication.equals(cached.ownerProgress("scalar").acknowledged())
                                 ? rejectedPublication : null);
                         if (UiRuntimeValidation.enabled()) {
@@ -3007,7 +3979,17 @@ class UiScriptScalarMountTest {
                         }
                         assertFalse(cached.ownerProgress("scalar").scalarAdmissionPending());
                         assertEquals(rejectedPublication, cached.ownerProgress("scalar").applied());
+                        assertEquals(rejectedPublication, cached.ownerProgress("scalar").acknowledged());
+                        assertSame(predecessorSubscription, fixtureField(admittedSourceState, "sourceSubscription"));
+                        assertSame(predecessorReadSet, fixtureField(admittedSourceState, "sourceReadSet"));
+                        assertEquals(predecessorRevision, fixtureField(predecessorSubscription, "observedRevision"));
+                        assertEquals(token, fixtureField(admittedSourceState, "sourceAcknowledgedPublication"));
                         assertTrue(original.isActive());
+                        assertThrows(IllegalStateException.class, () -> {
+                            try (var session = cached.openAnimationSession("scalar", handle, 4, 4, 2, 4096, 4096)) {
+                                fail("Rejected scalar publication admitted animation session");
+                            }
+                        });
                         runtime.render(null);
                         assertEquals(.7f, scalarTarget(runtime, nested).props().number("runtimeOpacity", -1));
                     }
@@ -3027,6 +4009,12 @@ class UiScriptScalarMountTest {
                 var replacementToken = cached.ownerProgress("scalar").acknowledged();
                 var active = cached.bindMountedScalar("scalar", handle, replacementToken, mounted,
                         UiScriptScalarDeclaration.decode(descriptor(1)));
+                assertEquals(replacementToken, fixtureField(admittedSourceState, "sourceAcknowledgedPublication"));
+                if (reservationFailure) {
+                    try (var session = cached.openAnimationSession("scalar", handle, 4, 4, 2, 4096, 4096)) {
+                        assertEquals(replacementToken, session.publication());
+                    }
+                }
                 observed = mounted.view().snapshot();
                 assertEquals(APPLIED, mounted.writeBoolean(mounted.instanceId(), observed.revision(), 1, false));
                 await(() -> {

@@ -423,13 +423,16 @@ public final class UiBlurResources {
     static UiBlurRegion blurRegion(@Nullable UiRect bounds,
                                    int framebufferWidth,
                                    int framebufferHeight,
-                                   int iterations,
+                                   UiBlurQuality quality,
                                    float offsetPx) {
         ViewportContext viewport = ViewportContext.current();
         float logicalWidth = viewport != null ? viewport.width() : framebufferWidth;
         float logicalHeight = viewport != null ? viewport.height() : framebufferHeight;
+        // The separable kernel reads up to ceil(3*sigma) pixels on either axis.
+        // Reuse the one-level footprint calculation, including its bilinear/AA guard.
+        float footprintOffset = quality == UiBlurQuality.FINE ? 3f * offsetPx : offsetPx;
         return UiBlurRegion.fromLogicalBounds(bounds, framebufferWidth, framebufferHeight,
-                logicalWidth, logicalHeight, iterations, offsetPx);
+                logicalWidth, logicalHeight, Math.max(1, quality.iterations), footprintOffset);
     }
 
     public static long currentFrameId() {
@@ -540,6 +543,12 @@ public final class UiBlurResources {
         // live for frame-cache consumers.
         return CombatantRenderSystem.resources().frameTransient(sourceDomain.descriptor(
                 minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(), level));
+    }
+
+    /** Obtains the full-resolution pass target in the same revision domain as its source. */
+    static TextureTarget ensureFineBlur(int width, int height, GpuTextureView sourceView, boolean vertical) {
+        return CombatantRenderSystem.resources().frameTransient(sourceDomain(sourceView)
+                .fineDescriptor(width, height, vertical));
     }
 
     private static RenderPhase cachePhaseForSource(RenderPhase phase, @Nullable GpuTextureView sourceView) {

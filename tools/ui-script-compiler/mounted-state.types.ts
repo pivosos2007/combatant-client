@@ -38,5 +38,10 @@ boot.enabled = false;
 read.enabled.set(false);
 // @ts-expect-error declaration is immutable
 read.count = () => 1;
-// @ts-expect-error this native mounted kind is not projected
-mounted.define({ count: 'float' });
+const narrow = mounted.define({ count: 'int', amount: 'float' });
+const count: number = narrow.count({ count: 42 });
+const amount: number = narrow.amount({ amount: 0.5 });
+void count;
+void amount;
+// @ts-expect-error unknown native mounted kind
+mounted.define({ count: 'vector' });

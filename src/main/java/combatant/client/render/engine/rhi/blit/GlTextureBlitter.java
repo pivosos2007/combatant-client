@@ -17,7 +17,10 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL43C;
 
-/** Modern OpenGL copy candidate layered over the unchanged Blaze3D baseline. */
+/**
+ * Executes admitted raw OpenGL image copies or delegates to the command-encoder blitter.
+ * The raw path requires the active GL context and uses the mip level of each view independently.
+ */
 public final class GlTextureBlitter implements TextureBlitter {
     private final RhiStats stats;
     private final Blaze3dTextureBlitter baseline;
@@ -27,6 +30,15 @@ public final class GlTextureBlitter implements TextureBlitter {
         this.baseline = new Blaze3dTextureBlitter(stats);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The planner's no-op classification is accepted, including a null request. Non-raw
+     * paths and non-GL texture objects are delegated. Raw copies require copy usage on both
+     * textures, present regions and equal extents. A detected GL error returns {@code false}
+     * without retrying the command-encoder path. When error checking is disabled, successful
+     * return means only that the GL call returned; no error query or completion wait is performed.
+     */
     @Override
     public boolean copy(RhiCopyRequest request) {
         RhiCopyPath path = RhiCopyPlanner.plan(request, RhiCapabilities.current());

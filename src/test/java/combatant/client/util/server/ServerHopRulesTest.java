@@ -46,6 +46,29 @@ class ServerHopRulesTest {
     }
 
     @Test
+    void phrasesRetainOrderAndDuplicatesAcrossEmptyFields() {
+        List<String> phrases = ServerHopRules.parsePhrases(",, A,\u2003,İ,A,,B, ,");
+        assertEquals(List.of("a", "i\u0307", "a", "b"), phrases);
+        phrases.add("c");
+        assertEquals(List.of("a", "i\u0307", "a", "b", "c"), phrases);
+        assertEquals(List.of(), ServerHopRules.parsePhrases(null));
+        assertEquals(List.of(), ServerHopRules.parsePhrases(""));
+        assertEquals(List.of(), ServerHopRules.parsePhrases(",,,"));
+        assertEquals(List.of("single"), ServerHopRules.parsePhrases(" SINGLE "));
+    }
+
+    @Test
+    void xzFormattingDoesNotDependOnHeight() {
+        assertEquals("-1.25 3.50 (overworld)",
+                CoordFormatter.format(Format.XZ, -1.25, -64.5, 3.5, 2, " overworld "));
+        assertEquals("-1.25 3.50 (overworld)",
+                CoordFormatter.format(Format.XZ, -1.25, 1000, 3.5, 2, "overworld"));
+        assertEquals("-2 3", CoordFormatter.format(Format.XZ, -1.25, 0, 3.5, 0, null));
+        assertEquals("-1.25 1000.00 3.50",
+                CoordFormatter.format(Format.SPACES, -1.25, 1000, 3.5, 2, null));
+    }
+
+    @Test
     void commandTemplates() {
         assertEquals("tpa Steve", ServerHopRules.fillCommand("tpa", "Steve"));
         assertEquals("tpa Steve now", ServerHopRules.fillCommand("tpa %s now", "Steve"));

@@ -21,6 +21,8 @@ final File contractFile = resolveSource(sourceSets.main.resources.srcDirs,
         'assets/combatant/ui/api/ui.contract.json', 'resources/assets/combatant/ui/api/ui.contract.json')
 final File declarationsFile = resolveSource(sourceSets.main.resources.srcDirs,
         'assets/combatant/ui/api/ui.d.ts', 'resources/assets/combatant/ui/api/ui.d.ts')
+final File materialScriptFile = resolveSource(sourceSets.main.resources.srcDirs,
+        'assets/combatant/ui/api/materials.js', 'resources/assets/combatant/ui/api/materials.js')
 final File mountedScriptFile = resolveSource(sourceSets.main.resources.srcDirs,
         'assets/combatant/ui/api/mounted.js', 'resources/assets/combatant/ui/api/mounted.js')
 final File mountedDeclarationsFile = resolveSource(sourceSets.main.resources.srcDirs,
@@ -133,11 +135,14 @@ def loadSchema = {
             'missing material parameter kinds')
     schema.materialParameterKinds.each { kind, descriptor ->
         require(identifier(kind) && descriptor instanceof Map &&
-                descriptor.keySet() == (['valueType', 'range'] as Set) &&
+                descriptor.keySet() == (['valueType', 'range', 'units'] as Set) &&
+                distinctStrings(descriptor.units) && descriptor.units.every(identifier) &&
                 descriptor.valueType in ['number', 'boolean'] && descriptor.range instanceof Boolean &&
                 (!descriptor.range || descriptor.valueType == 'number'),
                 "invalid material parameter kind ${kind}")
     }
+    require(distinctStrings(schema.materialLightingSources) && schema.materialLightingSources.every(identifier),
+            'invalid material lighting sources')
     def scalar = schema.mountedScalar
     require(scalar instanceof Map && scalar.keySet() == (['units', 'destinations', 'opcodes',
             'maxFields', 'maxInputs', 'maxInstructions', 'maxDeclarationId'] as Set), 'invalid mounted scalar shape')
@@ -160,7 +165,8 @@ def runtimeContract = { schema, styles ->
      eventAliases: schema.eventAliases, styleKeys: new ArrayList(styles.keySet()),
      promotedStyles: schema.promotedStyles, styleValues: schema.styleValues,
      styleAliases: schema.styleAliases, styleValueAliases: schema.styleValueAliases,
-     portalOpening: schema.portalOpening, materialParameterKinds: schema.materialParameterKinds]
+     portalOpening: schema.portalOpening, materialParameterKinds: schema.materialParameterKinds,
+     materialLightingSources: schema.materialLightingSources]
 }
 def quote = { String value -> JsonOutput.toJson(value) }
 def union = { values -> values.collect { quote(it) }.join(' | ') }
@@ -234,18 +240,26 @@ def declarationSection = { schema, styles ->
                   '/** Detached metadata of a native-admitted material; not a definition handle or input permission. */',
                   'export type UiMaterialParameterMetadata = Readonly<{',
                   '  name: string;',
-                  '  unit: string;',
                   '} & ('])
     schema.materialParameterKinds.each { kind, descriptor ->
         String range = descriptor.range ? 'readonly [number, number] | null' : 'null'
-        lines.add("  | { kind: ${quote(kind)}; defaultValue: ${descriptor.valueType}; range: ${range} }".toString())
+        lines.add("  | { kind: ${quote(kind)}; unit: ${union(descriptor.units)}; defaultValue: ${descriptor.valueType}; range: ${range} }".toString())
     }
     lines.addAll([')>;', 'export type UiMaterialMetadata = Readonly<{',
                   '  id: string;',
                   '  parameters: readonly UiMaterialParameterMetadata[];',
-                  '  defaultInputs: Readonly<{ lighting: string; explicitBackdrop: boolean; materialTexture: boolean }>;',
+                  "  defaultInputs: Readonly<{ lighting: ${union(schema.materialLightingSources)}; explicitBackdrop: boolean; materialTexture: boolean }>;".toString(),
                   '}>;', endMarker])
     return lines.join('\n')
+}
+
+def materialScriptSection = { schema ->
+    def units = schema.materialParameterKinds.collectEntries { kind, descriptor -> [(kind): descriptor.units] }
+    [beginMarker,
+     '// Generated from tools/ui-script-compiler/ui.schema.json; run generateUiApiContract to update.',
+     "const materialUnits = Object.freeze(${JsonOutput.toJson(units)});",
+     "const lightingSources = Object.freeze(${JsonOutput.toJson(schema.materialLightingSources)});",
+     endMarker].join('\n')
 }
 
 def mountedScriptSection = { scalar ->
@@ -320,6 +334,9 @@ tasks.register('generateUiApiContract') {
         String previous = declarationsFile.getText('UTF-8')
         String generated = replaceSection(previous, declarationSection(model.schema, model.styles))
         def expected = runtimeContract(model.schema, model.styles)
+        require(materialScriptFile.isFile(), "missing material template ${materialScriptFile}")
+        String materialPrevious = materialScriptFile.getText('UTF-8')
+        String materialGenerated = replaceSection(materialPrevious, materialScriptSection(model.schema))
         def mountedOutputs = [(mountedScriptFile): mountedScriptSection(model.schema.mountedScalar),
                               (mountedDeclarationsFile): mountedDeclarationSection(model.schema.mountedScalar)]
         def generatedMounted = mountedOutputs.collectEntries { target, section ->
@@ -334,6 +351,9 @@ tasks.register('generateUiApiContract') {
         if (previous.replace('\r\n', '\n') != generated) {
             declarationsFile.setText(generated, 'UTF-8')
         }
+        if (materialPrevious.replace('\r\n', '\n') != materialGenerated) {
+            materialScriptFile.setText(materialGenerated, 'UTF-8')
+        }
         generatedMounted.each { target, content ->
             if (target.getText('UTF-8').replace('\r\n', '\n') != content) target.setText(content, 'UTF-8')
         }
@@ -344,7 +364,7 @@ tasks.register('verifyUiApiContract') {
     group = 'verification'
     description = 'Verifies generated UI metadata and declarations against the typed schema and Java node kinds.'
     inputs.files(schemaFile, generatorFile, contractFile, declarationsFile, nodeTypeFile,
-            mountedScriptFile, mountedDeclarationsFile)
+            mountedScriptFile, mountedDeclarationsFile, materialScriptFile)
     doLast {
         def model = loadSchema()
         verifyJavaNodeTypes(model.schema)
@@ -355,6 +375,10 @@ tasks.register('verifyUiApiContract') {
         String previous = declarationsFile.getText('UTF-8').replace('\r\n', '\n')
         require(previous == replaceSection(previous, declarationSection(model.schema, model.styles)),
                 'ui.d.ts generated section is stale; run generateUiApiContract')
+        require(materialScriptFile.isFile(), "missing material template ${materialScriptFile}")
+        String materialCurrent = materialScriptFile.getText('UTF-8').replace('\r\n', '\n')
+        require(materialCurrent == replaceSection(materialCurrent, materialScriptSection(model.schema)),
+                'materials.js generated section is stale; run generateUiApiContract')
         [(mountedScriptFile): mountedScriptSection(model.schema.mountedScalar),
          (mountedDeclarationsFile): mountedDeclarationSection(model.schema.mountedScalar)].each { target, section ->
             require(target.isFile(), "missing mounted template ${target}")

@@ -36,3 +36,12 @@ const texture: UiMaterialParameterMetadata = { name: 'texture', unit: 'VALUE', k
 // @ts-expect-error ARGB metadata has no numeric range.
 const invalidRange: UiMaterialParameterMetadata = { name: 'tint', unit: 'ARGB', kind: 'argb', defaultValue: -1, range: [0, 1] };
 void [invalid, texture, invalidRange];
+
+// @ts-expect-error Native float units cannot be invented by scripts.
+const unknownUnit: UiMaterialParameterMetadata = { name: 'offset', unit: 'METRES', kind: 'float', defaultValue: 1, range: null };
+// @ts-expect-error Native ARGB metadata is not a float parameter.
+const wrongUnit: UiMaterialParameterMetadata = { name: 'tint', unit: 'SCALAR', kind: 'argb', defaultValue: -1, range: null };
+// @ts-expect-error Lighting source is a closed native enum, not an arbitrary label.
+const unknownLighting: UiMaterialMetadata = { ...metadata, defaultInputs: { ...metadata.defaultInputs, lighting: 'CUSTOM' } };
+const lighting: 'NONE' | 'CAPTURED_SCENE' | 'CURRENT_TARGET' = metadata.defaultInputs.lighting;
+void [unknownUnit, wrongUnit, unknownLighting, lighting];

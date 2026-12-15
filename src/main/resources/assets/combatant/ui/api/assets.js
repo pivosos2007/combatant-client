@@ -42,6 +42,7 @@ function dataField(value, key) {
   return observed;
 }
 
+/** Tests authored nonnegative sizes before binary32 conversion; positive underflow is accepted. */
 function dimension(value) {
   return typeof value === 'number' && value >= 0 && Number.isFinite(Math.fround(value));
 }
@@ -52,12 +53,22 @@ function metadataDimension(value) {
   return typeof value === 'number' && value >= 0 && Number.isFinite(value) && Math.fround(value) === value;
 }
 
+/** Tests nonnegative signed-i64 metadata in either exact transport representation. */
 function version(value) {
   return typeof value === 'number' ? Number.isSafeInteger(value) && value >= 0
     : typeof value === 'bigint' && value >= 0n && value <= MAX_I64;
 }
 
-/** Request props for the existing resolver, including registered custom provider types. */
+/**
+ * Constructs frozen request props for the native resolver. Custom provider names
+ * are accepted without resolving or registering them. IDs are preserved verbatim.
+ * @param {string} type nonblank resolver type
+ * @param {string} id nonblank original request ID
+ * @param {number} [width=16] nonnegative logical UI extent, rounded to binary32
+ * @param {number} [height=width] logical UI extent, rounded to binary32
+ * @returns {object} immutable request fields, not a resolved resource or lease
+ * @throws {TypeError} if a name is blank or a dimension is negative/nonfinite after rounding
+ */
 function request(type, id, width = 16, height = width) {
   if (!nonblank(type) || !nonblank(id) || !dimension(width) || !dimension(height)) {
     throw new TypeError('Invalid UI asset request.');
@@ -66,6 +77,10 @@ function request(type, id, width = 16, height = width) {
     intrinsicWidth: Math.fround(width) || 0, intrinsicHeight: Math.fround(height) || 0 });
 }
 
+/** Validates the nine known scalar metadata fields, including exact dimensions
+ * and nonnegative i64 versions. Additional fields are not inspected.
+ * Returns the input alias, or a frozen copy of known fields when snapshot is true;
+ * null is preserved. Invalid fields throw before any presentation callback. */
 function readMetadata(value, snapshot) {
   if (value === null) return null;
   if (!record(value)) throw new TypeError('Invalid detached UI asset metadata.');
@@ -84,16 +99,29 @@ function readMetadata(value, snapshot) {
     generation, revision, sampling, colorEncoding }) : value;
 }
 
-/** A producer supplies null for no reference, or detached UiScriptAssetViews metadata. */
+/**
+ * Validates detached metadata from the native producer.
+ * @param {unknown} value metadata record, or null when no reference exists
+ * @returns {object|null} the original record (not frozen here), or null
+ * @throws {TypeError} if a required field is missing, malformed or an accessor
+ */
 function read(value) {
   return readMetadata(value, false);
 }
 
 /**
- * Selects presentation from the supplied snapshot, invoking exactly one branch.
- * The ready renderer uses the original request captured by the caller, not metadata.id.
- * The default unavailable presentation reserves the observed intrinsic size (or the
- * request size when no reference exists). READY does not promise later GPU residency.
+ * Selects a presentation synchronously after validating the supplied request and metadata.
+ * The producer must pair metadata with its original request; this function cannot
+ * verify that association or acquire GPU resources. Ready metadata is an observation
+ * rather than a guarantee of later residency.
+ * @param {object} requestProps original request fields, passed by reference to ready
+ * @param {object|null} metadata detached native observation, or null for no reference
+ * @param {Function} ready called with the original request and frozen metadata copy
+ * @param {Function} [unavailable] called with a frozen copy or null and logical dimensions
+ * @returns {*} the selected callback result, or a passive spacer sized from the
+ * observed intrinsic extents (request extents when metadata is null)
+ * @throws {TypeError} for invalid callbacks, request fields or metadata
+ * Callback exceptions propagate; there is no fallback retry.
  */
 function present(requestProps, metadata, ready, unavailable) {
   if (typeof ready !== 'function' || (unavailable !== undefined && typeof unavailable !== 'function')) {
@@ -114,4 +142,5 @@ function present(requestProps, metadata, ready, unavailable) {
   return ui.spacer({ style: { width, height }, interactive: false, pointerEvents: 'none' });
 }
 
+/** Detached request and presentation helpers; native resolution owns resource lifetime. */
 export const assets = Object.freeze({ request, read, present });

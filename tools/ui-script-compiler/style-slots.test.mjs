@@ -70,3 +70,45 @@ const special = styleSlots.define({ slots: ['__proto__', 'constructor'], base: {
 assert.equal(Object.getPrototypeOf(special), null);
 assert.equal(special.__proto__.paddingLeft, 3);
 assert.ok(Object.hasOwn(special, 'constructor'));
+
+// Flattened records cannot carry a clear followed by a partial shadow into an
+// already styled node. Ordered modifiers must execute both operations.
+const clear = { boxShadow: false };
+const partial = { shadowBlur: 9 };
+const initial = ui.panel({ key: 'styled', style: { boxShadow: { color: '#ff112233', blur: 5, innerAlpha: .5 } },
+  children: [ui.text('label')] });
+const originalStyle = structuredClone(initial.style);
+const expected = ui.modify(initial, ui.styleModifier(clear), ui.styleModifier(partial));
+const resetRecipe = ui.styleRecipe({ base: clear, variants: { state: { on: partial, off: {} } }, defaults: { state: 'on' } });
+for (const selection of [undefined, {}, { state: 'on' }]) {
+  const modifier = resetRecipe.modifier(selection);
+  assert.deepEqual(modifier(initial), expected);
+  assert.deepEqual(ui.modify(initial, modifier), expected);
+  assert.equal(modifier(initial).children, initial.children);
+  assert.equal(modifier(initial).key, initial.key);
+}
+assert.notDeepEqual(ui.modify(initial, ui.styleModifier(resetRecipe())).style, expected.style);
+const regions = styleSlots.define({ slots: ['root', 'label'], base: { root: clear },
+  variants: { state: { on: { root: partial }, off: {} } }, defaults: { state: 'on' } });
+const modifiers = regions.modifiers();
+assert.ok(Object.isFrozen(modifiers));
+assert.deepEqual(modifiers.root(initial), expected);
+assert.equal(modifiers.label(initial), initial);
+const choice = { state: 'on' }, overlay = { root: { padding: 3 } };
+const captured = regions.modifiers(choice, { override: overlay });
+choice.state = 'off'; overlay.root.padding = 100;
+assert.equal(captured.root(initial).style.paddingLeft, 3);
+assert.deepEqual(captured.root(initial).style.boxShadow, expected.style.boxShadow);
+assert.deepEqual(initial.style, originalStyle);
+assert.throws(() => regions.modifiers({ state: 'unknown' }), TypeError);
+assert.throws(() => regions.modifiers({}, { override: { typo: {} } }), TypeError);
+// Intermediate layers must not bypass existing structural guards even if the
+// last layer would restore a valid final style.
+const { collection } = await import(new URL('collection.js', api));
+const Window = collection.virtual('ordered-slot-guard', 'x', v => v, v => ui.text(String(v)));
+const window = Window({key:'win',items:[1,2],style:{width:100,height:40}});
+const invalid = ui.styleRecipe({base:{gap:3}}).modifier();
+assert.throws(() => invalid(window), TypeError);
+assert.throws(() => ui.modify(window, invalid), TypeError);
+const restored = ui.styleRecipe({base:{gap:3}}).modifier(undefined, {override:{gap:0}});
+assert.throws(() => restored(window), TypeError);

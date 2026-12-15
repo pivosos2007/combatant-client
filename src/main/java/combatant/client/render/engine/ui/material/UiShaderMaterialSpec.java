@@ -128,20 +128,23 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
     public UiShaderMaterialSpec bindTextures(UiAssetTextureAccess access) {
         Objects.requireNonNull(access, "texture access");
         if (textures.isEmpty()) return this;
+        var registry = Objects.requireNonNull(access.registry(), "texture registry");
+        // Reject foreign bound inputs before invoking any deferred metadata provider.
+        for (var input : textures) {
+            if (input.isBound() && (input.access() != access || input.registry() != registry)) return null;
+        }
+        if (texturesBound) return access.registry() == registry ? this : null;
+
         ArrayList<UiMaterialTextureInput> resolved = null;
         for (int i = 0; i < textures.size(); i++) {
             var original = textures.get(i);
-            var bound = original.bind(access);
+            var bound = original.bind(access, registry);
             if (bound == null) return null;
             if (bound != original && resolved == null) resolved = new ArrayList<>(textures);
             if (resolved != null) resolved.set(i, bound);
         }
-        var result = resolved == null ? this : new UiShaderMaterialSpec(program, words, resolved, scene);
-        var registry = access.registry();
-        for (var input : result.textures) {
-            if (input.access() != access || input.registry() != registry) return null;
-        }
-        return result;
+        if (access.registry() != registry) return null;
+        return resolved == null ? this : new UiShaderMaterialSpec(program, words, resolved, scene);
     }
 
     /** Only identical immutable numeric data and document request/version bindings may merge. */

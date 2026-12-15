@@ -13,7 +13,15 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 
-/** RIFF/WAVE PCM16 decoder used internally by the format-independent sound system. */
+/**
+ * Decodes little-endian RIFF/WAVE containing mono or stereo 16-bit integer PCM.
+ * WAVE_FORMAT_EXTENSIBLE is accepted only with a PCM subformat and matching
+ * or unspecified valid-bit count. Unknown chunks are skipped.
+ *
+ * <p>The decoder reads the entire stream into memory, uses the last format
+ * and nonempty data chunks encountered, and does not resample or convert bit depth.
+ * Chunk bounds are checked against the actual byte array rather than the RIFF size field.
+ */
 final class WavAudioDecoder implements AudioDecoder {
     private static final int PCM_ENCODING = 0x0001;
     private static final int EXTENSIBLE_ENCODING = 0xfffe;
@@ -25,6 +33,13 @@ final class WavAudioDecoder implements AudioDecoder {
             0x00, (byte) 0xaa, 0x00, 0x38, (byte) 0x9b, 0x71
     };
 
+    /**
+     * Reads a WAV stream to its end without closing it.
+     * @param input readable stream positioned at the RIFF header
+     * @return decoded PCM with an independently allocated sample array
+     * @throws IOException if reading fails or a required chunk is absent, truncated
+     *         or unsupported, or the PCM rate or frame alignment is invalid
+     */
     @Override
     public PcmAudioData decode(InputStream input) throws IOException {
         byte[] bytes = input.readAllBytes();
@@ -33,10 +48,10 @@ final class WavAudioDecoder implements AudioDecoder {
         if (buffer.getInt(0) != 0x46464952) throw new IOException("Invalid WAV: missing RIFF");
         if (buffer.getInt(8) != 0x45564157) throw new IOException("Invalid WAV: missing WAVE");
 
-        Integer encoding = null;
-        Integer channels = null;
-        Integer sampleRate = null;
-        Integer bitsPerSample = null;
+        int encoding = -1; // All declared encoding identifiers are unsigned 16-bit values.
+        int channels = 0;
+        int sampleRate = 0;
+        int bitsPerSample = 0;
         byte[] pcm = null;
         int offset = 12;
         while (offset <= bytes.length - 8) {
@@ -65,7 +80,7 @@ final class WavAudioDecoder implements AudioDecoder {
             offset = (int) next;
         }
 
-        if (encoding == null || channels == null || sampleRate == null || bitsPerSample == null) {
+        if (encoding == -1) {
             throw new IOException("Invalid WAV: missing fmt chunk");
         }
         if (pcm == null || pcm.length == 0) throw new IOException("Invalid WAV: missing data chunk");
@@ -74,9 +89,16 @@ final class WavAudioDecoder implements AudioDecoder {
         }
         if (bitsPerSample != 16) throw new IOException("Unsupported WAV bit depth: " + bitsPerSample);
         if (channels != 1 && channels != 2) throw new IOException("Unsupported WAV channel count: " + channels);
+        if (sampleRate <= 0) throw new IOException("Invalid WAV sample rate: " + sampleRate);
+        if (pcm.length % (channels * Short.BYTES) != 0) throw new IOException("Invalid WAV: incomplete PCM frame");
         return new PcmAudioData(channels, sampleRate, pcm);
     }
 
+    /**
+     * Validates the extensible format fields within the already bounded format chunk.
+     * @return the ordinary PCM encoding identifier if the subformat is supported
+     * @throws IOException if the extension is too short or declares an unsupported subformat or bit depth
+     */
     private static int extensibleEncoding(ByteBuffer buffer,
                                           int fmtStart,
                                           long fmtSize,

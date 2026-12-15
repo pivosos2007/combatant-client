@@ -15,7 +15,9 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiScalarExpressio
 import combatant.client.render.engine.renderer.ui.runtime.core.UiScalarProperty;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity.ProgramDoubleCell;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity.StateKey;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity.IntCell;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity.LongCell;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity.FloatCell;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity.DoubleCell;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity.BooleanCell;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiComponentIdentity.ReferenceCell;
@@ -24,6 +26,8 @@ import combatant.client.runtime.OwnerScope;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Objects;
 
 /** Owner-affine projection of existing native component cells into the typed source pipeline.
@@ -33,14 +37,38 @@ import java.util.Objects;
 public final class UiMountedState {
     private UiMountedState() { }
 
-    public sealed interface Field permits LongField, DoubleField, BooleanField, EnvironmentField {
+    /** The prospective batch cannot acquire all required subscriptions concurrently. */
+    static final class ScalarCapacityDeferred extends IllegalStateException {
+        ScalarCapacityDeferred() {
+            super("UI component subscription capacity exhausted before scalar publication");
+        }
+    }
+
+    /** A prospective scalar failed arithmetic or finite-float validation before tree mutation. */
+    static final class InitialScalarOutputRejected extends IllegalArgumentException {
+        InitialScalarOutputRejected(IllegalArgumentException cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
+
+    public sealed interface Field permits IntField, LongField, FloatField, DoubleField, BooleanField, EnvironmentField {
         String name();
         UiScriptDataStore.Kind kind();
+    }
+
+    public record IntField(String name, StateKey<IntCell> key) implements Field {
+        public IntField { Objects.requireNonNull(name); Objects.requireNonNull(key); }
+        @Override public UiScriptDataStore.Kind kind() { return UiScriptDataStore.Kind.INT; }
     }
 
     public record LongField(String name, StateKey<LongCell> key) implements Field {
         public LongField { Objects.requireNonNull(name); Objects.requireNonNull(key); }
         @Override public UiScriptDataStore.Kind kind() { return UiScriptDataStore.Kind.LONG; }
+    }
+
+    public record FloatField(String name, StateKey<FloatCell> key) implements Field {
+        public FloatField { Objects.requireNonNull(name); Objects.requireNonNull(key); }
+        @Override public UiScriptDataStore.Kind kind() { return UiScriptDataStore.Kind.FLOAT; }
     }
 
     public record DoubleField(String name, StateKey<DoubleCell> key) implements Field {
@@ -145,6 +173,17 @@ public final class UiMountedState {
 
     public enum WriteResult { APPLIED, UNCHANGED, STALE, INACTIVE, WRONG_TYPE, READ_ONLY, UNKNOWN_FIELD }
 
+    /** One typed owner-local edit, addressed by the captured definition's numeric field ID. */
+    public sealed interface Edit permits IntEdit, LongEdit, FloatEdit, DoubleEdit, BooleanEdit {
+        int field();
+    }
+
+    public record IntEdit(int field, int value) implements Edit { }
+    public record LongEdit(int field, long value) implements Edit { }
+    public record FloatEdit(int field, float value) implements Edit { }
+    public record DoubleEdit(int field, double value) implements Edit { }
+    public record BooleanEdit(int field, boolean value) implements Edit { }
+
     /** This capability is owner-local; action handlers capture it once, never serialize it. */
     public static final class Binding {
         private final UiComponentIdentity instance;
@@ -162,7 +201,9 @@ public final class UiMountedState {
             // Resolve declaration keys before creating the owner registration.
             for (Field field : definition.fields) {
                 switch (field) {
+                    case IntField slot -> instance.state(slot.key());
                     case LongField slot -> instance.state(slot.key());
+                    case FloatField slot -> instance.state(slot.key());
                     case DoubleField slot -> instance.state(slot.key());
                     case BooleanField slot -> instance.state(slot.key());
                     case EnvironmentField ignored -> { }
@@ -204,21 +245,48 @@ public final class UiMountedState {
             }
         }
 
+        /** Checks the native revisions represented by the last refresh without reading cells.
+         * Owner thread only; a dirty projection must be refreshed outside provisional reconciliation.
+         * A revision change may affect fields outside the schema, so this check is conservative.
+         */
+        boolean projectionCurrent() {
+            return instance.isMounted() && projectedStateRevision == instance.revision()
+                    && projectedEnvironmentRevision == instance.environmentRevision();
+        }
+
         boolean ownsRoot(UiNode root) {
             return instance.isMounted() && root != null && root.componentIdentities().contains(instance);
         }
 
-        /** Preflight the source schema and ownership before tree commit. A conflicting direct
-         * admission is not owned by the mount being replaced and must not be retired by it.
+        /** Checks the simultaneous demand for additions and replacement successors. Old
+         * subscriptions remain live until the complete admission commits; removals cannot
+         * be counted as free capacity during preparation.
+         */
+        void requireDetachedCapacity(int additionalWriters) {
+            if (additionalWriters != 0 && !instance.hasStateSubscriptionCapacity(additionalWriters))
+                throw new ScalarCapacityDeferred();
+        }
+
+        /** Validates source schema and ownership without acquiring a writer. For a new or
+         * changed declaration, the pre-tree phase also checks its current arithmetic output.
+         * An unchanged writer retains its existing dynamic error policy.
          */
         void validateDetachedMount(UiRuntime runtime, String localId, UiScriptScalarDeclaration descriptor,
-                                   UiComponentFloatBinding previousWriter) {
+                                   UiComponentFloatBinding previousWriter, boolean validateInitialOutput) {
             requireDetachedIdentityAvailable(localId, previousWriter);
-            detachedInputs(descriptor);
+            var inputs = detachedInputs(descriptor);
             var previous = detachedScalars == null ? null : detachedScalars.get(descriptor.destination());
             if (previous != null && (previous.runtime() != runtime
                     || !previous.descriptor().equals(descriptor) && previous.writer() != previousWriter))
                 throw new IllegalArgumentException("Mounted scalar destination belongs to another admission");
+            if (validateInitialOutput) {
+                try {
+                    UiComponentFloatBinding.validateInitialScalarOutput(instance, descriptor.program(), inputs,
+                            descriptor.destination());
+                } catch (IllegalArgumentException failure) {
+                    throw new InitialScalarOutputRejected(failure);
+                }
+            }
         }
 
         /** An exact receipt is required to retain a writer across a publication boundary. */
@@ -283,7 +351,6 @@ public final class UiMountedState {
             requireDetachedIdentityAvailable(localId, null);
             var inputs = detachedInputs(descriptor);
             if (detachedScalars == null) {
-                instance.owner().own(this::closeDetachedScalars);
                 detachedScalars = new EnumMap<>(UiScalarProperty.class);
             }
             var scope = new OwnerScope(UiMountedState.class, OwnerScope.Lifetime.DOCUMENT, instance::acceptsInput);
@@ -349,6 +416,7 @@ public final class UiMountedState {
         final class PreparedReplacement implements AutoCloseable {
             private final DetachedAdmission previous;
             private final DetachedAdmission next;
+            private UiComponentFloatBinding.PreparedTransfer transfer;
             private boolean finished;
 
             private PreparedReplacement(DetachedAdmission previous, DetachedAdmission next) {
@@ -361,12 +429,14 @@ public final class UiMountedState {
             void prepareCommit() {
                 if (finished || detachedScalars.get(next.descriptor().destination()) != previous)
                     throw new IllegalStateException("Scalar replacement receipt changed");
-                previous.writer().prepareReservedReplacement(next.writer());
+                transfer = previous.writer().prepareReservedReplacement(next.writer());
             }
 
             UiComponentFloatBinding commit() {
-                prepareCommit();
-                previous.writer().commitReservedReplacement(next.writer());
+                if (finished || transfer == null || detachedScalars.get(next.descriptor().destination()) != previous)
+                    throw new IllegalStateException("Scalar replacement not prepared");
+                transfer.commit();
+                transfer = null;
                 detachedScalars.put(next.descriptor().destination(), next);
                 finished = true;
                 previous.scope().close();
@@ -376,6 +446,7 @@ public final class UiMountedState {
             @Override public void close() {
                 if (finished) return;
                 finished = true;
+                transfer = null;
                 next.scope().close();
             }
         }
@@ -390,7 +461,11 @@ public final class UiMountedState {
             return true;
         }
 
-        private void closeDetachedScalars() {
+        /** Called by retirement of the exact source registration, including component teardown.
+         * Cancels reserved successors with their predecessors; independent native bindings
+         * remain component-owned. The last published property values are not rewritten.
+         */
+        void closeDetachedScalars() {
             if (detachedScalars == null) return;
             // Internal writer and receipt closes cannot invoke author callbacks.
             for (var admission : detachedScalars.values()) admission.scope().close();
@@ -403,7 +478,9 @@ public final class UiMountedState {
             try (var update = source.begin(previous.revision())) {
                 for (int i = 0; i < definition.fields.length; i++) {
                     switch (definition.fields[i]) {
+                        case IntField slot -> update.setInt(i, instance.state(slot.key()).get());
                         case LongField slot -> update.setLong(i, instance.state(slot.key()).get());
+                        case FloatField slot -> update.setFloat(i, instance.state(slot.key()).get());
                         case DoubleField slot -> update.setDouble(i, instance.state(slot.key()).get());
                         case BooleanField slot -> update.setBoolean(i, instance.state(slot.key()).get());
                         case EnvironmentField slot -> writeEnvironment(update, i, slot.value());
@@ -426,10 +503,19 @@ public final class UiMountedState {
             }
         }
 
-        private WriteResult validate(long expectedInstance, long expectedRevision, int field, Class<? extends Field> type) {
+        private WriteResult validateRevision(long expectedInstance, long expectedRevision) {
             var current = view.snapshot();
             if (current == null) return WriteResult.INACTIVE;
             if (expectedInstance != instanceId() || expectedRevision != current.revision()) return WriteResult.STALE;
+            return null;
+        }
+
+        private WriteResult validate(long expectedInstance, long expectedRevision, int field, Class<? extends Field> type) {
+            WriteResult error = validateRevision(expectedInstance, expectedRevision);
+            return error == null ? validateField(field, type) : error;
+        }
+
+        private WriteResult validateField(int field, Class<? extends Field> type) {
             if (field < 0 || field >= definition.fields.length) return WriteResult.UNKNOWN_FIELD;
             if (definition.fields[field] instanceof EnvironmentField) return WriteResult.READ_ONLY;
             return type.isInstance(definition.fields[field]) ? null : WriteResult.WRONG_TYPE;
@@ -441,13 +527,83 @@ public final class UiMountedState {
             return WriteResult.APPLIED;
         }
 
+        /**
+         * Applies a bounded set of typed primitive edits to this exact mounted instance and
+         * projected revision. Validates every field before changing any cell. A successful
+         * batch publishes one detached snapshot; native dirty receipts are coalesced by the
+         * existing owner worklist. Equal values preserve the previous snapshot and revision.
+         *
+         * <p>Aliases of the same state key may be read through multiple fields but cannot be
+         * targeted twice in one batch. No user callbacks, computed values, or model edits are
+         * admitted by this method. Each existing native cell retains its own revision.</p>
+         *
+         * @throws IllegalArgumentException if the batch exceeds the schema capacity or targets
+         *         the same native cell more than once
+         */
+        public WriteResult writeBatch(long expectedInstance, long expectedRevision, List<? extends Edit> edits) {
+            Objects.requireNonNull(edits, "edits");
+            if (edits.size() > definition.fields.length)
+                throw new IllegalArgumentException("Mounted state batch exceeds schema capacity");
+            var batch = List.copyOf(edits);
+            WriteResult error = validateRevision(expectedInstance, expectedRevision);
+            if (error != null) return error;
+            if (batch.isEmpty()) return WriteResult.UNCHANGED;
+            var keys = new IdentityHashMap<StateKey<?>, Boolean>(batch.size());
+            for (var edit : batch) {
+                Class<? extends Field> type = switch (edit) {
+                    case IntEdit ignored -> IntField.class;
+                    case LongEdit ignored -> LongField.class;
+                    case FloatEdit ignored -> FloatField.class;
+                    case DoubleEdit ignored -> DoubleField.class;
+                    case BooleanEdit ignored -> BooleanField.class;
+                };
+                error = validateField(edit.field(), type);
+                if (error != null) return error;
+                StateKey<?> key = switch (definition.fields[edit.field()]) {
+                    case IntField slot -> slot.key();
+                    case LongField slot -> slot.key();
+                    case FloatField slot -> slot.key();
+                    case DoubleField slot -> slot.key();
+                    case BooleanField slot -> slot.key();
+                    case EnvironmentField ignored -> throw new IllegalStateException("Validated writable field required");
+                };
+                if (keys.put(key, Boolean.TRUE) != null)
+                    throw new IllegalArgumentException("Duplicate mounted state batch target");
+            }
+            // Binding construction resolves every declaration key. These setters only update
+            // primitive storage and mark the existing worklist; no callback runs between them.
+            boolean changed = false;
+            for (var edit : batch) {
+                changed |= switch (edit) {
+                    case IntEdit value -> instance.state(((IntField) definition.fields[value.field()]).key()).set(value.value());
+                    case LongEdit value -> instance.state(((LongField) definition.fields[value.field()]).key()).set(value.value());
+                    case FloatEdit value -> instance.state(((FloatField) definition.fields[value.field()]).key()).set(value.value());
+                    case DoubleEdit value -> instance.state(((DoubleField) definition.fields[value.field()]).key()).set(value.value());
+                    case BooleanEdit value -> instance.state(((BooleanField) definition.fields[value.field()]).key()).set(value.value());
+                };
+            }
+            return publish(changed);
+        }
+
         /** Expected revision is the projected snapshot revision, not the native cell revision.
          * All edits are addressed to the captured binding's declaration-local numeric field ID.
          */
+        public WriteResult writeInt(long expectedInstance, long expectedRevision, int field, int value) {
+            WriteResult error = validate(expectedInstance, expectedRevision, field, IntField.class);
+            if (error != null) return error;
+            return publish(instance.state(((IntField) definition.fields[field]).key()).set(value));
+        }
+
         public WriteResult writeLong(long expectedInstance, long expectedRevision, int field, long value) {
             WriteResult error = validate(expectedInstance, expectedRevision, field, LongField.class);
             if (error != null) return error;
             return publish(instance.state(((LongField) definition.fields[field]).key()).set(value));
+        }
+
+        public WriteResult writeFloat(long expectedInstance, long expectedRevision, int field, float value) {
+            WriteResult error = validate(expectedInstance, expectedRevision, field, FloatField.class);
+            if (error != null) return error;
+            return publish(instance.state(((FloatField) definition.fields[field]).key()).set(value));
         }
 
         public WriteResult writeDouble(long expectedInstance, long expectedRevision, int field, double value) {
