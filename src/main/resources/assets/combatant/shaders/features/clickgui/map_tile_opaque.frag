@@ -12,6 +12,14 @@ layout(location = 0) out vec4 color;
 
 uniform sampler2D u_Texture;
 
+#ifdef COMBATANT_ANALYTIC_CLIP
+layout(std140) uniform UIBatch {
+    vec4 uScreen;
+    vec4 uLayer;
+};
+#include <combatant:shaders/ui/includes/ui_clip.glsl>
+#endif
+
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 2) in vec4 v_Color;
 
@@ -19,4 +27,9 @@ void main() {
     vec4 value = texture(u_Texture, v_TexCoord);
     if (value == vec4(0.0)) discard;
     color = vec4(value.rgb * v_Color.rgb * v_Color.a, 1.0);
+#ifdef COMBATANT_ANALYTIC_CLIP
+    vec2 logicalScale = max(uScreen.zw, vec2(1.0)) / max(uScreen.xy, vec2(1.0));
+    color.a *= combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), logicalScale);
+    if (color.a <= 0.001) discard;
+#endif
 }

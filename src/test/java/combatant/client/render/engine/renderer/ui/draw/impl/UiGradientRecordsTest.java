@@ -79,6 +79,38 @@ class UiGradientRecordsTest {
         assertFalse(UiGradientRecords.fitsSampled(new ReadOnlyTableLimits(0,4,16), bytes));
         assertTrue(UiGradientRecords.fitsSampled(new ReadOnlyTableLimits(0,4,64), bytes));
     }
+    @Test void sourceAlphaAdmissionChecksEveryPaintChannel() {
+        assertFalse(UiPaint.solid(0x00ffffff).hasVisibleAlpha());
+        assertTrue(UiPaint.solid(0x01ffffff).hasVisibleAlpha());
+        assertTrue(UiPaint.linear(0x00ffffff, 0x01000000, 0, 0).hasVisibleAlpha());
+        assertTrue(UiPaint.linear(0x01000000, 0, 0, 0).hasVisibleAlpha());
+        assertFalse(UiPaint.linear(0x00ffffff, 0x00ff0000, 0, 0).hasVisibleAlpha());
+        assertTrue(UiPaint.corners(0, 0, 0x01000000, 0).hasVisibleAlpha());
+        assertFalse(UiPaint.corners(0x00ffffff, 0x00ff0000, 0, 0x0000ff00).hasVisibleAlpha());
+    }
+
+    @Test void variablePaintAdmissionSurvivesHardStopsAndAlphaScaling() {
+        var domain = new UiGradient.Linear(0, 0);
+        for (var spread : UiGradientStops.Spread.values()) {
+            for (var interpolation : UiGradientStops.Interpolation.values()) {
+                var stops = UiGradientStops.of(new float[]{0, .5f, .5f, 1},
+                        new int[]{0, 0, 0x01000000, 0}, spread, interpolation);
+                var paint = UiPaint.gradient(new UiGradient(domain, stops));
+                assertTrue(paint.hasVisibleAlpha());
+                assertSame(paint, paint.withAlphaScale(1f));
+                assertFalse(paint.withAlphaScale(.1f).hasVisibleAlpha());
+                assertFalse(paint.withAlphaScale(0f).hasVisibleAlpha());
+                assertTrue(paint.hasVisibleAlpha());
+                assertThrows(IllegalArgumentException.class, paint::solidColor);
+            }
+        }
+        var transparent = UiGradientStops.of(new float[]{0, .5f, 1},
+                new int[]{0x00ffffff, 0x00ff0000, 0}, PAD, PREMULTIPLIED_SRGB);
+        assertFalse(UiPaint.gradient(new UiGradient(domain, transparent)).hasVisibleAlpha());
+        var single = UiGradientStops.of(new float[]{0}, new int[]{0x01000000}, PAD, STRAIGHT_SRGB);
+        assertTrue(UiPaint.gradient(new UiGradient(domain, single)).hasVisibleAlpha());
+    }
+
     @Test void paintDoesNotExposeMisleadingInlineEndpoints() {
         var stops = UiGradientStops.of(new float[]{0,.5f,1}, new int[]{-1,0xffff0000,-1}, PAD, PREMULTIPLIED_SRGB);
         var paint = UiPaint.gradient(new UiGradient(new UiGradient.Linear(0,0), stops));

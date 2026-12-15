@@ -75,6 +75,7 @@ final class UiMotionScope implements AutoCloseable {
     private Long2ObjectOpenHashMap<UiFloatTimeline> timelineGroups;
     private UiRuntime propertyRuntime;
     private long propertyRevision;
+    private long propertyBehaviorRevision;
 
     UiMotionScope(UiState root, long sourceNanos) {
         this(root, sourceNanos, AnimationMemoryBudget.shared());
@@ -117,6 +118,7 @@ final class UiMotionScope implements AutoCloseable {
 
     private void advanceTo(long now) {
         fenceProperties();
+        fenceScalarPolicies();
         fenceTimelinePolicies();
         long elapsed = now - sourceNanos;
         // A late observation cannot rewind an already accepted boundary.
@@ -554,6 +556,27 @@ final class UiMotionScope implements AutoCloseable {
             for (var group : new ArrayList<>(timelineGroups.values())) releaseTimeline(group, REVOKED);
         }
         propertyRevision = propertyRuntime.treeRevision();
+    }
+
+    /** Recheck admitted scalar properties only after an observed behavior-policy change. */
+    private void fenceScalarPolicies() {
+        if (propertyRuntime == null) return;
+        long revision = propertyRuntime.environmentBehaviorRevision();
+        if (propertyBehaviorRevision == revision) return;
+        propertyBehaviorRevision = revision;
+        if (bindings == null || bindings.isEmpty()) return;
+        ArrayList<Binding> affected = null;
+        for (Binding binding : bindings.values()) {
+            var property = binding.property;
+            if (property == null || property.isCurrent(binding) && !property.reducedMotion()) continue;
+            if (affected == null) affected = new ArrayList<>();
+            affected.add(binding);
+        }
+        if (affected == null) return;
+        for (Binding binding : affected) {
+            if (!binding.property.isCurrent(binding)) release(binding, REVOKED);
+            else finishPropertySample(binding, binding.target, true);
+        }
     }
 
     /** Dispatch dirty values only after the common store has completed its update. */

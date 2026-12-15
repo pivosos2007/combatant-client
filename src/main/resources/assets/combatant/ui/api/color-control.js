@@ -8,6 +8,8 @@
 import { color } from './paint.js';
 import { range } from './range.js';
 import { control } from './control.js';
+import { settingControl } from './setting-control.js';
+import { settings } from './settings.js';
 
 const CHANNELS = new Set(['hue', 'alpha', 'area']);
 
@@ -36,13 +38,8 @@ function project(value, hueHint) {
  * Hue/alpha accept an axis and orientation; SV always increases saturation rightward and
  * brightness upward. The caller supplies the achromatic hue hint; nothing is retained here. */
 function pointerProposal(snapshot, channel, hueHint, geometry, axis = 'x', reverse = false) {
-  if (snapshot == null || typeof snapshot !== 'object' || Array.isArray(snapshot) || !CHANNELS.has(channel) ||
-      !Number.isFinite(hueHint)) return null;
-  const {argb, rainbow, supportsAlpha} = snapshot;
-  if (!Number.isInteger(argb) || argb < -0x80000000 || argb > 0x7fffffff ||
-      typeof rainbow !== 'boolean' || typeof supportsAlpha !== 'boolean' ||
-      (!supportsAlpha && ((argb >>> 24) !== 255 || channel === 'alpha'))) return null;
-  if (channel === 'area' && (axis !== 'x' || reverse !== false)) return null;
+  if (!orientation(channel, hueHint, axis, reverse) || !channelAvailable(snapshot, channel)) return null;
+  const {argb, rainbow} = snapshot;
   const fraction = range.pointerFraction(geometry, axis, reverse);
   if (fraction === null) return null;
   if (channel === 'alpha') {
@@ -58,6 +55,77 @@ function pointerProposal(snapshot, channel, hueHint, geometry, axis = 'x', rever
     rgb = color.hsvToRgb(hsv.hue, fraction * 100, brightness * 100);
   }
   return {argb: (argb & 0xff000000) | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2], rainbow};
+}
+
+// A revoked target must not commit an older accepted preview. The shared
+// router still owns callback correlation, phases and the final-preview fence.
+function routeDrag(props, kind, available, propose) {
+  const event = props?.event;
+  if (typeof event?.action !== 'string' || event.action.includes(':')) return null;
+  if (!available) {
+    if (event.type === 'dragBegin') return null;
+    if (event.type === 'dragEnd') return settingControl.cancelEdit(props);
+  }
+  return settingControl.dragComposite(props, kind, available ? propose : () => null);
+}
+
+function orientation(channel, hueHint, axis, reverse) {
+  return CHANNELS.has(channel) && Number.isFinite(hueHint) &&
+    (axis === 'x' || axis === 'y') && typeof reverse === 'boolean' &&
+    (channel !== 'area' || (axis === 'x' && !reverse));
+}
+
+function channelAvailable(snapshot, channel) {
+  return snapshot != null && typeof snapshot === 'object' && !Array.isArray(snapshot) &&
+    Number.isInteger(snapshot.argb) && snapshot.argb >= -0x80000000 && snapshot.argb <= 0x7fffffff &&
+    typeof snapshot.rainbow === 'boolean' && typeof snapshot.supportsAlpha === 'boolean' &&
+    (snapshot.supportsAlpha || (channel !== 'alpha' && (snapshot.argb >>> 24) === 255));
+}
+
+/** Route one fixed native color channel from the authoritative callback. No
+ * repeated quantization of a previous preview; unaffected channels use committed data. */
+function drag(props, channel, hueHint, axis = 'x', reverse = false) {
+  const available = orientation(channel, hueHint, axis, reverse) &&
+    channelAvailable(props?.committed, channel) && channelAvailable(props?.display, channel);
+  return routeDrag(props, 'color', available, current =>
+    pointerProposal(current.committed, channel, hueHint, current.event, axis, reverse));
+}
+
+function findStop(snapshot, id) {
+  if (typeof id !== 'string' || id.length === 0 || id.length > 64 ||
+      !Array.isArray(snapshot?.stops) || snapshot.stops.length > 256) return null;
+  return snapshot.stops.find(stop => stop?.id === id) ?? null;
+}
+
+function stopColor(snapshot, stop) {
+  return stop === null ? null : {argb: stop.argb, rainbow: stop.rainbow, supportsAlpha: snapshot.supportsAlpha};
+}
+
+/** Match the fixed stop ID and channel of the native DRAG declaration. Lower
+ * a full replacement through gradientProposal; never edit a rendered stop index. */
+function dragStop(props, stopId, channel, hueHint, axis = 'x', reverse = false) {
+  const committed = props?.committed, display = props?.display;
+  const source = stopColor(committed, findStop(committed, stopId));
+  const shown = stopColor(display, findStop(display, stopId));
+  const available = orientation(channel, hueHint, axis, reverse) &&
+    channelAvailable(source, channel) && channelAvailable(shown, channel);
+  return routeDrag(props, 'gradient', available, current => {
+    const proposal = pointerProposal(source, channel, hueHint, current.event, axis, reverse);
+    return proposal === null ? null : settings.gradientProposal(current.committed,
+      {type: 'recolor', id: stopId, color: proposal});
+  });
+}
+
+/** A stop's position is a unit fraction. Endpoint coverage, stable stop IDs
+ * and equal-position ordering are validated by the existing gradient proposal. */
+function dragStopPosition(props, stopId, axis = 'x', reverse = false) {
+  const available = (axis === 'x' || axis === 'y') && typeof reverse === 'boolean' &&
+    findStop(props?.committed, stopId) !== null && findStop(props?.display, stopId) !== null;
+  return routeDrag(props, 'gradient', available, current => {
+    const position = range.pointerFraction(current.event, axis, reverse);
+    return position === null ? null : settings.gradientProposal(current.committed,
+      {type: 'move', id: stopId, position});
+  });
 }
 
 /**
@@ -92,4 +160,4 @@ function define(id, definition) {
   };
 }
 
-export const colorControl = Object.freeze({ project, pointerProposal, define });
+export const colorControl = Object.freeze({ project, pointerProposal, define, drag, dragStop, dragStopPosition });

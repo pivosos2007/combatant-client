@@ -22,6 +22,8 @@ export function render(ctx) {
   const p = ctx.props, w = ctx.width, h = ctx.height;
   const f = SpectrumFoundation, colors = f.colors(p.colors);
   const t = k => p.labels[k];
+  const fieldDisabled = p.fieldDisabled === true || p.pendingRemoval === true;
+  const fieldEditing = p.fieldEditing === true && !fieldDisabled;
   const text = (id, value, x, y, width, height, size = 18, strong = false, wrap = false) =>
     f.text(`assignments:${id}`, value, x, y, width, height,
       {size, strong, color: colors.text, ...(wrap ? {wrap: true, maxLines: 3} : {})});
@@ -54,9 +56,9 @@ export function render(ctx) {
     text('kind',t(p.local?'local':'server'),rx,117,right,23,17),
     text('address_label',t(p.local?'world_folder':'server_address'),rx,fieldY-28,right,23,17,true),
     at(SpectrumTextField.render({key:'assignments:address',width:right,labelHidden:true,
-      fontSize:20,fieldHeight:50,disabled:p.pendingRemoval,
-      value:p.fieldEditing?'':p.value,
-      placeholder:p.fieldEditing?'':t(p.local?'world_hint':'server_hint'),
+      fontSize:20,fieldHeight:50,disabled:fieldDisabled,
+      value:fieldEditing?'':p.value,
+      placeholder:fieldEditing?'':t(p.local?'world_hint':'server_hint'),
       colors,onClick:action('address')}),rx,fieldY,right,50),
     button('current_world',p.currentLabel,rx,quickY,(right-10)/2,42,16),
     button('new_server',t('new_server'),rx+(right+10)/2,quickY,(right-10)/2,42,16),

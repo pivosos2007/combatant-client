@@ -7,6 +7,8 @@
 
 import { ui, guardComponentRoot } from './ui.js';
 import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent, validateOwnedDecoration } from './control.js';
+import { range } from './range.js';
+import { settingControl } from './setting-control.js';
 
 const DEFINITION_FIELDS = new Set(['arrangement', 'motions', 'presentValue', 'presentStep']);
 const SLOTS = new Set(['leading', 'label', 'trailing']);
@@ -126,5 +128,30 @@ function defineFamily(id, definition, editable) {
 
 export const stepper = Object.freeze({ define: (id, definition) => defineFamily(id, definition, false) });
 
+/** The decision contains a complete editor token, not the latest textInput fragment. */
+function focused(props, kind, decide) {
+  if (kind !== 'i32' && kind !== 'i64' && kind !== 'f32' && kind !== 'f64') {
+    throw new TypeError('Unknown numeric editor kind.');
+  }
+  if (typeof decide !== 'function') throw new TypeError('Expected numeric editor decision function.');
+  return settingControl.focusedScalar(props, kind, current => {
+    const decision = decide(current);
+    if (decision === null || typeof decision !== 'object' || Array.isArray(decision)) return null;
+    switch (decision.type) {
+      case 'apply': {
+        if (typeof decision.text !== 'string') return null;
+        const value = range.parseValue(kind, decision.text);
+        return value === null ? null : { type: 'apply', value };
+      }
+      case 'preview':
+        if (decision.text !== null && typeof decision.text !== 'string') return null;
+        return { type: 'preview', value: range.parseValue(kind, decision.text) };
+      case 'begin': case 'commit': case 'cancel':
+        return { type: decision.type };
+      default: return null;
+    }
+  });
+}
+
 /** The host supplies the exact draft text and owns all focus/edit/commit policy. */
-export const numberField = Object.freeze({ define: (id, definition) => defineFamily(id, definition, true) });
+export const numberField = Object.freeze({ define: (id, definition) => defineFamily(id, definition, true), focused });

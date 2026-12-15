@@ -8,6 +8,7 @@
 package combatant.client.render.engine.renderer.ui;
 
 import combatant.client.render.engine.renderer.ui.context.UiLayer;
+import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -384,6 +385,12 @@ public final class UiDeferredScheduler {
         if (!shouldDefer()) {
             action.run();
             return;
+        }
+        // A callback is an ordered barrier, including when it captures the current target.
+        // Detach earlier geometry before capturing its state, but keep the caller's batch open.
+        OrderedUiBatcher batcher = CombatantRenderSystem.ui().batcher();
+        if (batcher.isActive() && batcher.hasPendingWork()) {
+            UiRenderDispatcher.flushBatch(UiFlushReason.DEFERRED_ACTION);
         }
         enqueue(new DeferredActionSubmit(
                 layerForCurrentPhase(false),

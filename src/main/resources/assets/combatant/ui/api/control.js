@@ -174,6 +174,16 @@ function validateButtonRoot(node, expected) {
   for (const child of node.children) passive(child, undefined, true);
 }
 
+/** @internal Preserve raw-key button admission while a retained host migrates to semantic components. */
+export function guardOwnedButton(node) {
+  const state = Object.freeze({ ...node.props.stateValues });
+  const guarded = { ...node, props: { ...node.props, stateValues: state } };
+  const expected = { state, motions: guarded.props.stateMotions, action: guarded.events.click,
+    secondary: guarded.events.secondaryClick, auxiliary: guarded.events.auxiliaryClick };
+  validateButtonRoot(guarded, expected);
+  return guardComponentRoot(guarded, validateButtonRoot, expected);
+}
+
 /**
  * Defines a kit-specific presentation of a single native activation owner.
  * Selection and mixed state are controlled snapshots; click requests activation without changing them in JS.

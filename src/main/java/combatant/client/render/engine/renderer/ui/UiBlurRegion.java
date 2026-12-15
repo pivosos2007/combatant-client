@@ -38,23 +38,22 @@ public record UiBlurRegion(int x, int y, int width, int height) {
                                           float offsetPx) {
         int fbW = Math.max(1, framebufferWidth);
         int fbH = Math.max(1, framebufferHeight);
-        if (bounds == null || bounds.empty()) return full(fbW, fbH);
+        if (bounds == null || !Float.isFinite(bounds.x()) || !Float.isFinite(bounds.y())
+                || !Float.isFinite(bounds.width()) || !Float.isFinite(bounds.height())
+                || bounds.width() <= 0f || bounds.height() <= 0f) return full(fbW, fbH);
 
-        float logicalW = logicalWidth > 0.0f && Float.isFinite(logicalWidth) ? logicalWidth : fbW;
-        float logicalH = logicalHeight > 0.0f && Float.isFinite(logicalHeight) ? logicalHeight : fbH;
-        float scaleX = fbW / logicalW;
-        float scaleY = fbH / logicalH;
-        int padding = kernelPaddingPx(iterations, offsetPx);
+        double logicalW = logicalWidth > 0.0f && Float.isFinite(logicalWidth) ? logicalWidth : fbW;
+        double logicalH = logicalHeight > 0.0f && Float.isFinite(logicalHeight) ? logicalHeight : fbH;
+        double scaleX = fbW / logicalW;
+        double scaleY = fbH / logicalH;
+        double padding = kernelPaddingPx(iterations, offsetPx);
 
-        int left = (int) Math.floor(bounds.x() * scaleX) - padding;
-        int top = (int) Math.floor(bounds.y() * scaleY) - padding;
-        int right = (int) Math.ceil((bounds.x() + bounds.width()) * scaleX) + padding;
-        int bottom = (int) Math.ceil((bounds.y() + bounds.height()) * scaleY) + padding;
-
-        left = clamp(left, 0, fbW);
-        right = clamp(right, 0, fbW);
-        top = clamp(top, 0, fbH);
-        bottom = clamp(bottom, 0, fbH);
+        // Clamp the expanded footprint before narrowing to int. Large finite projection/offset
+        // values must not wrap a saturated endpoint into a small unrelated cache region.
+        int left = (int) Math.clamp(Math.floor(bounds.x() * scaleX) - padding, 0.0, fbW);
+        int top = (int) Math.clamp(Math.floor(bounds.y() * scaleY) - padding, 0.0, fbH);
+        int right = (int) Math.clamp(Math.ceil(((double) bounds.x() + bounds.width()) * scaleX) + padding, 0.0, fbW);
+        int bottom = (int) Math.clamp(Math.ceil(((double) bounds.y() + bounds.height()) * scaleY) + padding, 0.0, fbH);
         if (right <= left || bottom <= top) return full(fbW, fbH);
 
         // Logical/UI coordinates are top-left based; texture/image coordinates are bottom-left based.
@@ -70,8 +69,8 @@ public record UiBlurRegion(int x, int y, int width, int height) {
 
         int x0 = (int) Math.floor((double) x * dstW / srcW);
         int y0 = (int) Math.floor((double) y * dstH / srcH);
-        int x1 = (int) Math.ceil((double) (x + width) * dstW / srcW);
-        int y1 = (int) Math.ceil((double) (y + height) * dstH / srcH);
+        int x1 = (int) Math.ceil(((double) x + width) * dstW / srcW);
+        int y1 = (int) Math.ceil(((double) y + height) * dstH / srcH);
 
         x0 = clamp(x0, 0, dstW - 1);
         y0 = clamp(y0, 0, dstH - 1);
@@ -84,21 +83,24 @@ public record UiBlurRegion(int x, int y, int width, int height) {
         return other != null
                 && x <= other.x
                 && y <= other.y
-                && x + width >= other.x + other.width
-                && y + height >= other.y + other.height;
+                && (long) x + width >= (long) other.x + other.width
+                && (long) y + height >= (long) other.y + other.height;
     }
 
     UiBlurRegion mergeNearby(UiBlurRegion other) {
         if (other == null) return this;
         int left = Math.min(x, other.x);
         int bottom = Math.min(y, other.y);
-        int w = Math.max(x + width, other.x + other.width) - left;
-        int h = Math.max(y + height, other.y + other.height) - bottom;
+        long w = Math.max((long) x + width, (long) other.x + other.width) - left;
+        long h = Math.max((long) y + height, (long) other.y + other.height) - bottom;
+        if (w > Integer.MAX_VALUE || h > Integer.MAX_VALUE) return this;
         long area = (long) width * height + (long) other.width * other.height;
-        return (long) w * h <= area * 2 ? new UiBlurRegion(left, bottom, w, h) : this;
+        long mergedArea = w * h;
+        // ceil(mergedArea / 2) <= area avoids overflow in the original area * 2 test.
+        return (mergedArea + 1) / 2 <= area ? new UiBlurRegion(left, bottom, (int) w, (int) h) : this;
     }
 
-    private static int kernelPaddingPx(int iterations, float offsetPx) {
+    private static double kernelPaddingPx(int iterations, float offsetPx) {
         int n = Math.max(1, Math.min(8, iterations));
         double sampleOffset = Math.max(0.0, Float.isFinite(offsetPx) ? offsetPx : 1.0f) + 0.5;
         // Down path samples at full-resolution scales 1,2,4,... . The up path uses a 1.5x
@@ -106,7 +108,7 @@ public record UiBlurRegion(int x, int y, int width, int height) {
         // support radius of the complete chain, plus a small bilinear/AA guard.
         double downSupport = (1 << n) - 1.0;
         double upSupport = n > 1 ? (1 << (n + 1)) - 4.0 : 0.0;
-        return Math.max(2, (int) Math.ceil(sampleOffset * (downSupport + 1.5 * upSupport) + 3.0));
+        return Math.max(2.0, Math.ceil(sampleOffset * (downSupport + 1.5 * upSupport) + 3.0));
     }
 
     private static int clamp(int value, int min, int max) {

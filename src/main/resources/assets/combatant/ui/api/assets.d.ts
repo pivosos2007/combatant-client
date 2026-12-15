@@ -41,11 +41,12 @@ export type UiAssetMetadata = UiReadyAssetMetadata | UiUnavailableAssetMetadata;
 
 export declare const assets: Readonly<{
   request(type: string, id: string, width?: number, height?: number): UiAssetRequest;
-  /** Checks a detached record, including native nonblank ID and exact float dimensions. Null means no reference. */
+  /** Validates own enumerable data fields and returns the original record. Null means no reference. */
   read(value: unknown): UiAssetMetadata | null;
   /**
-   * The producer must supply metadata for this request. Branch selection is snapshot-based;
-   * draw-time resolution still belongs to the native renderer. Default placeholder is a passive spacer.
+   * The producer must supply metadata for this request. Callbacks receive a frozen copy of
+   * the validated metadata fields; the ready callback receives the original request.
+   * Draw-time resolution still belongs to the native renderer. Default placeholder is a passive spacer.
    */
   present<R extends UiChildInput>(request: UiAssetRequest, metadata: UiAssetMetadata | null,
     ready: (request: UiAssetRequest, metadata: UiReadyAssetMetadata) => R): R | UiNode;

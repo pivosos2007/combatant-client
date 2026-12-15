@@ -4,35 +4,41 @@
  *
  * Licensed under the GNU General Public License v3.0.
  */
-import { SpectrumFoundation } from '../../api/kits/adobe/spectrum2/foundation.js';
-const S2 = SpectrumFoundation;
-import { SpectrumButton } from '../../api/kits/adobe/spectrum2/button.js';
+import { ui } from '../../api/ui.js';
+import { control } from '../../api/control.js';
+import { SpectrumFoundation as S2 } from '../../api/kits/adobe/spectrum2/foundation.js';
+import { SpectrumSemanticButton } from '../../api/kits/adobe/spectrum2/button.js';
 
 const num = (value, fallback) => Math.max(0, ui.num(value, fallback));
 
 function string(p, key, fallback = '') { return ui.str(p[key], fallback); }
 
+const DirectoryField = control.defineButton('configdir:path', 'action', {
+  motions: {hover:{durationMs:130,easing:'ease-out-cubic'}, press:{durationMs:100,easing:'ease-out-cubic'}},
+  present({key, value, width, height, colors, disabled}) {
+    const children = [
+      S2.rect(`${key}:surface`, 0, 0, width, height, 6,
+        disabled ? colors.disabledSurface : colors.field, colors.border, 1),
+      S2.rect(`${key}:hover`, 0, 0, width, height, 6, '#00000000', undefined, 0, {
+        stateSource: 'parent',
+        fillReactive: {base:colors.text, alphaBase:0, alphaTerms:disabled?{}:{hover:.06, press:.10}}
+      }),
+      S2.text(`${key}:path`, value, 11, 7, width - 22, height - 14,
+        {size:14, color:disabled?colors.disabled:colors.text, wrap:true, maxLines:3})
+    ];
+    return {class:S2.cursor(disabled), style:{width,height}, children};
+  }
+});
+
 function field(key, value, x, y, width, height, colors, onClick, disabled) {
-  const children = [
-    S2.rect(`${key}:surface`, 0, 0, width, height, 6,
-      disabled ? colors.disabledSurface : colors.field, colors.border, 1),
-    S2.rect(`${key}:hover`, 0, 0, width, height, 6, '#00000000', undefined, 0, {
-      stateSource: 'parent',
-      fillReactive: {base:colors.text, alphaBase:0, alphaTerms:disabled?{}:{hover:.06, press:.10}}
-    }),
-    S2.text(`${key}:path`, value, 11, 7, width - 22, height - 14,
-      {size:14, color:disabled?colors.disabled:colors.text, wrap:true, maxLines:3})
-  ];
-  return ui.button({key, class:ui.abs(x,y,width,height,S2.cursor(disabled)),
-    stateValues:{disabled}, stateMotions:{hover:{durationMs:130,easing:'out-cubic'},
-      press:{durationMs:100,easing:'out-cubic'}},
-    ...(disabled?{}:{onClick}), children});
+  return DirectoryField({key,value,width,height,colors,onClick,disabled,
+    modifiers:[ui.styleModifier(ui.absolute(x,y,width,height))]});
 }
 
 function action(key, label, x, y, w, onClick, disabled, primary=false) {
-  const node = SpectrumButton.render({key,label,width:w,size:'XS',variant:primary?'accent':'secondary',
-    outline:!primary,disabled,onClick});
-  return {...node,style:ui.absolute(x,y,w,32)};
+  return SpectrumSemanticButton({key,label,width:w,size:'XS',variant:primary?'accent':'secondary',
+    outline:!primary,disabled,onClick,
+    modifiers:[ui.styleModifier(ui.absolute(x,y,w,32))]});
 }
 
 function pathDescription(key, label, path, y, width, colors) {

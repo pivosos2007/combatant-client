@@ -12,7 +12,10 @@ export class SpectrumSearchField {
   static render(props={}) {
     const key=ui.str(props.key,'s2:search'),palette=SpectrumFoundation.colors(props.colors),
       width=Math.max(220,ui.num(props.width,420)),value=ui.str(props.value,''),
-      disabled=!!props.disabled,focused=!!props.focused&&!disabled;
+      disabled=!!props.disabled,readOnly=!!props.readOnly,
+      hasFocusAction=typeof props.onClick==='string'&&!!props.onClick.trim(),
+      hasClearAction=typeof props.onClear==='string'&&!!props.onClear.trim(),
+      blocked=disabled||readOnly,focused=!!props.focused&&!blocked&&hasFocusAction;
     const labelHidden=!!props.labelHidden,top=labelHidden?0:30;
     const scrollOffset=Math.max(0,ui.num(props.scrollOffset,0));
     const textW=Math.max(1,width-88);
@@ -37,16 +40,18 @@ export class SpectrumSearchField {
           mixTerms:{focusVisual:1}},
         strokeWidthMorphSignal:'focusVisual',strokeWidthMorphTo:2}),
       ui.svg({key:`${key}:glass`,asset:'search',tint:disabled?palette.disabled:palette.muted,interactive:false,class:ui.abs(13,top+12,20,20)}),
-      ui.stack({key:`${key}:value-viewport`,style:ui.absolute(43,top,textW,44,{overflow:'hidden'}),children:textNodes})
+      ui.stack({key:`${key}:value-viewport`,style:ui.absolute(43,top,textW,44,{overflow:'hidden'}),interactive:false,pointerEvents:'none',children:textNodes})
     ];
-    if(value&&!disabled)children.push(ui.button({key:`${key}:clear`,onClick:props.onClear,
+    if(value&&!blocked&&hasClearAction)children.push(ui.button({key:`${key}:clear`,onClick:props.onClear,
       class:ui.abs(width-41,top+3,37,38,'cursor-pointer'),children:[
         ui.svg({key:`${key}:clear-icon`,asset:'x',tint:palette.text,interactive:false,
           class:ui.abs(10,9,18,18)})
       ]}));
-    return ui.button({key,class:ui.abs(0,0,width,top+44,SpectrumFoundation.cursor(disabled,'cursor-text')),
-      stateValues:{focusVisual:focused,disabled},
+    const rootDisabled=blocked||(!hasFocusAction&&!(value&&hasClearAction));
+    return ui.button({key,class:ui.abs(0,0,width,top+44,hasFocusAction?'cursor-text':''),
+      disabled:rootDisabled,interactive:hasFocusAction,pointerEvents:hasFocusAction?'auto':'none',
+      stateValues:{focusVisual:focused,disabled:rootDisabled},
       stateMotions:{focusVisual:{durationMs:150,easing:'out-cubic'}},
-      ...(disabled?{}:{onClick:props.onClick}),children});
+      ...(hasFocusAction?{onClick:props.onClick}:{}),children});
   }
 }

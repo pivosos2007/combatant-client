@@ -45,29 +45,41 @@ export type UiInteractionTokens = {
   disabledOpacity: number;
   focusRingWidth: number;
 };
-export type UiThemeDefinition = {
+export type UiThemeValue = UiThemeColor | number | boolean;
+declare const referenceIdentity: unique symbol;
+export type UiThemeReference<T extends UiThemeValue> = Readonly<{ [referenceIdentity]: T }>;
+export type UiThemeVariable<T extends UiThemeValue = UiThemeValue> = T | UiThemeReference<T>;
+export type UiThemeVariables = Readonly<Record<string, UiThemeVariable>>;
+export type UiResolvedThemeVariable<T> = T extends UiThemeReference<infer R> ? R
+  : T extends UiThemeColor ? UiThemeColor : T extends number ? number : T extends boolean ? boolean : never;
+export type UiThemeDefinition<V extends UiThemeVariables = UiThemeVariables> = {
   colors: Record<UiColorRole, UiThemeColor>;
   spacing: Record<UiSpacingRole, number>;
   radii: Record<UiRadiusRole, number>;
   typography: Record<UiTypographyRole, UiTypographyTokens>;
   densities: Record<UiDensityName, UiDensityTokens>;
   interaction: UiInteractionTokens;
+  /** Optional semantic variables: finite numbers, booleans, ARGB colors or built-in token references. */
+  variables?: V;
 };
 /** Null clears optional font overrides, restoring native resolution of those fields. */
 export type UiTypographyOverride = Partial<Pick<UiTypographyTokens, "fontSize" | "lineHeight">> & {
   [K in "fontFamily" | "fontWeight" | "fontStyle"]?: UiTypographyTokens[K] | null;
 };
-export type UiThemeOverrides = {
+export type UiThemeOverrides<V extends UiThemeVariables = UiThemeVariables> = {
   colors?: Partial<UiThemeDefinition["colors"]>;
   spacing?: Partial<UiThemeDefinition["spacing"]>;
   radii?: Partial<UiThemeDefinition["radii"]>;
   typography?: Partial<Record<UiTypographyRole, UiTypographyOverride>>;
   densities?: Partial<Record<UiDensityName, Partial<UiDensityTokens>>>;
   interaction?: Partial<UiInteractionTokens>;
+  /** Undefined inherits. A child may replace a declared variable with one of the same kind. */
+  variables?: keyof V extends never ? Readonly<Record<string, never>>
+    : { readonly [K in keyof V]?: UiThemeVariable<UiResolvedThemeVariable<V[K]>> };
 };
 declare const scopeIdentity: unique symbol;
-export type UiThemeScope = Readonly<{
-  [scopeIdentity]: true;
+export type UiThemeScope<V extends UiThemeVariables = UiThemeVariables> = Readonly<{
+  [scopeIdentity]: V;
   colors: Readonly<UiThemeDefinition["colors"]>;
   spacing: Readonly<UiThemeDefinition["spacing"]>;
   radii: Readonly<UiThemeDefinition["radii"]>;
@@ -76,15 +88,24 @@ export type UiThemeScope = Readonly<{
   density: UiDensityName;
   metrics: Readonly<UiDensityTokens>;
   interaction: Readonly<UiInteractionTokens>;
+  variables: { readonly [K in keyof V]: UiResolvedThemeVariable<V[K]> };
 }>;
 export declare const theme: Readonly<{
   /** Creates a complete, validated scope; density defaults to regular. */
-  define(definition: UiThemeDefinition, density?: UiDensityName): UiThemeScope;
+  define<const V extends UiThemeVariables>(definition: UiThemeDefinition<V> & { variables: V }, density?: UiDensityName): UiThemeScope<V>;
+  define(definition: UiThemeDefinition, density?: UiDensityName): UiThemeScope<{}>;
+  /** References resolve in the effective scope; no references to other custom variables. */
+  ref(group: 'colors', key: UiColorRole): UiThemeReference<UiThemeColor>;
+  ref(group: 'spacing', key: UiSpacingRole): UiThemeReference<number>;
+  ref(group: 'radii', key: UiRadiusRole): UiThemeReference<number>;
+  ref(group: 'metrics', key: keyof UiDensityTokens): UiThemeReference<number>;
+  ref(group: 'interaction', key: keyof UiInteractionTokens): UiThemeReference<number>;
+  ref(group: 'typography', role: UiTypographyRole, metric: 'fontSize' | 'lineHeight'): UiThemeReference<number>;
   /** Shares unchanged token groups and profiles; does not mutate the parent. */
-  derive(scope: UiThemeScope, overrides?: UiThemeOverrides, density?: UiDensityName): UiThemeScope;
+  derive<const V extends UiThemeVariables>(scope: UiThemeScope<V>, overrides?: UiThemeOverrides<NoInfer<V>>, density?: UiDensityName): UiThemeScope<V>;
   /** Evaluates the factory once for this scope and compiles via ui.styleRecipe. */
-  recipe<const V extends UiStyleVariants = {}>(scope: UiThemeScope,
-    factory: (scope: UiThemeScope) => UiStyleRecipeDefinition<V>): UiStyleRecipe<V>;
+  recipe<const V extends UiStyleVariants = {}, S extends UiThemeScope = UiThemeScope>(scope: S,
+    factory: (scope: S) => UiStyleRecipeDefinition<V>): UiStyleRecipe<V>;
   /** Compiles a native sparse style modifier from tokens in this scope. */
-  modifier(scope: UiThemeScope, factory: (scope: UiThemeScope) => UiInlineStyle): UiModifier;
+  modifier<S extends UiThemeScope>(scope: S, factory: (scope: S) => UiInlineStyle): UiModifier;
 }>;

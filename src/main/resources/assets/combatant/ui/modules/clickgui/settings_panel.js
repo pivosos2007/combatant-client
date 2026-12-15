@@ -5,6 +5,8 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
+import { paint } from '../../api/paint.js';
+
 function numCoerce(value, fallback) {
   const out = Number(value);
   return Number.isFinite(out) ? out : fallback;
@@ -56,11 +58,8 @@ function gradientStroke(key, x, y, w, h, thickness, startColor, endColor, angle)
     class: abs(x, y, w, h),
     corners: ui.corner.all(ui.corner.square()),
     fill: "#00000000",
-    stroke: startColor,
     strokeWidth: thickness,
-    strokeStartColor: startColor,
-    strokeEndColor: endColor,
-    strokeAngle: numCoerce(angle, 90),
+    ...paint.stroke(paint.linear(startColor, endColor, numCoerce(angle, 90))),
   });
 }
 

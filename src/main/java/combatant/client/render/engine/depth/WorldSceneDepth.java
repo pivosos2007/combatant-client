@@ -12,6 +12,7 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.mixininterface.IMsaaTexture;
 import combatant.client.render.engine.core.CombatantRenderSystem;
+import combatant.client.util.logging.DebugLog;
 
 /**
  * Persistent copy of the depth buffers that vanilla composes through its world transparency
@@ -50,13 +51,13 @@ public enum WorldSceneDepth {
         valid |= MAIN.capture(source, width, height);
     }
 
-    /** Captures the final PRE_HAND main depth, resolving an MSAA source when necessary. */
+    /** Supplies a missing world-depth snapshot before hand rendering, without replacing an
+     * already published capture of the same frame and extent. The source must still contain world depth. */
     public static boolean captureResolvedMain(RenderTarget source) {
-        if (source == null) {
-            return false;
-        }
-        int w = Math.max(1, source.width);
-        int h = Math.max(1, source.height);
+        if (source == null || source.width <= 0 || source.height <= 0) return false;
+        int w = source.width;
+        int h = source.height;
+        if (width == w && height == h && MAIN.hasDepth()) return true;
         if (width != w || height != h) {
             width = w;
             height = h;
@@ -160,11 +161,29 @@ public enum WorldSceneDepth {
         CLOUDS.reset();
     }
 
+    /** A capture belongs to the logical render frame, not the lifetime of a pooled texture. */
+    record CaptureStamp(long frameId, int width, int height) {
+        boolean matches(long currentFrameId, int currentWidth, int currentHeight) {
+            return frameId != Long.MIN_VALUE && frameId == currentFrameId
+                    && width > 0 && height > 0 && width == currentWidth && height == currentHeight;
+        }
+    }
+
+    private static long currentFrameId() {
+        var frame = CombatantRenderSystem.currentContext();
+        return frame != null ? frame.frameId() : Long.MIN_VALUE;
+    }
+
+    private static boolean liveExtent(GpuTextureView view, int w, int h) {
+        return view != null && !view.isClosed() && !view.texture().isClosed()
+                && view.getWidth(0) == w && view.getHeight(0) == h;
+    }
+
     private static final class Stage {
         private final String stageName;
         private final String framebufferName;
         private TextureTarget depthCopy;
-        private boolean captured;
+        private CaptureStamp stamp;
 
         private Stage(String stageName, String framebufferName) {
             this.stageName = stageName;
@@ -172,47 +191,62 @@ public enum WorldSceneDepth {
         }
 
         private boolean capture(RenderTarget source, int w, int h) {
-            captured = false;
-            if (source == null || source.getDepthTexture() == null || w <= 0 || h <= 0) {
+            reset();
+            long frameId = currentFrameId();
+            GpuTextureView sourceView = source != null ? source.getDepthTextureView() : null;
+            if (frameId == Long.MIN_VALUE || source == null || w <= 0 || h <= 0
+                    || source.width != w || source.height != h || !liveExtent(sourceView, w, h)) {
+                DebugLog.warnOnce("world-scene-depth.input." + stageName,
+                        "[WorldSceneDepth] {} capture rejected: no live world-frame depth at {}x{}", stageName, w, h);
                 return false;
             }
 
             try {
-                depthCopy = CombatantRenderSystem.resources().persistentFramebuffer(
+                TextureTarget target = CombatantRenderSystem.resources().persistentFramebuffer(
                         framebufferName,
                         w,
                         h,
                         true,
                         "WorldSceneDepth:" + stageName
                 );
-                if (depthCopy == null || depthCopy.getDepthTexture() == null) {
+                GpuTextureView targetView = target != null ? target.getDepthTextureView() : null;
+                if (!liveExtent(targetView, w, h) || targetView.texture() == sourceView.texture()
+                        || (targetView.texture() instanceof IMsaaTexture msaaTarget && msaaTarget.combatant$isMsaa())) {
+                    DebugLog.warnOnce("world-scene-depth.target." + stageName,
+                            "[WorldSceneDepth] {} capture rejected: incompatible resolved target at {}x{}", stageName, w, h);
                     return false;
                 }
 
-                boolean msaa = source.getDepthTexture() instanceof IMsaaTexture texture && texture.combatant$isMsaa();
+                boolean captured;
+                boolean msaa = sourceView.texture() instanceof IMsaaTexture texture && texture.combatant$isMsaa();
                 if (msaa) {
                     if (CombatantRenderSystem.rhi().msaa().supportsDepthSnapshotResolve()) {
-                        captured = CombatantRenderSystem.rhi().msaa().resolveDepthSnapshot(
-                                source.getDepthTextureView(),
-                                depthCopy.getDepthTextureView()
-                        );
+                        captured = CombatantRenderSystem.rhi().msaa().resolveDepthSnapshot(sourceView, targetView);
                     } else {
-                        captured = CombatantRenderSystem.rhi().msaa().resolve(source, depthCopy, false, true);
+                        captured = CombatantRenderSystem.rhi().msaa().resolve(source, target, false, true);
                     }
                 } else {
-                    depthCopy.copyDepthFrom(source);
+                    target.copyDepthFrom(source);
                     captured = true;
                 }
-            } catch (Throwable ignored) {
-                captured = false;
+                if (!captured) {
+                    DebugLog.warnOnce("world-scene-depth.resolve." + stageName,
+                            "[WorldSceneDepth] {} MSAA depth resolve failed at {}x{}", stageName, w, h);
+                    return false;
+                }
+                depthCopy = target;
+                stamp = new CaptureStamp(frameId, w, h);
+                return true;
+            } catch (RuntimeException | LinkageError failure) {
+                DebugLog.warnOnce("world-scene-depth.capture." + stageName,
+                        "[WorldSceneDepth] {} capture failed at {}x{}", stageName, w, h, failure);
+                return false;
             }
-            return captured;
         }
 
         private boolean hasDepth() {
-            if (!captured || depthCopy == null) return false;
-            GpuTextureView view = depthCopy.getDepthTextureView();
-            return view != null && !view.isClosed() && !view.texture().isClosed();
+            return stamp != null && depthCopy != null && stamp.matches(currentFrameId(), width, height)
+                    && liveExtent(depthCopy.getDepthTextureView(), width, height);
         }
 
         private GpuTextureView depthView() {
@@ -220,7 +254,7 @@ public enum WorldSceneDepth {
         }
 
         private void reset() {
-            captured = false;
+            stamp = null;
             depthCopy = null;
         }
     }

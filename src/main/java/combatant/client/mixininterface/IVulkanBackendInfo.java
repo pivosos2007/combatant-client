@@ -8,6 +8,7 @@
 package combatant.client.mixininterface;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanPhysicalDevice;
+import combatant.client.render.engine.rhi.resource.RhiCustomBorderBudget;
 import org.lwjgl.vulkan.VkDevice;
 
 /**
@@ -28,4 +29,20 @@ public interface IVulkanBackendInfo {
     long combatant$minStorageBufferOffsetAlignment();
 
     long combatant$maxStorageBufferRange();
+
+    boolean combatant$samplerAnisotropyEnabled();
+
+    boolean combatant$samplerFilterMinmaxEnabled();
+
+    boolean combatant$filterCubicEnabled();
+
+    boolean combatant$filterCubicImgEnabled();
+
+    boolean combatant$selectableCubicWeightsEnabled();
+
+    boolean combatant$mirrorClampEnabled();
+
+    RhiCustomBorderBudget combatant$customBorderBudget();
+
+    float combatant$maxSamplerLodBias();
 }

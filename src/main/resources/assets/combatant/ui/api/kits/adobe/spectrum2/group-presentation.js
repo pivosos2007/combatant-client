@@ -6,7 +6,8 @@
  */
 
 import { ui } from '../../../ui.js';
-import { control } from '../../../control.js';
+import { control, guardOwnedButton } from '../../../control.js';
+import { navigationShell } from './navigation-presentation.js';
 import { actionGroup } from '../../../action-group.js';
 
 /** The raw action keys remain stable for the current native gallery router.
@@ -38,14 +39,14 @@ export function renderGroup({ key, items, mode, selected, disabled, readOnly, wi
         disabled: entry.blocked, selected: entry.selected, onClick: entry.action ?? undefined });
       // The legacy skins emit native buttons. Keep their identities and action
       // refs, but explicitly fence disabled input and make decorations passive.
-      children.push({ ...node, style: ui.absolute(x, row.y, w, height),
+      children.push(guardOwnedButton({ ...node, style: ui.absolute(x, row.y, w, height),
         props: { ...node.props, disabled: entry.blocked, interactive: true },
-        children: node.children.map(control.decoration) });
+        children: node.children.map(control.decoration) }));
       if (connected && !first) decorations.push(control.decoration(ui.shape({
         key: key + ':separator:' + entry.key, shape: 'rect', interactive: false, fill: border,
         style: vertical ? ui.absolute(1, row.y, layout.width - 2, 1) : ui.absolute(x, row.y + 1, 1, height - 2) })));
     }
   }
-  return ui.stack({ key, style: { width: layout.width, height: layout.height },
-    interactive: false, pointerEvents: 'none', children: [...children, ...decorations] });
+  return navigationShell(ui.stack({ key, style: { width: layout.width, height: layout.height },
+    interactive: false, pointerEvents: 'none', children: [...children, ...decorations] }), children, decorations);
 }

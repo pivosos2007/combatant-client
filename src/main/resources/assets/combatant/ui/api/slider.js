@@ -7,6 +7,7 @@
 
 import { control } from './control.js';
 import { range } from './range.js';
+import { settingControl } from './setting-control.js';
 
 function record(value, label) {
   if (value === null || typeof value !== 'object' ||
@@ -50,4 +51,30 @@ function define(id, definition) {
   };
 }
 
-export const slider = Object.freeze({ define });
+function validBounds(kind, min, max) {
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) return false;
+  if (kind === 'i32') return Number.isInteger(min) && Number.isInteger(max) &&
+    min >= -2147483648 && max <= 2147483647;
+  if (kind === 'f32') return Math.fround(min) === min && Math.fround(max) === max;
+  return true;
+}
+
+/** A captured numeric setting drag. Bounds come from the current host policy, not the
+ * last rendered slider. Only UPDATE samples geometry; the shared receipt router owns commit. */
+function drag(props, kind, bounds, axis = 'x', reverse = false) {
+  if (kind !== 'i32' && kind !== 'f32' && kind !== 'f64') throw new TypeError('Unsupported slider wire kind.');
+  if ((axis !== 'x' && axis !== 'y') || typeof reverse !== 'boolean') throw new TypeError('Invalid slider axis.');
+  const event = props?.event;
+  if (typeof event?.action !== 'string' || event.action.includes(':')) return null;
+  const min = bounds?.min, max = bounds?.max;
+  const valid = validBounds(kind, min, max);
+  if (!valid) {
+    if (event.type === 'dragBegin') return null;
+    // A previous accepted preview must not commit after the range was withdrawn.
+    if (event.type === 'dragEnd') return settingControl.cancelEdit(props);
+  }
+  return settingControl.dragScalar(props, kind, update => valid
+    ? range.pointerValue(kind, update.event, min, max, axis, reverse) : null);
+}
+
+export const slider = Object.freeze({ define, drag });

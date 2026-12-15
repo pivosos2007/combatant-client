@@ -19,7 +19,7 @@ export type UiSettingPointerEvent<K extends UiSettingPointerPhase = UiSettingPoi
 }[K];
 /** Detached owner input delivered to the module's settingEdit(ctx) callback. */
 export type UiSettingControlEvent = UiSettingPointerEvent | Readonly<{
-  /** Combatant physical key ID and layout-dependent shortcut key, not GLFW codes. */
+  /** Combatant physical key ID and layout-dependent shortcut key. */
   type: 'keyDown'; action: string; physicalKey: number; shortcutKey: number;
   modifiers: number; repeat: boolean; width: number; height: number;
 }> | Readonly<{
@@ -41,11 +41,11 @@ export type UiSettingWireScalarMap = Readonly<{
 }>;
 export type UiSettingWireScalarKind = keyof UiSettingWireScalarMap;
 export type UiSettingScalarApply<K extends UiSettingWireScalarKind = UiSettingWireScalarKind> = {
-  [P in K]: readonly ['apply', UiSettingEditId, UiSettingEditId, UiSettingEditId, P, UiSettingWireScalarMap[P]]
+  [P in UiSettingWireScalarKind]: readonly ['apply', UiSettingEditId, UiSettingEditId, UiSettingEditId, P, UiSettingWireScalarMap[P]]
 }[K];
 /** Null is an explicit invalid preview that clears the native draft, not a no-command result. */
 export type UiSettingScalarPreview<K extends UiSettingWireScalarKind = UiSettingWireScalarKind> = {
-  [P in K]: readonly ['preview', UiSettingEditId, UiSettingEditId, UiSettingEditId, P, UiSettingWireScalarMap[P] | null]
+  [P in UiSettingWireScalarKind]: readonly ['preview', UiSettingEditId, UiSettingEditId, UiSettingEditId, P, UiSettingWireScalarMap[P] | null]
 }[K];
 /** Straight signed Java ARGB fallback bits, independent of the animated rainbow sample. */
 export type UiColorSettingProposal = Readonly<{ argb: number; rainbow: boolean }>;
@@ -92,10 +92,10 @@ export type UiSettingCompositeWireMap = Readonly<{
 }>;
 export type UiSettingCompositeKind = keyof UiSettingCompositeSnapshotMap;
 export type UiSettingCompositeApply<K extends UiSettingCompositeKind = UiSettingCompositeKind> = {
-  [P in K]: readonly ['apply', UiSettingEditId, UiSettingEditId, UiSettingEditId, P, UiSettingCompositeWireMap[P]]
+  [P in UiSettingCompositeKind]: readonly ['apply', UiSettingEditId, UiSettingEditId, UiSettingEditId, P, UiSettingCompositeWireMap[P]]
 }[K];
 export type UiSettingCompositePreview<K extends UiSettingCompositeKind = UiSettingCompositeKind> = {
-  [P in K]: readonly ['preview', UiSettingEditId, UiSettingEditId, UiSettingEditId, P, UiSettingCompositeWireMap[P] | null]
+  [P in UiSettingCompositeKind]: readonly ['preview', UiSettingEditId, UiSettingEditId, UiSettingEditId, P, UiSettingCompositeWireMap[P] | null]
 }[K];
 export type UiSettingBegin = readonly ['begin', UiSettingEditId, UiSettingEditId, UiSettingEditId];
 export type UiSettingFinish<O extends 'commit' | 'cancel'> = {

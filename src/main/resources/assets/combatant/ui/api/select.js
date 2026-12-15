@@ -8,11 +8,11 @@
 import { ui, guardComponentRoot } from './ui.js';
 import { control, captureOwnedChildren, validateOwnedShell, revalidateOwnedComponent } from './control.js';
 import { choice } from './choice.js';
-import { collection } from './collection.js';
+import { collection, readKeySet } from './collection.js';
 import { textField } from './text-field.js';
 import { menu } from './menu.js';
 
-const FIELDS = new Set(['presentTrigger', 'presentOption', 'triggerMotions', 'optionMotions', 'virtualId']);
+const FIELDS = new Set(['presentTrigger', 'presentOption', 'triggerMotions', 'optionMotions', 'virtualId', 'mode']);
 
 function flag(value, name) {
   if (typeof value !== 'boolean') throw new TypeError(name + ' must be boolean.');
@@ -33,8 +33,15 @@ function guardSelectShell(node, expected) {
 
 /** Detached anchor state. An open snapshot is not an opening edge, and a
  * blocked control never changes the owner's committed selection or open flag. */
-function anchorState({ selected, open, disabled = false, readOnly = false, reducedMotion = false }) {
-  if (selected !== null && !collection.isKey(selected)) throw new TypeError('Select requires a selected key or null.');
+function anchorState({ selected, open, disabled = false, readOnly = false, reducedMotion = false }, mode = 'single') {
+  if (mode === 'multiple') {
+    if (!Array.isArray(selected)) throw new TypeError('Multiple select requires an array of selected keys.');
+    // Presentation callbacks cannot mutate the owner's selection or change the option snapshot.
+    selected = [...selected];
+    readKeySet(selected, 'selected choice keys');
+    Object.freeze(selected);
+  } else if (mode !== 'single') throw new TypeError('Unknown select mode.');
+  else if (selected !== null && !collection.isKey(selected)) throw new TypeError('Select requires a selected key or null.');
   flag(open, 'open'); flag(disabled, 'disabled'); flag(readOnly, 'readOnly'); flag(reducedMotion, 'reducedMotion');
   return Object.freeze({ selected, open, disabled, readOnly, blocked: disabled || readOnly, reducedMotion });
 }
@@ -48,12 +55,13 @@ function defineFamily(id, definition, combo, anchored = false) {
       throw new TypeError('Unknown select definition field: ' + field);
     }
   }
-  const { presentTrigger, presentOption, triggerMotions, optionMotions, virtualId, presentQuery, queryMotions } = definition;
+  const { presentTrigger, presentOption, triggerMotions, optionMotions, virtualId, presentQuery, queryMotions, mode = 'single' } = definition;
+  if (mode !== 'single' && mode !== 'multiple') throw new TypeError('Unknown select mode.');
   if (typeof presentTrigger !== 'function' || typeof presentOption !== 'function' ||
       (combo && typeof presentQuery !== 'function')) throw new TypeError('Missing select presentation.');
   const virtual = virtualId !== undefined;
   const Options = (virtual ? choice.virtual : choice.define)(virtual ? virtualId : '@select:options:' + id,
-    'single', { motions: optionMotions, present: presentOption });
+    mode, { motions: optionMotions, present: presentOption });
   const Trigger = control.defineButton('@select:trigger:' + id, 'toggle', {
     motions: triggerMotions, present: (props, scope) => presentTrigger(props.snapshot, scope),
   });
@@ -64,19 +72,19 @@ function defineFamily(id, definition, combo, anchored = false) {
   const Anchor = ui.component(id, { disabled: false, readOnly: false, reducedMotion: false }, (props, scope) => {
     if (!scope.localKey.trim()) throw new TypeError('Select requires a stable nonblank key.');
     if (scope.children.length || Object.keys(scope.slots).length) throw new TypeError('Select owns its content.');
-    const { open, disabled, readOnly, blocked, reducedMotion } = anchorState(props);
+    const { selected, open, disabled, readOnly, blocked, reducedMotion } = anchorState(props, mode);
     // ui.component owns this shallow props object; both kit callbacks borrow it read-only.
-    Object.freeze(props);
-    const trigger = Trigger({ key: 'trigger', snapshot: props, selected: open, onClick: props.onToggle,
+    const snapshot = Object.freeze(mode === 'multiple' ? { ...props, selected } : props);
+    const trigger = Trigger({ key: 'trigger', snapshot, selected: open, onClick: props.onToggle,
       disabled: blocked, reducedMotion });
     let header = trigger;
     if (combo) {
-      const query = Query({ key: 'query', snapshot: props, value: props.selectedText, text: props.query,
+      const query = Query({ key: 'query', snapshot, value: props.selectedText, text: props.query,
         onFocus: props.onFocus, disabled: blocked, reducedMotion });
       header = ui.row({ key: 'header', interactive: false, pointerEvents: 'none', children: [query, trigger] });
     }
     const children = [header];
-    if (!anchored && open) children.push(Options({ key: 'options', items: props.items, selected: props.selected,
+    if (!anchored && open) children.push(Options({ key: 'options', items: props.items, selected,
       disabled, readOnly, reducedMotion, style: props.optionsStyle }));
     const root = ui.column({ key: scope.key, class: props.class, style: props.style,
       interactive: false, pointerEvents: 'none', children });
@@ -98,7 +106,7 @@ function defineFamily(id, definition, combo, anchored = false) {
     }
     const { key, items, selected, disabled = false, readOnly = false, reducedMotion = false, optionsStyle } = props;
     if (typeof key !== 'string' || !key.trim()) throw new TypeError('Select surface requires a stable key.');
-    const state = anchorState({ selected, open: false, disabled, readOnly, reducedMotion });
+    const state = anchorState({ selected, open: false, disabled, readOnly, reducedMotion }, mode);
     return Options({ key, items, selected: state.selected, disabled: state.disabled,
       readOnly: state.readOnly, reducedMotion: state.reducedMotion, style: optionsStyle });
   }

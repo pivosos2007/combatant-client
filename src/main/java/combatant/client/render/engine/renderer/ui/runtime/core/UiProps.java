@@ -191,6 +191,11 @@ public final class UiProps {
         return index;
     }
 
+    boolean hasRuntimeSlot(int slot, String key) {
+        return runtimeSlots != null && slot >= 0 && slot < runtimeSlots.size
+                && key.equals(runtimeSlots.keys[slot]);
+    }
+
     /** Cold-path lookup without allocating a runtime slot. */
     Object animationOwner(String property) {
         int index = slotIndex(property);
@@ -281,7 +286,13 @@ public final class UiProps {
     boolean updateRuntime(int index, Object value) {
         revokeAnimation(index);
         RuntimeSlots slots = runtimeSlots;
-        if (slots.present[index] && Objects.equals(slots.boxed(index), value)) return false;
+        if (slots.present[index] && switch (slots.kinds[index]) {
+            case RuntimeSlots.FLOAT -> value instanceof Float f
+                    && Float.floatToIntBits(slots.floats[index]) == Float.floatToIntBits(f);
+            case RuntimeSlots.INT -> value instanceof Integer i && slots.ints[index] == i;
+            case RuntimeSlots.BOOLEAN -> value instanceof Boolean b && slots.booleans[index] == b;
+            default -> Objects.equals(slots.objects[index], value);
+        }) return false;
         slots.present[index] = true;
         slots.kinds[index] = RuntimeSlots.OBJECT;
         slots.objects[index] = value;
@@ -357,6 +368,7 @@ public final class UiProps {
         }
         @Override public int size() {
             int count = values.size();
+            if (runtimeSlots == null) return count;
             for (int i = 0; i < runtimeSlots.size; i++) if (runtimeSlots.present[i]) count++;
             return count;
         }
@@ -389,8 +401,10 @@ public final class UiProps {
         }
         @Override public Set<Map.Entry<String, Object>> entrySet() {
             LinkedHashMap<String, Object> snapshot = new LinkedHashMap<>(values);
-            for (int i = 0; i < runtimeSlots.size; i++) {
-                if (runtimeSlots.present[i]) snapshot.put(runtimeSlots.keys[i], runtimeSlots.boxed(i));
+            if (runtimeSlots != null) {
+                for (int i = 0; i < runtimeSlots.size; i++) {
+                    if (runtimeSlots.present[i]) snapshot.put(runtimeSlots.keys[i], runtimeSlots.boxed(i));
+                }
             }
             return Collections.unmodifiableMap(snapshot).entrySet();
         }

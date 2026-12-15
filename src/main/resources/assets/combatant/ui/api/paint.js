@@ -114,8 +114,54 @@ function nativeFloat(value, label) {
   return rounded || 0;
 }
 
-/** Complete fill fragments for the existing native box/compound paint path. */
+const SOLID_FIELDS = ['fill'];
+const LINEAR_FIELDS = ['startColor', 'endColor', 'angle', 'offset'];
+const CORNER_FIELDS = ['topLeftColor', 'topRightColor', 'bottomRightColor', 'bottomLeftColor'];
+
+function strokeAdmission(colors) {
+  // UiShapeRenderer gates submission on stroke alpha before resolving the explicit
+  // gradient/corner colors. Use the most opaque endpoint, not the first one.
+  let result = colors[0];
+  for (let i = 1; i < colors.length; i++) {
+    if (alphaByte(colors[i]) > alphaByte(result)) result = colors[i];
+  }
+  return result;
+}
+
+/** Lower an existing fill fragment into the independent native stroke channel. */
+function stroke(fill) {
+  if (fill === null || typeof fill !== 'object' ||
+      (Object.getPrototypeOf(fill) !== Object.prototype && Object.getPrototypeOf(fill) !== null)) {
+    throw new TypeError('Stroke requires a complete fill paint record.');
+  }
+  const descriptors = Object.getOwnPropertyDescriptors(fill);
+  const keys = Reflect.ownKeys(descriptors);
+  const fields = [SOLID_FIELDS, LINEAR_FIELDS, CORNER_FIELDS].find(candidate =>
+    candidate.length === keys.length && candidate.every(key => Object.hasOwn(descriptors, key)));
+  if (!fields || fields.some(key => !descriptors[key].enumerable || !Object.hasOwn(descriptors[key], 'value'))) {
+    throw new TypeError('Stroke requires one complete fill paint with enumerable data fields.');
+  }
+  const values = fields.map(key => {
+    // Observe tracked props without accepting values different from the validated record.
+    const value = Reflect.get(fill, key);
+    if (!Object.is(value, descriptors[key].value)) throw new TypeError('Inconsistent stroke paint field: ' + key);
+    return value;
+  });
+  if (fields === LINEAR_FIELDS) {
+    const [start, end] = values.slice(0, 2).map(value => normalize(value));
+    return Object.freeze({ stroke: strokeAdmission([start, end]), strokeStartColor: start, strokeEndColor: end,
+      strokeAngle: nativeFloat(values[2], 'Stroke angle'), strokeOffset: nativeFloat(values[3], 'Stroke offset') });
+  }
+  const colors = values.map(value => normalize(value));
+  // Explicit equal corners also prevent a solid stroke from inheriting a linear fill.
+  const [tl, tr = tl, br = tl, bl = tl] = colors;
+  return Object.freeze({ stroke: strokeAdmission(colors), strokeTopLeftColor: tl, strokeTopRightColor: tr,
+    strokeBottomRightColor: br, strokeBottomLeftColor: bl });
+}
+
+/** Complete paint fragments for the existing native flexible box/primitive/compound path. */
 export const paint = Object.freeze({
+  stroke,
   solid(value) {
     return Object.freeze({ fill: normalize(value) });
   },

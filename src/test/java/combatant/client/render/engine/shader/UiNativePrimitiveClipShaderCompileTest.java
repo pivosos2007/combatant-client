@@ -51,11 +51,7 @@ final class UiNativePrimitiveClipShaderCompileTest {
                 compile(resources, compiler, options, id("native/clip_primitive.vert"), shaderc_vertex_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_primitive_storage.frag"), shaderc_fragment_shader, vulkan);
                 compile(resources, compiler, options, id("native/clip_primitive_sampled.frag"), shaderc_fragment_shader, vulkan);
-                var materialKey = new combatant.client.render.engine.ui.material.UiMaterialRegistry.Key<>(
-                        Identifier.fromNamespaceAndPath("combatant", "material/shader/tint-band"),
-                        combatant.client.render.engine.ui.material.UiShaderMaterialSpec.class);
-                var material = combatant.client.render.engine.ui.material.UiMaterialCatalog.registry()
-                        .instantiate(materialKey, java.util.Map.of()).value();
+                var material = combatant.client.render.engine.ui.material.UiTintBandMaterial.DEFINITION.defaults();
                 for (int gradient = -1; gradient <= 1; gradient++)
                 for (int clip = 0; clip < 3; clip++) for (boolean storage : new boolean[]{false, true}) {
                     Identifier shader = material.fragmentVariant(clip, storage, gradient);

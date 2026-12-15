@@ -59,6 +59,13 @@ function opening(options) {
     }
     declaration[key] = normalize(field, Object.hasOwn(descriptors, key) ? descriptors[key].value : field.default);
   }
+  // Descriptor reads alone do not observe scalar values on tracked authoring props.
+  // Never publish a value different from the validated data snapshot.
+  for (const key of Reflect.ownKeys(descriptors)) {
+    if (!Object.is(Reflect.get(options, key), descriptors[key].value)) {
+      throw new TypeError("Inconsistent portal opening field: " + key);
+    }
+  }
   return Object.freeze(declaration);
 }
 

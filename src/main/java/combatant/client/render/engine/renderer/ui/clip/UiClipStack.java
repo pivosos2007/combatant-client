@@ -14,7 +14,8 @@ import java.util.Deque;
 
 /** Renderer-owned logical shape-clip stack behind the {@code ClipFunction} facade. */
 public final class UiClipStack {
-    private final Deque<UiClipSnapshot> layers = new ArrayDeque<>();
+    private Deque<UiClipSnapshot> layers = new ArrayDeque<>();
+    private UiClipSnapshot replayBase = UiClipSnapshot.NONE;
     private long nextSnapshotId = 1L;
 
     public boolean canPushAnalytic(UiShape shape) {
@@ -44,11 +45,33 @@ public final class UiClipStack {
 
     public UiClipSnapshot current() {
         UiClipSnapshot snapshot = layers.peek();
-        return snapshot != null ? snapshot : UiClipSnapshot.NONE;
+        return snapshot != null ? snapshot : replayBase;
     }
 
     public int depth() {
-        return layers.size();
+        return layers.size() + replayBase.primitives().size();
+    }
+
+    public boolean canPop() {
+        return !layers.isEmpty();
+    }
+
+    /** Runs with a borrowed immutable clip as the non-poppable base of an isolated stack.
+     * Local pushes intersect the captured clip; the caller's stack is restored even on failure.
+     */
+    public void withCaptured(UiClipSnapshot captured, Runnable action) {
+        java.util.Objects.requireNonNull(captured, "captured");
+        java.util.Objects.requireNonNull(action, "action");
+        Deque<UiClipSnapshot> previousLayers = layers;
+        UiClipSnapshot previousBase = replayBase;
+        layers = new ArrayDeque<>();
+        replayBase = captured;
+        try {
+            action.run();
+        } finally {
+            layers = previousLayers;
+            replayBase = previousBase;
+        }
     }
 
     /** Drop abandoned shape clips between frames, without changing snapshot IDs. */

@@ -1,313 +1,211 @@
 # Combatant Documentation Standard
 
-**Version:** 1.1  
-**Status:** Project policy  
-**Applies to:** Java source documentation, implementation comments, and documentation-only review passes
+**Version:** 2.0  
+**Status:** Project policy; replaces 1.1  
+**Language:** Technical English  
+**Scope:** All project-authored source code, irrespective of access modifier, source set, language, module or directory. The current documentation campaign has a temporary frontend-implementation exclusion defined separately in its agent assignments. The standard itself is permanent.
 
-## 1. Authority and scope
+## 1. Authority and references
 
-This document governs **what is worth documenting**, **how it must be written**, and **which existing comments must be removed** in Combatant. It is not a general Java formatting or refactoring policy.
+This standard governs source documentation, not general code formatting or functional refactoring. Use the Javadoc conventions of the JDK 25 documentation specification and the contract-oriented style of OpenJDK/Oracle and Javet. These are style and semantics references, not sources of text to copy into unrelated APIs.
 
-Use these external references for Javadoc syntax and conventions:
+- [Oracle: How to Write Doc Comments for the Javadoc Tool](https://www.oracle.com/java/technologies/javase/writing-doc-comments.html)
+- [Oracle: Requirements for Writing Java API Specifications](https://www.oracle.com/java/technologies/javase/api-specifications.html)
+- [JDK 25 Documentation Comment Specification](https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html)
+- [JDK 25 MemorySegment](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/MemorySegment.html), [Arena](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/Arena.html), [Collection](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Collection.html), [ExecutorService](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/ExecutorService.html)
+- [Javet source and API documentation](https://github.com/caoccao/Javet)
+- [Google Java Style §7](https://google.github.io/styleguide/javaguide.html#s7-javadoc) for Javadoc formatting only where consistent with this policy.
 
-- [Google Java Style Guide, §7 — Javadoc](https://google.github.io/styleguide/javaguide.html#s7-javadoc) — formatting, summary fragments, tags, and cases where Javadoc is optional.
-- [Oracle — How to Write Doc Comments for the Javadoc Tool](https://www.oracle.com/java/technologies/javase/writing-doc-comments.html) — documentation as an API contract rather than an explanation of source code.
-- [Oracle — Requirements for Writing Java API Specifications](https://www.oracle.com/java/technologies/javase/api-specifications.html) — observable behavior and testable requirements.
-- [JDK 25 — Documentation Comment Specification](https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html) — supported Javadoc syntax and tags for the project's Java version.
+MUST, MUST NOT, SHOULD and MAY have their usual normative meanings. Combatant rules control scope and content; external references control supported syntax and established conventions. Do not copy upstream prose indiscriminately or change code formatting to match an external style guide.
 
-**Precedence:** Combatant's rules below control comment content and necessity; Google and Oracle control conventions and Javadoc semantics where there is no conflict. Do not apply unrelated Google code-formatting rules as part of a documentation pass.
+## 2. Complete coverage of meaningful contracts
 
-The keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** denote requirements, prohibitions, strong recommendations, and optional practices, respectively.
+Every owned source file and declaration MUST be reviewed. Document all nontrivial types and callable contracts, including package-private and private APIs, constructors, records, interfaces, callbacks, fields and constants where their semantics matter. Do not limit documentation to published APIs or renderer classes.
 
-## 2. Core principle: document the contract, not the implementation's appearance
+A maintainer reading an IDE tooltip should be able to use the declaration correctly without reverse-engineering the implementation. For each declaration, establish which of the following facts matter, and include all relevant, verified facts:
 
-A comment is useful only if it provides information that a competent developer cannot reliably obtain from a well-named declaration, its types, and the nearby code.
-
-Prioritize, where applicable:
-
-1. **Purpose and responsibility** — what role the component serves within the system.
-2. **Observable behavior** — what callers can rely on, including important boundary conditions.
-3. **Constraints and invariants** — what must remain true, including valid units, ranges, and coordinate spaces.
-4. **Ownership and lifecycle** — who owns a resource, when it becomes valid, and who releases it.
-5. **Concurrency** — thread affinity, synchronization requirements, publication guarantees, ordering, and cancellation.
-6. **Failure semantics** — what errors mean and what state remains after failure.
-7. **Non-obvious rationale** — why a necessary constraint or unusual choice exists, supported by code or an external contract.
-
-A comment MUST NOT merely narrate the statements, intermediate values, branch structure, rendering steps, or visual appearance of the implementation. **Less accurate documentation is worse than no documentation.**
-
-When deciding whether to add a comment, ask: **What concrete mistake would a maintainer or caller make without this information?** If there is no clear answer, omit the comment.
-
-## 3. Strict prohibitions: synthetic explanations and AI-generated filler
-
-The following content is **prohibited** in new documentation and MUST be deleted or rewritten when found in existing comments.
-
-### 3.1 Unsupported claims of completeness, equivalence, and fidelity
-
-Do not claim that code:
-
-- "fully recreates", "faithfully reproduces", "perfectly matches", "replicates the original", or "implements the complete behavior";
-- "exactly matches vanilla", "provides full parity", or "recreates the original experience";
-- is "production-ready", "robust", "seamless", "highly optimized", or "zero-overhead" without a concrete, verified requirement or measurement.
-
-These claims are not technical documentation. If behavioral compatibility is a real contractual requirement, state the **specific observable compatibility condition**, its scope, and, when relevant, its verification source. Never infer fidelity from a class name or implementation shape.
-
-### 3.2 Unrequested denials, disclaimers, and defensive narration
-
-Do not write comments such as:
-
-- "This does not attempt to recreate the full vanilla pipeline."
-- "This is intentionally not a complete implementation."
-- "We deliberately avoid reproducing the original renderer."
-- "This only provides a lightweight approximation."
-- "Rather than trying to implement the complete system, we simply ..."
-- "This is not intended to ..." when no caller-facing contract depends on that statement.
-
-Do not invent a debate with an imagined previous implementation, claim deliberate intent that the source cannot establish, or justify what the code *does not* do without a concrete reason.
-
-**Exception:** A negative statement is allowed when it defines a necessary, verifiable contract: for example, "Does not transfer ownership of the supplied texture" or "Must not be called after shutdown." The prohibition targets rhetorical self-justification, not real constraints.
-
-### 3.3 Visual narration and implementation walkthroughs
-
-Do not describe UI/rendering output as a tour of drawing operations or subjective effects:
-
-- "Draws a beautiful rounded panel with smooth glow and soft shadows."
-- "First renders the background, then draws the icons and labels."
-- "Creates a fancy animated visual representation."
-- "Uses a simple loop to update every vertex."
-
-For rendering components, document **responsibility and contracts** instead: coordinate space, accepted inputs, clipping rules, ownership, pass requirements, ordering constraints, depth semantics, or output format—only when relevant and verified.
-
-Do not add marketing adjectives, aesthetic praise, or speculative descriptions of what something “looks like.” User-facing visual behavior MAY be specified if it is itself the external API contract, rather than an incidental account of implementation.
-
-### 3.4 Restatements, tautologies, and generic prose
-
-Forbidden patterns include:
-
-- `Gets the value.` / `Sets the value.` / `Returns true if enabled.` when the declaration already says exactly that.
-- `Constructor for Foo.` / `Foo implementation.` / `Handles Foo-related operations.`
-- `This class is responsible for managing various operations.`
-- `Checks whether the condition is met.` / `Processes the given data.`
-- Redundant `@param value the value`, `@return the result`, or tags that restate the parameter name.
-- Empty Javadoc blocks, long introductions without concrete facts, duplicate parent-interface documentation, and line-by-line translations of code.
-
-Generic wording such as "simple", "helper", "utility", "efficient", "flexible", "various", and "as needed" is not automatically invalid, but MUST be removed if it provides no specific technical meaning.
-
-### 3.5 Fabricated intent and unverified guarantees
-
-Never infer **why** something was written solely from **how** it is implemented. In particular, do not invent performance, security, synchronization, compatibility, thread-safety, or error-recovery guarantees.
-
-Where purpose cannot be confirmed, document only observable facts—or leave the comment absent. Do not cover uncertainty with confident prose.
-
-## 4. Where Javadoc is required
-
-### 4.1 Public and extension API (`api/v0` and other supported extension surfaces)
-
-Javadoc is REQUIRED for public API types and for members with a nontrivial contract. Document parameters, results, exceptions, lifecycle, and extension points as applicable. A genuinely self-explanatory member with no other contract may remain undocumented under Google's exception.
-
-Document what external callers can depend on. Avoid internal execution details unless they create a binding requirement.
-
-### 4.2 Internal classes and methods
-
-Javadoc is REQUIRED when the role or contract is non-obvious, and SHOULD be present on central abstractions, managers, schedulers, ownership boundaries, and stateful runtime components.
-
-Routine getters, setters, forwarding wrappers, obvious constructors, simple predicates, and trivial private methods SHOULD NOT receive comments merely to increase coverage.
-
-### 4.3 Overridden methods
-
-Inherited contracts MUST NOT be copied verbatim into overrides. Omit Javadoc when the inherited contract is sufficient. Document only a meaningful refinement or additional guarantee. Use `{@inheritDoc}` only if useful for a substantial extension, not as a mandatory placeholder.
-
-### 4.4 Fields and constants
-
-Document a field only when its meaning cannot be inferred, especially if it has unusual units, a sentinel value, lifecycle significance, thread-visibility requirements, or a non-obvious invariant. Do not comment every field or enum constant by default.
-
-### 4.5 Implementation comments (`//` and `/* ... */`)
-
-Use sparingly for a **local, non-obvious constraint or rationale** that belongs next to a specific statement. Do not replace a missing Javadoc contract with an implementation comment. Delete comments that merely summarize the next few lines.
-
-## 5. Content and formatting
-
-- Write source documentation in **technical English**. Be precise, concise, neutral, and factual. Use the terminology of the relevant subsystem.
-- Use the existing traditional `/** ... */` Javadoc style in Combatant. Do not convert comments to `///` in a documentation-only pass merely because JDK 25 supports it.
-- Start with a short summary that states the actual responsibility or behavior. Follow with additional detail **only if needed**.
-- Prefer plain affirmative statements. Do not use first-person narration (`we`, `I`), conversational filler, historical anecdotes, or speculative assertions.
-- Use `{@code ...}` for code literals and `{@link ...}` or `@see` for useful Java-symbol references. Links MUST resolve to the intended declaration.
-- Use `@param` for meaningful constraints (including nullability, permitted range, units, or ownership); `@return` for non-obvious semantics, special results, and nullable outcomes; `@throws` for exceptions and their trigger conditions. Follow Javadoc rules for required tags in published API.
-- Use `@since` for externally versioned APIs only where the introduced version is known. Use `@deprecated` with the supported replacement or migration instruction where one exists. Do not invent version numbers or replacement APIs.
-- Never include empty, boilerplate, contradictory, or unverifiable tags.
-- State units and coordinate spaces explicitly when ambiguous: pixels versus framebuffer pixels, ticks versus milliseconds, world versus local coordinates, radians versus degrees, linear versus sRGB values.
-- Avoid implementation details that may change without changing the contract, such as particular collections, loops, cache structures, or call sequences, unless the detail is itself a required invariant.
-
-## 6. Subsystem-specific requirements
-
-### 6.1 Fabric, Minecraft, and Mixin
-
-Document non-obvious injection and compatibility constraints, especially:
-
-- **Target and purpose:** what behavior is intercepted and what contract the hook establishes.
-- **Timing:** when the hook runs relative to relevant state changes or events.
-- **Cancellation and side effects:** what callers can observe after an injection.
-- **Version assumptions:** only when verified against the actual target signatures or metadata.
-
-Do not document a Mixin by paraphrasing every annotation, claim vanilla equivalence, or say that the hook "recreates" original behavior. Beware of false IntelliJ warnings where methods or accessors are invoked by Mixin transformation rather than direct Java references.
-
-### 6.2 Rendering, RHI, OpenGL/Vulkan, and native resources
-
-For resource-bearing API boundaries, explicitly document as appropriate:
-
-- who owns the GPU/native object and who must close it;
-- valid render/backend thread and allowed command submission phase;
-- when the handle becomes valid, and how it behaves after disposal;
-- pass, framebuffer, synchronization, and layout/precondition requirements;
-- which memory or GPU resources survive a failed operation.
-
-Do **not** provide a visual walkthrough of shapes, gradients, blur, shaders, animation, or drawing order unless the order is a binding correctness constraint.
-
-### 6.3 Concurrency and asynchronous operations
-
-For nontrivial async APIs, document: executor or thread affinity, ordering guarantees, visibility/ownership of shared state, cancellation behavior, and result/error propagation. Distinguish scheduling work from completing it. Do not say "thread-safe" unless the supported access pattern has been established.
-
-### 6.4 Events and lifecycle
-
-Specify event phase, dispatch context, whether handlers may mutate/cancel the event, and registration/unregistration requirements if relevant. State whether repeated initialization, suspension, reload, and shutdown calls are permitted.
-
-### 6.5 Configuration, persistence, and serialization
-
-Document persisted keys or format contracts only at stable boundaries. State defaults, migration rules, whether writes are atomic, backup/recovery behavior, and how failures surface—when these facts are established. Do not restate fields serialized by each method.
-
-### 6.6 Scripting and extension runtimes
-
-Document exposed capabilities, call context, lifetime of host objects, error propagation, allowed threading, and restrictions that script authors must respect. Avoid generated descriptions of every JavaScript-facing function when the signature is self-explanatory.
-
-### 6.7 Mathematical and protocol code
-
-Document assumptions, ranges, units, numerical stability conditions, bit layouts, wire-format compatibility, and edge-case semantics. A formula or algorithm explanation is appropriate when it prevents a likely error; a line-by-line walkthrough is not.
-
-## 7. Examples: reject versus accept
-
-These examples are illustrative; the correct text must still be verified against the actual implementation.
-
-**Rejected — promotional or defensive:**
-
-```java
-/**
- * Faithfully recreates the original renderer with a lightweight solution.
- * This intentionally does not attempt to implement the full vanilla pipeline.
- */
-```
-
-**Acceptable — verified responsibility:**
-
-```java
-/** Coordinates render passes submitted through the active RHI backend. */
-```
-
-**Rejected — visual narration:**
-
-```java
-/** Draws a smooth glowing outline around the selected entity. */
-```
-
-**Acceptable — if relevant to the API and true:**
-
-```java
-/**
- * Submits the selection outline in framebuffer pixel coordinates.
- * Requires an active world-overlay pass.
- */
-```
-
-**Rejected — self-evident method:**
-
-```java
-/** @return whether the module is enabled */
-public boolean isEnabled();
-```
-
-**Preferred:** omit the comment if no additional contract exists.
-
-**Acceptable — resource contract:**
-
-```java
-/**
- * Returns the texture currently owned by this atlas.
- * The caller must not close the returned texture.
- *
- * @return the atlas texture, or {@code null} before initialization
- */
-```
-
-**Acceptable — async contract:**
-
-```java
-/**
- * Schedules a configuration write after the current debounce interval.
- * A subsequent request for the same key replaces the pending deadline.
- */
-```
-
-**Acceptable — essential negative statement:**
-
-```java
-/**
- * Returns a borrowed handle. Closing the handle is the owner's responsibility.
- */
-```
-
-The examples above are **templates**, not statements about existing Combatant APIs. Never insert one without verifying it against the relevant code.
-
-## 8. Cleanup policy for existing comments
-
-Documentation passes MUST **audit existing comments before adding new ones**. The goal is accuracy and signal density, not maximizing the number of Javadoc blocks.
-
-Classify each existing comment:
-
-| Action | Criteria |
+| Contract dimension | Information to establish |
 | --- | --- |
-| **KEEP** | Correct, specific, useful, non-redundant. |
-| **REWRITE** | Contains a valuable contract but is vague, partly inaccurate, verbose, or mixed with forbidden filler. |
-| **DELETE** | Tautology, visual walkthrough, speculative intent, AI-style disclaimer, unsupported fidelity claim, duplicate of an inherited contract, or obsolete information without a useful remainder. |
-| **VERIFY / DEFER** | May encode a meaningful constraint, but the claim cannot be confirmed from available code, tests, or verified external APIs. |
+| Responsibility | What operation or abstraction actually provides; observable behavior. |
+| Inputs | Meaning, admissible values, units, coordinate space, nullability, ownership, normalization, aliasing. |
+| Output | Meaning of every significant outcome; null, empty, sentinel, identity, mutability, borrowed versus owned, validity period. |
+| State | Preconditions, postconditions, invariants, mutation, side effects, callbacks, idempotency, reentrancy. |
+| Failure | Exception triggers, typed refusal/failure meanings, partial effects, cleanup, retry and recovery limits. |
+| Lifetime | Creation, transfer, release, invalidation, resource generation, owner and disposal. |
+| Concurrency | Required thread, synchronization, visibility, ordering, cancellation, completion versus submission. |
+| Limitations | Unsupported cases, capability constraints, numerical error, backend differences, blocking and expensive operations when relevant. |
+| Rationale | Non-obvious correctness constraints or implementation decisions supported by evidence. |
 
-When rewriting, preserve **only verified information**. Do not replace one vague comment with another more polished but equally empty one. If an existing misleading comment contains no independent fact worth preserving, delete it rather than manufacturing a replacement.
+Not all dimensions apply to every declaration. Omit irrelevant tags and text. Trivial accessors, transparent delegations, obvious constructors and self-explanatory constants MAY be left undocumented **only after review**. A public API type requires a type-level contract. A routine getter may still need documentation when its return is mutable, borrowed, nullable, cached, stale, effective rather than configured, or valid only for a particular lifetime. A private function needs documentation when its preconditions or effects are non-obvious. There is no percentage target or minimum line count.
 
-A deletion MUST NOT remove an actual legal/license notice, supported compatibility requirement, protocol definition, licensing attribution, or critical non-obvious constraint. Treat these as protected until reviewed.
+## 3. Evidence and accuracy
 
-For documentation-only passes:
+Read the current declaration, its implementations, relevant callers, tests and resource/owner lifecycle. For virtual methods inspect the interface and relevant overrides. For external contracts consult the actual targeted dependency version, source, bytecode signatures or official specification. A declaration's name is not evidence of a guarantee. A test alone is not proof of stronger guarantees than it exercises.
 
-1. Read the declaration, relevant callers, implementations, and lifecycle paths before changing a contract.
-2. Delete or rewrite forbidden comments; add only missing documentation that passes the usefulness test.
-3. Do **not** change Java behavior, signatures, imports, formatting outside affected comments, resource files, or line endings as an incidental cleanup.
-4. Do not introduce speculative documentation to satisfy inspections. If the code does not prove a claim, leave it undocumented and report it for review.
-5. Report counts of kept, rewritten, deleted, and deferred comments, with important semantic uncertainties noted separately.
-6. Review changes for Javadoc syntax, links, and semantic correctness. A successful Javadoc parse does not prove that a documented guarantee is true.
+Distinguish enforced preconditions from caller obligations, current implementation behavior from an intended API contract, and observable semantics from implementation notes. Do not describe a proposed design from a task specification as already implemented. Do not invent intent, ownership, thread safety, performance, compatibility, atomicity or recovery guarantees. State verified limitations, including existing defects when a maintainer needs to know them to use the API safely; report discovered defects separately. If evidence is insufficient, defer that claim, not the entire surrounding file audit. Documentation-only agents MUST NOT repair the defect.
 
-## 9. Review and enforcement
+## 4. Java documentation conventions
 
-A comment is acceptable only if all answers below are **yes**:
+Use traditional `/** ... */` Javadoc, in technical English. Keep the summary short, in the conventional third-person form (`Returns`, `Acquires`, `Submits`, `Represents`); for types use a descriptive noun phrase or direct sentence. The first sentence must work independently in IDE summaries. Use additional paragraphs only for real information. Place prose before block tags, use `<p>` for subsequent paragraphs, use valid Javadoc HTML when needed, and keep formatting consistent with adjacent code. Do not convert to `///` during this campaign.
 
-- **Useful:** Does it provide meaningful information beyond the declaration and obvious code?
-- **True:** Can each technical assertion be supported by the implementation, tests, or verified external contract?
-- **Contract-focused:** Does it describe responsibility, guarantees, constraints, or essential rationale rather than a visual or procedural walkthrough?
-- **Minimal:** Would deleting any sentence lose useful information?
-- **Neutral:** Does it avoid promotional language, hypothetical defenses, completeness claims, and AI-style filler?
-- **Current:** Does it agree with the current code and targeted Minecraft/Java environment?
+### 4.1 Methods and constructors
 
-Use Javadoc/DocLint and appropriately scoped IDE/Checkstyle inspections to catch malformed syntax, unresolved links, and missing published-API documentation. **Do not** impose universal Javadoc coverage on private helpers or treat warning counts as a quality metric. No automatic generator or reviewer may waive the semantic checks above.
+- Describe the actual operation and significant preconditions and effects. Document meaningful parameters in declaration order, including generic parameters when relevant. In documented nontrivial public/extension methods include all applicable required Javadoc tags; do not write placeholder tags just to fill a checklist.
+- `@return` explains what the result means, special cases, ownership/lifetime and status semantics; omit for `void` and constructors. A simple return sentence may be sufficient for a trivial internal declaration that merits a comment.
+- `@throws` names a real exception and its trigger. Include significant checked and unchecked exceptions callers must handle or avoid. Do not mechanically list every theoretical JVM exception or implementation accident. Typed refusals are return outcomes, not exceptions.
+- Use `{@code ...}` for literals, IDs, expressions and small fragments; `{@link ...}` and `@see` for precise, resolvable references to related declarations. Avoid links that add no value. Use `{@value}` when the actual constant value is part of the documentation and the tool supports it.
+- Document argument mutation, returned aliases, defensive copies, resource ownership, callbacks, blocking, thread constraints and failure effects whenever significant.
+- Use `@since` only for known public API versions, and `@deprecated` for existing deprecated declarations with verified reason and replacement or migration path. Do not introduce annotations or deprecations in a comment pass.
 
-### Definition of done
+### 4.2 Contracts versus notes
 
-A documentation pass is complete when the touched area's comments accurately describe its meaningful contracts, prohibited text is removed, unnecessary comments are absent, and implementation behavior remains unchanged. Documentation density is **not** a success criterion.
+| Form | Use |
+| --- | --- |
+| Main description and standard tags | Normative caller-visible contract. |
+| `@apiNote` | Useful non-normative advice, examples or usage caveats. |
+| `@implSpec` | Obligations of implementations/overrides; not a description of a particular algorithm. |
+| `@implNote` | Current implementation behavior, verified caveat, cost or rationale which is not an API guarantee. |
+
+Use the last three tags only when supported by the repository's Javadoc tool configuration. If support is not established, use a clearly named ordinary paragraph such as `<p><b>Implementation note:</b> ...` and report the tooling requirement; do not edit Gradle or DocLint flags as a comment-only change. A required caller precondition belongs in the contract, not buried in an implementation note.
+
+### 4.3 Types, fields, records and packages
+
+- A type's description defines responsibility, state/ownership model, lifecycle, concurrency, important invariants and supported usage when relevant. Do not enumerate methods or repeat each member's documentation.
+- Document meaningful record components with `@param`, including units, valid ranges, immutability and ownership. Do not repeat their names as descriptions.
+- Fields/constants/enum members merit documentation for non-obvious units, sentinels, bit meanings, layout, lifetime, visibility, state transitions or numerical conventions. Group related invariants at their owner when clearer.
+- Overrides inherit their base contract. Omit redundant Javadoc; use `{@inheritDoc}` only for useful refinements where needed. A concrete implementation may add verified restrictions or implementation notes without falsely weakening an interface contract.
+- Document shared package-level rules in existing `package-info.java` when useful. New package-info files require separate authorization and should follow final package restructuring. Never add annotations or change package declarations during this campaign.
+
+## 5. Implementation comments and known problems
+
+Inline comments are for non-obvious reasons or invariants local to code: a required barrier, unusual ordering, ownership transfer, arithmetic derivation, workaround or compatibility issue. Explain why the constraint matters, not what the next statement visibly does. Long explanations are appropriate only when the algorithm or correctness argument genuinely needs them.
+
+A `TODO` names a specific unfinished action; a `FIXME` names a concrete present defect. Preserve meaningful existing tasks, issue links and workarounds. Remove stale or completed TODOs only after verification. Do not use TODO/FIXME as a vague roadmap, a substitute for documenting a known caller-visible limitation, or a marker for agent progress. Record unresolved documentation claims and discovered bugs in the external campaign report.
+
+Examples (illustrative, not assertions about current implementations):
+
+```java
+// Keep the allocation alive until the submission fence signals.
+// A zero-sized region is legal here but must not reach the native dispatch.
+// FIXME: The copy extent is taken from mip 0 rather than the selected mip.
+```
+
+## 6. Subsystem-specific obligations
+
+| Area | Document when relevant |
+| --- | --- |
+| RHI, GPU resources, GL/VK | Ownership/borrowing, object generation, device identity, thread, submission phase, formats, units, sample counts, usage flags, barriers, layouts, in-flight lifetime, retirement, capability checks and actual fallback limits. |
+| Frame graph, passes, effects | Resource read/write intent, lifetime and aliasing, attachment load/store, depth/color semantics, ordering, resolve, hazards, render/compute dependencies and limits. |
+| Geometry, mesh, text, MSDF | Vertex/index layout, coordinate space, winding, clipping, projection, glyph metrics, atlas generation, precision, bounds, batching and allocation lifetime. |
+| UI framework and animation | Measure/layout units, constraint propagation, dirty state, clipping, hit testing, retained identity, lifetime, interpolation clock/time units, retargeting, cancellation, ordering and invalidation. |
+| JS/V8/Javet/native transport | Isolate/thread affinity, native handle ownership, borrowing/closing, buffer bounds, layout/version, encoding, precision, ACK and revision semantics, exceptions, termination, synchronous vs asynchronous completion and publication. |
+| Java native/off-heap | Arena/segment lifetime, alignment, capacity, bounds, layout, endianness, pointer ownership, supported threads, native call error behavior and platform support. |
+| Settings/model | Configured versus effective state, identity, constraints, validation, visibility/editability/applicability/health, mutation/notification behavior, batch semantics, stale references, restrictions and typed refusal reasons. |
+| Persistence/codecs | Format/version, keys, migration, loss/unknown data policy, atomicity/durability boundaries, partial failures, retries, load vs apply semantics. |
+| Runtime/lifecycle/events | Owner scope, actual vs desired state, event phase/order/cancellation, failure boundaries, cleanup, reentrancy, suspension, recovery, subscriber lifetime and thread affinity. |
+| Input/actions | Physical vs logical keys, focus, PRESS/HOLD, execution gates, pending edges, registration ownership, capture/rebind policy and invalidation. |
+| Commands/automation/features | Observable operations, argument semantics, preconditions, state transitions, scheduling, units, failure and cancellation; no gameplay algorithm changes. |
+| Networking/protocol | Wire layouts, version, byte order, ranges, sentinels, validation, state ownership and sequencing. |
+| Mixins/accessors | Exact target and verified reason for injection, timing relative to target state, effect/cancellation, version-dependent assumptions, actual upstream defect and workaround constraints. No annotation paraphrase. |
+| Optional integrations | Required dependency and version/capability assumptions, detection, lifetime, behavior when absent and actual failure policy. |
+| Tests | Non-obvious regression scenario, fixture invariants, expected ordering/side effects, parameterized cases and why a test boundary matters. Do not narrate assertions or test method names. |
+| Build/codegen/tools | Inputs and outputs, generation invariants, invalidation and caching, determinism, path/version assumptions, side effects, exit/failure behavior, generated source authority. |
+
+## 7. Other source languages
+
+Apply the same contract standard to project-owned GLSL, compute shaders, JS/TS/TSX, Groovy/Gradle, scripts and native code where present. Use native documentation conventions (JSDoc/TSDoc where appropriate, concise shader interface and algorithm comments, script help conventions) instead of Java tags unsupported by the language. Preserve shader `#version`/extension order, binding and packing declarations, macro semantics and `#line` requirements. Document data layout, coordinate space, color space, units, precision, dispatch/workgroup constraints, memory visibility and synchronization where applicable. Do not turn a shader into a visual walkthrough.
+
+Treat generated source as generator-owned: audit and document its authoritative template/generator, not repeatedly overwrite emitted files. Protect tool directives (`@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, purity pragmas, build directives, docstrings used at runtime, executable PowerShell help/directives, shebangs and equivalent language features). A documentation-only pass cannot alter their behavior. Non-source assets, binaries, lockfiles, vendored code and generated outputs are not targets for blanket comment injection. Identify them in the scope ledger with a precise reason.
+
+## 8. Prohibited writing patterns
+
+Delete or rewrite inaccurate, obsolete or meaningless prose. In particular:
+
+- No marketing, aesthetic praise, unsupported performance or fidelity claims ("fully recreates", "exact vanilla parity", "robust", "seamless", "zero-overhead").
+- No rhetorical disclaimers or imagined debates ("This does not attempt to recreate ...", "we intentionally avoid ...") unless a negative statement is a genuine verified contract ("The caller must not close the borrowed view").
+- No generic introductions ("This class is responsible for handling various ..."), tautologies, constructor/getter/setter boilerplate, `@return the result`, empty tags, or duplicated inherited documentation.
+- No line-by-line code narration, rendering walkthroughs, subjective visuals, hypothetical future architecture, invented intent or made-up guarantees.
+- No agent names, task IDs, patch numbers, stage labels, temporary assignment commentary, completion claims or artificial changelogs in production comments. Genuine issue identifiers and relevant upstream version constraints are allowed.
+- No `// FIX` without the actual defect; no vague TODOs; no mechanically generated comments of identical shape on every member.
+
+Do not remove verified legal attribution, protocol constraints, compatibility rationale or significant correctness notes as stylistic cleanup.
+
+## 9. Examples of the expected style
+
+Examples are illustrative only unless explicitly verified against a target revision. Use their structure, never blindly paste the claims.
+
+### Resource lifetime
+
+```java
+/**
+ * Acquires a temporary texture matching the descriptor.
+ *
+ * <p>The contents are undefined upon acquisition. The caller must return
+ * the texture to the originating pool before releasing its owner scope.
+ *
+ * @param descriptor the required texture properties
+ * @return the borrowed texture
+ */
+```
+
+### Mutation and result semantics
+
+```java
+/**
+ * Attempts to replace the configured value.
+ *
+ * @param candidate the proposed value in milliseconds
+ * @return the mutation outcome; a refused request leaves the configured value unchanged
+ */
+```
+
+### Concurrent API
+
+```java
+/**
+ * Schedules a write for the supplied key.
+ *
+ * <p>A subsequent request replaces the pending deadline for the same key.
+ * Returning from this method does not imply that the write is durable.
+ *
+ * @param key the document identity
+ * @param delay the debounce interval
+ */
+```
+
+### A verified limitation or implementation-specific cost
+
+```java
+/**
+ * Returns a view of the current native buffer.
+ *
+ * @return a borrowed view, valid until the next buffer reallocation
+ * @throws IllegalStateException if the buffer owner is closed
+ */
+```
+
+### Avoid
+
+```java
+/** Gets the value. */
+// Check whether the value is null.
+/** Provides a robust and efficient rendering solution. */
+```
+
+If no useful contract remains, omit the comment. The goal is complete semantic coverage, not comment density.
 
 ## 10. License headers and attribution
 
-- Retain all existing licensing and provenance statements, including original author names,
-  third-party links and additional license restrictions. Legal comments are not stylistic noise.
-- Use the repository's existing Combatant GPL header for project-authored Java source, tests,
-  project scripts and shaders that otherwise lack one. Never invent authorship or an upstream license.
-- Keep Java headers before the package declaration. Keep GLSL `#version` as the first directive;
-  put the license after the version/extension prelude. Preserve script shebangs where present.
-- Do not apply the Combatant copyright statement to third-party or unverified-origin sources.
-  Record those cases for human provenance review, without removing their attribution.
-- Generated artifacts should ideally inherit their header from their source generator. When a
-  checked-in generated file is edited, verify that the loader accepts the header.
-- License-only changes must leave runtime source tokens and all resource identifiers unchanged.
+Retain all existing legal and provenance notices, third-party restrictions and mandatory attribution. Do not replace an upstream copyright with Combatant's. For verified project-authored source missing a required header, use the repository's existing GPLv3 header; if origin is uncertain report it. Keep Java headers before the package declaration, GLSL version/extension prelude before the license, and shebangs/directives intact. Generated artifacts should inherit the correct header from their authoritative generator. Never invent license, authorship, version or provenance.
+
+## 11. Documentation-only execution and validation
+
+- Audit each comment: KEEP, REWRITE, DELETE, ADD (missing meaningful contract), or VERIFY/DEFER (insufficient evidence). Record coverage for files even when no diff is necessary.
+- Change only documentation comments and their immediately necessary surrounding whitespace. No implementation, signatures, annotations, imports, visibility, packages, resources, shader expressions, directives, localization, generated output, filenames, broad formatting, encoding/BOM or line-ending changes. Do not edit tests' assertions. Do not add code for a missing contract or fix discovered defects.
+- Compare pre/post source with language-aware lexical validation, not regex comment stripping. Preserve literal contents and all non-comment tokens; Java Unicode escape preprocessing, text blocks, line-sensitive syntax, JS ASI, shader preprocessor continuations, tool directives and runtime-sensitive comments must be considered. Token equality alone is insufficient for line-sensitive or comment-sensitive languages; verify these additional invariants and defer any file whose safety cannot be established. Do not claim universal bytecode equivalence: comment edits can change source-line/debug metadata and generated Javadoc.
+- Perform patch preflight, syntax/link checks where permitted, protected-header/directive checks and a semantic review against the pinned source. Javadoc/DocLint can catch syntax and link problems, not the truth of claims. Do not enable tools, compile, run tests or modify build configuration without authorization.
+- Record evidence for any non-obvious guarantee or limitation, coverage of each source file, changed paths, unresolved claims and defects separately from the source comments. Do not fabricate verification results.
+
+## 12. Acceptance
+
+Every in-scope file has a recorded audit disposition; all its meaningful contracts are documented, inaccuracies and filler are removed, protected comments are intact, and no functional source changes occurred. There is no blanket documentation quota. The owner/integrator validates the final applied patch series against the current integrated revision. New or modified APIs must obey this standard thereafter; earlier documentation approval does not grandfather a stale contract.

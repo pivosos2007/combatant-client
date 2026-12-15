@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 
-import { ui, normalizeFlexBasis, normalizeLayoutExtent, normalizeGridValue } from './ui.js';
+import { ui, normalizeFlexBasis, normalizeFlexFactor, normalizeLayoutExtent, normalizeGridValue } from './ui.js';
 
 const ITEM_FIELDS = new Set([
   'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight',
@@ -20,6 +20,7 @@ const ANCHOR_FIELDS = ['left', 'top', 'right', 'bottom'];
 const POSITION_FIELDS = new Set(['mode', ...ANCHOR_FIELDS]);
 const LAYOUT_FIELDS = new Set(['frame', 'flow', 'grid', 'gridItem', 'spacing', 'position', 'viewport']);
 const GRID_FIELDS = new Set(['columns', 'rows', 'gap', 'align', 'justify']);
+const GRID_TRACK_LIMIT = 65536;
 const GRID_ITEM_KEYS = Object.freeze({ row: 'gridRow', column: 'gridColumn', rowSpan: 'rowSpan', columnSpan: 'columnSpan' });
 const ADAPTIVE_FIELDS = new Set(['minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'layout']);
 const FLOW_TYPES = new Set(['root', 'panel', 'row', 'column', 'stack', 'scroll']);
@@ -76,7 +77,8 @@ function readFrame(constraints, style) {
       const basis = normalizeFlexBasis(value);
       if (basis != null) style[key] = basis;
     } else if (key === 'flexGrow' || key === 'flexShrink') {
-      if (value !== undefined) style[key] = dimension(value, key);
+      const factor = normalizeFlexFactor(key, value);
+      if (factor != null) style[key] = factor;
     } else {
       const extent = normalizeLayoutExtent(key, value);
       if (extent != null) style[key] = extent;
@@ -220,9 +222,35 @@ function gridToken(token) {
   return value;
 }
 
+function gridSegments(parts, key, limit) {
+  if (!parts.length || parts.length > limit) throw new TypeError('Grid track count exceeds the allowed capacity.');
+  const segments = new Array(parts.length);
+  let count = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (typeof part !== 'number' && typeof part !== 'string') throw new TypeError('Grid segments must be numbers or track strings.');
+    const segment = normalizeGridValue(key, typeof part === 'number' ? gridNumber(part, 'Fixed track') : part);
+    if (segment === 'none') throw new TypeError('Use none as the entire Grid template.');
+    count++;
+    for (let offset = segment.indexOf(' '); offset >= 0; offset = segment.indexOf(' ', offset + 1)) count++;
+    if (count > limit) throw new TypeError('Grid track count exceeds the allowed capacity.');
+    segments[i] = segment;
+  }
+  return segments.join(' ');
+}
+
+function repeatTracks(count, ...pattern) {
+  if (!Number.isInteger(count) || count < 1 || count > GRID_TRACK_LIMIT) {
+    throw new RangeError('Grid repetition count must be an integer between 1 and 65536.');
+  }
+  const segment = gridSegments(pattern, 'gridTemplateColumns', Math.floor(GRID_TRACK_LIMIT / count));
+  return count === 1 ? segment : (segment + ' ').repeat(count - 1) + segment;
+}
+
 const track = Object.freeze({
   fixed: size => gridToken(gridNumber(size, 'Fixed track')),
   auto: () => 'auto',
+  repeat: repeatTracks,
   fr: weight => gridToken(gridNumber(weight, 'Fractional weight') + 'fr'),
   minmax: (min, max) => gridToken('minmax(' + gridNumber(min, 'Minimum') + ',' +
     (max === 'auto' ? max : gridNumber(max, 'Maximum')) + ')'),
@@ -232,14 +260,7 @@ const track = Object.freeze({
 
 function gridTemplate(value, key) {
   if (!Array.isArray(value)) return normalizeGridValue(key, value);
-  if (!value.length || value.length > 65536) throw new TypeError('Grid template requires 1–65536 tracks; use none to clear.');
-  const tokens = new Array(value.length);
-  for (let i = 0; i < value.length; i++) {
-    const token = value[i];
-    if (typeof token !== 'number' && typeof token !== 'string') throw new TypeError('Grid tracks must be numbers or track tokens.');
-    tokens[i] = typeof token === 'number' ? track.fixed(token) : gridToken(token);
-  }
-  return normalizeGridValue(key, tokens.join(' '));
+  return gridSegments(value, key, GRID_TRACK_LIMIT);
 }
 
 function readGrid(profile, style) {

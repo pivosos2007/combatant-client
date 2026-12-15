@@ -14,9 +14,8 @@ import combatant.client.render.engine.core.FrameLifecycle;
 import combatant.client.render.engine.rhi.shader.MeshPipelineDescriptor;
 import combatant.client.render.engine.shader.CombatantShaderSources;
 import combatant.client.render.engine.shader.CombatantShaderSources.SurfaceOutput;
-import combatant.client.render.engine.ui.material.UiMaterialCatalog;
-import combatant.client.render.engine.ui.material.UiMaterialRegistry;
-import combatant.client.render.engine.ui.material.UiMaterialResources;
+import combatant.client.render.engine.ui.material.UiTintBandMaterial;
+import combatant.client.render.engine.ui.material.UiMaterialContract;
 import combatant.client.render.engine.ui.material.UiShaderMaterialSpec;
 import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
@@ -27,19 +26,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 
-/** Resource publication hook for the existing material registry and native mesh pipeline cache.
- * The registry lock freezes definitions only for this infrequent reload operation. No live
- * material instance, provider pin, framebuffer or table allocation participates in precompile. */
+/** Precompile code-owned shader contracts during ordinary GLSL resource reload. */
 public final class UiShaderMaterialReload {
     private UiShaderMaterialReload() {}
 
     public static void prepare(ResourceManager resources) {
         Objects.requireNonNull(resources, "resources");
-        var registry = UiMaterialCatalog.registry();
-        UiMaterialResources.reload(resources, registry, definitions -> prepareGeneration(resources, definitions));
+        prepareGeneration(resources, List.of(UiTintBandMaterial.DEFINITION));
     }
 
-    private static void prepareGeneration(ResourceManager resources, List<UiMaterialRegistry.Definition<?>> definitions) {
+    private static void prepareGeneration(ResourceManager resources, List<UiMaterialContract.Definition<?>> definitions) {
         validateSources(resources, definitions);
         if (RenderSystem.tryGetDevice() == null) return;
         if (!RenderSystem.isOnRenderThread() || CombatantRenderSystem.lifecycle() != FrameLifecycle.IDLE)
@@ -73,7 +69,7 @@ public final class UiShaderMaterialReload {
     /** Validate every registered shader's ABI and include graph, even if a device is not yet
      * available. Sampled-only variants cover each semantic combination. Storage-specific
      * permutations are compiled by the active backend during generation preparation. */
-    static void validateSources(ResourceManager resources, List<UiMaterialRegistry.Definition<?>> definitions) {
+    static void validateSources(ResourceManager resources, List<UiMaterialContract.Definition<?>> definitions) {
         var seen = new LinkedHashSet<Identifier>();
         for (var definition : definitions) {
             if (!(definition.defaults() instanceof UiShaderMaterialSpec material)) continue;

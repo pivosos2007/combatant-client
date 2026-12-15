@@ -6,7 +6,8 @@
  */
 
 import { ui, guardComponentRoot } from './ui.js';
-import { control, captureOwnedChildren, validateOwnedShell, validateOwnedDecoration } from './control.js';
+import { control, captureOwnedChildren, validateOwnedShell, validateOwnedDecoration,
+  revalidateOwnedComponent } from './control.js';
 
 const PANEL_SLOTS = new Set(['heading', 'actions', 'media', 'footer']);
 const ROW_SLOTS = new Set(['leading', 'label', 'description']);
@@ -112,10 +113,17 @@ function defineRow(id, definition = EMPTY) {
   });
 }
 
+function validateActionItem(node, expected) {
+  validateOwnedShell(node, expected.shell);
+  revalidateOwnedComponent(node.children[0]);
+  if (expected.actions !== undefined) validateOwnedShell(node.children[1], expected.actions);
+}
+
 /**
  * A card or collection item with a single primary activation owner and independent
  * sibling controls. Disabled affects the primary action, not the action region.
- * The kit must keep the regions nonoverlapping; this does not add hit routing.
+ * The kit must keep the regions nonoverlapping. Modifiers must preserve the
+ * primary activation owner and the passive shells of both action regions.
  */
 function defineActionItem(id, kind, definition) {
   validateFields(definition, ['direction', 'styles', 'button'], 'action item definition');
@@ -138,7 +146,11 @@ function defineActionItem(id, kind, definition) {
     }
     const children = [Activation({ ...activationProps, key: 'activation', slots, children: scope.children })];
     appendRegion(children, 'row', 'actions', styles, overrides, scope.slots.actions);
-    return region(direction, scope.key, styles.root(style), children, false, className);
+    const node = region(direction, scope.key, styles.root(style), children, false, className);
+    return guardComponentRoot(node, validateActionItem, {
+      shell: captureOwnedChildren(node.children),
+      actions: node.children.length > 1 ? captureOwnedChildren(node.children[1].children) : undefined,
+    });
   });
 }
 

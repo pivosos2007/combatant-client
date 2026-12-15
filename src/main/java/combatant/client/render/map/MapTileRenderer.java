@@ -92,11 +92,12 @@ public final class MapTileRenderer implements AutoCloseable {
 
     public void render(MapViewport viewport, List<MapTileDrawBatch> batches) {
         if (viewport == null || batches == null || batches.isEmpty()) return;
-        try (ClipFunction.Scope ignored = ClipFunction.rectScope(
+        try (ClipFunction.Scope clip = ClipFunction.rectScope(
                 viewport.screenBounds().x(),
                 viewport.screenBounds().y(),
                 viewport.screenBounds().width(),
                 viewport.screenBounds().height())) {
+            if (!clip.active()) return;
             List<MapTileDrawBatch> ordered = batches.stream()
                     .sorted(Comparator
                             .comparingInt(MapTileDrawBatch::lod).reversed()

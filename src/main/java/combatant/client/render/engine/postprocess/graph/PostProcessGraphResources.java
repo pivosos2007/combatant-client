@@ -24,8 +24,12 @@ import combatant.client.render.engine.rhi.shader.RhiStorageImage;
 import combatant.client.render.engine.rhi.shader.StorageAccess;
 import combatant.client.render.engine.rhi.shader.StorageImageDescriptor;
 import combatant.client.render.iris.IrisSceneDepth;
+import combatant.client.util.logging.DebugLog;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /** Owns the post-process ping-pong targets and frame-local scene context. */
 public final class PostProcessGraphResources implements AutoCloseable {
@@ -36,7 +40,11 @@ public final class PostProcessGraphResources implements AutoCloseable {
     private @Nullable RhiStorageImage pingStorage;
     private @Nullable RhiStorageImage pongStorage;
     private @Nullable CombatantRhi storageOwner;
-    private boolean storageTargetsFailed;
+    // Failure ownership must survive closing a partially allocated storage pair.
+    private @Nullable CombatantRhi failedStorageOwner;
+    private final Map<GpuFormat, FailedExtent> failedStorageExtents = new HashMap<>(2);
+
+    private record FailedExtent(int width, int height) {}
     /** True when the current graph run ping-pongs through the storage images instead of framebuffers. */
     private boolean storageMode;
     private long storageLastUsedNanos;
@@ -59,6 +67,11 @@ public final class PostProcessGraphResources implements AutoCloseable {
         // Compute storage and sampler2D ping-pong surfaces cannot consume an MSAA view directly.
         // First resolve the scene into a single-sample framebuffer, then run ordinary effects.
         boolean multisampled = samples(main.getColorTextureView()) > 1;
+        if (preferStorageTargets && multisampled) {
+            DebugLog.warnOnce("postprocess-storage-multisampled-main",
+                    "Post-process storage endpoints unavailable: graph received a {}-sample {} target; using resolved raster ping-pong",
+                    samples(main.getColorTextureView()), colorFormat);
+        }
         ensurePingPong(w, h, rhi, preferStorageTargets && !multisampled, colorFormat);
         if (pingView == null || pongView == null) return false;
 
@@ -148,29 +161,12 @@ public final class PostProcessGraphResources implements AutoCloseable {
     }
 
     private void ensurePingPong(int w, int h, CombatantRhi rhi, boolean preferStorageTargets, GpuFormat colorFormat) {
-        if (storageOwner != null && storageOwner != rhi) {
-            closeStoragePingPong();
-            storageTargetsFailed = false;
-        }
+        if (storageOwner != null && storageOwner != rhi) closeStoragePingPong();
         long now = System.nanoTime();
-        if (preferStorageTargets && PostProcessExecutionPolicy.useCompute(rhi) && !storageTargetsFailed) {
-            try {
-                ensureStoragePingPong(w, h, rhi, colorFormat);
-                pingView = pingStorage != null ? pingStorage.view() : null;
-                pongView = pongStorage != null ? pongStorage.view() : null;
-                if (pingView != null && pongView != null) {
-                    storageMode = true;
-                    storageLastUsedNanos = now;
-                    return;
-                }
-            } catch (Throwable t) {
-                PostProcessExecutionPolicy.warnRuntimeFallback(
-                        "postprocess-storage-targets",
-                        "Post-process storage targets",
-                        t);
-                closeStoragePingPong();
-                storageTargetsFailed = true;
-            }
+        if (preferStorageTargets && PostProcessExecutionPolicy.useCompute(rhi)
+                && tryStoragePingPong(w, h, rhi, colorFormat)) {
+            storageLastUsedNanos = now;
+            return;
         }
 
         // The graph runs once per phase and consecutive runs can disagree on storage preference (a compute
@@ -193,12 +189,52 @@ public final class PostProcessGraphResources implements AutoCloseable {
         pongView = pong != null ? pong.getColorTextureView() : null;
     }
 
+    /** Attempts the selected compute transport, independently of raster allocation. */
+    boolean tryStoragePingPong(int w, int h, CombatantRhi rhi, GpuFormat colorFormat) {
+        if (failedStorageOwner != rhi) {
+            failedStorageExtents.clear();
+            failedStorageOwner = rhi;
+        }
+        FailedExtent failed = failedStorageExtents.get(colorFormat);
+        if (failed != null && failed.width() == w && failed.height() == h) return false;
+        // Retry only when the request actually changes; retain independent format failures.
+        failedStorageExtents.remove(colorFormat);
+        try {
+            ensureStoragePingPong(w, h, rhi, colorFormat);
+            GpuTextureView nextPing = pingStorage != null ? pingStorage.view() : null;
+            GpuTextureView nextPong = pongStorage != null ? pongStorage.view() : null;
+            if (!live(nextPing) || !live(nextPong) || nextPing.texture() == nextPong.texture()) {
+                throw new IllegalStateException("Storage ping-pong did not produce two distinct live views");
+            }
+            pingView = nextPing;
+            pongView = nextPong;
+            storageMode = true;
+            return true;
+        } catch (Throwable failure) {
+            closeStoragePingPong();
+            pingView = pongView = null;
+            boolean transientOwner = PostProcessExecutionPolicy.isTransientBackendResourceMismatch(failure);
+            if (!transientOwner) failedStorageExtents.put(colorFormat, new FailedExtent(w, h));
+            DebugLog.warnOnce("postprocess-storage-targets-" + rhi.getClass().getName() + "-" + colorFormat
+                            + (transientOwner ? "-ownership" : "-allocation"),
+                    "Post-process storage unavailable for {} {}x{} ({}); using raster: {}",
+                    colorFormat, w, h, transientOwner ? "retry next invocation" : "retry on request change",
+                    failure.toString());
+            return false;
+        }
+    }
+
+    private static boolean live(@Nullable GpuTextureView view) {
+        return view != null && !view.isClosed() && !view.texture().isClosed();
+    }
+
     private void ensureStoragePingPong(int w, int h, CombatantRhi rhi, GpuFormat colorFormat) {
         boolean ownerChanged = storageOwner != rhi;
         boolean sizeChanged = pingStorage == null || pongStorage == null
                 || pingStorage.descriptor().width() != w || pingStorage.descriptor().height() != h
                 || pongStorage.descriptor().width() != w || pongStorage.descriptor().height() != h
-                || pingStorage.descriptor().format() != colorFormat;
+                || pingStorage.descriptor().format() != colorFormat
+                || pongStorage.descriptor().format() != colorFormat;
         if (!ownerChanged && !sizeChanged) return;
 
         closeStoragePingPong();
@@ -241,9 +277,12 @@ public final class PostProcessGraphResources implements AutoCloseable {
 
 
     public void releaseBackendResources(CombatantRhi owner) {
+        if (owner == null || failedStorageOwner == owner) {
+            failedStorageExtents.clear();
+            failedStorageOwner = null;
+        }
         if (storageOwner == null || owner == null || storageOwner == owner) {
             closeStoragePingPong();
-            storageTargetsFailed = false;
             storageMode = false;
             pingView = ping != null ? ping.getColorTextureView() : null;
             pongView = pong != null ? pong.getColorTextureView() : null;
@@ -253,6 +292,8 @@ public final class PostProcessGraphResources implements AutoCloseable {
     @Override
     public void close() {
         closeStoragePingPong();
+        failedStorageExtents.clear();
+        failedStorageOwner = null;
         ping = null;
         pong = null;
         pingView = null;

@@ -21,6 +21,12 @@ final File contractFile = resolveSource(sourceSets.main.resources.srcDirs,
         'assets/combatant/ui/api/ui.contract.json', 'resources/assets/combatant/ui/api/ui.contract.json')
 final File declarationsFile = resolveSource(sourceSets.main.resources.srcDirs,
         'assets/combatant/ui/api/ui.d.ts', 'resources/assets/combatant/ui/api/ui.d.ts')
+final File mountedScriptFile = resolveSource(sourceSets.main.resources.srcDirs,
+        'assets/combatant/ui/api/mounted.js', 'resources/assets/combatant/ui/api/mounted.js')
+final File mountedDeclarationsFile = resolveSource(sourceSets.main.resources.srcDirs,
+        'assets/combatant/ui/api/mounted.d.ts', 'resources/assets/combatant/ui/api/mounted.d.ts')
+final String mountedBegin = '// BEGIN GENERATED MOUNTED SCALAR CONTRACT'
+final String mountedEnd = '// END GENERATED MOUNTED SCALAR CONTRACT'
 final File nodeTypeFile = resolveSource(sourceSets.main.java.srcDirs,
         'combatant/client/render/engine/renderer/ui/runtime/core/UiNodeType.java',
         'java/combatant/client/render/engine/renderer/ui/runtime/core/UiNodeType.java')
@@ -123,6 +129,29 @@ def loadSchema = {
             require(valid, "invalid portal default for ${field.key}")
         }
     }
+    require(schema.materialParameterKinds instanceof Map && !schema.materialParameterKinds.isEmpty(),
+            'missing material parameter kinds')
+    schema.materialParameterKinds.each { kind, descriptor ->
+        require(identifier(kind) && descriptor instanceof Map &&
+                descriptor.keySet() == (['valueType', 'range'] as Set) &&
+                descriptor.valueType in ['number', 'boolean'] && descriptor.range instanceof Boolean &&
+                (!descriptor.range || descriptor.valueType == 'number'),
+                "invalid material parameter kind ${kind}")
+    }
+    def scalar = schema.mountedScalar
+    require(scalar instanceof Map && scalar.keySet() == (['units', 'destinations', 'opcodes',
+            'maxFields', 'maxInputs', 'maxInstructions', 'maxDeclarationId'] as Set), 'invalid mounted scalar shape')
+    require(distinctStrings(scalar.units) && scalar.units.contains('scalar'), 'invalid scalar units')
+    require(scalar.destinations instanceof Map && !scalar.destinations.isEmpty() &&
+            scalar.destinations.every { key, unit -> identifier(key) && scalar.units.contains(unit) },
+            'invalid scalar destinations')
+    require(scalar.opcodes instanceof Map && !scalar.opcodes.isEmpty() &&
+            scalar.opcodes.every { key, value -> identifier(key) && value instanceof Integer && value >= 0 && value <= 255 } &&
+            new HashSet(scalar.opcodes.values()).size() == scalar.opcodes.size(), 'invalid scalar opcodes')
+    ['maxFields', 'maxInputs', 'maxInstructions', 'maxDeclarationId'].each { key ->
+        require(scalar[key] instanceof Integer && scalar[key] > 0, "invalid scalar capacity ${key}")
+    }
+    require(scalar.maxInputs <= scalar.maxFields && scalar.maxInputs <= scalar.maxInstructions, 'inconsistent scalar capacity')
     return [schema: schema, styles: styles]
 }
 
@@ -131,7 +160,7 @@ def runtimeContract = { schema, styles ->
      eventAliases: schema.eventAliases, styleKeys: new ArrayList(styles.keySet()),
      promotedStyles: schema.promotedStyles, styleValues: schema.styleValues,
      styleAliases: schema.styleAliases, styleValueAliases: schema.styleValueAliases,
-     portalOpening: schema.portalOpening]
+     portalOpening: schema.portalOpening, materialParameterKinds: schema.materialParameterKinds]
 }
 def quote = { String value -> JsonOutput.toJson(value) }
 def union = { values -> values.collect { quote(it) }.join(' | ') }
@@ -201,20 +230,64 @@ def declarationSection = { schema, styles ->
     schema.portalOpening.each { field ->
         lines.add("  ${field.key}${field.containsKey('default') ? '?' : ''}: UiPortalOpening[${quote(field.key)}];".toString())
     }
-    lines.addAll(['}>;', endMarker])
+    lines.addAll(['}>;', '',
+                  '/** Detached metadata of a native-admitted material; not a definition handle or input permission. */',
+                  'export type UiMaterialParameterMetadata = Readonly<{',
+                  '  name: string;',
+                  '  unit: string;',
+                  '} & ('])
+    schema.materialParameterKinds.each { kind, descriptor ->
+        String range = descriptor.range ? 'readonly [number, number] | null' : 'null'
+        lines.add("  | { kind: ${quote(kind)}; defaultValue: ${descriptor.valueType}; range: ${range} }".toString())
+    }
+    lines.addAll([')>;', 'export type UiMaterialMetadata = Readonly<{',
+                  '  id: string;',
+                  '  parameters: readonly UiMaterialParameterMetadata[];',
+                  '  defaultInputs: Readonly<{ lighting: string; explicitBackdrop: boolean; materialTexture: boolean }>;',
+                  '}>;', endMarker])
     return lines.join('\n')
 }
 
-def replaceSection = { String text, String section ->
+def mountedScriptSection = { scalar ->
+    [mountedBegin,
+     '// Generated from tools/ui-script-compiler/ui.schema.json; run generateUiApiContract to update.',
+     "const MAX_FIELDS = ${scalar.maxFields};",
+     "const MAX_SCALAR_INPUTS = ${scalar.maxInputs};",
+     "const MAX_SCALAR_INSTRUCTIONS = ${scalar.maxInstructions};",
+     "const MAX_DECLARATION_ID = ${scalar.maxDeclarationId};",
+     "const scalarUnits = Object.freeze(${JsonOutput.toJson(scalar.units)});",
+     "const destinations = Object.freeze(${JsonOutput.toJson(scalar.destinations)});",
+     "const opcode = Object.freeze(${JsonOutput.toJson(scalar.opcodes)});",
+     mountedEnd].join('\n')
+}
+def mountedDeclarationSection = { scalar ->
+    List<String> lines = [mountedBegin,
+            '// Generated from tools/ui-script-compiler/ui.schema.json; run generateUiApiContract to update.',
+            "export type UiScalarUnit = ${union(scalar.units)};",
+            'export type UiScalarDestinationUnits = Readonly<{']
+    scalar.destinations.each { key, unit -> lines.add("  ${key}: ${quote(unit)};".toString()) }
+    lines.addAll(['}>;', 'export type UiScalarDestination = keyof UiScalarDestinationUnits;',
+                  'export type UiScalarDestinationUnit<D extends UiScalarDestination> = UiScalarDestinationUnits[D];',
+                  "export type UiScalarOpcode = ${scalar.opcodes.values().join(' | ')};".toString(),
+                  'export type UiScalarBindings ='])
+    (1..scalar.destinations.size()).each { count ->
+        String tuple = (1..count).collect { 'UiNamedScalarBinding' }.join(', ')
+        lines.add("  | readonly [${tuple}]${count == scalar.destinations.size() ? ';' : ''}".toString())
+    }
+    lines.add(mountedEnd)
+    lines.join('\n')
+}
+
+def replaceSection = { String text, String section, String begin = beginMarker, String finish = endMarker ->
     String normalized = text.replace('\r\n', '\n')
-    int start = normalized.indexOf(beginMarker)
-    int end = normalized.indexOf(endMarker)
-    require(start >= 0 && end > start && normalized.indexOf(beginMarker, start + beginMarker.length()) < 0 &&
-            normalized.indexOf(endMarker, end + endMarker.length()) < 0, 'missing or duplicated declaration markers')
+    int start = normalized.indexOf(begin)
+    int end = normalized.indexOf(finish)
+    require(start >= 0 && end > start && normalized.indexOf(begin, start + begin.length()) < 0 &&
+            normalized.indexOf(finish, end + finish.length()) < 0, 'missing or duplicated declaration markers')
     require((start == 0 || normalized.charAt(start - 1) == '\n'.charAt(0)) &&
-            (end + endMarker.length() == normalized.length() || normalized.charAt(end + endMarker.length()) == '\n'.charAt(0)),
+            (end + finish.length() == normalized.length() || normalized.charAt(end + finish.length()) == '\n'.charAt(0)),
             'declaration markers must occupy their own lines')
-    normalized.substring(0, start) + section + normalized.substring(end + endMarker.length())
+    normalized.substring(0, start) + section + normalized.substring(end + finish.length())
 }
 
 def verifyJavaNodeTypes = { schema ->
@@ -247,6 +320,12 @@ tasks.register('generateUiApiContract') {
         String previous = declarationsFile.getText('UTF-8')
         String generated = replaceSection(previous, declarationSection(model.schema, model.styles))
         def expected = runtimeContract(model.schema, model.styles)
+        def mountedOutputs = [(mountedScriptFile): mountedScriptSection(model.schema.mountedScalar),
+                              (mountedDeclarationsFile): mountedDeclarationSection(model.schema.mountedScalar)]
+        def generatedMounted = mountedOutputs.collectEntries { target, section ->
+            require(target.isFile(), "missing mounted template ${target}")
+            [(target): replaceSection(target.getText('UTF-8'), section, mountedBegin, mountedEnd)]
+        }
         // Preserve the order of promotion/alias entries: runtime normalization is order-sensitive.
         if (!runtimeMatches(expected)) {
             contractFile.parentFile.mkdirs()
@@ -255,13 +334,17 @@ tasks.register('generateUiApiContract') {
         if (previous.replace('\r\n', '\n') != generated) {
             declarationsFile.setText(generated, 'UTF-8')
         }
+        generatedMounted.each { target, content ->
+            if (target.getText('UTF-8').replace('\r\n', '\n') != content) target.setText(content, 'UTF-8')
+        }
     }
 }
 
 tasks.register('verifyUiApiContract') {
     group = 'verification'
     description = 'Verifies generated UI metadata and declarations against the typed schema and Java node kinds.'
-    inputs.files(schemaFile, generatorFile, contractFile, declarationsFile, nodeTypeFile)
+    inputs.files(schemaFile, generatorFile, contractFile, declarationsFile, nodeTypeFile,
+            mountedScriptFile, mountedDeclarationsFile)
     doLast {
         def model = loadSchema()
         verifyJavaNodeTypes(model.schema)
@@ -272,5 +355,12 @@ tasks.register('verifyUiApiContract') {
         String previous = declarationsFile.getText('UTF-8').replace('\r\n', '\n')
         require(previous == replaceSection(previous, declarationSection(model.schema, model.styles)),
                 'ui.d.ts generated section is stale; run generateUiApiContract')
+        [(mountedScriptFile): mountedScriptSection(model.schema.mountedScalar),
+         (mountedDeclarationsFile): mountedDeclarationSection(model.schema.mountedScalar)].each { target, section ->
+            require(target.isFile(), "missing mounted template ${target}")
+            String current = target.getText('UTF-8').replace('\r\n', '\n')
+            require(current == replaceSection(current, section, mountedBegin, mountedEnd),
+                    "${target.name} generated section is stale; run generateUiApiContract")
+        }
     }
 }

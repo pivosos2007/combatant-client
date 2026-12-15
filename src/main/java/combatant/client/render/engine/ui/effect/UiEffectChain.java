@@ -64,8 +64,38 @@ public final class UiEffectChain {
                     b += ((mix.rgb() & 255) / 255f - b) * t;
                 }
                 case UiSurfaceResponse.Opacity opacity -> a *= 1f + (opacity.multiplier() - 1f) * w;
+                case UiSurfaceResponse.Mask mask -> a *= mask.inverted() ? 1f - w : w;
+                case UiSurfaceResponse.Saturation saturation -> {
+                    float factor = 1f + (saturation.factor() - 1f) * w;
+                    if (factor != 1f) {
+                        float gray = r * .2126f + g * .7152f + b * .0722f;
+                        r = filterChannel(r, gray, factor);
+                        g = filterChannel(g, gray, factor);
+                        b = filterChannel(b, gray, factor);
+                    }
+                }
+                case UiSurfaceResponse.Brightness brightness -> {
+                    float factor = 1f + (brightness.factor() - 1f) * w;
+                    if (factor != 1f) {
+                        r = filterChannel(r, 0f, factor);
+                        g = filterChannel(g, 0f, factor);
+                        b = filterChannel(b, 0f, factor);
+                    }
+                }
+                case UiSurfaceResponse.Contrast contrast -> {
+                    float factor = 1f + (contrast.factor() - 1f) * w;
+                    if (factor != 1f) {
+                        r = filterChannel(r, .5f, factor);
+                        g = filterChannel(g, .5f, factor);
+                        b = filterChannel(b, .5f, factor);
+                    }
+                }
             }
         }
         return new Color(r, g, b, a);
+    }
+
+    private static float filterChannel(float channel, float pivot, float factor) {
+        return Math.clamp(pivot + (channel - pivot) * factor, 0f, 1f);
     }
 }

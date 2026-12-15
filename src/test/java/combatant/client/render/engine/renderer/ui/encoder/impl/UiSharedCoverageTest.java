@@ -17,12 +17,10 @@ import combatant.client.render.engine.ui.geometry.impl.UiAnalyticOutline;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.geometry.impl.UiMultiContour;
 import combatant.client.render.engine.ui.geometry.impl.UiStrokedPath;
-import combatant.client.render.engine.ui.material.UiMaterialCatalog;
-import combatant.client.render.engine.ui.material.UiMaterialRegistry;
+import combatant.client.render.engine.ui.material.UiTintBandMaterial;
 import combatant.client.render.engine.ui.material.UiShaderMaterialSpec;
 import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.ui.material.UiStroke;
-import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
@@ -31,9 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 final class UiSharedCoverageTest {
     @Test void plainAndShaderPaintAdmitTheSameExtendedCoverage() {
         var paint = UiPaint.linear(-1, 0xff000000, 30f, 4f);
-        var material = UiMaterialCatalog.registry().instantiate(
-                new UiMaterialRegistry.Key<>(Identifier.fromNamespaceAndPath("combatant", "material/shader/tint-band"),
-                        UiShaderMaterialSpec.class), Map.of()).value();
+        var material = UiTintBandMaterial.DEFINITION.defaults();
         var outer = new UiPointSequence(new double[]{0,0,20,0,20,20,0,20}, 4);
         var inner = new UiPointSequence(new double[]{5,5,5,15,15,15,15,5}, 4);
         var multi = new UiMultiContour(List.of(outer, inner), UiFillRule.NON_ZERO);

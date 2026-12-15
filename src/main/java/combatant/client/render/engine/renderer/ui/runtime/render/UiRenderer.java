@@ -26,7 +26,7 @@ public final class UiRenderer {
     private final UiRuntimeScissorStack clipStack = new UiRuntimeScissorStack();
     private final UiAssetResolver assetResolver;
     private final UiAssetRegistry assetRegistry;
-    private final UiImageRendererBridge imageRenderer = new UiImageRendererBridge();
+    private final UiImageRendererBridge imageRenderer;
     private final UiItemRendererBridge itemRenderer = new UiItemRendererBridge();
     private final UiShapeRenderer shapeRenderer = new UiShapeRenderer();
     private final UiConnectorRenderer connectorRenderer = new UiConnectorRenderer();
@@ -77,6 +77,7 @@ public final class UiRenderer {
         this.textNodeRenderer = new UiTextNodeRenderer(textRenderer);
         this.assetRegistry = assetRegistry;
         this.assetResolver = new UiAssetResolver(assetRegistry);
+        this.imageRenderer = new UiImageRendererBridge(assetRegistry);
     }
 
     /** Pre-bake the instruction tape after reconciliation (never during a frame). */
@@ -109,16 +110,11 @@ public final class UiRenderer {
 
         // Preserve the existing single-batch draw path. This changes only CPU traversal.
         boolean ownBatch = !CombatantRenderSystem.ui().batcher().isActive();
-        if (ownBatch) context.commands().beginLayer();
-        try {
-            return execute(program, context, editor, assetAccess);
-        } finally {
-            if (ownBatch) context.commands().endLayer();
-        }
+        return execute(program, context, editor, assetAccess, ownBatch);
     }
 
     private boolean execute(UiRenderProgram tape, UiRenderContext context, NativeEditorPaint editor,
-                            UiAssetTextureAccess assetAccess) {
+                            UiAssetTextureAccess assetAccess, boolean ownBatch) {
         UiEffectStack effects = context.commands().effects();
         EffectResolver resolver = effectResolver;
         UiEffectStack.Scope[] scopes = null;
@@ -130,19 +126,18 @@ public final class UiRenderer {
         int depth = 0;
         boolean editorPainted = false;
         try {
+            if (ownBatch) context.commands().beginLayer();
             for (int pc = 0; pc < tape.length; pc++) {
                 UiNode node = tape.nodes[pc];
                 if (tape.operation[pc] == UiRenderProgram.LEAVE) {
-                    --depth;
-                    try {
-                        if ((tape.flags[pc] & UiRenderProgram.SCROLL) != 0) {
-                            try (var role = effects.active() ? effects.role(UiSurfaceRole.DECORATION) : null) {
-                                scrollbarRenderer.render(node, tape.nodeContexts[depth]);
-                            }
+                    int leaving = depth - 1;
+                    if ((tape.flags[pc] & UiRenderProgram.SCROLL) != 0) {
+                        try (var role = effects.active() ? effects.role(UiSurfaceRole.DECORATION) : null) {
+                            scrollbarRenderer.render(node, tape.nodeContexts[leaving]);
                         }
-                    } finally {
-                        leave(tape, scopes, depth);
                     }
+                    leave(tape, scopes, leaving);
+                    --depth;
                     continue;
                 }
 
@@ -167,7 +162,7 @@ public final class UiRenderer {
                 int nodeDepth = depth++;
                 tape.pushedClips[nodeDepth] = false;
                 if (scopes != null) scopes[nodeDepth] = effects.push(resolver.resolve(node, nodeContext.renderBounds(bounds)));
-                boxRenderer.render(node, style, bounds, nodeContext);
+                boxRenderer.render(node, style, bounds, nodeContext, assetRegistry, assetAccess);
 
                 UiRenderContext childContext = nodeContext;
                 if ((tape.flags[pc] & UiRenderProgram.VECTOR) != 0) {
@@ -183,8 +178,16 @@ public final class UiRenderer {
                 tape.nodeContexts[nodeDepth] = nodeContext;
                 tape.childContexts[nodeDepth] = childContext;
                 if (clipped) {
-                    clipStack.push(bounds, nodeContext);
-                    tape.pushedClips[nodeDepth] = true;
+                    boolean admitted = clipStack.push(bounds, nodeContext);
+                    tape.pushedClips[nodeDepth] = true; // Includes a rejected push's logical marker.
+                    if (!admitted) {
+                        // Decorations were recorded in the parent scope; content must not escape
+                        // its own empty clip. Close this node and jump past its children and LEAVE.
+                        leave(tape, scopes, nodeDepth);
+                        --depth;
+                        pc = tape.jump[pc] - 1;
+                        continue;
+                    }
                 }
 
                 try (var role = effects.active() ? effects.role(UiSurfaceRole.CONTENT) : null) {
@@ -199,7 +202,7 @@ public final class UiRenderer {
                             UiAssetRef asset = assetResolver.resolve(node.props());
                             imageRenderer.render(node, asset, bounds, nodeContext, assetAccess);
                         }
-                        case UiRenderProgram.DRAW_SHAPE -> shapeRenderer.render(node, bounds, nodeContext);
+                        case UiRenderProgram.DRAW_SHAPE -> shapeRenderer.render(node, bounds, nodeContext, assetRegistry, assetAccess);
                         case UiRenderProgram.DRAW_CONNECTOR -> connectorRenderer.render(node, bounds, nodeContext);
                         case UiRenderProgram.DRAW_PATH -> pathNodeRenderer.render(node, bounds, nodeContext);
                         case UiRenderProgram.DRAW_ITEM -> itemRenderer.render(node, bounds, nodeContext);
@@ -207,15 +210,25 @@ public final class UiRenderer {
                     }
                 }
             }
-        } finally {
-            // Unwind only active nested clips when drawing aborts unexpectedly.
-            // Normal frames finish with depth == 0 and perform no cleanup walk.
-            while (depth > 0) {
-                --depth;
-                leave(tape, scopes, depth);
+            if (ownBatch) context.commands().endLayer();
+            return editorPainted;
+        } catch (RuntimeException | Error failure) {
+            // Pop can flush. Cancel incomplete CPU recordings before restoring any clip;
+            // submitted work and transferred pins retain their existing fence ownership.
+            try {
+                CombatantRenderSystem.ui().discardPending();
+            } catch (RuntimeException | Error cleanup) {
+                if (cleanup != failure) failure.addSuppressed(cleanup);
             }
+            while (depth > 0) {
+                try {
+                    leave(tape, scopes, --depth);
+                } catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
+            }
+            throw failure;
         }
-        return editorPainted;
     }
 
     private void leave(UiRenderProgram tape, UiEffectStack.Scope[] scopes, int depth) {

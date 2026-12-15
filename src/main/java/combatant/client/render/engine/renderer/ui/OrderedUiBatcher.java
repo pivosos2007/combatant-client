@@ -1927,12 +1927,16 @@ public final class OrderedUiBatcher {
     }
 
     public void releaseAfterDeferred() {
-        resetOrder();
-        resetSharedBlur();
-        active = false;
-        flushing = false;
-        replayLayer = null;
-        hudBackdropContribution = false;
+        try {
+            resetOrder();
+        } finally {
+            // A failing CPU-owned pin release must not leave the recording reusable as active.
+            resetSharedBlur();
+            active = false;
+            flushing = false;
+            replayLayer = null;
+            hudBackdropContribution = false;
+        }
     }
 
     private boolean adoptFrameBlurCache(@Nullable GpuTextureView sourceView,

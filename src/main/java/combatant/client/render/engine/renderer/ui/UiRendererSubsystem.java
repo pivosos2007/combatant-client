@@ -172,10 +172,8 @@ public final class UiRendererSubsystem {
             }
         } catch (RuntimeException | Error failure) {
             // A failed pass must not replay its old recording after the transferred pins retire.
-            compiler.cancelOrdered(batcher);
-            semanticCommands.clear();
             try {
-                batcher.releaseAfterDeferred();
+                discardRecording();
             } catch (RuntimeException | Error cleanup) {
                 if (cleanup != failure) failure.addSuppressed(cleanup);
             }
@@ -185,12 +183,20 @@ public final class UiRendererSubsystem {
         }
     }
 
-    /** Cancels CPU-side recordings at a backend boundary; submitted pins remain fence-owned. */
+    /** Cancels CPU-side recordings at an abort or backend boundary; submitted pins remain fence-owned. */
     public void discardPending() {
         if (executing) throw new IllegalStateException("Cannot discard executing UI work");
+        discardRecording();
+    }
+
+    private void discardRecording() {
         compiler.discardPending();
         semanticCommands.clear();
-        batcher.releaseAfterDeferred();
+        try {
+            batcher.releaseAfterDeferred();
+        } finally {
+            batchStats.setActive(false);
+        }
     }
 
     public UiBatchPlan lastPlan() {
