@@ -151,6 +151,9 @@ public abstract class ConfigValue<T> {
     protected final LoadResult applyLoaded(T candidate) {
         checkOwnerThread();
         if (disposed) return LoadResult.failed(Reason.of("value.disposed", name), null);
+        if (!SettingFailure.canRun(this)) {
+            return LoadResult.failed(healthReasonOrDefault(), null);
+        }
         final T next;
         try {
             next = normalizeValue(candidate);
@@ -167,9 +170,6 @@ public abstract class ConfigValue<T> {
             FailureBoundary.requireRecoverable(ex);
             String incident = SettingFailure.report(this, "normalize", ex);
             return LoadResult.failed(Reason.of("value.failed", name, incident == null ? "" : incident), incident);
-        }
-        if (!SettingFailure.canRun(this)) {
-            return LoadResult.failed(healthReasonOrDefault(), null);
         }
         if (Objects.equals(get(), next)) return LoadResult.unchanged();
         try {
@@ -238,9 +238,15 @@ public abstract class ConfigValue<T> {
         return () -> subscriptions.remove(registration);
     }
 
-    /** For composite values, call only after the entire mutation is consistent. */
-    protected final void changed() {
-        notifyChanged();
+    /**
+     * For composite values, call only after the entire mutation is consistent.
+     * Returns the first REQUIRED-observer incident id, or null when no required observer failed.
+     * Composite callers must propagate a non-null result as a failed-after-mutation result
+     * instead of reporting plain success; OPTIONAL observer failures are already reported
+     * through SettingFailure diagnostics inside {@code notifyChanged()}.
+     */
+    protected final String changed() {
+        return notifyChanged();
     }
 
     /**
@@ -363,7 +369,15 @@ public abstract class ConfigValue<T> {
         return unavailableReason() == null;
     }
 
-    /** Evaluated unavailable reason text, or null when available (includes edit refusal). */
+    /** Typed blocking reason (health, then applicability, then edit refusal), or null when editable. */
+    public final Reason blockingReason() {
+        return status().blockingReason();
+    }
+
+    /**
+     * Evaluated unavailable reason code text, or null when available (includes edit refusal).
+     * Code-only legacy view; prefer {@link #blockingReason()} for the typed reason with arguments.
+     */
     public final String unavailableReason() {
         Reason blocking = status().blockingReason();
         return blocking == null ? null : blocking.code();
@@ -462,6 +476,28 @@ public abstract class ConfigValue<T> {
     public final SettingOwner owner() { return owner; }
 
     public final boolean disposed() { return disposed; }
+
+    /**
+     * Real model recovery probe invoked inside a recovery scope.
+     * Re-evaluates configured predicates and restrictions directly without swallowing exceptions.
+     */
+    public boolean verifyRecovery() {
+        checkOwnerThread();
+        if (disposed) return false;
+        if (visibility != null) {
+            visibility.getAsBoolean();
+        }
+        if (applicability != null) {
+            applicability.getAsBoolean();
+        }
+        List<Restriction> active = restrictions;
+        if (active != null) {
+            for (Restriction restriction : active) {
+                restriction.refuse();
+            }
+        }
+        return true;
+    }
 
     /** Releases observers, restrictions, and failure incidents; later mutations are refused. */
     public final void dispose() {

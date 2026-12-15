@@ -13,6 +13,7 @@ import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.runtime.time.MonotonicClock;
 import net.minecraft.client.Minecraft;
 import combatant.client.config.model.LoadResult;
+
 import combatant.client.config.subsystem.ConfigSubsystem;
 import combatant.client.config.values.FlagSetValue;
 import combatant.client.config.values.ConfigValue;
@@ -368,22 +369,25 @@ public enum ConfigSerializer {
             }
 
             boolean usedLegacyAlias = false;
+            boolean rejected = false;
             for (ConfigValue<?> v : obj.getConfigValues()) {
                 JsonLookup lookup = findJsonElement(obj, root, v.getName());
                 if (lookup.element() != null) {
-                    applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
-                    usedLegacyAlias |= lookup.alias();
+                    boolean ok = applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
+                    rejected |= !ok;
+                    if (ok && lookup.alias()) usedLegacyAlias = true;
                 } else if (v instanceof FlagSetValue<?> group) {
                     Map<String, Boolean> migrated = group.migrateLegacy(key -> unwrapJsonElement(root.get(key)));
                     if (migrated != null) {
-                        applyJsonValue(obj, group, migrated, path);
-                        usedLegacyAlias = true;
+                        boolean ok = applyJsonValue(obj, group, migrated, path);
+                        rejected |= !ok;
+                        if (ok) usedLegacyAlias = true;
                     }
                 }
             }
 
             module.syncSettingsFromValues();
-            if (usedLegacyAlias) {
+            if (usedLegacyAlias && !rejected) {
                 requestSave(obj);
             }
 
@@ -429,7 +433,7 @@ public enum ConfigSerializer {
             if (!(parsed instanceof JsonObject root)) return;
 
             ApplyOutcome outcome = applyJsonObjectOutcome(obj, root, path);
-            if (outcome.missing() || outcome.usedLegacyAlias()) {
+            if (outcome.shouldScheduleSave()) {
                 requestSave(obj);
             }
 
@@ -486,7 +490,7 @@ public enum ConfigSerializer {
             if (obj instanceof Module module) {
                 module.syncSettingsFromValues();
             }
-            if (outcome.missing() || outcome.usedLegacyAlias()) {
+            if (outcome.shouldScheduleSave()) {
                 requestSave(obj);
             }
 
@@ -593,40 +597,44 @@ public enum ConfigSerializer {
         }
     }
 
-    private static ApplyOutcome applyJsonObjectOutcome(ConfigObject obj, JsonObject root, Path path) {
+    static ApplyOutcome applyJsonObjectOutcome(ConfigObject obj, JsonObject root, Path path) {
         boolean missing = false;
         boolean usedLegacyAlias = false;
+        boolean rejected = false;
         for (ConfigValue<?> v : obj.getConfigValues()) {
             JsonLookup lookup = findJsonElement(obj, root, v.getName());
             if (lookup.element() != null) {
-                applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
-                usedLegacyAlias |= lookup.alias();
+                boolean ok = applyJsonValue(obj, v, unwrapJsonElement(lookup.element()), path);
+                rejected |= !ok;
+                if (ok && lookup.alias()) usedLegacyAlias = true;
             } else {
                 missing = true;
             }
         }
-        return new ApplyOutcome(missing, usedLegacyAlias);
+        return new ApplyOutcome(missing, usedLegacyAlias, rejected);
     }
 
     private static ApplyOutcome applyJson5MapOutcome(ConfigObject obj, Map<String, Json5Element> map, Path path) {
         boolean missing = false;
         boolean usedLegacyAlias = false;
+        boolean rejected = false;
         for (ConfigValue<?> v : obj.getConfigValues()) {
             Json5Lookup lookup = findJson5Element(obj, map, v.getName());
             if (lookup.element() != null) {
-                applyJsonValue(obj, v, unwrapJson5(lookup.element()), path);
-                usedLegacyAlias |= lookup.alias();
+                boolean ok = applyJsonValue(obj, v, unwrapJson5(lookup.element()), path);
+                rejected |= !ok;
+                if (ok && lookup.alias()) usedLegacyAlias = true;
             } else {
                 missing = true;
             }
         }
-        return new ApplyOutcome(missing, usedLegacyAlias);
+        return new ApplyOutcome(missing, usedLegacyAlias, rejected);
     }
 
     private static boolean applyJsonValue(ConfigObject obj, ConfigValue<?> v, Object raw, Path path) {
         try {
             LoadResult result = v.fromJson(raw);
-            if (result.status() == LoadResult.Status.INVALID) {
+            if (result.status() == LoadResult.Status.INVALID || result.status() == LoadResult.Status.FAILED) {
                 DebugLog.config("Rejected persisted value %s#%s from %s: %s",
                         obj.getClass().getSimpleName(), v.getName(),
                         path == null ? "<memory>" : path.toAbsolutePath(), result.reason());
@@ -640,7 +648,11 @@ public enum ConfigSerializer {
         }
     }
 
-    private record ApplyOutcome(boolean missing, boolean usedLegacyAlias) { }
+    record ApplyOutcome(boolean missing, boolean usedLegacyAlias, boolean rejected) {
+        boolean shouldScheduleSave() {
+            return (missing || usedLegacyAlias) && !rejected;
+        }
+    }
 
     private static Json5Lookup findJson5Element(ConfigObject obj, Map<String, Json5Element> map, String valueName) {
         if (map == null || valueName == null) return Json5Lookup.missing();

@@ -14,6 +14,7 @@ import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.runtime.error.FailureRegistry.Failure;
 import combatant.client.runtime.error.FailureRegistry.Scope;
 import combatant.client.runtime.error.FailureRegistry.State;
+import java.util.function.Supplier;
 
 /**
  * Failure reporting for model values, keyed by value identity rather than by a GUI wrapper.
@@ -22,10 +23,13 @@ public final class SettingFailure {
 
     private SettingFailure() { }
 
-    /** Reports a value failure and returns the incident id, or null when no incident was recorded. */
+    /** Reports a value failure, quarantines the value for recovery, and returns the incident id. */
     public static String report(ConfigValue<?> value, String phase, Throwable cause) {
         Failure failure = ErrorHandler.report(value, Scope.SETTING, ownerName(value), value.getName(),
                 phase, cause, FailureBoundary.ISOLATE);
+        if (failure != null && failure.state() == State.FAILED) {
+            ErrorHandler.quarantine(value);
+        }
         return failure == null ? null : "F" + failure.id();
     }
 
@@ -56,25 +60,39 @@ public final class SettingFailure {
         return Reason.of("value.unhealthy", failure.phase(), failure.summary());
     }
 
-    /** Re-decodes the stored value. The incident is cleared only when that decode succeeds. */
+    /**
+     * Canonical model recovery: re-runs the original operation inside a recovery transaction.
+     * The incident is cleared only when {@code originalOperation} returns true without throwing
+     * and without recording a new incident. A typed business refusal (for example a restriction
+     * returning PROHIBITED through {@code mutate}) does not throw and does not itself record an
+     * incident, so a probe may report it as healthy; refusals never quarantine the value.
+     */
     public static boolean retry(ConfigValue<?> value) {
-        if (value == null || ErrorHandler.beginRecovery(value) == null) return false;
+        return value != null && retry(value, value::verifyRecovery);
+    }
+
+    public static boolean retry(ConfigValue<?> value, Supplier<Boolean> originalOperation) {
+        if (value == null || originalOperation == null) return false;
+        if (ErrorHandler.beginRecovery(value) == null) return false;
         try (AutoCloseable scope = ErrorHandler.recoveryScope(value)) {
-            LoadResult loaded = value.fromJson(value.toJson());
-            SettingStatus status = value.status();
-            boolean ok = loaded.status() != LoadResult.Status.INVALID
-                    && loaded.status() != LoadResult.Status.FAILED
-                    && (status.health() == SettingStatus.Health.OPERATIONAL
-                        || ErrorHandler.isRecovering(value));
-            if (!ok) {
-                Failure current = ErrorHandler.failure(value);
+            boolean ok;
+            try {
+                ok = Boolean.TRUE.equals(originalOperation.get());
+            } catch (RuntimeException ex) {
+                FailureBoundary.requireRecoverable(ex);
+                report(value, "recovery", ex);
+                ok = false;
+            }
+            Failure current = ErrorHandler.failure(value);
+            if (current != null && current.state() == State.FAILED) {
+                ErrorHandler.quarantine(value);
+                return false;
+            }
+            if (!ok || current == null || current.state() != State.RECOVERING) {
                 if (current != null && current.state() == State.RECOVERING) ErrorHandler.recoveryFailed(value);
                 return false;
             }
             return ErrorHandler.recovered(value);
-        } catch (RuntimeException ex) {
-            report(value, "recovery", ex);
-            return false;
         } catch (Exception ex) {
             throw new IllegalStateException("Could not close recovery transaction", ex);
         }

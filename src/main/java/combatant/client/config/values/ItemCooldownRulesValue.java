@@ -70,8 +70,13 @@ public final class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCo
         var next = validatedRules(proposal);
         if (next == null) return MutationResult.invalid(Reason.of("value.invalid", getName(), "proposal"));
         long before = revision();
-        publish(next);
-        return revision() != before ? MutationResult.applied() : MutationResult.unchanged();
+        String incident = publish(next);
+        if (revision() != before) {
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
+        }
+        return MutationResult.unchanged();
     }
 
     /** Restores the constructor defaults as one ordered replacement. */
@@ -80,10 +85,10 @@ public final class ItemCooldownRulesValue extends ConfigValue<Map<String, ItemCo
         publish(new LinkedHashMap<>(defaults));
     }
 
-    private void publish(LinkedHashMap<String, Rule> next) {
-        if (sameOrderAndRules(value, next)) return;
+    private String publish(LinkedHashMap<String, Rule> next) {
+        if (sameOrderAndRules(value, next)) return null;
         value = Collections.unmodifiableMap(next);
-        changed();
+        return changed();
     }
 
     private static boolean sameOrderAndRules(Map<String, Rule> before, Map<String, Rule> after) {

@@ -131,17 +131,26 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
     }
 
     @Override
+    public MutationResult set(String candidate) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
+        String normalized = candidate == null ? "" : candidate.trim();
+        if (normalized.isBlank() || normalized.length() > 512) {
+            return MutationResult.invalid(Reason.of("value.option_unknown", getName(), normalized));
+        }
+        if (applier != null && findById(normalized) == null) {
+            return MutationResult.prohibited(Reason.of("value.option_unavailable", getName(), normalized));
+        }
+        return mutate(normalized);
+    }
+
+    @Override
     public MutationResult select(String id) {
         String normalized = id == null ? "" : id.trim();
         if (!containsId(normalized)) {
             return MutationResult.invalid(Reason.of("value.option_unknown", getName(), normalized));
         }
-        try {
-            return mutate(normalized);
-        } catch (RuntimeException ex) {
-            String incident = SettingFailure.report(this, "apply", ex);
-            return MutationResult.failed(Reason.of("value.apply_failed", getName(), normalized), incident);
-        }
+        return set(normalized);
     }
 
     @Override
@@ -154,16 +163,28 @@ public final class ProviderSelectionValue<T> extends ConfigValue<String> impleme
 
     @Override
     protected void writeValue(String next) {
-        value = next;
+        // Apply externally first: if the option is gone or the applier rejects, internal value stays unchanged.
         if (applier != null) {
             T found = findById(next);
-            if (found != null) applier.accept(found);
+            if (found == null) {
+                throw new IllegalStateException("Option disappeared before apply: " + next);
+            }
+            applier.accept(found);
         }
+        value = next;
     }
 
     @Override
     public Object toJson() {
         return get();
+    }
+
+    @Override
+    public boolean verifyRecovery() {
+        if (!super.verifyRecovery()) return false;
+        values.get();
+        if (current != null) current.get();
+        return true;
     }
 
     @Override

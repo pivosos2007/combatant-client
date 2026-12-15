@@ -554,21 +554,26 @@ public abstract class Setting {
     }
 
     /**
-     * Re-decodes the current value and re-evaluates availability, visibility and layout.
-     * Called only from a recovery transaction. Does not consult quarantine state.
+     * Re-evaluates presenter availability, visibility, layout, and value sync without JSON round-trips.
+     * Called only from a recovery transaction.
      */
-    public final boolean revalidate() {
-        if (value != null) {
-            LoadResult loaded = value.fromJson(value.toJson());
-            if (loaded.status() == LoadResult.Status.INVALID) return false;
-            SettingStatus status = value.status();
-            return status.health() == SettingStatus.Health.OPERATIONAL
-                    || ErrorHandler.isRecovering(value);
-        }
+    public final boolean revalidatePresentation() {
         unavailableReason.get();
         visibility.get();
+        refreshFromValue();
         float height = getHeight();
         return Float.isFinite(height) && height >= 0f;
+    }
+
+    /**
+     * Revalidates model (when present) and presentation state without fake JSON round-trips.
+     * Called only from a recovery transaction.
+     */
+    public final boolean revalidate() {
+        if (value != null && !value.verifyRecovery()) {
+            return false;
+        }
+        return revalidatePresentation();
     }
 
     //      Visibility

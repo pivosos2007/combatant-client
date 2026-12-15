@@ -41,7 +41,9 @@ public final class InputBindingRegistry {
         if (!InputKeyCatalog.isValidChord(serializedChord)) return;
         InputChord chord = InputKeyCatalog.parseChord(serializedChord);
         if (chord.isEmpty()) return;
-        Binding binding = bindings.computeIfAbsent(id, ignored -> new Binding());
+        Binding existing = bindings.get(id);
+        if (existing != null && existing.owner != null) return;
+        Binding binding = existing != null ? existing : bindings.computeIfAbsent(id, ignored -> new Binding());
         if (!binding.chords.add(chord)) return;
         for (InputKey key : chord.keys()) {
             byPhysicalKey.computeIfAbsent(PhysicalId.of(key), ignored -> new LinkedHashSet<>()).add(binding);
@@ -53,9 +55,15 @@ public final class InputBindingRegistry {
 
     public synchronized void unbind(String id) {
         if (id == null) return;
-        Binding binding = bindings.remove(id);
-        if (binding == null) return;
+        Binding existing = bindings.get(id);
+        if (existing == null || existing.owner != null) return;
+        removeBindingLocked(id, existing);
+    }
+
+    private void clearChordsLocked(Binding binding) {
         pendingGamePresses = Math.max(0, pendingGamePresses - binding.pendingGame);
+        binding.pendingGame = 0;
+        binding.pendingGlobal = 0;
         for (InputChord chord : binding.chords) {
             for (InputKey key : chord.keys()) {
                 PhysicalId physical = PhysicalId.of(key);
@@ -65,6 +73,13 @@ public final class InputBindingRegistry {
                 if (indexed.isEmpty()) byPhysicalKey.remove(physical);
             }
         }
+        binding.chords.clear();
+        binding.held = false;
+    }
+
+    private void removeBindingLocked(String id, Binding binding) {
+        bindings.remove(id, binding);
+        clearChordsLocked(binding);
         DebugLog.info("[InputBindings] Unregistered %s", id);
     }
 
@@ -72,11 +87,14 @@ public final class InputBindingRegistry {
         if (owner == null || id == null || id.isBlank()) return false;
         Binding existing = bindings.get(id);
         if (existing != null && existing.owner != null && existing.owner != owner) return false;
-        unbind(id);
-        if (chord == null || chord.isEmpty()) return true;
-        Binding binding = bindings.computeIfAbsent(id, ignored -> new Binding());
+        Binding binding = existing != null ? existing : new Binding();
         binding.owner = owner;
-        if (!binding.chords.add(chord)) return true;
+        bindings.put(id, binding);
+        clearChordsLocked(binding);
+        if (chord == null || chord.isEmpty()) {
+            return true;
+        }
+        binding.chords.add(chord);
         for (InputKey key : chord.keys()) {
             byPhysicalKey.computeIfAbsent(PhysicalId.of(key), ignored -> new LinkedHashSet<>()).add(binding);
         }
@@ -89,13 +107,58 @@ public final class InputBindingRegistry {
         if (owner == null || id == null) return;
         Binding binding = bindings.get(id);
         if (binding == null || binding.owner != owner) return;
-        unbind(id);
+        removeBindingLocked(id, binding);
+    }
+
+    public synchronized boolean canReplaceOwned(Object owner, String id) {
+        if (owner == null || id == null || id.isBlank()) return false;
+        Binding existing = bindings.get(id);
+        return existing == null || existing.owner == null || existing.owner == owner;
     }
 
     public synchronized boolean consumePress(String id, InputScope scope) {
         if (id == null || scope == null) return false;
         Binding binding = bindings.get(id);
         if (binding == null) return false;
+        return consumePressLocked(binding, scope);
+    }
+
+    public synchronized boolean consumePressOwned(Object owner, String id, InputScope scope) {
+        Binding binding = ownedBinding(owner, id);
+        if (binding == null || scope == null) return false;
+        return consumePressLocked(binding, scope);
+    }
+
+    public synchronized void discardPendingOwned(Object owner, String id, InputScope scope) {
+        Binding binding = ownedBinding(owner, id);
+        if (binding == null || scope == null) return;
+        if (scope == InputScope.GLOBAL) {
+            binding.pendingGlobal = 0;
+        } else {
+            pendingGamePresses = Math.max(0, pendingGamePresses - binding.pendingGame);
+            binding.pendingGame = 0;
+        }
+    }
+
+    public synchronized boolean isHeldOwned(Object owner, String id, InputScope scope) {
+        Binding binding = ownedBinding(owner, id);
+        if (binding == null || scope == null || !binding.isHeld(state)) return false;
+        return scope == InputScope.GLOBAL || focus.snapshot().allowsGameBindings();
+    }
+
+    /** Physical chord state for HUD indicators, independent of focus and execution gates. */
+    public synchronized boolean isHeldOwnedPhysical(Object owner, String id) {
+        Binding binding = ownedBinding(owner, id);
+        return binding != null && binding.isHeld(state);
+    }
+
+    private Binding ownedBinding(Object owner, String id) {
+        if (owner == null || id == null) return null;
+        Binding binding = bindings.get(id);
+        return binding != null && binding.owner == owner ? binding : null;
+    }
+
+    private boolean consumePressLocked(Binding binding, InputScope scope) {
         if (scope == InputScope.GLOBAL) {
             if (binding.pendingGlobal == 0) return false;
             binding.pendingGlobal--;

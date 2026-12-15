@@ -181,7 +181,8 @@ final class ErrorHandlingAndScopeTest {
     void settingFailureKeysOnValueAndSurvivesRecreation() {
         BooleanValue value = new BooleanValue("flag", false);
         Setting first = testSetting(value);
-        FailureIsolation.reportSetting(first, "render", new RuntimeException("boom"));
+        SettingFailure.report(value, "write", new RuntimeException("boom"));
+        ErrorHandler.quarantine(value);
         assertNotNull(ErrorHandler.failure(value));
         assertNull(ErrorHandler.failure(first));
         assertTrue(FailureIsolation.settingBlocked(first));
@@ -191,7 +192,10 @@ final class ErrorHandlingAndScopeTest {
         AtomicBoolean ran = new AtomicBoolean();
         assertFalse(FailureIsolation.runSetting(recreated, "click", () -> ran.set(true)));
         assertFalse(ran.get());
-        assertTrue(SettingFailure.retry(value));
+        assertTrue(SettingFailure.retry(value, () -> {
+            value.set(true);
+            return true;
+        }));
         assertFalse(FailureIsolation.settingBlocked(recreated));
     }
 

@@ -9,6 +9,7 @@ package combatant.client.config.values;
 
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
 
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -62,8 +63,10 @@ public class ItemIdSetValue extends ConfigValue<Set<String>> {
         var next = Collections.unmodifiableSet(normalizeCopy(v));
         if (sameOrder(value, next)) return MutationResult.unchanged();
         writeValue(next);
-        changed();
-        return MutationResult.applied();
+        String incident = changed();
+        return incident != null
+                ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                : MutationResult.applied();
     }
 
     @Override

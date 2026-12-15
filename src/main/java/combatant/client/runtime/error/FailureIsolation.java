@@ -6,6 +6,7 @@
 package combatant.client.runtime.error;
 
 import combatant.client.config.model.SettingFailure;
+import combatant.client.config.values.ConfigValue;
 import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
@@ -136,50 +137,61 @@ public final class FailureIsolation {
             throw new IllegalStateException("Could not close recovery transaction", e);
         }
     }
-    /** Incident key for a setting: its config value when bound, else the widget. Value keying survives GUI recreation. */
+    /**
+     * Model incident identity for a setting: its config value when bound, else the widget.
+     * Keying by value survives GUI recreation. Presentation incidents use the widget itself
+     * as key (see {@code reportSetting}) and never quarantine the model value.
+     */
     public static Object settingKey(Setting setting) {
         if (setting == null) return null;
         return setting.getConfigValue() != null ? setting.getConfigValue() : setting;
     }
+    /** True when either the model value or this presentation widget is blocked. */
     public static boolean settingBlocked(Setting setting) {
-        return ErrorHandler.blocked(settingKey(setting));
+        return ErrorHandler.blocked(settingKey(setting)) || ErrorHandler.blocked(setting);
     }
+    /** Model failure when present, otherwise the presentation failure for this widget. */
     public static Failure settingFailure(Setting setting) {
-        return ErrorHandler.failure(settingKey(setting));
+        Failure model = ErrorHandler.failure(settingKey(setting));
+        return model != null ? model : ErrorHandler.failure(setting);
     }
     public static void reportSetting(Setting setting, String phase, Throwable cause) {
         if (setting == null) throw FailureBoundary.propagate(cause);
-        Object value = setting.getConfigValue();
-        if (value != null) {
-            SettingFailure.report(setting.getConfigValue(), phase, cause);
-            ErrorHandler.quarantine(value);
-            return;
-        }
         ErrorHandler.report(setting, Scope.SETTING,
                 setting.getParent() instanceof Module module ? module.name() : "settings",
                 setting.getName(), phase, cause, FailureBoundary.ISOLATE);
         ErrorHandler.quarantine(setting);
     }
     public static boolean runSetting(Setting setting, String phase, Runnable action) {
-        if (!ErrorHandler.canRun(settingKey(setting))) return false;
+        if (!ErrorHandler.canRun(settingKey(setting)) || !ErrorHandler.canRun(setting)) return false;
         try { action.run(); return true; }
         catch (RuntimeException e) { reportSetting(setting, phase, e); return false; }
     }
     public static <T> T callSetting(Setting setting, String phase, Supplier<T> action, T fallback) {
-        if (!ErrorHandler.canRun(settingKey(setting))) return fallback;
+        if (!ErrorHandler.canRun(settingKey(setting)) || !ErrorHandler.canRun(setting)) return fallback;
         try { return action.get(); }
         catch (RuntimeException e) { reportSetting(setting, phase, e); return fallback; }
     }
-    /** Re-runs the setting's validation. The incident stays until that operation succeeds. */
+    /**
+     * One recovery entry point per identity: a quarantined model value delegates to the
+     * canonical SettingFailure.retry with revalidation as the probe operation; a pure
+     * presentation incident recovers under the widget key. The incident stays until the
+     * probe operation succeeds.
+     */
     public static boolean retrySetting(Setting setting) {
         Minecraft mc = Minecraft.getInstance();
         if (setting == null || mc == null || !mc.isSameThread()) return false;
-        Object key = settingKey(setting);
+        ConfigValue<?> value = setting.getConfigValue();
+        Failure modelFailure = value == null ? null : ErrorHandler.failure(value);
+        if (value != null && modelFailure != null && modelFailure.state() == State.QUARANTINED) {
+            return SettingFailure.retry(value, value::verifyRecovery);
+        }
+        Object key = setting;
         Failure failure = ErrorHandler.failure(key);
         if (failure == null || failure.state() != State.QUARANTINED) return false;
         if (ErrorHandler.beginRecovery(key) == null) return false;
         try (AutoCloseable scope = ErrorHandler.recoveryScope(key)) {
-            if (!setting.revalidate()) {
+            if (!setting.revalidatePresentation()) {
                 Failure current = ErrorHandler.failure(key);
                 if (current != null && current.state() == State.RECOVERING) ErrorHandler.recoveryFailed(key);
                 return false;
@@ -195,8 +207,19 @@ public final class FailureIsolation {
     public static Failure reportComponent(Object key, String name, String phase, Throwable cause) {
         return FailureExecution.reportComponent(key, name, phase, cause, FailureBoundary.ISOLATE);
     }
+    /** Neutral model-only failure lookup that never instantiates GUI Setting wrappers. */
+    public static Failure modelSettingFailure(combatant.client.config.ConfigObject owner) {
+        if (owner == null) return null;
+        for (ConfigValue<?> value : owner.getConfigValues()) {
+            Failure f = ErrorHandler.failure(value);
+            if (f != null) return f;
+        }
+        return null;
+    }
     public static Failure settingFailure(Module module) {
         if (module == null) return null;
+        Failure model = modelSettingFailure(module);
+        if (model != null) return model;
         for (Setting setting : module.getSettings()) {
             Failure f = settingFailure(setting);
             if (f != null) return f;

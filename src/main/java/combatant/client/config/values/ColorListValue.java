@@ -89,15 +89,19 @@ public final class ColorListValue extends ItemIdSetValue {
         if (own == null) {
             overrides.put(key, newColor(hex));
             invalidateCaches();
-            changed();
-            return MutationResult.applied();
+            String incident = changed();
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
         }
         String before = own.get();
         own.set(hex);
         if (!Objects.equals(before, own.get())) {
             invalidateCaches();
-            changed();
-            return MutationResult.applied();
+            String incident = changed();
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
         }
         return MutationResult.unchanged();
     }
@@ -108,8 +112,10 @@ public final class ColorListValue extends ItemIdSetValue {
         String key = normalizeStatic(id);
         if (key != null && overrides.remove(key) != null) {
             invalidateCaches();
-            changed();
-            return MutationResult.applied();
+            String incident = changed();
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
         }
         return MutationResult.unchanged();
     }
@@ -121,8 +127,10 @@ public final class ColorListValue extends ItemIdSetValue {
         if (!overrides.isEmpty()) {
             overrides.clear();
             invalidateCaches();
-            changed();
-            return MutationResult.applied();
+            String incident = changed();
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
         }
         return MutationResult.unchanged();
     }
@@ -146,8 +154,10 @@ public final class ColorListValue extends ItemIdSetValue {
         }
         if (overridesChanged) {
             invalidateCaches();
-            changed();
-            return MutationResult.applied();
+            String incident = changed();
+            return incident != null
+                    ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                    : MutationResult.applied();
         }
         return MutationResult.unchanged();
     }

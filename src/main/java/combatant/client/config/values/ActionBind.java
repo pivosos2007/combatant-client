@@ -8,6 +8,8 @@
 package combatant.client.config.values;
 
 import combatant.client.config.model.MutationResult;
+import combatant.client.config.model.Reason;
+import combatant.client.config.model.SettingFailure;
 import combatant.client.input.InputBindingRegistry;
 import combatant.client.input.InputScope;
 import combatant.client.util.logging.DebugLog;
@@ -48,12 +50,51 @@ public final class ActionBind implements AutoCloseable {
         return this;
     }
 
-    public synchronized void attach(InputBindingRegistry registry, String bindingId) {
-        if (this.registry != null) return;
-        this.registry = Objects.requireNonNull(registry, "registry");
-        this.bindingId = Objects.requireNonNull(bindingId, "bindingId");
-        this.subscription = value.subscribe(revision -> sync());
-        sync();
+    public ActionBind withExecutionGate(BooleanSupplier gate) {
+        this.executionGate = gate;
+        return this;
+    }
+
+    public boolean hasExecutionGate() {
+        return executionGate != null;
+    }
+
+    public boolean isAttached() {
+        return registry != null;
+    }
+
+    public synchronized MutationResult attach(InputBindingRegistry registry, String bindingId) {
+        Objects.requireNonNull(registry, "registry");
+        Objects.requireNonNull(bindingId, "bindingId");
+        if (this.registry != null) {
+            if (this.registry == registry && bindingId.equals(this.bindingId)) {
+                return MutationResult.unchanged();
+            }
+            throw new IllegalStateException("ActionBind already attached to " + this.bindingId);
+        }
+        if (!registry.replaceOwned(this, bindingId, value.chord())) {
+            DebugLog.info("[ActionBind] Binding id owned by another bind: %s", bindingId);
+            return MutationResult.prohibited(Reason.of("bind.owned_by_another", bindingId));
+        }
+        this.registry = registry;
+        this.bindingId = bindingId;
+        value.installCommitGuard(candidate -> {
+            InputBindingRegistry r = this.registry;
+            String id = this.bindingId;
+            if (r == null || id == null) return true;
+            if (candidate.equals(value.get())) return true;
+            return r.canReplaceOwned(this, id);
+        });
+        try {
+            this.subscription = value.subscribeRequired(revision -> sync());
+        } catch (RuntimeException ex) {
+            this.registry = null;
+            this.bindingId = null;
+            value.installCommitGuard(null);
+            registry.unbindOwned(this, bindingId);
+            throw ex;
+        }
+        return MutationResult.applied();
     }
 
     @Override
@@ -72,15 +113,15 @@ public final class ActionBind implements AutoCloseable {
         if (sub != null) {
             try { sub.close(); } catch (Exception ignored) { }
         }
+        value.installCommitGuard(null);
         owner.unbindOwned(this, id);
     }
 
     private void sync() {
         InputBindingRegistry r = registry;
         if (r == null) return;
-        boolean ok = r.replaceOwned(this, bindingId, value.chord());
-        if (!ok) {
-            DebugLog.info("[ActionBind] Binding id owned by another bind: %s", bindingId);
+        if (!r.replaceOwned(this, bindingId, value.chord())) {
+            throw new IllegalStateException("Binding id owned by another bind: " + bindingId);
         }
     }
 
@@ -98,35 +139,71 @@ public final class ActionBind implements AutoCloseable {
     }
 
     public MutationResult set(String chord) {
+        InputBindingRegistry r = registry;
+        String id = bindingId;
+        if (r != null) {
+            if (id == null || !r.canReplaceOwned(this, id)) {
+                String canonical = null;
+                try {
+                    canonical = KeyBindValue.canonical(chord);
+                } catch (IllegalArgumentException ignored) {
+                }
+                if (canonical == null || !canonical.equals(value.get())) {
+                    return MutationResult.prohibited(Reason.of("bind.owned_by_another", id == null ? getName() : id));
+                }
+            }
+        }
         return value.set(chord);
     }
 
     public boolean isPressedOnce() {
-        return gateAllows() && registry != null
-                && registry.consumePress(bindingId, InputScope.GAME);
+        InputBindingRegistry r = registry;
+        if (r == null || bindingId == null) return false;
+        if (!gateAllows()) {
+            r.discardPendingOwned(this, bindingId, InputScope.GAME);
+            return false;
+        }
+        return r.consumePressOwned(this, bindingId, InputScope.GAME);
     }
 
     /** PRESS edge which remains active while a Minecraft Screen is open. */
     public boolean isPressedAllowScreen() {
-        return registry != null && registry.consumePress(bindingId, InputScope.GLOBAL);
+        InputBindingRegistry r = registry;
+        if (r == null || bindingId == null) return false;
+        if (!gateAllows()) {
+            r.discardPendingOwned(this, bindingId, InputScope.GLOBAL);
+            return false;
+        }
+        return r.consumePressOwned(this, bindingId, InputScope.GLOBAL);
     }
 
     public boolean isHeld() {
-        return gateAllows() && registry != null
-                && registry.isHeld(bindingId, InputScope.GAME);
+        InputBindingRegistry r = registry;
+        if (r == null || bindingId == null || !gateAllows()) return false;
+        return r.isHeldOwned(this, bindingId, InputScope.GAME);
     }
 
     public boolean isHeldAllowScreen() {
-        return registry != null && registry.isHeld(bindingId, InputScope.GLOBAL);
+        InputBindingRegistry r = registry;
+        if (r == null || bindingId == null || !gateAllows()) return false;
+        return r.isHeldOwned(this, bindingId, InputScope.GLOBAL);
     }
 
     public boolean isHeldForHud() {
-        return isHeldAllowScreen();
+        InputBindingRegistry r = registry;
+        if (r == null || bindingId == null) return false;
+        return r.isHeldOwnedPhysical(this, bindingId);
     }
 
     private boolean gateAllows() {
         BooleanSupplier gate = executionGate;
-        return gate == null || gate.getAsBoolean();
+        if (gate == null) return true;
+        try {
+            return gate.getAsBoolean();
+        } catch (RuntimeException e) {
+            SettingFailure.report(value, "gate", e);
+            return false;
+        }
     }
 
     public String getHudLabel() { return hudLabel; }

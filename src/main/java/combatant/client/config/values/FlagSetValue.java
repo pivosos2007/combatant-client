@@ -156,8 +156,10 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
         if (refusal != null) return refusal;
         if (get(member) == desired) return MutationResult.unchanged();
         value.put(member.settingId(), desired);
-        changed();
-        return MutationResult.applied();
+        String incident = changed();
+        return incident != null
+                ? MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident)
+                : MutationResult.applied();
     }
 
     public MutationResult toggle(F member) {
@@ -166,6 +168,12 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
 
     /** Read-only live view by setting id, in declaration order. */
     public Map<String, Boolean> getAll() {
+        return readOnlyView;
+    }
+
+    /** Whole-map read: the configured map as a read-only live view. */
+    @Override
+    public Map<String, Boolean> get() {
         return readOnlyView;
     }
 
@@ -238,6 +246,39 @@ public class FlagSetValue<F extends FlagSetValue.Flag> extends ConfigValue<Map<S
             if (lookup.apply(key) instanceof Boolean enabled) migrated.put(member.settingId(), enabled);
         });
         return migrated.isEmpty() ? null : migrated;
+    }
+
+    @Override
+    public MutationResult set(Map<String, Boolean> candidate) {
+        MutationResult gate = editGate();
+        if (gate != null) return gate;
+        if (candidate == null) {
+            return MutationResult.invalid(Reason.of("value.invalid", getName(), "null"));
+        }
+        for (String key : candidate.keySet()) {
+            if (!byId.containsKey(key)) {
+                return MutationResult.invalid(Reason.of("value.unknown_member", key, getName()));
+            }
+        }
+        final Map<String, Boolean> next;
+        try {
+            next = normalizeValue(candidate);
+        } catch (IllegalArgumentException ex) {
+            return MutationResult.invalid(Reason.of("value.invalid", getName(), String.valueOf(ex.getMessage())));
+        }
+        for (F member : members) {
+            boolean desired = Boolean.TRUE.equals(next.get(member.settingId()));
+            if (desired == configured(member)) continue;
+            MutationResult refusal = checkMemberEdit(member, desired);
+            if (refusal != null) return refusal;
+        }
+        if (value.equals(next)) return MutationResult.unchanged();
+        writeValue(next);
+        String incident = notifyChanged();
+        if (incident != null) {
+            return MutationResult.failedAfterMutation(Reason.of("value.observer_failed", getName(), incident), incident);
+        }
+        return MutationResult.applied();
     }
 
     @Override

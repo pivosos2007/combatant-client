@@ -56,6 +56,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private volatile boolean enabled;
     private boolean failureCleanupAttempted;
     private boolean failureCleanupInProgress;
+    private boolean transitionInProgress;
     private ModuleActivationSource activationSource = ModuleActivationSource.NONE;
 
     protected Module() {
@@ -180,20 +181,61 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
         }
     }
 
+    private record PendingAnnotatedSetting(
+            ConfigValue<?> value,
+            SettingDef def,
+            ActionBind actionBind,
+            String bindingId
+    ) {
+    }
+
     private void scanAnnotatedSettings() {
         List<Class<?>> hierarchy = new ArrayList<>();
         for (Class<?> c = getClass(); c != null && c != Module.class && c != Object.class; c = c.getSuperclass()) {
             hierarchy.add(c);
         }
         Collections.reverse(hierarchy);
+
+        Set<String> seenSettingIds = new LinkedHashSet<>();
+        for (SettingDef existing : declaredSettingDefs) {
+            seenSettingIds.add(existing.id());
+        }
+        for (Setting existing : settings) {
+            if (existing.getId() != null) seenSettingIds.add(existing.getId());
+        }
+
+        Set<String> seenPersistedKeys = new LinkedHashSet<>();
+        seenPersistedKeys.add(enabledValue.getName());
+        seenPersistedKeys.add(activationSourceValue.getName());
+        seenPersistedKeys.add("show_in_module_list");
+        seenPersistedKeys.add(toggleBind.value().getName());
+        for (SettingDef existing : declaredSettingDefs) {
+            if (existing.value() != null && existing.value().getName() != null) {
+                seenPersistedKeys.add(existing.value().getName());
+            }
+        }
+        for (ConfigValue<?> ext : extensionValues) {
+            if (ext != null && ext.getName() != null) seenPersistedKeys.add(ext.getName());
+        }
+
+        Set<String> seenActionIds = new LinkedHashSet<>();
+        seenActionIds.add(toggleBind.bindingId());
+        for (ActionBind existing : actions.values()) {
+            if (existing != null) seenActionIds.add(existing.bindingId());
+        }
+
+        // Phase 1: validate every annotated field without mutating module or registry state.
+        List<PendingAnnotatedSetting> pending = new ArrayList<>();
         for (Class<?> c : hierarchy) {
             for (Field field : c.getDeclaredFields()) {
                 if (field.isSynthetic() || Modifier.isStatic(field.getModifiers())) continue;
                 SettingId settingId = field.getAnnotation(SettingId.class);
                 BindSetting bind = field.getAnnotation(BindSetting.class);
                 if (settingId == null && bind == null) continue;
-                if (!ConfigValue.class.isAssignableFrom(field.getType())) {
-                    throw new IllegalStateException("@" + (settingId != null ? "SettingId" : "BindSetting") + " field must be a ConfigValue: " + field);
+                boolean supportedType = ConfigValue.class.isAssignableFrom(field.getType())
+                        || ActionBind.class.isAssignableFrom(field.getType());
+                if (!supportedType) {
+                    throw new IllegalStateException("@" + (settingId != null ? "SettingId" : "BindSetting") + " field must be a ConfigValue or ActionBind: " + field);
                 }
                 field.setAccessible(true);
                 Object raw;
@@ -205,30 +247,44 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
                 if (raw == null) {
                     throw new IllegalStateException("Annotated setting field is null: " + field);
                 }
+                ActionBind actionBind = null;
+                String bindingId = null;
                 ConfigValue<?> value;
-                if (raw instanceof ActionBind actionBind) {
+                if (raw instanceof ActionBind ab) {
                     if (bind == null) {
                         throw new IllegalStateException("@BindSetting required for ActionBind field: " + field);
                     }
-                    actionBind.attach(CombatantInput.bindings(), name() + ":" + actionBind.value().getName());
-                    value = actionBind.value();
+                    actionBind = ab;
+                    value = ab.value();
+                    bindingId = name() + ":" + value.getName();
                 } else {
                     value = (ConfigValue<?>) raw;
                 }
                 if (declaredSettingDefsByValue.containsKey(value)) continue;
+                String configName = value.getName();
+                if (configName == null || configName.isBlank()) {
+                    throw new IllegalStateException("Annotated setting has blank config name: " + field);
+                }
+                if (!seenPersistedKeys.add(configName)) {
+                    throw new IllegalStateException("Duplicate persisted key '" + configName + "' from field: " + field);
+                }
                 String id = settingId != null && !settingId.value().isBlank()
-                        ? settingId.value() : settingIdFromConfigName(value.getName());
-                for (SettingDef existing : declaredSettingDefs) {
-                    if (existing.id().equals(id)) {
-                        throw new IllegalStateException("Duplicate setting id '" + id + "' from field: " + field);
-                    }
+                        ? settingId.value() : settingIdFromConfigName(configName);
+                if (id == null || id.isBlank()) {
+                    throw new IllegalStateException("Annotated setting has blank setting id: " + field);
+                }
+                if (!seenSettingIds.add(id)) {
+                    throw new IllegalStateException("Duplicate setting id '" + id + "' from field: " + field);
+                }
+                if (actionBind != null && !seenActionIds.add(bindingId)) {
+                    throw new IllegalStateException("Duplicate action identity '" + bindingId + "' from field: " + field);
                 }
                 SettingDef def;
                 if (bind != null) {
                     if (!(value instanceof KeyBindValue keyBind)) {
                         throw new IllegalStateException("@BindSetting field must be a KeyBindValue: " + field);
                     }
-                    BindMode mode = raw instanceof ActionBind ab ? ab.mode() : bind.mode();
+                    BindMode mode = actionBind != null ? actionBind.mode() : bind.mode();
                     def = SettingDef.bind(id, keyBind, mode);
                 } else {
                     def = SettingDef.infer(id, value);
@@ -236,7 +292,37 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
                         throw new IllegalStateException("No SettingDef kind inferred for field: " + field + " (" + value.getClass().getName() + ")");
                     }
                 }
-                declare(value, def);
+                pending.add(new PendingAnnotatedSetting(value, def, actionBind, bindingId));
+            }
+        }
+
+        // Phase 2: attach all ActionBinds with full rollback on collision/failure, then publish.
+        List<ActionBind> attachedInBatch = new ArrayList<>();
+        try {
+            for (PendingAnnotatedSetting p : pending) {
+                if (p.actionBind() == null) continue;
+                if (!p.actionBind().hasExecutionGate()) {
+                    p.actionBind().withExecutionGate(this::isEnabled);
+                }
+                MutationResult res = p.actionBind().attach(CombatantInput.bindings(), p.bindingId());
+                if (res.isRejected()) {
+                    throw new IllegalStateException("Failed to attach ActionBind '" + p.bindingId() + "': " + res.reason());
+                }
+                if (res.isApplied()) {
+                    attachedInBatch.add(p.actionBind());
+                }
+            }
+        } catch (RuntimeException ex) {
+            for (ActionBind ab : attachedInBatch) {
+                ab.detach();
+            }
+            throw ex;
+        }
+
+        for (PendingAnnotatedSetting p : pending) {
+            declare(p.value(), p.def());
+            if (p.actionBind() != null) {
+                actions.putIfAbsent(p.actionBind().actionId(), p.actionBind());
             }
         }
     }
@@ -771,8 +857,7 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
     private MutationResult transition(boolean state, ModuleActivationSource source, boolean persist) {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && !mc.isSameThread()) {
-            mc.execute(() -> transition(state, source, persist));
-            return MutationResult.prohibited(Reason.of("module.transition_deferred"));
+            return MutationResult.prohibited(Reason.of("module.transition_off_thread"));
         }
         if (state && !ErrorHandler.canRun(this)) {
             return MutationResult.prohibited(Reason.of("module.blocked"));
@@ -794,41 +879,55 @@ public abstract class Module implements ConfigObject, ConfigNameProvider, Settin
             saveConfig();
             return MutationResult.applied();
         }
+        if (transitionInProgress) {
+            return MutationResult.prohibited(Reason.of("module.transition_reentrant"));
+        }
+        transitionInProgress = true;
         ModuleActivationSource previousSource = activationSource;
-        enabled = state;
-        if (persist) activationSource = normalized;
         try {
             if (state) {
                 if (!ModuleExtensionManager.beforeEnable(this)) {
-                    enabled = false;
-                    if (persist) {
-                        activationSource = ModuleActivationSource.NONE;
-                        enabledValue.set(false);
-                        activationSourceValue.set(activationSource);
-                    }
                     return MutationResult.prohibited(Reason.of("module.enable_vetoed"));
                 }
-                failureCleanupAttempted = false;
-            onEnable();
-            if (!ErrorHandler.canRun(this)) {
-                return MutationResult.failed(Reason.of("module.enable_failed"), currentIncidentId());
-            }
-            ModuleExtensionManager.afterEnable(this);
-        } else {
+            } else {
                 if (!ModuleExtensionManager.beforeDisable(this)) {
-                    enabled = true;
-                    activationSource = previousSource;
                     return MutationResult.prohibited(Reason.of("module.disable_vetoed"));
                 }
+            }
+            enabled = state;
+            if (persist) activationSource = normalized;
+            if (state) {
+                failureCleanupAttempted = false;
+                onEnable();
+                if (!ErrorHandler.canRun(this)) {
+                    enabled = false;
+                    activationSource = previousSource;
+                    return MutationResult.failed(Reason.of("module.enable_failed"), currentIncidentId());
+                }
+                ModuleExtensionManager.afterEnable(this);
+            } else {
                 failureCleanupAttempted = true;
                 onDisable();
                 ModuleExtensionManager.afterDisable(this);
             }
         } catch (RuntimeException e) {
-            FailureIsolation.reportModule(this, state ? "enable" : "disable", e, !state);
-            return MutationResult.failed(Reason.of("module.lifecycle_failed", state ? "enable" : "disable"), currentIncidentId());
+            if (state) {
+                enabled = false;
+                activationSource = previousSource;
+                FailureIsolation.reportModule(this, "enable", e, false);
+                return MutationResult.failed(Reason.of("module.lifecycle_failed", "enable"), currentIncidentId());
+            }
+            enabled = false;
+            FailureIsolation.reportModule(this, "disable", e, true);
+            return MutationResult.failed(Reason.of("module.disable_cleanup_failed"), currentIncidentId());
+        } finally {
+            transitionInProgress = false;
         }
         if (!ErrorHandler.canRun(this)) {
+            if (state) {
+                enabled = false;
+                activationSource = previousSource;
+            }
             return MutationResult.failed(Reason.of("module.transition_failed"), currentIncidentId());
         }
         ModuleManager.notifyListeners(this, enabled);

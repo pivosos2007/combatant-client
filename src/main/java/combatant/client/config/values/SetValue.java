@@ -101,8 +101,10 @@ public class SetValue extends ConfigValue<Set<String>> {
         var next = Collections.unmodifiableSet(copyEntries(candidate));
         if (sameOrder(value, next)) return MutationResult.unchanged();
         writeValue(next);
-        changed();
-        return MutationResult.applied();
+        String incident = changed();
+        return incident != null
+                ? MutationResult.failedAfterMutation(combatant.client.config.model.Reason.of("value.observer_failed", getName(), incident), incident)
+                : MutationResult.applied();
     }
 
     @Override

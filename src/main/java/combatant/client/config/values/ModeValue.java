@@ -111,6 +111,29 @@ public class ModeValue extends ConfigValue<String> implements Selection {
     }
 
     @Override
+    public MutationResult set(String candidate) {
+        if (dynamicOptions != null) {
+            MutationResult gate = editGate();
+            if (gate != null) return gate;
+            if (!validDynamic(candidate)) {
+                return MutationResult.invalid(Reason.of("value.option_unknown", getName(), String.valueOf(candidate)));
+            }
+            final List<String> available;
+            try {
+                available = dynamicOptions.get();
+            } catch (RuntimeException ex) {
+                String incident = combatant.client.config.model.SettingFailure.report(this, "options", ex);
+                return MutationResult.failed(Reason.of("value.failed", getName(), incident == null ? "" : incident), incident);
+            }
+            if (available == null || !available.contains(candidate)) {
+                return MutationResult.prohibited(Reason.of("value.option_unavailable", getName(), candidate));
+            }
+            return mutate(candidate);
+        }
+        return super.set(candidate);
+    }
+
+    @Override
     public MutationResult select(String id) {
         if (id == null) return MutationResult.invalid(Reason.of("value.option_unknown", getName(), "null"));
         if (dynamicOptions == null) {
@@ -118,16 +141,7 @@ public class ModeValue extends ConfigValue<String> implements Selection {
                     ? mutate(id)
                     : MutationResult.invalid(Reason.of("value.option_unknown", getName(), id));
         }
-        // Dynamic selections may preserve unavailable intent only via load; interactive picks must exist now.
-        boolean available;
-        try {
-            List<String> current = dynamicOptions.get();
-            available = current != null && current.contains(id);
-        } catch (RuntimeException ex) {
-            available = false;
-        }
-        if (!available) return MutationResult.invalid(Reason.of("value.option_unknown", getName(), id));
-        return mutate(id);
+        return set(id);
     }
 
     @Override
@@ -144,24 +158,38 @@ public class ModeValue extends ConfigValue<String> implements Selection {
                     : LoadResult.invalid(Reason.of("value.option_unknown", getName(), s));
         }
         if (!validDynamic(s)) return LoadResult.invalid(Reason.of("value.option_unknown", getName(), s));
-        LoadResult applied = applyLoaded(s);
-        if (applied.status() == LoadResult.Status.FAILED || applied.status() == LoadResult.Status.INVALID) {
-            return applied;
-        }
         final List<String> available;
         try {
             available = dynamicOptions.get();
         } catch (RuntimeException ex) {
-            return applied;
+            return applyLoaded(s);
         }
-        return available != null && available.contains(s)
-                ? applied
-                : LoadResult.preservedIntent(Reason.of("value.option_unavailable", getName(), s));
+        if (available != null && available.contains(s)) return applyLoaded(s);
+        // Unavailable intent bypasses normalizeValue, which requires membership for interactive edits.
+        if (!s.equals(value)) {
+            value = s;
+            changed();
+        }
+        return LoadResult.preservedIntent(Reason.of("value.option_unavailable", getName(), s));
     }
 
     @Override protected String normalizeValue(String candidate) {
-        if (!(dynamicOptions != null ? validDynamic(candidate) : options.contains(candidate)))
+        if (dynamicOptions == null) {
+            if (!options.contains(candidate)) throw new IllegalArgumentException("Unknown mode: " + getName());
+            return candidate;
+        }
+        if (!validDynamic(candidate)) throw new IllegalArgumentException("Unknown mode: " + getName());
+        // Interactive edits must name a currently available option; an empty or failing
+        // source soft-passes so construction and load-time intent are not rejected here.
+        final List<String> available;
+        try {
+            available = dynamicOptions.get();
+        } catch (RuntimeException ex) {
+            return candidate;
+        }
+        if (available != null && !available.isEmpty() && !available.contains(candidate)) {
             throw new IllegalArgumentException("Unknown mode: " + getName());
+        }
         return candidate;
     }
 

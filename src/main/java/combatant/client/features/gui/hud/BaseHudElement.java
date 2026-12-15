@@ -197,7 +197,7 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     protected final ActionBind bind(String configName, String settingId, String def, BindMode mode) {
         KeyBindValue value = new KeyBindValue(configName, def);
         declare(value, SettingDef.bind(settingId, value, mode));
-        ActionBind bind = new ActionBind(value, mode);
+        ActionBind bind = new ActionBind(value, mode, () -> combatant.client.runtime.RuntimeGate.canRunHud() && isEnabled());
         bind.attach(CombatantInput.bindings(), id + ":" + configName);
         return bind;
     }

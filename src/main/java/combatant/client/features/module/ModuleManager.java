@@ -87,19 +87,26 @@ public enum ModuleManager {
                 (phase, failure) -> FailureIsolation.reportModule(module, phase, failure));
         try {
             if (module instanceof OwnerScope.Participant participant) participant.attachTo(owner);
+            owners.put(module, owner);
+            modules.add(module);
+            byId.put(normalizedId, module);
+            byType.put(type, module);
+            rebuildSnapshots();
+            Events.BUS.register(module);
+            combatant.client.util.target.hud.TargetHudStatusRegistry.register(module);
+            ModuleListInfoResolver.prepare(module);
         } catch (RuntimeException failure) {
+            owners.remove(module);
+            modules.remove(module);
+            byId.remove(normalizedId, module);
+            byType.remove(type, module);
+            try { Events.BUS.unregister(module); }
+            catch (RuntimeException cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
+            rebuildSnapshots();
             try { owner.close(); }
             catch (RuntimeException cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
             throw failure;
         }
-        owners.put(module, owner);
-        modules.add(module);
-        byId.put(normalizedId, module);
-        byType.put(type, module);
-        rebuildSnapshots();
-        Events.BUS.register(module);
-        combatant.client.util.target.hud.TargetHudStatusRegistry.register(module);
-        ModuleListInfoResolver.prepare(module);
     }
 
     /** Client-thread lookup of the registered module lifetime, independent of graphics. */
