@@ -339,4 +339,23 @@ class AntiCheatHarnessSelfTest {
         });
         assertTrue(combat.hasViolation(VerusAndSpartanProfile.NAME, "Combat"), combat.summary());
     }
+
+    @Test
+    void grimAndVulcanCatchNoSwingAndKeepAliveOrderViolations() {
+        AuditReport noSwing = AntiCheatSuite.of(new GrimAcProfile(), new VulcanProfile()).run(session -> {
+            session.sendAttack(VirtualPlayerState.DEFAULT_TARGET_ID, false); // attack without swing
+            session.advanceTick();
+        });
+        assertTrue(noSwing.hasViolation(GrimAcProfile.NAME, "PacketOrderB/NoSwing"), noSwing.summary());
+        assertTrue(noSwing.hasViolation(VulcanProfile.NAME, "BadPackets/NoSwing"), noSwing.summary());
+
+        AuditReport kaOrder = AntiCheatSuite.of(new GrimAcProfile(), new VulcanProfile()).run(session -> {
+            session.sendServerKeepAlive(501L);
+            session.sendServerKeepAlive(502L);
+            session.sendKeepAlive(502L); // out of order
+            session.sendKeepAlive(501L);
+        });
+        assertTrue(kaOrder.hasViolation(GrimAcProfile.NAME, "KeepAliveOrder"), kaOrder.summary());
+        assertTrue(kaOrder.hasViolation(VulcanProfile.NAME, "KeepAlive"), kaOrder.summary());
+    }
 }

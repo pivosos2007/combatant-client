@@ -21,6 +21,7 @@ import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
@@ -456,6 +457,51 @@ public final class CommonChecks {
                         recorded.tick(), recorded.timeMs(),
                         String.format("angle=%.2f deg > %.2f deg", angle, maxAngleDeg)));
             }
+        }
+    }
+
+    public static final class NoSwingCheck implements AntiCheatCheck {
+        private final String profile;
+        private final String name;
+        private boolean attackedThisTick;
+        private boolean swungThisTick;
+
+        public NoSwingCheck(String profile, String name) {
+            this.profile = profile;
+            this.name = name;
+        }
+
+        @Override
+        public String name() {
+            return name;
+        }
+
+        @Override
+        public void onPacket(HeadlessSession session, RecordedPacket recorded, List<Violation> violations) {
+            if (recorded.origin() != TransferOrigin.OUTGOING) {
+                return;
+            }
+            if (recorded.packet() instanceof ServerboundAttackPacket) {
+                attackedThisTick = true;
+            } else if (recorded.packet() instanceof ServerboundPunchPacket) {
+                swungThisTick = true;
+            }
+        }
+
+        @Override
+        public void onTickEnd(HeadlessSession session, List<Violation> violations) {
+            if (attackedThisTick && !swungThisTick) {
+                violations.add(new Violation(profile, name, Violation.Severity.FLAG,
+                        session.tick(), session.timeMs(), "attack without swing in tick"));
+            }
+            attackedThisTick = false;
+            swungThisTick = false;
+        }
+
+        @Override
+        public void reset() {
+            attackedThisTick = false;
+            swungThisTick = false;
         }
     }
 }

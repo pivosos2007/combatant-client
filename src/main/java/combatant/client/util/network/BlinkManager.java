@@ -19,6 +19,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ServerboundPongPacket;
@@ -152,6 +153,7 @@ public final class BlinkManager {
                 // Never buffer a selected-hotbar change behind movement. The
                 // InventorySwap guard defers it until queued movement is flushed.
                 || packet instanceof ServerboundSetCarriedItemPacket
+                || packet instanceof ClientboundKeepAlivePacket
                 || packet instanceof ServerboundKeepAlivePacket
                 || packet instanceof ServerboundAcceptTeleportationPacket
                 || packet instanceof ServerboundChunkBatchReceivedPacket
@@ -271,6 +273,12 @@ public final class BlinkManager {
         } else if (passingPacket instanceof ServerboundPongPacket && origin == TransferOrigin.OUTGOING) {
             flush(snapshot -> snapshot.origin() == TransferOrigin.OUTGOING
                     && snapshot.packet() instanceof ServerboundPongPacket);
+        } else if (passingPacket instanceof ClientboundKeepAlivePacket && origin == TransferOrigin.INCOMING) {
+            flush(snapshot -> snapshot.origin() == TransferOrigin.INCOMING
+                    && snapshot.packet() instanceof ClientboundKeepAlivePacket);
+        } else if (passingPacket instanceof ServerboundKeepAlivePacket && origin == TransferOrigin.OUTGOING) {
+            flush(snapshot -> snapshot.origin() == TransferOrigin.OUTGOING
+                    && snapshot.packet() instanceof ServerboundKeepAlivePacket);
         }
     }
 

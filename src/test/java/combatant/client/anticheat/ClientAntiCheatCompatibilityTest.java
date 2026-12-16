@@ -8,12 +8,17 @@
 package combatant.client.anticheat;
 
 import combatant.client.features.module.modules.misc.serverutil.AntiCheatFingerprint;
+import combatant.client.features.module.modules.movement.Vulcan297LongJumpController;
+import combatant.client.features.module.modules.movement.jesus.Vulcan297JesusController;
+import combatant.client.features.module.modules.movement.speed.Vulcan297ImpulseController;
 import combatant.client.features.module.modules.player.PingSpoof;
+import combatant.client.features.module.modules.player.Vulcan297FastBreakTimingTestAccessor;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.ClientRuntimeTestSupport;
 import combatant.client.util.aiming.RequestHandler;
 import combatant.client.util.aiming.RotationUtil;
 import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.combat.AttackUtil;
 import combatant.client.util.combat.SprintController;
 import combatant.client.util.network.BlinkManager;
 import combatant.client.util.network.PacketSnapshot;
@@ -21,6 +26,7 @@ import combatant.client.util.network.TransferOrigin;
 import combatant.client.util.player.MovementUtil;
 import combatant.client.util.time.TimerController;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ServerboundPongPacket;
@@ -34,9 +40,12 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -312,5 +321,262 @@ class ClientAntiCheatCompatibilityTest {
         });
 
         assertTrue(report.passed(), () -> "Movement/KB physics failed:\n" + report.summary());
+    }
+
+    @Test
+    void blinkManagerKeepAliveAndTransactionFifoPassesAllEightProfiles() {
+        assertTrue(BlinkManager.shouldAlwaysPassPacket(new ClientboundKeepAlivePacket(1L)));
+        assertTrue(BlinkManager.shouldAlwaysPassPacket(new ServerboundKeepAlivePacket(1L)));
+        assertTrue(BlinkManager.shouldAlwaysPassPacket(new ClientboundPingPacket(-1)));
+        assertTrue(BlinkManager.shouldAlwaysPassPacket(new ServerboundPongPacket(-1)));
+
+        TransactionIdGenerator grimGen = TransactionIdGenerator.grimDecrementing();
+        AuditReport report = AntiCheatSuite.allProfiles().run(session -> {
+            List<Packet<?>> replayed = new ArrayList<>();
+            BlinkManager blink = BlinkManager.createForTesting(snapshot -> replayed.add(snapshot.packet()));
+            PingSpoof.QueueController pingSpoof = new PingSpoof.QueueController();
+
+            for (int tick = 0; tick < 24; tick++) {
+                int pingId = session.sendServerPing(grimGen);
+                if (tick == 4) {
+                    int q1 = session.sendServerPing(grimGen);
+                    int q2 = session.sendServerPing(grimGen);
+                    blink.enqueueForTesting(new PacketSnapshot(new ClientboundPingPacket(q1), TransferOrigin.INCOMING, session.timeMs()));
+                    blink.enqueueForTesting(new PacketSnapshot(new ClientboundPingPacket(q2), TransferOrigin.INCOMING, session.timeMs()));
+                    int passing = session.sendServerPing(grimGen);
+
+                    replayed.clear();
+                    blink.flushQueuedTransactionBarrier(new ClientboundPingPacket(passing), TransferOrigin.INCOMING);
+                    assertEquals(2, replayed.size());
+                    dispatchPongViaPingSpoof(session, pingSpoof, pingId, true, 120L);
+                    for (Packet<?> p : replayed) {
+                        dispatchPongViaPingSpoof(session, pingSpoof, ((ClientboundPingPacket) p).getId(), true, 120L);
+                    }
+                    dispatchPongViaPingSpoof(session, pingSpoof, passing, true, 120L);
+                } else {
+                    dispatchPongViaPingSpoof(session, pingSpoof, pingId, tick < 16, 100L);
+                }
+
+                if (tick == 8) {
+                    long ka1 = 9001L;
+                    long ka2 = 9002L;
+                    long ka3 = 9003L;
+                    session.sendServerKeepAlive(ka1);
+                    session.sendServerKeepAlive(ka2);
+                    session.sendServerKeepAlive(ka3);
+                    blink.enqueueForTesting(new PacketSnapshot(new ClientboundKeepAlivePacket(ka1), TransferOrigin.INCOMING, session.timeMs()));
+                    blink.enqueueForTesting(new PacketSnapshot(new ClientboundKeepAlivePacket(ka2), TransferOrigin.INCOMING, session.timeMs()));
+
+                    replayed.clear();
+                    blink.flushQueuedTransactionBarrier(new ClientboundKeepAlivePacket(ka3), TransferOrigin.INCOMING);
+                    assertEquals(2, replayed.size());
+                    for (Packet<?> p : replayed) {
+                        long id = ((ClientboundKeepAlivePacket) p).getId();
+                        ServerboundKeepAlivePacket reply = new ServerboundKeepAlivePacket(id);
+                        if (!pingSpoof.onOutgoingPacket(reply, session.timeMs(), 100L, true, null,
+                                held -> session.sendPacket(held.packet()))) {
+                            session.sendPacket(reply);
+                        }
+                    }
+                    ServerboundKeepAlivePacket reply3 = new ServerboundKeepAlivePacket(ka3);
+                    if (!pingSpoof.onOutgoingPacket(reply3, session.timeMs(), 100L, true, null,
+                            held -> session.sendPacket(held.packet()))) {
+                        session.sendPacket(reply3);
+                    }
+                } else if (tick == 12) {
+                    long ka4 = 9004L;
+                    long ka5 = 9005L;
+                    session.sendServerKeepAlive(ka4);
+                    session.sendServerKeepAlive(ka5);
+                    blink.enqueueForTesting(new PacketSnapshot(new ServerboundKeepAlivePacket(ka4), TransferOrigin.OUTGOING, session.timeMs()));
+                    replayed.clear();
+                    blink.flushQueuedTransactionBarrier(new ServerboundKeepAlivePacket(ka5), TransferOrigin.OUTGOING);
+                    assertEquals(1, replayed.size());
+                    assertEquals(ka4, ((ServerboundKeepAlivePacket) replayed.get(0)).getId());
+                    pingSpoof.flushAll(held -> session.sendPacket(held.packet()));
+                    session.sendPacket(replayed.get(0));
+                    session.sendKeepAlive(ka5);
+                }
+
+                pingSpoof.tick(session.timeMs(), tick < 16, held -> session.sendPacket(held.packet()));
+                session.stepVanillaMovement(0.0f, 0.0f, false, false, false, 0.0f, 0.0f);
+                session.advanceTick();
+            }
+            pingSpoof.flushAll(held -> session.sendPacket(held.packet()));
+        });
+
+        assertTrue(report.passed(), () -> "KeepAlive/Transaction FIFO failed:\n" + report.summary());
+    }
+
+    @Test
+    void attackUtilUsingItemPolicyPreventsMultiActionsAcrossAllEightProfiles() {
+        // Off-hand shield or food without RubberHand must be rejected
+        assertFalse(AttackUtil.canAttackWhileUsingItem(false, true, false, false, false));
+        assertFalse(AttackUtil.canAttackWhileUsingItem(false, true, true, true, false));
+        assertFalse(AttackUtil.canAttackWhileUsingItem(true, false, false, false, false));
+        assertFalse(AttackUtil.canAttackWhileUsingItem(true, false, true, false, true));
+        assertFalse(AttackUtil.canAttackWhileUsingItem(false, false, true, true, true));
+
+        // Permitted only when RubberHand is enabled and explicitly allows the active item type
+        assertTrue(AttackUtil.canAttackWhileUsingItem(false, true, true, false, true));
+        assertTrue(AttackUtil.canAttackWhileUsingItem(true, false, true, true, false));
+
+        AuditReport report = AntiCheatSuite.allProfiles().run(session -> {
+            for (int tick = 0; tick < 16; tick++) {
+                Vec3 pos = session.state().position();
+                session.state().putTarget(VirtualPlayerState.DEFAULT_TARGET_ID,
+                        new AABB(pos.x - 0.3, pos.y, pos.z + 2.0, pos.x + 0.3, pos.y + 1.8, pos.z + 2.6));
+
+                if (tick == 2) {
+                    session.state().setUsingItem(true);
+                    // With RubberHand disabled, AttackUtil blocks attacking while shielding
+                    if (AttackUtil.canAttackWhileUsingItem(false, true, false, false, false)) {
+                        session.sendAttack(VirtualPlayerState.DEFAULT_TARGET_ID, true);
+                    }
+                } else if (tick == 6) {
+                    // With RubberHand shield release, release item before attacking
+                    if (AttackUtil.canAttackWhileUsingItem(false, true, true, false, true)) {
+                        session.state().setUsingItem(false);
+                        session.sendAttack(VirtualPlayerState.DEFAULT_TARGET_ID, true);
+                    }
+                }
+                session.stepVanillaMovement(0.0f, 0.0f, false, false, false, 0.0f, 0.0f);
+                session.advanceTick();
+            }
+        });
+
+        assertTrue(report.passed(), () -> "AttackUtil using-item policy violated anticheat:\n" + report.summary());
+    }
+
+    @Test
+    void vulcan297JesusControllerBudgetAndNanGuardPassesAllEightProfiles() {
+        Vulcan297JesusController controller = new Vulcan297JesusController();
+
+        // Stationary water surface sample -> anchors cleanly
+        Vulcan297JesusController.Sample stationary = new Vulcan297JesusController.Sample(
+                64.0, 63.96, 0.0, 0.0, false, false, false, false, false, false, false, false, false);
+        Vulcan297JesusController.Decision anchorDecision = controller.tick(stationary);
+        assertTrue(anchorDecision.snapToSurface() && anchorDecision.ground());
+        assertTrue(controller.isAnchored());
+
+        // Moving sample -> detaches stationary anchor and applies buoyancy
+        Vulcan297JesusController.Sample moving = new Vulcan297JesusController.Sample(
+                64.0, 63.96, 0.0, 0.12, true, false, false, false, false, false, false, false, false);
+        Vulcan297JesusController.Decision movingDecision = controller.tick(moving);
+        assertFalse(movingDecision.ground());
+        assertFalse(controller.isAnchored());
+
+        // Horizontal displacement budget cap (<= 0.145)
+        Vulcan297JesusController.HorizontalMovement capped =
+                Vulcan297JesusController.limitHorizontalDisplacement(0.0, 0.0, 0.5, 0.0);
+        assertTrue(Math.hypot(capped.x(), capped.z()) <= 0.145001D);
+
+        // Non-finite requested displacement fails closed to (0, 0)
+        Vulcan297JesusController.HorizontalMovement nanReq =
+                Vulcan297JesusController.limitHorizontalDisplacement(0.0, 0.0, Double.NaN, Double.POSITIVE_INFINITY);
+        assertEquals(0.0D, nanReq.x(), 1.0E-9);
+        assertEquals(0.0D, nanReq.z(), 1.0E-9);
+
+        // Non-finite used displacement still clamps finite requested movement
+        Vulcan297JesusController.HorizontalMovement nanUsed =
+                Vulcan297JesusController.limitHorizontalDisplacement(Double.NaN, Double.NEGATIVE_INFINITY, 0.5, 0.0);
+        assertTrue(Double.isFinite(nanUsed.x()) && Double.isFinite(nanUsed.z()));
+        assertTrue(Math.hypot(nanUsed.x(), nanUsed.z()) <= 0.145001D);
+
+        // Server correction releases anchor
+        controller.tick(stationary);
+        controller.onServerCorrection();
+        Vulcan297JesusController.Decision afterCorrection = controller.tick(stationary);
+        assertTrue(afterCorrection.releaseGround());
+        assertFalse(controller.isAnchored());
+
+        AuditReport report = AntiCheatSuite.allProfiles().run(session -> {
+            controller.reset();
+            for (int tick = 0; tick < 20; tick++) {
+                Vec3 pos = session.state().position();
+                controller.beginMovementTick(pos.x, pos.z);
+                Vulcan297JesusController.HorizontalMovement safe =
+                        controller.limitSurfaceMovement(pos.x, pos.z, tick == 5 ? Double.NaN : 0.0, 0.0);
+                assertTrue(Double.isFinite(safe.x()) && Double.isFinite(safe.z()));
+                session.stepVanillaMovement(0.0f, 0.0f, false, false, false, 0.0f, 0.0f);
+                session.advanceTick();
+            }
+        });
+        assertTrue(report.passed(), () -> "Vulcan297JesusController violated anticheat:\n" + report.summary());
+    }
+
+    @Test
+    void vulcan297LongJumpAndImpulseControllersRespectCorrectionsAndRespawn() {
+        Vulcan297LongJumpController longJump = new Vulcan297LongJumpController();
+        assertTrue(longJump.beginSlimeBounce(100));
+        assertTrue(longJump.isManaging(100));
+        // Exceeding max flight ticks ends management
+        longJump.onTick(147, false);
+        assertFalse(longJump.isManaging(147));
+
+        // Server correction sets cooldown; respawn (tick reset to 0) clears stale high-tick cooldown
+        longJump.onServerCorrection(5000);
+        assertFalse(longJump.beginBoatLaunch(5010));
+        longJump.onTick(0, true);
+        assertTrue(longJump.beginBoatLaunch(0));
+
+        Vulcan297ImpulseController impulse = new Vulcan297ImpulseController();
+        // Non-finite target must be rejected without arming
+        impulse.arm(Vulcan297ImpulseController.Source.PEARL, new Vec3(Double.NaN, 64.0, 0.0));
+        assertFalse(impulse.active());
+        assertNull(impulse.target());
+
+        impulse.arm(Vulcan297ImpulseController.Source.PEARL, new Vec3(10.0, 64.0, 10.0));
+        assertTrue(impulse.active());
+        assertNotNull(impulse.target());
+        double boost = impulse.prepare(0.25, 1);
+        assertTrue(Double.isFinite(boost) && boost >= 0.0D);
+
+        // Server correction cancels impulse and enforces cooldown
+        impulse.correction();
+        assertFalse(impulse.active());
+        impulse.arm(Vulcan297ImpulseController.Source.CHORUS, new Vec3(5.0, 64.0, 5.0));
+        assertFalse(impulse.active());
+
+        AuditReport report = AntiCheatSuite.allProfiles().run(session -> {
+            longJump.reset();
+            impulse.reset();
+            for (int tick = 0; tick < 20; tick++) {
+                longJump.onTick(tick, session.state().onGround());
+                impulse.tick(tick);
+                session.stepVanillaMovement(0.0f, 0.0f, false, false, false, 0.0f, 0.0f);
+                session.advanceTick();
+            }
+        });
+        assertTrue(report.passed(), () -> "Vulcan297 LongJump/Impulse violated anticheat:\n" + report.summary());
+    }
+
+    @Test
+    void vulcan297FastBreakTimingEnforcesMonotonicDeadline() {
+        Vulcan297FastBreakTimingTestAccessor timing = new Vulcan297FastBreakTimingTestAccessor();
+        Object block = new Object();
+        long startNanos = TimeUnit.SECONDS.toNanos(10);
+        long ms = TimeUnit.MILLISECONDS.toNanos(1);
+
+        timing.start(block, startNanos);
+
+        // NaN / non-positive / >= 1.0 damagePerTick or clock rewind must never report ready
+        assertFalse(timing.ready(block, Float.NaN, 1.0f, 0.7f, startNanos + 1000 * ms));
+        assertFalse(timing.ready(block, 0.0f, 1.0f, 0.7f, startNanos + 1000 * ms));
+        assertFalse(timing.ready(block, 1.0f, 1.0f, 0.7f, startNanos + 1000 * ms));
+        assertFalse(timing.ready(block, 0.2f, 1.0f, 0.7f, startNanos - 1));
+
+        // damagePerTick = 0.2 -> expected 250ms + 50ms slack = 300ms deadline
+        assertFalse(timing.ready(block, 0.2f, 0.9f, 0.7f, startNanos + 250 * ms));
+
+        // Tool speed drops mid-dig to 0.1 -> expected 500ms + 50ms slack = 550ms deadline
+        assertFalse(timing.ready(block, 0.1f, 0.9f, 0.7f, startNanos + 350 * ms));
+
+        // Tool speed recovers to 0.2 -> monotonic largest deadline (550ms) MUST be retained
+        assertFalse(timing.ready(block, 0.2f, 0.95f, 0.7f, startNanos + 400 * ms));
+        assertTrue(timing.ready(block, 0.2f, 0.95f, 0.7f, startNanos + 550 * ms));
+
+        timing.stop(block);
+        assertFalse(timing.ready(block, 0.2f, 1.0f, 0.7f, startNanos + 1000 * ms));
     }
 }

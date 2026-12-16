@@ -30,6 +30,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.common.ServerboundPongPacket;
 import net.minecraft.network.protocol.game.*;
@@ -242,7 +243,8 @@ public final class Velocity extends Module {
         if (mode.get() == Mode.LAG
                 && lagShouldLag
                 && event.getOrigin() == TransferOrigin.INCOMING
-                && !(event.getPacket() instanceof ClientboundPingPacket)) {
+                && !(event.getPacket() instanceof ClientboundPingPacket)
+                && !(event.getPacket() instanceof ClientboundKeepAlivePacket)) {
             event.setAction(BlinkManager.Action.QUEUE);
             return;
         }
@@ -251,7 +253,8 @@ public final class Velocity extends Module {
                 && !grim2371WaitForUpdate
                 && grim2371Delay
                 && event.getOrigin() == TransferOrigin.INCOMING
-                && !(event.getPacket() instanceof ClientboundPingPacket)) {
+                && !(event.getPacket() instanceof ClientboundPingPacket)
+                && !(event.getPacket() instanceof ClientboundKeepAlivePacket)) {
             event.setAction(BlinkManager.Action.QUEUE);
         }
     }

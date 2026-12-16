@@ -334,7 +334,8 @@ public final class BacktrackController {
         } else if (clearOnly) {
             BlinkManager.INSTANCE.flush(snapshot ->
                     snapshot.origin() == TransferOrigin.INCOMING
-                            && snapshot.packet() instanceof ClientboundPingPacket
+                            && (snapshot.packet() instanceof ClientboundPingPacket
+                            || snapshot.packet() instanceof ClientboundKeepAlivePacket)
             );
             BlinkManager.INSTANCE.getPacketQueue().removeIf(snapshot -> snapshot.origin() == TransferOrigin.INCOMING);
         }

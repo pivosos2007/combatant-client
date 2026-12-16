@@ -39,6 +39,8 @@ public final class GrimAcProfile implements AntiCheatProfile {
             new BadPacketsBCheck(),
             new BadPacketsCCheck(),
             new CommonChecks.TransactionOrderCheck(NAME, "TransactionOrder"),
+            new CommonChecks.KeepAliveOrderCheck(NAME, "KeepAliveOrder"),
+            new CommonChecks.NoSwingCheck(NAME, "PacketOrderB/NoSwing"),
             new PostCheck(),
             new TimerBalanceCheck(),
             new SimulationCheck(),

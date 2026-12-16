@@ -13,18 +13,25 @@ public final class Vulcan297LongJumpController {
 
     private int launchTick = Integer.MIN_VALUE;
     private int rearmTick = Integer.MIN_VALUE;
+    private int lastTick = Integer.MIN_VALUE;
 
     public void reset() {
         launchTick = Integer.MIN_VALUE;
         rearmTick = Integer.MIN_VALUE;
+        lastTick = Integer.MIN_VALUE;
     }
 
     public void onServerCorrection(int tick) {
         reset();
+        lastTick = tick;
         rearmTick = tick + CORRECTION_COOLDOWN_TICKS;
     }
 
     public void onTick(int tick, boolean onGround) {
+        if (lastTick != Integer.MIN_VALUE && tick < lastTick) {
+            reset();
+        }
+        lastTick = tick;
         if (launchTick == Integer.MIN_VALUE) return;
         int elapsed = tick - launchTick;
         if (elapsed < 0 || elapsed > MAX_FLIGHT_TICKS || (elapsed > 2 && onGround)) {

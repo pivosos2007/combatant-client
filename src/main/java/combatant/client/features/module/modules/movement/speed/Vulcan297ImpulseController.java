@@ -73,6 +73,11 @@ public final class Vulcan297ImpulseController {
 
     public void arm(Source next, Vec3 nextTarget) {
         if (next == null || cooldown > 0) return;
+        if (nextTarget != null && (!Double.isFinite(nextTarget.x)
+                || !Double.isFinite(nextTarget.y)
+                || !Double.isFinite(nextTarget.z))) {
+            return;
+        }
         source = next;
         target = nextTarget;
         totalTicks = next == Source.TELEPORT ? 4 : 5;
