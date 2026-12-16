@@ -19,6 +19,10 @@ public final class UiEffectRecords {
     public static final int HEADER_WORDS = 4;
     public static final int COLOR_MIX = 1;
     public static final int OPACITY = 2;
+    public static final int SATURATION = 3;
+    public static final int BRIGHTNESS = 4;
+    public static final int CONTRAST = 5;
+    public static final int MASK = 6;
     private static final ReadOnlyTableArena.TableEncoder<UiEffectChain> ENCODER = UiEffectRecords::write;
 
     private UiEffectRecords() {}
@@ -43,6 +47,14 @@ public final class UiEffectRecords {
                         .putInt(mix.rgb()).putFloat(mix.strength());
                 case UiSurfaceResponse.Opacity opacity -> out.putInt(OPACITY).putInt(count)
                         .putInt(0).putFloat(opacity.multiplier());
+                case UiSurfaceResponse.Mask mask -> out.putInt(MASK).putInt(count)
+                        .putInt(0).putFloat(mask.inverted() ? 1f : 0f);
+                case UiSurfaceResponse.Saturation saturation -> out.putInt(SATURATION).putInt(count)
+                        .putInt(0).putFloat(saturation.factor());
+                case UiSurfaceResponse.Brightness brightness -> out.putInt(BRIGHTNESS).putInt(count)
+                        .putInt(0).putFloat(brightness.factor());
+                case UiSurfaceResponse.Contrast contrast -> out.putInt(CONTRAST).putInt(count)
+                        .putInt(0).putFloat(contrast.factor());
             }
             UiCoverageRecords.write(step.field(), out);
         }

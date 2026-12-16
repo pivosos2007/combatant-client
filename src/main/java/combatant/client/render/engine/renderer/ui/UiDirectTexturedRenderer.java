@@ -122,20 +122,21 @@ public final class UiDirectTexturedRenderer {
         RenderPipeline pipeline = requestedPipeline != null
                 ? requestedPipeline
                 : UiTexturePipelines.UI_TEXTURED;
-        boolean analyticClip = pipeline == UiTexturePipelines.UI_TEXTURED
-                && resolvedClip.usesAnalyticPipeline();
-        if (analyticClip) {
-            if (!effects.active() && "u_Texture".equals(samplerName)) {
-                GpuTextureView underlayView = null;
-                if (layer != null && UiBlurResources.isUiUnderlayRequested(layer)) {
-                    TextureTarget underlay = UiBlurResources.uiUnderlayTarget(minecraft, layer);
-                    if (underlay != null) underlayView = underlay.getColorTextureView();
-                }
-                if (UiNativeClip.draw(rhi, mesh, framebuffer.getColorTextureView(), underlayView,
-                        samplerView, sampler, resolvedClip)) return;
+        boolean analyticClip = resolvedClip.usesAnalyticPipeline();
+        RenderPipeline resolvedPipeline = pipelineForClip(pipeline, resolvedClip);
+        // Only the straight-alpha base family has this native direct-texture descriptor.
+        // Other encodings retain their registered sampled analytic variants.
+        if (analyticClip && pipeline == UiTexturePipelines.UI_TEXTURED
+                && !effects.active() && "u_Texture".equals(samplerName)) {
+            GpuTextureView underlayView = null;
+            if (layer != null && UiBlurResources.isUiUnderlayRequested(layer)) {
+                TextureTarget underlay = UiBlurResources.uiUnderlayTarget(minecraft, layer);
+                if (underlay != null) underlayView = underlay.getColorTextureView();
             }
-            pipeline = CombatantRenderPipelines.analyticClipTexturedPipeline(pipeline);
+            if (UiNativeClip.draw(rhi, mesh, framebuffer.getColorTextureView(), underlayView,
+                    samplerView, sampler, resolvedClip)) return;
         }
+        pipeline = resolvedPipeline;
         MeshRenderer draw = MeshRenderer.begin()
                 .attachments(framebuffer.getColorTextureView(), null)
                 .pipeline(pipeline)
@@ -162,6 +163,16 @@ public final class UiDirectTexturedRenderer {
                 if (command != null && command.mesh != null) command.mesh.close();
             }
         }
+    }
+
+    static RenderPipeline pipelineForClip(RenderPipeline pipeline, UiClipSnapshot clip) {
+        if (clip == null || !clip.usesAnalyticPipeline()) return pipeline;
+        RenderPipeline clipped = CombatantRenderPipelines.analyticClipTexturedPipeline(pipeline);
+        if (clipped == null) {
+            throw new IllegalStateException("Direct textured UI pipeline " + pipeline.getLocation()
+                    + " has no ANALYTIC_CLIP variant for clip snapshot " + clip.id());
+        }
+        return clipped;
     }
 
     private static void appendUiUnderlayReplay(List<RhiDrawCommand> commands,

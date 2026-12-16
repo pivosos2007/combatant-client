@@ -60,13 +60,24 @@ function opening(width, height, options = {}) {
     throw new TypeError('Menu opening options must be a plain record.');
   }
   const descriptors = Object.getOwnPropertyDescriptors(options);
+  const snapshot = Object.create(null);
   for (const key of Reflect.ownKeys(descriptors)) {
     const descriptor = descriptors[key];
     if (key === 'mode' || key === 'width' || key === 'height' || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
       throw new TypeError('Menu opening owns mode and dimensions and accepts only data fields.');
     }
+    snapshot[key] = descriptor.value;
   }
-  return portal.opening({ ...options, width, height, mode: 'non-modal' });
+  snapshot.width = width;
+  snapshot.height = height;
+  snapshot.mode = 'non-modal';
+  const declaration = portal.opening(snapshot);
+  for (const key of Reflect.ownKeys(descriptors)) {
+    if (!Object.is(Reflect.get(options, key), descriptors[key].value)) {
+      throw new TypeError('Inconsistent menu opening field: ' + String(key));
+    }
+  }
+  return declaration;
 }
 
 export const menu = Object.freeze({ project, opening });

@@ -103,12 +103,12 @@ for (const expanded of [[], ['a'], ['a', 'b', 'd', 'f']]) for (const width of [1
     const { item: data, level } = rows[i], k = 't:item:' + data.id, primary = find(row, k), toggle = find(row, k + ':toggle');
     const blocked = !!(readOnly || data.disabled || data.readOnly);
     ok(row.style.position === undefined && row.props.pointerEvents === 'none', 'row flow');
-    ok(primary.props.disabled === blocked && primary.events.click === (blocked ? undefined : data.onClick ?? 'lab:adobe:tree:select:' + data.id), 'primary ref');
+    ok(primary.props.disabled === (blocked || data.onClick === undefined) && primary.events.click === (blocked ? undefined : data.onClick), 'primary ref');
     ok(primary.props.stateValues.selected === (data.id === 'c'), 'tree selection');
     ok(primary.style.left + primary.style.width === width, 'bounded primary');
     if (toggle) {
       ok(toggle.style.left + toggle.style.width === primary.style.left && toggle.style.height === primary.style.height, 'disjoint sibling hit regions');
-      ok(toggle.props.disabled === blocked && toggle.events.click === (blocked ? undefined : data.onToggle ?? 'lab:adobe:tree:toggle:' + data.id), 'toggle ref');
+      ok(toggle.props.disabled === (blocked || data.onToggle === undefined) && toggle.events.click === (blocked ? undefined : data.onToggle), 'toggle ref');
       ok(toggle.props.stateValues.expanded === expanded.includes(data.id), 'controlled expansion');
       toggle.children.forEach(passive);
     }

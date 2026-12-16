@@ -101,6 +101,11 @@ class UiScriptPresentationProjectionTest {
                 export function render(ctx) { return NumberField(ctx.props); }
                 """,
                 UiScriptModuleId.of("combatant:api/stepper.js"), resource("stepper.js"),
+                UiScriptModuleId.of("combatant:api/range.js"), resource("range.js"),
+                UiScriptModuleId.of("combatant:api/setting-control.js"), resource("setting-control.js"),
+                UiScriptModuleId.of("combatant:api/settings.js"), resource("settings.js"),
+                UiScriptModuleId.of("combatant:api/actions.js"), resource("actions.js"),
+                UiScriptModuleId.of("combatant:api/collection.js"), resource("collection.js"),
                 UiScriptModuleId.of("combatant:api/control.js"), resource("control.js"),
                 UiScriptModuleId.of("combatant:api/interaction.js"), resource("interaction.js"))), entry);
         try (var engine = new JavetUiEngine(); var first = engine.openInstance(); var second = engine.openInstance()) {

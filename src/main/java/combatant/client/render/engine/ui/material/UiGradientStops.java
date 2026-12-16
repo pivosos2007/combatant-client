@@ -29,12 +29,16 @@ public final class UiGradientStops {
     private final int[] argb;
     private final Spread spread;
     private final Interpolation interpolation;
+    private final boolean visibleAlpha;
 
     private UiGradientStops(float[] positions, int[] argb, Spread spread, Interpolation interpolation) {
         this.positions = positions;
         this.argb = argb;
         this.spread = Objects.requireNonNull(spread, "spread");
         this.interpolation = Objects.requireNonNull(interpolation, "interpolation");
+        int combined = 0;
+        for (int color : argb) combined |= color;
+        visibleAlpha = (combined >>> 24) != 0;
         float period = positions[positions.length - 1] - positions[0];
         if (!Float.isFinite(period) || (spread == Spread.REPEAT && !(period > 0f))) {
             throw new IllegalArgumentException("Gradient stop range is not representable; repeating gradients require a positive period");
@@ -88,6 +92,7 @@ public final class UiGradientStops {
     public int color(int index) { return argb[index]; }
     public Spread spread() { return spread; }
     public Interpolation interpolation() { return interpolation; }
+    public boolean hasVisibleAlpha() { return visibleAlpha; }
 
     public UiGradientStops withAlphaScale(float factor) {
         if (!Float.isFinite(factor) || factor < 0f || factor > 1f) throw new IllegalArgumentException("Invalid alpha factor");

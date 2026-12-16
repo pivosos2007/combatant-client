@@ -17,17 +17,17 @@ import combatant.client.render.engine.renderer.ui.runtime.render.UiAssetTextureA
 import java.util.List;
 import java.util.Objects;
 
-/** Resource-backed content material; CPU data only. Parameter words and the validated layout
+/** Code-defined shader content material; CPU data only. Parameter words and the validated layout
  * are immutable, so the same instance may safely be retained in a deferred UI command. */
 public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
     public sealed interface Parameter permits Scalar, Color, Toggle {
         Slot slot();
         int defaultWord();
-        UiMaterialRegistry.Parameter<UiShaderMaterialSpec, ?> schema(int index);
-        int resolve(UiMaterialRegistry.Values values);
+        UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int index);
+        int resolve(UiMaterialContract.Values values);
     }
 
-    public record Scalar(String name, UiMaterialRegistry.Unit unit, float min, float max, float defaultValue)
+    public record Scalar(String name, UiMaterialContract.Unit unit, float min, float max, float defaultValue)
             implements Parameter {
         public Scalar {
             new Slot(name, Kind.FLOAT);
@@ -38,33 +38,33 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
         }
         public Slot slot() { return new Slot(name, Kind.FLOAT); }
         public int defaultWord() { return Float.floatToRawIntBits(defaultValue); }
-        public UiMaterialRegistry.Parameter<UiShaderMaterialSpec, ?> schema(int index) {
-            return UiMaterialRegistry.Parameter.writableFloating(name, unit, min, max,
+        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int index) {
+            return UiMaterialContract.Parameter.writableFloating(name, unit, min, max,
                     value -> Float.intBitsToFloat(value.word(index)));
         }
-        public int resolve(UiMaterialRegistry.Values values) { return Float.floatToRawIntBits(values.floating(name)); }
+        public int resolve(UiMaterialContract.Values values) { return Float.floatToRawIntBits(values.floating(name)); }
     }
 
     public record Color(String name, int defaultArgb) implements Parameter {
         public Color { new Slot(name, Kind.ARGB); }
         public Slot slot() { return new Slot(name, Kind.ARGB); }
         public int defaultWord() { return defaultArgb; }
-        public UiMaterialRegistry.Parameter<UiShaderMaterialSpec, ?> schema(int index) {
-            return UiMaterialRegistry.Parameter.writableValue(name, Integer.class, UiMaterialRegistry.Unit.ARGB,
+        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int index) {
+            return UiMaterialContract.Parameter.writableValue(name, Integer.class, UiMaterialContract.Unit.ARGB,
                     value -> value.word(index));
         }
-        public int resolve(UiMaterialRegistry.Values values) { return values.get(name, Integer.class); }
+        public int resolve(UiMaterialContract.Values values) { return values.get(name, Integer.class); }
     }
 
     public record Toggle(String name, boolean defaultValue) implements Parameter {
         public Toggle { new Slot(name, Kind.BOOL); }
         public Slot slot() { return new Slot(name, Kind.BOOL); }
         public int defaultWord() { return defaultValue ? 1 : 0; }
-        public UiMaterialRegistry.Parameter<UiShaderMaterialSpec, ?> schema(int index) {
-            return UiMaterialRegistry.Parameter.writableValue(name, Boolean.class, UiMaterialRegistry.Unit.VALUE,
+        public UiMaterialContract.Parameter<UiShaderMaterialSpec, ?> schema(int index) {
+            return UiMaterialContract.Parameter.writableValue(name, Boolean.class, UiMaterialContract.Unit.VALUE,
                     value -> value.word(index) != 0);
         }
-        public int resolve(UiMaterialRegistry.Values values) { return values.get(name, Boolean.class) ? 1 : 0; }
+        public int resolve(UiMaterialContract.Values values) { return values.get(name, Boolean.class) ? 1 : 0; }
     }
 
     /** Named sampled input; schema order determines its generated accessor and binding. */
@@ -86,16 +86,14 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
         Slot slot() { return new Slot(name, Kind.SCENE); }
     }
 
-    private record ResourceOrigin(UiMaterialRegistry registry, Identifier id) {}
-
-    private record Program(Identifier shader, String signature, List<Identifier> variants, ResourceOrigin origin) {
-        static Program create(Identifier shader, String signature, ResourceOrigin origin) {
+    private record Program(Identifier shader, String signature, List<Identifier> variants) {
+        static Program create(Identifier shader, String signature) {
             var variants = new ArrayList<Identifier>(18);
             for (int gradient = -1; gradient <= 1; gradient++) for (int clip = 0; clip < 3; clip++) {
                 variants.add(UiShaderMaterialContract.variantId(shader, signature, clip, false, gradient));
                 variants.add(UiShaderMaterialContract.variantId(shader, signature, clip, true, gradient));
             }
-            return new Program(shader, signature, List.copyOf(variants), origin);
+            return new Program(shader, signature, List.copyOf(variants));
         }
     }
     /** Immutable numeric payload shared by document bindings; also the table arena identity. */
@@ -129,7 +127,6 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
      * escapes. Retain the original deferred spec for the next presentation, not this snapshot. */
     public UiShaderMaterialSpec bindTextures(UiAssetTextureAccess access) {
         Objects.requireNonNull(access, "texture access");
-        if (!isCurrentDefinition()) return null;
         if (textures.isEmpty()) return this;
         ArrayList<UiMaterialTextureInput> resolved = null;
         for (int i = 0; i < textures.size(); i++) {
@@ -139,8 +136,6 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
             if (bound != original && resolved == null) resolved = new ArrayList<>(textures);
             if (resolved != null) resolved.set(i, bound);
         }
-        // Metadata callbacks may cause a resource generation or provider change.
-        if (!isCurrentDefinition()) return null;
         var result = resolved == null ? this : new UiShaderMaterialSpec(program, words, resolved, scene);
         var registry = access.registry();
         for (var input : result.textures) {
@@ -167,15 +162,6 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
         return scene == null ? UiMaterialLightingSpec.Source.NONE : scene.source();
     }
 
-    /** A resource-derived value is valid only for the published definition that created it.
-     * Derived values share that immutable program identity; a reused shader ID is not authority. */
-    public boolean isCurrentDefinition() {
-        var origin = program.origin();
-        if (origin == null) return true;
-        var definition = origin.registry().find(origin.id(), UiShaderMaterialSpec.class);
-        return definition != null && definition.defaults().program == program;
-    }
-
     public Identifier shader() { return program.shader(); }
     public String signature() { return program.signature(); }
     public ParameterWords parameterWords() { return words; }
@@ -191,35 +177,20 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
         return program.variants().get((gradientMode + 1) * 6 + clipMode * 2 + (storage ? 1 : 0));
     }
 
-    /** Creates a normal definition for the existing registry, with generated typed accessors
+    /** Creates a code-owned definition with generated typed accessors
      * and factory. Resource ABI validation occurs when the current RHI compiles the variant. */
-    public static UiMaterialRegistry.Definition<UiShaderMaterialSpec> definition(
+    public static UiMaterialContract.Definition<UiShaderMaterialSpec> definition(
             Identifier id, Identifier shader, List<Parameter> parameters) {
         return definition(id, shader, parameters, List.of());
     }
 
-    public static UiMaterialRegistry.Definition<UiShaderMaterialSpec> definition(
+    public static UiMaterialContract.Definition<UiShaderMaterialSpec> definition(
             Identifier id, Identifier shader, List<Parameter> parameters, List<Texture> textures) {
         return definition(id, shader, parameters, textures, null);
     }
 
-    public static UiMaterialRegistry.Definition<UiShaderMaterialSpec> definition(
+    public static UiMaterialContract.Definition<UiShaderMaterialSpec> definition(
             Identifier id, Identifier shader, List<Parameter> parameters, List<Texture> textures, Scene scene) {
-        return definition(id, shader, parameters, textures, scene, null);
-    }
-
-    static UiMaterialRegistry.Definition<UiShaderMaterialSpec> resourceDefinition(
-            UiMaterialRegistry registry, Identifier id, Identifier shader, List<Parameter> parameters,
-            List<Texture> textures, Scene scene) {
-        for (var texture : textures) if (texture.defaultInput().isBound())
-            throw new IllegalArgumentException("Resource definitions cannot own document bindings");
-        return definition(id, shader, parameters, textures, scene,
-                new ResourceOrigin(Objects.requireNonNull(registry, "registry"), id));
-    }
-
-    private static UiMaterialRegistry.Definition<UiShaderMaterialSpec> definition(
-            Identifier id, Identifier shader, List<Parameter> parameters, List<Texture> textures, Scene scene,
-            ResourceOrigin origin) {
         UiShaderMaterialContract.requireResource(shader);
         var list = List.copyOf(parameters);
         var inputs = List.copyOf(textures);
@@ -227,8 +198,8 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
         for (Parameter parameter : list) slots.add(parameter.slot());
         for (Texture input : inputs) slots.add(input.slot());
         if (scene != null) slots.add(scene.slot());
-        var program = Program.create(shader, UiShaderMaterialContract.signature(slots), origin);
-        var schema = new ArrayList<UiMaterialRegistry.Parameter<UiShaderMaterialSpec, ?>>(list.size());
+        var program = Program.create(shader, UiShaderMaterialContract.signature(slots));
+        var schema = new ArrayList<UiMaterialContract.Parameter<UiShaderMaterialSpec, ?>>(list.size());
         int[] words = new int[list.size()];
         for (int i = 0; i < list.size(); i++) {
             words[i] = list.get(i).defaultWord();
@@ -238,16 +209,16 @@ public final class UiShaderMaterialSpec implements UiMaterialSpec.Content {
         for (int i = 0; i < inputs.size(); i++) {
             Texture input = inputs.get(i);
             int index = i;
-            schema.add(UiMaterialRegistry.Parameter.writableValue(input.name(), UiMaterialTextureInput.class,
-                    UiMaterialRegistry.Unit.VALUE, value -> value.textures.get(index)));
+            schema.add(UiMaterialContract.Parameter.writableValue(input.name(), UiMaterialTextureInput.class,
+                    UiMaterialContract.Unit.VALUE, value -> value.textures.get(index)));
             defaultInputs.add(input.defaultInput());
         }
-        if (scene != null) schema.add(UiMaterialRegistry.Parameter.value(scene.name(), UiMaterialLightingSpec.Source.class,
-                UiMaterialRegistry.Unit.VALUE, UiShaderMaterialSpec::sceneSource));
+        if (scene != null) schema.add(UiMaterialContract.Parameter.value(scene.name(), UiMaterialLightingSpec.Source.class,
+                UiMaterialContract.Unit.VALUE, UiShaderMaterialSpec::sceneSource));
         var defaults = new UiShaderMaterialSpec(program, new ParameterWords(words), defaultInputs, scene);
-        return new UiMaterialRegistry.Definition<>(new UiMaterialRegistry.Key<>(id, UiShaderMaterialSpec.class),
-                defaults, schema, value -> value.sampledInputCount() == 0 ? UiMaterialRegistry.Inputs.NONE
-                        : new UiMaterialRegistry.Inputs(value.sceneSource(), false, !value.textures.isEmpty()),
+        return new UiMaterialContract.Definition<>(new UiMaterialContract.Key<>(id, UiShaderMaterialSpec.class),
+                defaults, schema, value -> value.sampledInputCount() == 0 ? UiMaterialContract.Inputs.NONE
+                        : new UiMaterialContract.Inputs(value.sceneSource(), false, !value.textures.isEmpty()),
                 (base, values) -> {
                     int[] resolved = new int[list.size()];
                     for (int i = 0; i < resolved.length; i++) resolved[i] = list.get(i).resolve(values);

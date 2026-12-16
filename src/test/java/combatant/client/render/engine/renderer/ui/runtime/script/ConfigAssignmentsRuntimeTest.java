@@ -145,6 +145,73 @@ class ConfigAssignmentsRuntimeTest {
         assertSame(root, runtime.root());
     }
 
+    @Test
+    void initiallyDisabledAddressRecoversFocusAdmissionAndChromeWithoutRebake() throws Exception {
+        ResourceManager resources = (ResourceManager) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{ResourceManager.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("listResources")) return Map.of();
+                    throw new AssertionError("Missing UI source: " + method.getName());
+                });
+        var module = new UiScriptModuleLoader().load(resources,
+                UiScriptModuleId.of("combatant:modules/clickgui/config_assignments"));
+        var runtime = new UiRuntime();
+        var values = props(false);
+        values.put("colors", Map.of("field", "#FF112233", "border", "#FF334455",
+                "disabledSurface", "#FF556677", "disabled", "#FF778899", "text", "#FFEEDDCC",
+                "accent", "#FFABCDEF"));
+        values.put("pendingRemoval", true);
+        values.put("fieldDisabled", true);
+        try {
+            try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+                var result = instance.render(module, new UiScriptRenderContext(1, 0, 0, 716, 422, new UiProps(values)));
+                assertTrue(result.success(), () -> String.valueOf(result.error()));
+                runtime.setTree(result.root());
+            }
+            var view = new ConfigBindingsView();
+            view.update(runtime, values);
+            runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+            UiNode root = runtime.root();
+            UiNode field = find(root, "assignments:address");
+            UiNode background = find(root, "assignments:address:background");
+            UiNode text = find(root, "assignments:address:value");
+            assertEquals("assignments:address", field.events().get("click"));
+            assertTrue(field.state().disabled());
+            assertEquals("#FF556677", background.props().get("fill"));
+            assertEquals("#FF778899", text.props().get("color"));
+            AtomicInteger activations = new AtomicInteger();
+            runtime.actions().register("assignments:address", event -> { activations.incrementAndGet(); return true; });
+            float x = field.bounds().x() + field.bounds().width() / 2;
+            float y = field.bounds().y() + field.bounds().height() / 2;
+            runtime.input().pointerDown(root, new UiPointerEvent(x, y, 0));
+            runtime.input().pointerUp(root, new UiPointerEvent(x, y, 0));
+            assertEquals(0, activations.get());
+
+            values.put("pendingRemoval", false);
+            values.put("fieldDisabled", false);
+            view.update(runtime, values);
+            runtime.layout(new MetricsFont(), 0, 0, 716, 422);
+            assertSame(field, find(runtime.root(), "assignments:address"));
+            assertFalse(field.state().disabled());
+            assertEquals("#FF112233", background.props().get("fill"));
+            assertEquals("#FF334455", ((Map<?, ?>) background.props().get("strokeReactive")).get("base"));
+            assertEquals("#FFEEDDCC", text.props().get("color"));
+            runtime.input().pointerDown(root, new UiPointerEvent(x, y, 0));
+            runtime.input().pointerUp(root, new UiPointerEvent(x, y, 0));
+            assertEquals(1, activations.get());
+            runtime.input().focus(field);
+            assertSame(field, runtime.input().state().focusedNode());
+
+            // Explicit field permission independently blocks an otherwise open editor.
+            values.put("fieldDisabled", true);
+            values.put("fieldEditing", true);
+            view.update(runtime, values);
+            assertTrue(field.state().disabled());
+            assertNull(runtime.input().state().focusedNode());
+            assertEquals("server0", text.props().get("text"));
+            assertSame(root, runtime.root());
+        } finally { runtime.releaseDocument(); }
+    }
+
     private static boolean selected(UiNode node) {
         return node.props().get("stateValues") instanceof Map<?, ?> state
                 && Boolean.TRUE.equals(state.get("selected"));

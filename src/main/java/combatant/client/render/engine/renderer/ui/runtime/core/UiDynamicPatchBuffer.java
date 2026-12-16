@@ -79,8 +79,6 @@ public final class UiDynamicPatchBuffer implements UiPatchWriter {
             slot.localSlots = new int[0];
             slot.boundRuntime = null;
             slot.boundRevision = Long.MIN_VALUE;
-            slot.applied = false;
-            slot.lastObject = null;
             // A stale ItemStack/object value must not keep a removed UI alive.
             if (slot.kind == OBJECT) slot.value = null;
         }
@@ -206,11 +204,12 @@ public final class UiDynamicPatchBuffer implements UiPatchWriter {
         requiresLayout = false;
         for (int i = 0; i < activePropCount; i++) {
             Slot slot = activeProps[i];
-            boolean rebound = slot.bind(runtime, false);
-            if (!rebound && slot.valueUnchanged(runtime.legacyPropRevision())) continue;
+            slot.bind(runtime, false);
+            // A submitted write owns this boundary even if another writer last stored the same value.
             for (int target = 0; target < slot.nodes.size(); target++) {
                 UiNode node = slot.nodes.get(target);
-                int localSlot = slot.localSlots[target];
+                int localSlot = node.resolveDynamicProperty(slot.localSlots[target], slot.property);
+                slot.localSlots[target] = localSlot;
                 boolean changed = switch (slot.kind) {
                     case FLOAT -> node.patchIndexedFloat(localSlot, slot.number);
                     case INT -> node.patchIndexedInt(localSlot, slot.integer);
@@ -224,7 +223,6 @@ public final class UiDynamicPatchBuffer implements UiPatchWriter {
                     }
                 }
             }
-            slot.rememberApplied(runtime.legacyPropRevision());
         }
     }
 
@@ -333,19 +331,12 @@ public final class UiDynamicPatchBuffer implements UiPatchWriter {
         int[] localSlots = new int[0];
         UiRuntime boundRuntime;
         long boundRevision = Long.MIN_VALUE;
-        long appliedLegacyRevision = Long.MIN_VALUE;
         int touched;
         int kind;
-        int appliedKind = -1;
-        boolean applied;
         Object value;
-        Object lastObject;
         float number;
-        float lastNumber;
         int integer;
-        int lastInteger;
         boolean bool;
-        boolean lastBool;
         float x, y, width, height;
 
         Slot(int index, String nodeKey, String property) {
@@ -354,9 +345,9 @@ public final class UiDynamicPatchBuffer implements UiPatchWriter {
             this.property = property;
         }
 
-        boolean bind(UiRuntime runtime, boolean bounds) {
+        void bind(UiRuntime runtime, boolean bounds) {
             long revision = runtime.treeRevision();
-            if (runtime == boundRuntime && revision == boundRevision) return false;
+            if (runtime == boundRuntime && revision == boundRevision) return;
             nodes = runtime.nodesForDynamicPatch(nodeKey, bounds ? "bounds" : "props");
             if (!bounds) {
                 // The global writer handle is not a node-local property index.
@@ -370,42 +361,6 @@ public final class UiDynamicPatchBuffer implements UiPatchWriter {
             }
             boundRevision = revision;
             boundRuntime = runtime;
-            applied = false;
-            return true;
-        }
-
-        boolean valueUnchanged(long legacyRevision) {
-            if (!applied || appliedKind != kind || appliedLegacyRevision != legacyRevision) return false;
-            return switch (kind) {
-                case FLOAT -> Float.floatToIntBits(lastNumber) == Float.floatToIntBits(number);
-                case INT -> lastInteger == integer;
-                case BOOLEAN -> lastBool == bool;
-                default -> stableValue(value) && Objects.equals(lastObject, value);
-            };
-        }
-
-        // Never assume a mutable object remained identical because its identity did.
-        private static boolean stableValue(Object value) {
-            return value == null || value instanceof String || value instanceof Boolean
-                    || value instanceof Number || value instanceof Character || value instanceof Enum<?>;
-        }
-
-        void rememberApplied(long legacyRevision) {
-            applied = true;
-            appliedKind = kind;
-            appliedLegacyRevision = legacyRevision;
-            if (kind == FLOAT) {
-                lastNumber = number;
-                lastObject = null;
-            } else if (kind == INT) {
-                lastInteger = integer;
-                lastObject = null;
-            } else if (kind == BOOLEAN) {
-                lastBool = bool;
-                lastObject = null;
-            } else {
-                lastObject = value;
-            }
         }
     }
 }

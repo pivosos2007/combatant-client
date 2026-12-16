@@ -515,5 +515,19 @@
       "kind": "boolean",
       "default": true
     }
-  ]
+  ],
+  "materialParameterKinds": {
+    "float": {
+      "valueType": "number",
+      "range": true
+    },
+    "argb": {
+      "valueType": "number",
+      "range": false
+    },
+    "bool": {
+      "valueType": "boolean",
+      "range": false
+    }
+  }
 }

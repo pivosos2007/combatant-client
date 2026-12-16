@@ -201,18 +201,7 @@ export const ui = {
     const result = {};
     for (const part of parts) {
       if (part && typeof part === "object" && !Array.isArray(part)) {
-        let gridLayer;
-        for (const key of Object.keys(part)) {
-          const value = part[key];
-          if (GRID_STYLE_KEYS.has(key)) {
-            if (value != null) (gridLayer ??= {})[key] = normalizeGridValue(key, value);
-            continue;
-          }
-          if (value == null && result[key] != null &&
-              (key === "flexBasis" || LAYOUT_EXTENT_KEYS.has(key))) continue;
-          result[key] = value;
-        }
-        if (gridLayer) mergeGridLayer(result, gridLayer);
+        overlayStyleLayer(result, normalizeInlineStyle(part, "style layer"));
       }
     }
     return result;
@@ -548,7 +537,9 @@ function normalize(type, init, preparedChildren) {
       }
     }
   }
-  const resolvedStyle = ui.style(layoutStyle, explicitStyle);
+  // Promoted and inline fields are separate ordered layers, just like recipes.
+  validateGridStyle(layoutStyle);
+  const resolvedStyle = overlayStyleLayer(overlayStyleLayer({}, layoutStyle), explicitStyle);
 
   const normalizedEvents = isPlainObject(source.events) ? { ...source.events } : {};
   if (UI_VALIDATION && source.events !== undefined && source.events !== null && !isPlainObject(source.events)) {
@@ -630,6 +621,13 @@ function isLogicalExtent(value) {
 function isPercentExtent(value) {
   return typeof value === "string" && value.endsWith("%") && UNSIGNED_PERCENT.test(value) &&
     Number.isFinite(Math.fround(Number(value.slice(0, -1)) / 100));
+}
+
+/** @internal Shared validation for sparse native flex factors. */
+export function normalizeFlexFactor(key, value) {
+  if (value == null) return value;
+  if (isLogicalExtent(value)) return value === 0 ? 0 : value;
+  throw new TypeError(key + " must be a nonnegative finite native float.");
 }
 
 /** @internal Shared flex-basis validation for node and layout authoring. */
@@ -734,14 +732,9 @@ function finishGridLayer(target, layer) {
   validateGridStyle(target);
 }
 
-function mergeGridLayer(target, layer) {
-  validateGridStyle(layer);
-  Object.assign(target, layer);
-  finishGridLayer(target, layer);
-}
-
 function normalizeStyleValue(key, value) {
   if (key === "flexBasis") return normalizeFlexBasis(value);
+  if (key === "flexGrow" || key === "flexShrink") return normalizeFlexFactor(key, value);
   if (LAYOUT_EXTENT_KEYS.has(key)) return normalizeLayoutExtent(key, value);
   if (GRID_STYLE_KEYS.has(key)) return normalizeGridValue(key, value);
   if (typeof value !== "string") return value;

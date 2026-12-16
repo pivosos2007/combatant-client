@@ -1,0 +1,24 @@
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+import { assetImage } from '../../src/main/resources/assets/combatant/ui/api/asset-image.js';
+import { assets, type UiAssetMetadata } from '../../src/main/resources/assets/combatant/ui/api/assets.js';
+import type { UiNode } from '../../src/main/resources/assets/combatant/ui/api/ui.js';
+
+declare const metadata: UiAssetMetadata | null;
+const request = assets.request('media-artwork', 'current', 24, 24);
+const image: UiNode = assetImage.present(request, metadata, {sampling:'linear', tint:'#FF123456', alphaMask:true});
+const fallback: UiNode | string = assetImage.present(request, metadata, undefined, (view, width) => {
+  const state: 'pending' | 'absent' | 'failed' | undefined = view?.availability;
+  return `${state}:${width}`;
+});
+// @ts-expect-error Raw texture handles are not image options.
+assetImage.present(request, metadata, {texture: 1});
+// @ts-expect-error Unsupported sampling policy.
+assetImage.present(request, metadata, {sampling:'anisotropic'});
+// @ts-expect-error Alpha masking is boolean.
+assetImage.present(request, metadata, {alphaMask:1});
+void image; void fallback;

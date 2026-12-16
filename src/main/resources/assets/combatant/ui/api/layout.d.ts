@@ -42,9 +42,9 @@ export type UiFlowProfile = Readonly<{
   justify?: 'start' | 'center' | 'end' | 'between';
 }>;
 
-/** Native track token; use layout.track builders for validated fixed/auto/fr/minmax tokens. */
+/** Logical fixed extent or one or more native track tokens separated by whitespace. */
 export type UiGridTrack = string | number;
-/** Arrays are copied into an immutable native track string. Use 'none' for explicit reset. */
+/** Arrays concatenate track groups, up to 65536 total tracks. Use 'none' as the entire template to reset. */
 export type UiGridTemplate = string | readonly UiGridTrack[];
 export type UiGridProfile = Readonly<{
   columns?: UiGridTemplate | null;
@@ -124,6 +124,9 @@ export declare const layout: Readonly<{
   readonly track: Readonly<{
     fixed(size: number): string;
     auto(): 'auto';
+    /** Expands a fixed positive integer count of a nonempty track pattern to a native track string.
+     * The expanded template is limited to 65536 tracks. Available-space-dependent repetition is not supported. */
+    repeat(count: number, ...pattern: [UiGridTrack, ...UiGridTrack[]]): string;
     fr(weight: number): string;
     minmax(min: number, max: number | 'auto'): string;
     minmaxFr(min: number, weight: number): string;

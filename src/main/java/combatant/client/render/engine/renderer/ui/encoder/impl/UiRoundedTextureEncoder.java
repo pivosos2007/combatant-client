@@ -14,6 +14,8 @@ import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.uniform.MeshBuilder;
+import combatant.client.render.engine.ui.material.UiTexturePlacement;
+import combatant.client.render.helpers.ClipFunction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
@@ -37,64 +39,16 @@ public final class UiRoundedTextureEncoder {
                                float radius, float softness,
                                double texX1, double texY1, double texX2, double texY2,
                                int argb, GpuTextureView samplerView, GpuSampler sampler) {
-        if (samplerView == null || sampler == null) return;
-
-        context.record(UiCommandKind.TEXTURE);
-        boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.TEXTURED_SHAPE, samplerView, sampler);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
-        mesh.ensureQuadCapacity();
-
-        int a = (argb >>> 24) & 0xFF;
-        int r = (argb >>> 16) & 0xFF;
-        int g = (argb >>> 8) & 0xFF;
-        int b = argb & 0xFF;
-        float clampedRadius = clampRoundedRadius(radius, w, h);
-        int i1 = mesh.vec2(x, y).raw2(texX1, texY1).local2(x, y).color(r, g, b, a).vec4(x, y, w, h).vec4(clampedRadius, softness, 0f, 0f).next();
-        int i2 = mesh.vec2(x, y + h).raw2(texX1, texY2).local2(x, y + h).color(r, g, b, a).vec4(x, y, w, h).vec4(clampedRadius, softness, 0f, 0f).next();
-        int i3 = mesh.vec2(x + w, y + h).raw2(texX2, texY2).local2(x + w, y + h).color(r, g, b, a).vec4(x, y, w, h).vec4(clampedRadius, softness, 0f, 0f).next();
-        int i4 = mesh.vec2(x + w, y).raw2(texX2, texY1).local2(x + w, y).color(r, g, b, a).vec4(x, y, w, h).vec4(clampedRadius, softness, 0f, 0f).next();
-        mesh.quad(i1, i2, i3, i4);
-
-        context.endAutoBatch(auto);
+        emit(x, y, w, h, radius, softness, texX1, texY1, texX2, texY2,
+                argb, argb, argb, argb, false, false, samplerView, sampler);
     }
 
     public void roundedTexMaskRect(double x, double y, double w, double h,
                                    float radius, float softness,
                                    double texX1, double texY1, double texX2, double texY2,
                                    int argb, GpuTextureView samplerView, GpuSampler sampler) {
-        if (samplerView == null || sampler == null) return;
-
-        context.record(UiCommandKind.TEXTURE);
-        boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.TEXTURED_SHAPE, samplerView, sampler);
-        if (batch == null) {
-            context.endAutoBatch(auto);
-            return;
-        }
-        MeshBuilder mesh = batch.mesh;
-        mesh.alpha = drawOpacity();
-
-        mesh.ensureQuadCapacity();
-
-        int a = (argb >>> 24) & 0xFF;
-        int r = (argb >>> 16) & 0xFF;
-        int g = (argb >>> 8) & 0xFF;
-        int b = argb & 0xFF;
-        float clampedRadius = clampRoundedRadius(radius, w, h);
-        int i1 = mesh.vec2(x, y).raw2(texX1, texY1).local2(x, y).color(r, g, b, a).vec4(x, y, w, h).vec4(clampedRadius, softness, 1f, 0f).next();
-        int i2 = mesh.vec2(x, y + h).raw2(texX1, texY2).local2(x, y + h).color(r, g, b, a).vec4(x, y, w, h).vec4(clampedRadius, softness, 1f, 0f).next();
-        int i3 = mesh.vec2(x + w, y + h).raw2(texX2, texY2).local2(x + w, y + h).color(r, g, b, a).vec4(x, y, w, h).vec4(clampedRadius, softness, 1f, 0f).next();
-        int i4 = mesh.vec2(x + w, y).raw2(texX2, texY1).local2(x + w, y).color(r, g, b, a).vec4(x, y, w, h).vec4(clampedRadius, softness, 1f, 0f).next();
-        mesh.quad(i1, i2, i3, i4);
-
-        context.endAutoBatch(auto);
+        emit(x, y, w, h, radius, softness, texX1, texY1, texX2, texY2,
+                argb, argb, argb, argb, true, false, samplerView, sampler);
     }
 
     public void roundedTexMaskRectGradient(double x, double y, double w, double h,
@@ -103,10 +57,41 @@ public final class UiRoundedTextureEncoder {
                                            int startArgb, int endArgb, float angleDeg,
                                            GpuTextureView samplerView, GpuSampler sampler) {
         if (samplerView == null || sampler == null) return;
+        computeLinearGradientColors((float) w, (float) h, startArgb, endArgb, angleDeg, 0.0f, gradientTmp);
+        emit(x, y, w, h, radius, softness, texX1, texY1, texX2, texY2,
+                gradientTmp[0], gradientTmp[1], gradientTmp[2], gradientTmp[3], true, false, samplerView, sampler);
+    }
 
+    /**
+     * Emits sampled content inside the caller's already admitted analytic geometry clip.
+     * The fitted rect defines UV and mask-tint coordinates, not rounded geometry. The caller
+     * owns the active clip and the texture borrow for the ordered recording.
+     */
+    public void coveredTexRect(UiTexturePlacement.Resolved placement, int tint, boolean mask,
+                               boolean gradient, int startArgb, int endArgb, float angleDeg,
+                               GpuTextureView samplerView, GpuSampler sampler) {
+        if (!ClipFunction.isShapeClipActive() || !context.batches().isActive()) {
+            throw new IllegalStateException("Covered texture requires an analytic clip and active ordered recording");
+        }
+        var b = placement.bounds();
+        var uv = placement.uv();
+        int tl = tint, tr = tint, br = tint, bl = tint;
+        if (mask && gradient) {
+            computeLinearGradientColors(b.width(), b.height(), startArgb, endArgb, angleDeg, 0f, gradientTmp);
+            tl = gradientTmp[0]; tr = gradientTmp[1]; br = gradientTmp[2]; bl = gradientTmp[3];
+        }
+        emit(b.x(), b.y(), b.width(), b.height(), 0f, 0f, uv.u0(), uv.v0(), uv.u1(), uv.v1(),
+                tl, tr, br, bl, mask, true, samplerView, sampler);
+    }
+
+    private void emit(double x, double y, double w, double h, float radius, float softness,
+                      double u0, double v0, double u1, double v1,
+                      int tl, int tr, int br, int bl, boolean mask, boolean independentCoverage,
+                      GpuTextureView view, GpuSampler sampler) {
+        if (view == null || sampler == null) return;
         context.record(UiCommandKind.TEXTURE);
         boolean auto = context.beginAutoBatch();
-        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.TEXTURED_SHAPE, samplerView, sampler);
+        DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.TEXTURED_SHAPE, view, sampler);
         if (batch == null) {
             context.endAutoBatch(auto);
             return;
@@ -114,28 +99,23 @@ public final class UiRoundedTextureEncoder {
         MeshBuilder mesh = batch.mesh;
         mesh.alpha = drawOpacity();
         mesh.ensureQuadCapacity();
-
-        computeLinearGradientColors((float) w, (float) h, startArgb, endArgb, angleDeg, 0.0f, gradientTmp);
-        int tl = gradientTmp[0];
-        int tr = gradientTmp[1];
-        int br = gradientTmp[2];
-        int bl = gradientTmp[3];
         float clampedRadius = clampRoundedRadius(radius, w, h);
-        int i1 = mesh.vec2(x, y).raw2(texX1, texY1).local2(x, y)
-                .color((tl >>> 16) & 0xFF, (tl >>> 8) & 0xFF, tl & 0xFF, (tl >>> 24) & 0xFF)
-                .vec4(x, y, w, h).vec4(clampedRadius, softness, 1f, 0f).next();
-        int i2 = mesh.vec2(x, y + h).raw2(texX1, texY2).local2(x, y + h)
-                .color((bl >>> 16) & 0xFF, (bl >>> 8) & 0xFF, bl & 0xFF, (bl >>> 24) & 0xFF)
-                .vec4(x, y, w, h).vec4(clampedRadius, softness, 1f, 0f).next();
-        int i3 = mesh.vec2(x + w, y + h).raw2(texX2, texY2).local2(x + w, y + h)
-                .color((br >>> 16) & 0xFF, (br >>> 8) & 0xFF, br & 0xFF, (br >>> 24) & 0xFF)
-                .vec4(x, y, w, h).vec4(clampedRadius, softness, 1f, 0f).next();
-        int i4 = mesh.vec2(x + w, y).raw2(texX2, texY1).local2(x + w, y)
-                .color((tr >>> 16) & 0xFF, (tr >>> 8) & 0xFF, tr & 0xFF, (tr >>> 24) & 0xFF)
-                .vec4(x, y, w, h).vec4(clampedRadius, softness, 1f, 0f).next();
+        float maskFlag = mask ? 1f : 0f;
+        float coverageFlag = independentCoverage ? 1f : 0f;
+        int i1 = vertex(mesh, x, y, u0, v0, tl, x, y, w, h, clampedRadius, softness, maskFlag, coverageFlag);
+        int i2 = vertex(mesh, x, y + h, u0, v1, bl, x, y, w, h, clampedRadius, softness, maskFlag, coverageFlag);
+        int i3 = vertex(mesh, x + w, y + h, u1, v1, br, x, y, w, h, clampedRadius, softness, maskFlag, coverageFlag);
+        int i4 = vertex(mesh, x + w, y, u1, v0, tr, x, y, w, h, clampedRadius, softness, maskFlag, coverageFlag);
         mesh.quad(i1, i2, i3, i4);
-
         context.endAutoBatch(auto);
+    }
+
+    private static int vertex(MeshBuilder mesh, double x, double y, double u, double v, int argb,
+                              double bx, double by, double w, double h, float radius, float softness,
+                              float maskFlag, float coverageFlag) {
+        return mesh.vec2(x, y).raw2(u, v).local2(x, y)
+                .color((argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF, (argb >>> 24) & 0xFF)
+                .vec4(bx, by, w, h).vec4(radius, softness, maskFlag, coverageFlag).next();
     }
 
     public void roundedTexRect(double x, double y, double w, double h,

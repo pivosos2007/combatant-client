@@ -219,7 +219,7 @@ function compileTableColumns(columns, columnGap) {
     return materialize ? { styles, contentWidth: measuredWidth } : measuredWidth;
   }
   const defaultPlan = compileWidths(defaultWidths, true);
-  function renderRow(item, key, context, header, plan = defaultPlan) {
+  function renderRow(item, key, context, header, plan = defaultPlan, height) {
     const cells = new Array(tracks.length);
     for (let i = 0; i < tracks.length; i++) {
       const track = tracks[i];
@@ -228,7 +228,9 @@ function compileTableColumns(columns, columnGap) {
       cells[i] = ui.column({ key: track.key, style: plan.styles[i], interactive: false,
         pointerEvents: "none", children: content });
     }
-    return ui.row({ key: header ? "header" : undefined, style: rowStyle, interactive: false,
+    // A frame-owned header must occupy the exact extent reserved by its body.
+    const style = height === undefined ? rowStyle : { ...rowStyle, height, clip: true, overflow: "hidden" };
+    return ui.row({ key: header ? "header" : undefined, style, interactive: false,
       pointerEvents: "none", children: cells });
   }
   return { hasHeader, contentWidth: defaultPlan.contentWidth, renderRow,
@@ -434,7 +436,7 @@ function compileVirtual(id, axis, keyOf, render, fields, projectContext) {
 }
 
 const VIRTUAL_TABLE_FIELDS = ["columnGap"];
-const VIRTUAL_HEADER_FIELDS = ["key", "context", "widths"];
+const VIRTUAL_HEADER_FIELDS = ["key", "context", "widths", "height"];
 const VIRTUAL_TABLE_BODY_FIELDS = [...VIRTUAL_FIELDS, "widths"];
 
 /**
@@ -458,7 +460,8 @@ function defineVirtualTable(id, keyOf, columns, options = EMPTY_TABLE_OPTIONS) {
   const Header = hasHeader ? ui.component(prefix + "header", {}, (props, scope) => {
     definitionFields(props, VIRTUAL_HEADER_FIELDS, "virtual table header props");
     if (!scope.localKey.trim()) throw new TypeError("Virtual table header requires a stable nonblank key.");
-    return renderRow(undefined, undefined, props.context, true, resolveWidths(props.widths));
+    const height = props.height === undefined ? undefined : Math.fround(tableLength(props.height, "Header height", true));
+    return renderRow(undefined, undefined, props.context, true, resolveWidths(props.widths), height);
   }) : null;
   return Object.freeze({ Body, Header, contentWidth, contentWidthFor });
 }

@@ -40,7 +40,7 @@ class UiScriptVirtualTableTest {
             export function render(ctx) {
               const context = ctx.props.label ?? 'bootstrap';
               return ui.column({key:'root', children:[
-                Table.Header({key:'header',context}),
+                Table.Header({key:'header',context,height:ctx.props.headerHeight}),
                 Table.Body({key:'body',items:ctx.props.rows ?? [],context,style:{width:100,height:40}})
               ]});
             }
@@ -66,6 +66,23 @@ class UiScriptVirtualTableTest {
         assertNotNull(result.root());
         assertTrue(result.root().isDetachedSnapshot());
         return result.root();
+    }
+
+    @Test void fixedHeaderExtentSurvivesDetachedNativeStyleResolution() throws Exception {
+        var module = module();
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var styles = new UiStyleResolver(null);
+            var first = render(instance, module, UiProps.of("headerHeight", 12));
+            var second = render(instance, module, UiProps.of("headerHeight", 28));
+            var header = first.children().getFirst();
+            var next = second.children().getFirst();
+            assertEquals(12f, styles.resolve(header).height().floatValue());
+            assertEquals(28f, styles.resolve(next).height().floatValue());
+            assertEquals(header.key(), next.key());
+            assertEquals(first.children().get(1).key(), second.children().get(1).key());
+            assertEquals(styles.resolve(header.children().getFirst()).width(),
+                    styles.resolve(next.children().getFirst()).width());
+        }
     }
 
     @Test void headerSurvivesNativeWindowPublicationAndSharesFixedTracks() throws Exception {

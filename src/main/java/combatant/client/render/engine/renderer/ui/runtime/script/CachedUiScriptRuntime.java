@@ -122,6 +122,86 @@ public final class CachedUiScriptRuntime {
         return session;
     }
 
+    /** The lane ACK must settle before the owner admits writers, and the next evaluation
+     * must wait until this fence is released. Only the owner mutates the prepared receipts.
+     */
+    private void finishScalarAdmission(State state, UiScriptModuleHandle handle, UiScriptModule module) {
+        var fence = state.scalarAdmissionFence;
+        if (fence == null || state.awaitingOwner) return;
+        var sets = state.scalarMounts;
+        try {
+            if (sets.stream().noneMatch(UiScriptScalarMount::pending)) return;
+            if (!acknowledgedPublicationCurrent(state, handle, module, fence)) {
+                // A failed ACK is not a successful tracked evaluation, even if its JS
+                // dependencies still compare equal. Preserve live receipts and retry.
+                state.invalidateBinding();
+                return;
+            }
+            if (state.virtualBinding != null && state.committedWindow != state.virtualWindow) {
+                // The worker ACK belongs to a superseded window. Keep only the live receipts
+                // and evaluate the current ticket instead of activating speculative writers.
+                state.invalidateBinding();
+                return;
+            }
+            if (state.appliedScalarCapture != null) {
+                if (!state.appliedScalarCapture.currentAfterCommit(state.runtime)) {
+                    // A fresh capture must be evaluated even if the JS read set was unchanged.
+                    state.invalidateBinding();
+                    return;
+                }
+            } else {
+                var scalar = sets.getFirst();
+                if (sets.size() != 1 || state.source != scalar.source() || !state.sourceAvailable
+                        || !scalar.pendingSnapshotCurrent()) {
+                    // A change to a native-only input may leave the JS read set equal.
+                    // Invalidate the evaluation baseline so the denied admission retries.
+                    state.invalidateBinding();
+                    return;
+                }
+            }
+            if (state.virtualSource != null && !state.virtualSource.acceptsScalarPublication(state.committedWindow)) {
+                state.invalidateBinding();
+                return;
+            }
+            UiScriptScalarMount.mountDocument(state.runtime, fence, sets);
+            state.clearScalarRetry();
+        } catch (RuntimeException failure) {
+            sets.forEach(UiScriptScalarMount::reject);
+            FailureBoundary.requireRecoverable(failure);
+            state.deferScalarRetry(module, System.nanoTime());
+            reportTreeError(state, handle, new UiScriptRuntimeError(module.getId(), "scalar-mount", failure.getMessage(), failure));
+            if (UiRuntimeValidation.enabled()) throw failure;
+        } finally {
+            state.appliedScalarCapture = null;
+            state.scalarAdmissionFence = null;
+            if (state.mailbox.get() != null || state.animationRequested.get()) schedule(state);
+        }
+    }
+
+    /** Cold owner admission for a detached declaration associated with an exact acknowledged
+     * publication. Never accept native capabilities or execute script callbacks from the lane.
+     * The caller must pass the mounted source and the actual declaration from this publication.
+     */
+    public combatant.client.render.engine.renderer.ui.runtime.core.UiComponentFloatBinding bindMountedScalar(
+            String key, UiScriptModuleHandle handle, UiScriptRenderResult.Publication expected,
+            UiMountedState.Binding mounted, UiScriptScalarDeclaration declaration) {
+        requireDocumentThread();
+        if (!ownerActive() || handle == null || expected == null || mounted == null || declaration == null)
+            throw new IllegalStateException("No current mounted scalar publication");
+        State state = states.get(key != null && !key.isEmpty() ? key : "default");
+        if (state == null || !acknowledgedPublicationCurrent(state, handle, handle.module(), expected)
+                || state.source != mounted.view() || !state.sourceAvailable
+                || state.trackedCommittedContext == null
+                || !(state.trackedCommittedContext.props().values() instanceof UiScriptDataStore.Snapshot observed)
+                || !state.source.acceptsMountedPublication(observed, state.trackedDependencies))
+            throw new IllegalStateException("Mounted scalar publication is stale or foreign");
+        var scalar = state.scalarMounts.size() == 1 ? state.scalarMounts.getFirst() : null;
+        if (scalar == null || !scalar.matches(expected, mounted, declaration))
+            throw new IllegalArgumentException("Scalar declaration was not in the acknowledged root");
+        finishScalarAdmission(state, handle, handle.module());
+        return scalar.mount(state.runtime);
+    }
+
     void attachSettingControls(String key, UiScriptSettingControls catalog) {
         if (!ownerActive()) throw new IllegalStateException("UI document owner inactive");
         State state = state(key);
@@ -449,6 +529,140 @@ public final class CachedUiScriptRuntime {
                 layoutX, layoutY, layoutW, layoutH, null, null, virtualOwner, overscan, null, definition, null, null);
     }
 
+    /** Bootstraps a tracked document, then resolves stable host declarations against its
+     * acknowledged component identities. The bootstrap must not emit reactive metadata
+     * for sources that have not yet been projected. No JS capability discovery is used. */
+    UiRuntime bakeTrackedDeclaredSources(UiScriptModuleHandle handle, UiScriptModule module, String key,
+            float scriptWidth, float scriptHeight, TextRenderer textRenderer,
+            float layoutX, float layoutY, float layoutW, float layoutH,
+            java.util.List<UiScriptScalarMount.SourceDefinition> definitions) {
+        return bakeTrackedDeclaredSources(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, definitions, java.util.List.of(), null, 0.0f, null, null);
+    }
+
+    /** Evaluates a window of an initialized virtual owner with its authorized mounted sources.
+     * Newly materialized identities are resolved only after the window publication is acknowledged. */
+    UiRuntime bakeTrackedDeclaredVirtual(UiScriptModuleHandle handle, UiScriptModule module, String key,
+            float scriptWidth, float scriptHeight, TextRenderer textRenderer,
+            float layoutX, float layoutY, float layoutW, float layoutH,
+            java.util.List<UiScriptScalarMount.SourceDefinition> definitions,
+            UiNode virtualOwner, float overscan, VirtualProjection projection) {
+        if (virtualOwner == null || projection == null)
+            throw new IllegalArgumentException("Virtual owner and projection required");
+        return bakeTrackedDeclaredSources(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, definitions, java.util.List.of(), virtualOwner, overscan, projection, null);
+    }
+
+    /** Declares a stable set of source rules for the materialized rows of the existing virtual owner.
+     * No full-collection enumeration or source capability is sent to JavaScript. */
+    UiRuntime bakeTrackedDeclaredVirtualRows(UiScriptModuleHandle handle, UiScriptModule module, String key,
+            float scriptWidth, float scriptHeight, TextRenderer textRenderer,
+            float layoutX, float layoutY, float layoutW, float layoutH,
+            java.util.List<UiScriptScalarMount.SourceDefinition> fixed,
+            java.util.List<UiScriptScalarMount.VirtualRowSource> rows,
+            UiNode virtualOwner, float overscan, VirtualProjection projection) {
+        if (rows == null || rows.isEmpty() || virtualOwner == null || projection == null)
+            throw new IllegalArgumentException("Virtual row rules, owner and projection required");
+        return bakeTrackedDeclaredSources(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, fixed, rows, virtualOwner, overscan, projection, null);
+    }
+
+    /** Binds declared row sources to the authoritative collection's existing window lease. */
+    UiRuntime bakeTrackedDeclaredVirtualRowsSource(UiScriptModuleHandle handle, UiScriptModule module, String key,
+            float scriptWidth, float scriptHeight, TextRenderer textRenderer,
+            float layoutX, float layoutY, float layoutW, float layoutH,
+            java.util.List<UiScriptScalarMount.SourceDefinition> fixed,
+            java.util.List<UiScriptScalarMount.VirtualRowSource> rows,
+            UiNode virtualOwner, float overscan, UiVirtualCollectionSource collection) {
+        if (rows == null || rows.isEmpty() || virtualOwner == null || collection == null)
+            throw new IllegalArgumentException("Virtual row rules, owner and collection required");
+        return bakeTrackedDeclaredSources(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, fixed, rows, virtualOwner, overscan, null, collection);
+    }
+
+    private UiRuntime bakeTrackedDeclaredSources(UiScriptModuleHandle handle, UiScriptModule module, String key,
+            float scriptWidth, float scriptHeight, TextRenderer textRenderer,
+            float layoutX, float layoutY, float layoutW, float layoutH,
+            java.util.List<UiScriptScalarMount.SourceDefinition> definitions,
+            java.util.List<UiScriptScalarMount.VirtualRowSource> rows,
+            UiNode virtualOwner, float overscan, VirtualProjection projection, UiVirtualCollectionSource collection) {
+        requireDocumentThread();
+        if (ownerScope == null) throw new IllegalStateException("Mounted sources require an owner-scoped runtime");
+        if (!ownerActive() || handle == null || module == null || textRenderer == null) return null;
+        var declared = java.util.List.copyOf(definitions);
+        var rowRules = java.util.List.copyOf(rows);
+        State state = state(key);
+        if (!rowRules.isEmpty() && state.virtualBinding != null && !state.virtualBinding.owns(virtualOwner))
+            throw new IllegalArgumentException("Reset before replacing the declared virtual owner");
+        if (collection != null && state.virtualSource != null && !state.virtualSource.matches(collection))
+            throw new IllegalArgumentException("Reset before replacing the declared virtual collection");
+        if (!state.hasDeclaredSources()) {
+            if (!state.scalarSources.isEmpty())
+                throw new IllegalStateException("Reset before changing mounted source admission mode");
+            if (rowRules.isEmpty() || !declared.isEmpty()) UiScriptScalarMount.validateSourceDefinitions(declared);
+            if (!rowRules.isEmpty()) UiScriptScalarMount.validateVirtualSourceRules(rowRules);
+            state.scalarDefinitions = declared;
+            state.scalarRowSources = rowRules;
+            state.scalarCollectionSource = collection;
+        } else if (!state.scalarDefinitions.equals(declared)
+                || !state.scalarRowSources.equals(rowRules)
+                || state.scalarCollectionSource != collection) {
+            throw new IllegalArgumentException("Mounted source definitions must remain stable until reset");
+        }
+        var projections = state.scalarSources;
+        if (state.scalarAdmissionFence == null
+                && acknowledgedPublicationCurrent(state, handle, module, state.appliedPublication)) {
+            long revision = state.runtime.treeRevision();
+            var window = rowRules.isEmpty() ? null : state.committedWindow;
+            if (state.scalarDefinitionTree != revision || state.scalarDefinitionWindow != window) {
+                // The bootstrap ACK authorizes the scroll owner, not speculative rows.
+                // Expand row definitions only after the actual window has committed.
+                var resolved = !rowRules.isEmpty() && window != null && state.virtualBinding != null
+                        && state.virtualBinding.owns(virtualOwner)
+                        ? UiScriptScalarMount.resolveVirtualSourceDefinitions(state.runtime, virtualOwner,
+                                state.scalarDefinitions, rowRules)
+                        : state.scalarDefinitions.isEmpty() ? java.util.List.<UiScriptScalarMount.SourceProjection>of()
+                        : UiScriptScalarMount.resolveSourceDefinitions(state.runtime, state.scalarDefinitions);
+                if (resolved != null) {
+                    state.scalarDefinitionTree = revision;
+                    state.scalarDefinitionWindow = window;
+                    projections = resolved;
+                }
+            }
+        } else if (state.treeReady && state.treeModule == module && !state.awaitingOwner
+                && state.scalarAdmissionFence == null && !state.blocked && !handle.isRuntimeBlocked()
+                && state.appliedPublication != null
+                && !state.appliedPublication.equals(state.acknowledgedPublication)) {
+            // Retry only with previously authorized, still live sources. Never bind a
+            // new identity from a tree whose lane ACK failed.
+            projections = projections.stream().filter(p -> p.source().mountedBinding() != null).toList();
+            state.invalidateBinding();
+        } else if (state.treeReady && state.treeModule == null && !state.awaitingOwner
+                && state.scalarAdmissionFence == null) {
+            // A stale admission may have invalidated the binding after structural disposal.
+            projections = projections.stream().filter(p -> p.source().mountedBinding() != null).toList();
+        }
+        // Empty is a valid declared projection: bootstrap or all components absent.
+        // Keep this on the authorized document path, not the singleton source path.
+        return bakeTrackedInternal(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, Map::of, null, virtualOwner, overscan,
+                projection, collection, null, null, projections);
+    }
+
+    /** Trusted owner entry for an already mounted set of component sources. Projection
+     * names are ordinary props; the source capabilities remain on the document owner. */
+    UiRuntime bakeTrackedMountedSources(UiScriptModuleHandle handle, UiScriptModule module, String key,
+            float scriptWidth, float scriptHeight, TextRenderer textRenderer,
+            float layoutX, float layoutY, float layoutW, float layoutH,
+            java.util.List<UiScriptScalarMount.SourceProjection> sources) {
+        requireDocumentThread();
+        if (ownerScope == null) throw new IllegalStateException("Mounted sources require an owner-scoped runtime");
+        var projections = java.util.List.copyOf(sources);
+        if (projections.isEmpty()) throw new IllegalArgumentException("Mounted sources required");
+        return bakeTrackedInternal(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, null, null, null, 0.0f, null, null, null, null, projections);
+    }
+
     private UiRuntime bakeTrackedInternal(UiScriptModuleHandle handle,
                                           UiScriptModule module,
                                           String key,
@@ -467,10 +681,42 @@ public final class CachedUiScriptRuntime {
                                           UiVirtualCollectionSource virtualSource,
                                           RuntimePatchFactory patchFactory,
                                           BoundsPatchFactory boundsPatchFactory) {
+        requireDocumentThread();
+        var existing = states.get(key != null && !key.isEmpty() ? key : "default");
+        if (existing != null && existing.scalarCollectionSource != null)
+            throw new IllegalArgumentException("Reset before leaving the declared virtual collection");
+        return bakeTrackedInternal(handle, module, key, scriptWidth, scriptHeight, textRenderer,
+                layoutX, layoutY, layoutW, layoutH, propsFactory, source, virtualOwner, overscan,
+                projection, virtualSource, patchFactory, boundsPatchFactory, java.util.List.of());
+    }
+
+    private UiRuntime bakeTrackedInternal(UiScriptModuleHandle handle,
+                                          UiScriptModule module,
+                                          String key,
+                                          float scriptWidth,
+                                          float scriptHeight,
+                                          TextRenderer textRenderer,
+                                          float layoutX,
+                                          float layoutY,
+                                          float layoutW,
+                                          float layoutH,
+                                          PropsFactory propsFactory,
+                                          UiScriptSources.ReadView source,
+                                          UiNode virtualOwner,
+                                          float overscan,
+                                          VirtualProjection projection,
+                                          UiVirtualCollectionSource virtualSource,
+                                          RuntimePatchFactory patchFactory,
+                                          BoundsPatchFactory boundsPatchFactory,
+                                          java.util.List<UiScriptScalarMount.SourceProjection> scalarSources) {
         FRAME_STATS.bakeCalls++;
         if (!ownerActive() || handle == null || module == null || textRenderer == null
-                || source == null && propsFactory == null && projection == null && virtualSource == null) return null;
+                || source == null && propsFactory == null && projection == null && virtualSource == null
+                && scalarSources.isEmpty()) return null;
         State state = state(key);
+        if (state.scalarCollectionSource != null && state.scalarCollectionSource != virtualSource)
+            throw new IllegalArgumentException("Reset before changing the declared virtual collection");
+        state.bindScalarSources(scalarSources);
         state.bindSource(source);
         state.bindVirtual(virtualOwner, overscan);
         state.bindVirtualSource(virtualSource, ownerScope);
@@ -557,13 +803,36 @@ public final class CachedUiScriptRuntime {
         if (state.virtualSource != null) state.virtualSource.observePublication();
         if (state.virtualBinding != null && state.virtualWindow == null) state.sampleVirtualWindow();
         if (state.virtualSource != null && !state.virtualSource.hasSnapshot(state.virtualWindow)) return;
-        if (state.memoryRetryDeferred(module, System.nanoTime())) return;
+        long retryNow = System.nanoTime();
+        if (state.memoryRetryDeferred(module, retryNow) || state.scalarRetryDeferred(module, retryNow)) return;
         try {
             // The typed source already owns an immutable snapshot. Ordinary factories
             // still run on the UI owner and are detached only on dispatch.
-            Map<String, ?> live = sourceSnapshot != null ? sourceSnapshot
-                    : projection != null ? projection.project(state.virtualWindow) : propsFactory.create();
-            if (projection != null && live == null) throw new IllegalStateException("Virtual projection must supply a typed snapshot");
+            // The just-applied tree may have retired sources. Wait for the next owner
+            // call to resolve its acknowledged identities before capturing another request.
+            if (state.hasDeclaredSources() && state.treeModule == module
+                    && (state.scalarDefinitionTree != state.runtime.treeRevision()
+                        || !state.scalarRowSources.isEmpty() && state.scalarDefinitionWindow != state.committedWindow)) return;
+            var scalarCapture = state.scalarSources.isEmpty() && !state.hasDeclaredSources() ? null
+                    : UiScriptScalarMount.captureSources(state.runtime, state.scalarSources);
+            if (!state.scalarSources.isEmpty() || state.hasDeclaredSources()) {
+                if (scalarCapture == null) {
+                    state.suspendSource();
+                    return;
+                }
+                state.sourceAvailable = true;
+            }
+            Map<String, ?> live;
+            if (projection != null) {
+                var windowSnapshot = projection.project(state.virtualWindow);
+                if (windowSnapshot == null) throw new IllegalStateException("Virtual projection must supply a typed snapshot");
+                if (scalarCapture != null && state.virtualSource != null
+                        && !state.virtualSource.acceptsScalarPublication(state.virtualWindow)) return;
+                live = scalarCapture == null ? windowSnapshot : scalarCapture.withWindowSnapshot(windowSnapshot);
+            } else {
+                live = scalarCapture != null ? scalarCapture.props()
+                        : sourceSnapshot != null ? sourceSnapshot : propsFactory.create();
+            }
             if (live == null) live = Map.of();
             long now = Util.getMillis();
             double delta = lastFrameMs > 0 ? Math.max(0.0, (now - lastFrameMs) / 1000.0) : 0.0;
@@ -589,6 +858,7 @@ public final class CachedUiScriptRuntime {
                         && state.requestedSignature != state.treeSignature) {
                     state.requestedSignature = ++state.nextTrackedSerial;
                     state.trackedRequestedContext = null;
+                    state.requestedScalarCapture = null;
                     state.mailbox.set(null);
                 }
                 if (sourceSnapshot != null && !cleanSource) {
@@ -628,6 +898,7 @@ public final class CachedUiScriptRuntime {
             RenderRequest request = new RenderRequest(generation, state.bindingEpoch, module, serial, ctx, System.nanoTime(), true, state.virtualWindow);
             state.requestedWindow = state.virtualWindow;
             state.trackedRequestedContext = ctx;
+            state.requestedScalarCapture = scalarCapture;
             state.requestedTracked = true;
             state.requestedSignature = serial;
             state.requestedModule = module;
@@ -794,6 +1065,7 @@ public final class CachedUiScriptRuntime {
      * The previous successful runtime remains renderable while a new result is pending.
      */
     private TreeUpdate acceptCompleted(State state, UiScriptModuleHandle handle, UiScriptModule module, String key) {
+        finishScalarAdmission(state, handle, module);
         TreeUpdate update = acceptCompletedInternal(state, handle, module, key);
         var animation = state.animationSession;
         if (animation != null) {
@@ -853,6 +1125,19 @@ public final class CachedUiScriptRuntime {
                 FRAME_STATS.asyncRunNanos += completed.runNanos;
                 FRAME_STATS.asyncResults++;
                 UiScriptRenderResult result = completed.result;
+                UiScriptScalarMount.SourceCapture scalarCapture = null;
+                if (!state.scalarSources.isEmpty() || state.hasDeclaredSources()) {
+                    // The owner retains only the latest capture. An older coalesced result
+                    // cannot borrow its successor's source grants, even with equal values.
+                    if (completed.context != state.trackedRequestedContext) return TreeUpdate.UNCHANGED;
+                    scalarCapture = state.requestedScalarCapture;
+                    state.requestedScalarCapture = null;
+                    if (scalarCapture == null || !scalarCapture.current(state.runtime)) {
+                        state.requestedModule = null;
+                        state.trackedRequestedContext = null;
+                        return TreeUpdate.UNCHANGED;
+                    }
+                }
                 if (state.source != null) {
                     var observed = completed.context.props().values() instanceof UiScriptDataStore.Snapshot snapshot ? snapshot : null;
                     if (!state.source.acceptsMountedPublication(observed, result.success() ? result.dependencies() : null)) {
@@ -896,6 +1181,39 @@ public final class CachedUiScriptRuntime {
                 } else {
                     state.clearMemoryRetry();
                     try {
+                        // A virtual ticket guards a complete detached document. Only the exact
+                        // owner-captured source set may authorize its scalar declarations.
+                        if (completed.window != null && scalarCapture == null && !state.scalarMounts.isEmpty()
+                                && state.scalarMounts.stream().anyMatch(set -> set.retainsRoot(state.runtime)))
+                            throw new IllegalArgumentException("Virtual scalar publication requires mounted source capture");
+                        var supportedScalarPublication = completed.tracked
+                                && (completed.window == null || scalarCapture != null);
+                        java.util.List<UiScriptScalarMount> scalars;
+                        if (scalarCapture != null) {
+                            scalars = UiScriptScalarMount.prepareAuthorizedDocument(state.scalarMounts, state.runtime,
+                                    result, supportedScalarPublication, scalarCapture.authorize(result.publication()));
+                        } else {
+                            var retainedSets = state.scalarMounts.isEmpty() ? state.scalarMounts
+                                    : state.scalarMounts.stream().filter(set -> set.retainsRoot(state.runtime)).toList();
+                            if (retainedSets.size() > 1)
+                                throw new IllegalArgumentException("Remove mounted scalar sets before switching source mode");
+                            var scalar = UiScriptScalarMount.prepare(retainedSets.isEmpty() ? null : retainedSets.getFirst(),
+                                    state.runtime, state.source, result, supportedScalarPublication);
+                            if (scalar != null && scalar.pending()
+                                    && !scalar.authorizePendingSnapshot(completed.context.props().values()
+                                            instanceof UiScriptDataStore.Snapshot observed ? observed : null)) {
+                                state.requestedModule = null;
+                                state.trackedRequestedContext = null;
+                                return TreeUpdate.UNCHANGED;
+                            }
+                            scalars = scalar == null ? java.util.List.of() : java.util.List.of(scalar);
+                        }
+                        if (scalarCapture != null && state.virtualSource != null
+                                && !state.virtualSource.acceptsScalarPublication(completed.window)) {
+                            state.requestedModule = null;
+                            state.trackedRequestedContext = null;
+                            return TreeUpdate.UNCHANGED;
+                        }
                         // Reconciliation can invalidate native property routes even if it fails.
                         state.retireAnimationSession();
                         if (completed.window != null) state.virtualBinding.publish(completed.window, result.root());
@@ -905,6 +1223,10 @@ public final class CachedUiScriptRuntime {
                         if (reconcileError != null && !reconcileError.isBlank()) {
                             throw new IllegalStateException(reconcileError);
                         }
+                        // Retire changed declarations only after native reconciliation succeeds.
+                        // New writers still require the exact lane ACK; authored values bridge the gap.
+                        if (!state.scalarMounts.isEmpty())
+                            UiScriptScalarMount.retireDocumentAfterCommit(state.scalarMounts, scalars, state.runtime, result.root());
                         state.treeSignature = completed.signature;
                         state.committedWindow = completed.window;
                         state.treeModule = completed.module;
@@ -920,6 +1242,11 @@ public final class CachedUiScriptRuntime {
                         }
                         state.failedModule = null;
                         state.failedSignature = Long.MIN_VALUE;
+                        state.scalarMounts = scalars;
+                        state.scalarAdmissionFence = !scalars.isEmpty() && scalars.stream().anyMatch(UiScriptScalarMount::pending)
+                                ? result.publication() : null;
+                        state.appliedScalarCapture = state.scalarAdmissionFence == null ? null : scalarCapture;
+                        if (state.scalarAdmissionFence == null) state.clearScalarRetry();
                         state.appliedPublication = result.publication();
                         applied = true;
                         if (state.source != null && completed.context.props().values() instanceof UiScriptDataStore.Snapshot observed) {
@@ -977,7 +1304,10 @@ public final class CachedUiScriptRuntime {
                                   float scriptWidth,
                                   float scriptHeight,
                                   PropsFactory propsFactory) {
+        if (state.scalarCollectionSource != null)
+            throw new IllegalArgumentException("Reset before leaving the declared virtual collection");
         state.blocked = false;
+        state.bindScalarSources(java.util.List.of());
         state.bindVirtual(null, 0.0f);
         state.bindSource(null);
         TreeUpdate accepted = acceptCompleted(state, handle, module, key);
@@ -1128,6 +1458,11 @@ public final class CachedUiScriptRuntime {
 
     private static boolean editPublicationCurrent(State state, UiScriptModuleHandle handle, UiScriptModule module,
             UiScriptRenderResult.Publication publication) {
+        return state.scalarAdmissionFence == null && acknowledgedPublicationCurrent(state, handle, module, publication);
+    }
+
+    private static boolean acknowledgedPublicationCurrent(State state, UiScriptModuleHandle handle, UiScriptModule module,
+            UiScriptRenderResult.Publication publication) {
         return !state.disposed && !state.blocked && state.treeReady && !state.awaitingOwner
                 && module != null && handle.module() == module && !handle.isRuntimeBlocked()
                 && state.treeModule == module && publication != null && publication.revision() > 0
@@ -1256,7 +1591,7 @@ public final class CachedUiScriptRuntime {
             AtomicReference<SettingEditCompletion> completion) { }
 
     private void schedule(State state) {
-        if (state.disposed || (state.awaitingOwner || state.settingEditInFlight) && state.ownerDecision.get() == null) return;
+        if (state.disposed || state.workerBlocked() && state.ownerDecision.get() == null) return;
         if (!state.scheduled.compareAndSet(false, true)) return;
         boolean accepted = state.ownerDecision.get() != null
                 ? UiScriptWorkerPool.submitOwnerDecision(workerLane, state.tasks, task -> evaluate(state, task))
@@ -1279,7 +1614,7 @@ public final class CachedUiScriptRuntime {
                 // Yield the lane after ACK; a new visual evaluation takes its own FIFO turn.
                 return;
             }
-            if (state.awaitingOwner || state.settingEditInFlight) return;
+            if (state.workerBlocked()) return;
             RenderRequest request = state.mailbox.getAndSet(null);
             if (request == null) {
                 exchangeAnimation(state);
@@ -1331,7 +1666,7 @@ public final class CachedUiScriptRuntime {
         } finally {
             state.scheduled.set(false);
             if (state.ownerDecision.get() != null
-                    || !state.awaitingOwner && !state.settingEditInFlight
+                    || !state.workerBlocked()
                     && (state.mailbox.get() != null || state.animationRequested.get())) schedule(state);
         }
     }
@@ -1452,6 +1787,16 @@ public final class CachedUiScriptRuntime {
         for (State state : retired) {
             state.disposed = true;
             state.treeReady = false;
+            state.scalarMounts = java.util.List.of();
+            state.scalarSources = java.util.List.of();
+            state.scalarDefinitions = java.util.List.of();
+            state.scalarRowSources = java.util.List.of();
+            state.scalarCollectionSource = null;
+            state.scalarDefinitionTree = Long.MIN_VALUE;
+            state.scalarDefinitionWindow = null;
+            state.requestedScalarCapture = null;
+            state.appliedScalarCapture = null;
+            state.scalarAdmissionFence = null;
         }
         RuntimeException failure = null;
         try {
@@ -1654,12 +1999,12 @@ public final class CachedUiScriptRuntime {
                                  UiScriptAnimationSession.Endpoint endpoint) { }
 
     record OwnerProgress(UiScriptRenderResult.Publication decoded, UiScriptRenderResult.Publication applied,
-                         UiScriptRenderResult.Publication acknowledged) { }
+                         UiScriptRenderResult.Publication acknowledged, boolean scalarAdmissionPending) { }
 
     OwnerProgress ownerProgress(String key) {
         State state = states.get(key != null && !key.isEmpty() ? key : "default");
         return state == null ? null : new OwnerProgress(state.decodedPublication, state.appliedPublication,
-                state.acknowledgedPublication);
+                state.acknowledgedPublication, state.scalarAdmissionFence != null);
     }
 
     private static final class State {
@@ -1670,6 +2015,18 @@ public final class CachedUiScriptRuntime {
         private final AtomicReference<OwnerDecision> ownerDecision = new AtomicReference<>();
         private volatile UiScriptRenderResult.Publication decodedPublication, acknowledgedPublication;
         private UiScriptRenderResult.Publication appliedPublication;
+        private java.util.List<UiScriptScalarMount> scalarMounts = java.util.List.of();
+        private java.util.List<UiScriptScalarMount.SourceProjection> scalarSources = java.util.List.of();
+        private java.util.List<UiScriptScalarMount.SourceDefinition> scalarDefinitions = java.util.List.of();
+        private java.util.List<UiScriptScalarMount.VirtualRowSource> scalarRowSources = java.util.List.of();
+        private UiVirtualCollectionSource scalarCollectionSource;
+        private long scalarDefinitionTree = Long.MIN_VALUE;
+        private UiVirtualViewport.Window scalarDefinitionWindow;
+        private UiScriptScalarMount.SourceCapture requestedScalarCapture, appliedScalarCapture;
+        private volatile UiScriptRenderResult.Publication scalarAdmissionFence;
+        private UiScriptModule scalarRetryModule;
+        private long scalarRetryStartedAt;
+        private int scalarRetryFailures;
         // A running evaluation may enqueue its single successor before leaving TaskScope.execute().
         private final TaskScope tasks = new TaskScope(2, () -> !disposed);
         private UiScriptEngine.Instance workerInstance;
@@ -1788,6 +2145,49 @@ public final class CachedUiScriptRuntime {
             if (retired != null) retired.close();
         }
 
+        /** Discards the failed evaluation baseline without retiring the committed tree or live writers. */
+        private void deferScalarRetry(UiScriptModule module, long now) {
+            mailbox.set(null);
+            requestedModule = null;
+            trackedRequestedContext = null;
+            requestedScalarCapture = null;
+            trackedCommittedContext = null;
+            trackedDependencies = null;
+            if (scalarRetryModule != module) clearScalarRetry();
+            scalarRetryModule = module;
+            scalarRetryStartedAt = now;
+            scalarRetryFailures = Math.min(5, scalarRetryFailures + 1);
+        }
+
+        private boolean scalarRetryDeferred(UiScriptModule module, long now) {
+            if (scalarRetryFailures == 0) return false;
+            if (scalarRetryModule != module) {
+                clearScalarRetry();
+                return false;
+            }
+            return now - scalarRetryStartedAt < (50_000_000L << (scalarRetryFailures - 1));
+        }
+
+        private void clearScalarRetry() {
+            scalarRetryModule = null;
+            scalarRetryStartedAt = 0;
+            scalarRetryFailures = 0;
+        }
+
+        private boolean workerBlocked() {
+            return awaitingOwner || scalarAdmissionFence != null || settingEditInFlight;
+        }
+
+        private boolean hasDeclaredSources() {
+            return !scalarRowSources.isEmpty() || !scalarDefinitions.isEmpty();
+        }
+
+        private void bindScalarSources(java.util.List<UiScriptScalarMount.SourceProjection> next) {
+            if (scalarSources.equals(next)) return;
+            invalidateBinding();
+            scalarSources = next;
+        }
+
         private void invalidateBinding() {
             retireAnimationSession();
             bindingEpoch++;
@@ -1804,6 +2204,13 @@ public final class CachedUiScriptRuntime {
             failedSignature = Long.MIN_VALUE;
             treeModule = null;
             clearMemoryRetry();
+            clearScalarRetry();
+            requestedScalarCapture = null;
+            appliedScalarCapture = null;
+            if (scalarAdmissionFence != null) {
+                scalarMounts.forEach(UiScriptScalarMount::reject);
+                scalarAdmissionFence = null;
+            }
         }
 
         private void releaseSourceSubscription() {

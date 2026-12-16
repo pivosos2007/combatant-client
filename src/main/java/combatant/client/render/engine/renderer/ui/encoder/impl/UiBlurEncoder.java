@@ -66,15 +66,14 @@ public final class UiBlurEncoder {
                                         float quality, float brightness, float alpha) {
         if (w <= 0.0 || h <= 0.0 || alpha <= 0.001f) return;
 
-        float rTL = Math.max(0.0f, radiusTL);
-        float rTR = Math.max(0.0f, radiusTR);
-        float rBR = Math.max(0.0f, radiusBR);
-        float rBL = Math.max(0.0f, radiusBL);
-        UiRect blurBounds = UiRect.of(x, y, w, h);
-        UiBlurQuality blurQuality = UiBackdropState.DEFAULT_LIQUID_GLASS_BLUR_QUALITY;
-        float blurOffset = UiBackdropState.LIQUID_GLASS_KAWASE_OFFSET_PX;
-        UiBackdropRequest backdrop = UiBackdropRequest.capturedSceneBlur(
-                blurBounds, blurQuality, blurOffset);
+        float finalAlpha = clamp01((float) (alpha * drawOpacity()));
+        if (!(finalAlpha > 0.001f)) return;
+        UiRect bounds = UiRect.of(x, y, w, h);
+        if (!validBlurBounds(bounds)) return;
+        UiRect raster = UiProjectedRaster.padded(bounds, 0f);
+        if (!validBlurBounds(raster)) return;
+        UiBackdropRequest backdrop = capturedCornerBackdrop(raster);
+        UiBackdropRequest.BlurParameters profile = backdrop.sceneBlur();
         context.record(UiCommandKind.EFFECT_REGION);
         BlurSource source = getBlurSource();
         if (source == null) return;
@@ -83,30 +82,13 @@ public final class UiBlurEncoder {
         try {
             DrawBatch batch = context.batches().getOrCreateBlur(
                     UiBatchDescriptors.BLUR_CORNERS, source.view, source.sampler,
-                    blurQuality, blurOffset, backdrop);
+                    profile.quality(), profile.offsetPx(), backdrop);
             if (batch == null) return;
             MeshBuilder mesh = batch.mesh;
             mesh.alpha = 1.0;
 
-            float finalAlpha = clamp01((float) (alpha * drawOpacity()));
-            if (finalAlpha <= 0.001f) return;
-            int a = Math.max(0, Math.min(255, Math.round(finalAlpha * 255.0f)));
-            float smoothness = 2.0f;
-
-            mesh.ensureQuadCapacity();
-            int i1 = mesh.vec2(x, y).local2(x, y).color(255, 255, 255, a)
-                    .vec4(x, y, w, h).vec4(rTL, rTR, rBR, rBL)
-                    .vec4(quality, brightness, smoothness, 0.0f).next();
-            int i2 = mesh.vec2(x, y + h).local2(x, y + h).color(255, 255, 255, a)
-                    .vec4(x, y, w, h).vec4(rTL, rTR, rBR, rBL)
-                    .vec4(quality, brightness, smoothness, 0.0f).next();
-            int i3 = mesh.vec2(x + w, y + h).local2(x + w, y + h).color(255, 255, 255, a)
-                    .vec4(x, y, w, h).vec4(rTL, rTR, rBR, rBL)
-                    .vec4(quality, brightness, smoothness, 0.0f).next();
-            int i4 = mesh.vec2(x + w, y).local2(x + w, y).color(255, 255, 255, a)
-                    .vec4(x, y, w, h).vec4(rTL, rTR, rBR, rBL)
-                    .vec4(quality, brightness, smoothness, 0.0f).next();
-            mesh.quad(i1, i2, i3, i4);
+            appendBlurCornersQuad(mesh, bounds, raster, radiusTL, radiusTR, radiusBR, radiusBL,
+                    quality, brightness, finalAlpha);
         } finally {
             context.endAutoBatch(auto);
         }
@@ -136,12 +118,13 @@ public final class UiBlurEncoder {
                 && sceneSource != UiBackdropRequest.SceneSource.CURRENT_TARGET) {
             throw new IllegalArgumentException("Blur mask requires a captured scene or current target source");
         }
-        if (bounds == null || bounds.width() <= 0f || bounds.height() <= 0f) return;
+        if (!validBlurBounds(bounds)) return;
         float finalAlpha = clamp01((float) (alpha * drawOpacity()));
         if (!(finalAlpha > 0.001f)) return;
         int packedMask = packOpacityMask(mask, bounds.width(), bounds.height(), maskCorners);
         if (packedMask == 0) return;
         UiRect raster = UiProjectedRaster.padded(bounds, 0f);
+        if (!validBlurBounds(raster)) return;
         UiRect capture = UiProjectedRaster.projected(raster);
         UiBackdropRequest backdrop = sceneSource == UiBackdropRequest.SceneSource.CAPTURED_SCENE
                 ? UiBackdropRequest.capturedSceneBlur(capture, quality, offsetPx)
@@ -193,12 +176,15 @@ public final class UiBlurEncoder {
     private void submitBlurRects(List<UiRect> regions, float radius, float quality, float brightness,
                                  float alpha, UiRenderDescriptor batchType) {
         if (regions.isEmpty() || alpha <= 0.001f) return;
+        float finalAlpha = clamp01((float) (alpha * drawOpacity()));
+        if (!(finalAlpha > 0.001f)) return;
         UiRect capture = null;
         UiRect[] rasters = new UiRect[regions.size()];
         for (int i = 0; i < regions.size(); i++) {
             UiRect region = regions.get(i);
-            if (region.width() <= 0f || region.height() <= 0f) continue;
+            if (!validBlurBounds(region)) continue;
             UiRect raster = UiProjectedRaster.padded(region, 0f);
+            if (!validBlurBounds(raster)) continue;
             rasters[i] = raster;
             capture = UiProjectedRaster.union(capture, UiProjectedRaster.projected(raster));
         }
@@ -216,7 +202,6 @@ public final class UiBlurEncoder {
             if (batch == null) return;
             MeshBuilder mesh = batch.mesh;
             mesh.alpha = 1.0;
-            float finalAlpha = clamp01((float) (alpha * drawOpacity()));
             for (int i = 0; i < regions.size(); i++) {
                 UiRect raster = rasters[i];
                 if (raster == null) continue;
@@ -226,6 +211,45 @@ public final class UiBlurEncoder {
         } finally {
             context.endAutoBatch(auto);
         }
+    }
+
+    static boolean validBlurBounds(UiRect bounds) {
+        return bounds != null && Float.isFinite(bounds.x()) && Float.isFinite(bounds.y())
+                && Float.isFinite(bounds.width()) && Float.isFinite(bounds.height())
+                && bounds.width() > 0f && bounds.height() > 0f
+                && Float.isFinite(bounds.x() + bounds.width()) && Float.isFinite(bounds.y() + bounds.height());
+    }
+
+    /** The capture footprint is the projection of the padded raster, not the shape's SDF bounds. */
+    static UiBackdropRequest capturedCornerBackdrop(UiRect raster) {
+        UiRect capture = UiProjectedRaster.projected(raster);
+        // An unrepresentable projected extent conservatively requests the full captured scene.
+        return UiBackdropRequest.capturedSceneBlur(validBlurBounds(capture) ? capture : null,
+                UiBackdropState.DEFAULT_LIQUID_GLASS_BLUR_QUALITY,
+                UiBackdropState.LIQUID_GLASS_KAWASE_OFFSET_PX);
+    }
+
+    private static void appendBlurCornersQuad(MeshBuilder mesh, UiRect bounds, UiRect raster,
+                                              float tl, float tr, float br, float bl,
+                                              float quality, float brightness, float alpha) {
+        double left = raster.x(), top = raster.y();
+        double right = (double) raster.x() + raster.width(), bottom = (double) raster.y() + raster.height();
+        int a = Math.round(alpha * 255f);
+        mesh.ensureQuadCapacity();
+        int i1 = blurCornersVertex(mesh, left, top, bounds, tl, tr, br, bl, quality, brightness, a);
+        int i2 = blurCornersVertex(mesh, left, bottom, bounds, tl, tr, br, bl, quality, brightness, a);
+        int i3 = blurCornersVertex(mesh, right, bottom, bounds, tl, tr, br, bl, quality, brightness, a);
+        int i4 = blurCornersVertex(mesh, right, top, bounds, tl, tr, br, bl, quality, brightness, a);
+        mesh.quad(i1, i2, i3, i4);
+    }
+
+    private static int blurCornersVertex(MeshBuilder mesh, double x, double y, UiRect bounds,
+                                         float tl, float tr, float br, float bl,
+                                         float quality, float brightness, int alpha) {
+        return mesh.vec2(x, y).local2(x, y).color(255, 255, 255, alpha)
+                .vec4(bounds.x(), bounds.y(), bounds.width(), bounds.height())
+                .vec4(Math.max(0f, tl), Math.max(0f, tr), Math.max(0f, br), Math.max(0f, bl))
+                .vec4(quality, brightness, 2f, 0f).next();
     }
 
     private static void appendBlurQuad(MeshBuilder mesh, UiRect bounds, UiRect raster, float radius,
@@ -321,37 +345,14 @@ public final class UiBlurEncoder {
         public void roundedRectCorners(double x, double y, double w, double h,
                                        float radiusTL, float radiusTR, float radiusBR, float radiusBL,
                                        float quality, float brightness, float alpha, int ignoredTintRgb) {
-            if (w <= 0.0 || h <= 0.0) return;
+            UiRect bounds = UiRect.of(x, y, w, h);
+            if (!validBlurBounds(bounds)) return;
             float finalAlpha = clamp01(alpha * globalAlpha);
-            if (finalAlpha <= 0.001f) return;
-
-            mesh.ensureQuadCapacity();
-
-            int a = Math.max(0, Math.min(255, Math.round(finalAlpha * 255.0f)));
-
-            float smoothness = 2.0f;
-
-            int i1 = mesh.vec2(x, y).local2(x, y).color(255, 255, 255, a)
-                    .vec4(x, y, w, h)
-                    .vec4(radiusTL, radiusTR, radiusBR, radiusBL)
-                    .vec4(quality, brightness, smoothness, 0.0f)
-                    .next();
-            int i2 = mesh.vec2(x, y + h).local2(x, y + h).color(255, 255, 255, a)
-                    .vec4(x, y, w, h)
-                    .vec4(radiusTL, radiusTR, radiusBR, radiusBL)
-                    .vec4(quality, brightness, smoothness, 0.0f)
-                    .next();
-            int i3 = mesh.vec2(x + w, y + h).local2(x + w, y + h).color(255, 255, 255, a)
-                    .vec4(x, y, w, h)
-                    .vec4(radiusTL, radiusTR, radiusBR, radiusBL)
-                    .vec4(quality, brightness, smoothness, 0.0f)
-                    .next();
-            int i4 = mesh.vec2(x + w, y).local2(x + w, y).color(255, 255, 255, a)
-                    .vec4(x, y, w, h)
-                    .vec4(radiusTL, radiusTR, radiusBR, radiusBL)
-                    .vec4(quality, brightness, smoothness, 0.0f)
-                    .next();
-            mesh.quad(i1, i2, i3, i4);
+            if (!(finalAlpha > 0.001f)) return;
+            UiRect raster = UiProjectedRaster.padded(bounds, 0f);
+            if (!validBlurBounds(raster)) return;
+            appendBlurCornersQuad(mesh, bounds, raster, radiusTL, radiusTR, radiusBR, radiusBL,
+                    quality, brightness, finalAlpha);
         }
     }
 }

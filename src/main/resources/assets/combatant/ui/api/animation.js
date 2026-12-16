@@ -163,18 +163,40 @@ function receipts(v, bytes, session, pending) {
         || v.getInt32(76,true) !== 0 || v.getBigInt64(80,true) !== session) throw new Error('Invalid animation receipt header');
     const count = integer(v.getInt32(72,true), 0, 65536);
     if (bytes !== 24 + count * 56) throw new Error('Invalid animation receipt length');
-    const result = []; let acknowledgements = 0;
+    const result = [];
+    let acknowledgements = 0, collecting = false, completed = false;
     for (let i = 0, p = 88; i < count; i++, p += 56) {
         const request = v.getBigInt64(p,true), token = long(v.getBigInt64(p+8,true),1n), revision = long(v.getBigInt64(p+16,true),1n);
         const kind = integer(v.getInt32(p+24,true),1,3), status = v.getInt32(p+28,true);
         const a = v.getInt32(p+32,true), b = v.getInt32(p+36,true), c = v.getBigInt64(p+40,true), d = v.getBigInt64(p+48,true);
         const index = request - pending.first;
         if (index < 0n || index >= BigInt(pending.count)) throw new Error('Unsolicited animation receipt');
-        const address = pending.addresses[Number(index)];
-        if (token !== address[0] || revision !== address[1]) throw new Error('Animation receipt address mismatch');
-        if (kind === 1) { integer(status,0,7); if (index !== BigInt(acknowledgements++)) throw new Error('Unordered animation ACK'); }
-        else if (kind === 2) { if (status !== 0 || a < 0 || b < 0 || c < 0n || d < 0n) throw new Error('Invalid marker'); }
-        else { integer(status,1,5); integer(a,0,2); }
+        const [expectedToken, expectedRevision, opcode] = pending.addresses[Number(index)];
+        if (token !== expectedToken || revision !== expectedRevision) throw new Error('Animation receipt address mismatch');
+        if (kind === 1) {
+            if (index !== BigInt(acknowledgements)) throw new Error('Unordered animation ACK');
+            const playback = pending.kind === 2;
+            integer(status,0,playback ? 7 : 4);
+            const advances = playback && status === 0 && (opcode === 1 || opcode === 3);
+            const outputFull = !playback && opcode === 1 && status === 3;
+            if (b !== 0 || d !== 0n || c !== (advances ? revision + 1n : 0n)
+                || (advances && c > MAX_I64) || (outputFull ? a < 2 : a !== 0)
+                || (!playback && status === 3 && !outputFull))
+                throw new Error('Invalid animation ACK payload');
+            acknowledgements++;
+            collecting = !playback && opcode === 1 && status === 0;
+            completed = false;
+        } else {
+            if (!collecting || completed || index !== BigInt(acknowledgements - 1))
+                throw new Error('Unexpected animation event');
+            if (kind === 2) {
+                if (status !== 0 || a < 0 || b < 0 || c < 0n || d < 0n) throw new Error('Invalid marker');
+            } else {
+                integer(status,1,5); integer(a,0,2);
+                if (b !== 0 || c !== 0n || d !== 0n) throw new Error('Invalid completion payload');
+                completed = true;
+            }
+        }
         result.push({request, address:{session,token,revision}, kind: ['ack','marker','completion'][kind-1], code:status,a,b,c,d});
     }
     if (acknowledgements !== pending.count) throw new Error('Missing animation ACK');
@@ -186,6 +208,7 @@ function receipts(v, bytes, session, pending) {
 export function createAnimationExchange(handler) {
     if (typeof handler !== 'function') throw new TypeError('Animation exchange handler required');
     let session = 0n, nextRequest = 1n, pending = null, lastTicket = 0n, definitionRevision = 0n, active = false;
+    let inputCapacity = 0, outputCapacity = 0, capacity = null;
     return function animationExchange(buffer) {
         if (active) throw new Error('Reentrant animation exchange');
         let v = new DataView(buffer);
@@ -195,6 +218,16 @@ export function createAnimationExchange(handler) {
         const status = integer(v.getInt32(32,true),0,4), bytes = v.getInt32(36,true);
         const input = integer(v.getInt32(40,true),1,8*1024*1024), output = integer(v.getInt32(44,true),1,24+65536*56);
         if (v.byteLength !== 64 + Math.max(input,output) || bytes < 0 || bytes > output) throw new Error('Invalid animation exchange bounds');
+        // The native receipt writer reserves an ACK slot for every command before dispatch.
+        if (input !== inputCapacity || output !== outputCapacity) {
+            const receiptsCapacity = Math.max(0, Math.floor((output - 24) / 56));
+            capacity = Object.freeze({
+                playback:Math.max(0, Math.min(4096, Math.floor((input - 24) / 48), receiptsCapacity)),
+                control:Math.max(0, Math.min(4096, Math.floor((input - 24) / 32), receiptsCapacity)),
+                receipts:receiptsCapacity});
+            inputCapacity = input;
+            outputCapacity = output;
+        }
         const changed = id !== session;
         if (changed) { session = id; nextRequest = 1n; pending = null; lastTicket = 0n; definitionRevision = 0n; }
         let reply = null;
@@ -204,23 +237,28 @@ export function createAnimationExchange(handler) {
             if (pending === null || ticket <= lastTicket) throw new Error('Unexpected animation response');
             const records = status === 1 && pending.kind !== 1 ? receipts(v,bytes,session,pending) : [];
             if ((status !== 1 || pending.kind === 1) && bytes !== 0) throw new Error('Unexpected animation response payload');
-            lastTicket = ticket; definitionRevision = revision;
+            lastTicket = ticket;
+            // Only a successful table installation reports a definition revision; command ACKs carry zero.
+            if (pending.kind === 1 && status === 1) definitionRevision = revision;
             reply = {ticket, status:['none','ok','invalid-packet','capacity','rejected'][status], definitionRevision, records}; pending = null;
         }
         let sent = false; active = true;
         function send(kind, encode, count = 0) {
             if (!active || v === null || sent) throw new Error('Animation writer unavailable');
+            if (kind !== 1 && count > (kind === 2 ? capacity.playback : capacity.control))
+                throw new RangeError('Animation batch exceeds mailbox command/ACK capacity');
             const first = nextRequest, w = new Writer(v,input);
             encode(w, first);
             const addresses = [];
             for (let i = 0, p = 88; i < count; i++, p += kind === 2 ? 48 : 32)
-                addresses.push([v.getBigInt64(p+8,true), v.getBigInt64(p+16,true)]);
+                addresses.push([v.getBigInt64(p+8,true), v.getBigInt64(p+16,true),
+                    v.getInt32(p+(kind === 2 ? 40 : 24),true)]);
             v.setInt32(48,kind,true); v.setInt32(52,w.p-64,true);
             sent = true; pending = {kind,first,count,addresses}; nextRequest += BigInt(count);
             return first;
         }
         try {
-            const result = handler({session, changed, definitionRevision, reply,
+            const result = handler({session, changed, definitionRevision, reply, capacity,
                 install: (revision,easings,definitions) => { if (long(revision,1n) <= definitionRevision) throw new RangeError('Stale definition revision'); send(1,w=>writeDefinitions(w,session,revision,easings,definitions)); },
                 playback: commands => send(2,(w,first)=>writeCommands(w,session,commands,true,first),commands.length),
                 control: commands => send(3,(w,first)=>writeCommands(w,session,commands,false,first),commands.length)});

@@ -64,15 +64,24 @@ export interface Reply {
     readonly ticket:bigint; readonly status:'ok'|'invalid-packet'|'capacity'|'rejected';
     readonly definitionRevision:bigint; readonly records:readonly Receipt[];
 }
+/** Wire-space upper bounds, not a grant of native route or command capacity.
+ * Each command consumes one receipt; collect can need additional event slots. */
+export interface AnimationBatchCapacity {
+    readonly playback:number;
+    readonly control:number;
+    readonly receipts:number;
+}
 export interface AnimationExchange {
     readonly session:bigint;
     /** True on the first invocation of a new owner session; all previous addresses are stale. */
     readonly changed:boolean;
     readonly definitionRevision:bigint;
     readonly reply:Reply|null;
+    readonly capacity:AnimationBatchCapacity;
     /** One packet per invocation. Definitions replace the complete installed table. */
     install(revision:bigint, easings:readonly Curve[], definitions:readonly Definition[]):void;
-    /** Returns the first request ID; subsequent IDs are consecutive. */
+    /** Returns the first request ID; subsequent IDs are consecutive.
+     * Batches exceeding the wire-space command/ACK capacity are rejected locally. */
     playback(commands:readonly PlaybackCommand[]):bigint;
     control(commands:readonly ControlCommand[]):bigint;
 }

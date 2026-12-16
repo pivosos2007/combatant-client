@@ -47,8 +47,7 @@ public final class UiMaterialEncoder {
         GEOMETRY_TARGET.register(BUILTIN_OWNER, UiHoneycombMaterialSpec.class,
                 (geometry, paint, material) -> honeycombRejection(geometry, paint), UiMaterialEncoder::honeycombPrimitive);
         GEOMETRY_TARGET.register(BUILTIN_OWNER, UiShaderMaterialSpec.class,
-                (geometry, paint, material) -> !material.isCurrentDefinition() ? "Stale resource material definition"
-                        : !material.texturesBound() ? "Material texture requests require document binding"
+                (geometry, paint, material) -> !material.texturesBound() ? "Material texture requests require document binding"
                         : UiCoverageEncoder.rejection(geometry, paint),
                 (encoder, geometry, paint, material) -> encoder.context.coverage().material(geometry, paint, material));
     }

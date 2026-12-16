@@ -432,6 +432,21 @@ export type UiPortalOptions = Readonly<{
   escape?: UiPortalOpening["escape"];
   outsidePrimary?: UiPortalOpening["outsidePrimary"];
 }>;
+
+/** Detached metadata of a native-admitted material; not a definition handle or input permission. */
+export type UiMaterialParameterMetadata = Readonly<{
+  name: string;
+  unit: string;
+} & (
+  | { kind: "float"; defaultValue: number; range: readonly [number, number] | null }
+  | { kind: "argb"; defaultValue: number; range: null }
+  | { kind: "bool"; defaultValue: boolean; range: null }
+)>;
+export type UiMaterialMetadata = Readonly<{
+  id: string;
+  parameters: readonly UiMaterialParameterMetadata[];
+  defaultInputs: Readonly<{ lighting: string; explicitBackdrop: boolean; materialTexture: boolean }>;
+}>;
 // END GENERATED UI CONTRACT
 
 /** Asset kind name passed to UiAssetResolver and UiAssetRegistry. */

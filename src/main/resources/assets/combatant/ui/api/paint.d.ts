@@ -21,6 +21,22 @@ export type UiCornerFill = Readonly<{
   bottomLeftColor: UiResolvedColor;
 }>;
 export type UiFillPaint = UiSolidFill | UiLinearFill | UiCornerFill;
+/** The stroke field carries the maximum-alpha endpoint for native submission admission. */
+export type UiLinearStroke = Readonly<{
+  stroke: UiResolvedColor;
+  strokeStartColor: UiResolvedColor;
+  strokeEndColor: UiResolvedColor;
+  strokeAngle: number;
+  strokeOffset: number;
+}>;
+export type UiCornerStroke = Readonly<{
+  stroke: UiResolvedColor;
+  strokeTopLeftColor: UiResolvedColor;
+  strokeTopRightColor: UiResolvedColor;
+  strokeBottomRightColor: UiResolvedColor;
+  strokeBottomLeftColor: UiResolvedColor;
+}>;
+export type UiStrokePaint = UiLinearStroke | UiCornerStroke;
 /** Straight RGB bytes (not premultiplied), in red/green/blue order. */
 export type UiRgb = [red: number, green: number, blue: number];
 /** Straight RGBA bytes, with alpha last in this tuple only. */
@@ -54,8 +70,15 @@ export declare const color: Readonly<{
   toHsv(value: UiResolvedColor, achromaticHue?: number): UiHsva;
 }>;
 
-/** Spread exactly one complete fill fragment into a fresh native ui.box init. */
+/** Spread one complete fill and/or stroke fragment into a fresh native ui.box init. */
 export declare const paint: Readonly<{
+  /** Lower one complete fill fragment to independent stroke properties for native flexible boxes,
+   * primitives and compounds. Supply strokeWidth separately. Do not mix with other stroke
+   * color fragments or strokeReactive. Solid strokes use four identical explicit corners.
+   * This is not a variable-gradient, named-shape, text or connector paint contract. */
+  stroke(fill: UiLinearFill): UiLinearStroke;
+  stroke(fill: UiSolidFill | UiCornerFill): UiCornerStroke;
+  stroke(fill: UiFillPaint): UiStrokePaint;
   solid(value: UiResolvedColor): UiSolidFill;
   /** Angle uses native degrees (0 = right, 90 = down); offset uses logical UI units. */
   linear(start: UiResolvedColor, end: UiResolvedColor, angle?: number, offset?: number): UiLinearFill;

@@ -77,6 +77,7 @@ public record UiPaint(UiPaintKind kind,
     /** Scales source alpha without modifying the authored sRGB colors or gradient. */
     public UiPaint withAlphaScale(float opacity) {
         float factor = Float.isFinite(opacity) ? Math.max(0f, Math.min(1f, opacity)) : 0f;
+        if (factor == 1f) return this;
         if (gradient != null) return gradient(new UiGradient(gradient.domain(), gradient.stops().withAlphaScale(factor)));
         return new UiPaint(kind,
                 scaledAlpha(topLeft, factor), scaledAlpha(topRight, factor),
@@ -90,6 +91,20 @@ public record UiPaint(UiPaintKind kind,
 
     public boolean isSolid() {
         return gradient == null && (kind == UiPaintKind.SOLID || (topLeft == topRight && topLeft == bottomRight && topLeft == bottomLeft));
+    }
+
+    /**
+     * Conservative source-alpha admission for color paint, independent of geometry.
+     * A true result does not guarantee coverage at a particular sample.
+     */
+    public boolean hasVisibleAlpha() {
+        return switch (kind) {
+            case SOLID -> (topLeft >>> 24) != 0;
+            case LINEAR_GRADIENT -> ((topLeft | topRight) >>> 24) != 0;
+            case CORNER_GRADIENT -> ((topLeft | topRight | bottomRight | bottomLeft) >>> 24) != 0;
+            case VARIABLE_GRADIENT -> gradient.stops().hasVisibleAlpha();
+            case TEXTURE -> throw new IllegalArgumentException("Texture paint requires resource-specific alpha admission");
+        };
     }
 
     public int solidColor() {

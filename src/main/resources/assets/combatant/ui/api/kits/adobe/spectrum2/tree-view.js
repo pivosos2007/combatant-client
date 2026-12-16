@@ -15,6 +15,16 @@ import { requireViewKeys, viewColumn, viewSurface } from './collection-view-pres
 
 function expandedArray(expanded) { return expanded instanceof Set ? [...expanded] : expanded; }
 
+function actionProvider(prefix, field) {
+  if (prefix !== undefined && (typeof prefix !== 'string' || !prefix.trim())) {
+    throw new TypeError('Tree action prefix must be a nonblank string.');
+  }
+  return (item, id) => {
+    const action = item[field];
+    return action === undefined && prefix !== undefined ? prefix + id : action;
+  };
+}
+
 export class SpectrumTreeView {
   // Preserve the gallery helper's existing return shape and optional accumulation.
   static visibleRows(items,expanded=[],level=0,rows=[]) {
@@ -26,13 +36,11 @@ export class SpectrumTreeView {
     const key=ui.str(props.key,'s2:tree'),p=SpectrumFoundation.colors(props.colors);
     const width=Math.max(180,ui.num(props.width,450)),rowH=Math.max(34,ui.num(props.rowHeight,40));
     const reducedMotion=props.reducedMotion??false;
-    // The historical native lab uses registered action prefixes. Explicit item
-    // actions win; the default prefixes are confined to this compatibility skin.
     const rows=requireViewKeys(collectionView.tree(props.items===undefined?[]:props.items,{
       expandedKeys:expandedArray(props.expanded??[]),selected:props.selected??null,
       disabled:!!props.disabled,readOnly:!!props.readOnly,
-      selectAction:(item,id)=>item.onClick===undefined?`${ui.str(props.selectAction,'lab:adobe:tree:select:')}${id}`:item.onClick,
-      toggleAction:(item,id)=>item.onToggle===undefined?`${ui.str(props.toggleAction,'lab:adobe:tree:toggle:')}${id}`:item.onToggle,
+      selectAction:actionProvider(props.selectAction,'onClick'),
+      toggleAction:actionProvider(props.toggleAction,'onToggle'),
     }));
     const children=[],actions=[],decorations=[];
     for(const entry of rows){

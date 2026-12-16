@@ -310,17 +310,6 @@ public final class CompactHudStatModel {
 
     public LinkedHashMap<String, Object> toTemplateProps() {
         LinkedHashMap<String, Object> props = toProps();
-        float reservedRootWidth = reservedRootWidth();
-        float reservedValueWidth = reservedValueWidth();
-        float reservedUnitWidth = reservedUnitWidth();
-        float reservedExtraWidth = reservedExtraWidth();
-        props.put("width", width);
-        props.put("valueW", reservedValueWidth);
-        props.put("unitW", reservedUnitWidth);
-        props.put("extraW", reservedExtraWidth);
-        props.put("reservedValueWidth", reservedValueWidth);
-        props.put("reservedUnitWidth", reservedUnitWidth);
-        props.put("reservedExtraWidth", reservedExtraWidth);
         props.put("valueText", value.text);
         props.put("previousValue", animation.previousValue);
         props.put("digitProgress", animation.digitProgress);
@@ -529,59 +518,6 @@ public final class CompactHudStatModel {
             }
         }
         return h;
-    }
-
-    private float reservedRootWidth() {
-        float s = scale != 0.0f ? scale : 1.0f;
-        return switch (id) {
-            case "fps" -> (26.0f + 36.0f + 2.0f + 17.0f + 5.0f) * s;
-            case "ping" -> (26.0f + 40.0f + 2.0f + 16.0f + 5.0f) * s;
-            case "tps" -> (26.0f + 39.0f + 2.0f + 15.0f + 3.5f) * s;
-            case "memory" -> (26.0f + 74.0f + 2.0f + 17.0f + 5.0f + 34.0f + 5.0f) * s;
-            case "speed_bps" -> (26.0f + 36.0f + 2.0f + 20.0f + 3.5f) * s;
-            case "game_time" -> (28.5f + 45.0f + 2.0f + 18.0f + 5.0f) * s;
-            case "system_time" -> (28.5f + 66.0f + 2.0f + 18.0f + 5.0f) * s;
-            case "xyz" -> (booleanData("showNether") ? 150.0f : 112.0f) * s;
-            default -> Math.max(width, (26.0f + 42.0f + 2.0f + 18.0f + 5.0f) * s);
-        };
-    }
-
-    private float reservedValueWidth() {
-        float s = scale != 0.0f ? scale : 1.0f;
-        float slot = switch (id) {
-            case "fps" -> 36.0f;
-            case "ping" -> 40.0f;
-            case "tps" -> 39.0f;
-            case "memory" -> 74.0f;
-            case "speed_bps" -> 36.0f;
-            case "game_time" -> 45.0f;
-            case "system_time" -> 66.0f;
-            case "xyz" -> 28.0f;
-            default -> 42.0f;
-        };
-        return Math.max(value.width, slot * s);
-    }
-
-    private float reservedUnitWidth() {
-        float s = scale != 0.0f ? scale : 1.0f;
-        float slot = switch (id) {
-            case "fps", "memory" -> 17.0f;
-            case "ping" -> 16.0f;
-            case "tps" -> 15.0f;
-            case "speed_bps" -> 20.0f;
-            default -> 18.0f;
-        };
-        return Math.max(unit.width, slot * s);
-    }
-
-    private float reservedExtraWidth() {
-        float s = scale != 0.0f ? scale : 1.0f;
-        float slot = switch (id) {
-            case "memory" -> 34.0f;
-            case "xyz" -> booleanData("showNether") ? 34.0f : 0.0f;
-            default -> 0.0f;
-        };
-        return Math.max(extra.width, slot * s);
     }
 
     private boolean booleanData(String key) {

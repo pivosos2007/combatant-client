@@ -12,8 +12,12 @@ import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.asset.model.data.ModelTexture;
 import combatant.client.render.engine.rhi.CombatantRhi;
+import combatant.client.render.engine.rhi.resource.RhiSamplerSpec;
+import combatant.client.render.engine.rhi.resource.SamplerCache;
+import combatant.client.render.engine.rhi.resource.RhiSamplerFallback;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -40,13 +44,16 @@ public final class ModelGpuTextureCompiler {
             if (image.getWidth() <= 0 || image.getHeight() <= 0) {
                 throw new IllegalArgumentException("Decoded model texture has invalid extent: " + label);
             }
-            boolean mipmapped = usesMipmaps(source.minFilter());
+            RhiSamplerSpec spec = samplerSpec(source);
+            boolean mipmapped = spec.mipmaps() != RhiSamplerSpec.Mipmaps.DISABLED;
             int mipLevels = mipmapped ? mipLevels(image.getWidth(), image.getHeight()) : 1;
             GpuTexture texture = RenderSystem.getDevice().createTexture(
                     label, USAGE, GpuFormat.RGBA8_UNORM,
                     image.getWidth(), image.getHeight(), 1, mipLevels
             );
             boolean success = false;
+            GpuTextureView view = null;
+            SamplerCache.OwnedSampler sampler = null;
             try {
                 NativeImage level = copy(image);
                 try {
@@ -62,16 +69,18 @@ public final class ModelGpuTextureCompiler {
                     level.close();
                 }
 
-                GpuSampler sampler = rhi.resources().samplers().get(
-                        address(source.wrapS()), address(source.wrapT()),
-                        minFilter(source.minFilter()), magFilter(source.magFilter()), mipmapped
-                );
-                var view = rhi.resources().samplers().createTextureView(texture);
-                success = true;
-                return new ModelGpuTexture(texture, view, sampler, usage,
+                view = rhi.resources().samplers().createTextureView(texture);
+                sampler = rhi.resources().samplers().createOwned(spec, view,
+                        mipmapped ? SamplerCache.MipChain.COMPLETE : SamplerCache.MipChain.BASE_LEVEL_ONLY,
+                        RhiSamplerFallback.Policy.EXACT);
+                var result = new ModelGpuTexture(texture, view, sampler, usage,
                         image.getWidth(), image.getHeight(), mipLevels);
+                success = true;
+                return result;
             } finally {
                 if (!success) {
+                    if (sampler != null) { try { sampler.close(); } catch (Throwable ignored) { } }
+                    if (view != null) { try { view.close(); } catch (Throwable ignored) { } }
                     try { texture.close(); } catch (Throwable ignored) { }
                 }
             }
@@ -115,10 +124,6 @@ public final class ModelGpuTextureCompiler {
         return out;
     }
 
-    private static boolean usesMipmaps(int filter) {
-        return filter == 9984 || filter == 9985 || filter == 9986 || filter == 9987;
-    }
-
     private static int mipLevels(int width, int height) {
         int levels = 1;
         int extent = Math.max(width, height);
@@ -129,23 +134,28 @@ public final class ModelGpuTextureCompiler {
         return levels;
     }
 
-    private static FilterMode magFilter(int filter) {
-        return filter == 9728 ? FilterMode.NEAREST : FilterMode.LINEAR;
-    }
-
-    private static FilterMode minFilter(int filter) {
-        return switch (filter) {
-            case 9728, 9984, 9986 -> FilterMode.NEAREST;
-            default -> FilterMode.LINEAR;
+    static RhiSamplerSpec samplerSpec(ModelTexture source) {
+        var mipmaps = switch (source.minFilter()) {
+            case 9728, 9729 -> RhiSamplerSpec.Mipmaps.DISABLED;
+            case 9984, 9985 -> RhiSamplerSpec.Mipmaps.NEAREST_LEVEL;
+            case 9986, 9987 -> RhiSamplerSpec.Mipmaps.LINEAR_LEVELS;
+            default -> throw new IllegalArgumentException("Unsupported minification filter");
         };
+        var min = switch (source.minFilter()) {
+            case 9728, 9984, 9986 -> RhiSamplerSpec.Filter.NEAREST;
+            case 9729, 9985, 9987 -> RhiSamplerSpec.Filter.LINEAR;
+            default -> throw new IllegalArgumentException("Unsupported minification filter");
+        };
+        var mag = source.magFilter() == 9728 ? RhiSamplerSpec.Filter.NEAREST : RhiSamplerSpec.Filter.LINEAR;
+        return new RhiSamplerSpec(address(source.wrapS()), address(source.wrapT()), min, mag, mipmaps);
     }
 
-    private static AddressMode address(int wrap) {
+    private static RhiSamplerSpec.Address address(int wrap) {
         return switch (wrap) {
-            case 33071 -> AddressMode.CLAMP_TO_EDGE;
-            case 33648 -> throw new UnsupportedOperationException(
-                    "MIRRORED_REPEAT requires a backend-neutral mirrored sampler primitive");
-            default -> AddressMode.REPEAT;
+            case 33071 -> RhiSamplerSpec.Address.CLAMP_TO_EDGE;
+            case 33648 -> RhiSamplerSpec.Address.MIRRORED_REPEAT;
+            case 10497 -> RhiSamplerSpec.Address.REPEAT;
+            default -> throw new IllegalArgumentException("Unsupported texture address mode");
         };
     }
 

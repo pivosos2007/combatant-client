@@ -28,6 +28,20 @@ function record(value) {
   return prototype === Object.prototype || prototype === null;
 }
 
+// Observe scalar fields through the existing dependency tracker, without enumerating
+// the record or invoking an authored accessor.
+function dataField(value, key) {
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
+    throw new TypeError('Expected detached UI asset field: ' + key);
+  }
+  const observed = Reflect.get(value, key);
+  if (!Object.is(observed, descriptor.value)) {
+    throw new TypeError('Inconsistent detached UI asset field: ' + key);
+  }
+  return observed;
+}
+
 function dimension(value) {
   return typeof value === 'number' && value >= 0 && Number.isFinite(Math.fround(value));
 }
@@ -52,17 +66,27 @@ function request(type, id, width = 16, height = width) {
     intrinsicWidth: Math.fround(width) || 0, intrinsicHeight: Math.fround(height) || 0 });
 }
 
-/** A producer supplies null for no reference, or detached UiScriptAssetViews metadata. */
-function read(value) {
+function readMetadata(value, snapshot) {
   if (value === null) return null;
-  if (!record(value) || !KINDS.has(value.kind) ||
-      !nonblank(value.id) || !AVAILABILITY.has(value.availability) ||
-      !metadataDimension(value.intrinsicWidth) || !metadataDimension(value.intrinsicHeight) ||
-      !version(value.generation) || !version(value.revision) ||
-      !SAMPLING.has(value.sampling) || !ENCODING.has(value.colorEncoding)) {
+  if (!record(value)) throw new TypeError('Invalid detached UI asset metadata.');
+  const kind = dataField(value, 'kind'), id = dataField(value, 'id');
+  const availability = dataField(value, 'availability');
+  const intrinsicWidth = dataField(value, 'intrinsicWidth'), intrinsicHeight = dataField(value, 'intrinsicHeight');
+  const generation = dataField(value, 'generation'), revision = dataField(value, 'revision');
+  const sampling = dataField(value, 'sampling'), colorEncoding = dataField(value, 'colorEncoding');
+  if (!KINDS.has(kind) || !nonblank(id) || !AVAILABILITY.has(availability) ||
+      !metadataDimension(intrinsicWidth) || !metadataDimension(intrinsicHeight) ||
+      !version(generation) || !version(revision) ||
+      !SAMPLING.has(sampling) || !ENCODING.has(colorEncoding)) {
     throw new TypeError('Invalid detached UI asset metadata.');
   }
-  return value;
+  return snapshot ? Object.freeze({ kind, id, availability, intrinsicWidth, intrinsicHeight,
+    generation, revision, sampling, colorEncoding }) : value;
+}
+
+/** A producer supplies null for no reference, or detached UiScriptAssetViews metadata. */
+function read(value) {
+  return readMetadata(value, false);
 }
 
 /**
@@ -75,15 +99,17 @@ function present(requestProps, metadata, ready, unavailable) {
   if (typeof ready !== 'function' || (unavailable !== undefined && typeof unavailable !== 'function')) {
     throw new TypeError('Asset presentation requires a ready renderer and optional placeholder renderer.');
   }
-  if (!record(requestProps) ||
-      !nonblank(requestProps.assetType) || !nonblank(requestProps.asset) ||
-      !dimension(requestProps.intrinsicWidth) || !dimension(requestProps.intrinsicHeight)) {
+  if (!record(requestProps)) throw new TypeError('Asset presentation requires canonical request props.');
+  const type = dataField(requestProps, 'assetType'), id = dataField(requestProps, 'asset');
+  const requestWidth = dataField(requestProps, 'intrinsicWidth');
+  const requestHeight = dataField(requestProps, 'intrinsicHeight');
+  if (!nonblank(type) || !nonblank(id) || !dimension(requestWidth) || !dimension(requestHeight)) {
     throw new TypeError('Asset presentation requires canonical request props.');
   }
-  const view = read(metadata);
+  const view = readMetadata(metadata, true);
   if (view?.availability === 'ready') return ready(requestProps, view);
-  const width = view === null ? Math.fround(requestProps.intrinsicWidth) || 0 : view.intrinsicWidth;
-  const height = view === null ? Math.fround(requestProps.intrinsicHeight) || 0 : view.intrinsicHeight;
+  const width = view === null ? Math.fround(requestWidth) || 0 : view.intrinsicWidth;
+  const height = view === null ? Math.fround(requestHeight) || 0 : view.intrinsicHeight;
   if (unavailable !== undefined) return unavailable(view, width, height);
   return ui.spacer({ style: { width, height }, interactive: false, pointerEvents: 'none' });
 }

@@ -34,6 +34,7 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
     private static final Identifier TILE_SHADER = id("temporal/motion_tile_max");
     private static final Identifier NEIGHBOR_SHADER = id("temporal/motion_neighbor_max");
     private static final Identifier BLUR_SHADER = id("temporal/motion_blur");
+    private static final Identifier BLUR_HDR_SHADER = id("temporal/motion_blur_hdr");
 
     private static final Std430StructLayout CAMERA_LAYOUT = Std430StructLayout.builder()
             .member("currentInverseProjection", Std430Type.MAT4)
@@ -78,10 +79,12 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
     ));
 
     private CombatantRhi owner;
+    private CombatantRhi failedOwner;
     private RhiComputePipeline velocityPipeline;
     private RhiComputePipeline tilePipeline;
     private RhiComputePipeline neighborPipeline;
     private RhiComputePipeline blurPipeline;
+    private RhiComputePipeline blurHdrPipeline;
     private RhiStorageBuffer cameraBuffer;
     private RhiStorageBuffer motionBuffer;
     private RhiStorageImage velocity;
@@ -89,8 +92,39 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
     private RhiStorageImage tileMax;
     private RhiStorageImage neighborMax;
 
+    public static boolean supportsStorageFormat(GpuFormat format) {
+        return format == GpuFormat.RGBA8_UNORM || format == GpuFormat.RGBA16_FLOAT;
+    }
+
+    static Identifier blurShader(GpuFormat format) {
+        if (format == GpuFormat.RGBA8_UNORM) return BLUR_SHADER;
+        if (format == GpuFormat.RGBA16_FLOAT) return BLUR_HDR_SHADER;
+        throw new IllegalArgumentException("Unsupported motion blur output format: " + format);
+    }
+
+    public boolean isComputeBlocked() {
+        return failedOwner != null;
+    }
+
+    public void resetFailure() {
+        failedOwner = null;
+    }
+
+    /**
+     * Discard partial compute resources. Ownership mismatches are retryable; an ordinary
+     * pipeline failure disables this backend session until its lifecycle is reset.
+     */
+    public boolean recordFailure(CombatantRhi attemptedOwner, Throwable failure) {
+        boolean retryable = PostProcessExecutionPolicy.isTransientBackendResourceMismatch(failure);
+        close();
+        if (!retryable) failedOwner = java.util.Objects.requireNonNull(attemptedOwner, "attemptedOwner");
+        return retryable;
+    }
+
     public boolean supported(CombatantRhi rhi, RhiStorageImage destination) {
-        return destination != null && PostProcessExecutionPolicy.useCompute(rhi);
+        return !isComputeBlocked() && destination != null
+                && supportsStorageFormat(destination.descriptor().format())
+                && PostProcessExecutionPolicy.useCompute(rhi);
     }
 
     public void render(CombatantRhi rhi,
@@ -172,7 +206,7 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
         barrier(List.of(neighborMax));
 
         owner.advancedShaders().dispatch(new ComputeDispatchCommand(
-                "Combatant temporal motion blur", blurPipeline(), groups(width), groups(height), 1,
+                "Combatant temporal motion blur", blurPipeline(destination.descriptor().format()), groups(width), groups(height), 1,
                 List.of(new StorageBinding(6, motionBuffer(), 0L, motionWriter.byteSize(), StorageAccess.READ_ONLY)),
                 List.of(new SampledTextureBinding(0, color, linear),
                         new SampledTextureBinding(1, depth, nearest),
@@ -234,13 +268,22 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
     private RhiComputePipeline velocityPipeline() { if (velocityPipeline == null) velocityPipeline = pipeline("combatant-temporal-camera-velocity", VELOCITY_SHADER, VELOCITY_LAYOUT); return velocityPipeline; }
     private RhiComputePipeline tilePipeline() { if (tilePipeline == null) tilePipeline = pipeline("combatant-motion-tile-max", TILE_SHADER, TILE_LAYOUT); return tilePipeline; }
     private RhiComputePipeline neighborPipeline() { if (neighborPipeline == null) neighborPipeline = pipeline("combatant-motion-neighbor-max", NEIGHBOR_SHADER, NEIGHBOR_LAYOUT); return neighborPipeline; }
-    private RhiComputePipeline blurPipeline() { if (blurPipeline == null) blurPipeline = pipeline("combatant-temporal-motion-blur", BLUR_SHADER, BLUR_LAYOUT); return blurPipeline; }
+    private RhiComputePipeline blurPipeline(GpuFormat format) {
+        Identifier shader = blurShader(format);
+        if (format == GpuFormat.RGBA16_FLOAT) {
+            if (blurHdrPipeline == null) blurHdrPipeline = pipeline("combatant-temporal-motion-blur-hdr", shader, BLUR_LAYOUT);
+            return blurHdrPipeline;
+        }
+        if (blurPipeline == null) blurPipeline = pipeline("combatant-temporal-motion-blur", shader, BLUR_LAYOUT);
+        return blurPipeline;
+    }
 
     private RhiComputePipeline pipeline(String label, Identifier shader, ShaderResourceLayout layout) {
         return owner.advancedShaders().createComputePipeline(new ComputePipelineDescriptor(label, shader, layout));
     }
 
     public void release(CombatantRhi currentOwner) {
+        if (currentOwner == null || failedOwner == currentOwner) resetFailure();
         if (owner != null && currentOwner != null && owner != currentOwner) return;
         closeOwned();
         owner = null;
@@ -258,6 +301,7 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
         tilePipeline = close(tilePipeline);
         neighborPipeline = close(neighborPipeline);
         blurPipeline = close(blurPipeline);
+        blurHdrPipeline = close(blurHdrPipeline);
         cameraBuffer = close(cameraBuffer);
         motionBuffer = close(motionBuffer);
         closeImages();
@@ -269,5 +313,5 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
     private static int groups(int value) { return Math.max(1, (Math.max(1, value) + LOCAL_SIZE - 1) / LOCAL_SIZE); }
     private static Identifier id(String path) { return Identifier.fromNamespaceAndPath("combatant", path); }
 
-    @Override public void close() { closeOwned(); owner = null; }
+    @Override public void close() { release(null); }
 }

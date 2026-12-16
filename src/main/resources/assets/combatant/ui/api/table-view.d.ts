@@ -27,6 +27,6 @@ export declare const tableView: Readonly<{
   rows<T extends UiActionGroupItem>(items: readonly T[], options?: UiCollectionActionOptions<NoInfer<T['id']>> & {
     scope?: 'window' | 'complete'; onSelectAll?: UiActionRef }): Readonly<{
       entries: readonly UiActionGroupEntry<T>[]; summary: UiTableViewSummary }>;
-  /** Mount a native window only. Header height must match authored header geometry. */
+  /** Mount a native window only. Header height fixes the header extent and reserves the remaining body viewport. */
   virtualFrame<T, C = undefined>(table: UiVirtualTable<T, C>, frame: UiTableViewFrame<T, C>): UiNode;
 }>;

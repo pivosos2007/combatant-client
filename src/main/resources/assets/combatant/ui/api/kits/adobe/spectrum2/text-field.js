@@ -12,7 +12,8 @@ export class SpectrumTextField {
   static render(props={}) {
     const key=ui.str(props.key,'s2:field'),p=SpectrumFoundation.colors(props.colors),
       width=Math.max(160,ui.num(props.width,350)),disabled=!!props.disabled,
-      focused=!!props.focused&&!disabled,
+      readOnly=!!props.readOnly,hasFocusAction=typeof props.onClick==='string'&&!!props.onClick.trim(),
+      blocked=disabled||readOnly||!hasFocusAction,focused=!!props.focused&&!blocked,
       value=ui.str(props.value,''),isQuiet=!!props.quiet;
     const inline=!!props.labelHidden,top=inline?0:28,fieldH=Math.max(32,ui.num(props.fieldHeight,44));
     const fontSize=Math.max(12,ui.num(props.fontSize,17));
@@ -35,13 +36,14 @@ export class SpectrumTextField {
           stateSource:'parent',strokeReactive:{base:disabled?p.disabled:p.border,mix:p.accent,
             mixTerms:{focusVisual:1}},
           strokeWidthMorphSignal:'focusVisual',strokeWidthMorphTo:2}),
-      ui.stack({key:`${key}:viewport`,style:ui.absolute(13,top,viewW,fieldH,{overflow:'hidden'}),children:visible}),
+      ui.stack({key:`${key}:viewport`,style:ui.absolute(13,top,viewW,fieldH,{overflow:'hidden'}),interactive:false,pointerEvents:'none',children:visible}),
       ...(props.description?[SpectrumFoundation.text(`${key}:description`,props.description,0,top+fieldH+5,width,22,
         {size:14,color:disabled?p.disabled:p.muted})]:[])
     ];
+    // Native disabled state gates the retained action and supplies the disabled cursor.
     return ui.button({key,class:ui.abs(0,0,width,top+fieldH+(props.description?28:0),
-      disabled?SpectrumFoundation.CURSOR_UNSUPPORTED:(props.readOnly?'': 'cursor-text')),stateValues:{focusVisual:focused,disabled},
+      hasFocusAction?'cursor-text':''),disabled:blocked,stateValues:{focusVisual:focused,disabled:blocked},
       stateMotions:{focusVisual:{durationMs:150,easing:'out-cubic'}},
-      ...(props.readOnly||disabled?{}:{onClick:props.onClick}),children});
+      ...(hasFocusAction?{onClick:props.onClick}:{}),children});
   }
 }

@@ -42,7 +42,7 @@ class UiScriptColorControlTest {
                 });
                 export function render(ctx) { return Control(ctx.props); }
                 """);
-        for (String file : new String[]{"color-control.js", "paint.js", "range.js", "control.js", "interaction.js"}) {
+        for (String file : new String[]{"color-control.js", "paint.js", "range.js", "control.js", "interaction.js", "setting-control.js", "settings.js", "actions.js", "collection.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptColorControlTest.class
                     .getResourceAsStream("/assets/combatant/ui/api/" + file))) {
                 sources.put(UiScriptModuleId.of("combatant:api/" + file),

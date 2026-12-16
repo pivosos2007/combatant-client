@@ -81,7 +81,37 @@ public final class GlobalScissorState {
 
     /** The actually applied rectangle (null while an offscreen pass masks clipping). */
     public static Snapshot snapshot() {
-        return set && suspensionDepth == 0 ? new Snapshot(x, y, width, height) : null;
+        return suspensionDepth == 0 ? logicalSnapshot() : null;
+    }
+
+    /** The enclosing logical rectangle, including while its GPU application is suspended. */
+    public static Snapshot logicalSnapshot() {
+        return set ? new Snapshot(x, y, width, height) : null;
+    }
+
+    /** Isolates synchronous callback changes, including abandoned pushes and offscreen masks.
+     * The caller's actual RHI rectangle and saved ancestor chain are restored on every exit.
+     */
+    public static void withRestoredState(Runnable action) {
+        java.util.Objects.requireNonNull(action, "action");
+        int previousX = x, previousY = y, previousWidth = width, previousHeight = height;
+        boolean previousSet = set;
+        int previousDepth = depth, previousSuspensionDepth = suspensionDepth;
+        int[] previousAncestors = depth == 0 ? null : java.util.Arrays.copyOf(saved, depth * 4);
+        try {
+            action.run();
+        } finally {
+            if (previousAncestors != null) {
+                System.arraycopy(previousAncestors, 0, saved, 0, previousAncestors.length);
+            }
+            x = previousX;
+            y = previousY;
+            width = previousWidth;
+            height = previousHeight;
+            set = previousSet;
+            depth = previousDepth;
+            suspensionDepth = previousSuspensionDepth;
+        }
     }
 
     /** Replace only the current scope, retaining any enclosing UI scissor. */

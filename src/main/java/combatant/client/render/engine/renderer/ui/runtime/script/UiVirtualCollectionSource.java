@@ -168,6 +168,13 @@ public final class UiVirtualCollectionSource {
             return snapshotFor(ticket) != null;
         }
 
+        /** A pending native admission must not outlive the exact projected window or a dirty source lease. */
+        boolean acceptsScalarPublication(UiVirtualViewport.Window ticket) {
+            return !closed && owner.isActive() && window.isLive()
+                    && subscription != null && !subscription.isDirty()
+                    && projectedWindow == ticket && projectedStore != null && snapshotFor(ticket) != null;
+        }
+
         private UiScriptDataStore.Snapshot snapshotFor(UiVirtualViewport.Window ticket) {
             if (ticket == null || closed) return null;
             if (candidate != null && ticket.generation() == candidateGeneration && viewport.pendingGeneration() == candidateGeneration) return candidate;

@@ -32,6 +32,8 @@ import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 import combatant.client.render.engine.ui.material.UiCellularStructureSpec;
 import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
 import combatant.client.render.engine.ui.material.UiGlowSpec;
+import combatant.client.render.engine.ui.material.UiGradientDescriptor;
+import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.ui.material.UiMaterialCatalog;
 import combatant.client.render.engine.ui.material.UiMaterialLightingSpec;
 import combatant.client.render.engine.ui.material.UiMaterialTextureSpec;
@@ -279,15 +281,17 @@ public final class UiShapeRenderer {
         return value;
     }
 
-    public void render(UiNode node, UiBounds logicalBounds, UiRenderContext context) {
+    void render(UiNode node, UiBounds logicalBounds, UiRenderContext context,
+                UiAssetRegistry registry, UiAssetTextureAccess assetAccess) {
         if (node == null || logicalBounds == null || context == null || context.commands() == null) return;
         if (logicalBounds.width() <= 0.0f || logicalBounds.height() <= 0.0f) return;
         float alpha = context.alpha();
         if (alpha <= 0.001f) return;
-        renderShapeInternal(node, context, logicalBounds, alpha);
+        renderShapeInternal(node, context, logicalBounds, alpha, registry, assetAccess);
     }
 
-    private void renderShapeInternal(UiNode node, UiRenderContext context, UiBounds logicalBounds, float alpha) {
+    private void renderShapeInternal(UiNode node, UiRenderContext context, UiBounds logicalBounds, float alpha,
+                                     UiAssetRegistry registry, UiAssetTextureAccess assetAccess) {
         UiProps props = node.props();
         UiStyle style = node.style();
         UiDrawContext renderer = context.commands();
@@ -295,8 +299,10 @@ public final class UiShapeRenderer {
         UiVectorSpace vector = vectorSpace(props, context.vectorSpace());
         UiBounds primitiveLogicalBounds = vectorPrimitiveBounds(props, vector, logicalBounds);
         UiBounds bounds = context.renderBounds(primitiveLogicalBounds);
-        int fill = UiRenderColors.applyAlpha(UiReactiveVisual.color(node, "fill", style.backgroundColor() != null ? style.backgroundColor() : 0x00000000), alpha);
-        int stroke = UiRenderColors.applyAlpha(UiReactiveVisual.color(node, "stroke", style.strokeColor() != null ? style.strokeColor() : 0x00000000), alpha);
+        var nativeFill = props.get("fill") instanceof UiGradientDescriptor.Binding binding ? binding : null;
+        var nativeStroke = props.get("stroke") instanceof UiGradientDescriptor.Binding binding ? binding : null;
+        int fill = nativeFill != null ? 0 : UiRenderColors.applyAlpha(UiReactiveVisual.color(node, "fill", style.backgroundColor() != null ? style.backgroundColor() : 0x00000000), alpha);
+        int stroke = nativeStroke != null ? 0 : UiRenderColors.applyAlpha(UiReactiveVisual.color(node, "stroke", style.strokeColor() != null ? style.strokeColor() : 0x00000000), alpha);
         float strokeWidth = context.renderLength(props.number("strokeWidth", style.strokeWidth()));
         if (props.get("strokeWidthMorphTo") != null) {
             float target = context.renderLength(props.number("strokeWidthMorphTo", style.strokeWidth()));
@@ -321,14 +327,27 @@ public final class UiShapeRenderer {
 
         boolean primitiveShape = UiShapeGeometry.isPrimitiveShape(shape);
         boolean compoundShape = UiShapeGeometry.isCompoundShape(shape);
+        boolean flexibleBox = !primitiveShape && !compoundShape && UiShapeGeometry.isBoxShape(shape, props);
+        var nativeMaterial = props.get("material") instanceof UiRetainedMaterial<?> binding ? binding : null;
+        if (nativeMaterial != null && !UiRetainedMaterial.supportsRoute(props, primitiveShape, compoundShape, flexibleBox)) {
+            nativeMaterial.reject("Unsupported shape or conflicting legacy material mode");
+            return;
+        }
+        boolean nativeGradient = nativeFill != null || nativeStroke != null;
+        if (nativeGradient) {
+            requireNativeGradients(props, shape, primitiveShape, compoundShape, flexibleBox, nativeFill, nativeStroke);
+            if (!(w > 0.0) || !(h > 0.0)) return;
+        }
         // Backdrop effects must use the same authored silhouette as the painted shape.
-        if (!primitiveShape && !compoundShape) {
+        if (!primitiveShape && !compoundShape && !(nativeGradient && flexibleBox)) {
             renderShapeBlur(renderer, props, style, shape, x, y, w, h, cut, alpha, context);
             renderShapeLiquidGlass(renderer, node, props, style, shape, x, y, w, h, alpha, context);
         }
 
         if (compoundShape) {
             UiCompoundSdf compound = UiShapeGeometry.buildCompoundSdf(props, shape, x, y, w, h, context.transform().scale());
+            UiPaint preparedFill = nativeFill == null ? null : nativeFill.resolve(compound.bounds(), context.transform().scale(), alpha);
+            UiPaint preparedStroke = nativeStrokePaint(nativeStroke, compound.bounds(), context.transform().scale(), alpha, strokeWidth);
             if (props.bool("liquidGlass", style.liquidGlass())) {
                 UiBackdropRuntime.drawLiquidGlass(renderer, node, UiRect.of(x, y, w, h), props, () ->
                         renderer.submit(UiGlassComponent.liquidGlassCompound(
@@ -339,22 +358,29 @@ public final class UiShapeRenderer {
                                 glassPreset(props)
                         )));
             }
-            UiPaint fillPaint = buildPaint(props, fill, linearGradient, gradientStart, gradientEnd, gradientAngle, gradientOffset, alpha);
-            if ((fillPaint.solidColor() >>> 24) > 0 || linearGradient || hasFillCornerColors(props)) {
-                if (compoundComponent == null) compoundComponent = context.commands().component(UiCompoundSdf.class, UiPaint.class);
-            context.commands().submit(compoundComponent.set(compound, fillPaint)
-                    .style(UiStroke.NONE, true));
+            UiPaint fillPaint = preparedFill != null ? preparedFill
+                    : buildPaint(props, fill, linearGradient, gradientStart, gradientEnd, gradientAngle, gradientOffset, alpha);
+            if (fillPaint.hasVisibleAlpha()) {
+                if (nativeMaterial != null) nativeMaterial.draw(renderer, compound, fillPaint, registry, assetAccess);
+                else {
+                    if (compoundComponent == null) compoundComponent = context.commands().component(UiCompoundSdf.class, UiPaint.class);
+                    context.commands().submit(compoundComponent.set(compound, fillPaint).style(UiStroke.NONE, true));
+                }
             }
-            if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
+            UiPaint strokePaint = nativeStroke != null ? preparedStroke
+                    : visibleStrokePaint(props, stroke, strokeWidth, gradientAngle, gradientOffset, alpha, context);
+            if (strokePaint != null) {
                 if (compoundComponent == null) compoundComponent = context.commands().component(UiCompoundSdf.class, UiPaint.class);
-            context.commands().submit(compoundComponent.set(compound, buildStrokePaint(props, stroke, gradientAngle, gradientOffset, alpha, context))
-                    .style(UiStroke.of(strokeWidth), false));
+                context.commands().submit(compoundComponent.set(compound, strokePaint)
+                        .style(UiStroke.of(strokeWidth), false));
             }
             return;
         }
 
         if (primitiveShape) {
             UiPrimitive primitive = UiShapeGeometry.buildPrimitive(props, style, shape, x, y, w, h, context.transform().scale());
+            UiPaint preparedFill = nativeFill == null ? null : nativeFill.resolve(primitive.bounds(), context.transform().scale(), alpha);
+            UiPaint preparedStroke = nativeStrokePaint(nativeStroke, primitive.bounds(), context.transform().scale(), alpha, strokeWidth);
             renderPrimitiveBlur(renderer, props, style, shape, x, y, w, h, cut, alpha, context);
             if (props.bool("liquidGlass", style.liquidGlass())) {
                 UiBackdropRuntime.drawLiquidGlass(renderer, node, UiRect.of(x, y, w, h), props, () -> {
@@ -375,8 +401,11 @@ public final class UiShapeRenderer {
                     }
                 });
             }
-            UiPaint fillPaint = buildPaint(props, fill, linearGradient, gradientStart, gradientEnd, gradientAngle, gradientOffset, alpha);
-            if ((fillPaint.solidColor() >>> 24) > 0 || linearGradient || hasFillCornerColors(props)) {
+            UiPaint fillPaint = preparedFill != null ? preparedFill
+                    : buildPaint(props, fill, linearGradient, gradientStart, gradientEnd, gradientAngle, gradientOffset, alpha);
+            if (fillPaint.hasVisibleAlpha() && nativeMaterial != null) {
+                nativeMaterial.draw(renderer, primitive, fillPaint, registry, assetAccess);
+            } else if (fillPaint.hasVisibleAlpha()) {
                 UiSurfaceMaterialSpec material = surfaceMaterial(props);
                 boolean glassActive = props.bool("liquidGlass", style.liquidGlass());
                 if (material != null) {
@@ -417,27 +446,38 @@ public final class UiShapeRenderer {
                     renderer.submit(UiMaterialComponent.cellularPrimitive(primitive, UiPaint.solid(structureTint), structure));
                 }
             }
-            if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
+            UiPaint strokePaint = nativeStroke != null ? preparedStroke
+                    : visibleStrokePaint(props, stroke, strokeWidth, gradientAngle, gradientOffset, alpha, context);
+            if (strokePaint != null) {
                 if (polygonComponent == null) polygonComponent = context.commands().component(UiPrimitive.class, UiPaint.class);
-                context.commands().submit(polygonComponent.set(primitive, buildStrokePaint(props, stroke, gradientAngle, gradientOffset, alpha, context))
+                context.commands().submit(polygonComponent.set(primitive, strokePaint)
                         .style(UiStroke.of(strokeWidth), false));
             }
             return;
         }
 
-        if (UiShapeGeometry.isBoxShape(shape, props)) {
+        if (flexibleBox) {
             float cornerMorph = props.get("cornerMorphTo") != null
                     ? Math.max(UiReactiveVisual.signal(node, "selected"),
                             props.bool("cornerMorphOnPress", false) ? UiReactiveVisual.signal(node, "press") : 0.0f)
                     : 0.0f;
             UiBoxShape boxShape = UiShapeGeometry.buildBoxShape(
                     props, style, shape, x, y, w, h, context.transform().scale(), cornerMorph);
-            UiPaint fillPaint = buildPaint(props, fill, linearGradient, gradientStart, gradientEnd, gradientAngle, gradientOffset, alpha);
-            if ((fillPaint.solidColor() >>> 24) > 0 || linearGradient || hasFillCornerColors(props)) {
-                renderer.submit(UiBoxComponent.box(boxShape, fillPaint));
+            UiPaint preparedFill = nativeFill == null ? null : nativeFill.resolve(boxShape.bounds(), context.transform().scale(), alpha);
+            UiPaint preparedStroke = nativeStrokePaint(nativeStroke, boxShape.bounds(), context.transform().scale(), alpha, strokeWidth);
+            if (nativeGradient) {
+                renderShapeBlur(renderer, props, style, shape, x, y, w, h, cut, alpha, context);
+                renderShapeLiquidGlass(renderer, node, props, style, shape, x, y, w, h, alpha, context);
             }
-            if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
-                UiPaint strokePaint = buildStrokePaint(props, stroke, gradientAngle, gradientOffset, alpha, context);
+            UiPaint fillPaint = preparedFill != null ? preparedFill
+                    : buildPaint(props, fill, linearGradient, gradientStart, gradientEnd, gradientAngle, gradientOffset, alpha);
+            if (fillPaint.hasVisibleAlpha()) {
+                if (nativeMaterial != null) nativeMaterial.draw(renderer, boxShape, fillPaint, registry, assetAccess);
+                else renderer.submit(UiBoxComponent.box(boxShape, fillPaint));
+            }
+            UiPaint strokePaint = nativeStroke != null ? preparedStroke
+                    : visibleStrokePaint(props, stroke, strokeWidth, gradientAngle, gradientOffset, alpha, context);
+            if (strokePaint != null) {
                 renderer.submit(UiBoxComponent.boxStroke(boxShape, strokePaint, UiStroke.of(strokeWidth)));
             }
             return;
@@ -958,6 +998,37 @@ public final class UiShapeRenderer {
             return UiPaint.linear(gradientStart, gradientEnd, gradientAngle, gradientOffset);
         }
         return UiPaint.solid(fill);
+    }
+
+    static void requireNativeGradients(UiProps props, String shape, boolean primitive, boolean compound,
+                                       boolean box, UiGradientDescriptor.Binding fill,
+                                       UiGradientDescriptor.Binding stroke) {
+        if (!primitive && !compound && !box)
+            throw new IllegalArgumentException("Native gradient is not supported by shape: " + shape);
+        if (fill != null && (hasFillCornerColors(props) || hasLinearGradient(props)
+                || props.get("fillReactive") != null))
+            throw new IllegalArgumentException("Native fill gradient conflicts with legacy fill color or reaction");
+        if (stroke != null && (hasStrokeCornerColors(props) || hasStrokeLinearGradient(props)
+                || props.get("strokeReactive") != null))
+            throw new IllegalArgumentException("Native stroke gradient conflicts with legacy stroke color or reaction");
+        if (fill != null && primitive && !props.string("materialMode", "").isBlank())
+            throw new IllegalArgumentException("Native fill gradient is not admitted for primitive material mode");
+    }
+
+    private static UiPaint nativeStrokePaint(UiGradientDescriptor.Binding binding, UiRect bounds,
+                                             float scale, float alpha, float strokeWidth) {
+        if (binding == null || !(strokeWidth > 0f)) return null;
+        UiPaint paint = binding.resolve(bounds, scale, alpha);
+        return paint.hasVisibleAlpha() ? paint : null;
+    }
+
+    private UiPaint visibleStrokePaint(UiProps props, int stroke, float strokeWidth, float gradientAngle,
+                                       float gradientOffset, float alpha, UiRenderContext context) {
+        if (!(strokeWidth > 0f)) return null;
+        // A fill gradient alone must not create an outline when no stroke was authored.
+        if ((stroke >>> 24) == 0 && !hasStrokeCornerColors(props) && !hasStrokeLinearGradient(props)) return null;
+        UiPaint paint = buildStrokePaint(props, stroke, gradientAngle, gradientOffset, alpha, context);
+        return paint.hasVisibleAlpha() ? paint : null;
     }
 
     private UiPaint buildStrokePaint(UiProps props, int stroke, float gradientAngle, float gradientOffset,

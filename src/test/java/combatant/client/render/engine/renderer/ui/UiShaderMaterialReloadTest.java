@@ -10,8 +10,8 @@ package combatant.client.render.engine.renderer.ui;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 import combatant.client.render.engine.rhi.shader.ReadOnlyTableLimits;
 import combatant.client.render.engine.rhi.shader.ShaderResourceKind;
-import combatant.client.render.engine.ui.material.UiMaterialCatalog;
-import combatant.client.render.engine.ui.material.UiMaterialRegistry;
+import combatant.client.render.engine.ui.material.UiTintBandMaterial;
+import combatant.client.render.engine.ui.material.UiMaterialContract;
 import combatant.client.render.engine.ui.material.UiShaderMaterialSpec;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
@@ -28,9 +28,8 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class UiShaderMaterialReloadTest {
-    private static UiMaterialRegistry.Definition<UiShaderMaterialSpec> definition() {
-        return UiMaterialCatalog.registry().find(Identifier.fromNamespaceAndPath("combatant", "material/shader/tint-band"),
-                UiShaderMaterialSpec.class);
+    private static UiMaterialContract.Definition<UiShaderMaterialSpec> definition() {
+        return UiTintBandMaterial.DEFINITION;
     }
 
     private static AdvancedShaderBackend backend() {

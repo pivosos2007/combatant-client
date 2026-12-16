@@ -1262,6 +1262,20 @@
       "Scroll event for scroll containers or host-backed controls."
     ]
   },
+  "materialParameterKinds": {
+    "float": {"valueType": "number", "range": true},
+    "argb": {"valueType": "number", "range": false},
+    "bool": {"valueType": "boolean", "range": false}
+  },
+  "mountedScalar": {
+    "units": ["scalar", "px", "rad", "s"],
+    "destinations": {"runtimeOpacity": "scalar", "intrinsicWidth": "px", "intrinsicHeight": "px"},
+    "opcodes": {"input": 0, "constant": 1, "negate": 2, "abs": 3, "add": 4, "subtract": 5, "multiply": 6, "divide": 7, "min": 8, "max": 9, "clamp": 10, "lerp": 11, "smoothstep": 12},
+    "maxFields": 128,
+    "maxInputs": 32,
+    "maxInstructions": 256,
+    "maxDeclarationId": 128
+  },
   "portalOpening": [
     {
       "key": "mode",

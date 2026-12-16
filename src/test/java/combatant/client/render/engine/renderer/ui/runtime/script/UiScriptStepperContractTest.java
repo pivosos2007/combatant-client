@@ -50,7 +50,7 @@ class UiScriptStepperContractTest {
                   return Stepper(ctx.props);
                 }
                 """.formatted(arrangement));
-        for (String file : new String[]{"stepper.js", "control.js", "interaction.js"}) {
+        for (String file : new String[]{"stepper.js", "control.js", "interaction.js", "range.js", "setting-control.js", "settings.js", "actions.js", "collection.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptStepperContractTest.class
                     .getResourceAsStream("/assets/combatant/ui/api/" + file))) {
                 sources.put(UiScriptModuleId.of("combatant:api/" + file),

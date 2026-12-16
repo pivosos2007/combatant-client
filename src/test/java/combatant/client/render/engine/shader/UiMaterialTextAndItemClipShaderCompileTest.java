@@ -32,7 +32,9 @@ final class UiMaterialTextAndItemClipShaderCompileTest {
             "ui/geometry/rounded_rect_batch.frag",
             "ui/effects/rounded_rect_glow_batch.frag",
             "common/geometry/pos_color.frag",
-            "common/texture/pos_tex_color_premultiplied.frag"
+            "common/texture/pos_tex_color_premultiplied.frag",
+            "features/clickgui/map_tile_light.frag",
+            "features/clickgui/map_tile_opaque.frag"
     };
 
     @Test
@@ -61,6 +63,11 @@ final class UiMaterialTextAndItemClipShaderCompileTest {
                     for (boolean clipped : new boolean[]{false, true}) {
                         Identifier id = Identifier.fromNamespaceAndPath("combatant", "shaders/" + fragment);
                         if (clipped) id = CombatantShaderSources.analyticClipVariantId(id);
+                        if (clipped && fragment.startsWith("features/clickgui/map_tile_")) {
+                            String source = CombatantShaderSources.load(resources, id);
+                            assertTrue(source.contains("color.a *= combatantClipCoverage(combatantClipDistance(combatantLogicalFragCoord()), logicalScale);"),
+                                    id.toString());
+                        }
                         compile(resources, compiler, options, id, shaderc_fragment_shader, vulkan);
                     }
                 }

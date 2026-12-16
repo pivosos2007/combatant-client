@@ -91,6 +91,23 @@ public record UiCoverageField(Metric metric, Transform transform, float start, f
                 radius - half, radius + half, 1f, 0f, curve);
     }
 
+    /** Converts this authored field into target space under target = origin + authored * scale.
+     * Ramp endpoints remain in the authored metric; only the inverse coordinate mapping changes.
+     */
+    public UiCoverageField rebase(float x, float y, float scaleX, float scaleY) {
+        requireFinite(x, "anchorX");
+        requireFinite(y, "anchorY");
+        if (!(scaleX > 0f) || !(scaleY > 0f) || !Float.isFinite(scaleX) || !Float.isFinite(scaleY))
+            throw new IllegalArgumentException("Coverage anchor requires finite positive scales");
+        if (x == 0f && y == 0f && scaleX == 1f && scaleY == 1f) return this;
+        Transform t = transform;
+        var mapped = new Transform(
+                (float) ((double) x + (double) t.originX() * scaleX),
+                (float) ((double) y + (double) t.originY() * scaleY),
+                t.xx() / scaleX, t.xy() / scaleY, t.yx() / scaleX, t.yy() / scaleY);
+        return new UiCoverageField(metric, mapped, start, end, from, to, curve);
+    }
+
     /** CPU reference for the GLSL evaluator; no geometry bounds or framebuffer sampling. */
     public float sample(float logicalX, float logicalY) {
         requireFinite(logicalX, "logicalX");

@@ -9,7 +9,7 @@ import { ui } from '../../src/main/resources/assets/combatant/ui/api/ui.js';
 interface Member { id: string | bigint; name: string }
 const Group=avatar.defineGroup<Member,{ color:string }>('avatars',{
   renderMember: (member,key,size,ctx)=>avatar.surface({key:String(key),size,
-    content:ui.text({text:member.name,color:ctx.color})}),
+    content:ui.text({text:member.name,style:{color:ctx.color}})}),
   renderOverflow: (hidden)=>ui.text('+'+hidden),
 });
 Group({key:'team',items:[{id:1n,name:'A'}],size:32,overlap:8,context:{color:'#FFFFFF'}});

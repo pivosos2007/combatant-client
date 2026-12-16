@@ -611,7 +611,8 @@ export function renderAdobeSpectrum2Gallery(data,width,page) {
     const rows=SpectrumTreeView.visibleRows(SpectrumFileItems,expanded);
     const treeY=331;
     place(SpectrumTreeView.render({key:'s2:tree',width:w,
-      items:SpectrumFileItems,expanded,selected:selection}),
+      items:SpectrumFileItems,expanded,selected:selection,
+      selectAction:'lab:adobe:tree:select:',toggleAction:'lab:adobe:tree:toggle:'}),
       24,treeY,w,rows.length*40);
     const controlsY=treeY+rows.length*40+28;
     place(SpectrumButton.render({key:'s2:tree:expand-all',variant:'secondary',

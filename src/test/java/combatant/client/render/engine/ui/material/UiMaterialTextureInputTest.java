@@ -87,7 +87,7 @@ final class UiMaterialTextureInputTest {
         var shader = Identifier.fromNamespaceAndPath("combatant", "shaders/ui/materials/custom/texture_tint.glsl");
         var id = Identifier.fromNamespaceAndPath("test", "textured");
         var def = UiShaderMaterialSpec.definition(id, shader,
-                List.of(new UiShaderMaterialSpec.Scalar("intensity", UiMaterialRegistry.Unit.FRACTION, 0f, 1f, .5f)),
+                List.of(new UiShaderMaterialSpec.Scalar("intensity", UiMaterialContract.Unit.FRACTION, 0f, 1f, .5f)),
                 List.of(new UiShaderMaterialSpec.Texture("pattern", first)));
         var initial = def.instantiate(Map.of());
         var changed = initial.with(Map.of("pattern", second));

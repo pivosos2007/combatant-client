@@ -8,6 +8,7 @@ package combatant.client.render.engine.asset.model.gpu;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import combatant.client.render.engine.rhi.resource.SamplerCache;
 
 import java.util.Objects;
 
@@ -16,6 +17,7 @@ public final class ModelGpuTexture implements AutoCloseable {
     private final GpuTexture texture;
     private final GpuTextureView view;
     private final GpuSampler sampler;
+    private final SamplerCache.OwnedSampler ownedSampler;
     private final ModelGpuTextureUsage usage;
     private final int width;
     private final int height;
@@ -30,9 +32,22 @@ public final class ModelGpuTexture implements AutoCloseable {
                    int width,
                    int height,
                    int mipLevels) {
+        this(texture, view, sampler, null, usage, width, height, mipLevels);
+    }
+
+    ModelGpuTexture(GpuTexture texture, GpuTextureView view,
+                    SamplerCache.OwnedSampler ownedSampler, ModelGpuTextureUsage usage,
+                    int width, int height, int mipLevels) {
+        this(texture, view, ownedSampler.sampler(), ownedSampler, usage, width, height, mipLevels);
+    }
+
+    private ModelGpuTexture(GpuTexture texture, GpuTextureView view, GpuSampler sampler,
+                            SamplerCache.OwnedSampler ownedSampler, ModelGpuTextureUsage usage,
+                            int width, int height, int mipLevels) {
         this.texture = Objects.requireNonNull(texture, "texture");
         this.view = Objects.requireNonNull(view, "view");
         this.sampler = Objects.requireNonNull(sampler, "sampler");
+        this.ownedSampler = ownedSampler;
         this.usage = Objects.requireNonNull(usage, "usage");
         this.width = width;
         this.height = height;
@@ -62,6 +77,9 @@ public final class ModelGpuTexture implements AutoCloseable {
     public void close() {
         if (closed) return;
         closed = true;
+        if (ownedSampler != null) {
+            try { ownedSampler.close(); } catch (Throwable ignored) { }
+        }
         try { view.close(); } catch (Throwable ignored) { }
         try { texture.close(); } catch (Throwable ignored) { }
     }

@@ -96,6 +96,8 @@ export type UiVirtualTableWidths = Readonly<{ widths?: readonly number[] }>;
 export type UiVirtualTableBodyProps<T, C = undefined> = UiVirtualCollectionProps<T, C> & UiVirtualTableWidths;
 export type UiVirtualTableHeaderProps<C = undefined> = UiVirtualTableWidths & Readonly<{
   key: string;
+  /** Optional fixed logical header height; clips overflow without changing track identity. */
+  height?: number;
   children?: never;
   slots?: never;
   modifiers?: never;
