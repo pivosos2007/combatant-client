@@ -6,14 +6,17 @@
  */
 
 import { ui } from './ui.js';
+import { nativeDimension, compileSizeBounds, containsSize } from './layout-size.js';
 
 // Bounds apply to each detached declaration/context, not to the native tree.
 const MAX_RULES = 256, MAX_TERMS = 32, MAX_ANCESTORS = 64;
 const NODE_TYPES = new Set(ui.contract.nodeTypes);
 const EMPTY = Object.freeze(Object.create(null));
 const NOOP = node => node;
-const SIMPLE_SELECTOR_FIELDS = ['type', 'classes', 'states', 'scope'];
-const CONTEXT_FIELDS = ['type', 'classes', 'states', 'scopes'];
+const SIMPLE_SELECTOR_FIELDS = ['type', 'classes', 'states', 'scope', 'size'];
+const CONTEXT_FIELDS = ['type', 'classes', 'states', 'scopes', 'size'];
+const SIZE_FIELDS = ['width', 'height'];
+const SIZE_BOUND_FIELDS = ['minWidth', 'maxWidth', 'minHeight', 'maxHeight'];
 const PREPARED_CONTEXT_FIELDS = ['type', 'classes', 'scopes', 'ancestors'];
 const own = (value, key) => Object.hasOwn(value, key);
 const field = (value, key) => own(value, key) ? value[key] : undefined;
@@ -105,7 +108,29 @@ function nodeType(value, label) {
   return value;
 }
 
-/** Compiles one conjunction and its two specificity ranks. */
+/** Compiles a size predicate with the same half-open binary32 intervals as layout.adaptive. */
+function sizePredicate(value, label) {
+  if (value === undefined) return undefined;
+  record(value, label, SIZE_BOUND_FIELDS);
+  return compileSizeBounds(field(value, 'minWidth'), field(value, 'maxWidth'),
+    field(value, 'minHeight'), field(value, 'maxHeight'), label);
+}
+
+/** Captures a complete available-size observation, not a reference to native geometry. */
+function sizeObservation(value, label) {
+  if (value === undefined) return undefined;
+  record(value, label, SIZE_FIELDS);
+  return [nativeDimension(field(value, 'width'), `${label} width`),
+    nativeDimension(field(value, 'height'), `${label} height`)];
+}
+
+/** Missing observations do not satisfy a size predicate. Unconditional rules ignore size. */
+function matchesSize(selector, size) {
+  return selector.size === undefined ||
+    (size !== undefined && containsSize(selector.size, 0, size[0], size[1]));
+}
+
+/** Compiles one conjunction and its two specificity ranks. Size is a conditional filter, not specificity. */
 function simpleSelector(value, label, allowed = SIMPLE_SELECTOR_FIELDS) {
   record(value, label, allowed);
   const type = nodeType(field(value, 'type'), `${label} type`);
@@ -114,6 +139,7 @@ function simpleSelector(value, label, allowed = SIMPLE_SELECTOR_FIELDS) {
   const rawScope = field(value, 'scope');
   const scope = rawScope === undefined ? undefined : token(rawScope, `${label} scope`);
   return { type, classes, states: requiredStates, scope,
+    size: sizePredicate(field(value, 'size'), `${label} size`),
     specificity: classes.size + requiredStates.size + (scope === undefined ? 0 : 1),
     typeSpecificity: type === undefined ? 0 : 1 };
 }
@@ -124,7 +150,8 @@ function simpleContext(value, label, allowed = CONTEXT_FIELDS) {
   return { type: nodeType(field(value, 'type'), `${label} type`),
     classes: tokens(field(value, 'classes'), `${label} classes`),
     states: states(field(value, 'states'), `${label} states`),
-    scopes: tokens(field(value, 'scopes'), `${label} scopes`) };
+    scopes: tokens(field(value, 'scopes'), `${label} scopes`),
+    size: sizeObservation(field(value, 'size'), `${label} size`) };
 }
 
 function matchesStructure(selector, context) {
@@ -141,7 +168,7 @@ function matchesStates(selector, observed) {
 }
 
 function matches(selector, context) {
-  return matchesStructure(selector, context) && matchesStates(selector, context.states);
+  return matchesStructure(selector, context) && matchesStates(selector, context.states) && matchesSize(selector, context.size);
 }
 
 /** Captures the nearest-first chain supplied by the caller, excluding self. */
@@ -165,22 +192,24 @@ function orderedModifier(selected) {
   return selected.length === 0 ? NOOP : node => ui.modify(node, ...selected);
 }
 
-/** Captures structural eligibility once, including ancestor states.
- * The returned selector accepts complete current-node Boolean observations and
- * reuses its last modifier while membership is unchanged. An invalid observation
- * leaves that membership intact. Reprepare when any captured observation changes. */
+/** Captures structural eligibility once, including ancestor states and sizes.
+ * The returned selector accepts complete current-node Boolean and optional size
+ * observations, reusing its last modifier while membership is unchanged.
+ * An invalid observation leaves membership intact. Reprepare when captured inputs change. */
 function prepare(compiled, context) {
   const self = simpleContext(context, 'Prepared cascade context', PREPARED_CONTEXT_FIELDS);
   const ancestors = ancestorContexts(context);
   const eligible = compiled.filter(rule => matchesStructure(rule.self, self) && matchesAncestors(rule, ancestors));
   const membership = new Uint8Array(eligible.length);
   let current = NOOP;
-  return (observations = EMPTY) => {
-    // Validate the entire observation before changing the cached selection.
+  return (observations = EMPTY, size = undefined) => {
+    // Validate both observations before changing the cached selection.
     const observed = states(observations, 'Cascade states');
+    const extent = sizeObservation(size, 'Cascade size');
     let changed = false;
     for (let i = 0; i < eligible.length; i++) {
-      const matched = matchesStates(eligible[i].self, observed) ? 1 : 0;
+      const rule = eligible[i].self;
+      const matched = matchesStates(rule, observed) && matchesSize(rule, extent) ? 1 : 0;
       if (membership[i] !== matched) {
         membership[i] = matched;
         changed = true;
@@ -199,7 +228,8 @@ function prepare(compiled, context) {
 /**
  * Compiles bounded rules into ordered, root-preserving style modifiers.
  * Class, state and scope terms form the primary specificity rank; native type
- * terms form the secondary rank. Declaration order resolves equal ranks.
+ * terms form the secondary rank. Size predicates do not contribute specificity.
+ * Declaration order resolves equal ranks.
  * The caller supplies complete context snapshots, including canonical node types
  * when required by a selector. Selection does not inspect the eventual target node.
  * @param {ReadonlyArray<object>} rules up to 256 selector/style pairs

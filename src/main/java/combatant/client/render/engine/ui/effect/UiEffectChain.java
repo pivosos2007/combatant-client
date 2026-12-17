@@ -17,6 +17,11 @@ public final class UiEffectChain {
             Objects.requireNonNull(field, "field");
             Objects.requireNonNull(response, "response");
         }
+
+        /** Creates a response with unit spatial coverage; the source's own alpha still applies.
+         * @param response non-null per-fragment operation
+         */
+        public Step(UiSurfaceResponse response) { this(UiCoverageProgram.FULL, response); }
     }
 
     public static final UiEffectChain NONE = new UiEffectChain(List.of());
@@ -82,6 +87,25 @@ public final class UiEffectChain {
                         b = filterChannel(b, 0f, factor);
                     }
                 }
+                case UiSurfaceResponse.SourceInvert invert -> {
+                    float t = w * invert.strength();
+                    r = mix(r, 1f - r, t);
+                    g = mix(g, 1f - g, t);
+                    b = mix(b, 1f - b, t);
+                }
+                case UiSurfaceResponse.Duotone tone -> {
+                    float t = w * tone.strength();
+                    float gray = Math.clamp(r * .2126f + g * .7152f + b * .0722f, 0f, 1f);
+                    r = mix(r, mix(channel(tone.shadowRgb(), 16), channel(tone.highlightRgb(), 16), gray), t);
+                    g = mix(g, mix(channel(tone.shadowRgb(), 8), channel(tone.highlightRgb(), 8), gray), t);
+                    b = mix(b, mix(channel(tone.shadowRgb(), 0), channel(tone.highlightRgb(), 0), gray), t);
+                }
+                case UiSurfaceResponse.Solarize solarize -> {
+                    float t = w * solarize.strength();
+                    r = solarizeChannel(r, solarize.threshold(), solarize.softness(), t);
+                    g = solarizeChannel(g, solarize.threshold(), solarize.softness(), t);
+                    b = solarizeChannel(b, solarize.threshold(), solarize.softness(), t);
+                }
                 case UiSurfaceResponse.Contrast contrast -> {
                     float factor = 1f + (contrast.factor() - 1f) * w;
                     if (factor != 1f) {
@@ -93,6 +117,23 @@ public final class UiEffectChain {
             }
         }
         return new Color(r, g, b, a);
+    }
+
+    private static float channel(int rgb, int shift) { return ((rgb >>> shift) & 255) / 255f; }
+
+    private static float mix(float from, float to, float t) { return from + (to - from) * t; }
+
+    /** CPU counterpart of the GLSL solarization gate; zero softness has an inclusive threshold. */
+    private static float solarizeChannel(float channel, float threshold, float softness, float strength) {
+        float gate;
+        float low = threshold - softness, high = threshold + softness;
+        if (high <= low) {
+            gate = channel >= threshold ? 1f : 0f;
+        } else {
+            float t = Math.clamp((channel - low) / (high - low), 0f, 1f);
+            gate = t * t * (3f - 2f * t);
+        }
+        return mix(channel, 1f - channel, strength * gate);
     }
 
     private static float filterChannel(float channel, float pivot, float factor) {

@@ -247,7 +247,7 @@ function timeline(s, byName, budget, where) {
     const root = walk(s.root, 1, `${where}.root`);
     return {definition: {timing: timing(s, where, root.span), root: root.node,
         targetCount: targets.length, bindings: Object.freeze(bindings)},
-        payload: 48 + 16 * nodes + 20 * bindings.length};
+        payload: 48 + 16 * nodes + 20 * bindings.length, targetNames: Object.freeze(targets)};
 }
 
 function define(specs) {
@@ -255,6 +255,7 @@ function define(specs) {
     const names = Object.keys(table);
     if (!names.length || names.length > 4096) throw new RangeError('motion: definition count outside [1, 4096]');
     const definitions = [], easings = [], byName = new Map(), builtins = new Map();
+    const timelineNames = new Map();
     let words = 2, keyBudget = 65536, bytes = 32 + 8;
     const timelineBudget = {nodes: 65536, targets: 65536};
     function easing(value, where) {
@@ -327,6 +328,7 @@ function define(specs) {
             case 'timeline': {
                 const compiled = timeline(s, byName, timelineBudget, where);
                 d = compiled.definition; payload = compiled.payload;
+                timelineNames.set(name, compiled.targetNames);
                 break;
             }
             default: throw new RangeError(`${where}: unsupported definition kind`);
@@ -338,7 +340,7 @@ function define(specs) {
         byName.set(name, definition);
     }
     const catalog = Object.freeze({names:Object.freeze(names)});
-    CATALOGS.set(catalog, {definitions:Object.freeze(definitions), easings:Object.freeze(easings), byName});
+    CATALOGS.set(catalog, {definitions:Object.freeze(definitions), easings:Object.freeze(easings), byName, timelineNames});
     return catalog;
 }
 
@@ -386,6 +388,61 @@ function transition(catalog, states) {
     }});
     TRANSITIONS.set(plan, {table, definitions});
     return plan;
+}
+
+/**
+ * Returns the immutable authored target order for a named timeline.
+ * The names are declaration metadata, not owner-issued target handles or wire data.
+ */
+function timelineTargets(catalog, name) {
+    const table = CATALOGS.get(catalog);
+    if (table === undefined) throw new TypeError('motion.timelineTargets requires a catalog');
+    const names = table.timelineNames.get(name);
+    if (names === undefined) throw new RangeError('motion.timelineTargets requires a named timeline');
+    return names;
+}
+
+/**
+ * Compiles a multi-channel state transition from scalar plans of one catalog.
+ * Every channel must expose the same state set; channel order is declaration
+ * order. No native group, writer, clock or acknowledgment is acquired here.
+ */
+function transitionGroup(catalog, channels) {
+    const table = CATALOGS.get(catalog);
+    if (table === undefined) throw new TypeError('motion.transitionGroup requires a catalog');
+    const source = record(channels, null, 'motion.transitionGroup');
+    const names = Object.keys(source);
+    if (names.length < 1 || names.length > 256)
+        throw new RangeError('motion.transitionGroup: channel count outside [1, 256]');
+    let states;
+    for (const name of names) {
+        if (!name.trim()) throw new TypeError('motion.transitionGroup: blank channel');
+        const compiled = TRANSITIONS.get(source[name]);
+        if (compiled === undefined || compiled.table !== table)
+            throw new TypeError('motion.transitionGroup: foreign transition plan');
+        if (states === undefined) states = source[name].states;
+        else if (compiled.definitions.size !== states.length ||
+                states.some(state => !compiled.definitions.has(state)))
+            throw new RangeError('motion.transitionGroup: channels must declare the same states');
+    }
+    Object.freeze(names);
+    return Object.freeze({channels:names, states, observe(targets, state) {
+        if (!states.includes(state)) throw new RangeError('motion.transitionGroup: unknown state');
+        const bound = record(targets, names, 'motion.transitionGroup.observe');
+        if (Object.keys(bound).length !== names.length)
+            throw new TypeError('motion.transitionGroup: missing channel target');
+        const seen = new Set();
+        const observations = names.map(name => {
+            const target = bound[name];
+            if (target === null || typeof target !== 'object' || seen.has(target))
+                throw new TypeError('motion.transitionGroup: invalid or duplicate channel target');
+            seen.add(target);
+            return source[name].observe(target, state);
+        });
+        // The exchange still validates session, token, lifetime and each ACK;
+        // a fitting prefix may be sent, so a group is not an atomic native batch.
+        return Object.freeze(observations);
+    }});
 }
 
 function nativeAddress(value, session, where) {
@@ -619,4 +676,4 @@ function exchange(catalog, handler) {
     });
 }
 
-export const motion = Object.freeze({define, transition, exchange});
+export const motion = Object.freeze({define, transition, transitionGroup, timelineTargets, exchange});

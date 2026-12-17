@@ -5,7 +5,7 @@
  * Licensed under the GNU General Public License v3.0.
  */
 import { materials } from '../../src/main/resources/assets/combatant/ui/api/materials.js';
-import type { UiMaterialMetadata } from '../../src/main/resources/assets/combatant/ui/api/ui.js';
+import { ui, type UiMaterialMetadata, type UiNode } from '../../src/main/resources/assets/combatant/ui/api/ui.js';
 
 const family = materials.define({
   id: 'test:family', parameters: [
@@ -41,3 +41,14 @@ function dynamic(metadata: UiMaterialMetadata) {
   return value;
 }
 void dynamic;
+
+const background: UiNode = ui.modify(ui.panel({ style: { backgroundColor: '#ffffff' } }),
+  family.background({ strength: .25, tint: '#80123456', enabled: false }));
+ui.modify(background, ui.styleModifier({ padding: 2 }));
+ui.modify(ui.panel(), family.background());
+// @ts-expect-error a modifier cannot select a native resource or family
+family.background({ texture: 'foreign' });
+// @ts-expect-error wrong parameter kind
+family.background({ enabled: 1 });
+// @ts-expect-error scalar text is not a float override
+family.background({ strength: '0.5' });

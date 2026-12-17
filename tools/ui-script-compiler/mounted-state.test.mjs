@@ -48,8 +48,51 @@ reject(() => read.count({}));
 reject(() => read.count(Object.create({ count: 1 })));
 for (const input of [null, undefined, [], 1, 'snapshot', () => 1]) reject(() => read.count(input));
 let accesses = 0;
-eq(read.count({ get count() { accesses++; return 3n; } }), 3n);
-eq(accesses, 1);
+const accessor = { get count() { accesses++; return 3n; } };
+reject(() => read.count(accessor));
+reject(() => read.count(Object.create(accessor)));
+reject(() => read.count(Object.defineProperty({}, 'count', { value: 3n })));
+eq(accesses, 0);
+const inconsistent = new Proxy({ count: 3n }, {
+  get(target, key, receiver) { return key === 'count' ? 4n : Reflect.get(target, key, receiver); }
+});
+reject(() => read.count(inconsistent));
+const negativeZero = new Proxy({ amount: -0 }, {
+  get(target, key, receiver) { return key === 'amount' ? 0 : Reflect.get(target, key, receiver); }
+});
+reject(() => read.amount(negativeZero));
+
+// Host source lookup and primitive readers share the same data-field boundary.
+// Missing ordinary names still produce value dependencies; inherited names use
+// presence observations without invoking their getters.
+const projection = mounted.project({ name: 'state' }, { count: 'long' });
+const projectedCount = projection.select(['count'], count => count);
+const inheritedSource = Object.create({ get state() { accesses++; return { count: 99 }; } });
+eq(projectedCount(inheritedSource), undefined);
+reject(() => projectedCount({ get state() { accesses++; return { count: 99 }; } }));
+reject(() => projectedCount(Object.defineProperty({}, 'state', { value: { count: 99 } })));
+eq(accesses, 0);
+const absentSource = renderTracked(ctx => projectedCount(ctx.props) ?? 'missing', { props: {} });
+eq(absentSource.tree, 'missing');
+eq(absentSource.dependencies, [['value', ['props', 'state']]]);
+const inheritedRead = renderTracked(ctx => projectedCount(ctx.props) ?? 'missing', { props: inheritedSource });
+eq(inheritedRead.tree, 'missing');
+eq(inheritedRead.dependencies, [['has', ['props', 'state']]]);
+const presentRead = renderTracked(ctx => projectedCount(ctx.props), { props: { state: { count: 3n } } });
+eq(presentRead.tree, 3n);
+eq(presentRead.dependencies, [['value', ['props', 'state']], ['value', ['props', 'state', 'count']]]);
+const constructorProjection = mounted.project({ name: 'constructor' }, { count: 'long' });
+const constructorRead = constructorProjection.select(['count'], count => count);
+const absentConstructor = renderTracked(ctx => constructorRead(ctx.props) ?? 'missing', { props: {} });
+eq(absentConstructor.tree, 'missing');
+eq(absentConstructor.dependencies, [['has', ['props', 'constructor']]]);
+eq(constructorRead({ constructor: { count: 4 } }), 4);
+const missingCount = renderTracked(ctx => {
+  try { return read.count(ctx.props); } catch (error) { return error instanceof TypeError ? 'missing' : 'wrong'; }
+}, { props: Object.create(accessor) });
+eq(missingCount.tree, 'missing');
+eq(missingCount.dependencies, [['has', ['props', 'count']]]);
+eq(accesses, 0);
 const special = mounted.define({ ['__proto__']: 'theme', constructor: 'boolean', '': 'double', '界😀': 'long' });
 const exact = { ['__proto__']: '', constructor: false, '': 1, '界😀': 42 };
 for (const name of Object.keys(exact)) eq(special[name](exact), exact[name]);

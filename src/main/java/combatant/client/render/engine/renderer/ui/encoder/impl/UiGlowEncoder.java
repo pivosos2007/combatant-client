@@ -16,6 +16,7 @@ import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.ui.geometry.UiSquircleProfile;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.material.UiGlowSpec;
+import combatant.client.render.engine.ui.material.UiShadowSpec;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
 import static combatant.client.render.engine.renderer.ui.draw.impl.UiMeshGeometry.clampRoundedRadius;
@@ -47,25 +48,26 @@ public final class UiGlowEncoder {
     public void roundedRectGlow(double x, double y, double w, double h,
                                 float radius, UiGlowSpec spec, int argb) {
         if (!validBounds(x, y, w, h) || !Float.isFinite(radius)) return;
-        appendExteriorGlow(x, y, w, h, clampRoundedRadius(radius, w, h), spec, argb);
+        appendProfiledGlow(x, y, w, h, clampRoundedRadius(radius, w, h), spec, argb);
     }
 
     public void squircleGlow(double x, double y, double w, double h,
                              float exponent, UiGlowSpec spec, int argb) {
         if (!validBounds(x, y, w, h) || !Float.isFinite(exponent)) return;
-        appendExteriorGlow(x, y, w, h, -UiBoxShape.squircle(x, y, w, h, exponent).squircleExponent(), spec, argb);
+        appendProfiledGlow(x, y, w, h, -UiBoxShape.squircle(x, y, w, h, exponent).squircleExponent(), spec, argb);
     }
 
-    private void appendExteriorGlow(double x, double y, double w, double h,
+    private void appendProfiledGlow(double x, double y, double w, double h,
                                     float shape, UiGlowSpec spec, int argb) {
         if (spec == null || spec.intensity() <= 0.0f || (argb >>> 24) == 0) return;
         double reach = (double) spec.coreWidth() + spec.haloRadius();
-        if (reach <= 0.0 || !validBounds(x - reach, y - reach, w + 2.0 * reach, h + 2.0 * reach)) return;
+        boolean inner = spec.side() == UiGlowSpec.Side.INNER;
+        if (reach <= 0.0 || !inner && !validBounds(x - reach, y - reach, w + 2.0 * reach, h + 2.0 * reach)) return;
         UiRect bounds = UiRect.of(x, y, w, h);
-        UiRect support = UiRect.of(x - reach, y - reach, w + 2.0 * reach, h + 2.0 * reach);
+        UiRect support = inner ? bounds : UiRect.of(x - reach, y - reach, w + 2.0 * reach, h + 2.0 * reach);
         UiRect raster = UiProjectedRaster.padded(support, 0.0f);
         if (!validBounds(raster.x(), raster.y(), raster.width(), raster.height())) return;
-        appendGlowQuad(bounds, raster, 1f, shape, spec.softness(), spec.haloRadius(),
+        appendGlowQuad(bounds, raster, inner ? 4f : 1f, shape, spec.softness(), spec.haloRadius(),
                 spec.falloff().shaderId(), spec.coreWidth(), spec.intensity(), argb);
     }
 
@@ -85,6 +87,41 @@ public final class UiGlowEncoder {
             int i3 = UiSdfMeshWriter.appendGlowVertex(mesh, right, bottom, argb, bounds, kind, shape, softness, radius, p0, p1, p2, 0f);
             int i4 = UiSdfMeshWriter.appendGlowVertex(mesh, right, y, argb, bounds, kind, shape, softness, radius, p0, p1, p2, 0f);
             mesh.quad(i1, i2, i3, i4);
+        } finally {
+            context.endAutoBatch(auto);
+        }
+    }
+
+    /** Analytic shadow with independent displacement, spread, blur and opacity. */
+    public void shadow(double x, double y, double w, double h, float shape, UiShadowSpec spec, int argb) {
+        if (spec == null || !validBounds(x, y, w, h) || !Float.isFinite(shape)
+                || (argb >>> 24) == 0) return;
+        UiRect bounds = UiRect.of(x, y, w, h);
+        UiRect support = spec.support(bounds);
+        if (support == null) return;
+        UiRect raster = UiProjectedRaster.padded(support, 0f);
+        if (!validBounds(raster.x(), raster.y(), raster.width(), raster.height())) return;
+        boolean auto = context.beginAutoBatch();
+        try {
+            DrawBatch batch = context.batches().getOrCreateGeometry(UiBatchDescriptors.SHAPE,
+                    raster.x(), raster.y(), (double) raster.x() + raster.width(), (double) raster.y() + raster.height());
+            if (batch == null) return;
+            MeshBuilder mesh = batch.mesh;
+            mesh.alpha = drawOpacity();
+            mesh.ensureQuadCapacity();
+            double left = raster.x(), top = raster.y();
+            double right = left + raster.width(), bottom = top + raster.height();
+            float kind = UiFastShapeParams.KIND_PROFILED_SHADOW;
+            float side = spec.side() == UiShadowSpec.Side.INNER ? 1f : 0f;
+            int a = UiSdfMeshWriter.appendGeometryVertex(mesh, left, top, argb, bounds,
+                    kind, shape, spec.blurRadius(), spec.opacity(), spec.offsetX(), spec.offsetY(), spec.spread(), side);
+            int b = UiSdfMeshWriter.appendGeometryVertex(mesh, left, bottom, argb, bounds,
+                    kind, shape, spec.blurRadius(), spec.opacity(), spec.offsetX(), spec.offsetY(), spec.spread(), side);
+            int c = UiSdfMeshWriter.appendGeometryVertex(mesh, right, bottom, argb, bounds,
+                    kind, shape, spec.blurRadius(), spec.opacity(), spec.offsetX(), spec.offsetY(), spec.spread(), side);
+            int d = UiSdfMeshWriter.appendGeometryVertex(mesh, right, top, argb, bounds,
+                    kind, shape, spec.blurRadius(), spec.opacity(), spec.offsetX(), spec.offsetY(), spec.spread(), side);
+            mesh.quad(a, b, c, d);
         } finally {
             context.endAutoBatch(auto);
         }

@@ -20,6 +20,16 @@ public interface UiScriptEngine extends AutoCloseable {
         /** Leaves one decoded result pending until the lane receives the owner's decision. */
         UiScriptRenderResult renderForOwner(UiScriptModule module, UiScriptRenderContext context, boolean tracked);
 
+        /**
+         * Lane-only readiness check for the exact pending result. Does not promote its module,
+         * retire its predecessor, or admit callbacks. The pending result still requires exactly
+         * one final {@link #completeOwnerRender} decision, including after a negative check.
+         *
+         * @return whether the exact successful result can enter native commit preparation
+         * @throws IllegalStateException if a different result is awaiting decision
+         */
+        boolean prepareOwnerRender(UiScriptRenderResult result);
+
         /** Resolves the exact pending result; true only for an applied, live publication. */
         boolean completeOwnerRender(UiScriptRenderResult result, boolean applied);
 
@@ -29,6 +39,13 @@ public interface UiScriptEngine extends AutoCloseable {
          * A true result is not an ACK or permission to dispatch an action.
          */
         boolean ownsPublication(UiScriptRenderResult.Publication publication);
+
+        /**
+         * Tests only the exact acknowledged publication object, never a pending candidate.
+         * Safe on the document owner thread without entering V8. Pending work may still
+         * suspend action dispatch, even if the predecessor remains acknowledged.
+         */
+        boolean ownsAcknowledgedPublication(UiScriptRenderResult.Publication publication);
 
         /** Last successful deferred owner acknowledgement, not the current codec base. */
         long acknowledgedOwnerRevision();

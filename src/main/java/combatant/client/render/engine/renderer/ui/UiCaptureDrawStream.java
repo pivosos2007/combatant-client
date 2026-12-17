@@ -14,6 +14,7 @@ import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.RhiGraphicsCommand;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +37,25 @@ final class UiCaptureDrawStream implements AutoCloseable {
     }
 
     List<RhiDrawCommand> ordinary() { return ordinary; }
+
+    /** Flushes all earlier primary/replay readers before acquiring an ordered destination copy. */
+    @Nullable GpuTextureView captureTarget(@Nullable GpuTextureView source, boolean invalidatesSurfaceBlur) {
+        flush();
+        return UiSceneResources.captureTarget(this, UiSceneResources.CaptureSlot.PRIMARY, source,
+                invalidatesSurfaceBlur);
+    }
+
+    /** A second snapshot may coexist with the primary one until its readers are submitted. */
+    @Nullable GpuTextureView captureAuxiliaryTarget(@Nullable GpuTextureView source) {
+        flush();
+        return UiSceneResources.captureTarget(this, UiSceneResources.CaptureSlot.AUXILIARY, source, false);
+    }
+
+    /** Flush before rendering whose writes are not fully represented by this stream. */
+    void externalBarrier() {
+        flush();
+        UiSceneResources.invalidateCaptures();
+    }
 
     boolean appendBatch(DrawBatch batch, GpuTextureView color, GpuTextureView underlay) {
         if (batch.hasTablePaint()) {
@@ -114,7 +134,7 @@ final class UiCaptureDrawStream implements AutoCloseable {
     }
 
     boolean appendText(TextBatch batch, GpuTextureView color, GpuTextureView underlay) {
-        if (batch.liquidGlass || !batch.clipSnapshot.usesAnalyticPipeline()) return false;
+        if (!batch.clipSnapshot.usesAnalyticPipeline()) return false;
         var scissor = GlobalScissorState.snapshot();
         if (!UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
         prepareStaging();
@@ -186,6 +206,7 @@ final class UiCaptureDrawStream implements AutoCloseable {
     }
 
     @Override public void close() {
+        UiSceneResources.releaseCaptures(this);
         Throwable failure = release(ordinary, null);
         failure = release(primary, failure);
         failure = release(replays, failure);

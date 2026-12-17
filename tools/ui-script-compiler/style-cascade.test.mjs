@@ -209,3 +209,48 @@ for (const path of ['type', 'ancestors.0.type', 'ancestors.1.type']) {
 }
 const fixedTypeTracked = renderTracked(ctx => typed.prepare(ctx.props.cascade)()(node), { props: { cascade: typeContext } });
 assert.ok(fixedTypeTracked.dependencies.some(([kind, segments]) => kind === 'value' && segments.join('.') === 'props.cascade.type'));
+
+/* Size predicates share layout.adaptive's half-open binary32 intervals. */
+const sizeRules = styleCascade.define([
+  { when: {}, style: { padding: 1 } },
+  { when: { size: { minWidth: 100, maxWidth: 200 } }, style: { padding: 2 } },
+  { when: { parent: { size: { minWidth: 300 } } }, style: { padding: 3 } },
+  { when: { ancestor: { scope: 'dark', size: { minHeight: 50 } } }, style: { padding: 4 } },
+  { when: { classes: ['action'] }, style: { padding: 5 } },
+]);
+const size = (width, height = 0) => ({ width, height });
+const pad = (ctx) => sizeRules(ctx)(node).style.paddingLeft;
+assert.equal(pad({}), 1);
+assert.equal(pad({ size: size(99) }), 1);
+assert.equal(pad({ size: size(100) }), 2);
+assert.equal(pad({ size: size(100 - 1e-8) }), 2);
+assert.equal(pad({ size: size(200 - 1e-8) }), 1);
+assert.equal(pad({ size: size(200) }), 1);
+assert.equal(pad({ size: size(120), ancestors: [{ size: size(300) }] }), 3);
+assert.equal(pad({ ancestors: [{}, { size: size(300) }] }), 1);
+assert.equal(pad({ ancestors: [{ scopes: ['dark'] }, { size: size(300, 50) }] }), 1);
+assert.equal(pad({ ancestors: [{ scopes: ['dark'], size: size(0, 50) }] }), 4);
+assert.equal(pad({ size: size(120), classes: ['action'] }), 5);
+const sizePrepared = sizeRules.prepare();
+const selectedSize = sizePrepared({}, size(120));
+assert.equal(sizePrepared({}, size(150)), selectedSize);
+assert.throws(() => sizePrepared({}, size(NaN)), TypeError);
+assert.equal(sizePrepared({}, size(150)), selectedSize);
+assert.equal(sizePrepared()(node).style.paddingLeft, 1);
+assert.equal(selectedSize(node).style.paddingLeft, 2);
+assert.throws(() => sizeRules.prepare({ size: size(100) }), TypeError);
+for (const bounds of [{}, { minWidth: 100, maxWidth: 100 + 1e-8 }, { minWidth: -1 }, { maxWidth: Infinity }, { minHeight: '5' }])
+  reject({ size: bounds });
+for (const observation of [{}, { width: 100 }, size(-Number.MIN_VALUE), size(0, Infinity), { width: 1, height: 2, extra: 3 }])
+  assert.throws(() => sizeRules({ size: observation }), TypeError);
+let sizeGetter = 0;
+assert.throws(() => sizeRules({ size: { get width() { sizeGetter++; return 100; }, height: 0 } }), TypeError);
+assert.equal(sizeGetter, 0);
+const preparedParent = { ancestors: [{ size: size(300) }] };
+const parentCaptured = sizeRules.prepare(preparedParent);
+preparedParent.ancestors[0].size.width = 10;
+assert.equal(parentCaptured()(node).style.paddingLeft, 3);
+assert.equal(pad(preparedParent), 1);
+const sizeTracked = renderTracked(ctx => sizeRules(ctx.props.cascade)(node), { props: { cascade: { size: size(100) } } });
+for (const field of ['width', 'height'])
+  assert.ok(sizeTracked.dependencies.some(([kind, segments]) => kind === 'value' && segments.join('.') === 'props.cascade.size.' + field));

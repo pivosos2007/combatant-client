@@ -7,6 +7,13 @@
 
 import type { UiInlineStyle, UiModifier, UiNodeType } from './ui.js';
 
+/** Complete caller-supplied logical size, in native binary32 precision. */
+export type UiCascadeSize = Readonly<{ width: number; height: number }>;
+/** At least one finite bound; inclusive minimum, exclusive maximum. */
+export type UiCascadeSizePredicate = Readonly<{
+  minWidth?: number; maxWidth?: number; minHeight?: number; maxHeight?: number;
+} & ({ minWidth: number } | { maxWidth: number } | { minHeight: number } | { maxHeight: number })>;
+
 /** Conjunction of terms against one context. Omitted terms impose no requirement. */
 export type UiCascadeSimpleSelector = Readonly<{
   /** Canonical native node kind; matches only an explicit equal type observation. */
@@ -17,6 +24,8 @@ export type UiCascadeSimpleSelector = Readonly<{
   states?: Readonly<Record<string, boolean>>;
   /** Required effective scope token. */
   scope?: string;
+  /** Optional size filter, with no specificity contribution. Unknown size does not match. */
+  size?: UiCascadeSizePredicate;
 }>;
 /** Self selector with independent nearest-parent and any-ancestor constraints. */
 export type UiCascadeSelector = UiCascadeSimpleSelector & Readonly<{
@@ -34,6 +43,8 @@ export type UiCascadeContextEntry = Readonly<{
   states?: Readonly<Record<string, boolean>>;
   /** Effective scope names supplied by the caller, including inherited scopes if desired. */
   scopes?: readonly string[];
+  /** Explicit available-size snapshot; no measurement or native subscription. */
+  size?: UiCascadeSize;
 }>;
 /** Self observation and optional structural chain for one selection. */
 export type UiCascadeContext = UiCascadeContextEntry & Readonly<{
@@ -42,11 +53,11 @@ export type UiCascadeContext = UiCascadeContextEntry & Readonly<{
 }>;
 /** One selector and one style layer, compiled through the canonical style modifier. */
 export type UiCascadeRule = Readonly<{ when: UiCascadeSelector; style: UiInlineStyle }>;
-/** Fixed type/class/scope and ancestor snapshot. Current-node states are passed separately. */
-export type UiPreparedCascadeContext = Readonly<Omit<UiCascadeContext, 'states'> & { states?: never }>;
-/** Selects from captured structural eligibility. Omitted states are unknown;
+/** Fixed type/class/scope and ancestor snapshot. Current-node states and size are passed separately. */
+export type UiPreparedCascadeContext = Readonly<Omit<UiCascadeContext, 'states' | 'size'> & { states?: never; size?: never }>;
+/** Selects from captured structural eligibility. Omitted states and size are unknown;
  * malformed observations throw before changing the cached selection. */
-export type UiPreparedCascade = (states?: Readonly<Record<string, boolean>>) => UiModifier;
+export type UiPreparedCascade = (states?: Readonly<Record<string, boolean>>, size?: UiCascadeSize) => UiModifier;
 /** Resolver for an immutable compiled rule set. */
 export type UiCascade = {
   /** Returns a modifier for the supplied snapshot, or an identity modifier if no rule matches.
@@ -56,8 +67,8 @@ export type UiCascade = {
    */
   (context?: UiCascadeContext): UiModifier;
   /** Captures type, classes, scopes and complete ancestor observations once. Reprepare when
-   * any of those change. Each call supplies the complete current-node state observation;
-   * omitted states are unknown. Reuses the last modifier when matching rules are unchanged.
+   * any of those change. Each call supplies the complete current-node state observation and optional size;
+   * omitted states and size are unknown. Reuses the last modifier when matching rules are unchanged.
    * Previously returned modifiers remain valid and independent of later selections. */
   prepare(context?: UiPreparedCascadeContext): UiPreparedCascade;
 };
@@ -67,7 +78,7 @@ export declare const styleCascade: Readonly<{
    * Compiles up to 256 rules. Each class, state and scope term (including ancestor
    * and direct-parent terms) contributes one primary specificity point. Each native type term
    * contributes one secondary point. Compare primary rank first, then secondary;
-   * lower ranks apply first and declaration order breaks ties. The empty selector
+   * size filters do not affect specificity. Lower ranks apply first; declaration order breaks ties. The empty selector
    * matches all contexts. Missing type observations never match a type term.
    * Apply after base styles/recipes and before explicit override modifiers. Selection
    * snapshots explicit context; there is no native tree/state subscription, CSS parser,

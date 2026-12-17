@@ -16,6 +16,8 @@ import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.context.UiFlushReason;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import java.util.ArrayList;
+import java.util.Objects;
+import java.util.function.Consumer;
 
 /** Coordinates UI recording, compilation, and execution. */
 public final class UiRendererSubsystem {
@@ -43,14 +45,19 @@ public final class UiRendererSubsystem {
     }
 
     public boolean isInitialized() { return directTextureBatch != null; }
-    public UiDirectTextureBatch directTextureBatch() { return directTextureBatch; }
+    public UiDirectTextureBatch directTextureBatch() {
+        requireRootRecording();
+        return directTextureBatch;
+    }
 
     public void beginLayer() {
+        requireRootRecording();
         beginFrame(CombatantRenderSystem.ensureFrameContext());
         batcher.begin();
     }
 
     public void endLayer() {
+        requireRootRecording();
         if (batcher.hasPendingWork() || hasPendingCommands()) {
             batchStats.noteFlushReason(UiFlushReason.RENDER_END);
         }
@@ -61,12 +68,14 @@ public final class UiRendererSubsystem {
     }
 
     public boolean beginAutoBatch() {
+        requireRootRecording();
         if (batcher.isActive()) return false;
         batcher.begin();
         return true;
     }
 
     public void endAutoBatch(boolean auto) {
+        requireRootRecording();
         if (!auto) return;
         batchStats.noteFlushReason(UiFlushReason.AUTO_BATCH);
         batcher.flush(true);
@@ -88,6 +97,7 @@ public final class UiRendererSubsystem {
     }
 
     public OrderedUiBatcher batcher() {
+        requireRootRecording();
         return batcher;
     }
 
@@ -124,6 +134,12 @@ public final class UiRendererSubsystem {
     private final UiPassCompiler compiler = new UiPassCompiler();
     private final UiPassExecutor executor = new UiPassExecutor();
     private boolean executing;
+    private boolean recordingIsolated;
+
+    private void requireRootRecording() {
+        if (recordingIsolated)
+            throw new IllegalStateException("Use the detached isolated source batcher, not root UI ingress");
+    }
 
     public UiSemanticCommandBuffer semanticCommands() {
         return semanticCommands;
@@ -142,12 +158,78 @@ public final class UiRendererSubsystem {
     }
 
     public void submitOrdered(OrderedUiBatcher batcher, boolean finish) {
+        requireRootRecording();
         if (batcher == null) return;
         compiler.enqueueOrdered(batcher, finish);
     }
 
     public void submitImmediate(String label, int orderedBatchCount, UiBatchPlan.Work work) {
+        requireRootRecording();
         compiler.enqueue(label, orderedBatchCount, work);
+    }
+
+    /**
+     * Submits an isolated composition group at the current UI recording boundary.
+     * Deferred extraction uses the existing viewport/clip/scissor action barrier;
+     * immediate and replay execution use a non-coalescible compiler callback.
+     * Earlier batches finish before the group and subsequent draws cannot overtake it.
+     * Identity groups do not split the batch or enqueue an action.
+     *
+     * @param submission detached composition and synchronous source lowering contract
+     */
+    public void submitComposite(UiCompositeSubmission submission) {
+        Objects.requireNonNull(submission, "submission");
+        if (submission.spec().identity()) return;
+        if (executing || batcher.isFlushing()) {
+            throw new IllegalStateException("Use a synchronous nested composite scope during UI execution");
+        }
+        if (UiDeferredScheduler.shouldDefer()) {
+            UiDeferredScheduler.deferAction(() -> submitComposite(submission));
+            return;
+        }
+        // Drain pending ordinary/native geometry before acquiring mutable destination pixels.
+        if (batcher.isActive() && batcher.hasPendingWork()) {
+            batchStats.noteFlushReason(UiFlushReason.EXPLICIT);
+            batcher.flush(false);
+        }
+        submission.enqueue(compiler);
+        // Execute before the caller's immediate or captured replay clip scope is restored.
+        flush(CombatantRenderSystem.ensureFrameContext(), CombatantRenderSystem.rhi());
+    }
+
+    /** Synchronous source lowering within an executing composite pass, not another queue. */
+    void drawIsolatedDirect(UiSurfaceCompositor.Destination destination,
+                            Consumer<OrderedUiBatcher> recorder) {
+        Objects.requireNonNull(recorder, "recorder");
+        if (!executing || recordingIsolated)
+            throw new IllegalStateException("Detached source requires an executing composite pass");
+        UiSurfaceCompositor.requireActiveSource(destination);
+        int last = availableBatchers.size() - 1;
+        OrderedUiBatcher source = last >= 0 ? availableBatchers.remove(last) : new OrderedUiBatcher(this);
+        Throwable failure = null;
+        try {
+            source.prepareAsReplacement(true);
+            recordingIsolated = true;
+            try {
+                recorder.accept(source);
+            } finally {
+                recordingIsolated = false;
+            }
+            compiler.executeIsolatedDirect(source, destination,
+                    CombatantRenderSystem.ensureFrameContext(), CombatantRenderSystem.rhi());
+        } catch (RuntimeException | Error cause) {
+            failure = cause;
+            throw cause;
+        } finally {
+            try {
+                recycle(source);
+            } catch (RuntimeException | Error cleanup) {
+                if (failure == null) throw cleanup;
+                if (failure != cleanup) failure.addSuppressed(cleanup);
+            } finally {
+                batchStats.setActive(batcher.isActive());
+            }
+        }
     }
 
     public void flush(RenderFrameContext context, CombatantRhi rhi) {

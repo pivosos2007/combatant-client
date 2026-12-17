@@ -68,6 +68,9 @@ public final class CodegenSmoke {
                         vec2 second;
                         float last;
                         vec3 one[1];
+                        mat2x2 square2;
+                        mat3x3 square3;
+                        mat4x4 square4;
                     };
                     """);
             Path runtimeManifest = temp.resolve("runtime.manifest");
@@ -137,6 +140,14 @@ public final class CodegenSmoke {
                     package org.joml;
                     public interface Matrix2fc {
                         float m00(); float m01(); float m10(); float m11();
+                    }
+                    """);
+            put(stubs.resolve("org/joml/Matrix3fc.java"), """
+                    package org.joml;
+                    public interface Matrix3fc {
+                        float m00(); float m01(); float m02();
+                        float m10(); float m11(); float m12();
+                        float m20(); float m21(); float m22();
                     }
                     """);
             put(stubs.resolve("BindingPackingCheck.java"), """
@@ -213,6 +224,22 @@ public final class CodegenSmoke {
                             check(storageLayout.member("one").array()
                                     && storageLayout.member("one").arrayStride() == 16,
                                     "std430 one-element arrays retain array metadata");
+                            var squares = combatant.client.render.engine.uniform.ShaderUniformBindings.block("RuntimeStorage");
+                            check(squares.member("square2").type().equals("mat2")
+                                    && squares.member("square3").type().equals("mat3")
+                                    && squares.member("square4").type().equals("mat4"),
+                                    "square matrix aliases have canonical metadata types");
+                            check(storageLayout.member("square2").offset() == 48
+                                    && storageLayout.member("square3").offset() == 64
+                                    && storageLayout.member("square4").offset() == 112
+                                    && storageLayout.size() == 176,
+                                    "square matrix aliases retain std430 alignment");
+                            check(RuntimeStorageBinding.LAYOUT.equals(storageLayout),
+                                    "generated and runtime square matrix layouts agree");
+                            var squareWriter = squares.writer().floats("square2", new float[]{1f, 2f, 3f, 4f})
+                                    .floats("square3", new float[]{1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f});
+                            same(3f, squareWriter.buffer().getFloat(56), "mat2x2 second column");
+                            same(4f, squareWriter.buffer().getFloat(80), "mat3x3 second column");
                             var rain = combatant.client.render.engine.uniform.ShaderUniformBindings.block("RainVisible");
                             check(rain.runtimeSized() && rain.size() == 16 && rain.size(2) == 112, "SSBO prefix and capacity");
                             check(rain.member("visible").stride() == 48 && rain.member("visible.motion").offset() == 16,

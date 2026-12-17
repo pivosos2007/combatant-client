@@ -117,7 +117,6 @@ public final class UiComponentFloatBinding implements AutoCloseable {
     static UiComponentFloatBinding createScopedScalar(UiRuntime runtime, UiComponentIdentity component,
             UiNode target, UiComponentIdentity.ProgramDoubleCell cell, UiScalarProperty contract,
             combatant.client.runtime.OwnerScope scope) {
-        requireFloat(target, contract.property(), contract);
         UiComponentPublicationQueue.requireAvailable(target, contract.property(), null, null);
         contract.requireSource(cell);
         // Validate the initial output before acquiring a writer or its subscription.
@@ -197,8 +196,13 @@ public final class UiComponentFloatBinding implements AutoCloseable {
                 || !successor.receipt.isActive())
             throw new IllegalStateException("Scalar replacement reservation stale");
         publicationQueue.requireIdle();
-        requireUnchangedAdmission(runtime, component, successor.treeRevision);
-        if (runtime.componentStateRoot(component) != successor.node)
+        // Unlike registration or ordinary publication, an existing reservation may be
+        // validated at the terminal native journal boundary, before the tree revision advances.
+        if (!runtime.canTransferPreparedScalar() || runtime.treeRevision() != successor.treeRevision
+                || !component.acceptsInput())
+            throw new IllegalStateException("Scalar replacement changed during transfer");
+        if (!successor.node.componentIdentities().contains(component)
+                || !runtime.isScalarReservationTargetCurrent(successor.node, component.instanceId()))
             throw new IllegalStateException("Scalar replacement target changed");
         requireFloat(successor.node, successor.property, successor.contract);
     }
@@ -220,6 +224,25 @@ public final class UiComponentFloatBinding implements AutoCloseable {
             this.storage = storage;
         }
 
+        /**
+         * Checks the exact prepared receipt, component revision and prop storage without
+         * consuming the token or transferring the destination. Batch owners use this after
+         * their final admission predicate and before committing any transfer. No expression
+         * evaluation or publication work is performed here.
+         *
+         * @throws IllegalStateException if already consumed or preparation has been invalidated
+         * @throws IllegalArgumentException if the destination is no longer a valid finite float
+         */
+        public void validateCurrent() {
+            var predecessor = previous;
+            var successor = next;
+            if (predecessor == null) throw new IllegalStateException("Scalar transfer already consumed");
+            predecessor.validateReservedReplacement(successor);
+            if (predecessor.component.revision() != componentRevision || successor.node.props() != storage
+                    || !successor.publicationPending())
+                throw new IllegalStateException("Scalar transfer preparation changed");
+        }
+
         /** Transfers the prepared receipt without evaluating its expression again or allocating
          * publication work. A stale token leaves the predecessor active.
          *
@@ -232,13 +255,12 @@ public final class UiComponentFloatBinding implements AutoCloseable {
             if (predecessor == null) throw new IllegalStateException("Scalar transfer already consumed");
             predecessor.checkThread();
             // Every owner-side attempt consumes the token, including rejection.
-            var preparedStorage = storage;
-            previous = next = null;
-            storage = null;
-            predecessor.validateReservedReplacement(successor);
-            if (predecessor.component.revision() != componentRevision || successor.node.props() != preparedStorage
-                    || !successor.publicationPending())
-                throw new IllegalStateException("Scalar transfer preparation changed");
+            try {
+                validateCurrent();
+            } finally {
+                previous = next = null;
+                storage = null;
+            }
             predecessor.transferReservedReplacement(successor);
         }
     }
@@ -313,7 +335,9 @@ public final class UiComponentFloatBinding implements AutoCloseable {
         requireUnchangedAdmission(runtime, component, treeRevision);
         if (runtime.componentStateRoot(component) != node)
             throw new IllegalStateException("UI property binding target changed during admission");
-        requireFloat(node, property, contract);
+        // A scoped writer may reserve a destination introduced by the pending document.
+        // Immediate scoped bindings validate it on entry, staged ones at candidate commit.
+        if (!scopedScalar || predecessor != null) requireFloat(node, property, contract);
         if (sizeSource != null) {
             var height = UiScalarProperty.INTRINSIC_HEIGHT;
             requireFloat(node, height.property(), height);

@@ -29,6 +29,8 @@ export type UiMountedFieldValues = Readonly<{
 }>;
 export type UiMountedFieldKind = keyof UiMountedFieldValues;
 export type UiMountedSchema = Readonly<Record<string, UiMountedFieldKind>>;
+/** Reads one current own enumerable data field. Missing, hidden, accessor and
+ * invalid or inconsistent scalar fields throw TypeError. No value is cached. */
 export type UiMountedReaders<S extends UiMountedSchema> = Readonly<{
   [K in keyof S]: (props: Readonly<Record<K, UiMountedFieldValues[S[K]]>>) => UiMountedFieldValues[S[K]];
 }>;
@@ -122,8 +124,9 @@ export type UiMountedSelector<R, Row extends boolean = false> = Row extends true
   ? (props: Readonly<Record<string, unknown>>, completeRowKey: string) => R | undefined
   : (props: Readonly<Record<string, unknown>>) => R | undefined;
 
-/** A host-declared projection. Read returns the original snapshot, or null until it is published.
- * Only the record envelope is checked by read; each field reader validates its own value on access. */
+/** A host-declared projection. Read returns the original snapshot, or null until an own field is published.
+ * The source must be own enumerable data containing a plain record; inherited fields are absent.
+ * Each selected field is validated independently on access. Unselected fields are not inspected. */
 export type UiMountedProjection<S extends UiMountedSchema, Row extends boolean = false> = Readonly<{
   readers: UiMountedReaders<S>;
   read: Row extends true
@@ -135,6 +138,13 @@ export type UiMountedProjection<S extends UiMountedSchema, Row extends boolean =
    * subscription, native execution or effect lifecycle. Return undefined for an absent source. */
   select<const K extends UiMountedDependencies<S>, R>(fields: K,
     compute: (...values: UiMountedDependencyValues<S, NoInfer<K>>) => R): UiMountedSelector<R, Row>;
+  /** Compile a conditional selector using selectors created by this exact projection.
+   * The source is read once per call; a present source requires a Boolean condition.
+   * Only the chosen branch observes its fields. Absent source returns undefined without
+   * running any selector. Maximum plan depth is 32 and worst-case steps are 128.
+   * This is render-time tracked evaluation, not native state, memoization or an effect lifecycle. */
+  branch<A, B>(condition: UiMountedSelector<boolean, Row>, whenTrue: UiMountedSelector<A, Row>,
+    whenFalse: UiMountedSelector<B, Row>): UiMountedSelector<A | B, Row>;
 }>;
 
 /** Host-projected fields: an indexed double is also a native scalar expression source. */

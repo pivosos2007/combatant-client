@@ -58,7 +58,7 @@ public final class UiRenderDispatcher {
             RenderPipeline pipeline,
             TextPlacementMode placement) {
         return CombatantRenderSystem.ui().batcher().appendTextMesh(
-                label, font, sourceMesh, pipeline, placement, null, null, null);
+                label, font, sourceMesh, pipeline, placement);
     }
 
     public static boolean beginAutoBatch() {

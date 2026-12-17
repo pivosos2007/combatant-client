@@ -35,14 +35,48 @@ const validators = Object.freeze({
   reducedMotion: boolean, preview: boolean,
 });
 
+const ABSENT_FIELD = Symbol('absent mounted field');
+
+/**
+ * Reads one own enumerable data field without evaluating ordinary accessors.
+ * Existing fields are read through the tracked proxy, not the descriptor. For
+ * absent fields, observe the exact path without evaluating an inherited getter.
+ * @returns {*} Observed field value or ABSENT_FIELD when no own field exists.
+ * @throws {TypeError} For accessor, hidden or inconsistent scalar fields.
+ */
+function snapshotField(props, name) {
+  const descriptor = Object.getOwnPropertyDescriptor(props, name);
+  if (descriptor === undefined) {
+    const prototype = Object.getPrototypeOf(props);
+    // Native invalidation compares own-field presence for 'has' observations.
+    // Avoid executing inherited getters (including Object.prototype.__proto__).
+    if (prototype !== null && Reflect.has(prototype, name)) {
+      void (name in props);
+    } else {
+      void props[name];
+    }
+    return ABSENT_FIELD;
+  }
+  if (!descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
+    throw new TypeError(`Mounted snapshot field '${name}' must be own enumerable data.`);
+  }
+  const value = props[name];
+  // The dependency tracker wraps object-valued reads; scalar observations must
+  // match the descriptor exactly, including NaN and signed zero.
+  if ((descriptor.value === null || typeof descriptor.value !== 'object' ||
+       value === null || typeof value !== 'object') && !Object.is(value, descriptor.value)) {
+    throw new TypeError(`Inconsistent mounted snapshot field '${name}'.`);
+  }
+  return value;
+}
+
 function reader(name, kind, validate) {
   return function read(props) {
     if (props === null || typeof props !== 'object' || Array.isArray(props)) {
       throw new TypeError('Mounted state requires snapshot props.');
     }
-    // Read through the original tracked props even when the value is absent.
-    const value = props[name];
-    if (!Object.hasOwn(props, name)) throw new TypeError(`Missing mounted field '${name}'.`);
+    const value = snapshotField(props, name);
+    if (value === ABSENT_FIELD) throw new TypeError(`Missing mounted field '${name}'.`);
     if (!validate(value)) throw new TypeError(`Mounted field '${name}' must be ${kind}.`);
     return value;
   };
@@ -51,8 +85,9 @@ function reader(name, kind, validate) {
 /**
  * Compile readers once per module for the names and kinds in a native
  * UiMountedState.Definition. Each call observes only its selected field of the
- * supplied snapshot. Missing fields are errors; bootstrap values must be supplied
- * by the host. A reader carries neither a mounted capability nor a snapshot.
+ * supplied snapshot. Missing, accessor and hidden fields are errors; bootstrap
+ * data values must be supplied by the host. A reader carries neither a mounted
+ * capability nor a snapshot.
  */
 function define(fields) {
   if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) {
@@ -109,15 +144,15 @@ function readProjection(props, name) {
   if (props === null || typeof props !== 'object' || Array.isArray(props)) {
     throw new TypeError('Mounted projection requires snapshot props.');
   }
-  // Observe absence through the original tracked object so acknowledged bootstrap can re-evaluate.
-  const value = props[name];
-  if (!Object.hasOwn(props, name)) return null;
+  // Absence remains tracked so acknowledged bootstrap can re-evaluate.
+  const value = snapshotField(props, name);
+  if (value === ABSENT_FIELD) return null;
   if (!plainRecord(value)) throw new TypeError(`Invalid mounted projection '${name}'.`);
   return value;
 }
 
-/** Bind selected field readers once; the selector never retains a render snapshot. */
-function projectionSelector(read, readers, dependencies, compute) {
+/** Compiles the selected field readers into an evaluator of one present source record. */
+function projectionSelector(readers, dependencies, compute) {
   if (!Array.isArray(dependencies) || typeof compute !== 'function') {
     throw new TypeError('Mounted selector requires a nonempty field list and a compute function.');
   }
@@ -147,9 +182,58 @@ function projectionSelector(read, readers, dependencies, compute) {
     case 4: evaluate = snapshot => compute(a(snapshot), b(snapshot), c(snapshot), d(snapshot)); break;
     default: evaluate = snapshot => compute(...selected.map(reader => reader(snapshot)));
   }
-  return (props, rowKey) => {
-    const snapshot = read(props, rowKey);
-    return snapshot === null ? undefined : evaluate(snapshot);
+  return evaluate;
+}
+
+// Bound composed selector work even when several branches reuse the same plan.
+const MAX_SELECTOR_DEPTH = 32;
+const MAX_SELECTOR_STEPS = 128;
+
+/**
+ * Creates cold selectors for one fixed or virtual projection. Each invocation
+ * reads the source envelope once, evaluates only the selected branch, and keeps
+ * no snapshot, value cache, subscription, or writable capability.
+ */
+function projectionSelectors(read, readers) {
+  const plans = new WeakMap();
+
+  function selector(evaluate, depth = 1, steps = 1) {
+    const select = (props, rowKey) => {
+      const snapshot = read(props, rowKey);
+      return snapshot === null ? undefined : evaluate(snapshot);
+    };
+    plans.set(select, {evaluate, depth, steps});
+    return select;
+  }
+
+  function plan(value) {
+    const compiled = plans.get(value);
+    if (compiled === undefined) throw new TypeError('Mounted branch requires selectors from the same projection.');
+    return compiled;
+  }
+
+  /**
+   * Builds a bounded conditional plan without evaluating user computations.
+   * The condition must return an actual Boolean when the source is present.
+   * An inactive branch is not read or validated during evaluation.
+   */
+  function branch(condition, whenTrue, whenFalse) {
+    const gate = plan(condition), yes = plan(whenTrue), no = plan(whenFalse);
+    const depth = 1 + Math.max(gate.depth, yes.depth, no.depth);
+    const steps = 1 + gate.steps + Math.max(yes.steps, no.steps);
+    if (depth > MAX_SELECTOR_DEPTH || steps > MAX_SELECTOR_STEPS) {
+      throw new RangeError('Mounted branch exceeds selector plan capacity.');
+    }
+    return selector(snapshot => {
+      const selected = gate.evaluate(snapshot);
+      if (typeof selected !== 'boolean') throw new TypeError('Mounted branch condition must return a Boolean.');
+      return (selected ? yes : no).evaluate(snapshot);
+    }, depth, steps);
+  }
+
+  return {
+    select: (dependencies, compute) => selector(projectionSelector(readers, dependencies, compute)),
+    branch,
   };
 }
 
@@ -169,9 +253,7 @@ function project(address, fields) {
     projectionName(completeRowKey);
     return readProjection(props, projectionName(name + completeRowKey));
   };
-  return Object.freeze({readers, read,
-    select: (dependencies, compute) => projectionSelector(read, readers, dependencies, compute),
-  });
+  return Object.freeze({readers, read, ...projectionSelectors(read, readers)});
 }
 
 function requireUnit(unit) {

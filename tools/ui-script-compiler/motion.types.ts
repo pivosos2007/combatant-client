@@ -146,3 +146,38 @@ motion.exchange(physicalCatalog,ctx=>{
     // @ts-expect-error pair states preserve literal names
     physical.observe(target,'closed');
 });
+
+const common=motion.transitionGroup(catalog,{
+    opacity:motion.transition(catalog,{open:'fade',closed:'keys'}),
+    offset:motion.transition(catalog,{closed:'fade',open:'keys'}),
+});
+const channel:'opacity'|'offset'=common.channels[0]!;
+const state:'open'|'closed'=common.states[0]!;
+void channel;
+// @ts-expect-error a plan from an unrelated catalog is not assignable
+motion.transitionGroup(catalog,{opacity:physical});
+motion.exchange(catalog,ctx=>{
+    if (!ctx.ready) return;
+    const opacity=ctx.bind(address), offset=ctx.bind({...address,token:2n});
+    ctx.transition(common.observe({opacity,offset},state));
+    // @ts-expect-error all channels require an admitted target
+    common.observe({opacity},state);
+    // @ts-expect-error an undeclared channel cannot be supplied
+    common.observe({opacity,offset,scale:opacity},state);
+    // @ts-expect-error a raw native address is not a managed target
+    common.observe({opacity:address,offset},state);
+    // @ts-expect-error the group preserves literal state names
+    common.observe({opacity,offset},'hidden');
+});
+const orderedTargets:readonly ['opacity']=motion.timelineTargets(sequenceCatalog,'sequence');
+void orderedTargets;
+// @ts-expect-error only timeline definitions have a group target manifest
+motion.timelineTargets(sequenceCatalog,'fade');
+// @ts-expect-error unknown timeline name
+motion.timelineTargets(sequenceCatalog,'missing');
+const numeric=motion.define({
+    fade:{kind:'tween',from:0,to:1,durationMs:100},
+    12:{kind:'timeline',targets:['offset','opacity'],root:{kind:'track',name:'fade',target:'opacity'}},
+});
+const numericTargets:readonly ['offset','opacity']=motion.timelineTargets(numeric,'12');
+void numericTargets;

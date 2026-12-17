@@ -1032,6 +1032,7 @@ export type UiStyleRecipeDefinition<V extends UiStyleVariants> = {
   base?: UiInlineStyle;
   variants?: V;
   defaults?: UiStyleSelection<NoInfer<V>>;
+  /** Dense own data entries in index order; custom iterators are not consulted. */
   compound?: readonly { when: UiStyleSelection<NoInfer<V>>; style: UiInlineStyle }[];
 };
 /** Reusable recipe over static layers; selection does not read native node state. */

@@ -6,7 +6,14 @@
  */
 package combatant.client.render.engine.rhi;
 
-/** A mesh submission in painter order. Mesh resources remain owned by the RHI or persistent owner. */
+/**
+ * Mesh submission that can participate in an ordered command stream. The command borrows the
+ * mesh; creating or replaying a command does not acquire an independent allocation or extend
+ * the mesh lifetime. Ordering and actual submission are the responsibility of the executor.
+ */
 public interface RhiGraphicsCommand {
+    /**
+     * @return the borrowed geometry handle; its owner must keep it valid through submission
+     */
     GpuMeshHandle mesh();
 }

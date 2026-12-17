@@ -147,7 +147,7 @@ public final class SessionStatisticsTracker {
         float average = speedSampleCount > 0 ? sum / speedSampleCount : 0.0f;
         double kd = deaths == 0 ? kills : kills / (double) deaths;
         long elapsedMs = Math.max(0L, (System.nanoTime() - sessionStartedNanos) / 1_000_000L);
-        return new Snapshot(elapsedMs, gamesPlayed, kills, deaths, kd, average, List.copyOf(speeds));
+        return new Snapshot(elapsedMs, gamesPlayed, kills, deaths, kd, average, speeds);
     }
 
     /**
@@ -208,7 +208,8 @@ public final class SessionStatisticsTracker {
     }
 
     /**
-     * Statistics value returned by {@link SessionStatisticsTracker#snapshot()}. Direct construction does not copy or validate the list.
+     * Detached statistics value returned by {@link SessionStatisticsTracker#snapshot()}.
+     * The speed history is structurally immutable, including when constructed directly.
      *
      * @param elapsedMs milliseconds since tracker initialization or reset, including disconnected time
      * @param gamesPlayed observed connection transitions since reset
@@ -216,7 +217,7 @@ public final class SessionStatisticsTracker {
      * @param deaths observed transitions of the local player into the dead state
      * @param kd kills divided by deaths, or the kill count when deaths is zero
      * @param averageBps arithmetic mean of retained speed samples in blocks per second
-     * @param speedSamples chronological speed samples in blocks per second; unmodifiable in tracker-produced snapshots
+     * @param speedSamples chronological speed samples in blocks per second; copied to an unmodifiable list
      */
     public record Snapshot(long elapsedMs,
                            int gamesPlayed,
@@ -225,6 +226,15 @@ public final class SessionStatisticsTracker {
                            double kd,
                            float averageBps,
                            List<Float> speedSamples) {
+        /**
+         * Captures the supplied speed history without retaining a mutable list alias.
+         * The scalar statistics are retained as supplied.
+         *
+         * @throws NullPointerException if the speed list or any sample is null
+         */
+        public Snapshot {
+            speedSamples = List.copyOf(speedSamples);
+        }
     }
 
     /** Latest observed entity reference and damage credit for a candidate UUID; owned by the tracker monitor. */

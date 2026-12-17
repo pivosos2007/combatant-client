@@ -39,9 +39,7 @@ final class GlStorageVolume implements RhiStorageVolume {
         this.descriptor = descriptor;
         this.stats = stats;
         RhiVolumeCapabilities capabilities = capabilities(descriptor);
-        if (!capabilities.supportsDescriptor(descriptor)) {
-            throw new UnsupportedOperationException(firstFailure(capabilities, descriptor));
-        }
+        capabilities.requireDescriptor(descriptor);
 
         int internalFormat = GlConst.toGlInternalId(descriptor.format());
         int previous = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
@@ -170,14 +168,6 @@ final class GlStorageVolume implements RhiStorageVolume {
      */
     private static boolean supportsOperation(int supportLevel) {
         return supportLevel != GL11C.GL_NONE;
-    }
-
-    private static String firstFailure(RhiVolumeCapabilities capabilities, StorageVolumeDescriptor descriptor) {
-        if (!capabilities.allocation().supported()) return capabilities.allocation().reason();
-        if (descriptor.storage() && !capabilities.storageViews().supported()) return capabilities.storageViews().reason();
-        if (descriptor.sampled() && !capabilities.sampledViews().supported()) return capabilities.sampledViews().reason();
-        if ((descriptor.copySource() || descriptor.copyDestination()) && !capabilities.copy().supported()) return capabilities.copy().reason();
-        return "OpenGL 3D volume descriptor is unsupported";
     }
 
     @Override

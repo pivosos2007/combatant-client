@@ -21,6 +21,14 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * Arbitrates temporary timer-speed requests. Greater priority wins; ties prefer the newest
+ * request. Submitting for an existing provider replaces its request using normal map key equality.
+ *
+ * <p>Request mutation, selection and expiry are serialized on this instance. Lifetimes advance
+ * on game-tick callbacks, not elapsed wall time. The controller does not infer a world or
+ * connection lifecycle; its owner must clear obsolete requests.</p>
+ */
 public final class TimerController {
     public static final TimerController INSTANCE = new TimerController();
 
@@ -36,18 +44,33 @@ public final class TimerController {
     private TimerController() {
     }
 
+    /** @return the shared controller's selected multiplier, or 1 without requests */
     public static float getTimerSpeed() {
         return INSTANCE.activeTimerSpeed();
     }
 
+    /** Submits or replaces a shared request with the default interval of one tick.
+     * @param timerSpeed multiplier, normalized by {@link #request}
+     * @param priority arbitration priority; greater values win
+     * @param provider request key; null shares the reserved {@code TimerController.class} key
+     */
     public static void requestTimerSpeed(float timerSpeed, int priority, Object provider) {
         requestTimerSpeed(timerSpeed, priority, provider, 1);
     }
 
+    /** Submits or replaces a shared request.
+     * @param timerSpeed multiplier, normalized by {@link #request}
+     * @param priority arbitration priority; greater values win
+     * @param provider request key; null shares the reserved {@code TimerController.class} key
+     * @param resetAfterTicks interval defined by {@link #request}
+     */
     public static void requestTimerSpeed(float timerSpeed, int priority, Object provider, int resetAfterTicks) {
         INSTANCE.request(provider, timerSpeed, priority, resetAfterTicks);
     }
 
+    /** Removes a shared request using the same key as submission.
+     * @param provider request key, including the null alias
+     */
     public static void clear(Object provider) {
         INSTANCE.clearProvider(provider);
     }
@@ -59,28 +82,47 @@ public final class TimerController {
         return Mth.clamp(timerSpeed, 0.1f, 20.0f);
     }
 
+    /** Advances all lifetimes once; the event payload is unused. */
     @EventHandler(priority = 10000)
     public void onTick(GameTickEvent event) {
         tick();
     }
 
+    /**
+     * Replaces the request for the normalized key and renews its lifetime. A request survives
+     * {@code max(0, resetAfterTicks)} subsequent callbacks and expires on the following callback,
+     * even if another request has higher priority.
+     * @param provider request key; null shares the reserved {@code TimerController.class} key
+     * @param timerSpeed finite multiplier clamped to [0.1, 20], or 1 for non-finite inputs
+     * @param priority arbitration priority; greater values win
+     * @param resetAfterTicks number of subsequent callbacks the request survives
+     */
     public synchronized void request(Object provider, float timerSpeed, int priority, int resetAfterTicks) {
-        Object key = provider != null ? provider : TimerController.class;
+        Object key = providerKey(provider);
         float speed = sanitize(timerSpeed);
-        int ticks = Math.max(0, resetAfterTicks) + 1;
+        long ticks = Math.max(0L, resetAfterTicks) + 1L;
         requests.put(key, new Request(speed, priority, ticks, ++sequence));
     }
 
+    /** Removes the current request for the normalized provider key.
+     * @param provider request key; null shares the reserved {@code TimerController.class} key
+     */
     public synchronized void clearProvider(Object provider) {
-        if (provider != null) {
-            requests.remove(provider);
-        }
+        requests.remove(providerKey(provider));
     }
 
+    private static Object providerKey(Object provider) {
+        return provider != null ? provider : TimerController.class;
+    }
+
+    /** Removes every outstanding request without changing the submission sequence. */
     public synchronized void reset() {
         requests.clear();
     }
 
+    /** Selects without advancing expiry.
+     * @return the winning multiplier, or 1 when no requests remain
+     */
     public synchronized float activeTimerSpeed() {
         Request best = null;
         for (Request request : requests.values()) {
@@ -109,9 +151,9 @@ public final class TimerController {
         final float timerSpeed;
         final int priority;
         final long sequence;
-        int remainingTicks;
+        long remainingTicks;
 
-        Request(float timerSpeed, int priority, int remainingTicks, long sequence) {
+        Request(float timerSpeed, int priority, long remainingTicks, long sequence) {
             this.timerSpeed = timerSpeed;
             this.priority = priority;
             this.remainingTicks = remainingTicks;

@@ -16,22 +16,33 @@ import java.util.Objects;
 import java.util.Map;
 
 /**
- * Compiles ordered pass contracts into explicit resource hazards.
- *
- * <p>The compiler preserves producer order, validates hazards, and when physical declarations
- * are supplied computes exact logical lifetimes plus an alias-safe physical allocation plan.</p>
+ * Compiles an already ordered pass sequence into whole-resource RAW, WAR and WAW dependencies.
+ * It does not topologically sort, cull passes, execute callbacks or issue barriers. Dependencies
+ * use logical keys, so undeclared native aliases are outside this analysis. Physical planning,
+ * when requested, computes intervals from declared accesses, not actual GPU completion.
  */
 public final class FrameGraphContractCompiler {
     private FrameGraphContractCompiler() {
     }
 
+    /** Compiles dependencies without requiring allocation declarations or producing physical allocations. */
     public static CompiledFrameGraph compile(List<FrameGraphPassContract> passes) {
         return compile(passes, null);
     }
 
     /**
-     * Strict physical-planning compile. A non-null declaration map requires every owned logical
-     * resource referenced by an enabled pass to provide an explicit physical descriptor.
+     * Preserves input order and emits dependencies from the last writer and readers since that
+     * writer. READ_WRITE is processed read-first; it may produce both RAW and WAW edges.
+     * Persistent and external reads need no producer in this sequence. Their contents remain
+     * the caller's responsibility. A non-null declaration map enables strict physical planning.
+     *
+     * @param passes ordered enabled passes; null selects an empty sequence
+     * @param declarations physical requirements keyed by resource; null disables allocation planning
+     * @return detached dependency and allocation plan; no native resources are allocated
+     * @throws IllegalArgumentException if pass labels are duplicated
+     * @throws IllegalStateException if a transient is read before its first write or a required
+     *         physical declaration is missing or incompatible
+     * @throws NullPointerException if passes contains null
      */
     public static CompiledFrameGraph compile(List<FrameGraphPassContract> passes,
                                              Map<FrameGraphResourceKey, FrameGraphResourceDeclaration> declarations) {

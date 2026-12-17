@@ -57,6 +57,14 @@ public final class UniformCodegen {
 
     private UniformCodegen() { }
 
+    /**
+     * Runs one generator, discovery, verification or self-test operation.
+     *
+     * @param args command and ordered input/output paths; discovery and verification may
+     *             include cache paths and a changed-file list
+     * @throws IllegalArgumentException if the command or supported input contract is invalid
+     * @throws Exception if the selected operation fails
+     */
     public static void main(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("test")) {
             selfTest();
@@ -145,6 +153,12 @@ public final class UniformCodegen {
                 bindings.stream().map(binding -> new MetadataBinding(binding.blockName, binding)).toList());
     }
 
+    /**
+     * Collects explicit layouts in sorted shader-path order, reconciling declarations
+     * by block name and packing standard. A compatible longer member prefix wins;
+     * incompatible layouts abort discovery before metadata publication.
+     * When both standards use a name, only the std430 key receives the suffix {@code @std430}.
+     */
     private static void discover(Path root, Path metadataOutput, ShaderLayoutCache cache,
                                  ChangedFiles changes) throws IOException {
         if (!Files.isDirectory(root)) throw new IllegalArgumentException("Missing shader directory " + root);
@@ -840,6 +854,11 @@ public final class UniformCodegen {
         return bindings;
     }
 
+    /**
+     * Checks the ordered member prefix recursively, including relative offsets, types,
+     * array shape and stride. This is a layout compatibility check, not a comparison
+     * of binding slots or shader access qualifiers.
+     */
     private static boolean layoutSubset(Layout smaller, Layout larger) {
         if (smaller.size > larger.size || smaller.members.size() > larger.members.size()) return false;
         for (int i = 0; i < smaller.members.size(); i++) {
@@ -887,6 +906,11 @@ public final class UniformCodegen {
         }
     }
 
+    /**
+     * Writes member rows in declaration order. Nested names use dot-separated paths;
+     * offsets remain relative to each containing struct. Counts are zero for an
+     * unsized array and one for a scalar member; stride is zero for nonarrays.
+     */
     private static void appendMetadata(StringBuilder text, Layout layout, String prefix) {
         for (Member member : layout.members) {
             String path = prefix + member.name;
@@ -996,7 +1020,13 @@ public final class UniformCodegen {
             if (!parsed.matches()) {
                 throw new IllegalArgumentException(context + ": unsupported GLSL declaration '" + declaration + "'");
             }
-            String type = parsed.group(1);
+            // Square matrix aliases share one metadata and generated layout type.
+            String type = switch (parsed.group(1)) {
+                case "mat2x2" -> "mat2";
+                case "mat3x3" -> "mat3";
+                case "mat4x4" -> "mat4";
+                default -> parsed.group(1);
+            };
             for (String part : splitDeclarators(parsed.group(2), context, declaration)) {
                 Matcher member = MEMBER_DECLARATOR.matcher(part.trim());
                 if (!member.matches()) {
@@ -1050,6 +1080,10 @@ public final class UniformCodegen {
         return parts;
     }
 
+    /**
+     * Rejects an unsized array unless it is the final member of a storage block.
+     * Nested structs are checked with storage admission disabled.
+     */
     private static void validateRuntimeArrays(List<Member> members, boolean storage, String context) {
         for (int i = 0; i < members.size(); i++) {
             if (members.get(i).count == 0 && (!storage || i != members.size() - 1)) {
@@ -1128,6 +1162,12 @@ public final class UniformCodegen {
     private record MetadataBinding(String key, Binding binding) { }
     private record Value(int alignment, int size, int columns, int rows, boolean floating, boolean bool, boolean matrix) { }
 
+    /**
+     * Returns byte alignment and occupied extent for supported 32-bit scalar, vector
+     * and column-major matrix types, or null for a name requiring struct resolution.
+     * A three-component vector occupies 12 bytes; array or matrix-column padding
+     * is applied separately according to the packing standard.
+     */
     private static Value primitive(String name, Standard standard) {
         if (name.equals("float") || name.equals("int") || name.equals("uint") || name.equals("bool"))
             return new Value(4, 4, 1, 1, name.equals("float"), name.equals("bool"), false);
@@ -1148,6 +1188,13 @@ public final class UniformCodegen {
         return null;
     }
 
+    /**
+     * Computes fresh member offsets, strides and occupied extents in declaration order.
+     * A fixed-size struct is padded to its maximum member alignment (at least 16
+     * for std140); an unsized tail leaves the extent at its starting offset.
+     * Nested layouts are expanded recursively; the visiting set detects recursive types.
+     * Checked arithmetic rejects byte extents that exceed the signed int range.
+     */
     private static Layout layout(List<Member> declarations, Map<String, List<Member>> structs,
                                  Standard standard, Set<String> visiting, String context) {
         List<Member> members = new ArrayList<>();
@@ -1276,6 +1323,11 @@ public final class UniformCodegen {
         return false;
     }
 
+    /**
+     * Emits absolute byte offsets for the first element of each nested path and
+     * separate array count/stride constants; runtime element indices are not folded
+     * into the offset constants.
+     */
     private static void emitOffsets(StringBuilder out, Layout l, String prefix, int base) {
         for (Member m : l.members) {
             String key = prefix + m.name;

@@ -15,12 +15,16 @@ package combatant.client.util.time;
  * <p>Elapsed time is truncated to whole milliseconds. The reference time can
  * be reset or offset explicitly; it is not an epoch timestamp or a game tick.
  * Instances are not synchronized and require external coordination when shared
- * between threads.
+ * between threads. Signed elapsed nanoseconds must remain within the range of
+ * a {@code long}; reference arithmetic intentionally permits clock wraparound.
  */
 public class Timer {
+    private static final long NANOS_PER_MILLI = 1_000_000L;
+
     /** Reference reading of {@link System#nanoTime()}, in nanoseconds. */
     private long time;
 
+    /** Starts a stopwatch at the current monotonic clock reading. */
     public Timer() {
         reset();
     }
@@ -61,13 +65,17 @@ public class Timer {
 
     /**
      * Offsets the reference so that the requested duration has already elapsed.
-     * Negative offsets place the reference in the future. No range check is
-     * performed for overflow of the milliseconds-to-nanoseconds conversion.
+     * Negative offsets place the reference in the future. The offset must fit
+     * in signed nanoseconds. The subtraction deliberately permits reference
+     * wraparound, as required for monotonic-clock difference arithmetic.
      *
      * @param ms requested elapsed time in milliseconds
+     * @throws ArithmeticException if the offset cannot be represented in signed nanoseconds;
+     *         the previous reference remains unchanged
      */
     public void setMs(long ms) {
-        this.time = System.nanoTime() - ms * 1000000L;
+        long offsetNanos = Math.multiplyExact(ms, NANOS_PER_MILLI);
+        this.time = System.nanoTime() - offsetNanos;
     }
 
     /**
@@ -89,7 +97,7 @@ public class Timer {
      * @return milliseconds truncated toward zero
      */
     public long getMs(long time) {
-        return time / 1000000L;
+        return time / NANOS_PER_MILLI;
     }
 
     /**

@@ -16,11 +16,26 @@ public final class SceneColor {
 
     private SceneColor() { }
 
+    /**
+     * Decodes a single sRGB-encoded RGB component using the piecewise transfer function.
+     * Values are not clamped: negative values follow the linear branch and values
+     * above one remain above one. Alpha must not be passed through this function.
+     *
+     * @param value normalized encoded RGB component
+     * @return linear-light component
+     */
     public static float srgbToLinear(float value) {
         return value <= 0.04045f ? value / 12.92f
                 : (float) Math.pow((value + 0.055f) / 1.055f, 2.4);
     }
 
+    /**
+     * Encodes a single linear RGB component with the sRGB transfer function.
+     * No tone mapping, clamping or alpha conversion is performed.
+     *
+     * @param value linear-light RGB component
+     * @return encoded component, not limited to [0, 1]
+     */
     public static float linearToSrgb(float value) {
         return value <= 0.0031308f ? value * 12.92f
                 : 1.055f * (float) Math.pow(value, 1.0 / 2.4) - 0.055f;

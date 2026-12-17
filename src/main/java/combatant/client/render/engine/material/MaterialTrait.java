@@ -24,10 +24,19 @@ public enum MaterialTrait {
         this.bit = bit;
     }
 
+    /**
+     * Returns the explicitly assigned bit in a producer trait mask, not the enum ordinal.
+     */
     public int bit() {
         return bit;
     }
 
+    /**
+     * Combines trait bits without imposing domain or routing constraints.
+     *
+     * @param traits traits to combine; null entries and a null array are ignored
+     * @return bitwise union, or zero when no non-null trait is supplied
+     */
     public static int mask(MaterialTrait... traits) {
         int mask = 0;
         if (traits != null) {

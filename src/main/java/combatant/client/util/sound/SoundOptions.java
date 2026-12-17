@@ -14,6 +14,8 @@ import org.jetbrains.annotations.Nullable;
  * Immutable per-play overrides, resolved against a {@link SoundDefinition} by
  * {@link SoundRequest#create(SoundDefinition, SoundOptions)}. Null flags inherit
  * the definition's defaults; spatial details are independent of the spatial flag.
+ * Numeric overrides must remain finite after conversion to float; invalid values
+ * cause {@link IllegalArgumentException} during construction or replacement.
  *
  * @param gain linear multiplier applied to the definition's gain
  * @param pitch multiplier applied to the definition's playback rate
@@ -36,12 +38,12 @@ public record SoundOptions(
     );
 
     /**
-     * Floors gain at zero and pitch at 0.01. Callers must supply finite values;
-     * these bounds do not reject NaN or positive infinity.
+     * Floors finite gain at zero and finite pitch at 0.01.
+     * @throws IllegalArgumentException if gain or pitch is non-finite
      */
     public SoundOptions {
-        gain = Math.max(0.0f, gain);
-        pitch = Math.max(0.01f, pitch);
+        gain = Math.max(0.0f, SoundParameters.finite(gain, "gain"));
+        pitch = Math.max(0.01f, SoundParameters.finite(pitch, "pitch"));
     }
 
     public static SoundOptions gain(double gain) {

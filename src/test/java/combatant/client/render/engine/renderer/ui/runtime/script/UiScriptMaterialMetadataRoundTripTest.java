@@ -6,8 +6,10 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
+import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiAuthoringContract;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
+import combatant.client.render.engine.renderer.ui.runtime.render.UiRetainedMaterial;
 import combatant.client.render.engine.ui.material.UiMaterialContract;
 import combatant.client.render.engine.ui.material.UiMaterialLightingSpec;
 import combatant.client.render.engine.ui.material.UiShaderMaterialSpec;
@@ -73,15 +75,26 @@ class UiScriptMaterialMetadataRoundTripTest {
                 import { materials } from '../api/materials.js';
                 export function render(ctx) {
                   const family = materials.define(ctx.props.material);
-                  const overrides = family.overrides({intensity: ctx.props.intensity, tint:'#80123456', enabled:false});
-                  return ui.box({key:'box',style:{width:100,height:40},meta:{overrides}});
+                  return ui.modify(ui.panel({key:'box',style:{width:100,height:40,backgroundColor:'#ffffff'},
+                    meta:{marker:'preserved'}}),
+                    family.background({intensity: ctx.props.intensity, tint:'#80123456', enabled:false}));
                 }
                 """)), entry);
         try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
             var result = instance.renderTracked(module, new UiScriptRenderContext(1, 0, 0, 100, 40,
                     new UiProps(Map.of("material", UiScriptMaterialMetadata.describe(admission), "intensity", .2d))));
             assertTrue(result.success(), () -> String.valueOf(result.error()));
+            assertEquals("box", result.root().key());
+            assertEquals("preserved", result.root().metadata().get("marker"));
+            assertFalse(result.root().props().containsKey("backgroundMaterial"));
             var overrides = result.root().metadata().get("overrides");
+            var registry = new UiAssetRegistry();
+            var candidate = UiScriptMaterials.projectBackground(registry, admission, result.root(), overrides);
+            assertFalse(candidate.isDetachedSnapshot());
+            assertInstanceOf(UiRetainedMaterial.class, candidate.props().get("backgroundMaterial"));
+            assertEquals(result.root().key(), candidate.key());
+            assertEquals(result.root().metadata(), candidate.metadata());
+            assertFalse(result.root().props().containsKey("backgroundMaterial"));
             var material = UiScriptMaterials.instantiate(admission, overrides);
             assertSame(first, material.definition());
             assertEquals(.2f, Float.intBitsToFloat(material.value().word(0)));
@@ -93,11 +106,17 @@ class UiScriptMaterialMetadataRoundTripTest {
             current.set(next);
             assertThrows(IllegalArgumentException.class, () -> UiScriptMaterials.instantiate(admission, overrides));
             assertThrows(IllegalArgumentException.class, () -> UiScriptMaterialMetadata.describe(admission));
+            assertThrows(IllegalArgumentException.class, () -> UiScriptMaterials.projectBackground(
+                    registry, admission, result.root(), overrides));
             var replacement = new UiMaterialContract.Admission<>(next, current::get,
                     UiMaterialContract.Inputs.NONE::equals);
             var rendered = instance.renderTracked(module, new UiScriptRenderContext(2, 1, 1, 100, 40,
                     new UiProps(Map.of("material", UiScriptMaterialMetadata.describe(replacement), "intensity", .4d))));
             assertTrue(rendered.success(), () -> String.valueOf(rendered.error()));
+            var updated = UiScriptMaterials.projectBackground(registry, replacement, rendered.root(),
+                    rendered.root().metadata().get("overrides"));
+            assertInstanceOf(UiRetainedMaterial.class, updated.props().get("backgroundMaterial"));
+            assertNotSame(candidate.props().get("backgroundMaterial"), updated.props().get("backgroundMaterial"));
             var admitted = UiScriptMaterials.instantiate(replacement, rendered.root().metadata().get("overrides"));
             assertSame(next, admitted.definition());
             assertEquals(.4f, Float.intBitsToFloat(admitted.value().word(0)));

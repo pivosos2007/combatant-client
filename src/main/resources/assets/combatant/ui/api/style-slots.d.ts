@@ -14,13 +14,13 @@ export type UiSlotVariants<S extends string> = Readonly<Record<string, Readonly<
 /** Explicit variant values. Omitted axes use the definition defaults. */
 export type UiSlotSelection<V> = Readonly<{ [A in keyof V]?: Extract<keyof V[A], string> }>;
 export type UiSlotRecipeDefinition<S extends string, V extends UiSlotVariants<S>> = Readonly<{
-  /** 1–32 unique regions. Names identify authored styles, not native nodes. */
+  /** 1–32 unique regions in a dense data array. Custom iterators are ignored. Names identify authored styles, not native nodes. */
   slots: readonly S[];
   base?: UiSlotLayers<NoInfer<S>>;
   /** At most 32 axes and 256 options in total. */
   variants?: V;
   defaults?: UiSlotSelection<NoInfer<V>>;
-  /** Up to 256 ordered conditions. Every specified option must match for the layer to apply. */
+  /** Up to 256 conditions in a dense data array, applied in index order. Every specified option must match. */
   compound?: readonly { when: UiSlotSelection<NoInfer<V>>; slots: UiSlotLayers<NoInfer<S>> }[];
 }>;
 /** One shared selection over all declared regions. Neither path owns nodes or native state. */

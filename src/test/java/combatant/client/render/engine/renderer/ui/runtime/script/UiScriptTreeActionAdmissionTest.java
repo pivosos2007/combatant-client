@@ -41,7 +41,7 @@ class UiScriptTreeActionAdmissionTest {
                 export function render(ctx) { return TreeOwner({key:'owner', ...ctx.props}); }
                 """);
         for (String file : new String[]{"control.js", "interaction.js", "collection-view.js", "collection.js",
-                "action-group.js", "collection-actions.js", "navigation-route.js", "layout.js",
+                "action-group.js", "collection-actions.js", "navigation-route.js", "layout.js", "layout-size.js",
                 "kits/adobe/spectrum2/tree-view.js", "kits/adobe/spectrum2/foundation.js",
                 "kits/adobe/spectrum2/navigation-presentation.js", "kits/adobe/spectrum2/collection-view-presentation.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptTreeActionAdmissionTest.class

@@ -478,12 +478,12 @@ final class UiMultiContourMeshPayload {
         indices[indexCount++] = a; indices[indexCount++] = b; indices[indexCount++] = c;
     }
 
-    void append(MeshBuilder mesh, UiMeshPaint paint, double opacity) {
+    void append(MeshBuilder mesh, UiMeshPaint paint, double opacity, double offsetX, double offsetY) {
         bounds();
         mesh.alpha = opacity;
         mesh.ensureCapacity(vertexCount, indexCount);
         for (int i = 0; i < vertexCount; i++)
-            emitted[i] = paint.appendVertex(mesh, vertices[i * 2], vertices[i * 2 + 1],
+            emitted[i] = paint.appendVertex(mesh, offsetX + vertices[i * 2], offsetY + vertices[i * 2 + 1],
                     i >= coreVertices && i < outerEnd ? FRINGE : 0,
                     i >= coreVertices ? FRINGE : 0);
         for (int i = 0; i < indexCount; i += 3)

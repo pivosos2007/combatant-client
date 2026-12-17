@@ -301,7 +301,10 @@ class UiConditionalMountedProgramTest {
                 const program = mounted.program({name:'panel'}, {
                     index:'int', enabled:'boolean', value:{field:2,unit:'scalar'}
                 }, ({value}) => ({fade:{destination:'runtimeOpacity',expression:value,fallback:1}}));
-                const select = program.select(['index','enabled'],(index,enabled)=>`${index}/${enabled}`);
+                const enabled = program.select(['enabled'], enabled => enabled);
+                const active = program.select(['index'], index => `${index}/true`);
+                const inactive = program.select(['value'], value => `${value}/false`);
+                const select = program.branch(enabled, active, inactive);
                 const activate = actions.mounted('set',{argument:'apply'});
                 const Row = ui.component('Row', {}, (props, scope) => ui.button({
                     ...program.apply(props.snapshot,{meta:{trace:'action',observed:select(props.snapshot) ?? 'absent'}}),
@@ -357,7 +360,7 @@ class UiConditionalMountedProgramTest {
                         "panel", List.of(ROW_KEY), "Row", "a", definition));
                 Supplier<UiRuntime> pump = () -> cached.bakeTrackedDeclaredSources(handle, handle.module(), DOCUMENT,
                         100, 100, text, 0, 0, 100, 100, definitions);
-                var runtime = awaitActionProjection(cached, pump, null, "0/false", .25f);
+                var runtime = awaitActionProjection(cached, pump, null, "0.25/false", .25f);
                 var row = runtime.root().children().getFirst();
                 assertEquals(ROW_KEY, row.key());
                 var identity = row.componentIdentities().getFirst();
@@ -415,12 +418,25 @@ class UiConditionalMountedProgramTest {
                 runtime.render(null);
                 assertEquals(List.of("0/false", "7/true"), effects);
                 assertEquals(1, closes.get());
+                // Select the inactive branch again from the current native state, not the
+                // initial snapshot. The root, action capture and source must remain mounted.
+                var activeAck = cached.ownerProgress(DOCUMENT).acknowledged();
+                assertEquals(APPLIED, binding.writeBoolean(binding.instanceId(), view.snapshot().revision(), 1, false));
+                runtime.render(null);
+                assertEquals(List.of("0/false", "7/true", "7/false"), effects);
+                assertEquals(2, closes.get());
+                assertSame(runtime, awaitActionProjection(cached, pump, activeAck, "0.75/false", .75f));
+                var switched = runtime.root().children().getFirst();
+                assertSame(identity, switched.componentIdentities().getFirst());
+                assertSame(view, UiScriptScalarMount.resolveSourceDefinitions(runtime, definitions).getFirst().source());
+                assertTrue(registry.isCurrent(capture, switched));
+
                 cached.reset();
                 assertNull(view.snapshot());
-                assertFalse(registry.isCurrent(capture, committed));
-                assertFalse(registry.dispatchCaptured(capture, new UiActionContext(committed, null, pointer)));
+                assertFalse(registry.isCurrent(capture, switched));
+                assertFalse(registry.dispatchCaptured(capture, new UiActionContext(switched, null, pointer)));
                 assertEquals(2, invoked.get());
-                assertEquals(2, closes.get());
+                assertEquals(3, closes.get());
             } finally {
                 cached.reset();
             }

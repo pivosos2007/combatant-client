@@ -36,7 +36,6 @@ import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.function.ToIntFunction;
 
 /**
  * Combatant-owned native OpenGL compute/SSBO/tessellation backend.
@@ -154,9 +153,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             throw new UnsupportedOperationException("Native OpenGL 3D image load/store is unavailable");
         }
         RhiVolumeCapabilities capabilities = queryStorageVolumeCapabilities(descriptor);
-        if (!capabilities.supportsDescriptor(descriptor)) {
-            throw new UnsupportedOperationException(volumeCapabilityFailure(capabilities, descriptor));
-        }
+        capabilities.requireDescriptor(descriptor);
         return new GlStorageVolume(descriptor, stats);
     }
 
@@ -216,7 +213,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         if (!clear.supported()) {
             throw new UnsupportedOperationException("OpenGL 3D volume clear is unavailable: " + clear.reason());
         }
-        validateClearKind(volume.descriptor().format(), command.value());
+        command.value().validateKind(volume.descriptor().format());
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ByteBuffer data = stack.malloc(16);
             int glType;
@@ -351,7 +348,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         if (!(command.pipeline() instanceof GlComputePipeline pipeline) || pipeline.closed) {
             throw new IllegalArgumentException("Compute pipeline does not belong to the active OpenGL backend");
         }
-        validateBindings(pipeline.resources(), command.storageBindings(), command.sampledTextures(), command.storageImages(), command.storageVolumes(), command.sampledVolumes(), List.of());
+        pipeline.resources().validateBindings(command.storageBindings(), command.sampledTextures(), command.storageImages(), command.storageVolumes(), command.sampledVolumes(), List.of());
 
         validateImageUnitBindings(command.storageImages(), command.storageVolumes());
         validateSampledBindings(command.sampledTextures(), command.sampledVolumes());
@@ -471,7 +468,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         PatchDrawCommand.ResolvedTables tables = command.resolveTables(this);
         List<StorageBinding> storage = tables == null ? command.storageBindings() : tables.storage();
         List<SampledTextureBinding> sampled = tables == null ? command.sampledTextures() : tables.sampled();
-        validateBindings(pipeline.resources(), storage, sampled, command.storageImages(), List.of(),
+        pipeline.resources().validateBindings(storage, sampled, command.storageImages(), List.of(),
                 command.sampledVolumes(), command.uniformBindings());
         validateUniformRanges(command.uniformBindings());
         if (ordered) {
@@ -651,111 +648,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                     && !caps.imageLoadStore()) {
                 throw new UnsupportedOperationException(owner + " requires OpenGL image load/store support");
             }
-        }
-    }
-
-    private static void validateBindings(ShaderResourceLayout layout,
-                                         List<StorageBinding> buffers,
-                                         List<SampledTextureBinding> sampled,
-                                         List<StorageImageBinding> images,
-                                         List<StorageVolumeBinding> volumes,
-                                         List<SampledVolumeBinding> sampledVolumes,
-                                         List<NativeUniformBinding> uniforms) {
-        validateUniqueBindings(buffers, sampled, images, volumes, sampledVolumes, uniforms);
-        for (NativeUniformBinding binding : uniforms) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.UNIFORM_BUFFER)
-                throw new IllegalArgumentException("No UNIFORM_BUFFER slot declared at binding " + binding.binding());
-        }
-        for (StorageBinding binding : buffers) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_BUFFER) {
-                throw new IllegalArgumentException("No STORAGE_BUFFER slot declared at binding " + binding.binding());
-            }
-            validateAccess(slot, binding.access(), binding.binding());
-        }
-        for (SampledTextureBinding binding : sampled) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.SAMPLED_TEXTURE) {
-                throw new IllegalArgumentException("No SAMPLED_TEXTURE slot declared at binding " + binding.binding());
-            }
-        }
-        for (SampledVolumeBinding binding : sampledVolumes) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.SAMPLED_VOLUME) {
-                throw new IllegalArgumentException("No SAMPLED_VOLUME slot declared at binding " + binding.binding());
-            }
-            binding.view().requireValid();
-            validateExpectedFormat(slot, binding.view().volume().descriptor().format(), binding.binding());
-        }
-        for (StorageImageBinding binding : images) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_IMAGE) {
-                throw new IllegalArgumentException("No STORAGE_IMAGE slot declared at binding " + binding.binding());
-            }
-            validateAccess(slot, binding.access(), binding.binding());
-            validateExpectedFormat(slot, binding.image().descriptor().format(), binding.binding());
-        }
-        for (StorageVolumeBinding binding : volumes) {
-            ShaderResourceSlot slot = layout.slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_VOLUME) {
-                throw new IllegalArgumentException("No STORAGE_VOLUME slot declared at binding " + binding.binding());
-            }
-            validateAccess(slot, binding.access(), binding.binding());
-            validateExpectedFormat(slot, binding.volume().descriptor().format(), binding.binding());
-        }
-        for (ShaderResourceSlot slot : layout.slots()) {
-            boolean present = switch (slot.kind()) {
-                case STORAGE_BUFFER -> hasBinding(buffers, StorageBinding::binding, slot.binding());
-                case UNIFORM_BUFFER -> hasBinding(uniforms, NativeUniformBinding::binding, slot.binding());
-                case SAMPLED_TEXTURE -> hasBinding(sampled, SampledTextureBinding::binding, slot.binding());
-                case SAMPLED_VOLUME -> hasBinding(sampledVolumes, SampledVolumeBinding::binding, slot.binding());
-                case STORAGE_IMAGE -> hasBinding(images, StorageImageBinding::binding, slot.binding());
-                case STORAGE_VOLUME -> hasBinding(volumes, StorageVolumeBinding::binding, slot.binding());
-            };
-            if (!present) throw new IllegalArgumentException("Missing " + slot.kind() + " binding " + slot.binding());
-        }
-    }
-
-    private static <T> boolean hasBinding(List<T> bindings, ToIntFunction<T> bindingOf, int binding) {
-        for (T candidate : bindings) {
-            if (bindingOf.applyAsInt(candidate) == binding) return true;
-        }
-        return false;
-    }
-
-    private static void validateUniqueBindings(List<StorageBinding> buffers,
-                                               List<SampledTextureBinding> sampled,
-                                               List<StorageImageBinding> images,
-                                               List<StorageVolumeBinding> volumes,
-                                               List<SampledVolumeBinding> sampledVolumes,
-                                               List<NativeUniformBinding> uniforms) {
-        Set<Integer> seen = new java.util.HashSet<>();
-        for (NativeUniformBinding binding : uniforms) requireUniqueBinding(seen, binding.binding());
-        for (StorageBinding binding : buffers) requireUniqueBinding(seen, binding.binding());
-        for (SampledTextureBinding binding : sampled) requireUniqueBinding(seen, binding.binding());
-        for (StorageImageBinding binding : images) requireUniqueBinding(seen, binding.binding());
-        for (StorageVolumeBinding binding : volumes) requireUniqueBinding(seen, binding.binding());
-        for (SampledVolumeBinding binding : sampledVolumes) requireUniqueBinding(seen, binding.binding());
-    }
-
-    private static void requireUniqueBinding(Set<Integer> seen, int binding) {
-        if (!seen.add(binding)) {
-            throw new IllegalArgumentException("Duplicate shader resource binding " + binding);
-        }
-    }
-
-    private static void validateAccess(ShaderResourceSlot slot, StorageAccess actual, int binding) {
-        if (!slot.access().allows(actual)) {
-            throw new IllegalArgumentException("Binding " + binding + " access " + actual
-                    + " exceeds declared access " + slot.access());
-        }
-    }
-
-    private static void validateExpectedFormat(ShaderResourceSlot slot, com.mojang.renderpearl.api.GpuFormat actual, int binding) {
-        if (slot.format() != null && slot.format() != actual) {
-            throw new IllegalArgumentException("Binding " + binding + " format " + actual
-                    + " does not match declared shader image format " + slot.format());
         }
     }
 
@@ -1002,26 +894,6 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                         + " exceeds GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS=" + maxUnits);
             }
         }
-    }
-
-    private static void validateClearKind(com.mojang.renderpearl.api.GpuFormat format, VolumeClearValue value) {
-        VolumeClearValue.Kind expected = switch (format.componentType()) {
-            case UINT_8, UINT_16, UINT_32 -> VolumeClearValue.Kind.UNSIGNED_INT;
-            case SINT_8, SINT_16, SINT_32 -> VolumeClearValue.Kind.SIGNED_INT;
-            default -> VolumeClearValue.Kind.FLOAT;
-        };
-        if (value.kind() != expected) {
-            throw new IllegalArgumentException("Clear value kind " + value.kind() + " is incompatible with "
-                    + format + "; expected " + expected);
-        }
-    }
-
-    private static String volumeCapabilityFailure(RhiVolumeCapabilities caps, StorageVolumeDescriptor descriptor) {
-        if (!caps.allocation().supported()) return caps.allocation().reason();
-        if (descriptor.storage() && !caps.storageViews().supported()) return caps.storageViews().reason();
-        if (descriptor.sampled() && !caps.sampledViews().supported()) return caps.sampledViews().reason();
-        if ((descriptor.copySource() || descriptor.copyDestination()) && !caps.copy().supported()) return caps.copy().reason();
-        return "OpenGL 3D volume descriptor is unsupported";
     }
 
     private static String className(Object value) {

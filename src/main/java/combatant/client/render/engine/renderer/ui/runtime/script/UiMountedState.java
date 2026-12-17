@@ -334,12 +334,17 @@ public final class UiMountedState {
 
         UiComponentFloatBinding bindDetachedScalar(UiRuntime runtime, String localId,
                                                     UiScriptScalarDeclaration descriptor) {
+            return bindDetachedScalar(runtime, localId, descriptor, false);
+        }
+
+        UiComponentFloatBinding bindDetachedScalar(UiRuntime runtime, String localId,
+                                                    UiScriptScalarDeclaration descriptor, boolean preparingCandidate) {
             Objects.requireNonNull(runtime, "runtime");
             Objects.requireNonNull(descriptor, "descriptor");
             if (!instance.acceptsInput() || view.snapshot() == null)
                 throw new IllegalStateException("Mounted state owner inactive");
             var destination = descriptor.destination();
-            runtime.validateComponentScalarTarget(instance, destination);
+            if (!preparingCandidate) runtime.validateComponentScalarTarget(instance, destination);
             var previous = detachedScalars == null ? null : detachedScalars.get(destination);
             if (previous != null) {
                 if (!Objects.equals(previous.localId(), localId) || !previous.descriptor().equals(descriptor)
@@ -355,7 +360,9 @@ public final class UiMountedState {
             }
             var scope = new OwnerScope(UiMountedState.class, OwnerScope.Lifetime.DOCUMENT, instance::acceptsInput);
             try {
-                var writer = runtime.bindScopedComponentScalar(instance, descriptor.program(), inputs, destination, scope);
+                var writer = preparingCandidate
+                        ? runtime.reserveScopedComponentScalar(instance, descriptor.program(), inputs, destination, scope)
+                        : runtime.bindScopedComponentScalar(instance, descriptor.program(), inputs, destination, scope);
                 detachedScalars.put(destination, new DetachedAdmission(localId, descriptor, runtime, scope, writer));
                 return writer;
             } catch (RuntimeException | Error failure) {
@@ -430,6 +437,13 @@ public final class UiMountedState {
                 if (finished || detachedScalars.get(next.descriptor().destination()) != previous)
                     throw new IllegalStateException("Scalar replacement receipt changed");
                 transfer = previous.writer().prepareReservedReplacement(next.writer());
+            }
+
+            /** Rechecks the exact mounted receipt and its prepared native transfer without consuming either. */
+            void validatePreparedCommit() {
+                if (finished || transfer == null || detachedScalars.get(next.descriptor().destination()) != previous)
+                    throw new IllegalStateException("Scalar replacement not prepared");
+                transfer.validateCurrent();
             }
 
             UiComponentFloatBinding commit() {

@@ -8,7 +8,6 @@
 package combatant.client.render.engine.renderer.ui;
 
 import combatant.client.render.engine.command.UiCommandStats;
-import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import org.junit.jupiter.api.Test;
@@ -83,31 +82,6 @@ final class UiTransientTargetPlanTest {
     }
 
     @Test
-    void textReplayDeclaresSnapshotOnlyForPotentiallyAliasedSources() {
-        var plan = new UiTransientTargetPlan();
-        for (var source : UiBackdropRequest.SceneSource.values()) {
-            for (boolean blur : new boolean[]{false, true}) {
-                plan.begin(128, 64);
-                var request = new UiBackdropRequest(source, UiBackdropRequest.UiUnderlayMode.NONE,
-                        blur ? UiBackdropRequest.BlurParameters.of(UiBlurQuality.MEDIUM, 1f)
-                                : UiBackdropRequest.BlurParameters.NONE,
-                        UiBackdropRequest.BlurParameters.NONE, 1f, 0f, null);
-                plan.requireTextReplaySnapshot(request);
-                plan.requireTextReplaySnapshot(request);
-                var targets = plan.finish();
-                boolean possibleAlias = request.requiresCapturedScene() || request.usesUiUnderlayAsScene();
-                assertEquals(possibleAlias ? 1 + (blur ? UiBlurQuality.MEDIUM.iterations : 0) : 0, targets.size());
-                if (possibleAlias) {
-                    assertEquals("UI.currentTargetSnapshot|combatant-ui-current-target-snapshot", targets.getFirst().logicalKey());
-                    for (int i = 1; i < targets.size(); i++) {
-                        assertEquals("UiPassCompiler.blur|ui-blur-current-target-level-" + (i - 1), targets.get(i).logicalKey());
-                    }
-                }
-            }
-        }
-    }
-
-    @Test
     void countersAreFrameScoped() {
         var stats = new UiCommandStats();
         stats.beginFrame(1);
@@ -126,13 +100,15 @@ final class UiTransientTargetPlanTest {
         plan.begin(1919, 1079);
         for (var attachment : UiEffectTargets.Attachment.values()) plan.require(attachment);
         var targets = plan.finish();
-        assertEquals(6, targets.size());
+        assertEquals(8, targets.size());
         assertEquals("UI.materialOutput|combatant-ui-material-output", targets.get(0).logicalKey());
         assertEquals("UI.effects|combatant-ui-effects", targets.get(1).logicalKey());
         assertEquals("UI.glassSource|combatant-ui-glass-source", targets.get(2).logicalKey());
         assertEquals("UI.currentTargetSnapshot|combatant-ui-current-target-snapshot", targets.get(3).logicalKey());
         assertEquals("UI.uiUnderlay|combatant-ui-underlay", targets.get(4).logicalKey());
         assertEquals("UI.glassOverlay|combatant-ui-glass-overlay", targets.get(5).logicalKey());
+        assertEquals("UI.auxiliaryTargetSnapshot|combatant-ui-auxiliary-target-snapshot", targets.get(6).logicalKey());
+        assertEquals("UI.compositeSource|combatant-ui-composite-source", targets.get(7).logicalKey());
         for (var target : targets) {
             assertEquals(1919, target.width());
             assertEquals(1079, target.height());
@@ -140,39 +116,4 @@ final class UiTransientTargetPlanTest {
         }
     }
 
-    @Test
-    void textGlassDeclaresItsActualSceneQualityAndDomain() {
-        var plan = new UiTransientTargetPlan();
-        for (var source : UiBackdropRequest.SceneSource.values()) {
-            for (var quality : UiBlurQuality.values()) {
-                plan.begin(1919, 1079);
-                var request = new UiBackdropRequest(source, UiBackdropRequest.UiUnderlayMode.NONE,
-                        UiBackdropRequest.BlurParameters.of(quality, 1f),
-                        UiBackdropRequest.BlurParameters.NONE, 1f, 0f, null);
-                plan.requireTextSceneBlur(request);
-                var targets = plan.finish();
-                String domain = switch (source) {
-                    case CAPTURED_SCENE, STACKED_LENSES -> "captured-world";
-                    case CURRENT_TARGET -> "current-target";
-                    case UI_UNDERLAY -> "ui-underlay";
-                    case NONE -> null;
-                };
-                boolean fine = quality == UiBlurQuality.FINE;
-                assertEquals(domain == null ? 0 : fine ? 2 : quality.iterations, targets.size());
-                for (int i = 0; i < targets.size(); i++) {
-                    var target = targets.get(i);
-                    String suffix = fine ? (i == 0 ? "-fine-horizontal" : "-fine-vertical") : "-level-" + i;
-                    assertEquals("UiPassCompiler.blur|ui-blur-" + domain + suffix, target.logicalKey());
-                    assertEquals(fine ? 1919 : Math.max(1, 1919 >> (i + 1)), target.width());
-                    assertEquals(fine ? 1079 : Math.max(1, 1079 >> (i + 1)), target.height());
-                }
-            }
-        }
-        plan.begin(1919, 1079);
-        var sharp = new UiBackdropRequest(UiBackdropRequest.SceneSource.CURRENT_TARGET,
-                UiBackdropRequest.UiUnderlayMode.BLUR, UiBackdropRequest.BlurParameters.NONE,
-                UiBackdropRequest.BlurParameters.defaults(), 1f, 1f, null);
-        plan.requireTextSceneBlur(sharp);
-        assertTrue(plan.finish().isEmpty());
-    }
 }

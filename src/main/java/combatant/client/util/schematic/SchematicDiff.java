@@ -57,6 +57,8 @@ public final class SchematicDiff {
      *
      * @param schematic the stable source schematic
      * @param placement the fixed world transform
+     * @throws IllegalArgumentException if the declared non-air count is outside the volume or
+     *                                  differs from the indexed cells
      */
     public SchematicDiff(Schematic schematic, SchematicPlacement placement) {
         this.schematic = schematic;
@@ -69,9 +71,9 @@ public final class SchematicDiff {
         int sizeY = schematic.sizeY();
         int area = schematic.layerArea();
         this.layerStart = new int[sizeY + 1];
-        int count = 0;
-        for (int i = 0; i < schematic.volume(); i++) {
-            if (schematic.paletteIndexAt(i) != 0) count++;
+        int count = schematic.totalBlocks();
+        if (count < 0 || count > schematic.volume()) {
+            throw new IllegalArgumentException("Schematic non-air count outside volume: " + count);
         }
         this.cells = new int[count];
         int next = 0;
@@ -79,8 +81,15 @@ public final class SchematicDiff {
             layerStart[y] = next;
             int start = y * area;
             for (int i = start; i < start + area; i++) {
-                if (schematic.paletteIndexAt(i) != 0) cells[next++] = i;
+                if (schematic.paletteIndexAt(i) == 0) continue;
+                if (next == count) {
+                    throw new IllegalArgumentException("Schematic contains more non-air cells than declared: " + count);
+                }
+                cells[next++] = i;
             }
+        }
+        if (next != count) {
+            throw new IllegalArgumentException("Schematic non-air count mismatch: declared " + count + ", indexed " + next);
         }
         layerStart[sizeY] = next;
         this.status = new byte[count];

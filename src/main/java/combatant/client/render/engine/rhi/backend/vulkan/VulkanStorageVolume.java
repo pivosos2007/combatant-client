@@ -62,9 +62,7 @@ final class VulkanStorageVolume implements RhiStorageVolume, Destroyable {
         this.stats = stats;
         int usage = imageUsage(descriptor);
         RhiVolumeCapabilities capabilities = capabilities(backend, descriptor);
-        if (!capabilities.supportsDescriptor(descriptor)) {
-            throw new UnsupportedOperationException(firstFailure(capabilities, descriptor));
-        }
+        capabilities.requireDescriptor(descriptor);
 
         long createdImage = 0L;
         long createdAllocation = 0L;
@@ -209,14 +207,6 @@ final class VulkanStorageVolume implements RhiStorageVolume, Destroyable {
         if (descriptor.copySource()) usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         if (descriptor.copyDestination()) usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         return usage;
-    }
-
-    private static String firstFailure(RhiVolumeCapabilities capabilities, StorageVolumeDescriptor descriptor) {
-        if (!capabilities.allocation().supported()) return capabilities.allocation().reason();
-        if (descriptor.storage() && !capabilities.storageViews().supported()) return capabilities.storageViews().reason();
-        if (descriptor.sampled() && !capabilities.sampledViews().supported()) return capabilities.sampledViews().reason();
-        if ((descriptor.copySource() || descriptor.copyDestination()) && !capabilities.copy().supported()) return capabilities.copy().reason();
-        return "Vulkan 3D volume descriptor is unsupported";
     }
 
     @Override

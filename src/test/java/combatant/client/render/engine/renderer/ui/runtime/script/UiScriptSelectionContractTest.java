@@ -59,7 +59,7 @@ class UiScriptSelectionContractTest {
                 """.formatted(combo ? "comboBox" : "select",
                 virtualId != null ? "virtualId:'" + virtualId + "'," : "",
                 combo ? "presentQuery:p=>({children:p.query})," : "", !combo));
-        for (String file : new String[]{"select.js", "choice.js", "collection.js", "layout.js",
+        for (String file : new String[]{"select.js", "choice.js", "collection.js", "layout.js", "layout-size.js",
                 "control.js", "interaction.js", "text-field.js", "menu.js", "action-group.js",
                 "collection-actions.js", "portal.js", "virtual-navigation.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptSelectionContractTest.class

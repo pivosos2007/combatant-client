@@ -314,7 +314,9 @@ public final class UiNode {
         UiNode node = new UiNode(spec.key(), spec.type(),
                 previousComponentRoot == null ? List.of() : previousComponentRoot.componentIdentities);
         node.updateFromSpec(spec);
-        if (previousComponentRoot != null && node.key.equals(previousComponentRoot.key))
+        // The queue visits only identities on the new root. A retained outer component
+        // must keep its scoped output even when the inner semantic suffix is replaced.
+        if (previousComponentRoot != null && !node.componentIdentities.isEmpty())
             UiComponentPublicationQueue.preserveScopedOutputs(node, previousComponentRoot.props);
         return node;
     }
@@ -691,6 +693,23 @@ public final class UiNode {
             runtimePropsPrepared = true;
         }
         props.updateRuntimeFloat(property, value);
+    }
+
+    /**
+     * Reconciler-only fallback write after a before-image has been recorded, including for
+     * skipped subtrees. Always copy on a changed value: the existing runtime-owned map
+     * may still be the journal's live storage and contain active compiled slots.
+     *
+     * @return true if candidate storage was replaced; layout invalidation belongs to the journal
+     */
+    public boolean stageRetiredScalarFallback(String property, float value) {
+        if (!Float.isFinite(value) || !(props.get(property) instanceof Float current))
+            throw new IllegalArgumentException("Invalid scalar fallback");
+        if (Float.floatToIntBits(current) == Float.floatToIntBits(value)) return false;
+        props = props.runtimeCopy(1);
+        runtimePropsPrepared = true;
+        props.updateRuntimeFloat(property, value);
+        return true;
     }
 
     private void syncDisabledState() {

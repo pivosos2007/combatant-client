@@ -13,12 +13,36 @@ import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
-/** Native non-tessellated triangle pipeline. Supports SSBO vertex fetch and indirect indexed draws. */
+/**
+ * Native vertex/fragment triangle pipeline declaration for ordinary vertex input or SSBO
+ * vertex fetch and indexed indirect draws. It does not declare hardware mesh/task shaders.
+ * Construction checks logical arguments but neither queries hardware support nor compiles shaders.
+ *
+ * @param label diagnostic label; null or blank selects the vertex shader identifier
+ * @param vertexShader non-null vertex shader resource identifier
+ * @param fragmentShader non-null fragment shader resource identifier
+ * @param vertexLayout vertex input layout with a non-null native format
+ * @param resources declared bindings; null selects the empty layout
+ * @param blendMode blending policy; null selects premultiplied alpha
+ * @param depthMode depth policy; null selects disabled
+ * @param cullMode culling policy; null selects none
+ * @param colorFormats nonempty ordered attachment formats, copied on construction
+ * @param depthFormat depth attachment format; required when depth is enabled
+ * @param samples requested sample count: 1, 2, 4, 8 or 16
+ */
 public record MeshPipelineDescriptor(String label, Identifier vertexShader, Identifier fragmentShader,
                                      VertexLayoutSpec vertexLayout, ShaderResourceLayout resources,
                                      AdvancedBlendMode blendMode, AdvancedDepthMode depthMode,
                                      AdvancedCullMode cullMode, List<GpuFormat> colorFormats,
                                      @Nullable GpuFormat depthFormat, int samples) implements NativeGraphicsDescriptor {
+    /**
+     * Snapshots color formats and normalizes optional state. Does not check format aspects,
+     * supported sample counts on a specific device or shader compatibility.
+     *
+     * @throws IllegalArgumentException if a required shader or native layout is missing,
+     *         color formats are absent or contain null, the sample count is not allowed,
+     *         or depth is enabled without a depth format
+     */
     public MeshPipelineDescriptor {
         if (vertexShader == null || fragmentShader == null || vertexLayout == null || vertexLayout.nativeFormat() == null)
             throw new IllegalArgumentException("Native mesh pipeline requires vertex/fragment and vertex layout");

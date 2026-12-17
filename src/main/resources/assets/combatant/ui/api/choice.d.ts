@@ -12,7 +12,13 @@ import type { UiMotionDeclaration } from './interaction.js';
 import type { UiVirtualNavigationDeclaration, UiVirtualSelectionView } from './virtual-navigation.js';
 
 export type UiChoiceMode = 'single' | 'multiple';
-export type UiChoiceItem = Readonly<UiButtonActions & { id: UiCollectionKey; disabled?: boolean }>;
+/** Controlled option. Action references remain required even when activation is blocked. */
+export type UiChoiceItem = Readonly<UiButtonActions & {
+  id: UiCollectionKey;
+  disabled?: boolean;
+  /** Item-level host policy; combines with group readOnly without changing selection. */
+  readOnly?: boolean;
+}>;
 export type UiChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> = {
   items: readonly T[];
   /** Authoritative selection; omitted items may remain selected. */
@@ -27,6 +33,7 @@ export type UiChoiceProps<M extends UiChoiceMode, T extends UiChoiceItem> = {
 };
 export type UiChoiceDefinition<T extends UiChoiceItem> = {
   motions?: Readonly<Partial<Record<UiButtonSignal<'radio'>, UiMotionDeclaration>>>;
+  /** readOnly is the effective group-or-item policy; disabled is the effective native block. */
   present: UiButtonDefinition<'radio', { item: Readonly<T>; readOnly: boolean }>['present'];
 };
 type UiVirtualChoiceSelection<M extends UiChoiceMode, T extends UiChoiceItem> = M extends 'single'

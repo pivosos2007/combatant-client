@@ -16,6 +16,10 @@ import java.util.Objects;
  * Retain the same program identity for all consumers of one resolved field in a frame.
  */
 public record UiCoverageProgram(List<Term> terms) {
+    /** Constant unit coverage across the finite logical target; independent of element bounds. */
+    public static final UiCoverageProgram FULL = of(new UiCoverageField(UiCoverageField.Metric.LINEAR,
+            UiCoverageField.Transform.translated(0f, 0f), 0f, 1f, 1f, 1f, UiCoverageField.Curve.LINEAR));
+
     public enum Combine {
         REPLACE(0), INTERSECTION(1), UNION(2), MULTIPLY(3), DIFFERENCE(4);
 

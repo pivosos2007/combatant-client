@@ -22,7 +22,9 @@ final class UiEffectTargets {
         CAPTURED_SCENE("combatant-ui-glass-source", "UI.glassSource"),
         CURRENT_TARGET_SNAPSHOT("combatant-ui-current-target-snapshot", "UI.currentTargetSnapshot"),
         UI_UNDERLAY("combatant-ui-underlay", "UI.uiUnderlay"),
-        GLASS_OVERLAY("combatant-ui-glass-overlay", "UI.glassOverlay");
+        GLASS_OVERLAY("combatant-ui-glass-overlay", "UI.glassOverlay"),
+        AUXILIARY_TARGET_SNAPSHOT("combatant-ui-auxiliary-target-snapshot", "UI.auxiliaryTargetSnapshot"),
+        COMPOSITE_SOURCE("combatant-ui-composite-source", "UI.compositeSource");
 
         private final String name;
         private final String owner;

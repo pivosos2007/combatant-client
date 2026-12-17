@@ -233,7 +233,6 @@ final class JavetUiEngine implements UiScriptEngine {
     private final class InstanceImpl implements Instance {
         private final long instanceId = ++nextInstanceId;
         private long requestRevision, editRevision;
-        private long editOwnerRevision;
         private Prepared prepared;
         private PendingOwner pendingOwner;
         // Only detached identities cross the lane boundary; Prepared remains lane-confined.
@@ -259,6 +258,16 @@ final class JavetUiEngine implements UiScriptEngine {
             return acknowledgedOwnerRevision;
         }
 
+        @Override public boolean prepareOwnerRender(UiScriptRenderResult result) {
+            checkOwner();
+            PendingOwner pending = pendingOwner;
+            if (pending == null) return false;
+            if (pending.result != result) throw new IllegalStateException("UI owner result identity mismatch");
+            return !released && !closed && session != null && session.isUsable()
+                    && result.success() && result.publication() != null
+                    && result.publication() == pendingPublication;
+        }
+
         @Override public boolean completeOwnerRender(UiScriptRenderResult result, boolean applied) {
             checkOwner();
             PendingOwner pending = pendingOwner;
@@ -268,13 +277,12 @@ final class JavetUiEngine implements UiScriptEngine {
                 closeRuntime();
                 return false;
             }
+            boolean admitted = applied && prepareOwnerRender(result);
             pendingOwner = null;
-            boolean admitted = applied && result.success() && result.publication() == pendingPublication;
             try {
                 try {
                     if (admitted) {
                         liveAcknowledgement = null;
-                        editOwnerRevision = 0L;
                         if (pending.candidate) publish(pending.active);
                     } else if (pending.candidate) {
                         pending.active.close();
@@ -289,13 +297,11 @@ final class JavetUiEngine implements UiScriptEngine {
                 }
                 if (admitted) {
                     acknowledgedOwnerRevision = result.publication().revision();
-                    editOwnerRevision = acknowledgedOwnerRevision;
                     liveAcknowledgement = result.publication();
                 }
                 return admitted;
             } catch (RuntimeException | Error failure) {
                 liveAcknowledgement = null;
-                editOwnerRevision = 0L;
                 throw failure;
             } finally {
                 pendingPublication = null;
@@ -306,6 +312,10 @@ final class JavetUiEngine implements UiScriptEngine {
             return publication != null && (publication == pendingPublication || publication == liveAcknowledgement);
         }
 
+        @Override public boolean ownsAcknowledgedPublication(UiScriptRenderResult.Publication publication) {
+            return publication != null && publication == liveAcknowledgement;
+        }
+
         private void revokePublications() {
             pendingPublication = null;
             liveAcknowledgement = null;
@@ -313,7 +323,6 @@ final class JavetUiEngine implements UiScriptEngine {
 
         private void publish(Prepared candidate) {
             Prepared previous = prepared;
-            editOwnerRevision = 0L;
             animationExchange = null;
             prepared = candidate;
             warmCore = candidate.core;
@@ -334,8 +343,7 @@ final class JavetUiEngine implements UiScriptEngine {
             // module's linked graph. The exact publication must match the linked generation,
             // not the latest catalog. recordImports/refreshIfUnchanged enforce graph identity.
             if (released || closed || pendingOwner != null || prepared == null || prepared.module != module
-                    || publication.instance() != instanceId || publication.generation() != prepared.sourceGeneration
-                    || publication.revision() != acknowledgedOwnerRevision || publication.revision() != editOwnerRevision
+                    || !ownsAcknowledgedPublication(publication)
                     || session == null || !session.isUsable()
                     || prepared.animationExchange == null) {
                 throw new IllegalStateException("Animation requires the acknowledged script instance and export");
@@ -369,8 +377,10 @@ final class JavetUiEngine implements UiScriptEngine {
             checkOwner();
             // An unchanged module retains its linked generation across unrelated catalog reloads.
             // The exact instance-local owner revision still gates the callback and packet encoding.
+            var acknowledged = liveAcknowledgement;
             if (released || closed || pendingOwner != null || prepared == null || prepared.module != module
-                    || expectedOwnerRevision <= 0 || expectedOwnerRevision != editOwnerRevision
+                    || acknowledged == null || expectedOwnerRevision <= 0
+                    || expectedOwnerRevision != acknowledged.revision()
                     || session == null || !session.isUsable()) {
                 throw new IllegalStateException("Setting edit requires the acknowledged live script instance");
             }
@@ -404,10 +414,7 @@ final class JavetUiEngine implements UiScriptEngine {
             if (released || closed) throw new IllegalStateException("UI instance is closed");
             if (pendingOwner != null) throw new IllegalStateException("UI result is awaiting owner decision");
             if (module == null) return UiScriptRenderResult.failed(new UiScriptRuntimeError(null, "load", "Script module is null", null));
-            if (!deferOwner) {
-                editOwnerRevision = 0L;
-                liveAcknowledgement = null;
-            }
+            if (!deferOwner) liveAcknowledgement = null;
             String phase = "prepare";
             long linkedGeneration = -1L;
             try {
@@ -483,7 +490,6 @@ final class JavetUiEngine implements UiScriptEngine {
             if (prepared != null) prepared.close();
             prepared = null;
             animationExchange = null;
-            editOwnerRevision = 0L;
             instances.remove(this);
             pruneCores();
         }
@@ -517,7 +523,6 @@ final class JavetUiEngine implements UiScriptEngine {
             if (instance.prepared != null) instance.prepared.close();
             instance.prepared = null;
             instance.animationExchange = null;
-            instance.editOwnerRevision = 0L;
         }
         for (Core core : cores) core.close();
         cores.clear();

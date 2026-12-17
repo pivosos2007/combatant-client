@@ -192,39 +192,6 @@ public final class UiBlurResources {
         return glassOverlay;
     }
 
-    /**
-     * Frame-local scratch snapshot of the color accumulated in the active UI target.
-     *
-     * <p>Unlike {@link #glassSource}, this is captured at the ordered glass boundary. It is used
-     * by large UI-native glass surfaces (for example the Map browser) that must refract everything
-     * already drawn in the current screen, without depending on replay into the UI-underlay target.</p>
-     */
-    public static @Nullable GpuTextureView captureCurrentTarget(
-            Minecraft minecraft,
-            RenderTarget source) {
-        return captureCurrentTarget(
-                minecraft, source != null ? source.getColorTextureView() : null);
-    }
-
-    /**
-     * Snapshots the actual color attachment currently receiving UI draws, preserving ordered
-     * CURRENT_TARGET capture even when the source differs from mainRenderTarget.
-     */
-    public static @Nullable GpuTextureView captureCurrentTarget(
-            Minecraft minecraft,
-            @Nullable GpuTextureView sourceView) {
-        return captureCurrentTarget(minecraft, sourceView, true);
-    }
-
-    /** A stack-only snapshot is never a blur input; it need not flush the scene-blur cache. */
-    public static @Nullable GpuTextureView captureCurrentTarget(
-            Minecraft minecraft,
-            @Nullable GpuTextureView sourceView, boolean invalidatesSurfaceBlur) {
-        advanceBlurRevision(UiEffectTargets.Domain.CURRENT_TARGET);
-        if (invalidatesSurfaceBlur) invalidateSurfaceBlur();
-        return UiSceneResources.captureCurrentTarget(minecraft, sourceView);
-    }
-
     static void invalidateSurfaceBlur() {
         advanceBlurRevision(UiEffectTargets.Domain.SURFACE);
     }

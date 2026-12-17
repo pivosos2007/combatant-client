@@ -15,6 +15,32 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.ArrayList;
 
+/**
+ * Describes a native indexed graphics draw, using triangle or patch topology from the
+ * pipeline. The command borrows the mesh, attachment views, pipeline and bound resources;
+ * it snapshots the binding lists but does not retain native handles or frame table leases.
+ * It neither submits GPU work nor establishes memory dependencies. The caller must keep
+ * resources valid until the backend has consumed them and arrange producer/consumer barriers.
+ *
+ * @param label diagnostic label; null or blank selects the default
+ * @param pipeline borrowed native graphics pipeline
+ * @param colorAttachments nonempty ordered color target views
+ * @param depthAttachment optional depth target view
+ * @param mesh borrowed indexed geometry
+ * @param storageBindings storage-buffer bindings
+ * @param sampledTextures sampled 2D texture bindings
+ * @param storageImages storage 2D image bindings
+ * @param sampledVolumes sampled 3D volume bindings
+ * @param indirectCommands optional storage buffer with indirect-source usage; null selects direct draw
+ * @param indirectOffset first indirect record byte offset, aligned to four bytes when indirect
+ * @param indirectDrawCount positive number of indirect records when indirect
+ * @param indirectStrideBytes distance between indirect records, at least 20 bytes and four-byte aligned
+ * @param uniformBindings native uniform-buffer ranges
+ * @param tableBindings read-only table leases resolved at submission time
+ * @param scissor optional native target clip, intersected with target bounds by the backend
+ * @param instanceCount positive direct instance count; must be one for an indirect draw,
+ *        whose per-record instance count is read from the indirect buffer
+ */
 public record PatchDrawCommand(String label,
                                RhiPatchPipeline pipeline,
                                List<GpuTextureView> colorAttachments,
@@ -30,6 +56,19 @@ public record PatchDrawCommand(String label,
                                List<ReadOnlyTableBinding> tableBindings,
                                @Nullable NativeDrawScissor scissor,
                                int instanceCount) implements RhiGraphicsCommand {
+    /**
+     * Normalizes null binding lists to empty immutable lists and copies supplied lists.
+     * For indirect draws, checks the logical command-buffer range through the final
+     * 20-byte indexed record, without requiring trailing stride padding. The indirect
+     * offset, count and stride are not validated for a direct draw.
+     * Pipeline/attachment compatibility, device limits, native liveness, resolved binding
+     * uniqueness and GPU-produced record contents are not established by construction.
+     *
+     * @throws IllegalArgumentException if the pipeline, mesh or color targets are absent,
+     *         a color target is null, instance count is invalid, or the indirect range is invalid
+     * @throws NullPointerException if a binding list contains a null entry
+     * @throws IllegalStateException if the indirect buffer layout has a runtime-sized tail
+     */
     public PatchDrawCommand {
         label = label == null || label.isBlank() ? "combatant-patches" : label;
         if (pipeline == null || colorAttachments == null || colorAttachments.isEmpty()
@@ -45,15 +84,12 @@ public record PatchDrawCommand(String label,
         tableBindings = tableBindings == null || tableBindings.isEmpty() ? List.of() : List.copyOf(tableBindings);
         if (instanceCount < 1 || indirectCommands != null && instanceCount != 1)
             throw new IllegalArgumentException("Invalid direct instance count");
-        if (indirectCommands != null && (!indirectCommands.descriptor().indirectSource()
-                || indirectOffset < 0 || (indirectOffset & 3) != 0
-                || indirectDrawCount < 1 || indirectStrideBytes < 20 || (indirectStrideBytes & 3) != 0
-                || (long) (indirectDrawCount - 1) * indirectStrideBytes > Long.MAX_VALUE - indirectOffset
-                || indirectOffset + (long) (indirectDrawCount - 1) * indirectStrideBytes
-                    > indirectCommands.descriptor().byteSize() - 20L))
+        if (indirectCommands != null && !IndexedIndirectRange.fits(indirectCommands.descriptor(), indirectOffset,
+                indirectDrawCount, indirectStrideBytes))
             throw new IllegalArgumentException("Invalid indexed-indirect draw range/count/stride");
     }
 
+    /** Creates a draw with no uniform or table bindings, no scissor and one direct instance. Other arguments follow the canonical contract. */
     public PatchDrawCommand(String label, RhiPatchPipeline pipeline, List<GpuTextureView> colors,
                             @Nullable GpuTextureView depth, GpuMeshHandle mesh,
                             List<StorageBinding> buffers, List<SampledTextureBinding> samplers,
@@ -64,6 +100,7 @@ public record PatchDrawCommand(String label,
                 indirectCommands, indirectOffset, indirectDrawCount, indirectStrideBytes, List.of(), List.of());
     }
 
+    /** Creates a draw with explicit uniform and table bindings, no scissor and one direct instance. Other arguments follow the canonical contract. */
     public PatchDrawCommand(String label, RhiPatchPipeline pipeline, List<GpuTextureView> colors,
                             @Nullable GpuTextureView depth, GpuMeshHandle mesh,
                             List<StorageBinding> buffers, List<SampledTextureBinding> samplers,
@@ -76,7 +113,16 @@ public record PatchDrawCommand(String label,
                 uniforms, tables, null, 1);
     }
 
-    /** Ordered direct composition currently admits only color-only, shader-read-only triangle draws. */
+    /**
+     * Checks admission to ordered direct composition: triangle topology, exactly one
+     * color target, no depth/indirect/image/volume bindings, and only sampled textures,
+     * uniform buffers or non-writable storage declarations. Explicit storage bindings
+     * must be non-writable. Sampling the same underlying color texture is rejected
+     * even if its view differs. Table-derived bindings are resolved and checked later
+     * by the native backend; this is not a full native validation or synchronization step.
+     *
+     * @throws IllegalArgumentException if a draw violates these admission constraints
+     */
     public void requireOrderedDirect() {
         if (!(pipeline instanceof RhiMeshPipeline) || pipeline.controlPoints() != 0
                 || indirectCommands != null || colorAttachments.size() != 1 || depthAttachment != null
@@ -100,7 +146,16 @@ public record PatchDrawCommand(String label,
         }
     }
 
-    /** Resolves frame leases immediately before submission; null means no additional bindings. */
+    /**
+     * Resolves each borrowed frame table lease to its storage-buffer or sampled-texture
+     * transport after checking backend ownership. Appends resolved bindings in table
+     * declaration order to the corresponding existing binding list. A list is copied
+     * only when a binding is appended. This operation does not extend lease lifetime,
+     * allocate a table, or reject duplicate shader slots; the backend validates the result.
+     *
+     * @param backend active native backend against which leases are checked
+     * @return immutable merged binding lists, or null if no table leases were supplied
+     */
     public @Nullable ResolvedTables resolveTables(AdvancedShaderBackend backend) {
         if (tableBindings.isEmpty()) return null;
         ArrayList<StorageBinding> buffers = null;
@@ -123,8 +178,16 @@ public record PatchDrawCommand(String label,
                 sampled != null ? List.copyOf(sampled) : sampledTextures);
     }
 
+    /**
+     * Merged binding lists returned by {@link #resolveTables(AdvancedShaderBackend)}.
+     * That method supplies immutable lists; direct construction of this record does not copy them.
+     *
+     * @param storage storage-buffer bindings including resolved table transports
+     * @param sampled sampled-texture bindings including resolved table transports
+     */
     public record ResolvedTables(List<StorageBinding> storage, List<SampledTextureBinding> sampled) {}
 
+    /** Creates a draw with a single indirect record and a 20-byte stride, or a direct draw when the buffer is null. Other arguments follow the canonical contract. */
     public PatchDrawCommand(String label, RhiPatchPipeline pipeline, List<GpuTextureView> colors,
                             @Nullable GpuTextureView depth, GpuMeshHandle mesh,
                             List<StorageBinding> buffers, List<SampledTextureBinding> samplers,
@@ -134,6 +197,7 @@ public record PatchDrawCommand(String label,
                 indirectCommands, indirectOffset, 1, 20);
     }
 
+    /** Creates a direct draw with explicit sampled-volume bindings and one instance. Other arguments follow the canonical contract. */
     public PatchDrawCommand(String label, RhiPatchPipeline pipeline, List<GpuTextureView> colors,
                             @Nullable GpuTextureView depth, GpuMeshHandle mesh,
                             List<StorageBinding> buffers, List<SampledTextureBinding> samplers,
@@ -141,6 +205,7 @@ public record PatchDrawCommand(String label,
         this(label, pipeline, colors, depth, mesh, buffers, samplers, images, volumes, null, 0L, 1, 20);
     }
 
+    /** Creates a direct draw without sampled-volume bindings, using the ordered color target list. Other arguments follow the canonical contract. */
     public PatchDrawCommand(String label,
                             RhiPatchPipeline pipeline,
                             List<GpuTextureView> colorAttachments,
@@ -153,6 +218,7 @@ public record PatchDrawCommand(String label,
                 storageBindings, sampledTextures, storageImages, List.of());
     }
 
+    /** Creates a direct draw with one color target and no sampled-volume bindings. Other arguments follow the canonical contract. */
     public PatchDrawCommand(String label, RhiPatchPipeline pipeline, GpuTextureView colorAttachment,
                             @Nullable GpuTextureView depthAttachment, GpuMeshHandle mesh,
                             List<StorageBinding> storageBindings, List<SampledTextureBinding> sampledTextures,
@@ -161,6 +227,7 @@ public record PatchDrawCommand(String label,
                 storageBindings, sampledTextures, storageImages, List.of());
     }
 
+    /** Creates a direct draw with one color target and only explicit storage-buffer bindings. Other arguments follow the canonical contract. */
     public PatchDrawCommand(String label, RhiPatchPipeline pipeline, GpuTextureView colorAttachment,
                             @Nullable GpuTextureView depthAttachment, GpuMeshHandle mesh,
                             List<StorageBinding> storageBindings) {
@@ -168,6 +235,12 @@ public record PatchDrawCommand(String label,
                 storageBindings, List.of(), List.of(), List.of());
     }
 
+    /**
+     * Returns the only color target for a single-target draw.
+     *
+     * @return the borrowed color attachment view
+     * @throws IllegalStateException if more than one color attachment is declared
+     */
     public GpuTextureView colorAttachment() {
         if (colorAttachments.size() != 1) {
             throw new IllegalStateException("Patch draw has " + colorAttachments.size() + " color attachments");

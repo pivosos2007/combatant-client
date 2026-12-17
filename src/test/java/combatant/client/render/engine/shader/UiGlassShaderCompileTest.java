@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.shader;
 
+import combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendMode;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -18,10 +19,34 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.HashSet;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.lwjgl.util.shaderc.Shaderc.*;
 
 final class UiGlassShaderCompileTest {
+    @Test
+    void standardColorBlendOpcodesMatchSharedShaderAndDoNotOverlapOpticalResponses() throws java.io.IOException {
+        String shader = Files.readString(Path.of("src/main/resources/assets/combatant/shaders/ui/includes/ui_backdrop_blend.glsl"));
+        var ids = new HashSet<Integer>();
+        int standardCount = 0;
+        for (var mode : UiBackdropBlendMode.values()) {
+            assertTrue(ids.add(mode.shaderId()), mode.name());
+            if (mode.isStandardColorBlend()) {
+                standardCount++;
+                String constant = "COMBATANT_BLEND_" + mode.name();
+                assertTrue(shader.contains("const int " + constant + " = " + mode.shaderId() + ";"), mode.name());
+                assertTrue(shader.contains("mode == " + constant), mode.name());
+                assertTrue(mode.shaderId() < 6 || mode.shaderId() > 10, mode.name());
+            } else {
+                assertTrue(mode.shaderId() >= 6 && mode.shaderId() <= 10, mode.name());
+            }
+        }
+        assertEquals(16, standardCount);
+        assertEquals(5, ids.size() - standardCount);
+        assertEquals(6, UiBackdropBlendMode.NEGATIVE.shaderId());
+        assertEquals(10, UiBackdropBlendMode.SOLARIZE.shaderId());
+    }
+
     @Test
     void compilesDefaultAndCustomVisualsWithEveryClipAndUnderlayVariant() {
         ResourceManager resources = (ResourceManager) Proxy.newProxyInstance(

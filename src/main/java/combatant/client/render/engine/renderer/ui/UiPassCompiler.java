@@ -15,8 +15,6 @@ import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.clip.UiScissorSnapshot;
-import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
-import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.effect.UiSurfaceEffectLowering;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.RhiGraphicsCommand;
@@ -200,8 +198,51 @@ public final class UiPassCompiler {
                 ? batcher.resolveHudBackdropView(mc)
                 : uiUnderlayView;
 
-        float screenW = mc.getWindow().getWidth();
-        float screenH = mc.getWindow().getHeight();
+        return compileDirect(batcher, finish, orderedBatchCount, mc,
+                new UiDirectTarget(mainColorView, secondaryReplayView,
+                        mc.getWindow().getWidth(), mc.getWindow().getHeight(), false));
+    }
+
+    /** Lowers one detached source recording synchronously; it never enters the root pass queue. */
+    void executeIsolatedDirect(OrderedUiBatcher batcher, UiSurfaceCompositor.Destination destination,
+                               combatant.client.render.engine.core.RenderFrameContext frame,
+                               combatant.client.render.engine.rhi.CombatantRhi rhi) {
+        if (compiling) throw new IllegalStateException("Recursive UI direct lowering");
+        if (batcher.order.isEmpty()) return;
+        if (classifyOrdered(batcher) != OrderedKind.DIRECT || batcher.hudBackdropContribution)
+            throw new IllegalArgumentException("Isolated source requires source-independent UI draws");
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getWindow() == null)
+            throw new IllegalStateException("No UI viewport");
+        UiDirectTarget target = UiDirectTarget.isolated(destination);
+        if (!batcher.prepareSubmissionBorrows())
+            throw new IllegalStateException("Isolated source texture pins are not frame-owned");
+
+        compiling = true;
+        try {
+            UiBatchPlan.Pass pass = compileDirect(batcher, true, batcher.pendingBatchCount(), mc, target);
+            boolean submitted = false;
+            try {
+                if (!pass.drawCommands().isEmpty()) {
+                    UiPassExecutor.invalidateCapturedWrites(pass.drawCommands());
+                    submitted = true;
+                    rhi.drawMeshes(pass.drawCommands());
+                }
+                pass.executeWork(frame, rhi);
+            } finally {
+                if (!submitted) closeDraws(pass.drawCommands());
+            }
+        } finally {
+            compiling = false;
+        }
+    }
+
+    private UiBatchPlan.Pass compileDirect(OrderedUiBatcher batcher, boolean finish,
+                                          int orderedBatchCount, Minecraft mc, UiDirectTarget target) {
+        GpuTextureView mainColorView = target.primary();
+        GpuTextureView secondaryReplayView = target.replay();
+        float screenW = target.width();
+        float screenH = target.height();
         ArrayList<RhiDrawCommand> draws = drawScratch;
         draws.clear();
         primaryScratch.clear();
@@ -221,6 +262,7 @@ public final class UiPassCompiler {
             for (Object entry : batcher.order) {
                 if (entry instanceof TextBatch textBatch) {
                     if (textBatch.isEmpty()) continue;
+                    if (target.isolated()) target.requireText(textBatch, appliedScissor);
                     vertices += textBatch.mesh.getVertexCount();
                     indices += textBatch.mesh.getIndicesCount();
                     logicalDraws++;
@@ -235,8 +277,10 @@ public final class UiPassCompiler {
                             textBatch.mesh,
                             textBatch.pipeline,
                             textBatch.placement,
-                            textBatch.clipSnapshot
+                            textBatch.clipSnapshot,
+                            mainColorView
                     );
+                    if (target.isolated()) target.requireOrdinary(draws, mirrorStart);
                     if (textBatch.effectChain.active()) UiSurfaceEffectLowering.apply(draws, mirrorStart, textBatch.effectChain, screenW, screenH);
                     OrderedUiBatcher.mirrorNewDraws(draws, mirrorStart,
                             secondaryReplayView);
@@ -247,6 +291,7 @@ public final class UiPassCompiler {
                 DrawBatch batch = (DrawBatch) entry;
                 if (batch.mesh.isBuilding()) batch.mesh.end();
                 if (batch.mesh.getIndicesCount() <= 0) continue;
+                if (target.isolated()) target.requireBatch(batch, pipelineFor(batch), appliedScissor);
 
                 logicalDraws++;
                 vertices += batch.mesh.getVertexCount();
@@ -297,6 +342,7 @@ public final class UiPassCompiler {
 
                 int mirrorStart = draws.size();
                 builder.endTo(draws);
+                if (target.isolated()) target.requireOrdinary(draws, mirrorStart);
                 if (batch.effectChain.active()) UiSurfaceEffectLowering.apply(draws, mirrorStart, batch.effectChain, screenW, screenH);
                 OrderedUiBatcher.mirrorNewDraws(draws, mirrorStart,
                         secondaryReplayView);
@@ -421,8 +467,7 @@ public final class UiPassCompiler {
         for (Object entry : batcher.order) {
             if (entry instanceof ItemBatch) {
                 hasItems = true;
-            } else if (entry instanceof TextBatch textBatch) {
-                if (textBatch.liquidGlass) return OrderedKind.CAPTURE_AWARE;
+            } else if (entry instanceof TextBatch) {
                 hasDraws = true;
             } else if (entry instanceof DrawBatch batch) {
                 if (batch.type.usesBlur()
@@ -488,20 +533,9 @@ public final class UiPassCompiler {
         boolean needsMaterialOutput = false;
         boolean needsCapturedScene = false;
         boolean needsCurrentTargetSnapshot = false;
+        boolean needsAuxiliaryTargetSnapshot = false;
         boolean needsUiUnderlay = false;
         for (Object entry : batcher.order) {
-            if (entry instanceof TextBatch textBatch && textBatch.liquidGlass) {
-                UiBackdropRequest request = textBatch.backdropRequest != null
-                        ? textBatch.backdropRequest
-                        : UiBackdropRequest.capturedSceneGlass(textBatch.glassBounds,
-                                UiBlurQuality.LIQUID_GLASS, UiBlurQuality.GLASS_OFFSET_PX);
-                needsCapturedScene |= request.requiresCapturedScene();
-                needsUiUnderlay |= request.requiresUiUnderlayCapture();
-                needsCurrentTargetSnapshot |= request.sceneSource() == UiBackdropRequest.SceneSource.CURRENT_TARGET;
-                transientPlan.requireTextSceneBlur(request);
-                transientPlan.requireTextReplaySnapshot(request);
-                continue;
-            }
             if (!(entry instanceof DrawBatch batch)) continue;
             needsEffectsTarget |= batch.type.usesBlur();
             // Captured-world reads also reserve scratch for the possible replay-alias copy.
@@ -519,6 +553,8 @@ public final class UiPassCompiler {
                     (batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.CURRENT_TARGET
                             || batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.STACKED_LENSES)
                             && batch.type.usesPreparedGlass();
+            needsAuxiliaryTargetSnapshot |= batch.type.usesPreparedGlass()
+                    && batch.backdropRequest.sceneSource() == combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest.SceneSource.STACKED_LENSES;
             boolean independentUnderlayBlur = batch.type.usesPreparedGlass()
                     && batch.backdropRequest.requiresIndependentUnderlayBlur();
             needsCurrentTargetSnapshot |= independentUnderlayBlur;
@@ -547,6 +583,7 @@ public final class UiPassCompiler {
         if (needsEffectsTarget) transientPlan.require(UiEffectTargets.Attachment.EFFECTS);
         if (needsCapturedScene) transientPlan.require(UiEffectTargets.Attachment.CAPTURED_SCENE);
         if (needsCurrentTargetSnapshot) transientPlan.require(UiEffectTargets.Attachment.CURRENT_TARGET_SNAPSHOT);
+        if (needsAuxiliaryTargetSnapshot) transientPlan.require(UiEffectTargets.Attachment.AUXILIARY_TARGET_SNAPSHOT);
         if (needsUiUnderlay) transientPlan.require(UiEffectTargets.Attachment.UI_UNDERLAY);
         return transientPlan.finish();
     }
@@ -561,14 +598,12 @@ public final class UiPassCompiler {
         for (Object entry : batcher.order) {
             if (entry instanceof ItemBatch) {
                 items = true;
-            } else if (entry instanceof TextBatch textBatch) {
-                preparedGlass |= textBatch.liquidGlass;
             } else if (entry instanceof DrawBatch batch) {
                 blur |= batch.type.usesBlur();
                 preparedGlass |= batch.type.usesPreparedGlass();
                 climateRefraction |= batch.type.usesClimate();
                 shaderScene |= batch.requiresShaderScene();
-            } else {
+            } else if (!(entry instanceof TextBatch)) {
                 unknown = true;
             }
         }

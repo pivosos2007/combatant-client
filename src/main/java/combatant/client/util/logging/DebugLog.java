@@ -12,11 +12,9 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
 import java.util.IllegalFormatException;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 /**
  * Process-wide diagnostic logging with mode-based admission before dispatch to SLF4J.
@@ -28,15 +26,18 @@ import java.util.concurrent.ConcurrentMap;
  * The logging backend may independently filter admitted messages.</p>
  *
  * <p>One-shot keys and state histories occupy two separate, process-wide namespaces shared
- * across branches and severities. Neither is cleared by mode changes. Use stable, distinct keys;
- * these collections have no eviction policy. A null key shares the literal {@code <null>} key.
- * In a stable mode, one-shot methods reserve a key only after passing mode admission,
- * but before formatting or backend dispatch. A failed or backend-filtered dispatch still
- * consumes the key. Mode changes do not replay suppressed messages.
+ * across branches and severities. Each retains at most 4096 entries in least-recently-used
+ * order, independent of mode changes. Eviction permits a key to be observed again as new.
+ * These are entry-count limits, not byte limits. A null key shares the literal {@code <null>} key.
+ * One-shot methods reserve a key only after passing mode admission, but before formatting
+ * or backend dispatch. A failed or backend-filtered dispatch still consumes the key while retained.
  * State changes are detected by the result of {@link String#valueOf(Object)}, not object identity
  * or equality. A non-null state must return non-null text from its {@code toString()} method.
- * Updates to individual keys are thread-safe, but admission, history mutation and
- * dispatch are not atomic with respect to mode changes or concurrent logging calls.</p>
+ * State history is updated even for suppressed calls; mode changes do not replay messages.
+ * Each logging operation captures its admission decision once, before history updates or
+ * formatting. An admitted operation may dispatch after a concurrent mode change; a suppressed
+ * operation does not become admitted retroactively. History updates are serialized within each
+ * namespace, but backend dispatch is outside the history lock and need not follow history order.</p>
  *
  * <p>Message methods accept SLF4J-style {@code {}} placeholders or a legacy printf pattern.
  * An unescaped SLF4J placeholder takes precedence over legacy formatting. A null argument array
@@ -48,12 +49,14 @@ public enum DebugLog {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Combatant");
     private static final String ROOT_PREFIX = "[Combatant][Debug] ";
-    private static final Set<String> ONCE_KEYS = ConcurrentHashMap.newKeySet();
-    private static final ConcurrentMap<String, String> LAST_STATES = new ConcurrentHashMap<>();
+    private static final int HISTORY_LIMIT = 4096;
+    private static final History<Boolean> ONCE_KEYS = new History<>(HISTORY_LIMIT);
+    private static final History<String> LAST_STATES = new History<>(HISTORY_LIMIT);
     private static volatile DebugMode mode = DebugMode.OFF;
 
     /**
      * Changes the diagnostic admission policy without resetting one-shot keys or state histories.
+     * Operations that already captured admission retain their decision.
      * @param mode the new mode, or {@code null} to disable diagnostics
      */
     public static void setMode(DebugMode mode) {
@@ -79,12 +82,12 @@ public enum DebugLog {
 
     /** Returns whether the render-thread branch is admitted by the current mode. */
     public static boolean isRenderThreadDebugEnabled() {
-        return branchEnabled(Branch.RENDER_THREAD);
+        return branchEnabled(mode, Branch.RENDER_THREAD);
     }
 
     /** Returns whether the configuration branch is admitted by the current mode. */
     public static boolean isConfigDebugEnabled() {
-        return branchEnabled(Branch.CONFIG);
+        return branchEnabled(mode, Branch.CONFIG);
     }
 
     /**
@@ -144,7 +147,7 @@ public enum DebugLog {
      * @throws NullPointerException if the message is null and admitted
      */
     public static void warn(String message, Object... args) {
-        if (!warnEnabled()) return;
+        if (!admitted(LogLevel.WARN, Branch.GENERAL)) return;
         log(LogLevel.WARN, "[WARN] ", message, args);
     }
 
@@ -155,6 +158,7 @@ public enum DebugLog {
      * @throws NullPointerException if the message is null and admitted
      */
     public static void error(String message, Object... args) {
+        if (!admitted(LogLevel.ERROR, Branch.GENERAL)) return;
         log(LogLevel.ERROR, "[ERROR] ", message, args);
     }
 
@@ -166,6 +170,7 @@ public enum DebugLog {
      * @throws NullPointerException if the message is null and admitted
      */
     public static void error(String message, Throwable throwable, Object... args) {
+        if (!admitted(LogLevel.ERROR, Branch.GENERAL)) return;
         Object[] withThrowable = appendThrowable(args, throwable);
         log(LogLevel.ERROR, "[ERROR] ", message, withThrowable);
     }
@@ -178,7 +183,7 @@ public enum DebugLog {
      * @throws NullPointerException if the first message is null and admitted
      */
     public static void debugOnce(String key, String message, Object... args) {
-        if (branchEnabled(Branch.GENERAL) && once(key)) debug(message, args);
+        logOnce(LogLevel.DEBUG, Branch.GENERAL, "", key, message, args);
     }
 
     /**
@@ -189,7 +194,7 @@ public enum DebugLog {
      * @throws NullPointerException if the first message is null and admitted
      */
     public static void infoOnce(String key, String message, Object... args) {
-        if (branchEnabled(Branch.GENERAL) && once(key)) info(message, args);
+        logOnce(LogLevel.INFO, Branch.GENERAL, "", key, message, args);
     }
 
     /**
@@ -200,7 +205,7 @@ public enum DebugLog {
      * @throws NullPointerException if the first message is null and admitted
      */
     public static void configOnce(String key, String message, Object... args) {
-        if (branchEnabled(Branch.CONFIG) && once(key)) config(message, args);
+        logOnce(LogLevel.INFO, Branch.CONFIG, "[CONFIG] ", key, message, args);
     }
 
     /**
@@ -211,20 +216,19 @@ public enum DebugLog {
      * @throws NullPointerException if the first message is null and admitted
      */
     public static void renderThreadOnce(String key, String message, Object... args) {
-        if (branchEnabled(Branch.RENDER_THREAD) && once(key)) renderThread(message, args);
+        logOnce(LogLevel.INFO, Branch.RENDER_THREAD, "[RENDER] ", key, message, args);
     }
 
     /**
      * Submits the first warning for a key while warnings are admitted.
-     * In a stable mode, a suppressed warning does not reserve the key.
+     * A suppressed warning does not reserve the key.
      * @param key the shared one-shot identity
      * @param message the diagnostic pattern
      * @param args the formatting arguments, optionally ending in a throwable
      * @throws NullPointerException if the first message is null and admitted
      */
     public static void warnOnce(String key, String message, Object... args) {
-        // A disabled warning must not consume its one-shot key before diagnostics are enabled.
-        if (warnEnabled() && once(key)) warn(message, args);
+        logOnce(LogLevel.WARN, Branch.GENERAL, "[WARN] ", key, message, args);
     }
 
     /**
@@ -235,7 +239,7 @@ public enum DebugLog {
      * @throws NullPointerException if the first message is null and admitted
      */
     public static void errorOnce(String key, String message, Object... args) {
-        if (isEnabled() && once(key)) error(message, args);
+        logOnce(LogLevel.ERROR, Branch.GENERAL, "[ERROR] ", key, message, args);
     }
 
     /**
@@ -248,7 +252,7 @@ public enum DebugLog {
      * @throws NullPointerException if a changed message is null and admitted
      */
     public static void debugOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) debug(message, args);
+        logOnChange(LogLevel.DEBUG, Branch.GENERAL, "", key, state, message, args);
     }
 
     /**
@@ -261,7 +265,7 @@ public enum DebugLog {
      * @throws NullPointerException if a changed message is null and admitted
      */
     public static void infoOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) info(message, args);
+        logOnChange(LogLevel.INFO, Branch.GENERAL, "", key, state, message, args);
     }
 
     /**
@@ -274,7 +278,7 @@ public enum DebugLog {
      * @throws NullPointerException if a changed message is null and admitted
      */
     public static void configOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) config(message, args);
+        logOnChange(LogLevel.INFO, Branch.CONFIG, "[CONFIG] ", key, state, message, args);
     }
 
     /**
@@ -287,7 +291,7 @@ public enum DebugLog {
      * @throws NullPointerException if a changed message is null and admitted
      */
     public static void renderThreadOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) renderThread(message, args);
+        logOnChange(LogLevel.INFO, Branch.RENDER_THREAD, "[RENDER] ", key, state, message, args);
     }
 
     /**
@@ -300,11 +304,11 @@ public enum DebugLog {
      * @throws NullPointerException if a changed message is null and admitted
      */
     public static void warnOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) warn(message, args);
+        logOnChange(LogLevel.WARN, Branch.GENERAL, "[WARN] ", key, state, message, args);
     }
 
     /**
-     * Submits a error on the first observation or a change in state text.
+     * Submits an error on the first observation or a change in state text.
      * The history is updated even when the current mode suppresses dispatch.
      * @param key the shared state-history identity
      * @param state the observed value, converted to text; null is represented by the string {@code "null"}
@@ -313,20 +317,26 @@ public enum DebugLog {
      * @throws NullPointerException if a changed message is null and admitted
      */
     public static void errorOnChange(String key, Object state, String message, Object... args) {
-        if (changed(key, state)) error(message, args);
+        logOnChange(LogLevel.ERROR, Branch.GENERAL, "[ERROR] ", key, state, message, args);
     }
 
     private static void logInfo(LogLevel level, Branch branch, String prefix, String message, Object... args) {
-        if (!branchEnabled(branch)) return;
+        if (!admitted(level, branch)) return;
         log(level, prefix, message, args);
     }
 
-    private static boolean warnEnabled() {
-        return mode != DebugMode.OFF && mode != DebugMode.ERROR_ONLY;
+    /** Captures the mode once for a complete logging operation. */
+    private static boolean admitted(LogLevel level, Branch branch) {
+        DebugMode current = mode;
+        return switch (level) {
+            case ERROR -> current != DebugMode.OFF;
+            case WARN -> current != DebugMode.OFF && current != DebugMode.ERROR_ONLY;
+            case DEBUG, INFO -> branchEnabled(current, branch);
+        };
     }
 
-    private static boolean branchEnabled(Branch branch) {
-        return switch (mode) {
+    private static boolean branchEnabled(DebugMode current, Branch branch) {
+        return switch (current) {
             case OFF, ERROR_ONLY, ERROR_AND_WARNINGS -> false;
             case INFO -> branch == Branch.GENERAL;
             case CONFIG -> branch == Branch.CONFIG;
@@ -336,22 +346,23 @@ public enum DebugLog {
         };
     }
 
-    /** Returns whether the normalized key was absent before this atomic insertion. */
-    private static boolean once(String key) {
-        String safeKey = key == null ? "<null>" : key;
-        return ONCE_KEYS.add(safeKey);
+    private static void logOnce(LogLevel level, Branch branch, String prefix, String key,
+                                String message, Object... args) {
+        if (admitted(level, branch) && ONCE_KEYS.remember(key, Boolean.TRUE) == null) {
+            log(level, prefix, message, args);
+        }
     }
 
-    /** Replaces the last state text and compares it with the previous entry for the key. */
-    private static boolean changed(String key, Object state) {
-        String safeKey = key == null ? "<null>" : key;
+    private static void logOnChange(LogLevel level, Branch branch, String prefix, String key,
+                                    Object state, String message, Object... args) {
+        boolean allowed = admitted(level, branch);
         String next = String.valueOf(state);
-        String previous = LAST_STATES.put(safeKey, next);
-        return !next.equals(previous);
+        String previous = LAST_STATES.remember(key, next);
+        if (allowed && !next.equals(previous)) log(level, prefix, message, args);
     }
 
+    /** Formats and dispatches an already admitted message without rechecking the mode. */
     private static void log(LogLevel level, String prefix, String message, Object... args) {
-        if (!isEnabled()) return;
         Objects.requireNonNull(message, "message");
 
         String pattern = ROOT_PREFIX + prefix + message;
@@ -452,6 +463,35 @@ public enum DebugLog {
             if (j < message.length() && Character.isLetter(message.charAt(j))) return true;
         }
         return false;
+    }
+
+    /** Bounded history; values and keys are retained only until least-recently-used eviction. */
+    static final class History<V> {
+        private final int limit;
+        private final LinkedHashMap<String, V> entries = new LinkedHashMap<>(16, 0.75f, true);
+
+        /**
+         * Creates an empty history with a positive entry-count bound.
+         * @param limit maximum retained entries
+         * @throws IllegalArgumentException if the limit is not positive
+         */
+        History(int limit) {
+            if (limit <= 0) throw new IllegalArgumentException("History limit must be positive");
+            this.limit = limit;
+        }
+
+        /**
+         * Records a non-null value, refreshing recency, and evicts the eldest entry if necessary.
+         * @param key history identity; null shares the literal {@code <null>} key
+         * @param value value to remember, not null
+         * @return the previous value, or null if absent or evicted
+         * @throws NullPointerException if value is null
+         */
+        synchronized V remember(String key, V value) {
+            V previous = entries.put(key == null ? "<null>" : key, Objects.requireNonNull(value, "value"));
+            if (entries.size() > limit) entries.pollFirstEntry();
+            return previous;
+        }
     }
 
     private record LegacyMessage(String message, Throwable throwable) {

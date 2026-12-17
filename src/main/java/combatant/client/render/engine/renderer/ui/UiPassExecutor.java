@@ -75,6 +75,9 @@ public final class UiPassExecutor {
                 for (int slot = 0; slot < nativeDraw.colorAttachments().size(); slot++) {
                     seen = invalidateCapturedWrite(nativeDraw.colorAttachments().get(slot), seen);
                 }
+            } else if (command != null) {
+                // Unknown command kinds do not prove which attachment contents remain valid.
+                UiSceneResources.invalidateCaptures();
             }
         }
     }
@@ -86,6 +89,7 @@ public final class UiPassExecutor {
 
     private static int invalidateCapturedWrite(GpuTextureView target, int seen) {
         if (target == null) return seen;
+        UiSceneResources.invalidateCaptureWrite(target);
         if (UiBlurResources.isCapturedWorldSource(target)) {
             seen = invalidateCaptureDomain(seen, UiEffectTargets.Domain.CAPTURED_WORLD,
                     UiBlurResources::advanceBlurRevision);

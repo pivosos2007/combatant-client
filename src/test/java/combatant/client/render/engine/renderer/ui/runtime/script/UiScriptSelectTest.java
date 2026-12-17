@@ -51,7 +51,7 @@ class UiScriptSelectTest {
                     items:ctx.props.rows??[],optionsStyle:{width:100,height:40}})});
                 }
                 """.formatted(virtual ? "virtualId:'選😀:window'," : ""));
-        for (String file : new String[]{"select.js", "choice.js", "collection.js", "layout.js",
+        for (String file : new String[]{"select.js", "choice.js", "collection.js", "layout.js", "layout-size.js",
                 "control.js", "interaction.js", "text-field.js", "menu.js", "action-group.js",
                 "collection-actions.js", "portal.js", "virtual-navigation.js"}) {
             try (var stream = Objects.requireNonNull(UiScriptSelectTest.class

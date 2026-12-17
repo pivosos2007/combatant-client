@@ -36,18 +36,17 @@ public record SoundDefinition(
         float maxDistance
 ) {
     /**
-     * Normalizes the lower bounds of scalar defaults. Callers must supply finite
-     * values; the bounds do not reject NaN or positive infinity.
-     * @throws IllegalArgumentException if either identifier is null
+     * Normalizes the lower bounds of finite scalar defaults.
+     * @throws IllegalArgumentException if either identifier is null or any scalar is non-finite
      */
     public SoundDefinition {
         if (id == null) throw new IllegalArgumentException("Sound id cannot be null");
         if (resource == null) throw new IllegalArgumentException("Sound resource cannot be null");
-        gain = Math.max(0.0f, gain);
-        pitch = Math.max(0.01f, pitch);
-        rolloff = Math.max(0.0f, rolloff);
-        referenceDistance = Math.max(0.01f, referenceDistance);
-        maxDistance = Math.max(referenceDistance, maxDistance);
+        gain = Math.max(0.0f, SoundParameters.finite(gain, "gain"));
+        pitch = Math.max(0.01f, SoundParameters.finite(pitch, "pitch"));
+        rolloff = Math.max(0.0f, SoundParameters.finite(rolloff, "rolloff"));
+        referenceDistance = Math.max(0.01f, SoundParameters.finite(referenceDistance, "referenceDistance"));
+        maxDistance = Math.max(referenceDistance, SoundParameters.finite(maxDistance, "maxDistance"));
     }
 
     /**

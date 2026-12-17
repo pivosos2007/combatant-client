@@ -6,17 +6,114 @@
  */
 package combatant.client.render.engine.renderer.ui.runtime.script;
 
+import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiComponent;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeSpec;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
+import combatant.client.render.engine.renderer.ui.runtime.render.UiRetainedMaterial;
 import combatant.client.render.engine.ui.material.UiMaterialContract;
+import combatant.client.render.engine.ui.material.UiMaterialSpec;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Resolves detached authoring values through a current, host-admitted material definition.
  * Resource selection and input capabilities remain native; no shader, texture or scene
  * binding is accepted from the script. Resolve at publication, not during draw packing. */
 public final class UiScriptMaterials {
     private UiScriptMaterials() { }
+
+    /**
+     * Composes one owner-selected material with the root background of a synchronous
+     * script presentation. The owner supplies the exact definition and document registry;
+     * the script receives only detached metadata in {@code ctx.props.material} and
+     * returns sparse values in root metadata {@code overrides}. Paint, including the
+     * background color, remains part of the node's ordinary authored style.
+     *
+     * <p>Define once per owner generation. Replacing the definition requires a new
+     * admission and component. This component must run on the owner's synchronous
+     * script lane. It cannot consume a deferred publication or acknowledge a worker
+     * result; those paths must project the candidate before their own commit.
+     * Omission removes the material; an explicit empty record selects defaults.
+     * Other surface declarations and descendant declarations are rejected.</p>
+     *
+     * @param presentation synchronous detached script component
+     * @param registry exact document asset registry used during recording
+     * @param admission exact owner-local material admission
+     * @param <T> native content material value type
+     * @return component producing a native candidate root, not a detached V8 snapshot
+     * @throws NullPointerException if a required argument is null
+     * @throws IllegalArgumentException if the owner admission is stale or metadata is invalid;
+     *         candidate-specific failures occur when the component is rendered
+     */
+    public static <T extends UiMaterialSpec.Content> UiComponent<UiScriptRenderContext> bindBackground(
+            UiScriptComponent presentation, UiAssetRegistry registry, UiMaterialContract.Admission<T> admission) {
+        Objects.requireNonNull(presentation, "script presentation");
+        Objects.requireNonNull(registry, "document registry");
+        Objects.requireNonNull(admission, "owner admission");
+        var metadata = UiScriptMaterialMetadata.describe(admission);
+        var reserved = Set.of("material");
+        return context -> {
+            admission.requireCurrent();
+            var props = UiScriptPresentation.authoredProps(context, reserved, "material background");
+            props.put("material", metadata);
+            var root = UiScriptPresentation.render(presentation, context, props);
+            UiScriptSurfaceTree.requireRootOnly(root, Set.of("overrides"));
+            // Omitting the modifier removes the previous retained material; an
+            // explicit empty record selects defaults and an explicit null is invalid.
+            admission.requireCurrent();
+            return root.metadata().containsKey("overrides")
+                    ? projectBackgroundNode(registry, admission, root, root.metadata().get("overrides")) : root;
+        };
+    }
+
+    /**
+     * Projects a detached candidate into the existing native background-material slot.
+     * Use on the publication thread after verifying the candidate's owner and generation,
+     * before publishing or acknowledging it. The supplied admission must be the one that
+     * authorized the metadata given to the script, not a lookup by an authored material ID.
+     *
+     * <p>The original spec and retained tree are not modified. The returned shell is
+     * deliberately native (not a detached snapshot); child snapshots and unrelated node
+     * fields are preserved. No texture lease is acquired and no GPU work is performed.</p>
+     *
+     * @param registry exact document registry for the retained binding
+     * @param admission current owner admission used to produce the editor metadata
+     * @param root detached candidate root
+     * @param declaration sparse detached override record, including an explicit empty record
+     * @param <T> native content material value type
+     * @return new root carrying an admitted {@link UiRetainedMaterial}
+     * @throws IllegalArgumentException if the candidate is not detached, a native slot is
+     *         authored directly, overrides are invalid, or the material is not admitted
+     * @throws NullPointerException if registry, admission or root is null
+     */
+    public static <T extends UiMaterialSpec.Content> UiNodeSpec projectBackground(UiAssetRegistry registry,
+            UiMaterialContract.Admission<T> admission, UiNodeSpec root, Object declaration) {
+        UiScriptSurfaceTree.requireRootOnly(root, Set.of("overrides"));
+        return projectBackgroundNode(registry, admission, root, declaration);
+    }
+
+    /** Local material lowering for an already admitted detached node. */
+    static <T extends UiMaterialSpec.Content> UiNodeSpec projectBackgroundNode(UiAssetRegistry registry,
+            UiMaterialContract.Admission<T> admission, UiNodeSpec root, Object declaration) {
+        Objects.requireNonNull(registry, "document registry");
+        Objects.requireNonNull(admission, "owner admission");
+        switch (root.type()) {
+            case PANEL, ROW, COLUMN, STACK -> { }
+            default -> throw new IllegalArgumentException("Unsupported material background root: " + root.type());
+        }
+        if (root.props().bool("materialRippleSurface", false)) {
+            throw new IllegalArgumentException("Conflicting material background route");
+        }
+        var instance = instantiate(admission, declaration);
+        var binding = new UiRetainedMaterial<>(registry, admission, instance);
+        var props = new HashMap<>(root.props().values());
+        props.put("backgroundMaterial", binding);
+        return new UiNodeSpec(root.key(), root.type(), new UiProps(props), root.style(), root.styleClass(),
+                root.inlineStyle(), root.events(), root.metadata(), root.children());
+    }
 
     /** Decodes detached overrides under the owner-local native admission. */
     public static <T> UiMaterialContract.Instance<T> instantiate(UiMaterialContract.Admission<T> admission,

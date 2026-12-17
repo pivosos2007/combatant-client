@@ -309,6 +309,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     private EndCrystal secondaryCrystal;
     private AutoCrystalPlaceData currentData;
     private AutoCrystalBasePlanner.BaseData bestBaseCandidate;
+    /** Client-thread revision of the current base action; never reset to an earlier value. */
+    private long baseActionRevision;
     private BlockPos renderPos;
     private BlockPos prevRenderPos;
     private BlockPos bestPosition;
@@ -412,14 +414,18 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         renderTick++;
         if (isActionPressedOnce(ACTION_BASE)) {
             baseActive = !baseActive;
+            ++baseActionRevision;
             bestBaseCandidate = null;
+            lastBaseCalcMs = 0L;
             NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.state(AutoCrystal.class, NotificationMessage.Kind.STATE, "AutoCrystalBase", baseActive));
         }
         InventorySwap.INSTANCE.tick();
         if (isBaseActive() && baseDisableNoObby.get() && mc.player != null && findObsidianHand(mc.player) == null) {
             NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoCrystal.class, NotificationMessage.Severity.WARNING, "AutoCrystalBase: no obsidian"));
             baseActive = false;
+            ++baseActionRevision;
             bestBaseCandidate = null;
+            lastBaseCalcMs = 0L;
             return;
         }
         crystalTracker.tick(mc);
@@ -461,7 +467,8 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
-        if (!isEnabled()) return;
+        if (!isEnabled() || !mc.isSameThread()) return;
+        ++baseActionRevision;
         if (mc.player == null || mc.level == null || mc.gameMode == null) {
             clearPlacementState();
             TargetManager.clear(this);
@@ -473,7 +480,12 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
-        target = findCombatTarget();
+        LivingEntity selected = findCombatTarget();
+        if (selected != target) {
+            bestBaseCandidate = null;
+            lastBaseCalcMs = 0L;
+        }
+        target = selected;
         TargetManager.publish(this, target, TargetManager.Source.MODULE, 800);
         updateBestPosition();
         updateBestCrystal();
@@ -805,6 +817,10 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         setRenderCandidate(best.pos(), best.damage(), best.selfDamage(), best.bhr().getLocation());
     }
 
+    /**
+     * Recalculates the optional obsidian-support plan at the configured millisecond interval.
+     * A retained candidate is a position hint only; execution must evaluate it again.
+     */
     private void updateBestBasePosition() {
         if (!isBaseActive() || !placeEnabled.get() || mc.player == null || mc.level == null || target == null) {
             bestBaseCandidate = null;
@@ -994,6 +1010,10 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         return true;
     }
 
+    /**
+     * Selects or submits one base action. A true return means the base branch owns
+     * this iteration, not that an obsidian block was placed.
+     */
     private boolean tryPlaceBase() {
         if (!isBaseActive() || !placeEnabled.get() || !hasBasePlaceDelayElapsed() || acted() || mc.player == null) {
             return false;
@@ -1020,6 +1040,10 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return true;
         }
 
+        long revision = baseActionRevision;
+        LocalPlayer expectedPlayer = mc.player;
+        ClientLevel expectedLevel = mc.level;
+        LivingEntity expectedTarget = target;
         RotationTarget rotationTarget = new RotationTarget(
                 Rotation.lookingAt(refreshed.hitResult().getLocation(), mc.player.getEyePosition()).normalize(),
                 target,
@@ -1028,18 +1052,30 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
                 rotationResetThreshold.get(),
                 true,
                 movementCorrection.get(),
-                new RestrictedSingleUseAction(() -> placeBase(refreshed))
+                new RestrictedSingleUseAction(() -> {
+                    if (mc.isSameThread() && baseActionRevision == revision
+                            && mc.player == expectedPlayer && mc.level == expectedLevel && target == expectedTarget) {
+                        placeBase(refreshed);
+                    }
+                })
         );
         RotationManager.INSTANCE.setRotationTarget(rotationTarget, ROTATION_PRIORITY, this);
         return true;
     }
 
+    /**
+     * Revalidates the base plan, live settings and inventory admission before interaction.
+     * Local obsidian observation is required for placement presentation; it is not a
+     * server acknowledgement. A submitted attempt still occupies the existing cadence.
+     */
     private void placeBase(AutoCrystalBasePlanner.BaseData data) {
         LocalPlayer player = mc.player;
-        if (player == null || mc.level == null || mc.gameMode == null || data == null) {
+        ClientLevel level = mc.level;
+        if (!mc.isSameThread() || !isEnabled() || !isBaseActive() || !placeEnabled.get()
+                || player == null || level == null || mc.gameMode == null || data == null) {
             return;
         }
-        if (acted() || usingItem()) {
+        if (acted() || pausedWhileBusy() || belowPauseHealth()) {
             return;
         }
 
@@ -1061,15 +1097,19 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
             return;
         }
 
-        if (hand.hotbarSlot() >= 0) {
-            InventorySwap.INSTANCE.leaseHotbar(this, hand.hotbarSlot(), BASE_HOTBAR_RESET_TICKS);
+        if (hand.hotbarSlot() >= 0
+                && !InventorySwap.INSTANCE.leaseHotbar(this, hand.hotbarSlot(), BASE_HOTBAR_RESET_TICKS)) {
+            return;
         }
 
         float damageDelta = refreshed.damage() - getCurrentCrystalDamage();
+        long revision = baseActionRevision;
         markActed();
-        CombatBlockUseUtil.useOn(mc, hand.hand(), refreshed.hitResult());
+        boolean accepted = CombatBlockUseUtil.useOn(mc, hand.hand(), refreshed.hitResult());
+        if (baseActionRevision != revision || mc.player != player || mc.level != level || !isEnabled()) return;
         lastBasePlaceMs = System.currentTimeMillis();
         bestBaseCandidate = null;
+        if (!accepted || !level.getBlockState(refreshed.position()).is(Blocks.OBSIDIAN)) return;
         markPlaced(refreshed.position(), refreshed.damage(), refreshed.selfDamage(), refreshed.hitResult().getLocation());
 
         if (baseNotify.get()) {
@@ -1470,6 +1510,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     }
 
     private void clearPlacementState() {
+        ++baseActionRevision;
         clearRenderCandidate();
         bestCrystal = null;
         bestBaseCandidate = null;
@@ -1490,6 +1531,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
     }
 
     private void resetVisualState() {
+        ++baseActionRevision;
         target = null;
         bestCandidate = null;
         bestCrystal = null;
@@ -1546,6 +1588,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         return currentData != null || bestCrystal != null;
     }
 
+    /** Applies the initiative floor without an existing crystal plan, or the normal damage floor with one. */
     private boolean isWorthBaseDamage(float damage) {
         if (!hasCurrentCrystalPlan()) {
             return shouldOverrideMinDamage(target, damage) || damage >= BASE_INITIATIVE_MIN_DAMAGE;
@@ -1553,6 +1596,7 @@ public class AutoCrystal extends Module implements WorldRenderContributions.Post
         return shouldOverrideMinDamage(target, damage) || damage > minDamage.get();
     }
 
+    /** Requires improvement over the selected place/break plan, or the absolute initiative floor without one. */
     private boolean isEnoughBaseDamageDelta(float damage, float minDamageDelta) {
         float delta = Math.max(0.0f, minDamageDelta);
         if (!hasCurrentCrystalPlan()) {

@@ -17,8 +17,20 @@ public final class SceneLodResolver {
     }
 
     /**
-     * @param previousLevel previous stable level, or -1 when no history exists
-     * @param lodBiasStops positive values bias toward coarser LODs; one stop halves effective size
+     * Selects a detail level from projected diameter and the caller's previous selection.
+     * With valid history, a transition requires strictly crossing the corresponding
+     * hysteresis edge; without history, equality at a boundary selects the finer level.
+     * Selection does not mutate the supplied history or perform visibility culling.
+     * Non-finite projected size is replaced by positive infinity, independent of bias.
+     *
+     * @param profile ordered projected-diameter thresholds
+     * @param view current projection and viewport context
+     * @param sphere world-space bounds used for the size estimate
+     * @param previousLevel previous stable level; out-of-range values disable hysteresis
+     * @param lodBiasStops positive values bias toward coarser LODs; one stop halves effective size;
+     *                     finite values are clamped to [-16, 16], non-finite values become zero
+     * @return selected level, projected/effective pixel diameters and change relative to previousLevel
+     * @throws IllegalArgumentException if profile, view or sphere is null
      */
     public static SceneLodSelection resolve(SceneLodProfile profile,
                                             SceneViewContext view,
@@ -68,6 +80,17 @@ public final class SceneLodResolver {
         return new SceneLodSelection(level, projected, effective, level != previousLevel);
     }
 
+    /**
+     * Selects a detail level using the spatial record's current bounding sphere.
+     *
+     * @param profile ordered projected-diameter thresholds
+     * @param view current projection and viewport context
+     * @param record spatial record supplying the world-space sphere
+     * @param previousLevel previous stable level; out-of-range values disable hysteresis
+     * @param lodBiasStops detail bias in stops, as in {@link #resolve(SceneLodProfile, SceneViewContext, SceneBoundingSphere, int, float)}
+     * @return the selection; no state is written back to the record
+     * @throws IllegalArgumentException if profile, view or record is null
+     */
     public static SceneLodSelection resolve(SceneLodProfile profile,
                                             SceneViewContext view,
                                             SceneSpatialRecord record,

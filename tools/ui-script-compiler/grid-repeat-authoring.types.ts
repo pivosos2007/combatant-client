@@ -15,6 +15,19 @@ ui.modify(ui.panel(),style);
 const select = layout.responsive({flow:{direction:'column'}}, [{minWidth:200,layout:{grid:{columns,rows}}}]);
 ui.modify(ui.panel(),select(300));
 ui.modify(ui.panel(),layout.adaptive({},[{minHeight:50,layout:{grid:{columns}}}])(300,80));
+layout.flow({direction:'horizontal',align:'fill',justify:'space-between'})(ui.panel());
+layout.grid({columns,align:'middle',justify:'space-between'})(ui.panel());
+layout.viewport('auto')(ui.scroll());
+layout.position({mode:'static'})(ui.panel());
+layout.responsiveFlow({direction:'vertical'},[{minWidth:100,flow:{direction:'x'}}])(100)(ui.panel());
+// @ts-expect-error native layout does not yet support flex-wrap/reverse
+layout.flow({direction:'row-reverse'});
+// @ts-expect-error baseline is not admitted by the native layout
+layout.grid({columns,align:'baseline'});
+// @ts-expect-error anchors are not admitted by relative positioning
+layout.position({mode:'relative',left:2});
+// @ts-expect-error native layout does not support sticky positioning
+layout.position({mode:'sticky'});
 // @ts-expect-error pattern must not be empty
 layout.track.repeat(2);
 // @ts-expect-error only fixed integer counts, not dynamic policies

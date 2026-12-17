@@ -74,6 +74,7 @@ final class UiScriptScalarMount {
     private final UiScriptRenderResult.Publication publication;
     private final UiMountedState.Binding mounted;
     private final String rootKey;
+    private final String predecessorRootKey;
     private final List<String> componentPath;
     private final List<NamedDeclaration> requested;
     private List<PendingRemoval> removals;
@@ -84,11 +85,13 @@ final class UiScriptScalarMount {
     private UiScriptDataStore.Snapshot authorizedSnapshot;
 
     private UiScriptScalarMount(UiScriptRenderResult.Publication publication, UiMountedState.Binding mounted,
-                                String rootKey, List<String> componentPath, List<NamedDeclaration> requested,
+                                String rootKey, String predecessorRootKey, List<String> componentPath,
+                                List<NamedDeclaration> requested,
                                 List<Live> live, List<PendingRemoval> removals) {
         this.publication = publication;
         this.mounted = mounted;
         this.rootKey = rootKey;
+        this.predecessorRootKey = predecessorRootKey;
         this.componentPath = componentPath;
         this.requested = requested;
         this.live = live;
@@ -119,7 +122,11 @@ final class UiScriptScalarMount {
             throw new IllegalArgumentException("Multiple scalar components require distinct tracked sources");
         var located = declarations.isEmpty() ? null : declarations.getFirst();
         var path = located != null ? located.path() : previous == null ? List.<String>of() : previous.componentPath;
-        if (previous != null && !previous.componentPath.equals(path)) {
+        if (located == null && previous != null) {
+            var authored = resolveSpecAtLeaf(result.root(), path);
+            if (authored != null) path = withLeaf(path, authored.key());
+        }
+        if (previous != null && !leafSlot(previous.componentPath).equals(leafSlot(path))) {
             if (!previous.live.isEmpty() && previous.mounted.ownsRoot(resolveNode(runtime.root(), previous.componentPath)))
                 throw new IllegalArgumentException("Live scalar declaration cannot change its component path");
             previous = null;
@@ -302,17 +309,27 @@ final class UiScriptScalarMount {
         var seen = new IdentityHashMap<UiComponentIdentity, Boolean>();
         long revision = runtime.treeRevision();
         for (var definition : definitions) {
-            var node = resolveNode(runtime.root(), definition.path());
+            var node = resolveNodeAtLeaf(runtime.root(), definition.path());
             if (node == null) {
                 identities.add(null);
                 continue;
             }
+            var path = definition.path();
+            boolean remapped = !path.isEmpty() && !node.key().equals(path.getLast());
             UiComponentIdentity match = null;
             for (var identity : node.componentIdentities()) {
                 if (!identity.componentType().equals(definition.componentType())
                         || !identity.localKey().equals(definition.localKey())) continue;
+                // A fixed host definition may follow only its original semantic prefix.
+                if (remapped && !UiComponentIdentity.retainsInstance(path.getLast(),
+                        node.componentIdentities(), identity.instanceId())) continue;
                 if (match != null) throw new IllegalArgumentException("Ambiguous scalar component identity");
                 match = identity;
+            }
+            // The former suffix is unmaterialized, just like an absent exact path.
+            if (remapped && match == null) {
+                identities.add(null);
+                continue;
             }
             if (match == null || !match.isMounted() || !match.acceptsInput()) return null;
             if (seen.put(match, Boolean.TRUE) != null)
@@ -326,7 +343,7 @@ final class UiScriptScalarMount {
             if (identity == null) continue;
             var definition = definitions.get(i);
             var binding = definition.definition().bind(identity);
-            if (!binding.ownsRoot(resolveNode(runtime.root(), definition.path())))
+            if (resolveProjectedOwner(runtime.root(), definition.path(), binding) == null)
                 throw new IllegalStateException("Scalar definition owner retired during mount");
             projections.add(new SourceProjection(definition.prop(), definition.path(), binding.view()));
         }
@@ -378,6 +395,23 @@ final class UiScriptScalarMount {
             return true;
         }
 
+        /** Rechecks every captured grant after writer reservation, without refreshing sources.
+         * Sources retired by the committed topology may be absent, but a replacement at the
+         * same path must not inherit the retired source's authorization.
+         */
+        boolean snapshotsStillPublishedAfterCommit(UiRuntime runtime) {
+            for (var entry : sources) {
+                var projection = entry.projection();
+                var owner = projection.source().mountedBinding();
+                var root = resolveNode(runtime.root(), projection.path());
+                if (runtime.root() != null && root == null && owner == null) continue;
+                if (owner == null || (!owner.ownsRoot(root)
+                        && resolveProjectedOwner(runtime.root(), projection.path(), owner) == null)
+                        || !projection.source().isPublished(entry.snapshot())) return false;
+            }
+            return true;
+        }
+
         /** Structural disposal may retire sources at absent paths. Pending writer admission
          * requires exact snapshots; null dependencies retain the same conservative policy. */
         boolean currentAfterCommit(UiRuntime runtime) {
@@ -397,6 +431,8 @@ final class UiScriptScalarMount {
                 var owner = projection.source().mountedBinding();
                 var root = resolveNode(runtime.root(), projection.path());
                 if (committed && runtime.root() != null && root == null && owner == null) continue;
+                if (committed && owner != null && !owner.ownsRoot(root))
+                    root = resolveProjectedOwner(runtime.root(), projection.path(), owner);
                 if (owner == null || !owner.ownsRoot(root)) return false;
                 var observed = entry.snapshot();
                 var latest = projection.source().snapshot();
@@ -448,18 +484,20 @@ final class UiScriptScalarMount {
         var paths = new HashSet<List<String>>();
         var owners = new IdentityHashMap<UiMountedState.Binding, Boolean>();
         for (var projection : projections) {
-            if (!paths.add(projection.path()) || props.containsKey(projection.prop()))
+            if (!paths.add(leafSlot(projection.path())) || props.containsKey(projection.prop()))
                 throw new IllegalArgumentException("Duplicate mounted scalar projection");
             var source = projection.source();
             var owner = source.mountedBinding();
             if (owner == null) return null;
-            if (!owner.ownsRoot(resolveNode(runtime.root(), projection.path())))
-                throw new IllegalArgumentException("Foreign mounted scalar projection");
+            var target = resolveProjectedOwner(runtime.root(), projection.path(), owner);
+            if (target == null) throw new IllegalArgumentException("Foreign mounted scalar projection");
             if (owners.put(owner, Boolean.TRUE) != null)
                 throw new IllegalArgumentException("Duplicate mounted scalar source");
             var snapshot = source.snapshot();
             if (snapshot == null) return null;
-            entries.add(new CapturedSource(projection, snapshot));
+            var path = withLeaf(projection.path(), target.key());
+            var exact = path == projection.path() ? projection : new SourceProjection(projection.prop(), path, source);
+            entries.add(new CapturedSource(exact, snapshot));
             props.put(projection.prop(), snapshot);
         }
         return new SourceCapture(entries, props);
@@ -484,26 +522,28 @@ final class UiScriptScalarMount {
                     || !owner.ownsRoot(resolveNode(runtime.root(), grant.path()))
                     || grant.source().snapshot() != grant.observed())
                 throw new IllegalArgumentException("Scalar source authorization is foreign or stale");
-            if (grants.putIfAbsent(grant.path(), grant) != null || sources.put(owner, Boolean.TRUE) != null)
+            if (grants.putIfAbsent(leafSlot(grant.path()), grant) != null || sources.put(owner, Boolean.TRUE) != null)
                 throw new IllegalArgumentException("Duplicate scalar source authorization");
         }
         var next = new ArrayList<UiScriptScalarMount>();
         for (var located : locateDeclarations(result.root())) {
             var path = located.path();
-            var old = oldByPath.remove(path);
-            next.add(prepareAuthorizedSet(old, runtime, result, supportedPublication, grants.remove(path), path,
+            var slot = leafSlot(path);
+            var old = oldByPath.remove(slot);
+            next.add(prepareAuthorizedSet(old, runtime, result, supportedPublication, grants.remove(slot), path,
                     located.declarations()));
         }
         // Preserve the previous document order for removals, not HashMap iteration order.
         for (var old : previous) {
             var path = old.componentPath;
-            if (oldByPath.remove(path) == null || old.live.isEmpty()) continue;
+            var slot = leafSlot(path);
+            if (oldByPath.remove(slot) == null || old.live.isEmpty()) continue;
             var current = resolveNode(runtime.root(), path);
-            var authored = resolveSpec(result.root(), path);
-            if (!old.mounted.ownsRoot(current) || authored == null
-                    || !retainsAncestors(runtime.root(), result.root(), path)
-                    || !current.key().equals(authored.key())) continue;
-            next.add(prepareAuthorizedSet(old, runtime, result, supportedPublication, grants.remove(path), path, List.of()));
+            var authored = resolveSpecAtLeaf(result.root(), path);
+            if (!retainsAddressedOwner(current, authored, old.mounted)
+                    || !retainsAncestors(runtime.root(), result.root(), path)) continue;
+            next.add(prepareAuthorizedSet(old, runtime, result, supportedPublication, grants.remove(slot),
+                    withLeaf(path, authored.key()), List.of()));
         }
         if (next.stream().noneMatch(UiScriptScalarMount::pending))
             for (var set : next) set.authorizedSnapshot = null;
@@ -513,7 +553,8 @@ final class UiScriptScalarMount {
     private static UiScriptScalarMount prepareAuthorizedSet(UiScriptScalarMount previous, UiRuntime runtime,
             UiScriptRenderResult result, boolean supportedPublication, SourceAuthorization grant,
             List<String> path, List<NamedDeclaration> declarations) {
-        if (grant == null || !retainsAncestors(runtime.root(), result.root(), path))
+        if (grant == null || !leafSlot(grant.path()).equals(leafSlot(path))
+                || !retainsAncestors(runtime.root(), result.root(), path))
             throw new IllegalArgumentException("Scalar component requires its exact source and retained ancestors");
         var prepared = prepareComponentSet(previous, runtime, grant.source(), result, supportedPublication, path, declarations);
         if (prepared == null) throw new IllegalStateException("Authorized scalar set was not prepared");
@@ -521,20 +562,169 @@ final class UiScriptScalarMount {
         return prepared;
     }
 
+    /** Correlates two addresses at the same reconciliation slot. This is not a source grant:
+     * the strict ancestors, exact predecessor and retained owner must still be checked. */
+    private static List<String> leafSlot(List<String> path) {
+        return path.isEmpty() ? path : withLeaf(path, UiComponentIdentity.siblingKey(path.getLast()));
+    }
+
+    private static List<String> withLeaf(List<String> path, String key) {
+        if (path.isEmpty() || path.getLast().equals(key)) return path;
+        var exact = new ArrayList<>(path);
+        exact.set(exact.size() - 1, key);
+        return List.copyOf(exact);
+    }
+
     private static HashMap<List<String>, UiScriptScalarMount> indexSets(List<UiScriptScalarMount> sets) {
         var index = new HashMap<List<String>, UiScriptScalarMount>();
         for (var set : List.copyOf(sets)) {
-            if (index.putIfAbsent(set.componentPath, set) != null)
+            if (index.putIfAbsent(leafSlot(set.componentPath), set) != null)
                 throw new IllegalArgumentException("Duplicate scalar component path");
         }
         return index;
+    }
+
+    /**
+     * Tests whether a prepared document needs no writer reservation before native commit.
+     * Every surviving set must transfer its exact live receipts to the same logical owner.
+     * A primitive replacement may carry unchanged scoped outputs to fresh storage.
+     * An unchanged receipt can also follow a retained semantic prefix at the same leaf slot.
+     * An omitted set qualifies only if the reconciler retires its exact mounted owner,
+     * including a removed semantic suffix on a directly replaced native root.
+     * Empty documents qualify. The owner must still revalidate all captured source grants.
+     *
+     * @param runtime committed predecessor document, accessed on its owner thread
+     * @param authored detached candidate root
+     * @return true if no writer must be added, replaced or removed from a surviving owner
+     */
+    static boolean canDeferDocumentReceipts(UiRuntime runtime, UiNodeSpec authored,
+            List<UiScriptScalarMount> previous, List<UiScriptScalarMount> next) {
+        if (next.size() > previous.size()) return false;
+        if (previous.isEmpty()) return true;
+        var root = runtime.root();
+        var oldByPath = indexSets(previous);
+        for (var candidate : next) {
+            var old = oldByPath.remove(leafSlot(candidate.componentPath));
+            if (old == null || !candidate.settled() || old.live.isEmpty()
+                    || candidate.live != old.live || candidate.mounted != old.mounted
+                    || !candidate.removals.isEmpty()) return false;
+            var current = resolveNode(root, withLeaf(candidate.componentPath, candidate.predecessorRootKey));
+            var target = resolveSpec(authored, candidate.componentPath);
+            // Both the predecessor address and the successor address must be exact.
+            // The exact logical owner must survive the final key change.
+            if (current == null || target == null || !old.rootKey.equals(current.key())
+                    || !candidate.rootKey.equals(target.key())
+                    || !retainsAddressedOwner(current, target, candidate.mounted)
+                    || !retainsAncestors(root, authored, candidate.componentPath)) return false;
+        }
+        return disposesMissingOwners(root, authored, oldByPath.values());
+    }
+
+    /** Eligibility for the terminal retained-root transaction. First admission, additions,
+     * replacements and declaration removals address already mounted logical owners.
+     * Omitted predecessor sets must belong to branches whose owners are certainly retired.
+     * Primitive replacements and leaf semantic suffix changes may retain a logical prefix.
+     * The terminal journal must prove the exact owner before receipt transfer;
+     * a replacement of any strict ancestor of a surviving owner remains forbidden.
+     */
+    static boolean canCommitRetainedDocument(UiRuntime runtime, UiNodeSpec authored,
+            List<UiScriptScalarMount> previous, List<UiScriptScalarMount> next) {
+        var root = runtime.root();
+        if (root == null || authored == null || next.isEmpty()
+                || (!root.sameIdentity(authored) && (!UiComponentIdentity.isSemanticKey(root.key())
+                    || !UiComponentIdentity.siblingKey(root.key()).equals(UiComponentIdentity.siblingKey(authored.key())))))
+            return false;
+        var oldByPath = indexSets(previous);
+        for (var candidate : next) {
+            var old = oldByPath.remove(leafSlot(candidate.componentPath));
+            if (candidate.admissionState == AdmissionState.REJECTED) return false;
+            if (old != null) {
+                if (candidate.live != old.live || candidate.mounted != old.mounted
+                        || !candidate.predecessorRootKey.equals(old.rootKey)) return false;
+            } else if (!candidate.live.isEmpty()) return false;
+            var current = resolveNode(root, withLeaf(candidate.componentPath, candidate.predecessorRootKey));
+            var target = resolveSpec(authored, candidate.componentPath);
+            if (current == null || target == null || !candidate.predecessorRootKey.equals(current.key())
+                    || !candidate.rootKey.equals(target.key())
+                    || !retainsAddressedOwner(current, target, candidate.mounted)
+                    || !retainsAncestors(root, authored, candidate.componentPath)) return false;
+        }
+        return disposesMissingOwners(root, authored, oldByPath.values());
+    }
+
+    /** A changed suffix may retain the exact logical owner at a matched native slot.
+     * Callers separately validate the strict ancestors and the two exact leaf addresses.
+     * A sibling key by itself never authorizes transfer of a writer.
+     */
+    private static boolean retainsAddressedOwner(UiNode current, UiNodeSpec next,
+            UiMountedState.Binding owner) {
+        return current != null && next != null && owner != null && owner.ownsRoot(current)
+                && (current.key().equals(next.key())
+                    || UiComponentIdentity.retainsInstance(next.key(), current.componentIdentities(), owner.instanceId()));
+    }
+
+    private static boolean disposesMissingOwners(UiNode root, UiNodeSpec authored,
+            java.util.Collection<UiScriptScalarMount> omitted) {
+        for (var old : omitted) {
+            var current = resolveNode(root, old.componentPath);
+            if (current == null || !old.mounted.ownsRoot(current) || !old.rootKey.equals(current.key())
+                    || !disposesKeyedOwner(root, authored, old.componentPath, old.mounted.instanceId())) return false;
+        }
+        return true;
+    }
+
+    /** Empty removal-only sets have no live receipt to carry into the next evaluation. */
+    boolean hasRequestedDeclarations() { return !requested.isEmpty(); }
+
+    /** A changed semantic address with pending writers cannot publish before their terminal transfer. */
+    boolean requiresSemanticTransfer() { return pending() && changesSemanticAddress(); }
+
+    boolean changesSemanticAddress() { return !predecessorRootKey.equals(rootKey); }
+
+    /** The terminal transaction transferred or retained surviving receipts; the committed
+     * reconciliation disposed omitted owners. Drop old bookkeeping without closing
+     * transferred writers. Call only after a successful canCommitRetainedDocument transaction.
+     */
+    static void forgetTransferredDocument(List<UiScriptScalarMount> previous) {
+        for (var old : previous) {
+            old.live = List.of();
+            old.removals = List.of();
+            old.reject();
+        }
+    }
+
+    /** Mirrors the reconciler's replacement boundary: a replaced node may transfer its own
+     * component prefix, but its old children are retired without retaining any identities.
+     * At the owner itself, only retirement of its exact instance proves disposal. */
+    private static boolean disposesKeyedOwner(UiNode current, UiNodeSpec authored, List<String> path,
+            long ownerId) {
+        if (authored == null) return true;
+        for (String segment : path) {
+            if (current == null) return false;
+            // There is still a path segment to traverse, so this is a strict ancestor.
+            if (!current.sameIdentity(authored)) return true;
+            String sibling = UiComponentIdentity.siblingKey(segment);
+            UiNodeSpec match = null;
+            for (var child : authored.children()) {
+                if (!UiComponentIdentity.siblingKey(child.key()).equals(sibling)) continue;
+                if (match != null) return false;
+                match = child;
+            }
+            if (match == null) return true;
+            // Follow the exact predecessor path even when the candidate shares only its
+            // sibling key. At the final node, distinguish a retained prefix from a retired suffix.
+            current = resolveNode(current, List.of(segment));
+            authored = match;
+        }
+        return current != null && !current.sameIdentity(authored)
+                && !UiComponentIdentity.retainsInstance(authored.key(), current.componentIdentities(), ownerId);
     }
 
     /** Transfers receipts after successful tree reconciliation, before admission of the next ACK. */
     static void retireDocumentAfterCommit(List<UiScriptScalarMount> previous, List<UiScriptScalarMount> next,
             UiRuntime runtime, UiNodeSpec authored) {
         var byPath = indexSets(next);
-        for (var old : previous) old.retireAfterCommit(byPath.get(old.componentPath), runtime, authored);
+        for (var old : previous) old.retireAfterCommit(byPath.get(leafSlot(old.componentPath)), runtime, authored);
     }
 
     private static List<LocatedDeclaration> locateDeclarations(UiNodeSpec root) {
@@ -595,30 +785,35 @@ final class UiScriptScalarMount {
             if (key.isBlank()) throw new IllegalArgumentException("Scalar component path requires keyed nodes");
             UiComponentIdentity.siblingKey(key);
         }
-        if (previous != null && !previous.componentPath.equals(componentPath))
-            throw new IllegalArgumentException("Scalar component publication path changed");
+        if (previous != null && !leafSlot(previous.componentPath).equals(leafSlot(componentPath)))
+            throw new IllegalArgumentException("Scalar component publication slot changed");
         if (declarations.size() > UiScalarProperty.values().length)
             throw new IllegalArgumentException("Scalar component destination capacity");
         var requested = List.copyOf(declarations);
         var document = result.root();
         var next = resolveSpec(document, componentPath);
-        var current = resolveNode(runtime.root(), componentPath);
-        boolean retained = previous != null && previous.mounted.ownsRoot(current) && next != null
-                && UiComponentIdentity.siblingKey(previous.rootKey).equals(UiComponentIdentity.siblingKey(next.key()));
+        var current = resolveNodeAtLeaf(runtime.root(), componentPath);
+        if (current != null && next != null && !retainsAncestors(runtime.root(), document, componentPath))
+            throw new IllegalArgumentException("Scalar component requires retained keyed ancestors");
+        boolean retained = previous != null && retainsAddressedOwner(current, next, previous.mounted)
+                && previous.rootKey.equals(current.key())
+                && previous.componentPath.equals(withLeaf(componentPath, current.key()));
         var live = retained ? previous.live : List.<Live>of();
-        if (requested.isEmpty() && (live.isEmpty() || !previous.rootKey.equals(next.key()))) return null;
+        if (requested.isEmpty() && live.isEmpty()) return null;
         var publication = result.publication();
         if (!supportedPublication || publication == null || publication.generation() <= 0
                 || publication.instance() <= 0 || publication.revision() <= 0 || next == null
                 || !document.isDetachedSnapshot() || !next.isDetachedSnapshot())
             throw new IllegalArgumentException("Native scalar requires a detached tracked component publication");
         var mounted = source == null ? null : source.mountedBinding();
-        if (mounted == null || !mounted.ownsRoot(current) || !current.key().equals(next.key()))
+        if (!retainsAddressedOwner(current, next, mounted))
             throw new IllegalArgumentException("Native scalar requires the mounted source of the addressed component");
+        if (previous != null && !previous.live.isEmpty() && !retained)
+            throw new IllegalArgumentException("Previous scalar receipts do not belong to the retained owner");
         if (retained && (previous.mounted != mounted || source != previous.source()))
             throw new IllegalArgumentException("Retained scalar source cannot be replaced");
-        if (!live.isEmpty() && !previous.rootKey.equals(next.key()))
-            throw new IllegalArgumentException("Scalar replacement requires the same live root");
+        // The exact mounted owner was proven above. A changed receipt set on a semantic
+        // replacement must enter the terminal native journal, never structural-first admission.
         var identities = new HashSet<String>();
         var destinations = EnumSet.noneOf(UiScalarProperty.class);
         int additionalWriters = 0;
@@ -662,12 +857,21 @@ final class UiScriptScalarMount {
             UiComponentFloatBinding.requireScalarDestinationAvailable(current, destination, old.writer());
             removals.add(new PendingRemoval(old, authored.floatValue()));
         }
-        return new UiScriptScalarMount(publication, mounted, next.key(), componentPath, requested, live,
+        return new UiScriptScalarMount(publication, mounted, next.key(), current.key(), componentPath, requested, live,
                 List.copyOf(removals));
     }
 
     private static UiNodeSpec resolveSpec(UiNodeSpec node, List<String> path) {
-        for (String key : path) {
+        return resolveSpec(node, path, false);
+    }
+
+    private static UiNodeSpec resolveSpecAtLeaf(UiNodeSpec node, List<String> path) {
+        return resolveSpec(node, path, true);
+    }
+
+    private static UiNodeSpec resolveSpec(UiNodeSpec node, List<String> path, boolean matchLeafSlot) {
+        for (int i = 0; i < path.size(); i++) {
+            String key = path.get(i);
             if (node == null) return null;
             UiNodeSpec match = null;
             String sibling = UiComponentIdentity.siblingKey(key);
@@ -676,13 +880,31 @@ final class UiScriptScalarMount {
                 if (match != null) throw new IllegalArgumentException("Ambiguous scalar component path");
                 match = child;
             }
-            node = match != null && match.key().equals(key) ? match : null;
+            node = match != null && (match.key().equals(key) || (matchLeafSlot && i == path.size() - 1))
+                    ? match : null;
         }
         return node;
     }
 
     private static UiNode resolveNode(UiNode node, List<String> path) {
-        for (String key : path) {
+        return resolveNode(node, path, false);
+    }
+
+    private static UiNode resolveProjectedOwner(UiNode root, List<String> path, UiMountedState.Binding owner) {
+        var current = resolveNodeAtLeaf(root, path);
+        if (owner == null || !owner.ownsRoot(current)) return null;
+        if (path.isEmpty() || current.key().equals(path.getLast())) return current;
+        return UiComponentIdentity.retainsInstance(path.getLast(), current.componentIdentities(), owner.instanceId())
+                ? current : null;
+    }
+
+    private static UiNode resolveNodeAtLeaf(UiNode node, List<String> path) {
+        return resolveNode(node, path, true);
+    }
+
+    private static UiNode resolveNode(UiNode node, List<String> path, boolean matchLeafSlot) {
+        for (int i = 0; i < path.size(); i++) {
+            String key = path.get(i);
             if (node == null) return null;
             UiNode match = null;
             String sibling = UiComponentIdentity.siblingKey(key);
@@ -691,7 +913,8 @@ final class UiScriptScalarMount {
                 if (match != null) throw new IllegalArgumentException("Ambiguous mounted scalar component path");
                 match = child;
             }
-            node = match != null && match.key().equals(key) ? match : null;
+            node = match != null && (match.key().equals(key) || (matchLeafSlot && i == path.size() - 1))
+                    ? match : null;
         }
         return node;
     }
@@ -711,9 +934,11 @@ final class UiScriptScalarMount {
             removals = List.of();
             return;
         }
-        var root = resolveNode(runtime.root(), componentPath);
-        var authoredTarget = resolveSpec(authored, componentPath);
-        if (!(next != null && next.componentPath.equals(componentPath) && next.live == live
+        var path = next != null && next.mounted == mounted
+                && leafSlot(next.componentPath).equals(leafSlot(componentPath)) ? next.componentPath : componentPath;
+        var root = resolveNode(runtime.root(), path);
+        var authoredTarget = resolveSpec(authored, path);
+        if (!(next != null && next.componentPath.equals(path) && next.mounted == mounted && next.live == live
                 && next.mounted.ownsRoot(root) && next.rootKey.equals(root.key()))) {
             for (var entry : live) {
                 var descriptor = entry.declaration().descriptor();
@@ -813,6 +1038,73 @@ final class UiScriptScalarMount {
     static List<List<UiComponentFloatBinding>> mountDocument(UiRuntime runtime,
             UiScriptRenderResult.Publication acknowledged, List<UiScriptScalarMount> preparedSets,
             java.util.function.BooleanSupplier stillAdmitted) {
+        try (var document = reserveDocument(runtime, acknowledged, preparedSets, false)) {
+            return document.commit(stillAdmitted);
+        }
+    }
+
+    /**
+     * Checks prepared declarations against the actual provisional native tree. The candidate
+     * is borrowed from the reconciliation journal and may differ from runtime.root(). No
+     * source refresh, expression evaluation, queue registration or receipt transfer is allowed.
+     * Validate every destination and exact predecessor before structural publication.
+     *
+     * @return false if an addressed owner, slot or old receipt is no longer current
+     * @throws IllegalArgumentException if two declarations compete for one candidate destination
+     */
+    static boolean candidateTargetsCurrent(UiRuntime runtime, UiNode candidateRoot,
+            List<UiScriptScalarMount> sets) {
+        if (sets.isEmpty()) return true;
+        var destinations = new IdentityHashMap<UiNode, EnumSet<UiScalarProperty>>();
+        for (var set : sets) {
+            if (set.admissionState == AdmissionState.REJECTED) return false;
+            var target = resolveNode(candidateRoot, set.componentPath);
+            if (!set.mounted.ownsRoot(target) || !set.rootKey.equals(target.key())) return false;
+            var claimed = destinations.computeIfAbsent(target, ignored -> EnumSet.noneOf(UiScalarProperty.class));
+            for (var declaration : set.requested) {
+                var old = findLive(set.live, declaration.localId());
+                if (!candidateDestinationCurrent(runtime, set, target, declaration.descriptor().destination(), old, claimed))
+                    return false;
+            }
+            for (var removal : set.removals) {
+                var old = removal.live();
+                if (!candidateDestinationCurrent(runtime, set, target, old.declaration().descriptor().destination(), old, claimed))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean candidateDestinationCurrent(UiRuntime runtime, UiScriptScalarMount set, UiNode target,
+            UiScalarProperty destination, Live old, EnumSet<UiScalarProperty> claimed) {
+        if (!claimed.add(destination)) throw new IllegalArgumentException("Conflicting scalar candidate destination: " + destination);
+        if (!(target.props().get(destination.property()) instanceof Float value) || !Float.isFinite(value)
+                || (destination != UiScalarProperty.RUNTIME_OPACITY
+                    && !UiPropLayoutDependency.affectsLayout(target.type(), destination.property()))) return false;
+        if (old != null && (old.declaration().descriptor().destination() != destination
+                || !set.mounted.ownsDetachedScalar(runtime, old.declaration().localId(), old.declaration().descriptor(), old.writer())))
+            return false;
+        UiComponentFloatBinding.requireScalarDestinationAvailable(target, destination, old == null ? null : old.writer());
+        return true;
+    }
+
+    /**
+     * Reserves the exact acknowledged document's writers and prepares all successor receipt lists.
+     * The owner must close or commit in the same uninterrupted owner turn. No predecessor
+     * receipt is transferred by this method. The handle may enter only the explicit retained-root
+     * native transaction through PreparedDocument.commitCandidate; it must not cross a frame,
+     * another reconciliation, source mutation or publication drain.
+     *
+     * @return owner-local document reservation; closing it rejects only the candidate sets
+     */
+    static PreparedDocument reserveDocument(UiRuntime runtime,
+            UiScriptRenderResult.Publication acknowledged, List<UiScriptScalarMount> preparedSets) {
+        return reserveDocument(runtime, acknowledged, preparedSets, true);
+    }
+
+    private static PreparedDocument reserveDocument(UiRuntime runtime,
+            UiScriptRenderResult.Publication acknowledged, List<UiScriptScalarMount> preparedSets,
+            boolean predecessor) {
         Objects.requireNonNull(runtime);
         Objects.requireNonNull(acknowledged);
         if (preparedSets.size() > MAX_ADMISSIONS) throw new IllegalArgumentException("Scalar set capacity");
@@ -835,18 +1127,25 @@ final class UiScriptScalarMount {
         var replacements = new ArrayList<Replacement>();
         var retired = new ArrayList<Removal>();
         long tree = runtime.treeRevision();
-        boolean admitted = false;
+        var snapshots = new UiScriptDataStore.Snapshot[sets.size()];
+        var states = new AdmissionState[sets.size()];
         try {
-            for (var set : sets) {
+            for (int index = 0; index < sets.size(); index++) {
+                var set = sets.get(index);
+                snapshots[index] = set.authorizedSnapshot;
+                states[index] = set.admissionState;
                 if (set.admissionState == AdmissionState.REJECTED)
                     throw new IllegalStateException("Scalar publication rejected");
+                if (!predecessor && set.requiresSemanticTransfer())
+                    throw new IllegalStateException("Semantic scalar replacement requires native candidate transfer");
                 if (set.pending() && set.authorizedSnapshot == null)
                     throw new IllegalStateException("Scalar publication has no source authorization");
                 if (set.authorizedSnapshot != null && set.source().snapshot() != set.authorizedSnapshot)
                     throw new IllegalStateException("Scalar source changed after publication authorization");
-                var root = resolveNode(runtime.root(), set.componentPath);
+                var root = resolveNode(runtime.root(), predecessor
+                        ? withLeaf(set.componentPath, set.predecessorRootKey) : set.componentPath);
                 if (set.source().mountedBinding() != set.mounted || !set.mounted.ownsRoot(root)
-                        || !set.rootKey.equals(root.key()))
+                        || !(predecessor ? set.predecessorRootKey : set.rootKey).equals(root.key()))
                     throw new IllegalStateException("Scalar publication root retired");
                 if (set.admissionState == AdmissionState.SETTLED
                         && (set.requested.isEmpty() || !sameDeclarations(set.requested, set.live)))
@@ -863,32 +1162,179 @@ final class UiScriptScalarMount {
                     retired.add(new Removal(set.receipt(removal.live(), root), removal.fallback()));
             }
             if (runtime.treeRevision() != tree) throw new IllegalStateException("Scalar publication tree changed");
-            var writers = reconcileAll(runtime, requests, retained, retired, replacements, () -> {
-                for (var set : sets) {
-                    if (set.authorizedSnapshot != null && !set.source().isPublished(set.authorizedSnapshot))
-                        return false;
+            var batch = reserveAll(runtime, requests, retained, retired, replacements, predecessor);
+            try {
+                return new PreparedDocument(sets, batch, snapshots, states);
+            } catch (RuntimeException | Error failure) {
+                try { batch.close(); }
+                catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
                 }
-                return stillAdmitted == null || stillAdmitted.getAsBoolean();
-            });
-            var result = new ArrayList<List<UiComponentFloatBinding>>(sets.size());
+                throw failure;
+            }
+        } catch (RuntimeException | Error failure) {
+            sets.forEach(UiScriptScalarMount::reject);
+            throw failure;
+        }
+    }
+
+    /** Same-turn document reservation. All receipt allocations precede destructive transfer. */
+    static final class PreparedDocument implements AutoCloseable {
+        private final List<UiScriptScalarMount> sets;
+        private final PreparedBatch batch;
+        private final List<List<Live>> nextReceipts;
+        private final List<List<UiComponentFloatBinding>> result;
+        private final UiScriptDataStore.Snapshot[] snapshots;
+        private final AdmissionState[] states;
+        private boolean finished;
+
+        private PreparedDocument(List<UiScriptScalarMount> sets, PreparedBatch batch,
+                UiScriptDataStore.Snapshot[] snapshots, AdmissionState[] states) {
+            this.sets = sets;
+            this.batch = batch;
+            this.snapshots = snapshots;
+            this.states = states;
+            var writers = batch.accepted;
+            var receipts = new ArrayList<List<Live>>(sets.size());
+            var groups = new ArrayList<List<UiComponentFloatBinding>>(sets.size());
             int offset = 0;
-            for (var set : sets) {
-                var group = writers.subList(offset, offset + set.requested.size());
+            for (int index = 0; index < sets.size(); index++) {
+                var set = sets.get(index);
+                var group = List.copyOf(writers.subList(offset, offset + set.requested.size()));
                 var next = new ArrayList<Live>(group.size());
                 for (int i = 0; i < group.size(); i++) next.add(new Live(set.requested.get(i), group.get(i)));
-                set.live = List.copyOf(next);
-                set.removals = List.of();
-                result.add(List.copyOf(group));
+                receipts.add(List.copyOf(next));
+                groups.add(group);
                 offset += group.size();
             }
-            var published = List.copyOf(result);
-            admitted = true;
-            return published;
-        } finally {
+            nextReceipts = List.copyOf(receipts);
+            result = List.copyOf(groups);
+        }
+
+        /**
+         * Commits additions, replacements and removals for exact retained logical owners inside
+         * the terminal native journal boundary. Reservations are acquired on the predecessor.
+         * On primitive or semantic root replacement the journal proves that the reserved predecessor
+         * transfers the specific logical owner; candidate slots are checked separately and
+         * fallbacks are staged only on the candidate.
+         * Old writers are not retired until all checks succeed.
+         * A normal lease veto returns false so native reconciliation restores its journal.
+         * The caller owns this handle until the native transaction returns, including on denial.
+         *
+         * @param candidate borrowed retained root from the native terminal transfer
+         * @param stillAdmitted final pure owner authority check
+         * @return true if every reservation was transferred; false on target or lease denial
+         */
+        boolean commitCandidate(UiNode candidate, java.util.function.BooleanSupplier stillAdmitted) {
+            batch.requireOwner();
+            if (finished) throw new IllegalStateException("Scalar document already consumed");
+            if (!batch.runtime.isPreparedScalarCommitCurrent(candidate, batch.tree)) return false;
+            int offset = 0;
+            int removalOffset = 0;
             for (var set : sets) {
-                set.admissionState = admitted ? AdmissionState.SETTLED : AdmissionState.REJECTED;
-                set.authorizedSnapshot = null;
+                var target = resolveNode(candidate, set.componentPath);
+                if (!set.mounted.ownsRoot(target) || !set.rootKey.equals(target.key())) return false;
+                for (var declaration : set.requested) {
+                    var reserved = batch.admissions.get(offset++);
+                    if (!retainsReservedTarget(set, target, reserved.target())) return false;
+                    var destination = declaration.descriptor().destination();
+                    if (!(target.props().get(destination.property()) instanceof Float value) || !Float.isFinite(value)
+                            || (destination != UiScalarProperty.RUNTIME_OPACITY
+                                && !UiPropLayoutDependency.affectsLayout(target.type(), destination.property()))) return false;
+                }
+                for (var removal : set.removals) {
+                    var reserved = batch.retiring.get(removalOffset++);
+                    var old = reserved.receipt().admission();
+                    var destination = old.descriptor().destination();
+                    if (!retainsReservedTarget(set, target, old.target())
+                            || !(target.props().get(destination.property()) instanceof Float value)
+                            || !Float.isFinite(value)
+                            || (destination != UiScalarProperty.RUNTIME_OPACITY
+                                && !UiPropLayoutDependency.affectsLayout(target.type(), destination.property()))) return false;
+                    validateRemoval(batch.runtime, reserved);
+                }
             }
+            // Do not patch live slots during receipt retirement. In particular, a skipped
+            // detached subtree may share the predecessor's runtime-owned prop storage.
+            removalOffset = 0;
+            for (var set : sets) {
+                var target = resolveNode(candidate, set.componentPath);
+                for (var ignored : set.removals) {
+                    var removal = batch.retiring.get(removalOffset++);
+                    batch.runtime.stagePreparedScalarFallback(target,
+                            removal.receipt().admission().descriptor().destination(), removal.fallback());
+                }
+            }
+            try {
+                commit(stillAdmitted, true);
+                return true;
+            } catch (PublicationRevoked revoked) {
+                if (revoked.getSuppressed().length != 0) throw revoked;
+                return false;
+            }
+        }
+
+        /** Exact mounted ownership of the candidate was checked above. The journal must
+         * also recognize the predecessor, even if provisional child lists no longer contain it. */
+        private boolean retainsReservedTarget(UiScriptScalarMount set, UiNode target, UiNode predecessor) {
+            return predecessor != null && set.predecessorRootKey.equals(predecessor.key())
+                    && set.rootKey.equals(target.key()) && set.mounted.ownsRoot(target)
+                    && batch.runtime.isScalarReservationTargetCurrent(predecessor, set.mounted.instanceId());
+        }
+
+        /** Transfers the prepared document only if every captured grant and the owner fence remain live. */
+        List<List<UiComponentFloatBinding>> commit(java.util.function.BooleanSupplier stillAdmitted) {
+            batch.requireOwner();
+            for (var set : sets) {
+                var root = resolveNode(batch.runtime.root(), set.componentPath);
+                if (!set.mounted.ownsRoot(root) || !set.rootKey.equals(root.key()))
+                    throw new IllegalStateException("Scalar reservation requires native candidate transfer");
+            }
+            return commit(stillAdmitted, false);
+        }
+
+        private List<List<UiComponentFloatBinding>> commit(java.util.function.BooleanSupplier stillAdmitted,
+                boolean fallbacksStaged) {
+            batch.requireOwner();
+            if (finished) throw new IllegalStateException("Scalar document already consumed");
+            finished = true;
+            boolean admitted = false;
+            try (batch) {
+                batch.commit(() -> grantsCurrent()
+                        && (stillAdmitted == null || stillAdmitted.getAsBoolean())
+                        && grantsCurrent(), fallbacksStaged);
+                for (int index = 0; index < sets.size(); index++) {
+                    var set = sets.get(index);
+                    set.live = nextReceipts.get(index);
+                    set.removals = List.of();
+                    set.admissionState = AdmissionState.SETTLED;
+                    set.authorizedSnapshot = null;
+                }
+                admitted = true;
+                return result;
+            } finally {
+                if (!admitted) sets.forEach(UiScriptScalarMount::reject);
+            }
+        }
+
+        /** Pure check; do not refresh a source while reservations are held. */
+        private boolean grantsCurrent() {
+            for (int index = 0; index < sets.size(); index++) {
+                var set = sets.get(index);
+                var snapshot = snapshots[index];
+                if (set.admissionState != states[index] || set.authorizedSnapshot != snapshot
+                        || snapshot != null && !set.source().isPublished(snapshot)) return false;
+            }
+            return true;
+        }
+
+        /** Releases the candidate reservations without transferring predecessor receipts. */
+        @Override public void close() {
+            batch.requireOwner();
+            if (finished) return;
+            finished = true;
+            try { batch.close(); }
+            finally { sets.forEach(UiScriptScalarMount::reject); }
         }
     }
 
@@ -940,6 +1386,28 @@ final class UiScriptScalarMount {
     private static List<UiComponentFloatBinding> reconcileAll(UiRuntime runtime, List<Admission> requests,
             List<Retained> previous, List<Removal> removals, List<Replacement> replacements,
             java.util.function.BooleanSupplier stillAdmitted) {
+        try (var batch = reserveAll(runtime, requests, previous, removals, replacements)) {
+            return batch.commit(stillAdmitted);
+        }
+    }
+
+    /**
+     * Reserves the complete batch on the committed tree without transferring predecessor receipts.
+     * The owner must close or commit in the same uninterrupted owner turn. No layout, rendering,
+     * source writes, publication draining or arbitrary reconciliation may occur while it is open:
+     * newly registered writers own queue entries but their outputs are not yet published.
+     * Only PreparedDocument.commitCandidate may consume this batch in the terminal native journal.
+     *
+     * @return the owner-local reservation, which must be closed even if admission is denied
+     */
+    static PreparedBatch reserveAll(UiRuntime runtime, List<Admission> requests,
+            List<Retained> previous, List<Removal> removals, List<Replacement> replacements) {
+        return reserveAll(runtime, requests, previous, removals, replacements, false);
+    }
+
+    private static PreparedBatch reserveAll(UiRuntime runtime, List<Admission> requests,
+            List<Retained> previous, List<Removal> removals, List<Replacement> replacements,
+            boolean preparingCandidate) {
         Objects.requireNonNull(runtime);
         if (requests.size() > MAX_ADMISSIONS || previous.size() > MAX_ADMISSIONS
                 || removals.size() > MAX_ADMISSIONS - previous.size()
@@ -961,10 +1429,6 @@ final class UiScriptScalarMount {
             if (retained.containsKey(key) || replacing.putIfAbsent(key, receipt) != null)
                 throw new IllegalArgumentException("Duplicate scalar replacement identity");
         }
-        if (admissions.isEmpty() && retained.isEmpty() && retiring.isEmpty() && replacing.isEmpty()) {
-            if (stillAdmitted != null && !stillAdmitted.getAsBoolean()) throw new PublicationRevoked();
-            return List.of();
-        }
         long tree = runtime.treeRevision();
         var removedKeys = new HashSet<DeclarationKey>();
         for (var removal : retiring) {
@@ -984,7 +1448,7 @@ final class UiScriptScalarMount {
             var owner = admission.owner();
             var target = admission.target();
             var declaration = admission.descriptor();
-            if (!owner.ownsRoot(target) || !inDocument(runtime, target)
+            if (!owner.ownsRoot(target) || !runtime.isScalarReservationTargetCurrent(target, owner.instanceId())
                     || owner.view().mountedBinding() != owner || owner.view().snapshot() == null)
                 throw new IllegalArgumentException("Scalar admission target or source retired");
             if (removedKeys.contains(new DeclarationKey(owner, admission.localId())))
@@ -994,9 +1458,11 @@ final class UiScriptScalarMount {
             var destination = declaration.destination();
             if (!destinations.computeIfAbsent(target, ignored -> EnumSet.noneOf(UiScalarProperty.class)).add(destination))
                 throw new IllegalArgumentException("Duplicate scalar destination: " + destination.property());
-            if (!(target.props().get(destination.property()) instanceof Float value) || !Float.isFinite(value)
+            // A new slot can first appear in the candidate. commitCandidate validates its
+            // resolved storage before the batch may transfer any predecessor receipt.
+            if (!preparingCandidate && (!(target.props().get(destination.property()) instanceof Float value) || !Float.isFinite(value)
                     || (destination != UiScalarProperty.RUNTIME_OPACITY
-                        && !UiPropLayoutDependency.affectsLayout(target.type(), destination.property())))
+                        && !UiPropLayoutDependency.affectsLayout(target.type(), destination.property()))))
                 throw new IllegalArgumentException("Missing or incompatible native scalar destination");
             var receipt = retained.remove(new DeclarationKey(owner, admission.localId()));
             if (receipt != null) {
@@ -1022,12 +1488,11 @@ final class UiScriptScalarMount {
             throw new IllegalArgumentException("Missing retained or replacement declaration");
         int[] created = new int[admissions.size()];
         int createdCount = 0;
-        List<UiComponentFloatBinding> accepted;
         try {
             for (int i = 0; i < admissions.size(); i++) {
                 var admission = admissions.get(i);
                 if (runtime.treeRevision() != tree || !admission.owner().ownsRoot(admission.target())
-                        || !inDocument(runtime, admission.target()))
+                        || !runtime.isScalarReservationTargetCurrent(admission.target(), admission.owner().instanceId()))
                     throw new IllegalStateException("Scalar admission tree changed");
                 if (writers[i] != null) continue;
                 var predecessor = predecessors[i];
@@ -1037,45 +1502,145 @@ final class UiScriptScalarMount {
                     prepared[i] = reservation;
                     writers[i] = reservation.writer();
                 } else {
-                    writers[i] = admission.owner().bindDetachedScalar(runtime, admission.localId(), admission.descriptor());
+                    writers[i] = admission.owner().bindDetachedScalar(runtime, admission.localId(), admission.descriptor(),
+                            preparingCandidate);
                     created[createdCount++] = i;
                 }
             }
-            if (runtime.treeRevision() != tree) throw new IllegalStateException("Scalar admission tree changed");
-            for (var removal : retiring) validateRemoval(runtime, removal);
-            for (var reservation : prepared) if (reservation != null) reservation.prepareCommit();
-            accepted = List.of(writers);
-            // No old scope has been retired yet. Use the same rollback as reservation failures.
-            if (stillAdmitted != null && !stillAdmitted.getAsBoolean()) throw new PublicationRevoked();
-            if (runtime.treeRevision() != tree) throw new IllegalStateException("Scalar admission tree changed");
+            return new PreparedBatch(runtime, tree, admissions, retiring, writers, prepared, created, createdCount);
         } catch (RuntimeException | Error failure) {
-            for (int i = prepared.length - 1; i >= 0; i--) {
-                if (prepared[i] == null) continue;
-                try {
-                    prepared[i].close();
-                } catch (RuntimeException | Error cleanup) {
-                    if (cleanup != failure) failure.addSuppressed(cleanup);
-                }
-            }
-            for (int j = createdCount - 1; j >= 0; j--) {
-                int i = created[j];
-                var admission = admissions.get(i);
-                try {
-                    admission.owner().retireDetachedScalar(admission.descriptor(), writers[i]);
-                } catch (RuntimeException | Error cleanup) {
-                    if (cleanup != failure) failure.addSuppressed(cleanup);
-                }
-            }
+            releaseReservations(admissions, writers, prepared, created, createdCount, failure);
             throw failure;
         }
-        for (var reservation : prepared) if (reservation != null) reservation.commit();
-        for (var removal : retiring) {
-            var receipt = removal.receipt();
-            var old = receipt.admission();
-            old.owner().retireDetachedScalar(old.descriptor(), receipt.writer());
-            old.target().patchFloatProp(old.descriptor().destination().property(), removal.fallback());
+    }
+
+    /** Same-turn reservation; not a transferable capability or an asynchronous publication. */
+    static final class PreparedBatch implements AutoCloseable {
+        private final Thread owner = Thread.currentThread();
+        private final UiRuntime runtime;
+        private final long tree;
+        private final List<Admission> admissions;
+        private final List<Removal> retiring;
+        private final UiComponentFloatBinding[] writers;
+        private final List<UiComponentFloatBinding> accepted;
+        private final UiMountedState.Binding.PreparedReplacement[] prepared;
+        private final int[] created;
+        private final int createdCount;
+        private boolean finished;
+
+        private PreparedBatch(UiRuntime runtime, long tree, List<Admission> admissions, List<Removal> retiring,
+                UiComponentFloatBinding[] writers, UiMountedState.Binding.PreparedReplacement[] prepared,
+                int[] created, int createdCount) {
+            this.runtime = runtime;
+            this.tree = tree;
+            this.admissions = admissions;
+            this.retiring = retiring;
+            this.writers = writers;
+            this.accepted = List.of(writers);
+            this.prepared = prepared;
+            this.created = created;
+            this.createdCount = createdCount;
         }
-        return accepted;
+
+        /**
+         * Validates all transfers before retiring any predecessor. The final owner predicate must
+         * not mutate source state, tree or queue. A denied or failed preparation consumes and releases
+         * the batch; the destructive phase retains the existing no-interleaving contract of prepared transfers.
+         *
+         * @return exact committed writers in request order
+         * @throws PublicationRevoked if the final owner predicate denies admission
+         * @throws IllegalStateException if the batch was consumed or its tree is stale
+         */
+        List<UiComponentFloatBinding> commit(java.util.function.BooleanSupplier stillAdmitted) {
+            return commit(stillAdmitted, false);
+        }
+
+        private List<UiComponentFloatBinding> commit(java.util.function.BooleanSupplier stillAdmitted,
+                boolean fallbacksStaged) {
+            requireOwner();
+            if (finished) throw new IllegalStateException("Scalar batch already consumed");
+            try {
+                if (!runtime.isTreePublicationCurrent(tree)) throw new IllegalStateException("Scalar admission tree changed");
+                for (var removal : retiring) validateRemoval(runtime, removal);
+                for (var reservation : prepared) if (reservation != null) reservation.prepareCommit();
+                if (stillAdmitted != null && !stillAdmitted.getAsBoolean()) throw new PublicationRevoked();
+                if (!runtime.isTreePublicationCurrent(tree)) throw new IllegalStateException("Scalar admission tree changed");
+                // The final predicate is the last external callback. Check the entire batch again
+                // before transferring the first receipt, rather than discovering a stale later
+                // transfer after a predecessor has already been retired.
+                for (var removal : retiring) validateRemoval(runtime, removal);
+                for (int i = 0; i < admissions.size(); i++) {
+                    var reservation = prepared[i];
+                    if (reservation != null) {
+                        reservation.validatePreparedCommit();
+                        continue;
+                    }
+                    var admission = admissions.get(i);
+                    var target = admission.target();
+                    var descriptor = admission.descriptor();
+                    if (!admission.owner().ownsRoot(target) || !runtime.isScalarReservationTargetCurrent(target, admission.owner().instanceId())
+                            || !admission.owner().ownsDetachedScalar(runtime, admission.localId(), descriptor, writers[i])
+                            || !(target.props().get(descriptor.destination().property()) instanceof Float value)
+                            || !Float.isFinite(value))
+                        throw new IllegalStateException("Scalar admission receipt changed");
+                    UiComponentFloatBinding.requireScalarDestinationAvailable(target, descriptor.destination(), writers[i]);
+                }
+            } catch (RuntimeException | Error failure) {
+                finished = true;
+                releaseReservations(admissions, writers, prepared, created, createdCount, failure);
+                throw failure;
+            }
+            finished = true;
+            for (var reservation : prepared) if (reservation != null) reservation.commit();
+            for (var removal : retiring) {
+                var receipt = removal.receipt();
+                var old = receipt.admission();
+                old.owner().retireDetachedScalar(old.descriptor(), receipt.writer());
+                if (!fallbacksStaged)
+                    old.target().patchFloatProp(old.descriptor().destination().property(), removal.fallback());
+            }
+            return accepted;
+        }
+
+        private void requireOwner() {
+            if (Thread.currentThread() != owner) throw new IllegalStateException("Scalar batch owner thread required");
+        }
+
+        @Override public void close() {
+            requireOwner();
+            if (finished) return;
+            finished = true;
+            releaseReservations(admissions, writers, prepared, created, createdCount, null);
+        }
+    }
+
+    /** Reverse-order rollback; a cleanup failure must not prevent release of later reservations. */
+    private static void releaseReservations(List<Admission> admissions, UiComponentFloatBinding[] writers,
+            UiMountedState.Binding.PreparedReplacement[] prepared, int[] created, int createdCount, Throwable failure) {
+        Throwable primary = failure;
+        for (int i = prepared.length - 1; i >= 0; i--) {
+            if (prepared[i] == null) continue;
+            try {
+                prepared[i].close();
+            } catch (RuntimeException | Error cleanup) {
+                if (primary == null) primary = cleanup;
+                else if (cleanup != primary) primary.addSuppressed(cleanup);
+            }
+        }
+        for (int j = createdCount - 1; j >= 0; j--) {
+            int i = created[j];
+            var admission = admissions.get(i);
+            try {
+                admission.owner().retireDetachedScalar(admission.descriptor(), writers[i]);
+            } catch (RuntimeException | Error cleanup) {
+                if (primary == null) primary = cleanup;
+                else if (cleanup != primary) primary.addSuppressed(cleanup);
+            }
+        }
+        if (failure == null && primary != null) {
+            if (primary instanceof RuntimeException error) throw error;
+            throw (Error) primary;
+        }
     }
 
     private static void validateRemoval(UiRuntime runtime, Removal removal) {
@@ -1084,7 +1649,7 @@ final class UiScriptScalarMount {
         var owner = old.owner();
         var target = old.target();
         var destination = old.descriptor().destination();
-        if (!owner.ownsRoot(target) || !inDocument(runtime, target)
+        if (!owner.ownsRoot(target) || !runtime.isScalarReservationTargetCurrent(target, owner.instanceId())
                 || owner.view().mountedBinding() != owner
                 || !owner.ownsDetachedScalar(runtime, old.localId(), old.descriptor(), receipt.writer())
                 || !(target.props().get(destination.property()) instanceof Float))
@@ -1092,12 +1657,4 @@ final class UiScriptScalarMount {
         UiComponentFloatBinding.requireScalarDestinationAvailable(target, destination, receipt.writer());
     }
 
-    private static boolean inDocument(UiRuntime runtime, UiNode node) {
-        while (node != runtime.root()) {
-            var parent = node.parent();
-            if (parent == null || !parent.children().contains(node)) return false;
-            node = parent;
-        }
-        return true;
-    }
 }

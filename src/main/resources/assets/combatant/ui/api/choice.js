@@ -19,8 +19,8 @@ function flag(value, name) {
   return value;
 }
 
-// Group-level read-only is independent of item availability. It never removes
-// selection, rows or action references; only the native activation is blocked.
+// Group and item read-only policies never remove selection, rows or action
+// references. The existing native button disabled state blocks activation.
 function guardChoiceShell(node, expected) {
   validateOwnedShell(node, expected);
   for (const option of node.children) revalidateOwnedComponent(option);
@@ -58,12 +58,15 @@ function compileOptions(id, mode, definition) {
   function render(item, key, context) {
     const optionDisabled = item.disabled;
     const disabled = optionDisabled === undefined ? false : flag(optionDisabled, 'Option disabled');
+    const optionReadOnly = item.readOnly;
+    const itemReadOnly = optionReadOnly === undefined ? false : flag(optionReadOnly, 'Option readOnly');
+    const readOnly = context.readOnly || itemReadOnly;
     const selected = multiple ? context.selected.has(key)
       : context.selectedRoot === undefined ? context.selected === key
       : context.selectedRoot !== null && context.selectedRoot === collection.virtualKey(id, key);
     return Option({ item, onClick: item.onClick, onSecondaryClick: item.onSecondaryClick,
-      onAuxiliaryClick: item.onAuxiliaryClick, readOnly: context.readOnly,
-      disabled: context.disabled || context.readOnly || disabled,
+      onAuxiliaryClick: item.onAuxiliaryClick, readOnly,
+      disabled: context.disabled || readOnly || disabled,
       selected,
       reducedMotion: context.reducedMotion });
   }

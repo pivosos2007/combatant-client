@@ -8,23 +8,26 @@
 package combatant.client.util.player;
 
 /**
- * Picks the best hotbar slot from numbers the caller already extracted, so the choice rules can be
- * unit tested without a Minecraft bootstrap.
+ * Stateful, allocation-free selector over caller-supplied hotbar scores.
  *
- * <p>Usage per decision: {@link #reset}, one {@link #offer} per candidate slot in ascending order,
- * then {@link #result}. The instance holds no allocations between decisions; keep one per module and
- * call it from the client thread only.</p>
+ * <p>For each decision call {@link #reset(float, int, float, float)}, then
+ * {@link #offer(int, float, float, boolean)} once per candidate in ascending slot order,
+ * then {@link #result()}. Instances are not thread-safe.</p>
  *
- * <p>Rules: a candidate must beat the baseline strictly (bare hand for tools, bare hand attack for
- * weapons); the first strictly better candidate wins over later equal ones; the held slot wins any
- * tie so equal tools never cause a swap; a durability guard drops worn tools outright.</p>
+ * <p>The running winner changes only when an effective score exceeds the current winning
+ * score plus {@code 1e-4f}, starting at the baseline. Once a winner exists, the held slot
+ * takes precedence if its score is at least the winning score minus that tolerance.
+ * These are float comparisons, not an exact maximum or a strict total ordering.
+ * The durability guard excludes candidates before either comparison.</p>
  */
 public final class ToolSelection {
 
+    /** Sentinel indicating that no winner passed the baseline comparison. */
     public static final int NONE = -1;
 
-    /** Attack damage and attack speed of a bare hand, before item modifiers. */
+    /** Base attack damage used by the scoring proxy, before item modifiers. */
     public static final double HAND_DAMAGE = 1.0;
+    /** Base attack speed used by the scoring proxy, before item modifiers. */
     public static final double HAND_ATTACK_SPEED = 4.0;
 
     private static final float EPSILON = 1.0e-4f;
@@ -39,10 +42,11 @@ public final class ToolSelection {
     private float selectedScore;
 
     /**
-     * @param baseline       a candidate must score strictly above this to be worth a swap
-     * @param selectedSlot   slot currently held; it wins ties
+     * Starts a new decision and clears all prior candidate observations.
+     * @param baseline       initial score to exceed by the comparison tolerance
+     * @param selectedSlot   slot currently held; it receives the tolerance-based preference
      * @param minDurability  fraction in [0, 1]; candidates at or below it are skipped, 0 disables the guard
-     * @param preferredBonus fraction added to the score of preferred candidates (0.5 = +50%)
+     * @param preferredBonus fractional multiplier increment for preferred candidates (0.5 = +50%)
      */
     public void reset(float baseline, int selectedSlot, float minDurability, float preferredBonus) {
         this.selectedSlot = selectedSlot;
@@ -54,7 +58,13 @@ public final class ToolSelection {
         this.selectedScore = 0.0f;
     }
 
-    /** @param durabilityLeft fraction in [0, 1]; use 1 for items that cannot break */
+    /**
+     * Considers one candidate, using its preferred-adjusted score for both comparisons.
+     * @param slot candidate hotbar slot; offer each slot at most once per decision
+     * @param score unadjusted score in the same units as the baseline
+     * @param durabilityLeft fraction in [0, 1]; use 1 for items that cannot break
+     * @param preferred whether to apply the configured score bonus
+     */
     public void offer(int slot, float score, float durabilityLeft, boolean preferred) {
         if (minDurability > 0.0f && durabilityLeft <= minDurability) return;
         float effective = preferred ? score * (1.0f + preferredBonus) : score;
@@ -69,7 +79,11 @@ public final class ToolSelection {
         }
     }
 
-    /** Slot to hold, or {@link #NONE} when no candidate beats the baseline. */
+    /**
+     * Returns the selected candidate without changing the decision state.
+     * @return held slot if it qualifies for the tie preference, otherwise the running winner,
+     *         or {@link #NONE} if no candidate exceeded the initial threshold
+     */
     public int result() {
         if (bestSlot == NONE) return NONE;
         if (selectedQualifies && selectedScore >= bestScore - EPSILON) return selectedSlot;

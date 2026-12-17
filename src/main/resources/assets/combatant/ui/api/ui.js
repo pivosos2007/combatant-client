@@ -1042,8 +1042,16 @@ function defineStyleRecipe(definition) {
   for (const axis of axes) if (axis.fallback !== undefined) checkValue(axis, axis.fallback);
 
   const compounds = [];
-  for (const entry of compound) {
-    const { when, style } = styleRecord(entry, "Compound variant");
+  const compoundCount = compound.length;
+  if (!Number.isSafeInteger(compoundCount) || compoundCount < 0) {
+    throw new TypeError("Invalid compound array length.");
+  }
+  for (let i = 0; i < compoundCount; i++) {
+    const descriptor = Object.getOwnPropertyDescriptor(compound, String(i));
+    if (!descriptor?.enumerable || !hasOwn(descriptor, "value")) {
+      throw new TypeError("Compound variants require dense data entries.");
+    }
+    const { when, style } = styleRecord(compound[i], "Compound variant");
     validateSelection(when, "Compound condition");
     const names = Object.keys(when);
     if (names.length === 0) throw new TypeError("Compound condition cannot be empty.");

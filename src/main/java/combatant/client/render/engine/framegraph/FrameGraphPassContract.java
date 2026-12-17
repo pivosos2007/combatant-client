@@ -13,12 +13,26 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 
-/** Resource contract for one logical pass. Execution code is kept out of the contract. */
+/**
+ * Immutable declaration of a pass's logical resource usage. The caller must declare every
+ * relevant access; the compiler cannot inspect the renderer callback. The side-effect flag is
+ * metadata: the current compiler neither eliminates passes nor reorders them.
+ *
+ * @param phase scheduled render phase; null becomes NONE
+ * @param label nonblank pass identity, trimmed; unique within a compilation
+ * @param executionDomain barrier execution scope; null becomes GRAPHICS
+ * @param resources ordered whole-resource accesses; null becomes empty
+ * @param sideEffect whether the pass has effects beyond its declared resources
+ */
 public record FrameGraphPassContract(RenderPhase phase,
                                      String label,
                                      FrameGraphExecutionDomain executionDomain,
                                      List<FrameGraphResourceUse> resources,
                                      boolean sideEffect) {
+    /**
+     * @throws IllegalArgumentException if the label is blank or a key is declared more than once
+     * @throws NullPointerException if resources contains null
+     */
     public FrameGraphPassContract {
         phase = phase == null ? RenderPhase.NONE : phase;
         if (label == null || label.isBlank()) throw new IllegalArgumentException("Frame-graph pass label must not be blank");
@@ -43,6 +57,7 @@ public record FrameGraphPassContract(RenderPhase phase,
         this(phase, label, FrameGraphExecutionDomain.GRAPHICS, resources, sideEffect);
     }
 
+    /** Creates a graphics pass without declared graph resource accesses. */
     public static FrameGraphPassContract sideEffect(RenderPhase phase, String label) {
         return new FrameGraphPassContract(phase, label, FrameGraphExecutionDomain.GRAPHICS, List.of(), true);
     }

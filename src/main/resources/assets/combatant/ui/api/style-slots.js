@@ -32,6 +32,30 @@ function record(value, label) {
   return value;
 }
 
+/**
+ * Captures a bounded dense array by its own indexed data slots.
+ * Custom iterators are not consulted; accessor and inherited slots are invalid.
+ * @throws {RangeError} If the value is not an array or its length is outside the budget.
+ * @throws {TypeError} If an indexed slot is missing or is not enumerable data.
+ */
+function arrayEntries(value, min, max, label) {
+  if (!Array.isArray(value)) throw new RangeError(`Invalid ${label} array.`);
+  const length = value.length;
+  if (!Number.isSafeInteger(length) || length < min || length > max) {
+    throw new RangeError(`${label} requires ${min}–${max} entries.`);
+  }
+  const entries = new Array(length);
+  for (let i = 0; i < length; i++) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(i));
+    if (!descriptor?.enumerable || !own(descriptor, 'value')) {
+      throw new TypeError(`${label} requires dense data entries.`);
+    }
+    // Read through the original array after checking the slot for tracked inputs.
+    entries[i] = value[i];
+  }
+  return entries;
+}
+
 /** Rejects unknown fields after checking the data-record envelope. Returns the original record. */
 function fields(value, allowed, label) {
   for (const key of Object.keys(record(value, label))) {
@@ -65,10 +89,7 @@ function slotLayers(value, names, label) {
  */
 function define(definition) {
   fields(definition, ['slots', 'base', 'variants', 'defaults', 'compound'], 'Slot recipe');
-  const authored = field(definition, 'slots');
-  if (!Array.isArray(authored) || authored.length < 1 || authored.length > MAX_SLOTS) {
-    throw new RangeError(`Slot recipe requires 1–${MAX_SLOTS} regions.`);
-  }
+  const authored = arrayEntries(field(definition, 'slots'), 1, MAX_SLOTS, 'Slot regions');
   const names = [], seen = new Set();
   for (const name of authored) {
     if (typeof name !== 'string' || !name.trim() || seen.has(name)) throw new TypeError('Invalid or duplicate style slot.');
@@ -89,9 +110,8 @@ function define(definition) {
   });
   const defaults = fallback(field(definition, 'defaults'), EMPTY);
   record(defaults, 'Slot defaults');
-  const compound = fallback(field(definition, 'compound'), []);
-  if (!Array.isArray(compound) || compound.length > MAX_COMPOUNDS) throw new RangeError('Invalid compound slot variants.');
-  const compounds = Array.from(compound, entry => {
+  const compound = arrayEntries(fallback(field(definition, 'compound'), []), 0, MAX_COMPOUNDS, 'Compound slot variants');
+  const compounds = compound.map(entry => {
     fields(entry, ['when', 'slots'], 'Compound slot variant');
     return { when: record(field(entry, 'when'), 'Compound condition'),
       slots: slotLayers(record(field(entry, 'slots'), 'Compound slots'), names, 'Compound slots') };

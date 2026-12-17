@@ -24,6 +24,7 @@ public record UiFastShapeParams(float kind, float shape, float strokeWidth, floa
     public static final float KIND_SHADOW = 7.0f;
     public static final float KIND_SOFT_SHADOW = 8.0f;
     public static final float KIND_COVERAGE_RECT = 9.0f;
+    public static final float KIND_PROFILED_SHADOW = 10.0f;
     public static final float FLAG_FILL = 1.0f;
     public static final float FLAG_INNER_STROKE = 2.0f;
 

@@ -6,6 +6,7 @@
  */
 
 import { ui, normalizeFlexBasis, normalizeFlexFactor, normalizeLayoutExtent, normalizeGridValue } from './ui.js';
+import { nativeDimension, compileSizeBounds, containsSize } from './layout-size.js';
 
 const ITEM_FIELDS = new Set([
   'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight',
@@ -28,6 +29,20 @@ const VIEWPORT_TYPES = new Set(['root', 'panel', 'row', 'column', 'stack', 'vect
 const VIEWPORT_MODES = new Set(['visible', 'hidden', 'scroll-x', 'scroll-y', 'scroll']);
 const ALIGNMENTS = new Set(['start', 'center', 'end', 'stretch']);
 const JUSTIFICATIONS = new Set(['start', 'center', 'end', 'between']);
+const FLOW_DIRECTIONS = new Set(['row', 'column']);
+const POSITIONS = new Set(['absolute', 'relative']);
+
+/**
+ * Resolve the same style vocabulary used by direct style and JSX authoring.
+ * The final canonical check remains unconditional even with UI validation off.
+ * @throws {TypeError} If value does not select an admitted native style value.
+ */
+function styleChoice(field, value, accepted) {
+  if (typeof value !== 'string') throw new TypeError(`Invalid layout ${field}.`);
+  const canonical = ui.style({ [field]: value })[field];
+  if (!accepted.has(canonical)) throw new TypeError(`Unsupported layout ${field}: ${value}`);
+  return canonical;
+}
 
 function record(value, label) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -36,15 +51,6 @@ function record(value, label) {
   return value;
 }
 
-function nativeDimension(value, name) {
-  // Java's available layout dimensions are binary32. Validate before rounding so
-  // a negative subnormal cannot be accepted as zero.
-  const rounded = typeof value === 'number' && value >= 0 ? Math.fround(value) : NaN;
-  if (!Number.isFinite(rounded)) {
-    throw new TypeError(`${name} must be a nonnegative finite native float.`);
-  }
-  return rounded === 0 ? 0 : rounded;
-}
 
 function dimension(value, name) {
   nativeDimension(value, name);
@@ -115,13 +121,10 @@ function spacing(constraints) {
 
 function readPosition(profile, style) {
   const source = record(profile, 'Position profile');
-  const mode = source.mode;
-  if (mode !== 'absolute' && mode !== 'flow') {
-    throw new TypeError('Position mode must be absolute or flow.');
-  }
+  const mode = styleChoice('position', source.mode, POSITIONS);
   // A new position profile replaces its previous anchors, not the node's other style layers.
   for (const key of ANCHOR_FIELDS) delete style[key];
-  style.position = mode === 'absolute' ? 'absolute' : 'relative';
+  style.position = mode;
   for (const key of Object.keys(source)) {
     if (!POSITION_FIELDS.has(key)) throw new TypeError(`Unknown position field: ${key}`);
     if (key === 'mode') continue;
@@ -138,10 +141,10 @@ function position(profile) {
 }
 
 function readViewport(mode, style) {
-  if (!VIEWPORT_MODES.has(mode)) throw new TypeError('Unsupported viewport overflow mode.');
-  style.overflow = mode;
+  const overflow = styleChoice('overflow', mode, VIEWPORT_MODES);
+  style.overflow = overflow;
   // Native inline style applies an explicit clip field after overflow.
-  style.clip = mode !== 'visible';
+  style.clip = overflow !== 'visible';
   return style;
 }
 
@@ -185,17 +188,14 @@ function readFlow(source, target) {
     if (value === undefined) continue;
     switch (key) {
       case 'direction':
-        if (value !== 'row' && value !== 'column') throw new TypeError('Flow direction must be row or column.');
-        target.flexDirection = value;
+        target.flexDirection = styleChoice('flexDirection', value, FLOW_DIRECTIONS);
         break;
       case 'gap': target.gap = dimension(value, 'gap'); break;
       case 'align':
-        if (!ALIGNMENTS.has(value)) throw new TypeError('Unsupported cross-axis alignment.');
-        target.alignItems = value;
+        target.alignItems = styleChoice('alignItems', value, ALIGNMENTS);
         break;
       case 'justify':
-        if (!JUSTIFICATIONS.has(value)) throw new TypeError('Unsupported main-axis justification.');
-        target.justifyContent = value;
+        target.justifyContent = styleChoice('justifyContent', value, JUSTIFICATIONS);
         break;
     }
   }
@@ -274,12 +274,10 @@ function readGrid(profile, style) {
       case 'rows': layer.gridTemplateRows = gridTemplate(value, 'gridTemplateRows'); break;
       case 'gap': layer.gap = dimension(value, 'gap'); break;
       case 'align':
-        if (!ALIGNMENTS.has(value)) throw new TypeError('Unsupported cross-axis alignment.');
-        layer.alignItems = value;
+        layer.alignItems = styleChoice('alignItems', value, ALIGNMENTS);
         break;
       case 'justify':
-        if (!JUSTIFICATIONS.has(value)) throw new TypeError('Unsupported main-axis justification.');
-        layer.justifyContent = value;
+        layer.justifyContent = styleChoice('justifyContent', value, JUSTIFICATIONS);
         break;
     }
   }
@@ -397,29 +395,14 @@ function adaptive(base, rules) {
     for (const key of Object.keys(rule)) {
       if (!ADAPTIVE_FIELDS.has(key)) throw new TypeError(`Unknown adaptive rule field: ${key}`);
     }
-    const minWidth = rule.minWidth, maxWidth = rule.maxWidth;
-    const minHeight = rule.minHeight, maxHeight = rule.maxHeight;
-    if (minWidth === undefined && maxWidth === undefined && minHeight === undefined && maxHeight === undefined) {
-      throw new TypeError('An adaptive rule requires at least one size bound.');
-    }
-    const offset = i * 4;
-    const left = minWidth === undefined ? 0 : nativeDimension(minWidth, 'Rule minWidth');
-    const right = maxWidth === undefined ? Infinity : nativeDimension(maxWidth, 'Rule maxWidth');
-    const top = minHeight === undefined ? 0 : nativeDimension(minHeight, 'Rule minHeight');
-    const bottom = maxHeight === undefined ? Infinity : nativeDimension(maxHeight, 'Rule maxHeight');
-    if (left >= right || top >= bottom) throw new RangeError('Adaptive rule size intervals must be nonempty at native float precision.');
-    bounds[offset] = left;
-    bounds[offset + 1] = right;
-    bounds[offset + 2] = top;
-    bounds[offset + 3] = bottom;
+    bounds.set(compileSizeBounds(rule.minWidth, rule.maxWidth, rule.minHeight, rule.maxHeight, 'Adaptive rule'), i * 4);
     modifiers[i] = compileLayoutProfile(readLayout(rule.layout, { ...baseStyle }));
   }
   return (availableWidth, availableHeight) => {
     const width = nativeDimension(availableWidth, 'Available width');
     const height = nativeDimension(availableHeight, 'Available height');
     for (let i = 0, offset = 0; i < count; i++, offset += 4) {
-      if (width >= bounds[offset] && width < bounds[offset + 1] &&
-          height >= bounds[offset + 2] && height < bounds[offset + 3]) return modifiers[i];
+      if (containsSize(bounds, offset, width, height)) return modifiers[i];
     }
     return fallback;
   };

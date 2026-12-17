@@ -55,3 +55,17 @@ styleCascade.define([{ when: { type: 'PANEL' }, style: {} }]);
 styleCascade.define([{ when: { ancestor: { type: 'custom-element' } }, style: {} }]);
 // @ts-expect-error prepared type is part of the structural snapshot
 typed.prepare({ type: 'invalid' });
+
+const sized = styleCascade.define([
+  { when: { size: { minWidth: 100 }, parent: { size: { maxHeight: 200 } } }, style: { padding: 8 } },
+]);
+ui.modify(ui.panel(), sized({ size: { width: 120, height: 90 }, ancestors: [{ size: { width: 300, height: 150 } }] }));
+ui.modify(ui.panel(), sized.prepare({ ancestors: [{ size: { width: 300, height: 150 } }] })({}, { width: 120, height: 90 }));
+// @ts-expect-error a size predicate requires at least one bound
+styleCascade.define([{ when: { size: {} }, style: {} }]);
+// @ts-expect-error native dimensions are numbers
+styleCascade.define([{ when: { size: { minWidth: '100px' } }, style: {} }]);
+// @ts-expect-error an explicit size requires both dimensions
+sized({ size: { width: 100 } });
+// @ts-expect-error current-node size belongs to selection, not preparation
+sized.prepare({ size: { width: 100, height: 100 } });

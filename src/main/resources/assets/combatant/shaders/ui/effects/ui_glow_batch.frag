@@ -14,7 +14,7 @@ layout(location = 1) in vec4 v_Local;
 layout(location = 2) in vec4 v_Color;
 layout(location = 3) in vec4 v_Rect;
 layout(location = 4) in vec4 v_Params;  // kind, radius, softness, glow radius
-layout(location = 5) in vec4 v_Params2; // exterior: profile, core width, intensity; masked: center xy
+layout(location = 5) in vec4 v_Params2; // profile glow: falloff, core width, intensity; masked: center xy
 
 layout(location = 0) out vec4 fragColor;
 
@@ -42,7 +42,9 @@ void main() {
     float glowRadius = max(v_Params.w, 0.0001);
     vec2 p = frag - center;
     float d;
-    if (kind < 1.5 && radius < 0.0) {
+    bool inner = kind > 3.5;
+    bool profiled = kind < 1.5 || inner;
+    if (profiled && radius < 0.0) {
         vec2 box = abs(p) - halfSize;
         // The approximate superellipse distance must not extend beyond the encoded support bounds.
         d = max(squircleSdf(p, halfSize, -radius), max(box.x, box.y));
@@ -51,10 +53,12 @@ void main() {
     }
 
     float alpha;
-    if (kind < 1.5) {
+    if (profiled) {
         vec2 logicalScale = uScreen.zw / max(uScreen.xy, vec2(1.0));
-        alpha = exteriorGlowCoverage(d, logicalScale, v_Params.z, v_Params2.y,
-                max(v_Params.w, 0.0), v_Params2.x) * clamp(v_Params2.z, 0.0, 1.0);
+        alpha = exteriorGlowCoverage(inner ? -d : d, logicalScale, v_Params.z, v_Params2.y,
+                max(v_Params.w, 0.0), v_Params2.x);
+        if (inner) alpha = min(alpha, coverage(d, analyticAa(d, logicalScale)));
+        alpha *= clamp(v_Params2.z, 0.0, 1.0);
     } else if (kind < 2.5) {
         float mask = 1.0 - smoothstep(0.0, softness, d);
         float radial = 1.0 - smoothstep(0.0, glowRadius, length(frag - v_Params2.xy));

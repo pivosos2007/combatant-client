@@ -12,6 +12,7 @@ const lightingSources = Object.freeze(["NONE","CAPTURED_SCENE","CURRENT_TARGET"]
 // END GENERATED UI CONTRACT
 
 const MAX_PARAMETERS = 256;
+const BOX_TYPES = new Set(['panel', 'row', 'column', 'stack']);
 const NONBLANK = /[^\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000]/u;
 const own = (value, key) => Object.hasOwn(value, key);
 const object = value => value !== null && typeof value === 'object';
@@ -163,7 +164,51 @@ function define(value) {
     }
     return Object.freeze(Object.fromEntries(entries));
   }
-  return Object.freeze({ metadata, overrides });
+  /**
+   * Compiles the sparse values once into a root-preserving material modifier.
+   * Apply through ui.modify (or the component modifiers pipeline) to a normalized
+   * node returned by an owner-bound background or keyed shape presentation. The modifier adds
+   * only the detached override record, not a native material or a family ID.
+   * @param {object} [values] - Writable parameter values in this metadata's units.
+   * @returns {function(object):object} Modifier capturing immutable decoded values.
+   * @throws {TypeError} For invalid values, an incompatible root envelope, an
+   * existing override declaration, or authored native material slots.
+   * @throws {RangeError} For a value outside native float precision or its range.
+   */
+  function materialModifier(values, forShape) {
+    const resolved = overrides(values);
+    return node => {
+      const root = fields(node, ['type', 'key', 'class', 'style', 'props', 'events', 'meta', 'children'],
+        'Material root');
+      if (forShape ? root.type !== 'shape' : !BOX_TYPES.has(root.type)) {
+        throw new TypeError('Shape and background materials require their corresponding node routes.');
+      }
+      const props = record(root.props, 'Root props');
+      const meta = record(root.meta, 'Root metadata');
+      if (own(props, 'backgroundMaterial') || own(props, 'backgroundPaint') ||
+          (forShape && own(props, 'material'))) {
+        throw new TypeError('Script cannot supply native material or background paint slots.');
+      }
+      if (own(meta, 'overrides')) throw new TypeError('Root already declares material overrides.');
+      if (own(meta, 'gradientPaint')) {
+        const slots = record(data(meta, 'gradientPaint', 'Root metadata'), 'Gradient paint slots');
+        if (own(slots, forShape ? 'fill' : 'background')) {
+          throw new TypeError('Material and variable-stop fill require combined native paint admission.');
+        }
+      }
+      const entries = [];
+      for (const key of Reflect.ownKeys(meta)) {
+        if (typeof key !== 'string') throw new TypeError('Root metadata requires string data fields.');
+        entries.push([key, data(meta, key, 'Root metadata')]);
+      }
+      entries.push(['overrides', resolved]);
+      root.meta = Object.fromEntries(entries);
+      return root;
+    };
+  }
+  return Object.freeze({ metadata, overrides,
+    background: values => materialModifier(values, false),
+    shape: values => materialModifier(values, true) });
 }
 
 export const materials = Object.freeze({ define });

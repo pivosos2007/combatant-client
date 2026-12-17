@@ -910,3 +910,86 @@ test('mailbox with only one receipt slot rejects automatic scalar cancellation b
     const blocked=packet({...limits,ticket:2n,revision:1n,records:[{request:1n,c:REVISION+1n}]});x(blocked);
     assert.equal(new DataView(blocked).getInt32(48,true),0);
 });
+
+test('common-state transition group validates exact channels and preserves per-target ACK',()=>{
+    const catalog=motion.define({show:tween,hide:{...tween,from:1,to:0}});
+    const opacity=motion.transition(catalog,{open:'show',closed:'hide'});
+    const offset=motion.transition(catalog,{closed:'show',open:'hide'});
+    const channels={opacity,offset};
+    const group=motion.transitionGroup(catalog,channels);
+    channels.opacity=offset;
+    assert.deepEqual(group.channels,['opacity','offset']);
+    assert.deepEqual(group.states,['open','closed']);
+    assert(Object.isFrozen(group)); assert(Object.isFrozen(group.channels));
+    assert(Object.isFrozen(group.states));
+    assert.throws(()=>motion.transitionGroup(catalog,{}),/channel count/);
+    assert.throws(()=>motion.transitionGroup(catalog,{' ':opacity}),/blank channel/);
+    assert.throws(()=>motion.transitionGroup(catalog,{opacity,offset:motion.transition(catalog,{open:'hide'})}),/same states/);
+    const foreign=motion.transition(motion.define({show:tween,hide:tween}),{open:'show',closed:'hide'});
+    assert.throws(()=>motion.transitionGroup(catalog,{opacity,offset:foreign}),/foreign transition plan/);
+    let getter=false;
+    assert.throws(()=>motion.transitionGroup(catalog,{get opacity(){getter=true;return opacity;}}),/invalid field/);
+    assert.equal(getter,false);
+
+    const b={...address,token:TOKEN+1n};
+    let targets,calls=0;
+    const exchange=motion.exchange(catalog,ctx=>{
+        assert(ctx.ready);
+        if (++calls===1) {
+            targets={opacity:ctx.bind(address),offset:ctx.bind(b)};
+            assert.throws(()=>group.observe({opacity:targets.opacity},'open'),/missing channel/);
+            assert.throws(()=>group.observe({...targets,extra:targets.opacity},'open'),/invalid field/);
+            assert.throws(()=>group.observe({opacity:targets.opacity,offset:targets.opacity},'open'),/duplicate channel/);
+            assert.throws(()=>group.observe(targets,'missing'),/unknown state/);
+            assert.throws(()=>group.observe({opacity:targets.opacity,get offset(){getter=true;return targets.offset;}},'open'),/invalid field/);
+            assert.equal(getter,false);
+            assert.throws(()=>ctx.transition(group.observe({...targets,offset:{}},'open')),/stale or foreign/);
+        }
+        // Target-record insertion order is deliberately reversed; plan order wins.
+        const observations=group.observe({offset:targets.offset,opacity:targets.opacity},'open');
+        assert(Object.isFrozen(observations));
+        assert(observations.every(Object.isFrozen));
+        assert.equal(ctx.transition(observations),calls===1?1n:calls===2?3n:null);
+    });
+    exchange(packet());
+    const first=packet({ticket:1n,revision:1n}); exchange(first);
+    const a=new DataView(first);
+    assert.equal(a.getInt32(72,true),2);
+    assert.equal(a.getBigInt64(96,true),TOKEN);
+    assert.equal(a.getBigInt64(112,true),1n);
+    assert.equal(a.getBigInt64(144,true),b.token);
+    assert.equal(a.getBigInt64(160,true),2n);
+    // A group is not atomic. Retry only the channel without an OK receipt.
+    const retry=packet({ticket:2n,revision:1n,records:[{request:1n,c:REVISION+1n},{request:2n,token:b.token,code:6}]});
+    exchange(retry);
+    const r=new DataView(retry);
+    assert.equal(r.getInt32(72,true),1);
+    assert.equal(r.getBigInt64(96,true),b.token);
+    assert.equal(r.getBigInt64(112,true),2n);
+    const done=packet({ticket:3n,revision:1n,records:[{request:3n,token:b.token,c:REVISION+1n}]});
+    exchange(done);
+    assert.equal(new DataView(done).getInt32(48,true),0);
+    assert.equal(calls,3);
+});
+
+test('timeline target manifest retains exact authored order outside the wire definition',()=>{
+    const names=['offset','opacity'];
+    const catalog=motion.define({fade:tween,combo:{kind:'timeline',targets:names,
+        root:{kind:'parallel',children:[
+            {kind:'track',name:'fade',target:'opacity'},
+            {kind:'track',name:'fade',target:'offset'}
+        ]}}});
+    names.reverse();
+    const targets=motion.timelineTargets(catalog,'combo');
+    assert.deepEqual(targets,['offset','opacity']);
+    assert(Object.isFrozen(targets));
+    assert.equal(motion.timelineTargets(catalog,'combo'),targets);
+    assert.throws(()=>motion.timelineTargets(catalog,'fade'),/named timeline/);
+    assert.throws(()=>motion.timelineTargets(catalog,'missing'),/named timeline/);
+    assert.throws(()=>motion.timelineTargets({},'combo'),/requires a catalog/);
+    const exchange=motion.exchange(catalog,()=>assert.fail('install must precede callback'));
+    const initial=packet(); exchange(initial);
+    const table=records(initial);
+    assert.equal(table.length,2);
+    assert.equal(table[1].kind,9);
+});

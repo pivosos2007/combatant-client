@@ -70,14 +70,7 @@ public final class UiSurfaceEffectPipelines {
                 UiTextPipelines.UI_TEXT_MASK_FAST, UiTextPipelines.UI_TEXT_MASK_FAST_ANALYTIC_CLIP,
                 UiTextPipelines.UI_TEXT_MSDF, UiTextPipelines.UI_TEXT_MSDF_ANALYTIC_CLIP,
                 UiTextPipelines.UI_TEXT_MSDF_FAST, UiTextPipelines.UI_TEXT_MSDF_FAST_ANALYTIC_CLIP,
-                UiTextPipelines.UI_TEXT_OUTLINE_FAST, UiTextPipelines.UI_TEXT_OUTLINE_FAST_ANALYTIC_CLIP,
-                UiTextPipelines.UI_TEXT_MSDF_GLASS_FAST, UiTextPipelines.UI_TEXT_MSDF_GLASS_FAST_ANALYTIC_CLIP,
-                UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST, UiTextPipelines.UI_TEXT_MSDF_GLASS_BLEND_FAST_ANALYTIC_CLIP,
-                UiTextPipelines.UI_TEXT_MSDF_GLASS_NEGATIVE_FAST, UiTextPipelines.UI_TEXT_MSDF_GLASS_NEGATIVE_FAST_ANALYTIC_CLIP,
-                UiTextPipelines.UI_TEXT_MSDF_GLASS_MONOCHROME_FAST, UiTextPipelines.UI_TEXT_MSDF_GLASS_MONOCHROME_FAST_ANALYTIC_CLIP,
-                UiTextPipelines.UI_TEXT_MSDF_GLASS_MONO_NEGATIVE_FAST, UiTextPipelines.UI_TEXT_MSDF_GLASS_MONO_NEGATIVE_FAST_ANALYTIC_CLIP,
-                UiTextPipelines.UI_TEXT_MSDF_GLASS_DUOTONE_FAST, UiTextPipelines.UI_TEXT_MSDF_GLASS_DUOTONE_FAST_ANALYTIC_CLIP,
-                UiTextPipelines.UI_TEXT_MSDF_GLASS_SOLARIZE_FAST, UiTextPipelines.UI_TEXT_MSDF_GLASS_SOLARIZE_FAST_ANALYTIC_CLIP);
+                UiTextPipelines.UI_TEXT_OUTLINE_FAST, UiTextPipelines.UI_TEXT_OUTLINE_FAST_ANALYTIC_CLIP);
     }
 
     private UiSurfaceEffectPipelines() {}

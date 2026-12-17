@@ -22,6 +22,13 @@ public enum MaterialDomain {
     PORTAL,
     UNKNOWN;
 
+    /**
+     * Returns the four-bit domain code used by the terrain material feature mask.
+     * The code is derived from declaration order; reordering members or introducing
+     * more than sixteen domains requires a corresponding GPU packing review.
+     *
+     * @return domain ordinal masked to four bits
+     */
     public int gpuCode() {
         return ordinal() & 0xF;
     }

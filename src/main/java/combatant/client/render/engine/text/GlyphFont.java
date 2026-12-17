@@ -12,16 +12,25 @@ import combatant.client.render.engine.color.RenderColor;
 import combatant.client.render.engine.rhi.resource.GlyphAtlasPage;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
+/**
+ * Atlas-backed font abstraction for measurement and glyph geometry emission.
+ * The font owns its logical resources; callers borrow texture and atlas handles rather than
+ * acquiring disposal authority. Resolved submissions using registered pages require separate
+ * registry pins through the last CPU use.
+ */
 public interface GlyphFont {
+    /** Returns the borrowed texture, if available; acquisition does not retain an atlas pin. */
     Texture getTexture();
 
-    /** Registered physical page, or null for a font with externally managed texture ownership. */
+    /** Registered physical page, or null when no page is exposed. Does not acquire a pin. */
     default GlyphAtlasPage atlasPage() { return null; }
 
     boolean isReady();
 
+    /** Measures a text prefix with a UTF-16 length, at the font's nominal scale. */
     double getWidth(String string, int length);
 
+    /** Default caret positions derive from prefix advances; shaped implementations may override. */
     default RuntimeTextLayout.CaretLayout caretLayout(String text, double scale) {
         return RuntimeTextLayout.prefixCarets(text, end -> getWidth(text, end) * scale);
     }
@@ -32,6 +41,11 @@ public interface GlyphFont {
 
     double renderGradient(MeshBuilder mesh, String string, double x, double y, double scale, Font.GlyphGradient gradient);
 
+    /**
+     * Default adapter exposes only the first and fourth corner colors to the two-color gradient
+     * path. Implementations requiring real quad bounds or all four colors must override it.
+     * Null gradient emits nothing and returns the original x coordinate.
+     */
     default double renderQuadGradient(MeshBuilder mesh, String string, double x, double y, double scale, Font.GlyphQuadGradient gradient) {
         if (gradient == null) return x;
         int[] quad = new int[4];
@@ -44,6 +58,7 @@ public interface GlyphFont {
 
     double emitGlyphs(String string, double x, double y, double scale, GlyphConsumer consumer);
 
+    /** Ends font ownership. A registry-owned texture may remain resident for previously pinned draws. */
     void close();
 
     default boolean isMsdf() {
@@ -64,7 +79,7 @@ public interface GlyphFont {
         return texture != null ? texture.getHeight() : 0;
     }
 
-    /** Can this atlas render every positioned glyph produced for this run? */
+    /** Tests coverage of the entire shaped run; the default declines rather than claiming coverage. */
     default boolean canShape(String text) {
         return false;
     }
@@ -73,6 +88,7 @@ public interface GlyphFont {
         return false;
     }
 
+    /** Measures a standalone Unicode code point, not a contextual shaped advance. */
     default double getAdvance(int codePoint) {
         String glyph = new String(Character.toChars(codePoint));
         return getWidth(glyph, glyph.length());

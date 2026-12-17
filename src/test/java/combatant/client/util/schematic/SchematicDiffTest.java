@@ -22,6 +22,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class SchematicDiffTest {
     @BeforeAll
@@ -79,4 +80,47 @@ class SchematicDiffTest {
             }
         }
     }
+
+    private static Schematic countFixture(short[] blocks, int declaredCount) {
+        return new Schematic("count", "count", "", "", 2, 3, 1,
+                new BlockState[]{Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState()},
+                new String[]{"air", "stone"}, blocks, declaredCount, 1, List.of());
+    }
+
+    @Test
+    void compactIndexPreservesEmptyLayersAndDenseCellOrder() {
+        SchematicDiff diff = new SchematicDiff(countFixture(new short[]{1, 0, 0, 0, 1, 1}, 3),
+                SchematicPlacement.at(BlockPos.ZERO));
+        assertEquals(3, diff.cellCount());
+        assertEquals(3, diff.openTotal());
+        assertArrayEquals(new int[]{0, 4, 5}, new int[]{
+                diff.schematicIndex(0), diff.schematicIndex(1), diff.schematicIndex(2)});
+        assertArrayEquals(new int[]{0, 1, 1, 3}, new int[]{
+                diff.layerStart(0), diff.layerStart(1), diff.layerStart(2), diff.layerStart(3)});
+        assertEquals(-1, diff.cellOf(2));
+    }
+
+    @Test
+    void allAirAndFullBoxesUseExactCellCounts() {
+        SchematicPlacement placement = SchematicPlacement.at(BlockPos.ZERO);
+        SchematicDiff empty = new SchematicDiff(countFixture(new short[6], 0), placement);
+        assertEquals(0, empty.cellCount());
+        assertEquals(0, empty.layerEnd(2));
+        assertEquals(0, empty.openTotal());
+        SchematicDiff full = new SchematicDiff(countFixture(new short[]{1, 1, 1, 1, 1, 1}, 6), placement);
+        assertEquals(6, full.cellCount());
+        assertEquals(6, full.openTotal());
+        assertEquals(6, full.layerEnd(2));
+        assertEquals(5, full.schematicIndex(5));
+    }
+
+    @Test
+    void rejectsIncorrectDeclaredCountsBeforeBuildOrderConstruction() {
+        SchematicPlacement placement = SchematicPlacement.at(BlockPos.ZERO);
+        for (int count : new int[]{-1, 0, 2, 7}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new SchematicDiff(countFixture(new short[]{1, 0, 0, 0, 0, 0}, count), placement));
+        }
+    }
+
 }

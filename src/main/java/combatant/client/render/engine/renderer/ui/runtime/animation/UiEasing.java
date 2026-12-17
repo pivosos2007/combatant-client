@@ -11,6 +11,10 @@ import combatant.client.runtime.animation.easing.Easing;
 
 import java.util.Locale;
 
+/**
+ * UI authoring names for curves implemented by the shared animation runtime.
+ * These names select interpolation only; timing and playback state belong to the motion scope.
+ */
 public enum UiEasing {
     LINEAR(Easing.LINEAR),
     SMOOTHSTEP(Easing.SMOOTHSTEP),
@@ -26,6 +30,13 @@ public enum UiEasing {
         this.curve = curve;
     }
 
+    /**
+     * Resolves a case-insensitive authoring name, including the accepted dashed aliases.
+     * Whitespace is not trimmed; null, blank and unrecognized names select EASE_OUT_CUBIC.
+     *
+     * @param value authored curve name
+     * @return the selected UI curve
+     */
     public static UiEasing parse(String value) {
         if (value == null || value.isBlank()) return EASE_OUT_CUBIC;
         return switch (value.toLowerCase(Locale.ROOT)) {
@@ -40,8 +51,16 @@ public enum UiEasing {
         };
     }
 
+    /** @return the shared curve definition, without allocating playback state */
     public Easing curve() { return curve; }
 
+    /**
+     * Evaluates a normalized progress value, clamping the input but not the curve output.
+     * Back curves may overshoot; NaN is propagated rather than treated as an endpoint.
+     *
+     * @param t dimensionless progress; infinities select the corresponding endpoint
+     * @return eased progress, not a time or an interpolated property value
+     */
     public float apply(float t) {
         return Float.isNaN(t) ? t : curve.apply(Math.max(0f, Math.min(1f, t)));
     }

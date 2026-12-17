@@ -294,8 +294,7 @@ class UiScriptSettingControlsTest {
             try {
                 Supplier<UiRuntime> bake = () -> cached.bakeSettingControls(handle, handle.module(), "catalog",
                         100, 100, text, 0, 0, 100, 100, null, null);
-                // Hold the real V8 lane after decode and before the owner can submit its ACK.
-                // The native tree may be visible, but it must not mount the setting catalog.
+                // Holding the lane before readiness must block both native publication and catalog admission.
                 long initialSettingRevision = size.revision();
                 bake.get();
                 var decoded = await(() -> {
@@ -312,12 +311,13 @@ class UiScriptSettingControlsTest {
                 try {
                     assertTrue(entered.await(5, TimeUnit.SECONDS));
                     var provisional = bake.get();
-                    assertNotNull(provisional);
+                    assertNull(provisional);
                     var progress = cached.ownerProgress("catalog");
-                    assertEquals(decoded, progress.applied());
-                    assertNotEquals(decoded, progress.acknowledged());
+                    assertSame(decoded, progress.decoded());
+                    assertNull(progress.ready());
+                    assertNull(progress.applied());
+                    assertNull(progress.acknowledged());
                     assertNull(catalog.stateView(KEY));
-                    assertNull(provisional.actions().capture(ACTION, provisional.root().children().getFirst()));
                     assertNull(catalog.renderSource().snapshot().get(KEY));
                     assertEquals(initialSettingRevision, size.revision());
                 } finally { release.countDown(); }

@@ -44,12 +44,17 @@ public record SampledVolumeBinding(int binding,
      * @param binding nonnegative native binding index
      * @param volume live volume created for sampled usage
      * @param sampler sampler for the combined binding
-     * @throws NullPointerException if the volume is null
-     * @throws IllegalArgumentException if the volume lacks sampled usage, the index is
-     *                                  negative or the sampler is null
+     * @throws IllegalArgumentException if the volume is null or lacks sampled usage,
+     *                                  the index is negative or the sampler is null
      * @throws IllegalStateException if the volume is closed
      */
     public SampledVolumeBinding(int binding, RhiStorageVolume volume, GpuSampler sampler) {
-        this(binding, volume.sampledView(), sampler);
+        this(binding, sampledView(volume), sampler);
+    }
+
+    /** Resolves the full sampled view after rejecting a missing backing volume. */
+    private static RhiVolumeView sampledView(RhiStorageVolume volume) {
+        if (volume == null) throw new IllegalArgumentException("volume");
+        return volume.sampledView();
     }
 }

@@ -107,6 +107,23 @@ export interface MotionTransition<Name extends string, State extends string> {
     /** Capture one typed observation; target/session admission is checked at submission. */
     observe(target:MotionTarget,state:State):MotionObservation<Name>;
 }
+/** Common-state scalar channels, not a native timeline group or an atomic transaction. */
+export interface MotionTransitionGroup<Name extends string, Channel extends string, State extends string> {
+    readonly channels: readonly Channel[];
+    readonly states: readonly State[];
+    /** Require one distinct managed target per channel. The exchange admits the
+     * returned observations independently, in channel order, subject to mailbox
+     * capacity and authoritative receipts. Reobserve current state until settled. */
+    observe(targets:Readonly<Record<Channel,MotionTarget>>,state:State):readonly MotionObservation<Name>[];
+}
+type MotionGroupState<C> = C extends MotionTransition<string,infer State> ? State : never;
+type TimelineNames<D extends MotionDefinitions> = NamesOfKind<D,'timeline'>;
+type TimelineTargets<D extends MotionDefinitions,N extends string> = {
+    [K in keyof D]: N extends `${Extract<K,string|number>}`
+        ? D[K] extends {readonly targets:infer T extends readonly string[]} ? Readonly<T> : readonly string[]
+        : never
+}[keyof D];
+
 declare const observationBrand: unique symbol;
 /** Detached authoring request. Not a playback command or a native capability. */
 export interface MotionObservation<Name extends string> {readonly [observationBrand]: Name}
@@ -158,6 +175,14 @@ export declare const motion: Readonly<{
     define<const D extends MotionDefinitions>(definitions:D):MotionCatalog<`${Extract<keyof D,string|number>}`, D>;
     /** Map state names to existing definitions at module scope. No state ownership is acquired. */
     transition<Name extends string,D extends MotionDefinitions,const S extends Readonly<Record<string,MotionTransitionSelection<NoInfer<Name>,NoInfer<D>>>>>(catalog:MotionCatalog<Name,D>, states:S):MotionTransition<Name,`${Extract<keyof S,string|number>}`>;
+    /** Compile 1..256 named scalar channels once. All plans must belong to this
+     * exact catalog and declare identical state sets (runtime checked). */
+    transitionGroup<Name extends string,D extends MotionDefinitions,const C extends Readonly<Record<string,MotionTransition<NoInfer<Name>,string>>>>(
+        catalog:MotionCatalog<Name,D>,channels:C):MotionTransitionGroup<Name,`${Extract<keyof C,string|number>}`,MotionGroupState<C[keyof C]>>;
+    /** Immutable target order for host admission of a named timeline, not a
+     * native address or resource grant. Scalar names are rejected. */
+    timelineTargets<Name extends string,D extends MotionDefinitions,N extends Name & TimelineNames<NoInfer<D>>>(
+        catalog:MotionCatalog<Name,D>,name:N):TimelineTargets<D,N>;
     /** Install on the first callback of each session; invoke handler on subsequent callbacks.
      * A rejected/replaced table yields ready:false; no automatic retry. The native owner
      * remains responsible for admitting targets and their lifecycle. */

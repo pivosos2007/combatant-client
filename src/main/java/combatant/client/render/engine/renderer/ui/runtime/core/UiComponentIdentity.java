@@ -1561,6 +1561,36 @@ public final class UiComponentIdentity {
         return firstEnd == key.length() ? key : key.substring(0, firstEnd);
     }
 
+    /**
+     * Predicts whether replacement of a native root transfers the exact mounted instance.
+     * Like reconciliation, only an unbroken compatible prefix can survive. This read-only
+     * query allocates no component identities, state cells or resource scopes.
+     *
+     * @param key candidate semantic key
+     * @param previous committed component chain, outermost first
+     * @param instanceId exact mounted owner to test
+     * @return whether the owner belongs to the compatible prefix
+     */
+    public static boolean retainsInstance(String key, List<UiComponentIdentity> previous, long instanceId) {
+        if (!isSemanticKey(key)) return false;
+        int offset = 0;
+        for (var old : previous) {
+            if (offset >= key.length()) return false;
+            int typeStart = offset + PREFIX.length();
+            if (!key.startsWith(PREFIX, offset)) throw invalid();
+            int typeEnd = fieldEnd(key, typeStart, true);
+            int end = fieldEnd(key, typeEnd, false);
+            if (!old.matches(field(key, typeStart, typeEnd), field(key, typeEnd, end))) return false;
+            if (old.instanceId == instanceId) return true;
+            offset = end;
+        }
+        return false;
+    }
+
+    private boolean matches(String type, String local) {
+        return isMounted() && componentType.equals(type) && localKey.equals(local);
+    }
+
     static List<UiComponentIdentity> reconcile(String key, List<UiComponentIdentity> previous) {
         if (!isSemanticKey(key)) return List.of();
         ArrayList<UiComponentIdentity> next = new ArrayList<>();
@@ -1575,7 +1605,7 @@ public final class UiComponentIdentity {
             String local = field(key, typeEnd, end);
             int index = next.size();
             UiComponentIdentity old = index < previous.size() ? previous.get(index) : null;
-            compatible = compatible && old != null && old.isMounted() && old.componentType.equals(type) && old.localKey.equals(local);
+            compatible = compatible && old != null && old.matches(type, local);
             next.add(compatible ? old : new UiComponentIdentity(NEXT_ID.getAndIncrement(), type, local));
             offset = end;
         }

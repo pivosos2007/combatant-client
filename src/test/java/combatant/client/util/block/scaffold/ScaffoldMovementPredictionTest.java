@@ -55,4 +55,48 @@ final class ScaffoldMovementPredictionTest {
 
         assertNull(ScaffoldMovementPrediction.findEdgeExit(boxes, from, from.add(0.0, 0.0, 3.0)));
     }
+
+    @Test
+    void touchingSupportsContinueInNegativeDirectionRegardlessOfInputOrder() {
+        List<AABB> boxes = List.of(new AABB(0, 0, 0, 1, 1, 1), new AABB(0, 0, 1, 1, 1, 2));
+        Vec3 from = new Vec3(0.5, 0.5, 1.5);
+        Vec3 edge = ScaffoldMovementPrediction.findEdgeExit(boxes, from, new Vec3(0.5, 0.5, -1));
+        assertNotNull(edge);
+        assertEquals(0.0, edge.z, 1.0E-9);
+        assertEquals(2, boxes.size());
+    }
+
+    @Test
+    void stopsAtFirstGapEvenWhenAnotherSupportIsAhead() {
+        Vec3 from = new Vec3(0.5, 0.5, 0.5);
+        List<AABB> boxes = List.of(new AABB(0, 0, 2, 1, 1, 4), new AABB(0, 0, 0, 1, 1, 1));
+        Vec3 edge = ScaffoldMovementPrediction.findEdgeExit(boxes, from, new Vec3(0.5, 0.5, 3));
+        assertNotNull(edge);
+        assertEquals(1.0, edge.z, 1.0E-9);
+    }
+
+    @Test
+    void diagonalSegmentExitsAtActualBoxBoundary() {
+        Vec3 from = new Vec3(0.5, 0.5, 0.5);
+        Vec3 edge = ScaffoldMovementPrediction.findEdgeExit(
+                List.of(new AABB(0, 0, 0, 2, 1, 1)), from, new Vec3(3.5, 0.5, 3.5));
+        assertNotNull(edge);
+        assertEquals(1.0, edge.x, 1.0E-9);
+        assertEquals(1.0, edge.z, 1.0E-9);
+    }
+
+    @Test
+    void exactEndpointAndStationarySegmentRequireNoFurtherEdge() {
+        List<AABB> boxes = List.of(new AABB(0, 0, 0, 1, 1, 1));
+        Vec3 from = new Vec3(0.5, 0.5, 0.5);
+        assertNull(ScaffoldMovementPrediction.findEdgeExit(boxes, from, new Vec3(0.5, 0.5, 1)));
+        assertNull(ScaffoldMovementPrediction.findEdgeExit(boxes, from, from));
+    }
+
+    @Test
+    void unsupportedOriginDoesNotJumpOverGapToFutureBox() {
+        Vec3 from = new Vec3(0.5, 0.5, 0.5);
+        assertEquals(from, ScaffoldMovementPrediction.findEdgeExit(
+                List.of(new AABB(0, 0, 1, 1, 1, 2)), from, new Vec3(0.5, 0.5, 3)));
+    }
 }

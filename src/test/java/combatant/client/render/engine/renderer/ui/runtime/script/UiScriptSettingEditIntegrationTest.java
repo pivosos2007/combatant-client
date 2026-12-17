@@ -101,6 +101,80 @@ class UiScriptSettingEditIntegrationTest {
         }
     }
 
+    @Test void readinessDoesNotPromoteCandidateOrRetirePredecessorCallback() throws Exception {
+        var original = module();
+        var replacement = module("""
+                export function render(ctx) { return {type:'text', text:'replacement'}; }
+                export function settingEdit(ctx) {
+                  const p = ctx.props;
+                  return ['cancel', p.binding, p.sequence, p.operand];
+                }
+                """);
+        var visual = context(Map.of());
+        var edit = event("begin", 42, 1, 0);
+        try (var engine = new JavetUiEngine(); var instance = engine.openInstance()) {
+            var first = instance.renderForOwner(original, visual, true);
+            assertTrue(first.success(), () -> String.valueOf(first.error()));
+            assertTrue(instance.prepareOwnerRender(first));
+            assertTrue(instance.ownsPublication(first.publication()));
+            assertFalse(instance.ownsAcknowledgedPublication(first.publication()));
+            assertThrows(IllegalStateException.class, () -> instance.settingEditForOwner(
+                    original, edit, first.publication().revision()));
+            assertTrue(instance.completeOwnerRender(first, true));
+            var predecessor = first.publication();
+            var equalButForeign = new UiScriptRenderResult.Publication(predecessor.generation(), predecessor.instance(),
+                    predecessor.baseRevision(), predecessor.revision());
+            assertEquals(predecessor, equalButForeign);
+            assertFalse(instance.ownsAcknowledgedPublication(equalButForeign));
+            assertTrue(instance.ownsAcknowledgedPublication(predecessor));
+
+            // The candidate links a different module graph. Readiness must not close the old graph.
+            var candidate = instance.renderForOwner(replacement, visual, true);
+            assertTrue(candidate.success(), () -> String.valueOf(candidate.error()));
+            assertThrows(IllegalStateException.class, () -> instance.prepareOwnerRender(first));
+            assertThrows(IllegalStateException.class, () -> instance.prepareOwnerRender(
+                    candidate.withPublication(candidate.publication())));
+            assertTrue(instance.prepareOwnerRender(candidate));
+            assertTrue(instance.prepareOwnerRender(candidate));
+            assertTrue(instance.ownsPublication(candidate.publication()));
+            assertFalse(instance.ownsAcknowledgedPublication(candidate.publication()));
+            assertTrue(instance.ownsAcknowledgedPublication(predecessor));
+            assertEquals(predecessor.revision(), instance.acknowledgedOwnerRevision());
+            assertThrows(IllegalStateException.class, () -> instance.settingEditForOwner(
+                    original, edit, predecessor.revision()));
+            assertThrows(IllegalStateException.class, () -> instance.settingEditForOwner(
+                    replacement, edit, candidate.publication().revision()));
+            assertFalse(instance.completeOwnerRender(candidate, false));
+            assertFalse(instance.prepareOwnerRender(candidate));
+            assertFalse(instance.ownsPublication(candidate.publication()));
+            assertTrue(instance.ownsAcknowledgedPublication(predecessor));
+            assertEquals(new UiSettingEditCommand.Begin(42, 1, 0),
+                    instance.settingEditForOwner(original, edit, predecessor.revision()));
+            assertThrows(IllegalStateException.class, () -> instance.settingEditForOwner(
+                    replacement, edit, candidate.publication().revision()));
+
+            // Rejecting a same-graph result resets codecs but must keep callback authority.
+            var sameGraph = instance.renderForOwner(original, visual, true);
+            assertTrue(sameGraph.success(), () -> String.valueOf(sameGraph.error()));
+            assertTrue(instance.prepareOwnerRender(sameGraph));
+            assertFalse(instance.completeOwnerRender(sameGraph, false));
+            assertTrue(instance.ownsAcknowledgedPublication(predecessor));
+            assertEquals(new UiSettingEditCommand.Begin(42, 1, 0),
+                    instance.settingEditForOwner(original, edit, predecessor.revision()));
+
+            var accepted = instance.renderForOwner(replacement, visual, true);
+            assertTrue(accepted.success(), () -> String.valueOf(accepted.error()));
+            assertTrue(instance.prepareOwnerRender(accepted));
+            assertTrue(instance.completeOwnerRender(accepted, true));
+            assertFalse(instance.ownsPublication(predecessor));
+            assertTrue(instance.ownsAcknowledgedPublication(accepted.publication()));
+            assertThrows(IllegalStateException.class, () -> instance.settingEditForOwner(
+                    original, edit, predecessor.revision()));
+            assertEquals(new UiSettingEditCommand.Cancel(42, 1, 7), instance.settingEditForOwner(
+                    replacement, event("cancel", 42, 1, 7), accepted.publication().revision()));
+        }
+    }
+
     @Test void unchangedCatalogRefreshKeepsAcknowledgedSettingEditAndLinkedState() throws Exception {
         var module = module();
         var none = context(Map.of("op", "none"));

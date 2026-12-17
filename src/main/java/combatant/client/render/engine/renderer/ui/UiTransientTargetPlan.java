@@ -7,7 +7,6 @@
 
 package combatant.client.render.engine.renderer.ui;
 
-import combatant.client.render.engine.renderer.ui.draw.UiBackdropRequest;
 import combatant.client.render.engine.renderer.ui.draw.UiBlurQuality;
 import combatant.client.render.engine.renderer.ui.UiEffectTargets.Attachment;
 import combatant.client.render.engine.renderer.ui.UiEffectTargets.Domain;
@@ -67,26 +66,6 @@ final class UiTransientTargetPlan {
         } else {
             requireBlur(domain, quality.iterations);
         }
-    }
-
-    /** Text optics use one scene input; the secondary UI mix is not sampled by the text pipeline. */
-    void requireTextSceneBlur(UiBackdropRequest request) {
-        if (!request.sceneBlur().enabled()) return;
-        Domain domain = switch (request.sceneSource()) {
-            case CAPTURED_SCENE, STACKED_LENSES -> Domain.CAPTURED_WORLD;
-            case CURRENT_TARGET -> Domain.CURRENT_TARGET;
-            case UI_UNDERLAY -> Domain.UI_UNDERLAY;
-            case NONE -> null;
-        };
-        if (domain != null) requireBlur(domain, request.sceneBlur().quality());
-    }
-
-    /** Potential read isolation for captured-scene or underlay text replay. Actual allocation
-     * remains on demand and is performed only when the resolved texture aliases an output. */
-    void requireTextReplaySnapshot(UiBackdropRequest request) {
-        if (!request.requiresCapturedScene() && !request.usesUiUnderlayAsScene()) return;
-        require(Attachment.CURRENT_TARGET_SNAPSHOT);
-        if (request.sceneBlur().enabled()) requireBlur(Domain.CURRENT_TARGET, request.sceneBlur().quality());
     }
 
     void require(Attachment attachment) {

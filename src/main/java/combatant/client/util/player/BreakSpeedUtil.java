@@ -26,22 +26,32 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Break-speed math for an arbitrary hotbar stack, not just the held one.
+ * Estimates block-breaking progress for a candidate hotbar stack using current client-side
+ * player effects and attributes.
  *
- * <p>Mirrors {@code Player.getDestroySpeed} and {@code BlockBehaviour.getDestroyProgress} for
- * 26.2. Vanilla reads efficiency from the {@code MINING_EFFICIENCY} attribute, and the server only
- * refreshes equipment attributes during the player's own tick. A tool swapped in for a single packet
- * therefore brings its base speed and correct-tool check but not its Efficiency: that still comes
- * from whatever the server held on its last tick. Callers pass that stack as
- * {@code efficiencySource}; the attribute itself is ignored because the client's copy follows the
- * client-held item, not the server's.</p>
+ * <p>The estimate uses the supplied stack for base destroy speed and harvest eligibility.
+ * Efficiency is derived from a separately supplied enchantment source instead of the player's
+ * current mining-efficiency attribute. A caller modeling a server-side temporary equipment swap
+ * can supply the stack whose enchantments were previously applied by the server. This is an
+ * estimate, not a guarantee of server progress or exact parity with modified mining rules.</p>
+ *
+ * <p>Read live world and player state on the client thread.</p>
  */
 public final class BreakSpeedUtil {
 
     private BreakSpeedUtil() {
     }
 
-    /** Fraction of the block broken per tick with {@code stack}; 0 = unbreakable, >= 1 = instant. */
+    /**
+     * Estimates progress using the candidate stack as its own Efficiency source.
+     * @param player local player, or null when unavailable
+     * @param level client world, or null when unavailable
+     * @param pos block position used for hardness lookup
+     * @param state target state, or null when unavailable
+     * @param stack non-null candidate stack; use {@link ItemStack#EMPTY} for an empty hand
+     * @return estimated fraction per tick; zero for unavailable, air or unbreakable blocks,
+     *         at least one for instant breaking
+     */
     public static float progressPerTick(LocalPlayer player, ClientLevel level, BlockPos pos, BlockState state,
                                         ItemStack stack) {
         return progressPerTick(player, level, pos, state, stack, stack);
@@ -49,8 +59,15 @@ public final class BreakSpeedUtil {
 
     /**
      * Same as {@link #progressPerTick(LocalPlayer, ClientLevel, BlockPos, BlockState, ItemStack)}, but
-     * the Efficiency bonus comes from {@code efficiencySource} (the stack whose attributes the server
-     * has applied) while speed and correct-tool checks use {@code stack} (the stack in hand).
+     * the Efficiency bonus comes from {@code efficiencySource} while base speed and harvest checks
+     * use {@code stack}. Both stacks must be non-null.
+     * @param player local player, or null when unavailable
+     * @param level client world, or null when unavailable
+     * @param pos block position used for hardness lookup
+     * @param state target state, or null when unavailable
+     * @param stack candidate stack for base speed and harvest checks
+     * @param efficiencySource stack supplying the Efficiency enchantment
+     * @return estimated fraction per tick; not clamped to one
      */
     public static float progressPerTick(LocalPlayer player, ClientLevel level, BlockPos pos, BlockState state,
                                         ItemStack stack, ItemStack efficiencySource) {
@@ -62,6 +79,17 @@ public final class BreakSpeedUtil {
         return destroySpeed(player, level, stack, efficiencySource, state) / hardness / (correctTool ? 30.0f : 100.0f);
     }
 
+    /**
+     * Calculates effective mining speed before dividing by hardness and the harvest penalty.
+     * Applies the current player's dig-speed effects, fatigue, block-breaking and submerged
+     * attributes, and airborne penalty. All inputs must be non-null.
+     * @param player player supplying effects and attributes
+     * @param level world supplying the enchantment registry
+     * @param stack candidate for base destroy speed
+     * @param efficiencySource stack supplying Efficiency
+     * @param state target block state
+     * @return estimated destroy speed, without hardness or harvest divisor
+     */
     public static float destroySpeed(LocalPlayer player, ClientLevel level, ItemStack stack,
                                      ItemStack efficiencySource, BlockState state) {
         float speed = stack.getDestroySpeed(state);
@@ -93,32 +121,38 @@ public final class BreakSpeedUtil {
         return speed;
     }
 
-    /** Hotbar slot (0-8) that breaks {@code state} fastest, or -1 when nothing can break it. */
+    /**
+     * Selects the first hotbar slot with the greatest positive estimated progress per tick.
+     * Empty slots are eligible, and equal scores retain the lower slot index.
+     * @param player local player, or null when unavailable
+     * @param level client world, or null when unavailable
+     * @param pos block position used for hardness lookup
+     * @param state target state, or null when unavailable
+     * @return slot 0 through 8, or -1 if unavailable or no candidate has positive progress
+     */
     public static int bestHotbarSlot(LocalPlayer player, ClientLevel level, BlockPos pos, BlockState state) {
-        if (player == null || level == null) return -1;
-        int bestSlot = -1;
-        float bestProgress = 0.0f;
-        for (int slot = 0; slot < 9; slot++) {
-            float progress = progressPerTick(player, level, pos, state, player.getInventory().getItem(slot));
-            if (progress > bestProgress) {
-                bestProgress = progress;
-                bestSlot = slot;
-            }
-        }
-        return bestSlot;
+        return bestHotbarSlot(player, level, pos, state, false);
     }
 
-    /** As above, but do not select a tool unable to harvest blocks requiring the correct tier. */
+    /**
+     * Selects the fastest eligible hotbar slot, with the same ordering as the unrestricted scan.
+     * @param player local player, or null when unavailable
+     * @param level client world, or null when unavailable
+     * @param pos block position used for hardness lookup
+     * @param state target state, or null when unavailable
+     * @param requireCorrectTool whether to exclude incorrect tools for states that require
+     *                           a correct tool for drops
+     * @return slot 0 through 8, or -1 if unavailable or no eligible candidate has positive progress
+     */
     public static int bestHotbarSlot(LocalPlayer player, ClientLevel level, BlockPos pos, BlockState state,
                                      boolean requireCorrectTool) {
-        if (!requireCorrectTool || !state.requiresCorrectToolForDrops()) {
-            return bestHotbarSlot(player, level, pos, state);
-        }
+        if (player == null || level == null || state == null || state.isAir()) return -1;
+        boolean filter = requireCorrectTool && state.requiresCorrectToolForDrops();
         int best = -1;
         float bestProgress = 0.0f;
         for (int slot = 0; slot < 9; slot++) {
             ItemStack stack = player.getInventory().getItem(slot);
-            if (!stack.isCorrectToolForDrops(state)) continue;
+            if (filter && !stack.isCorrectToolForDrops(state)) continue;
             float progress = progressPerTick(player, level, pos, state, stack);
             if (progress > bestProgress) {
                 bestProgress = progress;
@@ -128,6 +162,7 @@ public final class BreakSpeedUtil {
         return best;
     }
 
+    /** Resolves Efficiency in the supplied world registry; missing enchantments contribute zero. */
     private static int efficiencyLevel(ClientLevel level, ItemStack stack) {
         if (stack.isEmpty()) return 0;
         Registry<Enchantment> registry = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);

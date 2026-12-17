@@ -7,5 +7,9 @@
 
 package combatant.client.render.engine.rhi.shader;
 
-/** Graphics pipeline capable of consuming vertex-stage SSBO bindings and GPU-generated draw commands. */
+/**
+ * Native graphics handle used by the indexed indirect draw API, including SSBO vertex fetch.
+ * This interface does not represent hardware mesh or task shaders. GL and Vulkan also
+ * implement it for patch handles; the actual topology is determined by {@link #controlPoints()}.
+ */
 public interface RhiMeshPipeline extends RhiPatchPipeline { }
